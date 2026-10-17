@@ -24,6 +24,7 @@ try {
   check('Note persists without a rating',deepWork.state.sessions[0].result==='Nota final'&&!('quality' in deepWork.state.sessions[0]));
   check('Saving the note restores focus to its visible action',document.activeElement===$('add-note'));
   // Leave an old review already saved by ID for a genuine process-restart recovery.
+  Object.assign(deepWork.state.sessions[0],{quality:2,interruptions:4,legacyExtra:{keep:true}});
   deepWork.state.active={...deepWork.state.sessions[0],phase:'review',reviewDraft:'Nota final'};
   deepWork.checkpoint();await wait(150);
   return {passed:true,checks};
