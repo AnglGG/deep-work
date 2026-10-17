@@ -8,6 +8,12 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
     private let verifyScript: String?
     private let outputDirectory: URL?
     private let enforceSilentOutput: Bool
+    private var diagnosticEvents: [[String: Any]] = []
+
+    private func record(_ component: String, _ event: [String: Any]) {
+        diagnosticEvents.append(event.merging(["component": component]) { _, new in new })
+        if diagnosticEvents.count > 512 { diagnosticEvents.removeFirst() }
+    }
 
     init(scriptPath: String?, directory: URL?, enforceSilentOutput: Bool) {
         verifyScript = scriptPath
@@ -16,10 +22,13 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
     }
 
     func attach(
-        to content: WKUserContentController, window: NSWindow, youtube: YouTubeAudioController, player: YouTubePlayer,
+        to content: WKUserContentController, window: NSWindow, audio: LocalAudioController, youtube: YouTubeAudioController, player: YouTubePlayer,
         importMusic: @escaping ([URL]) -> Void, notchAction: @escaping (String) -> Void,
         showWindow: @escaping () -> Void
     ) {
+        audio.onDiagnostic = { [weak self] in self?.record("audio", $0) }
+        youtube.onDiagnostic = { [weak self] in self?.record("youtube-policy", $0) }
+        player.onDiagnostic = { [weak self] in self?.record("youtube-player", $0) }
         configure(content)
         content.add(self, name: "verifyLifecycle")
         onMessage = { [weak self] body in
@@ -90,6 +99,7 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
         case .success(let value): report = value as? [String: Any] ?? ["error": "No result"]
         case .failure(let error): report = ["error": error.localizedDescription]
         }
+        report["diagnostics"] = diagnosticEvents
         report["calendarBackend"] = calendarBackend
         report["nativeAudio"] = audio.snapshot
         report["youtubeAudio"] = youtube.snapshot

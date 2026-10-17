@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             notchMenuItem?.state = notch?.enabled == true ? .on : .off
         }
         verification?.attach(
-            to: webView.configuration.userContentController, window: window, youtube: youtube, player: youtubePlayer,
+            to: webView.configuration.userContentController, window: window, audio: audio, youtube: youtube, player: youtubePlayer,
             importMusic: { [weak self] in self?.bridge.importMusic($0) },
             notchAction: { [weak self] value in
                 if let command = Command(wireValue: value) { self?.notchAction(command) }

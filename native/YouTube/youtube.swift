@@ -24,6 +24,17 @@ final class YouTubeAudioController {
     private var queue = YouTubeQueue()
     private var state = YouTubeState()
     var onChange: (([String: Any]) -> Void)?
+    var onDiagnostic: (([String: Any]) -> Void)?
+
+    private func trace(_ event: String, _ details: [String: Any] = [:]) {
+        guard let onDiagnostic else { return }
+        onDiagnostic(details.merging([
+            "event": event, "uptime": ProcessInfo.processInfo.systemUptime,
+            "generation": generation, "desiredPlaying": desiredPlaying,
+            "resumePending": resumePending, "ready": ready, "index": index,
+            "second": second, "currentID": queue.currentID,
+        ]) { _, new in new })
+    }
     var snapshot: [String: Any] {
         var value = state.wireValue
         value[StateKey.playlistURL.rawValue] = YouTubeList.url(playlistID)
@@ -60,6 +71,7 @@ final class YouTubeAudioController {
         }
     }
     func handle(_ message: AudioRequest) {
+        trace("request", ["action": message.actionName, "requestID": message.requestId ?? -1])
         if let enabled = message.youtubeShuffleEnabled {
             queue.setShuffle(enabled)
             pendingList?.queue.setShuffle(enabled)
@@ -218,6 +230,7 @@ final class YouTubeAudioController {
         emit()
     }
     private func create() {
+        trace("create")
         generation += 1
         ready = false
         polling = false
@@ -235,6 +248,7 @@ final class YouTubeAudioController {
         let token = generation
         return { [weak self] in
             guard let self, self.generation == token else { return }
+            self.trace("command-complete")
             self.poll()
         }
     }
@@ -245,6 +259,8 @@ final class YouTubeAudioController {
         playback.poll { [weak self] result, error in
             guard let self, self.generation == token else { return }
             self.polling = false
+            self.trace("poll-result", ["playerState": result?.playerState ?? -1, "videoID": result?.videoID ?? "",
+                                       "position": result?.currentTime ?? -1, "error": error?.localizedDescription ?? ""])
             guard error == nil, let info = result, info.ready else {
                 if Date() > self.deadline { self.connectionFailed() }
                 return
@@ -307,6 +323,7 @@ final class YouTubeAudioController {
             if [1, 2, 5].contains(info.playerState ?? -1), info.playlistIndex == index,
                 !(info.videoID ?? "").isEmpty
             {
+                trace("restore-seek", ["playing": desiredPlaying])
                 resumePending = false
                 playback.seek(second, playing: desiredPlaying, completion: afterCommand())
             } else if Date() > deadline {
