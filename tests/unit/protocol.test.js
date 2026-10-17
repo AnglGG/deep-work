@@ -33,7 +33,7 @@ const protocol = require('../../web/shared/protocol.js');
 test('JS and Swift use identical channel action command sound and state vocabulary', () => {
   const swift = fs.readFileSync(path.resolve(__dirname, '../../native/Protocol/BridgeProtocol.swift'), 'utf8');
   for (const [js, native] of Object.entries({ Channels: 'BridgeChannel', AudioActions: 'AudioAction',
-    CalendarActions: 'CalendarAction', Commands: 'CommandName', CommandPrefixes: 'CommandPrefix', StateKeys: 'StateKey', Sounds: 'SoundName' })) {
+    HapticKinds: 'HapticKind', CalendarActions: 'CalendarAction', Commands: 'CommandName', CommandPrefixes: 'CommandPrefix', StateKeys: 'StateKey', Sounds: 'SoundName' })) {
     const body = swift.match(new RegExp(`enum ${native}: String, CaseIterable \\{([^}]+)\\}`))[1];
     const values = [...body.matchAll(/case [`\w]+ = "([^"]+)"/g)].map(match => match[1]);
     assert.deepEqual(values.sort(), Object.values(protocol[js]).sort(), js);
@@ -58,4 +58,17 @@ test('wire status keys are exactly the keys decoded by NativeStatus', () => {
     assert.equal(status.tooltip, 'Sesión guardada · Llevas 45 min · Hoy 45 min');
     assert.equal(status.running, false);
   }
+});
+
+const { createNativeBridge } = require('../../web/shared/native-bridge.js');
+test('haptics validate the exact payload and degrade without native support', () => {
+  for (const message of [null, [], 'step', {}, {kind: 2}, {kind: 'other'}, {kind: 'step', extra: 1}])
+    assert.equal(protocol.validHaptic(message), false);
+  assert.equal(protocol.validHaptic(Object.assign(Object.create({kind:'step'}), {other:true})), false);
+  for (const kind of ['step', 'detent']) assert.equal(protocol.validHaptic({kind}), true);
+  const requests = [];
+  const bridge = createNativeBridge({webkit: {messageHandlers: {haptic: {postMessage: m => requests.push(m)}}}});
+  bridge.haptic('step'); bridge.haptic('detent'); bridge.haptic('other');
+  assert.deepEqual(requests, [{kind: 'step'}, {kind: 'detent'}]);
+  assert.doesNotThrow(() => createNativeBridge({}).haptic('step'));
 });

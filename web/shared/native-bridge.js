@@ -1,4 +1,4 @@
-import { Channels } from './protocol.js';
+import { Channels, validHaptic } from './protocol.js';
 export function createNativeBridge(host) {
   let lastStatus = '';
   const has = (channel) => Boolean(host.webkit?.messageHandlers?.[channel]);
@@ -12,5 +12,9 @@ export function createNativeBridge(host) {
       lastStatus = serialized;
     }
   }
-  return { has, post, status };
+  function haptic(kind) {
+    const message = { kind };
+    if (validHaptic(message) && has(Channels.haptic)) post(Channels.haptic, message);
+  }
+  return { has, post, status, haptic };
 }

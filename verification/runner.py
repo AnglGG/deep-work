@@ -27,6 +27,10 @@ GROUPS = {
                   [('youtube-appearance', f'youtube-matrix/{theme}-{size}-{surface}', theme)
                    for theme in ('light', 'dark') for size in ('compact', 'normal')
                    for surface in ('playing', 'editing', 'error', 'ordered')],
+    'premium-dial': [('premium-dial', 'premium-dial', None), ('premium-dial-restore', 'premium-dial', None)] +
+                    [('premium-dial-appearance', f'dial-matrix/{theme}-{size}-{surface}', theme)
+                     for theme in ('light', 'dark') for size in ('compact', 'normal')
+                     for surface in ('ready', 'dragging', 'focus')],
     'audio': [('audio', 'audio', None)],
     'motion': [('motion', 'motion', None)],
     'music': [('music', 'music', None), ('music-restore', 'music', None)],

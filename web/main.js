@@ -142,7 +142,8 @@ const sessionView = createSessionView({
   renderProgress: (...args) => renderProgress(...args),
   persist,
   notify,
-  start: (...args) => start(...args)
+  start: (...args) => start(...args),
+  haptic: kind => bridge.haptic(kind)
 });
 const { animateDial, finishDurationEdit, sleepSoon, wake } = sessionView;
 const sessionActions = createSessionActions({

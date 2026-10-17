@@ -8,6 +8,11 @@ struct NativePolicyVerification {
         func check(_ passed: Bool, _ name: String) {
             checks.append(["name": name, "passed": passed])
         }
+        check(HapticRequest(["kind": "step"])?.kind == .step
+              && HapticRequest(["kind": "detent"])?.kind == .detent, "Haptic requests decode supported kinds")
+        for invalid: Any in [[:], ["kind": "other"], ["kind": 2], ["kind": "step", "extra": "x"], "step", ["step"]] {
+            check(HapticRequest(invalid) == nil, "Malformed haptic payload is rejected: \(invalid)")
+        }
         let calendars = [["id": "good", "title": "Trabajo", "source": "Google"], ["title": "Sin ID"], ["id": "no-title"]]
         let configured = try CalendarSession.configuration(calendars: calendars, defaultID: "no-title", previous: "missing")
         check(configured["calendarID"] as? String == "good"

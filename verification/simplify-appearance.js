@@ -8,7 +8,7 @@ try {
   const compact=verificationDirectory.includes('-compact-'),surface=verificationDirectory.split('-').at(-1);
   window.webkit.messageHandlers.verifyLifecycle.postMessage(compact?'compact':'normal');await wait(120);
   deepWork.state.settings.sound='silent';
-  $('clock').click();const editor=$('clock').querySelector('input');editor.value='37';editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  $('clock').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));const editor=$('clock').querySelector('input');editor.value='37';editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   rects.ready=rect();
   check('Requested viewport',innerWidth===(compact?420:560)&&innerHeight===(compact?520:660));
   check('Single duration editor and persistent hint',!document.querySelector('[data-minutes]')&&$('dial-label').textContent==='min · editar');
@@ -16,9 +16,10 @@ try {
   check('No horizontal overflow in preparation',document.documentElement.scrollWidth<=innerWidth);
   // Exercise the real shipping focus selectors without activating a native window.
   const sheet=new CSSStyleSheet();sheet.replaceSync(verificationStylesheet.replaceAll(':focus-visible','[data-verification-focus]'));
-  document.adoptedStyleSheets=[sheet];$('clock').dataset.verificationFocus='true';
-  check('Duration keeps a visible focus outline',getComputedStyle($('clock')).outlineStyle==='solid');
-  delete $('clock').dataset.verificationFocus;
+  const restingTrack=getComputedStyle($('dial').querySelector('.track')).stroke;
+  document.adoptedStyleSheets=[sheet];$('dial').dataset.verificationFocus='true';
+  check('Duration keeps a visible focus mark',getComputedStyle($('dial').querySelector('.track')).stroke!==restingTrack);
+  delete $('dial').dataset.verificationFocus;
   if(surface==='ready')return report();
   $('start').click();await wait(120);rects.running=rect();
   check('Sphere size and centre stay fixed when starting without objective',equal(rects.ready,rects.running));

@@ -3,8 +3,15 @@ export const Channels = Object.freeze({
   store: 'store',
   status: 'status',
   audio: 'audio',
-  calendar: 'calendar'
+  calendar: 'calendar',
+  haptic: 'haptic'
 });
+export const HapticKinds = Object.freeze({ step: 'step', detent: 'detent' });
+export function validHaptic(message) {
+  return Boolean(message && typeof message === 'object' && !Array.isArray(message)
+    && Object.keys(message).length === 1 && Object.hasOwn(message, 'kind')
+    && Object.values(HapticKinds).includes(message.kind));
+}
 export const AudioActions = Object.freeze({
   status: 'status',
   play: 'play',
