@@ -123,7 +123,7 @@ def main(args):
         if group == 'native-audio':
             native_binary = PROJECT / 'build/verify-native-audio'
             run('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
-                '-framework', 'AVFoundation', PROJECT / 'native/audio.swift',
+                '-framework', 'AVFoundation', PROJECT / 'native/Audio/audio.swift',
                 PROJECT / 'verification/native-audio.swift', '-o', native_binary)
             run(native_binary, root / 'native-audio')
             reports.append((root / 'native-audio/native-audio-report.json', None))

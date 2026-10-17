@@ -62,7 +62,6 @@ test('production Web adapters contain no verification commands and App never eva
   for (const file of nativeFiles('Web')) {
     assert.doesNotMatch(nativeSource(file), /--verify|verifyLifecycle|VerificationController|injectVerification/, file);
   }
-  // The standalone AVFoundation runner keeps its original compilation entrypoint.
-  assert.equal(fs.realpathSync(path.join(nativeRoot, 'audio.swift')),
-    path.join(nativeRoot, 'Audio/audio.swift'));
+  const looseFiles = fs.readdirSync(nativeRoot).filter((file) => file.endsWith('.swift'));
+  assert.deepEqual(looseFiles, [], 'Swift sources live inside a domain folder');
 });

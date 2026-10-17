@@ -89,7 +89,7 @@ Base `main` 5f75700; rama `refactor/native-domains`, solo commits locales. Sin c
 
 Secuencia: estructura/build → RuntimeOptions y verificación → StateStore → StatusBar → WebBridge y transporte YouTube → composición App, guarda y documentación. Cada paso compila y pasa su grupo antes del commit. Puerta final: una suite completa; un único retry completo permitido si solo falla WEB-04.
 
-- Completado: movimientos puros; el runner compila `native/audio.swift` por ruta fija. Un enlace simbólico mantiene esa entrada y el glob de archivos regulares evita compilar dos veces el mismo código.
+- Completado: movimientos puros; el runner compila ahora `native/Audio/audio.swift`; se retiró el enlace simbólico provisional.
 - Decisión: el dominio YouTube recibirá operaciones del reproductor mediante closures; Web/ conservará el WKWebView oculto. No se introduce un protocolo de reenvío.
 
 ### Avance nativo comprobado

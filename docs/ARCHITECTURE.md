@@ -106,10 +106,9 @@ native/
     VerificationController.swift # mensajes de prueba, espera de módulos e informes/captura
     CalendarFixture.swift      # backend JSON de calendario aislado
     NotchVerification.swift    # capturas offscreen y demo existente
-  audio.swift -> Audio/audio.swift
 ```
 
-El enlace conserva la entrada fija del runner de AVFoundation, sin modificar `verification/runner.py`. El glob de archivos regulares de `scripts/build.sh` recoge los Swift anidados ordenados y excluye el enlace para evitar definiciones duplicadas.
+`scripts/build.sh` compila con un glob todos los Swift anidados, en orden. `verification/runner.py` compila `native/Audio/audio.swift` directamente para la prueba aislada de AVFoundation.
 
 ### Dependencias y decisiones nativas
 
