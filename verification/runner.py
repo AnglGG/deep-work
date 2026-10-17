@@ -119,6 +119,7 @@ def main(args):
             binary = PROJECT / 'build/verify-native-policy'
             run('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
                 PROJECT / 'native/Protocol/BridgeProtocol.swift',
+                PROJECT / 'native/Calendar/CalendarSession.swift',
                 *sorted((PROJECT / 'native/YouTube').glob('*.swift')),
                 PROJECT / 'native/Verification/MemoryYouTubePlayer.swift',
                 PROJECT / 'verification/native-policy.swift', '-o', binary)

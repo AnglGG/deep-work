@@ -8,6 +8,19 @@ struct NativePolicyVerification {
         func check(_ passed: Bool, _ name: String) {
             checks.append(["name": name, "passed": passed])
         }
+        let calendars = [["id": "good", "title": "Trabajo", "source": "Google"], ["title": "Sin ID"], ["id": "no-title"]]
+        let configured = try CalendarSession.configuration(calendars: calendars, defaultID: "no-title", previous: "missing")
+        check(configured["calendarID"] as? String == "good"
+              && (configured["warning"] as? String)?.contains("Trabajo") == true,
+              "Calendar selection skips malformed records and preserves fallback warning")
+        do {
+            _ = try CalendarSession.configuration(calendars: [["id": "bad"], ["title": "bad"]], defaultID: "", previous: "")
+            check(false, "Malformed calendar records fail safely")
+        } catch {
+            check(error.localizedDescription == "no hay calendarios editables.", "Malformed calendar records fail safely")
+        }
+        let google = try CalendarSession.configuration(calendars: [["id": "local", "title": "Local"], calendars[0]], defaultID: "local", previous: "")
+        check(google["calendarID"] as? String == "good", "Typed calendar selection retains Google preference")
         let request = AudioRequest(["action": "play", "sound": "youtube", "volume": 23,
                                     "trackID": "a", "playlistURL": "url", "sessionID": "s", "requestId": 7])
         check(request.action == .play && request.sound == "youtube" && request.volume == 23 && request.trackID == "a"

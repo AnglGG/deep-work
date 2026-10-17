@@ -1,22 +1,37 @@
 import Foundation
 
+private struct CalendarChoice {
+    let id: String
+    let title: String
+    let source: String
+
+    init?(_ value: [String: String]) {
+        guard let id = value[StateKey.id.rawValue], !id.isEmpty,
+              let title = value[StateKey.title.rawValue], !title.isEmpty else { return nil }
+        self.id = id
+        self.title = title
+        self.source = value[StateKey.source.rawValue] ?? ""
+    }
+}
+
 enum CalendarSession {
     static func configuration(
         calendars: [[String: String]],
         defaultID: String,
         previous: String
     ) throws -> [String: Any] {
-        let google = calendars.first {
-            let source = ($0["source"] ?? "").lowercased()
+        let choices = calendars.compactMap(CalendarChoice.init)
+        let google = choices.first {
+            let source = $0.source.lowercased()
             return source.contains("google") || source.contains("gmail")
         }
-        let fallback = calendars.first { $0["id"] == defaultID } ?? calendars.first
-        let selected = calendars.first { $0["id"] == previous } ?? (previous.isEmpty ? google ?? fallback : fallback)
+        let fallback = choices.first { $0.id == defaultID } ?? choices.first
+        let selected = choices.first { $0.id == previous } ?? (previous.isEmpty ? google ?? fallback : fallback)
         guard let selected else { throw failure("no hay calendarios editables.") }
         return [
-            "calendars": calendars, "calendarID": selected["id"]!,
-            "warning": !previous.isEmpty && previous != selected["id"]
-                ? "El calendario elegido ya no está disponible. Se usará \(selected["title"]!)." : "",
+            "calendars": calendars, "calendarID": selected.id,
+            "warning": !previous.isEmpty && previous != selected.id
+                ? "El calendario elegido ya no está disponible. Se usará \(selected.title)." : "",
         ]
     }
 
