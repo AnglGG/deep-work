@@ -131,6 +131,7 @@ textarea::placeholder{color:var(--muted);opacity:1}
   .clock,header,.controls,footer{transition:opacity .15s ease-out}
   .progress-line span{transition:none}
 }
+/* Hidden WKWebView snapshots freeze motion, including switch pseudo-elements. */
 html.verify *,html.verify *::before,html.verify *::after{transition:none!important;animation:none!important}
 
 .calendar-setting{padding:4px 0 20px;font-size:12px;color:var(--muted)}

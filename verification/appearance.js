@@ -14,6 +14,8 @@ try {
   check('Secondary text meets AA contrast',ratio>=4.5);
   check('Objective has an accessible name',Boolean(document.querySelector('label[for=objective]')));
   document.getElementById('objective').value='Concentrarme en una sola cosa';
+  // Appearance covers layout/contrast; native audio is exercised by serial groups.
+  document.querySelector('[data-sound="silent"]').click();
   document.getElementById('start').click();await wait(150);
   document.getElementById('pause').click();await wait(350);
   const pausedClock=getComputedStyle(document.getElementById('clock'));

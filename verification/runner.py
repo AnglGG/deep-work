@@ -19,7 +19,7 @@ import wave
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / 'scripts'))
 from build_state import APP, digest, ensure_build, fingerprints
-from groups import GROUPS, SERIAL_GROUPS
+from groups import GROUPS, SERIAL_GROUPS, PARALLEL_PRIORITY
 
 
 # shuffle visits two complete 91-video bags through a 0.5 s native poller.
@@ -104,6 +104,15 @@ def isolated_bundle(root, group, source):
 
 
 def run_group(group, root, source):
+    if group in SERIAL_GROUPS:
+        (PROJECT / 'build').mkdir(exist_ok=True)
+        with (PROJECT / 'build/.verification-serial.lock').open('w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return verify_group(group, root, source)
+    return verify_group(group, root, source)
+
+
+def verify_group(group, root, source):
     root.mkdir(parents=True)
     started = time.perf_counter()
     result = {'passed': False, 'checks': 0, 'startedUTC': datetime.now(timezone.utc).isoformat()}
@@ -159,16 +168,13 @@ def execute_groups(selected, jobs, worker):
     results = {}
     # Serial groups never overlap any other group. Each restore chain is one job.
     parallel = [group for group in selected if group not in SERIAL_GROUPS]
+    if jobs > 1:
+        parallel.sort(key=lambda group: PARALLEL_PRIORITY.get(group, 5))
     with ThreadPoolExecutor(max_workers=jobs) as executor:
         pending = {executor.submit(worker, group): group for group in parallel}
         for future in as_completed(pending): results[pending[future]] = future.result()
     for group in selected:
-        if group in SERIAL_GROUPS:
-            # Also protect the host device against a second runner in this repo.
-            (PROJECT / 'build').mkdir(exist_ok=True)
-            with (PROJECT / 'build/.verification-serial.lock').open('w') as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                results[group] = worker(group)
+        if group in SERIAL_GROUPS: results[group] = worker(group)
     return results
 
 

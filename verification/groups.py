@@ -36,7 +36,6 @@ GROUPS = {
 # These groups run alone: AVAudioPlayer uses the host output device even muted;
 # calendar remains serial to keep its persistent permission/write fixture ordered.
 SERIAL_GROUPS = {
-    'appearance': 'appearance.js starts a session with native audio',
     'core': 'session commands exercise native audio',
     'audio': 'real AVAudioPlayer / shared host audio device',
     'music': 'real AVAudioPlayer / delegate completion',
@@ -44,6 +43,11 @@ SERIAL_GROUPS = {
     'native-audio': 'real AVAudioPlayer / shared host audio device',
     'calendar': 'persistent calendar fixture and session audio',
 }
+
+# Longest independent groups start early; unit remains first for quick feedback.
+# Priorities affect jobs > 1 only, not the scenario or its assertion deadlines.
+PARALLEL_PRIORITY = {'unit': 0, 'youtube-shuffle': 1, 'appearance': 2,
+                     'youtube': 3, 'premium-dial': 4}
 
 IMPACT_RULES = [
     ('web/session/duration-dial*', ['premium-dial', 'custom', 'custom-ready', 'motion', 'appearance']),
