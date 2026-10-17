@@ -25,11 +25,11 @@ final class StatusBarController: NSObject {
         onShowWindow()
     }
 
-    func update(_ info: [String: Any]) {
-        item.button?.title = info["text"] as? String ?? "◒"
-        item.button?.toolTip = info["tooltip"] as? String ?? "Deep Work"
-        let running = info["running"] as? Bool ?? false
-        let phase = info["phase"] as? String ?? "ready"
+    func update(_ info: NativeStatus) {
+        item.button?.title = info.text
+        item.button?.toolTip = info.tooltip
+        let running = info.running
+        let phase = info.phase
         if lastPhase == "running" && phase == "review" && completionFeedbackAllowed {
             NSSound(named: "Glass")?.play()
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }

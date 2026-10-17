@@ -34,7 +34,7 @@ struct NativeAudioVerification {
             try check(initialTracks.count == 2 && initialTracks.first?["id"] as? String == "bundled:A.wav", "Only decodable bundled audio is listed, with stable IDs")
             try check(initialTracks.first?["title"] as? String == "Pista A" && initialTracks.first?["license"] as? String == "CC0", "Manifest attribution is retained")
             for colour in ["white", "pink", "brown"] {
-                engine.handle(["action": "play", "sound": colour, "volume": 0])
+                engine.handle(AudioRequest(["action": "play", "sound": colour, "volume": 0]))
                 let before = engine.snapshot
                 try await wait(0.22)
                 let after = engine.snapshot
@@ -43,43 +43,43 @@ struct NativeAudioVerification {
                 let saved = try Data(contentsOf: library.appendingPathComponent("Noise/\(colour)-v1.wav"))
                 let rms = pcmRMS(saved)
                 try check(abs(rms - 0.18) < 0.0001, "\(colour): cached PCM16 WAV preserves 0.18 RMS", ["rms": rms, "bytes": saved.count])
-                engine.handle(["action": "pause"])
+                engine.handle(AudioRequest(["action": "pause"]))
                 let paused = num(engine.snapshot, "currentTime")
                 try await wait(0.15)
                 try check(!playing(engine.snapshot) && abs(num(engine.snapshot, "currentTime") - paused) < 0.02, "\(colour): pause freezes native playback clock")
-                engine.handle(["action": "play"])
+                engine.handle(AudioRequest(["action": "play"]))
                 try await wait(0.18)
                 try check(playing(engine.snapshot) && num(engine.snapshot, "currentTime") > paused + 0.08, "\(colour): resume continues from paused position")
-                engine.handle(["action": "stop"])
+                engine.handle(AudioRequest(["action": "stop"]))
                 try check(!playing(engine.snapshot) && num(engine.snapshot, "currentTime") == 0, "\(colour): stop rewinds")
             }
-            engine.handle(["action": "play", "sound": "pink", "volume": 0])
+            engine.handle(AudioRequest(["action": "play", "sound": "pink", "volume": 0]))
             try await wait(10.3)
             try check(playing(engine.snapshot) && num(engine.snapshot, "currentTime") < 1, "Native noise remains playing after the ten-second loop boundary", engine.snapshot)
-            engine.handle(["action": "stop"])
-            engine.handle(["action": "volume", "volume": 400])
+            engine.handle(AudioRequest(["action": "stop"]))
+            engine.handle(AudioRequest(["action": "volume", "volume": 400]))
             try check(num(engine.snapshot, "volume") == 100, "Volume is clamped to 100")
             try check(engine.snapshot["outputMuted"] as? Bool == true && engine.snapshot["outputGain"] as? Float == 0, "Muted output stays zero even at logical volume 100", engine.snapshot)
-            engine.handle(["action": "volume", "volume": -20])
+            engine.handle(AudioRequest(["action": "volume", "volume": -20]))
             try check(num(engine.snapshot, "volume") == 0, "Volume is clamped to zero")
-            engine.handle(["action": "select", "trackID": "bundled:B.wav"])
+            engine.handle(AudioRequest(["action": "select", "trackID": "bundled:B.wav"]))
             try check(!playing(engine.snapshot) && engine.snapshot["trackID"] as? String == "bundled:B.wav", "Selection while paused stays paused")
-            engine.handle(["action": "next"])
+            engine.handle(AudioRequest(["action": "next"]))
             try check(!playing(engine.snapshot) && engine.snapshot["trackID"] as? String == "bundled:A.wav", "Next wraps playlist while preserving paused state")
-            engine.handle(["action": "previous"])
+            engine.handle(AudioRequest(["action": "previous"]))
             try check(!playing(engine.snapshot) && engine.snapshot["trackID"] as? String == "bundled:B.wav", "Previous wraps playlist while preserving paused state")
             var sequence: [String] = []
             engine.onChange = { state in
                 emissions += 1
                 if state["playing"] as? Bool == true, let id = state["trackID"] as? String { sequence.append(id) }
             }
-            engine.handle(["action": "play", "sound": "music", "volume": 0, "trackID": "bundled:A.wav"])
+            engine.handle(AudioRequest(["action": "play", "sound": "music", "volume": 0, "trackID": "bundled:A.wav"]))
             let delegateDeadline = Date().addingTimeInterval(4)
             while !(sequence.contains("bundled:B.wav") && sequence.filter { $0 == "bundled:A.wav" }.count >= 2 && playing(engine.snapshot)), Date() < delegateDeadline {
                 try await wait(0.05)
             }
             try check(sequence.contains("bundled:B.wav") && sequence.filter { $0 == "bundled:A.wav" }.count >= 2 && playing(engine.snapshot), "Real delegate completion advances and wraps the music playlist", ["sequence": sequence])
-            engine.handle(["action": "stop"])
+            engine.handle(AudioRequest(["action": "stop"]))
 
             let valid = root.appendingPathComponent("Mi canción.wav")
             try wave(seconds: 2).write(to: valid)
@@ -96,29 +96,29 @@ struct NativeAudioVerification {
             let indexData = try Data(contentsOf: library.appendingPathComponent("music-index.json"))
             let index = try JSONSerialization.jsonObject(with: indexData) as? [[String: Any]] ?? []
             try check(index.first?["originalName"] as? String == "Mi canción.wav", "Index retains original filename")
-            restored.handle(["action": "play", "sound": "music", "trackID": localID, "volume": 0])
+            restored.handle(AudioRequest(["action": "play", "sound": "music", "trackID": localID, "volume": 0]))
             try await wait(0.2)
-            restored.handle(["action": "pause"])
+            restored.handle(AudioRequest(["action": "pause"]))
             let pausedMusicTime = num(restored.snapshot, "currentTime")
             try await wait(0.15)
             try check(abs(num(restored.snapshot, "currentTime") - pausedMusicTime) < 0.02 && pausedMusicTime > 0.1, "Imported music pause preserves clock")
-            restored.handle(["action": "play"])
+            restored.handle(AudioRequest(["action": "play"]))
             try await wait(0.15)
             try check(num(restored.snapshot, "currentTime") > pausedMusicTime + 0.07, "Imported music resumes without resetting position")
-            restored.handle(["action": "select", "trackID": "bundled:A.wav"])
+            restored.handle(AudioRequest(["action": "select", "trackID": "bundled:A.wav"]))
             try check(playing(restored.snapshot), "Selection while playing preserves playback")
-            restored.handle(["action": "select", "trackID": "does-not-exist"])
+            restored.handle(AudioRequest(["action": "select", "trackID": "does-not-exist"]))
             try check(!(restored.snapshot["error"] as? String ?? "").isEmpty && restored.snapshot["trackID"] as? String == "bundled:A.wav", "Invalid track reports error and preserves previous selection")
-            restored.handle(["action": "stop"])
+            restored.handle(AudioRequest(["action": "stop"]))
             if let filename = index.first?["file"] as? String {
                 try FileManager.default.removeItem(at: library.appendingPathComponent("Music").appendingPathComponent(filename))
             }
-            restored.handle(["action": "play", "sound": "music", "trackID": localID])
+            restored.handle(AudioRequest(["action": "play", "sound": "music", "trackID": localID]))
             try check(!playing(restored.snapshot) && !(restored.snapshot["error"] as? String ?? "").isEmpty, "Missing selected file reports error without claiming playback")
-            restored.handle(["action": "play", "sound": "invalid"])
+            restored.handle(AudioRequest(["action": "play", "sound": "invalid"]))
             try check(!(restored.snapshot["error"] as? String ?? "").isEmpty, "Unknown sounds do not escape handle as exceptions")
             let empty = LocalAudioController(directory: root.appendingPathComponent("empty"), bundledDirectory: nil, outputMuted: true)
-            empty.handle(["action": "play", "sound": "music", "volume": 0])
+            empty.handle(AudioRequest(["action": "play", "sound": "music", "volume": 0]))
             try check(!playing(empty.snapshot) && !(empty.snapshot["error"] as? String ?? "").isEmpty, "Empty music library reports error")
             var actionEmissions = 0
             empty.onChange = { _ in actionEmissions += 1 }
@@ -129,7 +129,7 @@ struct NativeAudioVerification {
             var everyActionEmitted = true
             for action in actions {
                 let before = actionEmissions
-                empty.handle(action)
+                empty.handle(AudioRequest(action))
                 everyActionEmitted = everyActionEmitted && actionEmissions == before + 1
             }
             let beforeImport = actionEmissions
@@ -140,11 +140,11 @@ struct NativeAudioVerification {
             try Data("broken index".utf8).write(to: damagedLibrary.appendingPathComponent("music-index.json"))
             let damaged = LocalAudioController(directory: damagedLibrary, bundledDirectory: bundle, outputMuted: true)
             try check((damaged.snapshot["tracks"] as? [[String: Any]])?.count == 2 && !(damaged.snapshot["error"] as? String ?? "").isEmpty, "Damaged user index reports error while bundled library stays available")
-            damaged.handle(["action": "play", "sound": "music", "trackID": "", "volume": 0])
+            damaged.handle(AudioRequest(["action": "play", "sound": "music", "trackID": "", "volume": 0]))
             try check(playing(damaged.snapshot) && damaged.snapshot["trackID"] as? String == "bundled:A.wav", "Empty requested music ID uses the initial selection")
-            damaged.handle(["action": "stop"])
+            damaged.handle(AudioRequest(["action": "stop"]))
         } catch { failure = error.localizedDescription }
-        engine.handle(["action": "stop"])
+        engine.handle(AudioRequest(["action": "stop"]))
         var report: [String: Any] = ["passed": failure == nil, "checks": checks, "root": root.path, "systemVolumeChanged": false, "playbackVolume": 0]
         if let failure { report["error"] = failure }
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)

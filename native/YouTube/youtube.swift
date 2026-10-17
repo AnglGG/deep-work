@@ -26,45 +26,40 @@ final class YouTubeAudioController {
     private var sessionID = ""
     private var history: [String] = []
     private var needsNext = false
-    private var state: [String: Any] = [
-        "playing": false, "connected": false, "engine": "youtube", "sound": "youtube", "volume": 20.0,
-        "currentTime": 0.0, "duration": 0.0, "trackName": "", "videoID": "", "videoURL": "", "tracks": [],
-        "trackID": "", "error": "", "needsPermission": false,
-    ]
+    private var state = YouTubeState()
     var onChange: (([String: Any]) -> Void)?
     var snapshot: [String: Any] {
-        var value = state
-        value["playlistIndex"] = index
-        value["resumeTime"] = second
-        value["shuffle"] = [
-            "playlistID": playlistID, "bag": bag, "cursor": cursor, "currentID": currentID,
-            "lastPlayedID": lastPlayedID, "sessionID": sessionID, "history": history, "needsNext": needsNext,
+        var value = state.wireValue
+        value[StateKey.playlistIndex.rawValue] = index
+        value[StateKey.resumeTime.rawValue] = second
+        value[StateKey.shuffle.rawValue] = [
+            StateKey.playlistID.rawValue: playlistID, StateKey.bag.rawValue: bag, StateKey.cursor.rawValue: cursor, StateKey.currentID.rawValue: currentID,
+            StateKey.lastPlayedID.rawValue: lastPlayedID, StateKey.sessionID.rawValue: sessionID, StateKey.history.rawValue: history, StateKey.needsNext.rawValue: needsNext,
         ]
-        value["webViewAlive"] = playerAlive
-        value["loadAttempts"] = attempts
+        value[StateKey.webViewAlive.rawValue] = playerAlive
+        value[StateKey.loadAttempts.rawValue] = attempts
         return value
     }
     var isBusy: Bool { playerAlive && !ready }
     init(playback: YouTubePlayback) { self.playback = playback }
-    func restore(_ settings: [String: Any]) {
-        index = max(0, settings["youtubeIndex"] as? Int ?? 0)
-        second = max(0, (settings["youtubeTime"] as? NSNumber)?.doubleValue ?? 0)
-        state["currentTime"] = second
-        if let saved = settings["youtubeShuffle"] as? [String: Any], saved["playlistID"] as? String == playlistID {
-            bag = saved["bag"] as? [String] ?? []
+    func restore(_ settings: YouTubeRestore) {
+        index = settings.index
+        second = settings.time
+        state.currentTime = second
+        if let saved = settings.shuffle, saved.playlistID == playlistID {
+            bag = saved.bag
             // Ignore malformed persisted permutations rather than repeat IDs.
             if Set(bag).count != bag.count { bag = [] }
-            cursor = min(bag.count, max(0, saved["cursor"] as? Int ?? 0))
-            currentID = saved["currentID"] as? String ?? ""
-            lastPlayedID = saved["lastPlayedID"] as? String ?? ""
-            sessionID = saved["sessionID"] as? String ?? ""
-            history = saved["history"] as? [String] ?? []
-            needsNext = saved["needsNext"] as? Bool ?? false
+            cursor = min(bag.count, max(0, saved.cursor))
+            currentID = saved.currentID
+            lastPlayedID = saved.lastPlayedID
+            sessionID = saved.sessionID
+            history = saved.history
+            needsNext = saved.needsNext
         }
     }
-    func handle(_ message: [String: Any]) {
-        let action = message["action"] as? String ?? "status"
-        if let url = message["playlistURL"] as? String,
+    func handle(_ message: AudioRequest) {
+        if let url = message.playlistURL,
             let parts = URLComponents(string: url), parts.scheme == "https",
             ["youtube.com", "www.youtube.com"].contains(parts.host ?? ""),
             let id = parts.queryItems?.first(where: { $0.name == "list" })?.value,
@@ -82,12 +77,12 @@ final class YouTubeAudioController {
             history = []
             sessionID = ""
         }
-        if let volume = message["volume"] as? NSNumber, volume.doubleValue.isFinite {
-            state["volume"] = min(100, max(0, volume.doubleValue))
+        if let volume = message.volume, volume.isFinite {
+            state.volume = min(100, max(0, volume))
         }
-        switch action {
-        case "play", "connect":
-            let requestedSession = message["sessionID"] as? String ?? ""
+        switch message.action {
+        case .play, .connect:
+            let requestedSession = message.sessionID ?? ""
             if requestedSession != sessionID {
                 sessionID = requestedSession
                 history = []
@@ -102,27 +97,27 @@ final class YouTubeAudioController {
                 skips = 0
                 create()
             } else if ready {
-                if needsNext { advance() } else { sendPlayerCommand("player.setVolume(\(state["volume"]!));player.playVideo()") }
+                if needsNext { advance() } else { sendPlayerCommand("player.setVolume(\(state.volume!));player.playVideo()") }
             }
-        case "pause", "stop":
+        case .pause, .stop:
             desiredPlaying = false
             if ready { sendPlayerCommand("player.pauseVideo()") }
-            state["playing"] = false
+            state.playing = false
             emit()
-        case "next", "previous":
+        case .next, .previous:
             guard ready else {
                 emit()
                 return
             }
             deadline = Date().addingTimeInterval(18)
-            if action == "previous" {
+            if message.action == .previous {
                 if history.last == currentID && history.count > 1 { history.removeLast() }
                 select(history.last ?? currentID)
             } else {
                 advance()
             }
-        case "volume": if ready { sendPlayerCommand("player.setVolume(\(state["volume"]!))") } else { emit() }
-        case "status": if !playerAlive { emit() } else { poll() }
+        case .volume: if ready { sendPlayerCommand("player.setVolume(\(state.volume!))") } else { emit() }
+        case .status: if !playerAlive { emit() } else { poll() }
         default: emit()
         }
     }
@@ -135,8 +130,8 @@ final class YouTubeAudioController {
         timer = nil
         playback.stop()
         playerAlive = false
-        state["playing"] = false
-        state["connected"] = false
+        state.playing = false
+        state.connected = false
         emit()
     }
     private func create() {
@@ -144,9 +139,9 @@ final class YouTubeAudioController {
         ready = false
         polling = false
         resumePending = true
-        state["connected"] = false
-        state["playing"] = false
-        state["error"] = "Conectando con YouTube…"
+        state.connected = false
+        state.playing = false
+        state.error = "Conectando con YouTube…"
         playerAlive = true
         deadline = Date().addingTimeInterval(playback.connectionTimeout)
         playback.load(playlistID)
@@ -202,8 +197,8 @@ final class YouTubeAudioController {
         }
         if !ready {
             ready = true
-            state["connected"] = true
-            state["error"] = ""
+            state.connected = true
+            state.error = ""
             if needsNext || !ids.contains(currentID) {
                 advance()
             } else {
@@ -219,12 +214,12 @@ final class YouTubeAudioController {
             } else {
                 desiredPlaying = false
                 sendPlayerCommand("player.pauseVideo()")
-                state["error"] = "No hay vídeos disponibles en esta lista."
+                state.error = "No hay vídeos disponibles en esta lista."
                 emit()
             }
             return
         }
-        if !resumePending && (info["ended"] as? Bool == true || info["playerState"] as? Int == 0) {
+        if !resumePending && (info["ended"] as? Bool == true || info[StateKey.playerState.rawValue] as? Int == 0) {
             advance()
             return
         }
@@ -235,8 +230,8 @@ final class YouTubeAudioController {
         // Loading returns time 0 and sometimes index -1. Do not overwrite the saved
         // position until the requested recording is actually ready to seek.
         if resumePending {
-            if [1, 2, 5].contains(info["playerState"] as? Int ?? -1), info["playlistIndex"] as? Int == index,
-                !(info["videoID"] as? String ?? "").isEmpty
+            if [1, 2, 5].contains(info[StateKey.playerState.rawValue] as? Int ?? -1), info[StateKey.playlistIndex.rawValue] as? Int == index,
+                !(info[StateKey.videoID.rawValue] as? String ?? "").isEmpty
             {
                 resumePending = false
                 sendPlayerCommand(
@@ -248,35 +243,40 @@ final class YouTubeAudioController {
             return
         }
         // Ignore the IFrame's automatic sequential transition; our selection owns order.
-        guard info["videoID"] as? String == currentID else { return }
+        guard info[StateKey.videoID.rawValue] as? String == currentID else { return }
         updatePlayback(info)
     }
 
     private func updatePlayback(_ info: [String: Any]) {
-        let playing = info["playerState"] as? Int == 1
+        let playing = info[StateKey.playerState.rawValue] as? Int == 1
         if playing {
             lastPlayedID = currentID
             if history.last != currentID { history.append(currentID) }
         }
         if playing {
             skips = 0
-            state["error"] = ""
+            state.error = ""
         }
         if desiredPlaying && !playing && Date() > deadline {
             connectionFailed()
             return
         }
         if playing { deadline = Date().addingTimeInterval(18) }
-        for key in ["currentTime", "duration", "volume", "trackName", "videoID", "playerState", "visibility", "muted"] {
-            state[key] = info[key]
+        state.currentTime = info[StateKey.currentTime.rawValue] as? Double
+        state.duration = info[StateKey.duration.rawValue] as? Double
+        state.volume = info[StateKey.volume.rawValue] as? Double
+        state.trackName = info[StateKey.trackName.rawValue] as? String
+        state.videoID = info[StateKey.videoID.rawValue] as? String
+        state.playerState = info[StateKey.playerState.rawValue] as? Int
+        state.visibility = info[StateKey.visibility.rawValue] as? String
+        state.muted = info[StateKey.muted.rawValue] as? Bool
+        if let id = info[StateKey.videoID.rawValue] as? String, !id.isEmpty {
+            state.videoURL = "https://www.youtube.com/watch?v=\(id)&list=\(playlistID)"
         }
-        if let id = info["videoID"] as? String, !id.isEmpty {
-            state["videoURL"] = "https://www.youtube.com/watch?v=\(id)&list=\(playlistID)"
-        }
-        state["playing"] = playing && desiredPlaying
+        state.playing = playing && desiredPlaying
         if !desiredPlaying && playing { sendPlayerCommand("player.pauseVideo()") }
-        index = max(0, info["playlistIndex"] as? Int ?? index)
-        second = max(0, (info["currentTime"] as? NSNumber)?.doubleValue ?? second)
+        index = max(0, info[StateKey.playlistIndex.rawValue] as? Int ?? index)
+        second = max(0, (info[StateKey.currentTime.rawValue] as? NSNumber)?.doubleValue ?? second)
         emit()
     }
 
@@ -322,12 +322,12 @@ final class YouTubeAudioController {
         second = time
         resumePending = true
         deadline = Date().addingTimeInterval(18)
-        state["currentTime"] = time
-        state["playing"] = false
-        state["videoID"] = id
+        state.currentTime = time
+        state.playing = false
+        state.videoID = id
         emit()
         sendPlayerCommand(
-            "playerError=0;playerEnded=false;player.setVolume(\(state["volume"]!));player.playVideoAt(\(target));\(desiredPlaying ? "" : "player.pauseVideo();")"
+            "playerError=0;playerEnded=false;player.setVolume(\(state.volume!));player.playVideoAt(\(target));\(desiredPlaying ? "" : "player.pauseVideo();")"
         )
     }
     func connectionFailed() {
@@ -335,7 +335,7 @@ final class YouTubeAudioController {
         let savedAttempts = attempts + 1
         destroy()
         attempts = savedAttempts
-        state["error"] = "Sin conexión con YouTube"
+        state.error = "Sin conexión con YouTube"
         emit()
         if retry {
             desiredPlaying = true

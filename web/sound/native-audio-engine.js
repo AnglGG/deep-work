@@ -1,7 +1,8 @@
+import { Channels } from '../shared/protocol.js';
 export function createNativeAudioEngine(bridge) {
   return {
     reportsPlayback: true,
-    request: (payload) => bridge.post('audio', payload),
+    request: (payload) => bridge.post(Channels.audio, payload),
     prepareSession() {},
     isPlaying: () => false,
     snapshot: (playback) => ({

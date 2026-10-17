@@ -1,3 +1,4 @@
+import { Commands } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
 import { clockText, hm } from '../shared/format.js';
 import { validDuration } from './session.js';
@@ -253,7 +254,7 @@ export function createSessionView({
       event.preventDefault();
       start();
     });
-    $('pause').addEventListener('click', () => command('toggle'));
+    $('pause').addEventListener('click', () => command(Commands.toggle));
     $('distraction').addEventListener('click', distraction);
     $('finish').addEventListener('click', finish);
   }

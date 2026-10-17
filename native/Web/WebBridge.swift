@@ -12,7 +12,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private var phase = "ready"
     private var clockTimer: Timer?
     var onImportRequest: () -> Void = {}
-    var onStatus: ([String: Any]) -> Void = { _ in }
+    var onStatus: (NativeStatus) -> Void = { _ in }
     var onLoaded: (() -> Void)?
 
     init(
@@ -37,7 +37,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         config.mediaTypesRequiringUserActionForPlayback = []
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
-        for name in ["store", "status", "audio", "calendar"] { controller.add(self, name: name) }
+        for channel in BridgeChannel.allCases { controller.add(self, name: channel.rawValue) }
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         audio.onChange = { [weak self] _ in
@@ -95,9 +95,9 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         info["requestId"] = audioRequestID
         callWeb("audioStatus", value: info)
     }
-    func handleAudio(_ request: [String: Any]) {
-        if request["sound"] as? String == "youtube" {
-            if !usingYouTube { audio.handle(["action": "pause"]) }
+    func handleAudio(_ request: AudioRequest) {
+        if request.sound == "youtube" {
+            if !usingYouTube { audio.handle(AudioRequest(action: .pause)) }
             usingYouTube = true
             youtube.handle(request)
         } else {
@@ -128,7 +128,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame else { return }
-        if message.name == "calendar", let request = message.body as? [String: Any] {
+        if message.name == BridgeChannel.calendar.rawValue, let request = message.body as? [String: Any] {
             calendar.handle(request) { [weak self] result in
                 var response = result
                 response["requestId"] = request["requestId"]
@@ -136,19 +136,21 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             }
             return
         }
-        if message.name == "audio", let request = message.body as? [String: Any] {
-            audioRequestID = request["requestId"] as? Int ?? audioRequestID
-            if request["action"] as? String == "import" { onImportRequest() } else { handleAudio(request) }
+        if message.name == BridgeChannel.audio.rawValue, let body = message.body as? [String: Any] {
+            let request = AudioRequest(body)
+            audioRequestID = request.requestId ?? audioRequestID
+            if request.action == .import { onImportRequest() } else { handleAudio(request) }
             return
         }
-        if message.name == "store", let text = message.body as? String {
+        if message.name == BridgeChannel.store.rawValue, let text = message.body as? String {
             do { try stateStore.write(text) } catch {
                 webView.evaluateJavaScript(
                     "window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil)
             }
-        } else if message.name == "status", let info = message.body as? [String: Any] {
-            phase = info["phase"] as? String ?? "ready"
-            onStatus(info)
+        } else if message.name == BridgeChannel.status.rawValue, let info = message.body as? [String: Any] {
+            let status = NativeStatus(info)
+            phase = status.phase
+            onStatus(status)
         }
     }
     func webView(
@@ -175,7 +177,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if self.usingYouTube {
-                    if self.youtube.snapshot["connected"] as? Bool == true { self.youtube.handle(["action": "status"]) }
+                    if self.youtube.snapshot["connected"] as? Bool == true { self.youtube.handle(AudioRequest(action: .status)) }
                 } else {
                     self.publishAudio()
                 }

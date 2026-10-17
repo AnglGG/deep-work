@@ -1,3 +1,5 @@
+import { Commands, CommandPrefixes, AudioActions } from './shared/protocol.js';
+import { Channels } from './shared/protocol.js';
 import { createNoticeView } from './shared/notice-view.js';
 import { createNavigationView } from './shared/navigation-view.js';
 import { nativeStatus } from './shared/native-status.js';
@@ -26,7 +28,7 @@ const { state, persist } = createStore({
   bridge,
   notify
 });
-const nativeAudio = bridge.has('audio');
+const nativeAudio = bridge.has(Channels.audio);
 
 window.addEventListener('storage-result', (event) => {
   if (event.detail) notify('No se ha podido guardar. Mantén la app abierta.');
@@ -185,7 +187,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     view('session');
     if (state.active) {
-      sessionActions.command('toggle');
+      sessionActions.command(Commands.toggle);
     } else start();
   } else if (
     event.metaKey &&
@@ -204,23 +206,23 @@ window.addEventListener('pagehide', () => pause('close'));
 window.nativePause = (reason, at) => pause(reason, at);
 
 function command(name) {
-  if (name.startsWith('music-track:')) {
+  if (name.startsWith(CommandPrefixes.musicTrack)) {
     state.settings.trackID = name.slice(12);
     chooseSound('music');
-    if (!isPlaying()) requestAudio('select', { trackID: state.settings.trackID });
+    if (!isPlaying()) requestAudio(AudioActions.select, { trackID: state.settings.trackID });
   }
-  if (name.startsWith('sound:')) chooseSound(name.slice(6));
-  if (name.startsWith('track:')) selectTrack(name.slice(6));
-  if (name === 'next' || name === 'previous') changeTrack(name);
-  if (name.startsWith('volume:')) {
+  if (name.startsWith(CommandPrefixes.sound)) chooseSound(name.slice(6));
+  if (name.startsWith(CommandPrefixes.track)) selectTrack(name.slice(6));
+  if (name === Commands.next || name === Commands.previous) changeTrack(name);
+  if (name.startsWith(CommandPrefixes.volume)) {
     state.settings.volume = Math.max(0, Math.min(100, Number(name.slice(7)) || 0));
     soundView.renderSettings();
-    requestAudio('volume');
+    requestAudio(AudioActions.volume);
     persist();
     renderClock();
   }
   sessionActions.command(name);
-  if (name === 'sound') toggleSound();
+  if (name === Commands.sound) toggleSound();
 }
 
 function totals() {

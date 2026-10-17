@@ -46,7 +46,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         verification?.attach(
             to: webView.configuration.userContentController, window: window, youtube: youtube, player: youtubePlayer,
             importMusic: { [weak self] in self?.bridge.importMusic($0) },
-            notchAction: { [weak self] in self?.notchAction($0) }, showWindow: { [weak self] in self?.showWindow() })
+            notchAction: { [weak self] value in
+                if let command = Command(wireValue: value) { self?.notchAction(command) }
+            }, showWindow: { [weak self] in self?.showWindow() })
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -69,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         youtubePlayer = YouTubePlayer(embeddedAPI: options.youtubeStub)
         youtube = YouTubeAudioController(playback: youtubePlayer.playback)
         youtubePlayer.onFailure = { [weak self] in self?.youtube.connectionFailed() }
-        if let settings = stateStore.settings { youtube.restore(settings) }
+        if let settings = stateStore.settings { youtube.restore(YouTubeRestore(settings)) }
     }
 
     private func loadStateJSON() -> String? {
@@ -117,13 +119,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         notch.enabled.toggle()
         notchMenuItem?.state = notch.enabled ? .on : .off
     }
-    func notchAction(_ action: String) {
-        if action == "open" {
+    func notchAction(_ action: Command) {
+        if action.wireValue == CommandName.open.rawValue {
             showWindow()
             return
         }
-        bridge.callWeb("command", value: action)
-        if action == "finish" { showWindow() }
+        bridge.callWeb("command", value: action.wireValue)
+        if action.wireValue == CommandName.finish.rawValue { showWindow() }
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         bridge.pause("close")

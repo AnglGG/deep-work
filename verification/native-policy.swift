@@ -1,0 +1,34 @@
+import Foundation
+
+@main
+struct NativePolicyVerification {
+    @MainActor
+    static func main() throws {
+        var checks: [[String: Any]] = []
+        func check(_ passed: Bool, _ name: String) {
+            checks.append(["name": name, "passed": passed])
+        }
+        let request = AudioRequest(["action": "play", "sound": "youtube", "volume": 23,
+                                    "trackID": "a", "playlistURL": "url", "sessionID": "s", "requestId": 7])
+        check(request.action == .play && request.sound == "youtube" && request.volume == 23 && request.trackID == "a"
+              && request.playlistURL == "url" && request.sessionID == "s" && request.requestId == 7,
+              "Audio request decodes every wire field at the edge")
+        let malformed = AudioRequest(["action": 7, "volume": "bad", "requestId": "bad"])
+        check(malformed.action == .status && malformed.volume == nil && malformed.requestId == nil,
+              "Malformed optional audio fields preserve legacy defaults")
+        let status = NativeStatus(["volume": "bad", "remaining": false, "tracks": [false]])
+        check(status.phase == "ready" && status.volume == 20 && status.remaining == nil && status.tracks.isEmpty,
+              "Status decode preserves per-field defaults and optional remaining")
+        check(Command(wireValue: "music-track:local:a")?.wireValue == "music-track:local:a"
+              && Command(wireValue: "sound:youtube")?.wireValue == "sound:youtube"
+              && Command(wireValue: "volume:37")?.wireValue == "volume:37", "Parameterized commands round trip")
+        let restore = YouTubeRestore(["youtubeIndex": -4, "youtubeTime": -20,
+                                      "youtubeShuffle": ["playlistID": "list", "bag": ["a", "b"], "cursor": 1]])
+        check(restore.index == 0 && restore.time == 0 && restore.shuffle?.bag == ["a", "b"],
+              "Persisted restore decodes and clamps position without changing JSON")
+        let result: [String: Any] = ["passed": checks.allSatisfy { $0["passed"] as? Bool == true }, "checks": checks]
+        try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
+            .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+        if result["passed"] as? Bool != true { exit(1) }
+    }
+}

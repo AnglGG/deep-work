@@ -5,6 +5,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../../web');
 const pure = [
   'shared/format.js',
+  'shared/protocol.js',
   'session/session.js',
   'session/session-actions.js',
   'progress/progress.js',
@@ -73,4 +74,18 @@ test('termination reports persistence failure before acknowledging completion', 
   const closing = source.slice(source.indexOf('func prepareForTermination'), source.indexOf('func callWeb'));
   assert.doesNotMatch(closing, /try\?/);
   assert.match(closing, /catch\s*\{[\s\S]*storage-result[\s\S]*completion\(\)/);
+});
+
+
+test('native consumers receive decoded requests status and commands', () => {
+  for (const file of ['Audio/audio.swift', 'YouTube/youtube.swift']) {
+    assert.match(nativeSource(file), /func handle\(_ message: AudioRequest\)/, file);
+    assert.doesNotMatch(nativeSource(file), /message\[/, file);
+  }
+  for (const file of ['StatusBar/StatusBarController.swift', 'Notch/notch.swift']) {
+    assert.match(nativeSource(file), /func update\(_ info: NativeStatus\)/, file);
+    assert.doesNotMatch(nativeSource(file), /info\[/, file);
+  }
+  assert.match(nativeSource('Notch/notch.swift'), /let act: \(Command\) -> Void/);
+  assert.match(nativeSource('YouTube/youtube.swift'), /func restore\(_ settings: YouTubeRestore\)/);
 });

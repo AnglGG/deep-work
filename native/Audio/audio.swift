@@ -76,39 +76,38 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
     private var indexURL: URL { directory.appendingPathComponent("music-index.json") }
     private var selectedTrack: Track? { tracks.first { $0.id == trackID } }
 
-    func handle(_ message: [String: Any]) {
-        let action = message["action"] as? String ?? "status"
-        if action != "status" { lastError = "" }
+    func handle(_ message: AudioRequest) {
+        if message.action != .status { lastError = "" }
         defer { emit() }
         do {
-            switch action {
-            case "status": break
-            case "play":
-                let requestedSound = message["sound"] as? String ?? sound
+            switch message.action {
+            case .status: break
+            case .play:
+                let requestedSound = message.sound ?? sound
                 guard ["white", "pink", "brown", "music"].contains(requestedSound) else {
                     throw failure("Sonido desconocido: \(requestedSound).")
                 }
-                if let requestedVolume = message["volume"] as? NSNumber { setVolume(requestedVolume.doubleValue) }
-                let suppliedID = message["trackID"] as? String ?? ""
+                if let requestedVolume = message.volume { setVolume(requestedVolume) }
+                let suppliedID = message.trackID ?? ""
                 let requestedID = suppliedID.isEmpty ? trackID : suppliedID
                 if requestedSound != sound || (requestedSound == "music" && requestedID != trackID) || player == nil {
                     try replacePlayer(sound: requestedSound, trackID: requestedID, playing: true)
                 } else if player?.play() != true {
                     throw failure("No se pudo iniciar la reproducción.")
                 }
-            case "pause": player?.pause()
-            case "stop":
+            case .pause: player?.pause()
+            case .stop:
                 player?.stop()
                 player?.currentTime = 0
-            case "volume":
-                guard let value = message["volume"] as? NSNumber else { throw failure("Falta el volumen.") }
-                setVolume(value.doubleValue)
-            case "select":
-                guard let id = message["trackID"] as? String else { throw failure("Falta la pista.") }
+            case .volume:
+                guard let value = message.volume else { throw failure("Falta el volumen.") }
+                setVolume(value)
+            case .select:
+                guard let id = message.trackID else { throw failure("Falta la pista.") }
                 try replacePlayer(sound: "music", trackID: id, playing: player?.isPlaying ?? false)
-            case "next", "previous":
-                try moveTrack(by: action == "next" ? 1 : -1, playing: player?.isPlaying ?? false)
-            default: throw failure("Acción de audio desconocida: \(action).")
+            case .next, .previous:
+                try moveTrack(by: message.action == .next ? 1 : -1, playing: player?.isPlaying ?? false)
+            default: throw failure("Acción de audio desconocida: \(message.actionName).")
             }
         } catch {
             lastError = error.localizedDescription

@@ -1,3 +1,4 @@
+import { Commands } from '../shared/protocol.js';
 import * as session from './session.js';
 export function createSessionActions({
   state, storage, sound, presentation, training, calendar, onChange,
@@ -33,9 +34,9 @@ export function createSessionActions({
     if (state.active?.phase === 'running' && now - lastCheckpoint > 15000) checkpoint(now);
   }
   function command(name) {
-    if (name === 'toggle') state.active?.phase === 'running' ? pause() : resume();
-    if (name === 'distraction') distraction();
-    if (name === 'finish') finish();
+    if (name === Commands.toggle) state.active?.phase === 'running' ? pause() : resume();
+    if (name === Commands.distraction) distraction();
+    if (name === Commands.finish) finish();
   }
   function start(objective = '') {
     if (state.active) return;

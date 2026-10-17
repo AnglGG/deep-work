@@ -1,3 +1,4 @@
+import { Channels } from '../shared/protocol.js';
 import { retargetPending, pendingSessions, eventSession } from './calendar.js';
 export function createCalendarClient({
   state,
@@ -17,13 +18,13 @@ export function createCalendarClient({
   function calendarRequest(action, extra = {}) {
     const run = () =>
       new Promise((resolve) => {
-        if (!bridge.has('calendar')) {
+        if (!bridge.has(Channels.calendar)) {
           resolve({ error: 'disponible en la app del Mac.' });
           return;
         }
         const requestId = ++calendarSequence;
         calendarWaiters.set(requestId, resolve);
-        bridge.post('calendar', { action, requestId, ...extra });
+        bridge.post(Channels.calendar, { action, requestId, ...extra });
       });
     const result = calendarChain.then(run);
     calendarChain = result.catch(() => {});

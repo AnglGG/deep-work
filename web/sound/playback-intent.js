@@ -1,17 +1,18 @@
+import { StateKeys, AudioActions } from '../shared/protocol.js';
 import { selectionPlan, isCurrentStatus, playbackPlaying, audioSettingsPatches } from './sound.js';
 export function createPlaybackIntent({ state, engine, persist, notify, onChange }) {
   let playAfterConnect = false;
   let audioRequest = 0,
     pendingPlayback = null,
     nativePlayback = {
-      playing: false,
-      tracks: [],
-      trackID: '',
-      trackName: '',
-      volume: 20,
-      error: '',
-      currentTime: 0,
-      duration: 0
+      [StateKeys.playing]: false,
+      [StateKeys.tracks]: [],
+      [StateKeys.trackID]: '',
+      [StateKeys.trackName]: '',
+      [StateKeys.volume]: 20,
+      [StateKeys.error]: '',
+      [StateKeys.currentTime]: 0,
+      [StateKeys.duration]: 0
     };
   function isPlaying() {
     return playbackPlaying(engine.reportsPlayback, pendingPlayback, nativePlayback, engine.isPlaying());
@@ -20,13 +21,13 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
   function requestAudio(action, extra = {}) {
     if (engine.reportsPlayback)
       engine.request({
-        action,
-        sound: state.settings.sound,
-        volume: state.settings.volume,
-        trackID: state.settings.trackID,
-        playlistURL: state.settings.youtubeURL,
-        sessionID: state.active?.id || '',
-        requestId: ++audioRequest,
+        [StateKeys.action]: action,
+        [StateKeys.sound]: state.settings.sound,
+        [StateKeys.volume]: state.settings.volume,
+        [StateKeys.trackID]: state.settings.trackID,
+        [StateKeys.playlistURL]: state.settings.youtubeURL,
+        [StateKeys.sessionID]: state.active?.id || '',
+        [StateKeys.requestId]: ++audioRequest,
         ...extra
       });
   }
@@ -53,8 +54,8 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
     playAfterConnect = false;
     stopSound();
     state.settings.sound = sound;
-    requestAudio('status');
-    if (plan.selectTrack) requestAudio('select');
+    requestAudio(AudioActions.status);
+    if (plan.selectTrack) requestAudio(AudioActions.select);
     if (state.active) state.active.audioPaused = false;
     if (wasPlaying || state.active?.phase === 'running') playSound();
     persist();
@@ -64,14 +65,14 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
   function musicImported(info) {
     if (info.trackID) state.settings.trackID = info.trackID;
     chooseSound('music');
-    if (info.trackID) requestAudio('select', { trackID: info.trackID });
+    if (info.trackID) requestAudio(AudioActions.select, { trackID: info.trackID });
     onChange({ imported: true, scope: 'import' });
     if (info.message) notify(info.message);
   }
 
   function selectTrack(id) {
     state.settings.trackID = id;
-    requestAudio('select', { trackID: id });
+    requestAudio(AudioActions.select, { trackID: id });
     persist();
     onChange({ scope: 'music' });
   }
@@ -84,7 +85,7 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
     if (state.settings.sound === 'silent') { stopSound(); return; }
     if (engine.reportsPlayback) {
       pendingPlayback = true;
-      requestAudio('play');
+      requestAudio(AudioActions.play);
       onChange({});
     } else return engine.play();
   }
@@ -93,7 +94,7 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
     if (engine.reportsPlayback) {
       pendingPlayback = false;
       nativePlayback.playing = false;
-      requestAudio('pause', { managedOnly });
+      requestAudio(AudioActions.pause, { managedOnly });
       onChange({});
     } else engine.pause();
   }
@@ -111,17 +112,17 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
   }
   function connect() {
     playAfterConnect = state.active?.phase === 'running' && !state.active.audioPaused;
-    requestAudio('connect');
+    requestAudio(AudioActions.connect);
   }
   function changeVolume() {
-    if (engine.reportsPlayback) requestAudio('volume');
+    if (engine.reportsPlayback) requestAudio(AudioActions.volume);
     else engine.changeVolume();
   }
   return {
     isPlaying, requestAudio, audioStatus, chooseSound, musicImported, selectTrack, changeTrack,
     playSound, stopSound, toggleSound, connect, changeVolume,
     prepareSession: () => engine.prepareSession(),
-    finish: () => { stopSound(); requestAudio('stop'); },
+    finish: () => { stopSound(); requestAudio(AudioActions.stop); },
     audioSnapshot: () => engine.snapshot(nativePlayback),
     getPlayback: () => nativePlayback
   };

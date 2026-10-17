@@ -16,7 +16,7 @@ final class NotchVerification {
             "phase": "running", "remaining": "18:24", "progress": 0.59, "objective": "Escribir el capítulo 3 del TFG",
             "worked": "26 min", "audio": true, "interruptions": 0,
         ]
-        controller.update(info)
+        controller.update(NativeStatus(info))
         func capture(_ name: String) {
             guard let screen = NotchController.targetScreen() else { return }
             let top = screen.frame
@@ -38,7 +38,7 @@ final class NotchVerification {
                 controller.model.expanded = false
                 var paused = info
                 paused["phase"] = "paused"
-                controller.update(paused)
+                controller.update(NativeStatus(paused))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     capture("paused")
                     let frame = controller.debugFrame

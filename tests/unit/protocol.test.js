@@ -26,3 +26,17 @@ test('native status retains exact wire shape including ready defaults', () => {
     trackName: '', tracks: [], trackID: '', audioError: false
   });
 });
+
+const fs = require('node:fs');
+const path = require('node:path');
+const protocol = require('../../web/shared/protocol.js');
+test('JS and Swift use identical channel action command sound and state vocabulary', () => {
+  const swift = fs.readFileSync(path.resolve(__dirname, '../../native/Protocol/BridgeProtocol.swift'), 'utf8');
+  for (const [js, native] of Object.entries({ Channels: 'BridgeChannel', AudioActions: 'AudioAction',
+    Commands: 'CommandName', CommandPrefixes: 'CommandPrefix', StateKeys: 'StateKey', Sounds: 'SoundName' })) {
+    const body = swift.match(new RegExp(`enum ${native}: String, CaseIterable \\{([^}]+)\\}`))[1];
+    const values = [...body.matchAll(/case [`\w]+ = "([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(values.sort(), Object.values(protocol[js]).sort(), js);
+    assert.equal(new Set(values).size, values.length, native);
+  }
+});

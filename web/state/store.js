@@ -1,19 +1,21 @@
+import { StateKeys, Sounds } from '../shared/protocol.js';
+import { Channels } from '../shared/protocol.js';
 import { validSound } from '../sound/sound.js';
 const initial = {
-  version: 1,
-  settings: {
+  [StateKeys.version]: 1,
+  [StateKeys.settings]: {
     minutes: 45,
-    sound: 'white',
-    trackID: '',
-    youtubeURL: 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',
-    volume: 20,
+    [StateKeys.sound]: 'white',
+    [StateKeys.trackID]: '',
+    [StateKeys.youtubeURL]: 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',
+    [StateKeys.volume]: 20,
     pauseSound: true,
     dailyGoalMin: 180,
     calendarEnabled: false,
     calendarID: ''
   },
-  sessions: [],
-  active: null
+  [StateKeys.sessions]: [],
+  [StateKeys.active]: null
 };
 
 export function loadState(nativeState, readStored) {
@@ -47,7 +49,7 @@ export function createStore({ nativeState, storage, bridge, notify }) {
   function persist() {
     try {
       const serialized = JSON.stringify(state);
-      if (bridge.has('store')) bridge.post('store', serialized);
+      if (bridge.has(Channels.store)) bridge.post(Channels.store, serialized);
       else storage.setItem('deep-work-v1', serialized);
     } catch {
       notify('No se ha podido guardar. Mantén la app abierta.');

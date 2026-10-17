@@ -1,10 +1,11 @@
+import { StateKeys, Sounds } from '../shared/protocol.js';
 export const SOUND_NAMES = {
-  brown: 'Ruido marrón',
-  pink: 'Ruido rosa',
-  white: 'Ruido blanco',
-  music: 'Música',
-  youtube: 'YouTube',
-  silent: 'Silencio'
+  [Sounds.brown]: 'Ruido marrón',
+  [Sounds.pink]: 'Ruido rosa',
+  [Sounds.white]: 'Ruido blanco',
+  [Sounds.music]: 'Música',
+  [Sounds.youtube]: 'YouTube',
+  [Sounds.silent]: 'Silencio'
 };
 
 export function validSound(sound) {
@@ -34,8 +35,8 @@ export function audioSettingsPatches(settings, info) {
     patches.push({ trackID: info.trackID });
   if (info.engine === 'youtube' && info.playlistIndex !== undefined) {
     patches.push({
-      youtubeIndex: info.playlistIndex,
-      youtubeTime: info.resumeTime,
+      [StateKeys.youtubeIndex]: info.playlistIndex,
+      [StateKeys.youtubeTime]: info.resumeTime,
       ...(info.shuffle ? { youtubeShuffle: info.shuffle } : {})
     });
   }
