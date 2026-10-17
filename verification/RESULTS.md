@@ -956,3 +956,121 @@ Copia local: `runtime/fast-verify/usage.json`; comando y retorno en
 `usage-audit-meta.json`, salida en `usage-audit.log` del mismo directorio.
 Ventana compartida: puede incluir trabajos simultáneos; no atribuye consumo
 individual ni acredita ahorro de cuota.
+
+
+## Cronómetro — 18/10/2026
+
+Inicio del encargo: `2026-10-17T23:26:01Z`. Responsable: Sol, implementación,
+revisión y comprobación en este hilo; coordinación indicada en el encargo: Claude.
+Sin delegación, conforme a la restricción del repositorio. Base `cd08bf6`; se
+creó `feat/stopwatch` porque la copia recibida estaba limpia en `main`.
+
+### Comportamiento y decisiones
+
+- Selector discreto de botones nativos con `aria-pressed`, foco común, bloqueo
+  mientras hay sesión (incluida pausa), modo persistido y duración del temporizador
+  conservada aparte. Sin modo equivale a temporizador.
+- Cronómetro M:SS / H:MM:SS, arco de una vuelta por hora y un punto `--muted` de
+  radio 2,4 por hora, repartidos en las doce posiciones desde arriba. El reposo
+  no admite edición, arrastre, rueda ni teclado.
+- Cierre reutiliza guardado confirmado, Hoy, historial, progreso, nota, Deshacer
+  y cola de Calendario, también para sesiones inferiores a un segundo: no había
+  umbral mínimo en el temporizador. El modo queda en datos/exportación; se conserva
+  la lista sin etiquetas adicionales.
+- Límite de 12 horas efectivas: cierre único y fecha de finalización corregida
+  al instante del límite si el tick llega tarde. Una pausa recibida en el límite
+  también termina el bloque. No hay alarma ni petición de atención nativa.
+- Cierre de ventana, salida normal y suspensión pausan igual que el temporizador.
+  Una pausa se restaura sin contar la ausencia. Un cronómetro persistido en marcha
+  tras salida inesperada conserva su marca temporal y recupera ese tramo; si ha
+  llegado al límite, la misma máquina de sesión lo cierra al restaurar.
+
+### Iteraciones y retrabajo
+
+- `node --test tests/unit/` → 1 inicial, 52/53: la expectativa exacta del protocolo
+  necesitaba incluir el nuevo campo opcional `mode`; se actualizó y añadió
+  cobertura de migración, formato, pausa, cierre corto, límite y estado nativo.
+- `zsh scripts/check.sh --group stopwatch` → 1, run
+  `20261017-232930-756251-7bc7e4a9`, 95 checks completos, 17,15 s. Los recorridos
+  y reinicios pasaron; falló la primera aserción visual porque `[data-mode]`
+  también seleccionaba el body. Se acotaron las consultas a `button[data-mode]`.
+- Mismo comando → 0, run `20261017-233006-656456-40145e69`, 251 checks, 12,62 s.
+- Última iteración: mismo comando → 0, run `20261017-233049-007765-3ca1b02a`,
+  **252 checks (67 unit/herramientas + 185 stopwatch), 12,84 s**. Añade regresión
+  de pausa en el límite y captura de 2:17:23 para ver ambos puntos sin que la
+  cabeza coincida con uno de ellos. No se descartaron intentos fallidos.
+
+### Revisión visual y accesibilidad
+
+Impeccable en modo Operate, refinamiento del dial existente; también se aplicaron
+las pautas de accessibility. Detector de fuentes sobre `web/index.html`,
+`web/session/session-view.js` y `web/style.css` → 0, sin hallazgos; resultado
+`runtime/stopwatch-evidence/design-audit.json`. El detector renderizado por CDP
+no se ejecutó: WKWebView no expone ese transporte. La evidencia renderizada
+procede del harness WKWebView aislado, con comprobación de geometría, foco
+programático y contraste calculado, más revisión visual del modelo.
+
+Se revisaron personalmente reposo claro compacto, marcha oscura normal, horas
+oscuras compactas y foco claro normal. El selector mantiene menor peso que el
+reloj; los dos puntos de hora quedan pequeños y separados de la cabeza en la
+captura de 2:17:23. El foco se comprueba con `[data-verification-focus]`, como
+requiere la ventana oculta. La matriz cubre 16 combinaciones: claro/oscuro,
+420×520/560×660, reposo/marcha/horas/foco. No es un ensayo de usabilidad.
+
+### Límites
+
+No se ejecutaron EventKit/TCC real, YouTube en red, escucha física, suspensión
+física/reinicio del Mac, ratón/teclado globales, vibración ni VoiceOver. El
+selector conserva la activación de teclado propia de botones HTML; la prueba
+oculta sintetiza la activación y comprueba foco/semántica, no pulsaciones físicas.
+Las 12 horas se simularon con reloj falso. Calendario usa el backend nativo fake;
+menú se inspecciona invisible y notch se alimenta mediante su controlador real
+desactivado y se renderiza fuera de pantalla. No se abrió la app instalada,
+no se escribió su estado ni se tocaron verified/installed, permisos o llavero.
+Sin merge ni push.
+
+Además se inspeccionaron los renders fuera de pantalla
+`notch-snapshots/notch-stopwatch-expanded.png` (2:05:01) y
+`notch-snapshots/notch-stopwatch-long.png` (11:59:59). Las cifras caben
+en el dial desplegado y la cápsula compacta. Contraste observado del texto
+secundario del selector: **5,106:1 claro / 5,470:1 oscuro**.
+
+### Puerta final
+
+Sobre los commits `8382439` (producto y reglas) y `eff1150` (verificación):
+
+- `zsh scripts/build.sh && zsh scripts/verify.sh --jobs 2` → **0**. Build completa
+  y firma → 0; verificación → **0, 1346 checks, 363,18 s**, run
+  `20261017-233137-243068-ad75a1ae`. No se cronometró la build por separado.
+- 16 grupos: unit 67, core 109, appearance 452, premium-dial 152, stopwatch 185,
+  audio 19, motion 17, music 25, custom 35, custom-ready 5, youtube 59,
+  youtube-shuffle 26, calendar 105, native-audio 42, native-policy 47 y
+  notch-snapshots 1.
+- Guarda de arquitectura incluida en los 60 tests Node; además 7 de herramientas.
+  Las huellas de fuentes y harness permanecieron iguales durante la ejecución.
+- Auditoría final de 97 informes WKWebView → 0: sin activación, status item
+  invisible, salida nativa silenciada y ganancia cero.
+  `runtime/stopwatch-evidence/isolation-audit.json`.
+- `codesign --verify --deep --strict 'build/Deep Work.app'` → 0. Authority
+  `Apple Development: Ángel Gallego (FYT3CY62ZP)`, conservada; detalle en
+  `runtime/stopwatch-evidence/signature.txt`. Copias de pruebas ad-hoc aisladas.
+- `git diff --check` → 0. Los commits posteriores a la suite solo documentan
+  evidencia; no cambian producto ni harness.
+
+Capturas finales, bajo `runtime/20261017-233137-243068-ad75a1ae/stopwatch/stopwatch-matrix/`:
+
+- `light-compact-ready/stopwatch-appearance.png`
+- `dark-normal-running/stopwatch-appearance.png`
+- `dark-compact-hours/stopwatch-appearance.png`
+- `light-normal-focus/stopwatch-appearance.png`
+
+Las cuatro coinciden por SHA-256 con las capturas revisadas de la última
+iteración; comparación en `runtime/stopwatch-evidence/capture-comparison.json`.
+También se abrió la captura final de reposo claro para confirmar su aspecto.
+
+Medidor local → **0**, resultado `passed`, ventana UTC
+`2026-10-17T23:26:01Z` → `2026-10-17T23:38:17Z`. JSON:
+`/Users/angelgallegogueto/.t3/usage-audits/deep-work-stopwatch-20261017T233817Z.json`.
+Comando literal, retorno y salida en `runtime/stopwatch-evidence/usage-audit-meta.json`
+y `usage-audit.log`. Ventana potencialmente compartida: no se atribuye su consumo
+individualmente a esta tarea ni se afirman ahorros.
