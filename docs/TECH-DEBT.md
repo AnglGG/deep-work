@@ -56,7 +56,7 @@ Fase 1 conservada como baseline. El encargo web de fases 2–5 autorizó: organi
 ## Límites de la extracción web
 
 - Contrato global y estado mutable expuesto: conservados deliberadamente para Swift y verification; no los consumen los núcleos puros.
-- Algunas factories tienen una lista amplia de callbacks por la coordinación heredada del render. No hay service locator ni DI container. Reducir esa superficie es deuda de simplicidad; no justifica cambiar comportamiento en esta iteración.
+- Algunas vistas conservan una lista amplia de callbacks por la coordinación heredada del render. La ronda 1 reduce sesión a adapters de dominio y sonido a un único onChange, sin service locator ni DI container. Cualquier reducción adicional debe conservar el orden de efectos caracterizado.
 - El generador WebAudio sigue en el adaptador de sonido, con su algoritmo original; el audio nativo y EventKit siguen en Swift, ahora separados por dominio y con el fixture fuera de Calendar.
 - El ajuste mínimo de `native/main.swift` sirve módulos desde el bundle y sincroniza el arranque de verify. La continuación nativa extrae ese handler a Web/ y organiza las responsabilidades restantes.
 
@@ -73,3 +73,16 @@ Fase 1 conservada como baseline. El encargo web de fases 2–5 autorizó: organi
 | NAT-07 | La suite completa del 2026-10-17 (`verification/runtime/20261017-160140-071182/native-audio`) falló una vez en «white: real native playback clock advances with volume zero» con «No se pudo iniciar la reproducción.» (bundled:A.wav). El mismo binario pasó el grupo aislado 3 veces (42 checks). | Intermitencia probable de AVAudioPlayer al arrancar bajo la carga de la suite completa; no se ha demostrado la causa ni cambiado tiempos o reintentos. Abierta. |
 
 Estos registros son observaciones o hipótesis explícitas, no autorización para corregir comportamiento. La suite offline no cubre EventKit/YouTube reales, paneles de archivos ni errores reales de disco.
+
+
+## Ronda 1: módulos web más profundos
+
+- Q1 resuelto como estructura: eliminado `selectionPlan.play`, muerto porque la selección debe volver a consultar la fase después de pausar sonido. La prueba conserva esa reentrada.
+- Q2 resuelto como conducta en commit propio: `discardReview` comprueba active antes de construir discarded/leer el borrador. Prueba roja anterior al cambio y verde posterior; tras la extracción recibe el borrador como argumento y no consulta el DOM.
+- C1 resuelto en este alcance: sesión dueña del fin/checkpoint y alternancia de pausa; adapters con nombre de dominio, snapshots y pruebas con reloj falso. La compatibilidad conserva helpers de observación/checkpoint además de las acciones; no se oculta el store mutable público ni se cambia el protocolo.
+- C3 aplicado: intención y estado de peticiones localizados, engines NativeBridge/WebAudio y un único aviso de cambio. El alcance parcial/completo del aviso conserva el orden de efectos y los renders que pueden provocar fin; no se agrupan ni difieren peticiones nativas.
+- C5 aplicado: retirados aliases globales sin consumidores, dayKey/days y escritura directa de volumen en main (la pinta sound-view). Se preservan state, $, animateDial, nativeAudio, source, audioContext, nativePause y deepWork.
+- **WEB-05 — duplicación de ruido, pendiente deliberadamente**: `web/sound/web-audio-engine.js:4` y `native/Audio/audio.swift:290` generan ruido/normalizan el bucle por separado. No unificar en esta ronda; exigir equivalencia de señal y decisión de ownership antes de moverlo. No hay defecto de señal demostrado.
+- Pruebas detectaron y corrigieron durante el refactor la captura prematura de `Date.now` (`session-actions.js:4`): ocultaba el avance de reloj de verification. Fallo de core conservado en `20261017-172016-947425`; repetición de core/motion verde en `20261017-172053-852962`. Hay regresión unitaria dedicada; no es una rareza de producto aceptada.
+
+WEB-01–04 y NAT-01–07 permanecen abiertas sin cambiar conducta, tiempos ni reintentos. Protocolo web↔native, diccionarios y Swift quedan para ronda 2. La suite silenciosa sigue sin acreditar YouTube/EventKit reales, salida audible ni app instalada. La generación WebAudio se ha movido literalmente; la suite nativa ejercita el engine NativeBridge y los tests unitarios usan un engine local falso, sin afirmar una escucha o ejecución WebAudio real.

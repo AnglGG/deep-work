@@ -1,6 +1,6 @@
 # Arquitectura de Deep Work
 
-La web se organiza por dominio, con reglas puras, adaptadores y vistas dentro de cada dominio. `main.js` es la raíz de composición: carga el store, conecta callbacks entre dominios, registra órdenes/atajos y tick, y publica el contrato con Swift. No hay bundler, npm, clases de servicio ni contenedor de dependencias.
+La web se organiza por dominio, con reglas puras, adaptadores y vistas dentro de cada dominio. `main.js` es la raíz de composición: carga el store, conecta callbacks entre dominios, registra órdenes/atajos, delega el tick y publica el contrato con Swift. No hay bundler, npm, clases de servicio ni contenedor de dependencias.
 
 ## Mapa de dominios y capas
 
@@ -22,15 +22,16 @@ web/
   calendar/
     calendar.js / calendar-client.js / calendar-view.js
   sound/
-    sound.js / sound-player.js / sound-view.js
+    sound.js / playback-intent.js
+    sound-player.js / native-audio-engine.js / web-audio-engine.js / sound-view.js
 ```
 
 | Dominio | Reglas independientes del entorno | Adaptación y presentación |
 |---|---|---|
-| Sesión | Transiciones que devuelven datos nuevos; elapsed, revisión, validación decimal 1–1440; reloj recibido como argumento | Actions conserva identidad del objeto activo y orden de efectos. Vistas controlan editor, dial, revisión y foco interno de WKWebView |
+| Sesión | Transiciones que devuelven datos nuevos; elapsed, revisión, validación decimal 1–1440; reloj recibido como argumento | Actions controla ciclo, fin, checkpoint y pausa con reloj inyectado; conserva identidad y orden de efectos. Vistas pintan snapshots y controlan editor, revisión y foco interno de WKWebView |
 | Progreso | Fechas locales, siete días, totales, entrenamiento, objetivos recientes y exportación con reloj explícito | Historial, gráfico, meta y borrado/deshacer; sincronización inyectada |
 | Calendario | Selección del destino pendiente, selección de escrituras y datos de sesión que recibe EventKit | Cliente serializa solicitudes, reintentos y tombstones; vista muestra selección y avisos |
-| Sonido | Selección, intención de reproducción, rechazo de estados obsoletos y preferencias persistidas | Player adapta audio nativo/WebAudio/YouTube y conserva generación de ruido; vista gestiona biblioteca, controles y errores |
+| Sonido | Selección, intención de reproducción, rechazo de estados obsoletos y preferencias persistidas | Playback intent controla pending, respuestas obsoletas y reproducción tras conectar; engines NativeBridge/WebAudio ejecutan; vista gestiona biblioteca, controles y errores |
 | Estado | Forma inicial y migración en `loadState`, sin consultar globals | `createStore` recibe almacenamiento y puente; persiste en store nativo o clave `deep-work-v1` |
 | Shared | Formato y presentador del estado nativo | `$`, navegación, aviso/deshacer y transporte nativo |
 
@@ -38,7 +39,7 @@ La construcción del evento (título, notas, fechas y búsqueda por identificado
 
 ## Regla de dependencias
 
-Los módulos `session.js`, `progress.js`, `sound.js`, `calendar.js` y `shared/format.js` no conocen DOM, window, almacenamiento, WebKit ni adaptadores. Reciben datos y, cuando procede, `now`; devuelven datos. Las vistas importan utilidades puras/DOM y reciben acciones como callbacks desde main. No importan clientes ni players. Los adaptadores importan reglas, nunca al revés. `native-bridge.js` es el único acceso a `webkit` de toda la web.
+Las reglas de `session.js`, `progress.js`, `sound.js`, `calendar.js` y `shared/format.js` no conocen DOM, window, almacenamiento, WebKit ni adaptadores. Las reglas reciben datos y, cuando procede, `now`; devuelven datos. Los controllers `session-actions.js` y `playback-intent.js` reciben adapters de efectos explícitos y no acceden directamente al entorno ni importan sus implementaciones. La misma guarda de arquitectura los protege. Las vistas importan utilidades puras/DOM y reciben acciones como callbacks desde main. No importan clientes ni players. Los adaptadores importan reglas, nunca al revés. `native-bridge.js` es el único acceso a `webkit` de toda la web.
 
 `tests/unit/architecture.test.js` protege estas dependencias y el acceso único al puente. El estado mutable compartido se mantiene en las capas externas por compatibilidad: los consumidores del contrato pueden modificar `deepWork.state`. Las funciones puras no lo capturan.
 
@@ -46,7 +47,7 @@ Los módulos `session.js`, `progress.js`, `sound.js`, `calendar.js` y `shared/fo
 
 `window.deepWork` conserva exactamente state, audio, elapsed, checkpoint, tick, command, exportText, suggestion, audioStatus, musicImported, calendarResult, calendarRequest, syncCalendar y configureCalendar, con getters para state y audio. Swift invoca esas funciones a través de `callWeb`; `window.nativePause` conserva el callback de suspensión/cierre.
 
-`main.js` publica explícitamente las funciones antes globales y getters de state, nativeAudio, source y audioContext que usan los scripts de verificación. Los scripts `verification/*.js` no se han renombrado ni adaptado. La exposición global es solo una frontera de compatibilidad; los módulos se comunican por imports y callbacks, sin consultarla.
+`main.js` publica únicamente `$` y `animateDial`, más getters de `state`, `nativeAudio`, `source` y `audioContext` para los scripts de verificación. `nativePause` y el contrato `deepWork` se conservan completos. Los scripts `verification/*.js` no se han renombrado ni adaptado. La exposición global es solo una frontera de compatibilidad; los módulos se comunican por imports y callbacks, sin consultarla.
 
 ## Violaciones restantes y límites
 
@@ -132,3 +133,19 @@ Las rarezas NAT-01–06 se conservan en TECH-DEBT. WEB-04 sigue abierta; NAT-04 
 ### Evidencia de cierre nativo
 
 Build y suite completa sobre el código final: código 0, **414 checks**, `verification/runtime/20261017-155133-969786/`; una sola completa, sin retry. Los dos checks nuevos protegen las fronteras Swift. Auditoría de 27 informes: sin activación, item invisible, audio silenciado y ganancia cero. Nueve capturas del notch fuera de pantalla y prueba AVFoundation sin cambiar el volumen del sistema. Main 490 → 9 líneas; clase AppDelegate 450 → 149 más extensión de menús/paneles (93). Véanse RESULTS y el plan para pasos, commits y límites.
+
+## Ronda 1: módulos web más profundos
+
+Base `b3249a3`, rama `refactor/deepen-modules`. Swift y el protocolo web↔native quedan para ronda 2. No hay dependencias nuevas.
+
+- **Session module (`session-actions.js`)**: `start(objective)`, `pause(reason, at)`, `resume()`, `finish()`, `continueWorking(draft)`, `saveReview(quality, result)`, `discardReview(draft)` y `command(name)` concentran el ciclo. `tick(now)` detecta fin y aplica checkpoint al superar estrictamente 15 000 ms. `snapshot(now)`, `refresh(now, clockOnly)`, `elapsed(at)` y `checkpoint(now)` permiten pintar y conservar el contrato heredado. `endBlock` queda dentro de las transiciones, sin exposición al caller. `onChange({active, elapsed, remaining}, clockOnly)` entrega la misma identidad activa; no es una copia inmutable del store público.
+- **Adapters de sesión**: storage guarda; sound prepara/inicia/pausa/termina; presentation presenta transiciones, aviso y deshacer; training calcula sugerencia; calendar sincroniza. Reloj e identificador son inyectables. Los valores de objetivo y revisión llegan desde main; el module no consulta DOM ni conoce `nativeAudio`. La vista no decide el fin ni envía estado nativo. Atajo, botón y command de pausa cruzan `command('toggle')`.
+- **Playback intent (`playback-intent.js`)**: selección, play/pause/toggle, conexión, pista, volumen y recepción de estado. Posee request ID, pending y play-after-connect; mantiene los payloads, el orden pause/status/select/play y las dos fronteras de persistencia existentes. Inyecta un engine y un único `onChange(change)`; los cambios distinguen presentación parcial/completa para conservar los puntos donde refrescar el reloj puede terminar la sesión.
+- **Seam de engine con dos adapters reales**: NativeBridge (`native-audio-engine.js`) entrega mensajes y snapshots del motor que confirma estado; WebAudio (`web-audio-engine.js`) conserva contexto, fuente, ganancia, buffers y generación original. `reportsPlayback` describe si el engine confirma por respuestas asíncronas o expone reproducción local; la intención conserva esa diferencia heredada. `sound-player.js` compone engine e intención y ofrece los getters de compatibilidad. No se comparte ruido con Swift.
+- **Globales**: búsqueda por nombre con `rg` en verification, native/Verification y tests antes de retirar alias; las coincidencias de funciones importadas, métodos, texto y variables locales no requieren globales. `verification/audio.js` sí usa `state` global, además de las referencias indicadas en la revisión. Se preserva. Verification usa ocho funciones de `deepWork` (elapsed, checkpoint, command, exportText, suggestion, calendarRequest, syncCalendar y configureCalendar), además de state/audio. El contrato completo conserva sus doce funciones, incluidas las respuestas que consume Swift.
+
+Deletion test (juicio de diseño): borrar Session devuelve ciclo, reloj, checkpoint y pausa a main/vista; borrar Playback intent reparte pending, obsolescencia y conexión entre callers/engines. Ambos aportan locality y leverage. Los factories de composición no se presentan como módulos profundos. Las seam de efectos tienen adapter de producción y falso de pruebas; la seam de engine tiene dos implementaciones de producción.
+
+Protección nueva: pruebas de acciones con reloj/adapters falsos (identidad, tiempos, orden, pausa forzada/manual, borrador/deshacer, guardado, checkpoint y fin); pruebas de intención con engine falso (obsolescencia, reconexión, cancelación y engine local). La guarda de arquitectura incorpora ambos controllers. Los escenarios WKWebView permanecen intactos; véase RESULTS para ejecución final y límites.
+
+Puerta final de ronda 1 comprobada: una suite completa, código 0, 423 checks sobre `c481c41`, `verification/runtime/20261017-172629-507285/`; 27 informes inactivos/silenciados y nueve capturas offscreen. Sin retry ni reproducción de NAT-07. Resultados completos y límites en RESULTS.

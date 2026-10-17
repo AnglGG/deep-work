@@ -274,3 +274,46 @@ Antes de la puerta final: 27 unitarias verdes (incluidas dos guardas nativas). L
 - `b17eeb8`: `native/Audio/audio.swift` se compila desde su dominio y se elimina el enlace simbólico; unit 27 verdes.
 - Primera completa tras `b17eeb8`: **falló** en native-audio («white: real native playback clock advances with volume zero», «No se pudo iniciar la reproducción.»), `verification/runtime/20261017-160140-071182/`. El grupo aislado con el mismo binario pasó 3 veces (42 checks). Registrado como NAT-07.
 - Segunda completa, mismo HEAD: **código 0, 414 checks**, `verification/runtime/20261017-162243-522164/`.
+
+## Ronda 1: módulos web más profundos
+
+Base main `b3249a3`; trabajo local en `refactor/deepen-modules`. Q1 es estructura; Q2 es conducta en commit separado con prueba roja antes del cambio. C1 y C3 se caracterizaron antes de mover conducta. Sin delegación, cambios Swift, instalación, push, merge ni pruebas live. `scripts/build.sh` solo reconstruyó la app de desarrollo; no se escribieron datos personales, `build/verified/` ni `build/installed-*`.
+
+Todos los IDs siguientes son subdirectorios de `verification/runtime/`. Las iteraciones unitarias se ejecutaron mediante `zsh scripts/verify.sh unit`; las candidatas e2e tuvieron build previo mediante `zsh scripts/build.sh` (código 0). No se cambiaron el runner, los scripts de verificación, los tiempos ni los reintentos.
+
+| Paso / comando | Run ID | Resultado |
+|---|---|---|
+| Q1, unit | `20261017-171823-290375` | código 0, 27 checks |
+| Primer intento Q2, unit | `20261017-171831-324932` | código 0, 27 checks: todavía no incluía el archivo nuevo en index; no se usa como prueba de Q2 |
+| Q2 rojo, unit con archivo registrado | `20261017-171839-304607` | código 1: 1 de 28 falla por leer review sin sesión; `unit.tap` conserva el fallo |
+| Q2 verde, unit | `20261017-171844-252190` | código 0, 28 checks |
+| C1 caracterización, unit | `20261017-171903-718858` | código 0, 30 checks |
+| C1 extracción, unit | `20261017-172001-040264` | código 0, 32 checks |
+| C1, `zsh scripts/verify.sh core motion` | `20261017-172016-947425` | código 1, restore «Target completion opens review»; no llegó a motion |
+| C3 caracterización, unit | `20261017-172029-538964` | código 0, 33 checks |
+| C1 reloj corregido, `zsh scripts/verify.sh core motion` | `20261017-172053-852962` | código 0, core 95 + motion 9 = 104 checks |
+| C1 regresión del reloj, unit | `20261017-172124-195683` | código 0, 34 checks |
+| C3 extracción, unit | `20261017-172153-465476` | código 0, 35 checks |
+| C3, `zsh scripts/verify.sh audio music custom custom-ready native-audio` | `20261017-172218-274250` | código 0, audio 14 + music 25 + custom 38 + custom-ready 5 + native-audio 42 = 124 checks |
+| C5, unit | `20261017-172325-030065` | código 0, 35 checks |
+| C5, `zsh scripts/verify.sh core appearance` | `20261017-172345-359253` | código 0, core 95 + appearance 14 = 109 checks |
+| Último ajuste de interface de sesión, unit | `20261017-172411-987031` | código 0, 36 checks |
+| Código final, `zsh scripts/verify.sh core motion appearance` | `20261017-172459-435232` | código 0, core 95 + motion 9 + appearance 14 = 118 checks |
+
+El fallo de C1 era una regresión de la extracción: el argumento por defecto capturaba la función `Date.now` y no observaba la sustitución que usa restore para avanzar el reloj. Se cambió a una closure que consulta Date.now al llamar y se añadió un test dedicado. `tick(now)` usa el mismo instante para detectar y registrar el fin; la finalización manual no recibe el evento DOM como reloj. No se modificó el escenario restore ni su reloj de prueba.
+
+Pruebas nuevas respecto a base: siete casos de acciones de sesión y dos de intención de sonido (36 unitarias frente a 27). Cubren guard sin active, identidad y orden de efectos, pausa forzada/manual, revisión/deshacer/guardado, checkpoint estricto, alternancia única, reloj reemplazado, tick explícito, conexión/errores/obsolescencia y engine local falso. Las dos nuevas entradas de la guarda de arquitectura están dentro del check existente; no se cuentan como casos adicionales. C5 reutiliza core/appearance y la suite final; no añade un test que replique la lista de aliases.
+
+La búsqueda por nombre comprobó los consumidores en verification, native/Verification y tests. Además de $, animateDial, nativeAudio, source y audioContext, `verification/audio.js:7` necesita state global. Las doce funciones de deepWork se conservan completas; verification usa ocho de ellas y los getters state/audio. Las coincidencias en imports, métodos, variables locales o textos no exigen aliases globales.
+
+### Puerta final de ronda 1
+
+- `zsh scripts/verify.sh`: **código 0, 423 checks**, una sola completa, sin retry. Run: `verification/runtime/20261017-172629-507285/`. Código probado: `c481c41`; el cierre posterior modifica solo documentación.
+- Grupos: unit 36, core 95, appearance 14, audio 14, motion 9, music 25, custom 38, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 85, native-audio 42, notch-snapshots 1. Los nueve PNG del notch se generaron fuera de pantalla.
+- Evidencias: `summary.json`, `runner.log`, `native-build.log`, `source-head.txt`, `round1-audit.json`, informes por grupo, estado aislado y capturas. Los grupos candidatos conservan también runner.log/native-build.log en su run.
+- Auditoría de 27 informes WKWebView: todos becameActive:false, menuBar.isVisible:false, nativeAudio.outputMuted:true y outputGain:0. AVFoundation indica systemVolumeChanged:false. Notch verifica ausencia de activación/ventanas visibles. NAT-07 y WEB-04 no se reprodujeron; siguen abiertas, sin cambiar tiempos ni reintentos.
+- Comprobación estática adicional: mismas claves y orden de `window.deepWork` comparados contra b3249a3; movimiento literal de noiseBuffer al engine WebAudio comprobado por comparación de texto. `git diff --check` pasa. El diff no incluye native, scripts/runner ni scripts JS de verificación.
+- Límites/dudas para revisión: `session-actions.js:12` entrega active mutable por compatibilidad; `playback-intent.js:42` conserva cambios parciales y reentrada de presentación, con política pending según reportsPlayback; no se afirma haber eliminado toda coordinación de presentación. `web-audio-engine.js:4` y `native/Audio/audio.swift:290` conservan generadores duplicados (WEB-05). Ronda 2 debe revisar protocolo/Swift; no se han adelantado cambios allí.
+- No ejecutado: app instalada/normal, WebAudio real, EventKit/YouTube reales, escucha física, suspensión física, paneles con foco, VoiceOver y fallos reales de disco. Se probaron el engine nativo real con ganancia cero, WebAudio mediante engine local falso en la seam de intención y las integraciones externas con los dobles existentes.
+
+Commits: `1b7267c` Q1 estructura; `6fbd5d8` Q2 conducta; `1b8fba5` caracterización C1; `e62c3be` estructura C1; `b62e212` caracterización C3; `218529e` estructura C3; `298dea2` ajuste de interface/reloj C1; `c481c41` estructura C5. Cierre documental en commit propio.
