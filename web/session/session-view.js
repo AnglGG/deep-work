@@ -92,7 +92,7 @@ export function createSessionView({
 
   function animateDial(name) {
     const dial = $('dial');
-    dial.classList.remove('enter', 'done');
+    dial.classList.remove('enter');
     void dial.offsetWidth;
     if (name !== 'enter') return;
     dial.classList.add(name);
@@ -148,6 +148,7 @@ export function createSessionView({
     clock.replaceChildren(editor);
     clock.classList.add('clock-editor');
     clock.setAttribute('role', 'group');
+    clock.tabIndex = -1;
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
       if (event.key === 'Enter') {

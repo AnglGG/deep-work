@@ -127,7 +127,7 @@ const calendarClient = createCalendarClient({
 const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calendarStartup } =
   calendarClient;
 const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
-const completionView = createCompletionView({ offerUndo, notify, onExpire: () => sessionActions.clearCompletion() });
+const completionView = createCompletionView({ offerUndo, onExpire: () => sessionActions.clearCompletion() });
 const sessionView = createSessionView({
   state,
   totals,
@@ -144,13 +144,13 @@ const sessionView = createSessionView({
   notify,
   start: (...args) => start(...args)
 });
-const { animateDial, finishDurationEdit, editDuration, sleepSoon, wake } = sessionView;
+const { animateDial, finishDurationEdit, sleepSoon, wake } = sessionView;
 const sessionActions = createSessionActions({
   state,
   storage: { save: persist },
   sound: { prepareSession: soundPlayer.prepareSession, play: playSound, pause: stopSound, finish: soundPlayer.finish },
   presentation: {
-    notify, offerUndo,
+    notify,
     started: () => { animateDial('enter'); $('pause').focus(); sleepSoon(); },
     resumed: sleepSoon,
     finished: completionView.show,

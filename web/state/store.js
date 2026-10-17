@@ -1,4 +1,4 @@
-import { StateKeys, Sounds } from '../shared/protocol.js';
+import { StateKeys } from '../shared/protocol.js';
 import { Channels } from '../shared/protocol.js';
 import { validSound } from '../sound/sound.js';
 const initial = {

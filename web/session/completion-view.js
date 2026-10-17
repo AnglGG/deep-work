@@ -1,6 +1,6 @@
 import { $ } from '../shared/dom.js';
 import { recordFormat } from '../shared/format.js';
-export function createCompletionView({ offerUndo, notify, onExpire }) {
+export function createCompletionView({ offerUndo, onExpire }) {
   let timer, saveNote;
   function clear() {
     clearTimeout(timer);
@@ -11,7 +11,7 @@ export function createCompletionView({ offerUndo, notify, onExpire }) {
     clear();
     offerUndo(`Guardado · ${recordFormat(record.elapsedMs)}`, undo, { persists: true });
     const add = document.createElement('button');
-    add.id = 'add-note'; add.type = 'button'; add.textContent = 'Añadir nota';
+    add.id = 'add-note'; add.type = 'button'; add.textContent = record.result ? 'Editar nota' : 'Añadir nota';
     add.addEventListener('click', () => {
       saveNote = updateNote;
       $('result').value = record.result || '';

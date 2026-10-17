@@ -44,7 +44,6 @@ body[data-phase=paused] .arc,body[data-phase=paused] .head{opacity:.3}
 .clock-editor{display:inline-flex;align-items:baseline;justify-content:center;font-size:23cqw;font-weight:200;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
 .clock-editor input{width:4ch;min-width:4ch;padding:0;border:0;outline:0;background:transparent;text-align:right;font:inherit;letter-spacing:inherit;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text;appearance:none}
 .clock-editor input:focus{outline:0}
-.clock-editor input::-webkit-inner-spin-button,.clock-editor input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .clock-editor .clock-suffix{opacity:.4}
 .dial-label.editable{color:var(--muted)}
 body[data-phase=paused] .clock{color:var(--paused-clock)}
@@ -99,7 +98,6 @@ input[type=range]:disabled{opacity:.35}
 #progress-view{justify-content:flex-start;padding:28px 0 12px;overflow:auto}
 .week .label{display:block;font-size:11px;color:var(--muted)}
 .week strong{display:block;font-size:40px;font-weight:300;letter-spacing:-1.5px;margin:4px 0 10px;font-variant-numeric:tabular-nums}
-.week>span:last-child{font-size:11px}
 .chart{position:relative;display:flex;align-items:end;gap:14px;padding-right:42px;height:110px;flex-shrink:0;margin:26px 0 0;border-bottom:1px solid var(--line)}
 .chart-labels{display:flex;gap:14px;padding-right:42px;margin:6px 0 10px}.chart-labels span{flex:1;text-align:center;font-size:11px;color:var(--muted)}.chart-labels .today{color:var(--fg)}
 .goal-line{position:absolute;right:0;padding-left:14px;transform:translateY(50%);font-size:11px;color:var(--muted);pointer-events:none;font-variant-numeric:tabular-nums}
