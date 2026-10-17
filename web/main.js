@@ -5,7 +5,6 @@ import { createSoundPlayer } from './sound/sound-player.js';
 import { createSoundView } from './sound/sound-view.js';
 import { createCalendarClient } from './calendar/calendar-client.js';
 import { createCalendarView } from './calendar/calendar-view.js';
-import * as session from './session/session.js';
 import { createSessionActions } from './session/session-actions.js';
 import { createSessionView } from './session/session-view.js';
 import { createReviewView } from './session/review-view.js';
@@ -14,10 +13,10 @@ import { createProgressView } from './progress/progress-view.js';
 import * as progress from './progress/progress.js';
 import { createStore } from './state/store.js';
 import { createNativeBridge } from './shared/native-bridge.js';
-import { hm, recordFormat, clockText } from './shared/format.js';
+import { hm } from './shared/format.js';
 
 const bridge = createNativeBridge(window);
-const { clearUndo, notify, offerUndo } = createNoticeView({
+const { notify, offerUndo } = createNoticeView({
   persist: () => persist(),
   render: () => render()
 });
@@ -215,7 +214,7 @@ function command(name) {
   if (name === 'next' || name === 'previous') changeTrack(name);
   if (name.startsWith('volume:')) {
     state.settings.volume = Math.max(0, Math.min(100, Number(name.slice(7)) || 0));
-    $('volume').value = state.settings.volume;
+    soundView.renderSettings();
     requestAudio('volume');
     persist();
     renderClock();
@@ -236,8 +235,6 @@ function suggestion() {
 function exportText() {
   return progress.exportText(state.sessions, Date.now());
 }
-const dayKey = progress.dayKey;
-const days = () => progress.days(Date.now());
 
 const progressView = createProgressView({
   state,
@@ -249,7 +246,7 @@ const progressView = createProgressView({
   syncCalendar,
   offerUndo
 });
-const { renderProgress, deleteSession, recentObjectives } = progressView;
+const { renderProgress, recentObjectives } = progressView;
 progressView.bindGoals();
 sessionView.bindActions({ start, command: sessionActions.command, distraction, finish });
 reviewView.bind({ saveReview, discardReview, continueWorking, persist });
@@ -283,69 +280,7 @@ calendarStartup();
 if (nativeAudio)
   requestAudio(state.settings.sound === 'music' && state.settings.trackID ? 'select' : 'status');
 
-Object.assign(window, {
-  isPlaying,
-  requestAudio,
-  audioStatus,
-  renderMusic,
-  renderYouTube,
-  chooseSound,
-  musicImported,
-  selectTrack,
-  changeTrack,
-  calendarRequest,
-  calendarResult,
-  calendarNotice,
-  renderCalendar,
-  configureCalendar,
-  syncCalendar,
-  enableCalendar,
-  calendarStartup,
-  clearUndo,
-  notify,
-  offerUndo,
-  recentObjectives,
-  persist,
-  elapsed,
-  checkpoint,
-  hm,
-  recordFormat,
-  goalText,
-  clockText,
-  dayKey,
-  days,
-  totals,
-  suggestion,
-  getSnapshot: () => sessionActions.snapshot(),
-  refresh: () => render(),
-  renderClock,
-  render,
-  renderSoundControl,
-  playSound,
-  stopSound,
-  toggleSound,
-  start,
-  pause,
-  resume,
-  distraction,
-  finish,
-  animateDial,
-  showReview,
-  continueWorking,
-  discardReview,
-  deleteSession,
-  saveReview,
-  renderProgress,
-  view,
-  sleepSoon,
-  wake,
-  finishDurationEdit,
-  editDuration,
-  tick,
-  command,
-  exportText,
-  $
-});
+Object.assign(window, { $, animateDial });
 for (const [name, read] of Object.entries({
   state: () => state,
   nativeAudio: () => nativeAudio,
