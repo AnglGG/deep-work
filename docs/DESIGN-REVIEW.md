@@ -2,7 +2,7 @@
 
 # Revisión de diseño · Deep Work
 
-17 de octubre de 2026. Base: `refactor/deepen-modules`, `edd56e0`, árbol inicialmente limpio. Auditoría en modo **Operate**, sin cambios de producto. Las propuestas requieren una ronda posterior elegida por Ángel. Prioridad: trabajar sin interrupciones, conservando blanco y negro.
+17 de octubre de 2026. Base: `refactor/deepen-modules`, `edd56e0`, árbol inicialmente limpio. Auditoría en modo **Operate**, sin cambios de producto. Las ocho propuestas fueron aprobadas por Ángel y aplicadas en ronda 3 (estado junto a cada hallazgo). Prioridad: trabajar sin interrupciones, conservando blanco y negro.
 
 ## Criterio y procedencia
 
@@ -29,6 +29,8 @@ Las capturas WKWebView están a escala Retina: sus píxeles no equivalen directa
 
 ### 1. P1 · El foco permanece en controles invisibles
 
+**Resuelto en ronda 3 · `7e0885e`.** Evidencia actualizada en `verification/RESULTS.md`, «Ronda 3: diseño». La evidencia y propuesta originales se conservan debajo como registro de la auditoría.
+
 - **Superficie:** sesión en curso, navegación y controles web.
 - **Evidencia:** `web/session/session-view.js:191` y `:249`; `web/style.css:71`. Reproducción en T3: elegir Silencio, iniciar, enfocar `#pause` y esperar 3,3 s devuelve `{idle: 'true', focused: 'pause', opacity: '0'}`. El temporizador no consulta si un control conserva el foco.
 - **Problema:** desaparecen el botón enfocado y su indicador; la persona que navega con teclado pierde su posición aunque la acción siga disponible. El siguiente evento despierta la UI, pero no evita el periodo con foco invisible.
@@ -36,6 +38,8 @@ Las capturas WKWebView están a escala Retina: sus píxeles no equivalen directa
 - **Coste:** bajo. Guía: foco visible. Acción sugerida: `/impeccable harden`.
 
 ### 2. P1 · El reloj pausado pierde contraste en tema claro
+
+**Resuelto en ronda 3 · `af9f7e0`.** Evidencia actualizada en `verification/RESULTS.md`, «Ronda 3: diseño». La evidencia y propuesta originales se conservan debajo como registro de la auditoría.
 
 - **Superficie:** reloj principal en pausa.
 - **Evidencia:** `web/style.css:1`, `:2`, `:50`; `20261017-180613-796998/controls.png` muestra el tratamiento atenuado oscuro. T3 confirmó `opacity: 0.4` al terminar la transición. Cálculo claro: `#161616` al 40 % sobre `#fafafa` produce gris ≈159, **2,54:1**, por debajo de 3:1 para texto grande. Oscuro: ≈`#696969` sobre `#111`, **3,44:1**, supera ese umbral; no se denuncia el mismo fallo en ambos temas.
@@ -45,6 +49,8 @@ Las capturas WKWebView están a escala Retina: sus píxeles no equivalen directa
 
 ### 3. P1 · Los textos auxiliares del notch no conservan contraste
 
+**Resuelto en ronda 3 · `95d87cc`.** Evidencia actualizada en `verification/RESULTS.md`, «Ronda 3: diseño». La evidencia y propuesta originales se conservan debajo como registro de la auditoría.
+
 - **Superficie:** notch desplegado y pausa.
 - **Evidencia:** `native/Notch/notch.swift:212`, `:215`, `:221`; `20261017-180613-796998/notch-expanded.png` y `notch-paused-expanded.png`. Blanco al 45 % sobre negro calcula **4,41:1**, justo por debajo de 4,5:1 para «Llevas…» (11 pt). En «en pausa», el 45 % interno y el 60 % del contenedor componen 27 %: **2,18:1**. Son cálculos del estilo, no una medición de VoiceOver ni de píxeles antialiasados.
 - **Problema:** el estado de pausa de la cápsula queda especialmente débil; bajar la opacidad del grupo atenúa también el texto que debería explicar ese estado.
@@ -52,6 +58,8 @@ Las capturas WKWebView están a escala Retina: sus píxeles no equivalen directa
 - **Coste:** bajo. Acción sugerida: `/impeccable harden`.
 
 ### 4. P2 · El grupo de sonido anuncia radios, pero funciona como seis botones
+
+**Resuelto en ronda 3 · `eb6cb9d`.** Evidencia actualizada en `verification/RESULTS.md`, «Ronda 3: diseño». La evidencia y propuesta originales se conservan debajo como registro de la auditoría.
 
 - **Superficie:** opciones de sonido web.
 - **Evidencia:** `web/index.html:64`; `web/sound/sound-view.js:103`. En T3 los seis `role=radio` tienen `tabIndex: 0`; ArrowLeft sintético sobre Silencio no cambia foco ni selección. La lectura del código confirma que solo se enlazan clics; no se realizó una prueba de teclado físico ni con lector de pantalla.
@@ -61,6 +69,8 @@ Las capturas WKWebView están a escala Retina: sus píxeles no equivalen directa
 
 ### 5. P2 · El historial oculta las sesiones a partir de la número 21
 
+**Resuelto en ronda 3 · `7b5e531`.** Evidencia actualizada en `verification/RESULTS.md`, «Ronda 3: diseño». La evidencia y propuesta originales se conservan debajo como registro de la auditoría.
+
 - **Superficie:** Progreso → Sesiones.
 - **Evidencia:** `web/progress/progress-view.js:66` limita el render a `slice(0, 20)`; no añade contador, paginación ni acción para revelar las restantes. Hallazgo de código, sin captura de una biblioteca con más de 20 sesiones.
 - **Problema:** las sesiones siguen guardadas y alimentan el progreso, pero no pueden consultarse ni eliminarse desde esta lista al quedar fuera del recorte. Puede parecer una pérdida de datos.
@@ -68,6 +78,8 @@ Las capturas WKWebView están a escala Retina: sus píxeles no equivalen directa
 - **Coste:** medio. Acción sugerida: `/impeccable harden`.
 
 ### 6. P2 · La barra de menús representa la revisión como una pausa
+
+**Resuelto en ronda 3 · `49e4286`.** Evidencia actualizada en `verification/RESULTS.md`, «Ronda 3: diseño». La evidencia y propuesta originales se conservan debajo como registro de la auditoría.
 
 - **Superficie:** item de barra de menús; texto enviado desde web.
 - **Evidencia:** `web/shared/native-status.js:15` y `:17`; `native/StatusBar/StatusBarController.swift:28`. Invocar el formateador real con fase `review` y cero restante devuelve `Ⅱ 00:00` y «Quedan 00:00 · Llevas 45 min…». Cualquier fase activa distinta de running recibe el símbolo de pausa; el notch, en cambio, usa checkmark en revisión (`native/Notch/notch.swift:166`).
@@ -77,6 +89,8 @@ Las capturas WKWebView están a escala Retina: sus píxeles no equivalen directa
 
 ### 7. P2 · «Profunda» tiene el aspecto de respuesta elegida antes de valorar
 
+**Resuelto en ronda 3 · `357edd3`.** Evidencia actualizada en `verification/RESULTS.md`, «Ronda 3: diseño». La evidencia y propuesta originales se conservan debajo como registro de la auditoría.
+
 - **Superficie:** revisión final, ambos temas.
 - **Evidencia:** `web/style.css:137` y `:139`; `20261017-180613-796998/light/appearance.png` y `dark/appearance.png`. El último botón tiene siempre el relleno de acción primaria; los tres envían y guardan directamente (`web/index.html:94`).
 - **Problema:** juicio visual del modelo: la jerarquía sugiere una respuesta recomendada o preseleccionada y puede sesgar la reflexión. La probabilidad de sesgo no está medida con usuarios.
@@ -84,6 +98,8 @@ Las capturas WKWebView están a escala Retina: sus píxeles no equivalen directa
 - **Coste:** bajo. Acción sugerida: `/impeccable clarify`.
 
 ### 8. P3 · El borde de 1 px del calendario no sigue el tratamiento del audio
+
+**Resuelto en ronda 3 · `7668448`.** Evidencia actualizada en `verification/RESULTS.md`, «Ronda 3: diseño». La evidencia y propuesta originales se conservan debajo como registro de la auditoría.
 
 - **Superficie:** selector de Calendario, en Progreso.
 - **Evidencia:** `web/style.css:164` frente al selector de música en `:88`; `20261017-180742-027759/calendar-light-compact/calendar-appearance.png` y `calendar-dark-compact/calendar-appearance.png`. Calendario usa borde de 1 px, radio 6 y fondo de página; música, sin borde y radio 8. Es el detalle ya conocido del encargo.
@@ -140,6 +156,6 @@ No observado: barra de menús realmente visible (se auditaron payload y controla
 
 Los run JSON de apariencia miden contraste secundario de **5,11:1 claro / 5,47:1 oscuro** y placeholder de revisión de **4,63:1 / 4,88:1**: esos estados pasan; no extrapolar a la pausa ni al notch. La ausencia de hallazgos del detector no invalida los cálculos manuales.
 
-Orden propuesto, pendiente de elección: `/impeccable harden` para foco/contraste/radios/historial; `/impeccable clarify` para revisión y barra; `/impeccable polish` al final para unificar el selector. Se pueden elegir por separado o en otro orden; después conviene repetir `/impeccable audit` con evidencia de los estados corregidos.
+Orden propuesto en la auditoría original (ejecutado en ronda 3): `/impeccable harden` para foco/contraste/radios/historial; `/impeccable clarify` para revisión y barra; `/impeccable polish` al final para unificar el selector. Se pueden elegir por separado o en otro orden; después conviene repetir `/impeccable audit` con evidencia de los estados corregidos.
 
 Questions skipped: el encargo pide solo auditoría y deja la selección de propuestas para una ronda posterior. No se persiste `.impeccable/critique/`: la única escritura versionada autorizada es este informe.

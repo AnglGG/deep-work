@@ -389,3 +389,46 @@ La revisión detectó `requestAudio(... ? 'select' : 'status')` en el arranque. 
 - NAT-07 y WEB-04 no se reprodujeron. Se mantienen abiertas; no se modifican sus tiempos, reintentos ni timeouts. No hubo fallos funcionales en los grupos candidatos; se corrigieron dos fallos de compilación del harness/test y una expectativa inicial de caracterización, detallados arriba.
 - Límites/dudas para el revisor: `native/Web/WebBridge.swift:70` comunica el error de cierre por el patrón existente, pero no se ha provocado fallo real de disco ni se garantiza que el aviso sea visible antes de salir. `native/YouTube/youtube.swift:194` conserva resumePending y el orden índice/videoID/seek: el fake protege decisiones, no latencia real de WKWebView (WEB-04/NAT-04). `native/Protocol/BridgeProtocol.swift:173` mantiene phase como String por compatibilidad, y `native/Calendar/CalendarHandling.swift:5` conserva su interface dinámica. Los snapshots de salida continúan como diccionarios en `native/YouTube/youtube.swift:23` y `native/Audio/audio.swift:40`.
 - No ejecutado: app instalada/normal, YouTube/EventKit reales, escucha física, salida audible, paneles con foco, VoiceOver, suspensión física y errores reales de disco. Verificación sin ventanas visibles, cambios de foco ni entrada global. Sin instalación, push, merge ni modificaciones de datos personales o snapshots protegidos.
+
+## Ronda 3: diseño
+
+17/10/2026 · base `4b707d8`, rama `refactor/deepen-modules`. Implementación directa, sin delegación. Ocho hallazgos aprobados y dos restos, cada uno en un commit de propósito único. Documentación en commit independiente. Sin instalación, merge ni push.
+
+### Cambios y evidencia
+
+| Hallazgo | Commit / tipo | Conducta y evidencia |
+|---|---|---|
+| 1 · Foco invisible | `7e0885e` · fix | `session-view` inhibe idle con `:focus-within` o `activeElement` dentro de navegación/controles/footer; focusin despierta y focusout reprograma. `motion.js`: foco en Pause, navegación y sonido, salida y despertar desde idle; eventos JS dentro de WKWebView. `smoke` deja explícitamente el foco antes de esperar atenuación. |
+| 2 · Pausa clara | `af9f7e0` · fix | `--paused-clock`, reloj opaco y arco atenuado. `appearance.js`: contraste **5,1058:1 claro / 5,4698:1 oscuro**; `paused-appearance.js` produce capturas dedicadas en `light/paused/` y `dark/paused/`. |
+| 3 · Notch | `95d87cc` · fix | `NotchStyle.secondaryText` blanco al 60 %, sin atenuación heredada del reloj. Contraste sRGB calculado sobre negro **7,37:1**, superior a 4,5:1. `notch-snapshots`: nueve capturas offscreen; inspeccionadas expanded y paused-expanded frente a la auditoría. El check automático acredita renderizado e inactividad, no mide los píxeles del texto. |
+| 4 · Radios | `eb6cb9d` · fix | Un tab stop en el seleccionado; flechas en ambos ejes, Home/End y vuelta circular. Cinco checks de `audio.js` envían KeyboardEvent y comprueban selección/foco en la página. Sin entradas globales. |
+| 5 · Historial | `7b5e531` · feat | Contador «Últimas X de N» y carga incremental de 20; estado local de la vista, state.json intacto. Seis checks de `progress.js` sobre 45 sesiones: 20→40→45, ocultación del botón, eliminación antigua y Deshacer. No hay paginación en el módulo puro. |
+| 6 · Revisión en barra | `49e4286` · fix | `✓ tiempo efectivo` y tooltip «Sesión terminada · Pendiente de valorar…». Unit test con fin natural y anticipado; payload observado en los JSON de apariencia. No cambia la acción de abrir ni añade alertas/audio. |
+| 7 · Valoración | `357edd3` · fix | Tres respuestas del mismo peso y «Elige para guardar». Checks en ambos temas comparan relleno/color/peso y descripción accesible; core conserva guardado en un clic, nota opcional y continuación reversible. Capturas `light/appearance.png` y `dark/appearance.png`. |
+| 8 · Selectores | `7668448` · style | Calendario con superficie `--soft`, radio común, sin borde permanente, chevron y foco interior para evitar recorte lateral. Cuatro `calendar-*/calendar-appearance.png`; checks de tamaño, superficie, radio, foco de página y regla de outline. La pseudoclase de foco se emula solo en el harness oculto. |
+| R1 · Calendario tipado | `1e324df` · fix | `CalendarChoice` descarta campos ausentes/vacíos y evita forced unwraps. Tres checks Foundation sin UI en `native-policy`: fallback con advertencia, error seguro sin válidos y preferencia Google. Reutiliza claves existentes de BridgeProtocol; contrato JS/Swift verde. |
+| R2 · Error al cerrar | `0257467` · fix | `Logger.error` en el catch, además del evento existente, antes de completion y sin esperas. Build y guarda unitaria del flujo de terminación; no se provocó fallo real de disco ni se comprobó Console. |
+
+### Iteración y runs
+
+Todos los IDs siguientes son carpetas de `verification/runtime/` (ignoradas por Git).
+
+- `20261017-181843-464115`: **40 checks**, appearance 26 y motion 14; código 0. Revisión clara/oscura y pausa dedicada inspeccionadas frente a `20261017-180613-796998`.
+- `20261017-181902-407827`: core **101**, audio **19**, music **25** verdes; después se detuvo por el test de calendario que comparaba el estilo del select de audio oculto. No tiene summary completo.
+- `20261017-182116-708560`: **130 checks**, calendar 101, native-policy 28 y notch-snapshots 1; código 0. Inspeccionadas las cuatro capturas de calendario y notch expandido/pausado, comparadas con `20261017-180742-027759` y `20261017-180613-796998`. Esta inspección detectó el recorte lateral del outline y motivó el inset final, comprobado por la suite definitiva.
+- Intentos de diagnóstico conservados: `20261017-181717-917840` y `20261017-181753-419383` fallaron porque WKWebView oculto no activa `:focus-within` aunque activeElement sea Pause; se añadió la consulta de activeElement. `20261017-181759-717093` falló por compartir directorio de estado entre revisión y la nueva captura de pausa; ahora son carpetas aisladas. `20261017-181838-452654` reprodujo la expectativa anterior de smoke de ocultar Pause mientras estaba enfocado; se corrigió el escenario para salir del control. `20261017-182043-113619` confirmó el estilo nativo devuelto por el select de audio dentro del desplegable cerrado; el test de calendario compara ahora su radio con el token común.
+- `20261017-182202-916713`: intento completo **interrumpido deliberadamente durante core**, después de unit 45, al descubrir visualmente el recorte del foco. No se cuenta como suite completa ni como evidencia final. No se ejecutaron de nuevo grupos ya aprobados por una intermitencia supuesta.
+
+### Puerta final
+
+**Comprobado:** `zsh scripts/build.sh` terminó con código 0, sin warnings de compilación (solo reemplazo informativo de firma). `node --test tests/unit`: 45/45. Una suite definitiva completa `zsh scripts/verify.sh` sobre **`0257467`**, código 0, **504 checks**, sin retries: **`20261017-182251-004161`**. El intento interrumpido anterior queda separado arriba.
+
+`summary.json`: unit 45, core 101, appearance 26, audio 19, motion 14, music 25, custom 38, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 101, native-audio 42, native-policy 28, notch-snapshots 1. NAT-07 no se reprodujo; no se cierra por ausencia de fallo. También siguen abiertas las deudas WEB-04/NAT-04.
+
+Auditados los **29 informes WKWebView**: `becameActive: false`, barra oculta, `outputMuted: true` y ganancia 0. Nueve snapshots del notch offscreen. Inspeccionadas las cuatro capturas finales `calendar-{light,dark}-{normal,compact}/calendar-appearance.png`: el outline interior queda completo, sin recorte lateral, en ambas medidas/temas. Las capturas de revisión y pausa conservan la identidad y los controles compactos. `source-head.txt` y `build.log` fijan procedencia y compilación. No hubo cambios de producto tras esta suite; el commit de cierre solo contiene documentación.
+
+### Acabado y límites
+
+Aplicados craft-floor y polish de Impeccable sobre las superficies tocadas; detector manual `detect --json web` devolvió `[]` (antes del último inset de foco), sin sustituir pruebas funcionales ni juicio visual. Identidad, radio común, textos y estados de pausa/revisión contrastados con las capturas originales. Tokens registrados en DESIGN.md. Diff y árbol revisados antes del commit de documentación.
+
+No observado: VoiceOver, Tab/Shift-Tab físicos, notch real/hover/menús ni barra de menús visible; las ventanas de prueba permanecieron ocultas. `verification/calendar-appearance.js:18` explica la emulación de la regla de foco. `native/Web/WebBridge.swift:79` registra el fallo al terminar, pero no se inyectó un error real de escritura. Sin EventKit/YouTube de cuentas reales, escucha física ni panel de importación. No se abrió la app instalada ni se escribió su state.json; no se tocaron build/verified ni build/installed-* ni se enviaron eventos globales. No se añadieron avisos ni sonidos.

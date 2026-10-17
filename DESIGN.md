@@ -67,3 +67,15 @@ Se eligió una pestaña de Arc porque Ángel quiere su lista concreta, escuchar 
 ## Reproductor propio de YouTube — 17/10/2026
 
 Sustituye la decisión histórica de Arc: el panel conserva su estructura y los controles de pista/volumen, con «Reintentar YouTube» y estado de conexión. No existe vídeo en la ventana ni en el notch. El WKWebView de medios tiene una ventana transparente fuera de pantalla y no activa la app. La decisión de uso personal y la incompatibilidad con las políticas de YouTube están documentadas en README.md.
+
+## Ronda 3: estados y controles — 17/10/2026
+
+Se conserva la identidad monocroma y la prioridad de trabajar sin interrupciones. No hay avisos, sonidos ni pasos obligatorios nuevos.
+
+- `--paused-clock`: `#6b6b6b` en claro y `#8a8a8a` en oscuro; color semántico del reloj pausado, sin opacidad global. Contraste sRGB observado por el harness: 5,11:1 y 5,47:1. El arco conserva su atenuación existente.
+- `--control-radius`: 8 px, extraído del radio común existente y reutilizado en controles y selects. Calendario usa `--soft` sobre el fondo de página; audio conserva `--bg` sobre su panel `--soft`. Sin borde permanente, con chevron y la regla de foco común. `--select-focus-offset` (−3 px) sitúa el indicador dentro del selector de calendario para evitar que el contenedor desplazable recorte sus laterales.
+- `NotchStyle.secondaryText`: blanco al 60 % sobre negro (7,37:1 calculado). «Llevas», «quedan» y «en pausa» conservan este color; solo el dial se atenúa en el notch desplegado.
+- Navegación, controles y sonido permanecen despiertos mientras contienen foco. Se consulta también `activeElement`, porque WKWebView oculto conserva el elemento enfocado sin activar las pseudoclases de foco.
+- Los radios de sonido usan una sola parada Tab y flechas/Home/End. Historial revela 20 sesiones por acción con contador; el límite es estado local de la vista y no se persiste. Las tres valoraciones tienen el mismo peso y «Elige para guardar» explica el guardado en un clic.
+
+El acabado se contrastó con las capturas de la auditoría. Pruebas, runs y límites de observación en `verification/RESULTS.md`.

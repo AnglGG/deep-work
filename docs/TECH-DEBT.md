@@ -102,3 +102,11 @@ Se mantienen los límites de integración: sin YouTube/EventKit reales, app inst
 
 
 Resultado observado de cierre: build y suite final sobre `26b778b`, código 0 y 456 checks, `verification/runtime/20261017-175715-278076/`. Sin reproducción de NAT-07 o WEB-04; no se cierran por ausencia de fallo. Cierre documentado después de la verificación; sin cambios de producto posteriores.
+
+## Ronda 3: diseño y restos técnicos — 17/10/2026
+
+- Hallazgos 1–8 de DESIGN-REVIEW resueltos, con sus commits y pruebas en ese informe y en RESULTS. No se cambian los núcleos puros, state.json ni el contrato `window.deepWork`.
+- **R1 resuelto · `1e324df`**: `CalendarChoice` decodifica los campos existentes del protocolo, descarta destinos sin ID/título válido y conserva la selección anterior, preferencia Google y fallback. Sin forced unwraps; si no queda destino válido devuelve el error de calendario existente. Pruebas Foundation sin UI en `native-policy`.
+- **R2 resuelto · `0257467`**: el catch de escritura al terminar registra el error mediante `Logger` (subsistema DeepWork, categoría Storage), además del evento existente, y mantiene completion sin esperas ni reintentos. Build y guarda de terminación comprobados; no se provocó un fallo real de disco ni se observó el mensaje en Console.
+- WEB-04 y NAT-07 siguen abiertas; esta ronda no modifica tiempos ni reintentos. Se conservan las demás deudas ajenas al encargo.
+- Límite de verificación: las ventanas ocultas mantienen `activeElement` pero no `:focus-within`/`:focus-visible`. Los tests de foco y radios actúan con JS dentro de la página. Calendario emula la regla CSS de foco de producción para inspeccionar su outline; no acredita Tab físico ni VoiceOver. Las capturas del notch son offscreen y no prueban hover o hardware real.
