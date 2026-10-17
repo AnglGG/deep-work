@@ -17,6 +17,12 @@ export const AudioActions = Object.freeze({
   connect: 'connect',
   import: 'import'
 });
+export const CalendarActions = Object.freeze({
+  configure: 'configure',
+  save: 'save',
+  delete: 'delete',
+  exists: 'exists'
+});
 export const Commands = Object.freeze({
   open: 'open',
   toggle: 'toggle',
@@ -86,7 +92,20 @@ export const StateKeys = Object.freeze({
   version: 'version',
   sessions: 'sessions',
   active: 'active',
-  calendarDeletions: 'calendarDeletions'
+  calendarDeletions: 'calendarDeletions',
+  minutes: 'minutes',
+  pauseSound: 'pauseSound',
+  dailyGoalMin: 'dailyGoalMin',
+  calendarEnabled: 'calendarEnabled',
+  calendarID: 'calendarID',
+  numberOfLoops: 'numberOfLoops',
+  outputMuted: 'outputMuted',
+  outputGain: 'outputGain',
+  id: 'id',
+  title: 'title',
+  artist: 'artist',
+  license: 'license',
+  source: 'source'
 });
 export const Sounds = Object.freeze({
   white: 'white',

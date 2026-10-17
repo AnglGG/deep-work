@@ -33,7 +33,7 @@ final class CalendarFixture: CalendarHandling {
             reply(fake)
             return
         }
-        if action == "configure", request["ask"] as? Bool == true {
+        if action == CalendarAction.configure.rawValue, request["ask"] as? Bool == true {
             fake["requests"] = (fake["requests"] as? Int ?? 0) + 1
             saveFake()
         }
@@ -42,7 +42,7 @@ final class CalendarFixture: CalendarHandling {
             return
         }
         do {
-            if action == "configure" {
+            if action == CalendarAction.configure.rawValue {
                 let calendars = fake["calendars"] as? [[String: String]] ?? []
                 let defaultID = fake["defaultID"] as? String ?? ""
                 reply(
@@ -55,15 +55,15 @@ final class CalendarFixture: CalendarHandling {
             }
             let reference = session["calendarEvent"] as? [String: String] ?? [:]
             let calendarID =
-                action == "save"
+                action == CalendarAction.save.rawValue
                 ? (session["calendarTarget"] as? String ?? reference["calendarID"] ?? "")
                 : (reference["calendarID"] ?? session["calendarTarget"] as? String ?? "")
             var events = fake["events"] as? [String: [String: Any]] ?? [:]
-            if action == "exists" {
+            if action == CalendarAction.exists.rawValue {
                 reply(["exists": events[id] != nil])
                 return
             }
-            if action == "delete" {
+            if action == CalendarAction.delete.rawValue {
                 if !calendarID.isEmpty
                     && !(fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == calendarID })
                 {

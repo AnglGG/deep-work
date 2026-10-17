@@ -19,7 +19,7 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         let originalName: String?
 
         var publicValue: [String: Any] {
-            ["id": id, "title": title, "artist": artist, "license": license, "source": source]
+            [StateKey.id.rawValue: id, StateKey.title.rawValue: title, StateKey.artist.rawValue: artist, StateKey.license.rawValue: license, StateKey.source.rawValue: source]
         }
     }
 
@@ -39,12 +39,12 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
 
     var snapshot: [String: Any] {
         [
-            "playing": player?.isPlaying ?? false, "sound": sound, "volume": volume,
-            "trackID": trackID, "trackName": selectedTrack?.title ?? "",
-            "tracks": tracks.map(\.publicValue), "currentTime": player?.currentTime ?? 0,
-            "duration": player?.duration ?? 0, "error": lastError, "engine": "native",
-            "numberOfLoops": player?.numberOfLoops ?? 0, "outputMuted": outputMuted,
-            "outputGain": player?.volume ?? outputGain,
+            StateKey.playing.rawValue: player?.isPlaying ?? false, StateKey.sound.rawValue: sound, StateKey.volume.rawValue: volume,
+            StateKey.trackID.rawValue: trackID, StateKey.trackName.rawValue: selectedTrack?.title ?? "",
+            StateKey.tracks.rawValue: tracks.map(\.publicValue), StateKey.currentTime.rawValue: player?.currentTime ?? 0,
+            StateKey.duration.rawValue: player?.duration ?? 0, StateKey.error.rawValue: lastError, StateKey.engine.rawValue: "native",
+            StateKey.numberOfLoops.rawValue: player?.numberOfLoops ?? 0, StateKey.outputMuted.rawValue: outputMuted,
+            StateKey.outputGain.rawValue: player?.volume ?? outputGain,
         ]
     }
 
@@ -181,7 +181,7 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         let manifestURL = bundledDirectory.appendingPathComponent("manifest.json")
         var metadata: [[String: Any]] = []
         if let data = try? Data(contentsOf: manifestURL), let value = try? JSONSerialization.jsonObject(with: data) {
-            metadata = (value as? [[String: Any]]) ?? (value as? [String: Any])?["tracks"] as? [[String: Any]] ?? []
+            metadata = (value as? [[String: Any]]) ?? (value as? [String: Any])?[StateKey.tracks.rawValue] as? [[String: Any]] ?? []
         }
         for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             guard ["mp3", "m4a", "wav"].contains(url.pathExtension.lowercased()),
@@ -191,9 +191,9 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
             tracks.append(
                 Track(
                     id: "bundled:" + url.lastPathComponent, file: url.lastPathComponent,
-                    title: info["title"] as? String ?? url.deletingPathExtension().lastPathComponent,
-                    artist: info["artist"] as? String ?? "", license: info["license"] as? String ?? "",
-                    source: info["source"] as? String ?? "", originalName: nil))
+                    title: info[StateKey.title.rawValue] as? String ?? url.deletingPathExtension().lastPathComponent,
+                    artist: info[StateKey.artist.rawValue] as? String ?? "", license: info[StateKey.license.rawValue] as? String ?? "",
+                    source: info[StateKey.source.rawValue] as? String ?? "", originalName: nil))
         }
     }
 

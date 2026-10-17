@@ -1,3 +1,4 @@
+import { AudioActions } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
 import { SOUND_NAMES } from './sound.js';
 export function createSoundView({
@@ -106,13 +107,13 @@ export function createSoundView({
         button.addEventListener('click', () => chooseSound(button.dataset.sound))
       );
     $('music-track').addEventListener('change', () => selectTrack($('music-track').value));
-    $('previous-track').addEventListener('click', () => changeTrack('previous'));
-    $('next-track').addEventListener('click', () => changeTrack('next'));
+    $('previous-track').addEventListener('click', () => changeTrack(AudioActions.previous));
+    $('next-track').addEventListener('click', () => changeTrack(AudioActions.next));
     $('connect-youtube').addEventListener('click', connect);
-    $('youtube-previous').addEventListener('click', () => changeTrack('previous'));
-    $('youtube-next').addEventListener('click', () => changeTrack('next'));
+    $('youtube-previous').addEventListener('click', () => changeTrack(AudioActions.previous));
+    $('youtube-next').addEventListener('click', () => changeTrack(AudioActions.next));
     $('import-music').addEventListener('click', () => {
-      requestAudio('import');
+      requestAudio(AudioActions.import);
     });
     $('keep-sound').addEventListener('change', () => {
       state.settings.pauseSound = !$('keep-sound').checked;

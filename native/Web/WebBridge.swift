@@ -92,7 +92,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
     func publishAudio() {
         var info = usingYouTube ? youtube.snapshot : audio.snapshot
-        info["requestId"] = audioRequestID
+        info[StateKey.requestId.rawValue] = audioRequestID
         callWeb("audioStatus", value: info)
     }
     func handleAudio(_ request: AudioRequest) {
@@ -115,14 +115,14 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 callWeb(
                     "musicImported",
                     value: [
-                        "trackID": id,
+                        StateKey.trackID.rawValue: id,
                         "message": result.rejected.isEmpty
                             ? "Música añadida al Mac." : "Música añadida. Algunos archivos no se pudieron leer.",
                     ])
             }
         } catch {
             var info = audio.snapshot
-            info["error"] = "No se ha podido añadir la música. Elige archivos MP3, M4A o WAV sin protección."
+            info[StateKey.error.rawValue] = "No se ha podido añadir la música. Elige archivos MP3, M4A o WAV sin protección."
             callWeb("audioStatus", value: info)
         }
     }
@@ -131,7 +131,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         if message.name == BridgeChannel.calendar.rawValue, let request = message.body as? [String: Any] {
             calendar.handle(request) { [weak self] result in
                 var response = result
-                response["requestId"] = request["requestId"]
+                response[StateKey.requestId.rawValue] = request[StateKey.requestId.rawValue]
                 self?.callWeb("calendarResult", value: response)
             }
             return
@@ -177,7 +177,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if self.usingYouTube {
-                    if self.youtube.snapshot["connected"] as? Bool == true { self.youtube.handle(AudioRequest(action: .status)) }
+                    if self.youtube.snapshot[StateKey.connected.rawValue] as? Bool == true { self.youtube.handle(AudioRequest(action: .status)) }
                 } else {
                     self.publishAudio()
                 }

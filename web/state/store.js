@@ -4,15 +4,15 @@ import { validSound } from '../sound/sound.js';
 const initial = {
   [StateKeys.version]: 1,
   [StateKeys.settings]: {
-    minutes: 45,
+    [StateKeys.minutes]: 45,
     [StateKeys.sound]: 'white',
     [StateKeys.trackID]: '',
     [StateKeys.youtubeURL]: 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',
     [StateKeys.volume]: 20,
-    pauseSound: true,
-    dailyGoalMin: 180,
-    calendarEnabled: false,
-    calendarID: ''
+    [StateKeys.pauseSound]: true,
+    [StateKeys.dailyGoalMin]: 180,
+    [StateKeys.calendarEnabled]: false,
+    [StateKeys.calendarID]: ''
   },
   [StateKeys.sessions]: [],
   [StateKeys.active]: null

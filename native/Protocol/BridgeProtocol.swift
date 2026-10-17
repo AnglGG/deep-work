@@ -20,6 +20,13 @@ enum AudioAction: String, CaseIterable {
     case `import` = "import"
 }
 
+enum CalendarAction: String, CaseIterable {
+    case configure = "configure"
+    case save = "save"
+    case delete = "delete"
+    case exists = "exists"
+}
+
 enum CommandName: String, CaseIterable {
     case open = "open"
     case toggle = "toggle"
@@ -92,6 +99,19 @@ enum StateKey: String, CaseIterable {
     case sessions = "sessions"
     case active = "active"
     case calendarDeletions = "calendarDeletions"
+    case minutes = "minutes"
+    case pauseSound = "pauseSound"
+    case dailyGoalMin = "dailyGoalMin"
+    case calendarEnabled = "calendarEnabled"
+    case calendarID = "calendarID"
+    case numberOfLoops = "numberOfLoops"
+    case outputMuted = "outputMuted"
+    case outputGain = "outputGain"
+    case id = "id"
+    case title = "title"
+    case artist = "artist"
+    case license = "license"
+    case source = "source"
 }
 
 enum SoundName: String, CaseIterable {
@@ -106,7 +126,7 @@ enum SoundName: String, CaseIterable {
 /// Decoded once by the bridge. Optional fields preserve the legacy defaults in each consumer.
 struct AudioRequest {
     let actionName: String
-    var action: AudioAction? { AudioAction(rawValue: actionName) }
+    let action: AudioAction?
     var sound: String?
     var volume: Double?
     var trackID: String?
@@ -114,10 +134,14 @@ struct AudioRequest {
     var sessionID: String?
     var requestId: Int?
 
-    init(action: AudioAction) { actionName = action.rawValue }
+    init(action: AudioAction) {
+        self.action = action
+        actionName = action.rawValue
+    }
 
     init(_ message: [String: Any]) {
         actionName = message[StateKey.action.rawValue] as? String ?? AudioAction.status.rawValue
+        action = AudioAction(rawValue: actionName)
         sound = message[StateKey.sound.rawValue] as? String
         volume = (message[StateKey.volume.rawValue] as? NSNumber)?.doubleValue
         trackID = message[StateKey.trackID.rawValue] as? String
@@ -134,11 +158,11 @@ struct StatusTrack: Hashable {
     let license: String?
     let source: String?
     init(_ value: [String: String]) {
-        id = value["id"] ?? ""
-        title = value["title"] ?? "Música"
-        artist = value["artist"]
-        license = value["license"]
-        source = value["source"]
+        id = value[StateKey.id.rawValue] ?? ""
+        title = value[StateKey.title.rawValue] ?? "Música"
+        artist = value[StateKey.artist.rawValue]
+        license = value[StateKey.license.rawValue]
+        source = value[StateKey.source.rawValue]
     }
 }
 
