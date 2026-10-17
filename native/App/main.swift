@@ -35,7 +35,7 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     var window: NSWindow!
     var webView: WKWebView!
-    var statusItem: NSStatusItem!
+    var statusBar: StatusBarController!
     var audio: LocalAudioController!
     var calendar: CalendarController!
     var youtube: YouTubeAudioController!
@@ -43,9 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     var audioRequestID = 0
     var notch: NotchController?
     var notchMenuItem: NSMenuItem?
-    var activity: NSObjectProtocol?
     var sleepObserver: NSObjectProtocol?
-    var lastPhase = "ready"
     var clockTimer: Timer?
     let options: RuntimeOptions
     let verification: VerificationController?
@@ -111,13 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         window.backgroundColor = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(calibratedWhite: 0.067, alpha: 1) : NSColor(calibratedWhite: 0.98, alpha: 1) }
         window.setFrameAutosaveName(options.frameAutosaveName)
         window.center()
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.isVisible = options.statusItemVisible
-        statusItem.button?.title = "◒"
-        statusItem.button?.toolTip = "Deep Work"
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(showWindow)
-        statusItem.button?.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        statusBar = StatusBarController(visible: options.statusItemVisible, completionFeedbackAllowed: options.completionFeedbackAllowed) { [weak self] in self?.showWindow() }
         if options.notchEnabled {
             notch = NotchController { [weak self] action in self?.notchAction(action) }
             notchMenuItem?.state = notch?.enabled == true ? .on : .off
@@ -305,18 +297,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             do { try stateStore.write(text) }
             catch { webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil) }
         } else if message.name == "status", let info = message.body as? [String: Any] {
-            statusItem.button?.title = info["text"] as? String ?? "◒"
+            statusBar.update(info)
             notch?.update(info)
-            statusItem.button?.toolTip = info["tooltip"] as? String ?? "Deep Work"
-            let running = info["running"] as? Bool ?? false
-            let phase = info["phase"] as? String ?? "ready"
-            if lastPhase == "running" && phase == "review" && options.completionFeedbackAllowed {
-                NSSound(named: "Glass")?.play()
-                if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
-            }
-            lastPhase = phase
-            if running && activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Sesión de concentración") }
-            if !running, let token = activity { ProcessInfo.processInfo.endActivity(token); activity = nil }
         }
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -336,13 +318,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
                     if self.youtube.snapshot["connected"] as? Bool == true { self.youtube.handle(["action": "status"]) }
                 }
                 else { self.publishAudio() }
-                guard self.lastPhase == "running" else { return }
+                guard self.statusBar.lastPhase == "running" else { return }
                 self.webView.evaluateJavaScript("window.deepWork?.tick()", completionHandler: nil)
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         clockTimer = timer
-        verification?.run(webView: webView, audio: audio, youtube: youtube, statusItem: statusItem, calendarBackend: calendar.fakeURL == nil ? "EventKit" : "fake")
+        verification?.run(webView: webView, audio: audio, youtube: youtube, statusItem: statusBar.item, calendarBackend: calendar.fakeURL == nil ? "EventKit" : "fake")
     }
 }
 MainActor.assumeIsolated {
