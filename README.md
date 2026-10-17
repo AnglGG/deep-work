@@ -41,7 +41,7 @@ zsh scripts/verify.sh
 open 'build/Deep Work.app'
 ```
 
-Node se usa únicamente para comprobar la sintaxis de JavaScript. No es necesario para ejecutar la app. La firma es local, sin notarización para distribuirla a otros equipos.
+Node se usa para comprobar sintaxis y ejecutar pruebas unitarias sin dependencias. No es necesario para ejecutar la app. La firma es local, sin notarización para distribuirla a otros equipos.
 
 Las comprobaciones ejecutan la interfaz real dentro de WKWebView con datos aislados en `verification/runtime/`, incluidos audio, temporizador, pausas, revisión, historial, reinicio, tema y recuperación. El modo de prueba impide activar la app y no muestra sus ventanas; cada ejecución falla si macOS comunica que ha pasado al primer plano. Para suspensión se emite la notificación de macOS sin suspender físicamente el equipo. El caso de fin del temporizador adelanta el reloj de prueba; no requiere esperar 25 minutos. Se conservan JSON y capturas. El modo de verificación solo se activa al ejecutar el binario con `--verify`. `--notch-snapshots <dir>` dibuja la cápsula fuera de pantalla en sus estados.
 
@@ -49,14 +49,18 @@ La red de seguridad permite iterar por grupos sin ejecutar el resto:
 
 ```sh
 scripts/verify.sh --list
+scripts/verify.sh unit
+node --test tests/unit/session.test.js
 scripts/verify.sh music
 scripts/verify.sh custom calendar
 scripts/verify.sh  # suite completa al terminar
 ```
 
-Cada grupo incluye sus dependencias de restauración, fixtures y aserciones; todos ejecutan sintaxis JavaScript, plist y firma. Recompila con `zsh scripts/build.sh` cuando cambies `native/` o `web/`. El runner está en `verification/runner.py`. Un grupo desconocido falla antes de lanzar la app. Las evidencias incluyen `summary.json` con el total por grupo.
+Cada grupo e2e incluye restauraciones, fixtures, aserciones, sintaxis JavaScript, plist y firma. `unit` funciona sin compilar ni lanzar la app y se ejecuta primero en la suite completa. Recompila con `zsh scripts/build.sh` cuando cambies `native/` o `web/`. El runner está en `verification/runner.py`. Un grupo desconocido falla antes de lanzar la app. Las evidencias incluyen `summary.json` con el total por grupo.
 
 En `--verify` sin `--live-notch`, el item de la barra de menús es invisible y `LocalAudioController` fuerza ganancia real cero, conservando el volumen lógico solicitado. Los informes comprueban `menuBar.isVisible:false`, `nativeAudio.outputMuted:true`, `nativeAudio.outputGain:0` y `becameActive:false`. Música comprueba además volumen lógico 7 con salida cero. El texto y tooltip del contador siguen probándose. No se modifica el volumen del sistema. La suite completa genera las imágenes del notch con un `NSHostingView` fuera de pantalla y acredita ausencia de ventanas visibles/activación en `notch-snapshots.json`; los grupos aislados omiten ese paso. Las pruebas en vivo siguen fuera de este comando.
+
+La web usa módulos ES por dominios servidos desde el bundle mediante `deepwork://app/`; el mapa y las dependencias están en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Estrategia, cobertura observada y decisiones futuras: [docs/TESTING.md](docs/TESTING.md), [docs/TECH-DEBT.md](docs/TECH-DEBT.md) y [plan](docs/IMPROVE-CODE-QUALITY-PLAN.md).
 

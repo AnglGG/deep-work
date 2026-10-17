@@ -2,6 +2,8 @@
 import json
 import platform
 import plistlib
+import re
+import time
 import struct
 import subprocess
 import sys
@@ -15,6 +17,7 @@ BINARY = APP / 'Contents/MacOS/DeepWork'
 # (script, output relative directory, optional appearance). Restore dependencies
 # deliberately share a directory; selecting a group always runs the whole chain.
 GROUPS = {
+    'unit': [],
     'core': [(name, '.', None) for name in ('smoke', 'restore', 'controls', 'restore-controls', 'background', 'progress', 'review')],
     'appearance': [('appearance', theme, theme) for theme in ('light', 'dark')],
     'audio': [('audio', 'audio', None)],
@@ -71,22 +74,41 @@ def validate_report(path, group, theme=None):
 def main(args):
     if args == ['--list']:
         for group, scripts in GROUPS.items():
-            print(group + ': ' + (', '.join(name for name, _, _ in scripts) or 'native-audio.swift'))
+            print(group + ': ' + ('node --test tests/unit' if group == 'unit' else ', '.join(name for name, _, _ in scripts) or 'native-audio.swift'))
         return
     unknown = [arg for arg in args if arg not in GROUPS]
     if unknown:
         raise SystemExit('Grupos desconocidos: ' + ', '.join(unknown) + '. Usa --list.')
     selected = list(dict.fromkeys(args)) if args else list(GROUPS)
-    run('node', '--check', PROJECT / 'web/app.js')
-    run('plutil', '-lint', APP / 'Contents/Info.plist')
-    run('codesign', '--verify', '--deep', '--strict', APP)
-    info = plistlib.loads((APP / 'Contents/Info.plist').read_bytes())
-    assert 'NSAppleEventsUsageDescription' not in info
     root = PROJECT / 'verification/runtime' / datetime.now().strftime('%Y%m%d-%H%M%S-%f')
     root.mkdir(parents=True)
     print('Evidencias: ' + str(root), flush=True)
     counts = {}
+    if 'unit' in selected:
+        started = time.perf_counter()
+        result = subprocess.run(['node', '--test', '--test-reporter=tap', 'tests/unit'], cwd=PROJECT,
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        elapsed = time.perf_counter() - started
+        (root / 'unit.tap').write_text(result.stdout)
+        print(result.stdout, end='', flush=True)
+        if result.returncode:
+            raise subprocess.CalledProcessError(result.returncode, result.args)
+        tests = re.search(r'^# tests (\d+)$', result.stdout, re.MULTILINE)
+        assert tests and elapsed < 1, ('Unit suite must finish under one second', elapsed)
+        counts['unit'] = int(tests.group(1))
+        (root / 'unit.json').write_text(json.dumps({'passed': True, 'checks': counts['unit'],
+                                                   'elapsedSeconds': elapsed}, indent=2) + '\n')
+        print(f'unit: {counts["unit"]} comprobaciones superadas en {elapsed:.6f} s', flush=True)
+    if any(group != 'unit' for group in selected):
+        for script in (PROJECT / 'web').rglob('*.js'):
+            run('node', '--check', script)
+        run('plutil', '-lint', APP / 'Contents/Info.plist')
+        run('codesign', '--verify', '--deep', '--strict', APP)
+        info = plistlib.loads((APP / 'Contents/Info.plist').read_bytes())
+        assert 'NSAppleEventsUsageDescription' not in info
     for group in selected:
+        if group == 'unit':
+            continue
         reports = []
         if group == 'music':
             music_fixture(root / 'music')
