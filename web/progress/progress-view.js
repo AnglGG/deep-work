@@ -19,20 +19,8 @@ export function createProgressView({
     renderCalendar();
     const week = totals(),
       goal = state.settings.dailyGoalMin * 60000,
-      max = Math.max(goal * 1.25, ...week.amounts);
+      max = Math.max($('history-options').open ? goal * 1.25 : 60000, ...week.amounts);
     $('week-total').textContent = hm(week.total);
-    const hours = Math.floor(week.total / 3600000);
-    $('tally').replaceChildren();
-    for (let groupIndex = 0; groupIndex < Math.ceil(hours / 5); groupIndex++) {
-      const group = document.createElement('span');
-      const count = Math.min(5, hours - groupIndex * 5);
-      group.className = 'tally-group' + (count === 5 ? ' full' : '');
-      for (let index = 0; index < Math.min(4, count); index++)
-        group.append(document.createElement('i'));
-      $('tally').append(group);
-    }
-    const met = week.amounts.filter((count) => count >= goal).length;
-    $('goal-days').textContent = `Meta cumplida ${met} de 7 días`;
     $('goal-value').textContent = goalText();
     $('chart').replaceChildren();
     $('chart-labels').replaceChildren();
@@ -40,7 +28,7 @@ export function createProgressView({
     line.className = 'goal-line';
     line.textContent = goalText();
     line.style.bottom = `${(goal / max) * 100}%`;
-    $('chart').append(line);
+    if ($('history-options').open) $('chart').append(line);
     week.dates.forEach((date, index) => {
       const day = document.createElement('div');
       day.className = 'chart-day' + (index === 6 ? ' today' : '');
@@ -134,6 +122,7 @@ export function createProgressView({
     );
   }
   function bindGoals() {
+    $('history-options').addEventListener('toggle', render);
     $('history-more').addEventListener('click', () => {
       const previousCount = Math.min(historyLimit, state.sessions.length);
       historyLimit += historyPageSize;

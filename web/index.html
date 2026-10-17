@@ -11,7 +11,7 @@
 <body>
   <div class="app">
     <header>
-      <nav aria-label="Vista principal"><button id="session-tab" aria-current="page">Sesión</button><button id="progress-tab" aria-current="false">Progreso</button></nav>
+      <nav aria-label="Vista principal"><button id="session-tab" hidden aria-current="page">Volver a sesión</button><button id="progress-tab" aria-current="false">Historial</button></nav>
     </header>
     <main id="session-view">
       <form id="session-form">
@@ -26,9 +26,6 @@
           <div class="arc" id="arc" aria-hidden="true"></div>
           <div class="dial-center"><span class="clock" id="clock" role="button" tabindex="0" aria-label="Duración: 45 minutos. Pulsa para cambiar">45:00</span><span class="dial-label" id="dial-label"></span></div>
         </div>
-        <div class="duration" role="group" aria-label="Duración de la sesión">
-          <button type="button" data-minutes="25" aria-pressed="false">25</button><button type="button" data-minutes="45" aria-pressed="true">45</button><button type="button" data-minutes="60" aria-pressed="false">60</button><button type="button" data-minutes="90" aria-pressed="false">90</button>
-        </div>
         <button class="primary" id="start" type="submit" title="Empezar (⌘↵)">Empezar <kbd>⌘ ↵</kbd></button>
         <div id="running-controls" class="controls" hidden>
           <button id="pause" type="button" title="Pausar o continuar (⌘↵)">Pausar</button>
@@ -37,18 +34,18 @@
       </form>
     </main>
     <main id="progress-view" hidden>
-      <section class="week" aria-label="Esta semana">
-        <span class="label">Esta semana</span>
+      <section class="week" aria-label="Últimos 7 días">
+        <span class="label">Últimos 7 días</span>
         <strong id="week-total">0 min</strong>
-        <div id="tally" class="tally" aria-hidden="true"></div>
-        <span id="goal-days" class="muted"></span>
       </section>
       <div id="chart" class="chart" aria-label="Tiempo registrado por día"></div><div id="chart-labels" class="chart-labels" aria-hidden="true"></div>
+      <details id="history-options"><summary>Opciones de historial</summary>
       <div class="goal-setting"><span>Meta diaria</span><div class="stepper"><button id="goal-down" type="button" aria-label="Reducir meta">−</button><strong id="goal-value">3 h</strong><button id="goal-up" type="button" aria-label="Aumentar meta">+</button></div></div>
       <div class="calendar-setting">
         <label class="calendar-toggle" for="calendar-enabled"><span>Guardar en Calendario</span><input id="calendar-enabled" type="checkbox" role="switch"></label>
         <div id="calendar-selection" hidden><label for="calendar-choice">Calendario</label><select id="calendar-choice" aria-label="Calendario para las sesiones"></select></div>
       </div>
+      </details>
       <h2>Sesiones</h2>
       <p id="history-count" class="muted"></p>
       <div id="history"></div>

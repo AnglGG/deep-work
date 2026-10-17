@@ -9,7 +9,7 @@ try {
   const initialClock=$('clock').textContent, deadline=Date.now()+4000;
   while($('clock').textContent===initialClock&&Date.now()<deadline)await wait(100);
   check('Countdown is the only session clock',$('clock').textContent!=='25:00'&&!$('elapsed-clock'));
-  check('Today line shows the goal',$('today-text').textContent.startsWith('Hoy ')&&$('today-text').textContent.includes('de 3 h 30'));
+  check('Today line keeps comparison secondary',$('today-text').textContent.startsWith('Hoy ')&&!$('today-text').textContent.includes(' de '));
   click('sound-toggle');const before=deepWork.elapsed();await wait(1100);
   check('Sound can pause without pausing the session',!deepWork.audio.playing&&deepWork.state.active.phase==='running'&&deepWork.elapsed()-before>=1000);
   check('Sound control describes resume',$('sound-toggle').getAttribute('aria-label')==='Reproducir sonido');

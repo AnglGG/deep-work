@@ -4,12 +4,12 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const click=id=>document.getElementById(id).click();
 const $=id=>document.getElementById(id);
 try {
-  check('Ready dial has no misleading unit',$('dial-label').textContent==='');
+  check('Ready dial persistently explains minute editing',$('dial-label').textContent==='min · editar');
   if(!matchMedia('(prefers-color-scheme: dark)').matches)
     check('Light muted text has the specified contrast',getComputedStyle($('today-text')).color==='rgb(107, 107, 107)');
   check('Empty history on first launch',deepWork.state.sessions.length===0);
   check('White noise is the requested default sound',deepWork.state.settings.sound==='white'&&$('sound-name').textContent==='Ruido blanco');
-  document.querySelector('[data-minutes="25"]').click();
+  $('clock').click();$('clock').querySelector('input').value='25';$('clock').querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   check('Duration selection updates clock',$('clock').textContent==='25:00');
   click('sound-toggle');
   const soundDeadline=Date.now()+4000;
@@ -42,7 +42,7 @@ try {
   check('Note receives no automatic focus',document.activeElement!==$('result')&&$('note-form').hidden);
   click('add-note');$('result').value='Nota conservada';$('note-form').requestSubmit();await wait(150);
   check('Optional note is saved separately',deepWork.state.sessions[0].result==='Nota conservada');
-  click('progress-tab');
+  {const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}
   check('Progress displays saved session safely',document.querySelector('.history-row strong').textContent==='Comprobar concentración <img src=x>'&&document.querySelectorAll('#history img').length===0);
   const savedSession=deepWork.state.sessions[0],remove=document.querySelector('.delete-session');
   check('Delete action is visible and keyboard accessible',remove.textContent==='Eliminar'&&remove.getAttribute('aria-label').includes(savedSession.objective)&&remove.tabIndex===0&&getComputedStyle(remove).opacity==='1');
@@ -51,15 +51,16 @@ try {
   check('Saved objectives populate datalist',$('objective').getAttribute('list')==='recent-objectives'&&$('recent-objectives').options[0].value===savedSession.objective);
   const originalSessions=deepWork.state.sessions;
   deepWork.state.sessions=[...Array.from({length:10},(_,i)=>({...savedSession,objective:'Objetivo '+Math.floor(i/2)})),...Array.from({length:8},(_,i)=>({...savedSession,objective:'Otro '+i}))];
-  click('session-tab');
+  {const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}
   check('Recent objectives are unique, newest first and capped at eight',[...$('recent-objectives').options].map(o=>o.value).join('|')==='Objetivo 0|Objetivo 1|Objetivo 2|Objetivo 3|Objetivo 4|Otro 0|Otro 1|Otro 2');
-  deepWork.state.sessions=originalSessions;click('progress-tab');
+  deepWork.state.sessions=originalSessions;{const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}
+  $('history-options').querySelector('summary').click();await wait(80);
   check('Chart has seven days and a goal line',document.querySelectorAll('.chart-day').length===7&&document.querySelectorAll('.chart-labels span').length===7&&document.querySelector('.goal-line'));
-  check('Goal summary is shown',$('goal-days').textContent==='Meta cumplida 0 de 7 días'&&$('goal-value').textContent==='3 h');
+  check('Redundant goal score and tally are removed',!$('goal-days')&&!$('tally')&&$('goal-value').textContent==='3 h');
   check('Chart goal is a labelled solid edge marker',document.querySelector('.goal-line').textContent==='3 h'&&getComputedStyle(document.querySelector('.goal-line')).borderTopStyle==='none');
   click('goal-up');
   check('Daily goal can be raised',deepWork.state.settings.dailyGoalMin===210&&$('goal-value').textContent==='3 h 30'&&$('today-text').textContent.endsWith('de 3 h 30'));
-  click('session-tab');
+  {const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}
   $('sound-menu').open=true;document.querySelector('[data-sound="pink"]').click();
   check('Sound colour can change',deepWork.state.settings.sound==='pink'&&$('sound-name').textContent==='Ruido rosa');
   $('volume').value='17';$('volume').dispatchEvent(new Event('input'));$('sound-menu').open=false;

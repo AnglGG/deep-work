@@ -2,7 +2,7 @@ const checks=[],$=id=>document.getElementById(id),wait=ms=>new Promise(r=>setTim
 function check(name,value){checks.push({name,passed:Boolean(value)});if(!value)throw Error(name);}
 try{
   window.webkit.messageHandlers.verifyLifecycle.postMessage(verificationDirectory.includes('compact')?'compact':'normal');
-  await wait(150);$('progress-tab').click();$('calendar-enabled').click();await wait(200);
+  await wait(150);{const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}$('history-options').querySelector('summary').click();await wait(80);$('calendar-enabled').click();await wait(200);
   $('calendar-enabled').scrollIntoView({block:'center'});
   check('Requested content size',innerWidth===(verificationDirectory.includes('compact')?420:560)&&innerHeight===(verificationDirectory.includes('compact')?520:660));
   check('No horizontal overflow',document.documentElement.scrollWidth<=innerWidth&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
@@ -12,7 +12,7 @@ try{
   check('Control is labelled',$('calendar-enabled').labels[0].textContent==='Guardar en Calendario');
   const select=getComputedStyle($('calendar-choice')),radius=getComputedStyle(document.documentElement).getPropertyValue('--control-radius').trim();
   check('Selectors share radius without permanent borders',select.borderRadius===radius&&select.borderTopWidth==='0px');
-  check('Calendar has a surface and visible chevron',select.backgroundColor===getComputedStyle(document.querySelector('nav')).backgroundColor&&select.backgroundImage!=='none');
+  check('Calendar has a surface and visible chevron',select.backgroundColor!=='rgba(0, 0, 0, 0)'&&select.backgroundImage!=='none');
   $('calendar-choice').focus();
   check('Calendar accepts page focus',document.activeElement===$('calendar-choice'));
   // Hidden WKWebView keeps activeElement but suppresses focus pseudo-classes.

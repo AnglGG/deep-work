@@ -28,7 +28,7 @@ try {
   document.querySelector('[data-sound="silent"]').click();
   document.getElementById('start').click();
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  for (const id of ['pause','session-tab','sound-menu']) {
+  for (const id of ['pause','progress-tab','sound-menu']) {
     const control=id==='sound-menu' ? document.querySelector('#sound-menu summary') : document.getElementById(id);
     // Focus only the page; never activate the host window or send global input.
     control.focus();control.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));

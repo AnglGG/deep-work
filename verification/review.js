@@ -3,7 +3,7 @@ const checks=[],wait=ms=>new Promise(r=>setTimeout(r,ms)),$=id=>document.getElem
 function check(name,condition){checks.push({name,passed:Boolean(condition)});if(!condition)throw Error(name);}
 try {
   window.webkit.messageHandlers.verifyLifecycle.postMessage('compact');await wait(250);
-  $('session-tab').click();$('finish').click();await closed();
+  {const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}$('finish').click();await closed();
   const record=deepWork.state.sessions[0];
   check('Close saves and offers reversible confirmation',!deepWork.state.active&&Boolean($('undo'))&&Boolean($('add-note')));
   const box=$('storage-status').getBoundingClientRect();

@@ -4,6 +4,8 @@ export function createNavigationView({ render }) {
     const progress = name === 'progress';
     $('session-view').hidden = progress;
     $('progress-view').hidden = !progress;
+    $('session-tab').hidden = !progress;
+    $('progress-tab').hidden = progress;
     $('session-tab').setAttribute('aria-current', progress ? 'false' : 'page');
     $('progress-tab').setAttribute('aria-current', progress ? 'page' : 'false');
     render();

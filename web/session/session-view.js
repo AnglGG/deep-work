@@ -21,9 +21,7 @@ export function createSessionView({
   let lastProgress = 0,
     idleTimer,
     durationEditor = null,
-    durationErrorTimer,
-    clockHovered = false,
-    clockFocused = false;
+    durationErrorTimer;
   function renderClock(snapshot = getSnapshot()) {
     const activeSession = state.active,
       remaining = snapshot.remaining;
@@ -45,24 +43,17 @@ export function createSessionView({
     lastProgress = progress;
     $('dial').style.setProperty('--p', String(progress));
     $('head').style.transform = `rotate(${progress * 360}deg)`;
-    const showEditHint = !activeSession && (durationEditor || clockHovered || clockFocused);
-    $('dial-label').textContent = showEditHint
-      ? 'editar'
-      : !activeSession
-        ? ''
-        : activeSession.phase === 'paused'
-          ? 'en pausa'
-          : activeSession.phase === 'review'
-            ? 'hecho'
-            : 'quedan';
+    $('dial-label').textContent = !activeSession ? 'min · editar'
+      : activeSession.phase === 'paused' ? 'en pausa' : 'quedan';
     $('dial-label').classList.toggle('editable', !activeSession || Boolean(durationEditor));
     const week = totals(),
       goal = state.settings.dailyGoalMin * 60000;
     $('today-text').replaceChildren(
       'Hoy ',
       Object.assign(document.createElement('strong'), { textContent: hm(week.amounts[6]) }),
-      ` de ${goalText()}`
+      (!$('progress-view').hidden && $('history-options').open) ? ` de ${goalText()}` : ''
     );
+    $('today-bar').parentElement.hidden = $('progress-view').hidden || !$('history-options').open;
     $('today-bar').style.width = `${Math.min(100, (week.amounts[6] / goal) * 100)}%`;
   }
 
@@ -75,7 +66,6 @@ export function createSessionView({
     $('objective').value = active ? activeSession.objective : $('objective').value;
     $('objective').hidden = active && !activeSession.objective;
     $('objective').disabled = active;
-    document.querySelector('.duration').hidden = active;
     $('clock').setAttribute('role', active ? 'timer' : 'button');
     $('clock').tabIndex = active ? -1 : 0;
     if (!active && !durationEditor) {
@@ -88,10 +78,6 @@ export function createSessionView({
     $('start').hidden = active;
     $('running-controls').hidden = !active;
     $('pause').textContent = activeSession?.phase === 'running' ? 'Pausar' : 'Continuar';
-    document.querySelectorAll('[data-minutes]').forEach((button) => {
-      const minutes = Number(button.dataset.minutes);
-      button.setAttribute('aria-pressed', String(minutes === state.settings.minutes));
-    });
     renderSoundSettings();
     recentObjectives();
     renderMusic();
@@ -201,22 +187,6 @@ export function createSessionView({
         editDuration();
       }
     });
-    $('clock').addEventListener('pointerenter', () => {
-      clockHovered = true;
-      if (!state.active && !durationEditor) $('dial-label').textContent = 'editar';
-    });
-    $('clock').addEventListener('pointerleave', () => {
-      clockHovered = false;
-      if (!clockFocused && !state.active && !durationEditor) $('dial-label').textContent = '';
-    });
-    $('clock').addEventListener('focus', () => {
-      clockFocused = true;
-      if (!state.active && !durationEditor) $('dial-label').textContent = 'editar';
-    });
-    $('clock').addEventListener('blur', () => {
-      clockFocused = false;
-      if (!clockHovered && !state.active && !durationEditor) $('dial-label').textContent = '';
-    });
     document.addEventListener(
       'keydown',
       (event) => {
@@ -228,14 +198,7 @@ export function createSessionView({
       },
       true
     );
-    document.querySelectorAll('[data-minutes]').forEach((button) =>
-      button.addEventListener('click', () => {
-        if (state.active) return;
-        state.settings.minutes = Number(button.dataset.minutes);
-        persist();
-        refresh();
-      })
-    );
+
   }
 
   function bindActions({ start, command, finish }) {

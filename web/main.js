@@ -163,7 +163,7 @@ const sessionActions = createSessionActions({
     if (clockOnly) sessionView.renderClock(snapshot);
     else sessionView.render(snapshot);
     const week = totals();
-    sendNative(snapshot.remaining, `Hoy ${hm(week.amounts[6])} de ${goalText()}`);
+    sendNative(snapshot.remaining, `Hoy ${hm(week.amounts[6])}${(!$('progress-view').hidden && $('history-options').open) ? ` de ${goalText()}` : ''}`);
   }
 });
 function start() {
