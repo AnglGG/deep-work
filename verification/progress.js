@@ -21,7 +21,7 @@ try {
   $('history-more').click();
   check('History reveals the next twenty',document.querySelectorAll('.history-row').length===40&&$('history-count').textContent==='Últimas 40 de 45');
   $('history-more').click();
-  check('History reaches every saved session',document.querySelectorAll('.history-row').length===45&&$('history-count').textContent==='Últimas 45 de 45'&&$('history-more').hidden);
+  check('History reaches every saved session',document.querySelectorAll('.history-row').length===45&&$('history-count').hidden&&$('history-count').textContent===''&&$('history-more').hidden);
   document.querySelectorAll('.delete-session')[44].click();
   check('An older session can be deleted',state.sessions.length===44&&!state.sessions.some(s=>s.id==='history-44'));
   $('undo').click();

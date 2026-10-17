@@ -37,6 +37,7 @@ try {
   deepWork.state.sessions.unshift({id:'legacy-visual',objective:'Una tarea larga que mantiene todo su texto disponible en el historial de sesiones',elapsedMs:2220000,endedAt:new Date().toISOString(),quality:2,interruptions:3,result:'Nota antigua conservada para consultar después.'});
   $('progress-tab').click();
   check('History has total, seven days and all records',$('week-total').textContent&&document.querySelectorAll('.chart-day').length===7&&document.querySelectorAll('.history-row').length===2);
+  check('Complete history omits redundant pagination text',$('history-count').hidden&&$('history-count').textContent==='');
   check('Settings and legacy details are secondary',!$('history-options').open&&!document.querySelector('.history-details').open&&!$('tally')&&!$('goal-days'));
   check('History and long titles do not overflow',document.documentElement.scrollWidth<=innerWidth&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
   check('Old metadata stays out of the primary row',document.querySelector('.history-row small').textContent.indexOf('A ratos')<0&&document.querySelector('.history-details').textContent.includes('A ratos'));

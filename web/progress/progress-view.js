@@ -55,7 +55,8 @@ export function createProgressView({
       $('history').append(p);
     }
     const visibleCount = Math.min(historyLimit, state.sessions.length);
-    $('history-count').textContent = state.sessions.length ? `Últimas ${visibleCount} de ${state.sessions.length}` : '';
+    $('history-count').hidden = visibleCount >= state.sessions.length;
+    $('history-count').textContent = $('history-count').hidden ? '' : `Últimas ${visibleCount} de ${state.sessions.length}`;
     $('history-more').hidden = visibleCount >= state.sessions.length;
     state.sessions.slice(0, historyLimit).forEach((session) => {
       const row = document.createElement('div');
