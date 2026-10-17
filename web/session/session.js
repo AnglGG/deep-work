@@ -26,7 +26,6 @@ export function start(settings, objective, id, now) {
     since: now,
     startedAt: new Date(now).toISOString(),
     phase: 'running',
-    interruptions: 0,
     longestBlockMs: 0,
     blockStartedAt: now,
     blockBaseMs: 0,
@@ -61,12 +60,6 @@ export function resume(active, now) {
     blockStartedAt: now,
     blockBaseMs: active.elapsedMs
   };
-}
-
-export function distraction(active) {
-  return active?.phase === 'running'
-    ? { ...active, interruptions: active.interruptions + 1 }
-    : active;
 }
 
 export function finish(active, now) {

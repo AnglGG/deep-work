@@ -24,7 +24,6 @@ export function nativeStatus({
     [StateKeys.remaining]: clock,
     [StateKeys.progress]: activeSession ? Math.min(1, elapsed / activeSession.targetMs) : 0,
     [StateKeys.objective]: activeSession?.objective || 'Deep work',
-    [StateKeys.interruptions]: activeSession?.interruptions || 0,
     [StateKeys.audio]: audio,
     [StateKeys.worked]: worked,
     [StateKeys.sound]: settings.sound,

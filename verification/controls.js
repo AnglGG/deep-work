@@ -25,8 +25,8 @@ try {
   check('Pause-sound preference stops audio with session',!deepWork.audio.playing&&deepWork.state.active.phase==='paused');
   click('pause');await wait(200);check('Automatic sound pause resumes with session',deepWork.audio.playing);
   deepWork.command('toggle');check('Notch command pauses',deepWork.state.active.phase==='paused');
-  deepWork.command('toggle');deepWork.command('distraction');
-  check('Notch commands resume and count a distraction',deepWork.state.active.phase==='running'&&deepWork.state.active.interruptions===1);
+  deepWork.command('toggle');
+  check('Notch command resumes',deepWork.state.active.phase==='running');
   deepWork.command('sound');check('Notch command toggles sound',!deepWork.audio.playing);deepWork.command('sound');await wait(150);
   keep(true);click('pause');window.webkit.messageHandlers.verifyLifecycle.postMessage('close');await wait(250);
   check('Closing window still silences audio while already paused',!deepWork.audio.playing&&deepWork.state.active.phase==='paused');

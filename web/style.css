@@ -67,7 +67,6 @@ body[data-phase=paused] .clock{color:var(--paused-clock)}
 .controls{display:flex;justify-content:center;gap:6px;transition:opacity .6s}
 .controls button{font-size:13px;color:var(--muted);min-width:96px}
 .controls button:hover{color:var(--fg)}
-#distraction-count{font-variant-numeric:tabular-nums;color:var(--fg)}
 body[data-idle=true] .controls,body[data-idle=true] header{opacity:0}
 body[data-idle=true] footer{opacity:.45}
 

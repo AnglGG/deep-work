@@ -34,7 +34,6 @@ test('session lifecycle preserves timestamps, interruptions, blocks and review d
     state,
     start: () =>
       (state.active = session.start(state.settings, element.value.trim(), 'session-id', 10000)),
-    distraction: () => (state.active = session.distraction(state.active)),
     pause: (_, now) => (state.active = session.pause(state.active, now)),
     resume: () => (state.active = session.resume(state.active, 10000)),
     finish: () => (state.active = session.finish(state.active, 10000)),
@@ -49,8 +48,6 @@ test('session lifecycle preserves timestamps, interruptions, blocks and review d
   assert.equal(legacy.state.active.objective, 'Escribir');
   assert.equal(legacy.state.active.phase, 'running');
   assert.equal(legacy.state.active.targetMs, 2700000);
-  legacy.distraction();
-  assert.equal(legacy.state.active.interruptions, 1);
   legacy.pause('sleep', 12000);
   assert.equal(legacy.state.active.elapsedMs, 2000);
   assert.equal(legacy.state.active.longestBlockMs, 2000);
@@ -85,7 +82,6 @@ test('pure transitions leave inputs intact and reject transitions from other pha
   assert.equal(session.continueWorking(active, 'draft'), active);
   const paused = session.pause(active, 1000);
   assert.deepEqual(active, copy);
-  assert.equal(session.distraction(paused), paused);
   assert.equal(session.pause(paused, 2000), paused);
   assert.equal(session.finish(null, 1000), null);
   const completed = session.finish(active, 999999);

@@ -7,7 +7,7 @@ export function createReviewView(state) {
     $('continue-working').hidden = activeSession.elapsedMs >= activeSession.targetMs;
     $('result').value = activeSession.reviewDraft || '';
     $('review-time').textContent =
-      `${recordFormat(activeSession.elapsedMs)}${activeSession.objective ? ` en «${activeSession.objective}»` : ' de deep work'}${activeSession.interruptions ? ` · ${activeSession.interruptions} ${activeSession.interruptions === 1 ? 'distracción' : 'distracciones'}` : ''}.`;
+      `${recordFormat(activeSession.elapsedMs)}${activeSession.objective ? ` en «${activeSession.objective}»` : ' de deep work'}.`;
     $('review').showModal();
     $('result').focus();
   }

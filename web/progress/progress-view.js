@@ -79,10 +79,7 @@ export function createProgressView({
       title.textContent = session.objective || 'Deep work';
       meta.textContent = [
         new Date(session.endedAt).toLocaleDateString('es', { day: 'numeric', month: 'short' }),
-        ['', 'Dispersa', 'A ratos', 'Profunda'][session.quality],
-        session.interruptions
-          ? `${session.interruptions} ${session.interruptions === 1 ? 'distracción' : 'distracciones'}`
-          : ''
+        ['', 'Dispersa', 'A ratos', 'Profunda'][session.quality]
       ]
         .filter(Boolean)
         .join(' · ');

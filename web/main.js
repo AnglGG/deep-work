@@ -175,7 +175,7 @@ function start() {
   if (sessionView.isEditing() && !finishDurationEdit(true)) return;
   sessionActions.start($('objective').value);
 }
-const { pause, resume, distraction, finish } = sessionActions;
+const { pause, resume, finish } = sessionActions;
 const continueWorking = () => sessionActions.continueWorking($('result').value);
 const discardReview = () => sessionActions.discardReview($('result').value);
 const saveReview = (quality) => sessionActions.saveReview(quality, $('result').value);
@@ -189,13 +189,6 @@ document.addEventListener('keydown', (event) => {
     if (state.active) {
       sessionActions.command(Commands.toggle);
     } else start();
-  } else if (
-    event.metaKey &&
-    event.key.toLowerCase() === 'd' &&
-    state.active?.phase === 'running'
-  ) {
-    event.preventDefault();
-    distraction();
   } else if (event.metaKey && event.key === '.' && state.active) {
     event.preventDefault();
     view('session');
@@ -250,7 +243,7 @@ const progressView = createProgressView({
 });
 const { renderProgress, recentObjectives } = progressView;
 progressView.bindGoals();
-sessionView.bindActions({ start, command: sessionActions.command, distraction, finish });
+sessionView.bindActions({ start, command: sessionActions.command, finish });
 reviewView.bind({ saveReview, discardReview, continueWorking, persist });
 navigation.bind();
 calendarView.bind({ enableCalendar, persist });

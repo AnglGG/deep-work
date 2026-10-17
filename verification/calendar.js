@@ -22,7 +22,7 @@ try{
   check('Correct title',event.title==='Deep work · Escribir capítulo');
   check('Real wall dates including pauses',event.start===session.startedAt&&event.end===session.endedAt);
   check('Effective minutes in notes',event.notes.includes('Minutos efectivos: 12,0'));
-  check('Quality, distractions and result in notes',event.notes.includes('Profunda')&&event.notes.includes('Distracciones: 2')&&event.notes.includes('Borrador terminado'));
+  check('Legacy quality and result survive without distraction line',event.notes.includes('Profunda')&&!event.notes.includes('Distracciones:')&&event.notes.includes('Borrador terminado'));
   check('No alarms',event.alarms.length===0);
   check('External and local references stored',session.calendarEvent.externalID&&session.calendarEvent.eventID&&session.calendarEvent.calendarID==='google'&&!session.calendarPending);
   $('start').click();$('finish').click();$('discard').click();await idle();

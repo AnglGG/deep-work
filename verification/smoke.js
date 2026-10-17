@@ -33,8 +33,8 @@ try {
   click('pause');const paused=deepWork.elapsed();await wait(1100);
   check('Pause excludes elapsed wall time',Math.abs(deepWork.elapsed()-paused)<5&&!deepWork.audio.playing);
   check('Paused view stays awake',document.body.dataset.idle==='false'&&document.body.dataset.phase==='paused');
-  click('pause');await wait(300);const before=deepWork.elapsed();click('distraction');await wait(600);
-  check('Distraction counts without pausing',deepWork.state.active.phase==='running'&&deepWork.state.active.interruptions===1&&deepWork.elapsed()>before&&$('distraction-count').textContent==='1');
+  click('pause');await wait(300);
+  check('Distraction control is removed',!$('distraction')&&!('interruptions' in deepWork.state.active));
   click('finish');
   check('Finishing opens review and stops sound',$('review').open&&!deepWork.audio.playing);
   const finishedTime=deepWork.state.active.elapsedMs;
@@ -43,14 +43,12 @@ try {
   click('continue-working');await wait(300);
   check('Continue working returns to paused without losing time',deepWork.state.active.phase==='paused'&&deepWork.elapsed()===finishedTime&&!$('review').open);
   const shortcut=key=>document.dispatchEvent(new KeyboardEvent('keydown',{key,metaKey:true,bubbles:true,cancelable:true}));
-  shortcut('d');check('Command D ignores paused sessions',deepWork.state.active.interruptions===1);
   shortcut('Enter');check('Command Enter still resumes',deepWork.state.active.phase==='running');
-  shortcut('d');check('Command D records a distraction',deepWork.state.active.interruptions===2);
   shortcut('.');check('Command period finishes the session',$('review').open&&deepWork.state.active.phase==='review'&&$('result').value==='Nota conservada');
   const reviewSession={...deepWork.state.active};
   $('result').dispatchEvent(new KeyboardEvent('keydown',{key:'d',metaKey:true,bubbles:true}));
   $('result').dispatchEvent(new KeyboardEvent('keydown',{key:'.',metaKey:true,bubbles:true}));
-  check('Review textarea shortcuts leave session untouched',deepWork.state.active.phase==='review'&&deepWork.state.active.interruptions===2);
+  check('Review textarea shortcuts leave session untouched',deepWork.state.active.phase==='review');
   click('discard');
   check('Discard offers undo in status',deepWork.state.active===null&&!$('review').open&&Boolean($('undo')));
   click('undo');

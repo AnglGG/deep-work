@@ -35,7 +35,6 @@ export function createSessionActions({
   }
   function command(name) {
     if (name === Commands.toggle) state.active?.phase === 'running' ? pause() : resume();
-    if (name === Commands.distraction) distraction();
     if (name === Commands.finish) finish();
   }
   function start(objective = '') {
@@ -73,14 +72,6 @@ export function createSessionActions({
     if (!activeSession.audioPaused) sound.play();
     render();
     presentation.resumed();
-  }
-
-  function distraction() {
-    const activeSession = state.active;
-    if (activeSession?.phase !== 'running') return;
-    Object.assign(activeSession, session.distraction(activeSession));
-    persist();
-    render();
   }
 
   function finish() {
@@ -155,7 +146,6 @@ export function createSessionActions({
     start,
     pause,
     resume,
-    distraction,
     finish,
     continueWorking,
     discardReview,

@@ -22,7 +22,7 @@ test('native status retains exact wire shape including ready defaults', () => {
   assert.deepEqual(nativeStatus({ active: null, elapsed: 0, remaining: 60000, today: 'Hoy',
     settings: { sound: 'white', volume: 20, trackID: '' }, playback: { trackName: '', tracks: [] }, audio: false }), {
     text: '◒', tooltip: 'Deep Work · Hoy', running: false, phase: 'ready', remaining: '01:00', progress: 0,
-    objective: 'Deep work', interruptions: 0, audio: false, worked: '0 min', sound: 'white', volume: 20,
+    objective: 'Deep work', audio: false, worked: '0 min', sound: 'white', volume: 20,
     trackName: '', tracks: [], trackID: '', audioError: false
   });
 });

@@ -89,10 +89,6 @@ export function createSessionView({
     $('start').hidden = active;
     $('running-controls').hidden = !active;
     $('pause').textContent = activeSession?.phase === 'running' ? 'Pausar' : 'Continuar';
-    $('distraction').disabled = activeSession?.phase !== 'running';
-    $('distraction-count').textContent = activeSession?.interruptions
-      ? String(activeSession.interruptions)
-      : '';
     const hint = active ? null : suggestion();
     document.querySelectorAll('[data-minutes]').forEach((button) => {
       const minutes = Number(button.dataset.minutes);
@@ -247,7 +243,7 @@ export function createSessionView({
     );
   }
 
-  function bindActions({ start, command, distraction, finish }) {
+  function bindActions({ start, command, finish }) {
     ['mousemove', 'pointerdown', 'keydown', 'focusin'].forEach((type) =>
       document.addEventListener(type, wake, { passive: true })
     );
@@ -259,7 +255,6 @@ export function createSessionView({
       start();
     });
     $('pause').addEventListener('click', () => command(Commands.toggle));
-    $('distraction').addEventListener('click', distraction);
     $('finish').addEventListener('click', finish);
   }
 
