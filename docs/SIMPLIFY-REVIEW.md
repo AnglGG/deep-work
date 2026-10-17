@@ -2,7 +2,23 @@
 
 # Deep Work · segunda revisión: restar antes de pulir
 
-17 de octubre de 2026. Base comprobada: `main`, `6ca1cc7`, árbol limpio. Rama de entrega: `docs/simplify-review`. Solo auditoría; ninguna recomendación de este documento está implementada. Modo Impeccable: **Operate**.
+17 de octubre de 2026. Auditoría original sobre `main`, `6ca1cc7`, rama `docs/simplify-review`. Modo Impeccable: **Operate**. Las referencias file:line y observaciones del informe describen esa base histórica; el estado aplicado figura a continuación.
+
+## Estado aplicado — `feat/simplify`
+
+Implementación elegida por Ángel desde `main` `5035392`: simplificaciones **#1, #2, #3 y #4**, estética **1–5** y **solo el cierre de la 7**. No se aplican la simplificación #5, la estética 6 ni los cambios del panel de sonido de la 7. Sonido, reproductor y notch se conservan salvo la retirada de distracciones y el estado final/check exigidos por #1 y #2.
+
+| Punto | Estado y decisión aplicada |
+|---|---|
+| #1 | Retirados botón, ⌘D, contador, badge y destello +1; retirada coordinada del comando JS/Swift y línea de distracciones en nuevas notas de Calendario. Los interruptions antiguos se conservan y exportan. |
+| #2 | Cierre directo manual/natural, confirmado después de persistir; Deshacer y Añadir nota transitorios, sin foco automático. Deshacer restaura pausa/tiempo/nota y compensa Calendario por la cola existente. Recuperación de review antigua deduplicada por ID. Sin quality nueva; datos antiguos legibles. |
+| #3 | Retirados suggestion, sus consumidores, adapter training y récord continuo. settings.minutes permanece exactamente como se eligió. |
+| #4 | Un editor de 1–1440 con «min · editar» persistente. Historial secundario con total/gráfico/lista; meta y Calendario en opciones. Sin tally ni «Meta cumplida N de 7»; valores y sincronización conservados. |
+| Estética 1–5 y cierre 7 | Objetivo de 17 px, esfera estable, pausa/fin jerarquizados, navegación lateral discreta, notas/metadatos secundarios y cierre sin modal/sombra/backdrop/rebote. |
+
+Se mantiene version 1 y la política «ignorar conservando». No se ejecuta una migración ni se modifican eventos externos por retirar superficies. Las pruebas afectadas se adaptaron a los controles visibles y al acuse de escritura, sin controles fantasma. `DESIGN.md` y `docs/ARCHITECTURE.md` describen el flujo vigente. Ejecución, capturas y límites: `verification/RESULTS.md`, sección «Simplificación».
+
+## Auditoría original
 
 **Recomendación:** dejar de pedir que Ángel mida su concentración mientras trabaja y al terminar. La app debería recordar la duración elegida, contar el tiempo, permitir pausa y guardar el bloque al finalizar. El historial y el audio acompañan; no deberían convertir cada bloque en una evaluación o una sesión de configuración.
 
@@ -173,6 +189,6 @@ No se repiten los ocho arreglos anteriores: foco durante atenuación, contraste 
 - Datos históricos, notas, exportación, bibliotecas importadas, lista personal de YouTube y preferencias de quienes ya las usan. Créditos/licencias de música deben seguir disponibles aunque se esconda su configuración.
 - Reversibilidad y consistencia de Calendario: eliminar/deshacer, IDs, colas y errores visibles. El guardado directo propuesto no autoriza perder una sesión o duplicar eventos.
 - Foco visible, nombres accesibles, navegación por teclado, contraste y movimiento reducido de la ronda anterior. Quitar UI no justifica quitar estas garantías en lo que quede.
-- App instalada, estado personal, artefactos verificados/instalados y sistemas externos. Esta entrega es un documento para que Ángel elija; no se han aplicado sus propuestas.
+- App instalada, estado personal, artefactos verificados/instalados y sistemas externos. La auditoría original no aplicó propuestas; la implementación posterior se limita a la selección indicada al comienzo.
 
 Questions skipped: el encargo define el criterio de simplificación, pide solo auditoría y reserva a Ángel la selección posterior. La falta de datos de uso se declara como límite, no se convierte en una preferencia suya.

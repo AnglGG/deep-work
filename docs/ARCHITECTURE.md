@@ -16,7 +16,7 @@ web/
   session/
     session.js
     session-actions.js
-    session-view.js / review-view.js
+    session-view.js / completion-view.js
   progress/
     progress.js / progress-view.js
   calendar/
@@ -28,8 +28,8 @@ web/
 
 | Dominio | Reglas independientes del entorno | Adaptación y presentación |
 |---|---|---|
-| Sesión | Transiciones que devuelven datos nuevos; elapsed, revisión, validación decimal 1–1440; reloj recibido como argumento | Actions controla ciclo, fin, checkpoint y pausa con reloj inyectado; conserva identidad y orden de efectos. Vistas pintan snapshots y controlan editor, revisión y foco interno de WKWebView |
-| Progreso | Fechas locales, siete días, totales, entrenamiento, objetivos recientes y exportación con reloj explícito | Historial, gráfico, meta y borrado/deshacer; sincronización inyectada |
+| Sesión | Transiciones que devuelven datos nuevos; elapsed, cierre, validación decimal 1–1440; reloj recibido como argumento | Actions controla ciclo, guardado confirmado, recuperación, deshacer, nota, checkpoint y pausa con reloj inyectado. Vistas pintan snapshots y controlan editor y confirmación sin modal |
+| Progreso | Fechas locales, siete días, totales, objetivos recientes y exportación con reloj explícito | Historial, gráfico, opciones de meta/Calendario y borrado/deshacer; sincronización inyectada |
 | Calendario | Selección del destino pendiente, selección de escrituras y datos de sesión que recibe EventKit | Cliente serializa solicitudes, reintentos y tombstones; vista muestra selección y avisos |
 | Sonido | Selección, intención de reproducción, rechazo de estados obsoletos y preferencias persistidas | Playback intent controla pending, respuestas obsoletas y reproducción tras conectar; engines NativeBridge/WebAudio ejecutan; vista gestiona biblioteca, controles y errores |
 | Estado | Forma inicial y migración en `loadState`, sin consultar globals | `createStore` recibe almacenamiento y puente; persiste en store nativo o clave `deep-work-v1` |
@@ -45,9 +45,9 @@ Las reglas de `session.js`, `progress.js`, `sound.js`, `calendar.js` y `shared/f
 
 ## Contratos preservados
 
-`window.deepWork` conserva exactamente state, audio, elapsed, checkpoint, tick, command, exportText, suggestion, audioStatus, musicImported, calendarResult, calendarRequest, syncCalendar y configureCalendar, con getters para state y audio. Swift invoca esas funciones a través de `callWeb`; `window.nativePause` conserva el callback de suspensión/cierre.
+`window.deepWork` expone state, audio, elapsed, checkpoint, tick, command, exportText, audioStatus, musicImported, calendarResult, calendarRequest, syncCalendar y configureCalendar, con getters para state y audio. `suggestion` se retiró junto con todos sus consumidores en la simplificación. Swift invoca las funciones a través de `callWeb`; `window.nativePause` conserva el callback de suspensión/cierre.
 
-`main.js` publica únicamente `$` y `animateDial`, más getters de `state`, `nativeAudio`, `source` y `audioContext` para los scripts de verificación. `nativePause` y el contrato `deepWork` se conservan completos. Los scripts `verification/*.js` no se han renombrado ni adaptado. La exposición global es solo una frontera de compatibilidad; los módulos se comunican por imports y callbacks, sin consultarla.
+`main.js` publica únicamente `$` y `animateDial`, más getters de `state`, `nativeAudio`, `source` y `audioContext` para los scripts de verificación. Los scripts se adaptaron a los controles y al cierre vigentes. La exposición global es solo una frontera de compatibilidad; los módulos se comunican por imports y callbacks, sin consultarla.
 
 ## Violaciones restantes y límites
 
@@ -175,3 +175,16 @@ Dos cambios de conducta están separados de la estructura: el cierre comunica el
 
 
 Puerta final de ronda 2 comprobada sobre `26b778b`: build sin warnings nuevos y una suite completa terminada, código 0, **456 checks** (`verification/runtime/20261017-175715-278076/`). Un intento parcial previo quedó detenido antes de la última sustitución de constantes de arranque; no se presenta como suite completa. Auditoría: 27 informes inactivos/invisibles/silenciados, nueve PNG offscreen y AVFoundation sin cambio de volumen del sistema. WEB-04/NAT-04/NAT-07 siguen abiertas; detalle e incidencias en RESULTS.
+
+## Simplificación: cierre confirmado y datos compatibles
+
+Esta sección sustituye las descripciones históricas de revisión y entrenamiento de las rondas anteriores. Se mantienen los módulos y la guarda de dependencias; no se añade infraestructura.
+
+- `session-actions.js` conserva start/pause/resume/finish/command/tick/snapshot/checkpoint. Retira continueWorking/saveReview/discardReview y el adapter training. Añade recover, undoFinish interno, updateNote y clearCompletion. La confirmación transitoria pertenece al módulo, no se persiste como un activo. `closing` impide cierres simultáneos y estados nativos intermedios durante la escritura.
+- `finish` captura el tiempo efectivo, deduplica por ID, inserta el registro y limpia active. Espera el resultado del almacenamiento antes de publicar `finished` y la confirmación. Si falla, revierte la inserción y conserva el bloque pausado con aviso visible. `recover` aplica el mismo camino a un `active.phase === 'review'` antiguo, reutilizando el registro si ese ID ya existe.
+- El adapter de almacenamiento devuelve boolean o Promise de boolean. El canal `store` mantiene su string JSON; WebBridge responde ahora a cada escritura con el evento existente `storage-result`, `detail: false` en éxito y `true` en fallo. El store resuelve confirmaciones FIFO, según el orden de mensajes del bridge. Sin ID nuevo, versión nueva ni cambio de forma del archivo. La ruta de terminación nativa conserva su guardado final y su aviso de fallo.
+- Deshacer guarda primero la retirada del registro y el activo pausado con nota, sin endedAt: si se continúa y termina otra vez debe recibir la fecha del nuevo cierre. Cuando existe evento o escritura pendiente en Calendario, añade un tombstone a `calendarDeletions`, conservando allí la fecha anterior. El sincronizador existente elimina o restaura el evento, mantiene el destino y reconcilia respuestas en vuelo; volver a terminar reutiliza el mismo ID. Un fallo de esa escritura restaura el registro y la cola anteriores. Añadir nota persiste antes de confirmar y marca el evento para actualizarlo.
+- La fase de status `finished` reemplaza `review`: check/clic para abrir en notch, tooltip de sesión guardada y detector nativo `running → finished`. La transición se emite solo después del acuse de persistencia. Se retiran coordinadamente `Command.distraction` y la clave de status interruptions en JS/Swift; Swift rechaza la orden retirada y JS ignora órdenes desconocidas. No se mantiene un no-op nombrado. Las órdenes de sonido/pista/volumen y sus motores permanecen.
+- `settings.minutes`, meta, configuración/colas de Calendario y datos de audio conservan sus valores. Los bloques nuevos no crean interruptions, quality ni campos de récord continuo. Los campos antiguos, result y notas siguen cargándose y exportándose; no se purgan claves ni se sube version 1. La retirada de la línea de distracciones solo afecta a las notas generadas en escrituras futuras de Calendario, no provoca una reescritura masiva de eventos existentes.
+
+Pruebas unitarias fijan tiempo efectivo, pausa/restauración, exportación antigua, cierre único manual/natural, recuperación por ID, fallo visible, espera del acuse y deshacer con nota/compensación. El harness nativo ejercita fallo real del validador sobre su fixture aislado y el backend de Calendario falso. No escribe estado personal ni prueba EventKit real. Evidencias finales y límites en `verification/RESULTS.md`, «Simplificación».

@@ -1,6 +1,60 @@
 # Verificación de la primera versión — 16/10/2026
 
-**Última entrega nativa (17/10/2026):** `refactor/native-domains`, build y suite completa con código 0, **414 checks**, una invocación sin retry. Evidencia: `verification/runtime/20261017-155133-969786/` (`summary.json`, `runner.log`, `native-build.log`). Los apartados web y anteriores conservan su contexto histórico.
+## Simplificación — 17/10/2026
+
+Rama `feat/simplify`, base `5035392`. Aplicadas las simplificaciones #1–4, estética 1–5 y solo el cierre de la 7 de `docs/SIMPLIFY-REVIEW.md`. Sonido, reproductor y notch conservan su comportamiento y controles, con las excepciones autorizadas de distracciones y final/check. Sin push, merge ni instalación.
+
+### Evidencia por paso
+
+En cada paso se ejecutó `node --test tests/unit` y los grupos afectados; la tabla recoge las últimas iteraciones satisfactorias. Los runs parciales anteriores no se presentan como verdes.
+
+| Paso | Run bajo `verification/runtime/` | Grupos y checks del runner |
+|---|---|---|
+| Caracterización | `20261017-194905-150099` | core 101 |
+| #1 distracciones | `20261017-195010-823273` | core 99, calendar 101, notch-snapshots 1 |
+| #3 duración elegida | `20261017-195118-422780` | core 98, custom 37 |
+| #2 cierre | `20261017-195512-165359` y `20261017-195709-029381` | En el primero core 102 y calendar 103 pasaron antes de un fallo de espera en custom; en el segundo custom 38, appearance 26 y notch-snapshots 1 pasaron. No se presenta el primero como run completo verde. |
+| #4 preparación e historial | `20261017-195748-135604` | core 102, calendar 103, custom 35, custom-ready 5 |
+| Estética y ajuste de status asíncrono | `20261017-200153-944618` | appearance 226, core 102, motion 14; total 342 |
+| Fecha al continuar tras Deshacer | `20261017-201041-003069` | calendar 104; unit 45 fuera del runner |
+
+Las unitarias caracterizan el límite del tiempo efectivo, pausa/restauración, checkpoint estricto de 15 s y exportación con interruptions/quality/result antiguos. Las nuevas fijan cierre único manual y natural, deduplicación de review antigua, conservación de minutos, espera del acuse antes de confirmar/publicar status, fallo/reintento y Deshacer con tiempo, nota y tombstone de Calendario. La guarda de dependencias y el contrato léxico JS/Swift permanecen activos.
+
+El grupo core fuerza un fallo de escritura **real del validador nativo sobre el fixture aislado** (`version: 2`), observa el aviso, vuelve a version 1 y comprueba el reintento sin duplicar. No simula que la escritura haya funcionado. Calendar usa su backend JSON para cierre, borrado, Deshacer, restauración y nueva finalización del mismo ID. No se usan controles invisibles para conservar antiguos selectores: presets, distracciones, valoración y diálogo fueron retirados; los escenarios usan el editor y la navegación visibles.
+
+Durante la iteración se corrigieron esperas que suponían guardado sincrónico, el undo sincrónico del historial y consumidores de los antiguos botones de revisión. Se añadió una guarda al refresh durante el cierre: respuestas del reproductor no deben publicar ready antes del acuse y ocultar al detector nativo la transición running → finished. La prueba nueva reproduce esa intercalación. El desplazamiento del historial en WKWebView puede acabar después de scrollIntoView: la comprobación espera su geometría con límite de 1,5 s y tolerancia de 0,5 px, sin cambiar ni ocultar controles.
+
+La revisión posterior detectó una fecha obsoleta al continuar un bloque deshecho: endedAt se heredaba del primer cierre. La prueba unitaria falló con `00:00:12` frente a `00:00:25` esperado; retirar endedAt solo del activo restaurado corrigió el caso y las 45 unitarias pasaron. El tombstone y el registro anterior conservan su fecha. La nueva comprobación del evento de Calendario también quedó roja con el bundle anterior y verde con la corrección `280aea9`.
+
+### Puerta final
+
+El primer intento completo, `20261017-200350-682381`, usaba el bundle de `fe55740`. Pasaron unit/core/appearance/audio/motion/music/custom/custom-ready/youtube/youtube-shuffle; durante su ejecución se añadió la regresión de la segunda fecha y el grupo calendar falló con ese bundle previo. No terminó la suite ni se presenta como verde. Se repite la puerta por esa corrección funcional demostrada, no por ampliar pruebas sin causa.
+
+Build y suite completa finales sobre `280aea9`: **código 0, 705 checks**, run `verification/runtime/20261017-201112-625519/`. Una invocación completa después de la corrección; el intento anterior fallido permanece identificado arriba. Los cambios posteriores son documentación. Firma Apple Development conservada, sin aviso de llavero; `native-build.log`, `runner.log`, `unit.tap` y `summary.json` guardan la evidencia.
+
+Desglose del resumen: unit 45, core 102, appearance 226, audio 19, motion 14, music 25, custom 35, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 104, native-audio 42, native-policy 28 y notch-snapshots 1. Auditados los **46 informes WKWebView**: todos passed, `becameActive:false`, item invisible, `outputMuted:true`, `outputGain:0`. Las nueve capturas del notch se generaron offscreen sin ventana visible ni activación. AVFoundation pasó sin cambiar el volumen del sistema.
+
+### Revisión visual y accesibilidad
+
+Revisadas las 16 capturas finales de la matriz (preparación, sesión, confirmación e historial; claro/oscuro; 420 × 520 y 560 × 660), más core y appearance/paused. En los informes, las cajas `(x, y, ancho, alto)` de la esfera son iguales al preparar, iniciar sin objetivo, pausar y guardar: compacta `(115, 129, 189.984375, 189.984375)` y normal `(140, 154, 280, 280)`. No se observa salto de centro/tamaño ni overflow horizontal. La lista compacta desplaza su contenido; la acción Eliminar puede llevarse por completo sobre el pie. Las notas y valoraciones históricas permanecen en un disclosure secundario; el título largo se ajusta sin invadir la duración.
+
+Para la última corrección, 13 PNG de la matriz final coinciden byte a byte con los inspeccionados del intento anterior; se revisaron visualmente los otros tres y core. `review.png` termina con un activo review inyectado sin repintar para probar la recuperación en el siguiente proceso: es un fixture intermedio, no la referencia visual del cierre. La confirmación del producto está en `matrix/*-close/simplify-appearance.png`.
+
+Revisados los nueve PNG finales de notch-snapshots: running, expanded, youtube/music-expanded, paused, long-timer, paused-expanded, finished y no-notch. Sin badge/destello/acción de distracción; check final y fila de reproducción conservada, sin overflow. La cápsula nativa permanece negra en ambos temas y su tamaño es independiente de la ventana web: no se presenta como una matriz nativa de 420 × 520 / 560 × 660. Esos tamaños y temas corresponden a la matriz web real.
+
+Capturas clave del run final: [preparación clara compacta](runtime/20261017-201112-625519/matrix/light-compact-ready/simplify-appearance.png), [sesión oscura normal](runtime/20261017-201112-625519/matrix/dark-normal-session/simplify-appearance.png), [confirmación clara compacta](runtime/20261017-201112-625519/matrix/light-compact-close/simplify-appearance.png) e [historial oscuro normal](runtime/20261017-201112-625519/matrix/dark-normal-history/simplify-appearance.png).
+
+Checklist de Impeccable aplicado: nombres accesibles/editor por teclado, reglas visibles de foco en los controles restantes, contraste claro/oscuro y reloj pausado, atenuación que respeta el foco y movimiento reducido con la regla CSS de producción emulada sin cambiar preferencias del sistema. El cierre no tiene modal, backdrop, sombra ni rebote; Añadir nota no fuerza foco. `impeccable detect --json web` devuelve `[]` (detector mecánico, no prueba de usabilidad). Las etiquetas y la revisión visual son inspección; no se afirma haber hecho una sesión de VoiceOver ni entrada física.
+
+### Datos, contrato y límites
+
+Version 1 y datos históricos conservados; no se generan interruptions/quality/récords en bloques nuevos, ni se modifica settings.minutes al cerrar. Las notas antiguas siguen siendo legibles y exportables. No se purgan las claves retiradas. Meta, destino/colas y sincronización de Calendario siguen activos aun con opciones plegadas. No se reescriben eventos externos por quitar su superficie.
+
+Se retiran la orden distraction en JS/Swift, su clave de status y deepWork.suggestion con sus consumidores. El canal store mantiene string JSON y añade confirmación de éxito al evento storage-result existente (false éxito, true fallo), resuelta FIFO; la fase finished sustituye review en status. Las demás órdenes de audio, globals de compatibilidad y fronteras de arquitectura permanecen. Las descripciones antiguas del archivo conservan su contexto histórico.
+
+Límites: Calendario real/TCC, reproducción de YouTube en red, escucha física, interacción real del notch/VoiceOver y fallos del disco personal no se ejercitan. Las rarezas previas WEB-04/NAT-04/NAT-07 no se declaran resueltas. La app instalada, el estado personal, `build/verified/` y `build/installed-*` quedan fuera del encargo.
+
+**Entrega nativa histórica (17/10/2026):** `refactor/native-domains`, build y suite completa con código 0, **414 checks**, una invocación sin retry. Evidencia: `verification/runtime/20261017-155133-969786/` (`summary.json`, `runner.log`, `native-build.log`). Los apartados web y anteriores conservan su contexto histórico.
 
 
 ## Organización web por dominios — 17/10/2026
