@@ -793,3 +793,166 @@ Responsable: GPT/Sol; coordinador: Claude Opus. Inicio UTC: `2026-10-17T21:50:56
 - **Aislamiento observado:** el runner valida `becameActive:false`, barra de menús invisible y audio silenciado en los informes de la app. No se utilizó entrada global ni automatización de UI, no se abrió/cerró/mató `~/Applications/Deep Work.app`, no se escribió en el estado personal ni en `build/verified/` o `build/installed-*`.
 
 Medición local de cierre: `runtime/20261017-235715-090684/usage.json` (o su error en `usage-audit.log`). La ventana puede incluir trabajos simultáneos y no atribuye su consumo individual a esta tarea.
+
+
+## Ciclo rápido y verificación paralela — 17/10/2026
+
+Responsable: GPT-6.1 Sol (implementación directa, sin delegación); coordina Claude.
+Inicio solicitado: `2026-10-17T22:10:17Z`. Base `main` `f469c6a`, rama
+`chore/fast-verify`. Sin push ni merge. La ventana del medidor puede incluir
+trabajos simultáneos y no permite atribuir consumo individual.
+
+### Cambios y puerta de integración
+
+`zsh scripts/check.sh` ejecuta unitarias y grupos por el mapa de
+`verification/groups.py`. Compara con main e incluye índice, working tree,
+archivos nuevos y eliminados; `--working-tree` compara con HEAD y `--base`
+permite otra referencia. `--group` fuerza uno o varios grupos manteniendo unit.
+`verify` actualiza la build si las huellas de contenido son distintas. Una
+actualización web/música copia recursos y firma, sin compilar Swift; el lock
+protege build y snapshot. Las fuentes modificadas durante una ejecución impiden
+presentarla como una pasada válida. No se añaden dependencias.
+
+`--jobs 2` es el valor predeterminado. Las cadenas con restore siguen ordenadas;
+los grupos web usan copias ad-hoc con bundle ID y preferencias exclusivos,
+estado propio y WKWebViews nonPersistent, sin puertos. `core`,
+`audio`, `music`, `custom`, `calendar` y `native-audio` se ejecutan solos por sus
+usos de audio nativo/fixture de calendario; motivos en `SERIAL_GROUPS`.
+Apariencia selecciona silencio antes de iniciar la sesión y ahora comparte el
+tramo paralelo; audio real conserva sus grupos dedicados en serie. Los grupos
+largos arrancan pronto con jobs > 1; jobs=1 mantiene el orden solicitado.
+Los informes conservan identidad, ruta y motivo en `isolation.json`. Los
+binarios auxiliares también viven dentro de cada run. Deadline externo de
+120 s, salvo shuffle (300 s: el baseline supera 120 s al recorrer dos bolsas
+de 91 vídeos); no se cambian los deadlines internos de las aserciones.
+
+**Antes de integrar en main sigue siendo obligatoria la suite completa con
+retorno 0:** `zsh scripts/verify.sh --jobs 2`. El ciclo rápido no la sustituye.
+Guía raíz: `AGENTS.md` (menos de 150 líneas), `CLAUDE.md` remite a ella; comandos y mapa de
+cobertura ampliados en `docs/TESTING.md`.
+
+### Mediciones observadas
+
+- Sistema original: `zsh scripts/build.sh` → **0, 10,826 s**; después
+  `zsh scripts/verify.sh` → **0, 1147 checks, 461,136 s (7 min 41 s)**.
+  Run `20261018-001114-400840` (nombre histórico en hora local); firma observada
+  `Apple Development: Ángel Gallego (FYT3CY62ZP)`, Team `P8S62G64UF`.
+  Logs, códigos y UTC reales: `runtime/fast-verify/baseline.json`,
+  `baseline-build.log`, `baseline-full.log`, `baseline-signature.txt`.
+- Caso nativo real: instrumentación de Audio/YouTube/Verification respecto a
+  la build previa. `zsh scripts/check.sh --working-tree --group native-policy
+  --jobs 1` → **0, 17,627 s**; compila Swift automáticamente; unit + políticas
+  pasan. Run `20261017-221922-688891-9c3a4777`.
+  `runtime/fast-verify/native-change-check.{json,log}` acredita cambio de SHA-256
+  de la sección Mach-O `__TEXT,__text`.
+- Caso solo web: comentario mantenido en `web/style.css` que explica la regla
+  de congelación de pseudo-elementos en capturas ocultas. No cambia estilos.
+  `zsh scripts/check.sh --working-tree --group motion --jobs 2` →
+  **0, 13,208 s**, unit + motion (77 checks), copia de recursos y firma sin
+  Swift. Run `20261017-221959-365517-de9e3695`.
+  `runtime/fast-verify/web-change-check.{json,log}` acredita el mismo SHA-256
+  `__TEXT,__text` antes/después (`4a0752e9…9536b42`). Es un cambio de contenido
+  web real, sin cambio funcional; no se presenta como un rediseño probado.
+- Mismo comando sin cambiar fuentes → **0, 13,134 s**, reutiliza la build sin
+  compilar ni firmar. Run `20261017-222012-628940-22d4d4aa`;
+  `runtime/fast-verify/no-change-check.{json,log}`.
+- 7 pruebas de herramientas cubren huellas con mtime conservado, eliminación,
+  selección Git (rama/índice/working tree/untracked), fallback de impacto,
+  solapamiento real mediante barrier, exclusión serie, preservación del fallo,
+  rechazo de argumentos y deadline de un proceso bloqueado. La guarda de
+  arquitectura y las 53 unitarias Node continúan pasando.
+
+### Intermitencias e instrumentación
+
+Baseline: WEB-04/NAT-04 y NAT-07 no se reprodujeron.
+`zsh scripts/verify.sh youtube-shuffle --repeat 3 --jobs 2` → **0**, 78 checks,
+**0/3 fallos** en grupos completos y sus restauraciones; run
+`20261017-222025-775722-5304fbf8`, 652,253 s. Duraciones por grupo: 216,030 s,
+217,011 s y 218,047 s (`summary.json`). Fuentes sin cambios
+durante la ejecución. Trazas en
+`repeat-NNN/youtube-shuffle/youtube-shuffle/youtube-shuffle-restore.json`, clave
+`diagnostics`: el primer restore conserva 44 eventos, seek con intención de
+reproducir y ningún error de ejecución IFrame. No hay causa demostrada ni
+corrección de producto para WEB-04/NAT-04; ambas permanecen abiertas.
+`zsh scripts/verify.sh native-audio --repeat 10 --jobs 1` → **0**, 420 checks,
+**0/10 fallos**, run `20261017-223118-109480-6abfab16`, 198,703 s. Todas las
+repeticiones usan biblioteca y fixtures propios; sus informes conservan
+prepare/play y reloj del dispositivo. NAT-07 permanece abierta: no se reprodujo
+ni se demostró su causa. Estos recuentos dirigidos no incluyen las pasadas
+completas inicial/final. No se incorporan reintentos ni una corrección hipotética.
+La suite final se registra a continuación.
+
+Los informes de WKWebView añaden `diagnostics` con hasta 512 eventos y reloj
+monotónico: request ID/acción, generación/intención/posición de YouTube,
+selección/seek, snapshots, órdenes IFrame y errores de ejecución. Audio registra
+prepare/play y su resultado, duración/reloj del dispositivo y errores de decode.
+`native-audio-report.json` conserva la traza de su motor principal. Las sondas
+son opcionales, se conectan desde verificación y no cambian `window.deepWork`,
+el estado persistido, los plazos o las políticas de reintento. No constituyen
+una corrección de las intermitencias históricas.
+
+
+Retrabajo de herramientas: `node --check verification/appearance.js` devolvió
+1 por el `await` superior preexistente de los cuerpos AsyncFunction de WKWebView.
+Se corrigió la invocación compilando el cuerpo con el constructor AsyncFunction
+(sin ejecutarlo); retorno 0. No fue un fallo del escenario ni del producto.
+
+
+### Suite final, aislamiento y límites
+
+`zsh scripts/build.sh --incremental` → **0, 11,485 s** (ajuste final de la sonda;
+la build queda vigente antes de medir). Después, una sola pasada completa con
+el planificador final: `zsh scripts/verify.sh --jobs 2` → **0, 1154 checks,
+341,699 s (5 min 42 s)**, run `20261017-223514-130922-48dfbf24`.
+Código comprobado: `9f3d27d`; el commit posterior solo cambia documentación.
+Las huellas de fuentes y harness no cambiaron durante la pasada.
+
+Comparación observada: **461,136 s antes → 341,699 s después**, excluyendo build
+en ambas medidas; diferencia **119,437 s** en esta única pareja de ejecuciones.
+Se conservan todos los escenarios; unit añade 7 pruebas de herramientas
+(1147 → 1154 checks). Apariencia elige silencio explícito y deja el audio real
+a sus grupos dedicados. No es una estimación estadística ni una atribución de
+consumo; otras cargas del equipo no se controlan.
+
+Evidencia final:
+
+- `runtime/fast-verify/{final-build,parallel-full}.{json,log}`: comandos, retorno,
+  UTC y tiempo. `<run>/summary.json`: grupos, repeticiones, fuentes y tiempos.
+- `runtime/fast-verify/evidence-audit.json`: **0**, 12 bundle IDs exclusivos,
+  78 informes WKWebView con `becameActive:false`, status item invisible,
+  ganancia 0/audio silenciado y calendario fake. Los 36 informes de apariencia
+  además conservan duración nativa 0 y `playing:false`.
+- Los intervalos muestran 8 pares de grupos con solapamiento (incluido
+  appearance/youtube-shuffle) y **ningún grupo serie solapado**. Las cadenas
+  restore siguen dentro de un solo trabajo. No hay puertos compartidos.
+- `runtime/fast-verify/final-signature.txt`: Authority
+  `Apple Development: Ángel Gallego (FYT3CY62ZP)`, Team `P8S62G64UF`;
+  codesign estricto pasa. Las copias de prueba usan ad-hoc y no se instalan.
+- `runtime/fast-verify/automatic-docs-check.{json,log}`: selección automática
+  real sobre cambios documentales → solo unit (60 checks), retorno 0, sin build.
+  Los casos nativo y web anteriores usan el grupo forzado indicado expresamente.
+- `zsh -n` de build/check/verify y `git diff --check` → 0. La auditoría inicial
+  intentó leer también fixtures JSON deliberadamente corruptos de música y
+  falló al decodificarlos; se restringió a los informes del manifiesto y pasó.
+  No se repitió la suite por ese error del auditor local.
+
+WEB-04/NAT-04 y NAT-07 tampoco se reprodujeron en las completas inicial y final;
+son **0/3 shuffle y 0/10 audio dirigidos**, más **0/2 completas** por separado.
+Permanecen abiertas, con instrumentación útil y sin causa/corrección atribuida.
+
+No ejecutado: EventKit/TCC real, YouTube en red, escucha física, hardware de
+notch/trackpad, VoiceOver ni entrada global. No se abrió/cerró/mató la app
+instalada, no se escribió su estado ni se tocaron verified/installed, permisos
+o avisos del llavero. No hubo delegación, instalación, push ni merge.
+
+Commits de código: `41eaf6c` (build incremental, selección y aislamiento),
+`a90f195` (trazas), `9f3d27d` (planificación y apariencia silenciosa).
+
+
+Medidor local ejecutado con retorno **0**, resultado `passed`, ventana UTC
+`2026-10-17T22:10:17Z` → `2026-10-17T22:41:45Z`. JSON solicitado:
+`/Users/angelgallegogueto/.t3/usage-audits/deep-work-fast-verify-20261017T224145Z.json`.
+Copia local: `runtime/fast-verify/usage.json`; comando y retorno en
+`usage-audit-meta.json`, salida en `usage-audit.log` del mismo directorio.
+Ventana compartida: puede incluir trabajos simultáneos; no atribuye consumo
+individual ni acredita ahorro de cuota.

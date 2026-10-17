@@ -22,11 +22,12 @@ preferencias y binarios auxiliares propios; las WebViews usan almacenes
 nonPersistent y no necesitan puertos. `SERIAL_GROUPS` documenta por qué audio,
 calendario y escenarios con audio real deben ejecutarse solos. Apariencia
 selecciona silencio explícito antes de iniciar una sesión, por lo que puede
-compartir el tramo paralelo; sus controles YouTube usan el stub. Un lock compartido impide solapar estos grupos entre
-dos runners del mismo repositorio. Las copias de
-verificación se firman ad-hoc; no alteran la firma de la build de desarrollo.
+compartir el tramo paralelo; sus controles YouTube usan el stub. Un lock también
+serializa los grupos de `SERIAL_GROUPS` entre dos runners del mismo repositorio.
+Las copias de verificación se firman ad-hoc; no alteran la firma de la build de desarrollo.
 Los grupos independientes más largos arrancan pronto cuando jobs > 1; unit
-sigue primero y jobs=1 conserva el orden solicitado. Los procesos tienen deadline de 120 s (300 s para las dos bolsas de 91 vídeos
+sigue primero y jobs=1 conserva el orden solicitado. Los procesos tienen deadline
+de 120 s (300 s para las dos bolsas de 91 vídeos
 de `youtube-shuffle`, cuyo baseline supera 120 s); los deadlines JS de cada
 aserción se conservan. El log y `result.json` conservan fallos.
 `--repeat N` registra cada intento, sin reintentos automáticos ni ocultar rojos.

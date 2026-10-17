@@ -129,3 +129,19 @@ La CN codificada es `Apple Development: Ángel Gallego (FYT3CY62ZP)`. Evidencia 
 Tras instalar la primera build con esta firma, Ángel tendrá que conceder Calendario una última vez por el cambio desde ad-hoc. A partir de ahí se espera conservar el permiso al reconstruir/reinstalar con el mismo bundle id y requisito de firma. La persistencia TCC real no se ha ejercitado: no se instala ni abre la app real, no se modifica su estado ni se resetean permisos. Cambiar la identidad puede exigir otra autorización. Sin avisos del llavero durante estas builds.
 
 Validación: `zsh scripts/verify.sh unit` → código 0, 45 checks (`20261017-192524-030883`); `calendar` → código 0, 101 checks (`20261017-192528-269146`); una única suite completa final → código 0, 504 checks (`20261017-192600-526760`), sin reintentos. Auditados los 29 informes WKWebView: calendario fake, sin activación, barra oculta y audio silenciado; snapshots offscreen correctos. Logs en `verification/runtime/stable-signing/{unit,calendar,full}.log`. No se tocaron `build/verified/`, `build/installed-*`, la app instalada ni su `state.json`.
+
+
+## Nueva ronda de intermitencias: ciclo rápido (17/10/2026)
+
+WEB-04 y su hipótesis NAT-04 permanecen abiertas: **0/3 grupos completos nuevos
+`youtube-shuffle`**, con un proceso nuevo para cada restauración. NAT-07 también
+permanece abierta: **0/10 ejecuciones nuevas `native-audio`**. Son recuentos
+adicionales a la investigación anterior, no una corrección ni una demostración
+de causa. Las pasadas completas se registran aparte en RESULTS.
+
+Se incorporan sondas opcionales conectadas desde verificación: intención,
+generación, request ID, snapshots y órdenes/errores IFrame; audio registra
+prepare/play, sus resultados y reloj del dispositivo. Los JSON conservan hasta
+512 eventos monotónicos bajo `diagnostics`; no cambian el contrato web, estado
+persistido, deadlines JS ni reintentos. Runs y comandos en
+[RESULTS](../verification/RESULTS.md#ciclo-rápido-y-verificación-paralela--17102026).
