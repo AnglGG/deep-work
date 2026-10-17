@@ -432,3 +432,209 @@ Auditados los **29 informes WKWebView**: `becameActive: false`, barra oculta, `o
 Aplicados craft-floor y polish de Impeccable sobre las superficies tocadas; detector manual `detect --json web` devolvió `[]` (antes del último inset de foco), sin sustituir pruebas funcionales ni juicio visual. Identidad, radio común, textos y estados de pausa/revisión contrastados con las capturas originales. Tokens registrados en DESIGN.md. Diff y árbol revisados antes del commit de documentación.
 
 No observado: VoiceOver, Tab/Shift-Tab físicos, notch real/hover/menús ni barra de menús visible; las ventanas de prueba permanecieron ocultas. `verification/calendar-appearance.js:18` explica la emulación de la regla de foco. `native/Web/WebBridge.swift:79` registra el fallo al terminar, pero no se inyectó un error real de escritura. Sin EventKit/YouTube de cuentas reales, escucha física ni panel de importación. No se abrió la app instalada ni se escribió su state.json; no se tocaron build/verified ni build/installed-* ni se enviaron eventos globales. No se añadieron avisos ni sonidos.
+
+
+## Intermitencias
+
+Investigación del 17/10/2026 desde `main` `1dbebb3`, rama local `fix/intermittents`. Alcance: WEB-04/NAT-04 y NAT-07; sin delegación, instalación, push ni merge. Los comandos de prueba usan exclusivamente el binario de `build/`, estado aislado y salida silenciada. No se ha actuado sobre la app instalada, su estado ni los bundles verificados/instalados.
+
+### Bucle de reproducción
+
+Se conserva el fallo original de WEB-04 (`20261017-143631-741247/youtube-shuffle/youtube-shuffle-restore.json`) y su retry adyacente, y el de NAT-07 (`20261017-160140-071182/native-audio/native-audio-report.json`). Los runs nuevos no reemplazan esos informes.
+
+- Primera cadena: `zsh scripts/verify.sh youtube-shuffle youtube native-audio`, run `20261017-184105-135021`: código 0, 101 checks (26 + 33 + 42).
+- Repeticiones con el runner existente de `youtube-shuffle youtube`, `native-audio` y `custom audio native-audio`; cada llamada conserva su ID e informes. Algunas cadenas se ejecutan simultáneamente como carga adicional, por lo que no se presentan como muestras de aislamiento estricto.
+- Replay acotado: cada proceso recibe una copia nueva del `state.json` conservado **después** del fallo original en un directorio de runtime distinto y ejecuta el **mismo** `verification/youtube-shuffle-restore.js` con `--verify`. No se modifican el timeout de 7 s, el stub ni las aserciones. No equivale a repetir el grupo completo de shuffle ni reconstruye la traza temporal fallida. La cola coincide tanto con `shuffleExpected` como con el informe productor `youtube-shuffle.json`, y `youtubeTime`, `shuffleTime` y el segundo del productor son 43.008 s; otros campos de sesión pudieron persistirse tras el fallo. SHA256 del archivo fuente: `c332b555e2777c574b9633bd7e3829fe8ca000e0c70e4970cb8a05c747be66d9`.
+- El script temporal y la relación de comandos, retornos y duraciones se conservan en `verification/runtime/intermittents-investigation/repeat.py` y `runs.jsonl`; los logs están junto a ese manifiesto.
+
+### Evidencia causal y límites
+
+- WEB-04: el informe original contiene `connected:true`, `playerState:2`, `playing:false`, error vacío y tiempo restaurado de 43.008 s. Esto demuestra el síntoma, pero no el orden de órdenes ni cuánto tardaron los callbacks. El informe final tampoco revela por sí solo la intención nativa anterior al timeout.
+- NAT-07: el informe original dice `sound:white`, duración 10 y bucle -1. `bundled:A.wav` es el ID de selección de biblioteca expuesto en el snapshot; **no identifica el archivo que estaba reproduciendo el ruido blanco**. El camino de ruido está en `LocalAudioController.replacePlayer`/`noisePlayer`. Lectura sin reproducción del caché histórico `library/Noise/white-v1.wav`: PCM16 mono, 48 000 Hz, 480 000 muestras (10 s); no demuestra el estado del dispositivo al fallar.
+- En ese arranque inicial, el texto «No se pudo iniciar la reproducción.» procede de `next.play() == false`, después de que `prepareToPlay()` haya devuelto true (`native/Audio/audio.swift:228–237`; contrastado también contra el código histórico de `b17eeb8`, líneas 229–238). Un `prepareToPlay() == false` habría emitido «No se pudo preparar la salida de audio.». Queda descartada esa variante como explicación del informe histórico; no queda demostrada la causa interna del false de `play()`.
+- El error explícito del arranque también descarta que el **único** problema histórico de NAT-07 fuese el margen de 0.22 s para observar el reloj: esperar más no convierte en correcto un `play()` fallido. No se amplían tiempos ni añaden reintentos.
+- NAT-04 sigue siendo una hipótesis de orden/latencia. La seam en memoria y los casos existentes de `native-policy` no reproducen la planificación real de WebKit; un resultado verde no demuestra causalidad ni descarta todos los órdenes posibles.
+
+Los bucles terminaron sin una nueva reproducción: 100/100 replays, 2/2 cadenas completas de YouTube/shuffle y 21/21 grupos nativos (10 con `custom` y `audio` inmediatamente antes). Auditoría previa a la puerta final: 138 informes WKWebView con `becameActive:false`, item invisible y ganancia cero; 21 informes AVFoundation con 42 checks, volumen cero y sin cambio de volumen del sistema. Los 100 replays muestran que el archivo conservado después del fallo no es un disparador determinista en esta versión; no descartan diferencias con el estado previo completo, una carrera o latencia excepcional.
+
+Al no conseguir una reproducción actual, no se pasó a atribuir una causa, inyectar un fallo hipotético como si fuese el observado, ni corregir producto/pruebas. **WEB-04, NAT-04 y NAT-07 permanecen abiertas.** No hay commit de conducta ni repeticiones «posteriores a una corrección». Los tests ejecutados son los existentes; no se cambian contratos, módulos, stub, tiempos, reintentos ni aserciones, y no queda instrumentación en producto.
+
+Siguientes sondas, si reaparece el fallo (no ejecutadas ni causas demostradas):
+
+1. WEB-04: una orden de pausa posterior al play. Predicción: la traza de `handle`/`playAt`/`seek`/`pause`, con request ID, intención y tiempo monotónico, mostrará cuál de ellas dejó el reproductor pausado. Esa secuencia permitiría construir el caso con `MemoryYouTubePlayer` antes de corregir.
+2. NAT-04: sondeo o ejecución de comandos retrasados en WebKit. Predicción: con intención de reproducir mantenida y sin una orden de pausa posterior, el snapshot listo o la ejecución de seek/play llegará tras el deadline. El informe original no contiene esas marcas; no se sube el timeout para ocultarlo.
+3. NAT-07: fallo transitorio del arranque nativo dependiente del entorno/carga. Predicción: una sonda acotada al proceso de verificación capturará prepare=true/play=false y su tiempo, frente a las pasadas verdes. Ni los grupos con carga ni las lecturas del WAV demuestran ese mecanismo; no se añade un retry sin esa reproducción.
+
+Build final: `zsh scripts/build.sh`, código 0; log `verification/runtime/intermittents-investigation/build.log`. Suite completa final `zsh scripts/verify.sh`: **código 0, 504 checks**, run `20261017-185314-285190`, sin los bucles auxiliares concurrentes. Duración observada: 394.603 s. Grupos: unit 45, core 101, appearance 26, audio 19, motion 14, music 25, custom 38, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 101, native-audio 42, native-policy 28, notch-snapshots 1.
+
+Auditoría final: 29 informes WKWebView sin activación, item invisible y ganancia cero; native-audio con volumen cero y sin cambio del volumen del sistema; nueve capturas offscreen y comprobación de ausencia de ventanas visibles. Evidencia adicional: `verification/runtime/intermittents-investigation/final-audit.json`. `git diff --check` pasa; únicamente se modifican TECH-DEBT y esta sección de RESULTS.
+
+**Recuento definitivo de esta investigación:** WEB-04, 0 fallos en 100 replays del archivo histórico conservado y 0 en 3 grupos completos youtube-shuffle (103 restauraciones de ese test); además, 3/3 grupos youtube verdes. NAT-07, 0 fallos en 22 ejecuciones de native-audio: 10 del grupo sin carga previa explícita, 10 después de custom/audio, una en la cadena inicial de YouTube y una en la suite completa final. No son 22 ejecuciones estrictamente aisladas: los solapamientos de carga se indican arriba. Ninguna entrada se cierra por estos resultados. Corrección y repeticiones posteriores a una corrección: **no aplica**, al no existir causa demostrada ni cambio de conducta. No hubo fallos nuevos que minimizar ni nuevas pruebas rojas que convertir en regresiones.
+
+El único commit de este bloque es documental. Se conservan los informes históricos fallidos, todos los runs de la investigación y las sondas propuestas. Los archivos pesados y el script temporal permanecen en runtime, fuera de Git; los IDs están recogidos aquí. No se ejecutaron integraciones live ni se reprodujo audio audible.
+
+### IDs de las repeticiones
+
+Todos son directorios de `verification/runtime/`; todos los siguientes terminaron con código 0. El run inicial figura arriba. Los 100 replays verificaron cinco checks cada uno; cada grupo nativo verificó 42. Las duraciones completas del proceso de replay oscilaron entre 3.851 y 5.938 s; no son medidas individuales de latencia de callbacks.
+
+<details>
+<summary>Segunda cadena youtube-shuffle + youtube (59 checks)</summary>
+
+```text
+20261017-184534-097602
+```
+
+</details>
+
+<details>
+<summary>Diez grupos native-audio</summary>
+
+```text
+20261017-184336-937874
+20261017-184357-958060
+20261017-184417-894275
+20261017-184437-842455
+20261017-184457-931040
+20261017-184518-848740
+20261017-184538-992207
+20261017-184558-918704
+20261017-184618-394217
+20261017-184637-986617
+```
+
+</details>
+
+<details>
+<summary>Diez cadenas custom + audio + native-audio (99 checks por cadena)</summary>
+
+```text
+20261017-184535-245476
+20261017-184606-901911
+20261017-184637-857738
+20261017-184709-408877
+20261017-184740-500316
+20261017-184814-888567
+20261017-184845-902892
+20261017-184917-862525
+20261017-184949-823400
+20261017-185021-889004
+```
+
+</details>
+
+<details>
+<summary>Unit + native-policy (73 checks existentes)</summary>
+
+```text
+20261017-184641-032938
+```
+
+</details>
+
+<details>
+<summary>100 replays del archivo conservado tras el fallo (no grupos completos)</summary>
+
+```text
+20261017-184345-736325
+20261017-184349-644912
+20261017-184354-103371
+20261017-184358-405614
+20261017-184402-942374
+20261017-184408-172565
+20261017-184412-555148
+20261017-184416-506879
+20261017-184422-197006
+20261017-184426-253960
+20261017-184430-195524
+20261017-184434-832705
+20261017-184440-591946
+20261017-184445-050118
+20261017-184450-990654
+20261017-184454-917647
+20261017-184459-565407
+20261017-184503-606875
+20261017-184509-387909
+20261017-184515-109719
+20261017-184612-108259
+20261017-184616-603299
+20261017-184621-240007
+20261017-184625-259367
+20261017-184629-940339
+20261017-184634-510195
+20261017-184638-596215
+20261017-184642-764001
+20261017-184647-474047
+20261017-184651-412219
+20261017-184655-334344
+20261017-184659-519811
+20261017-184704-767713
+20261017-184710-218801
+20261017-184716-068295
+20261017-184720-473168
+20261017-184724-344483
+20261017-184728-933922
+20261017-184733-280989
+20261017-184739-033000
+20261017-184744-256847
+20261017-184748-700740
+20261017-184752-721329
+20261017-184757-934923
+20261017-184802-397488
+20261017-184806-490851
+20261017-184812-327994
+20261017-184816-506850
+20261017-184821-793305
+20261017-184826-226782
+20261017-184832-087593
+20261017-184836-762305
+20261017-184840-819704
+20261017-184845-480079
+20261017-184850-049394
+20261017-184854-187270
+20261017-184858-054662
+20261017-184903-805850
+20261017-184908-154489
+20261017-184912-321441
+20261017-184916-997738
+20261017-184921-478359
+20261017-184925-918941
+20261017-184929-811369
+20261017-184934-381716
+20261017-184938-457680
+20261017-184942-975441
+20261017-184948-648043
+20261017-184952-500130
+20261017-184956-488918
+20261017-185000-345100
+20261017-185004-653829
+20261017-185009-326138
+20261017-185015-035643
+20261017-185019-680229
+20261017-185024-260612
+20261017-185028-633068
+20261017-185032-897905
+20261017-185037-511478
+20261017-185041-993037
+20261017-185046-413538
+20261017-185050-418396
+20261017-185054-720357
+20261017-185058-755560
+20261017-185103-331746
+20261017-185107-631163
+20261017-185111-568351
+20261017-185116-029875
+20261017-185121-802376
+20261017-185125-974478
+20261017-185130-096567
+20261017-185133-990860
+20261017-185139-695845
+20261017-185144-001931
+20261017-185148-508560
+20261017-185153-756424
+20261017-185159-450335
+20261017-185203-821616
+20261017-185208-314656
+20261017-185214-106921
+```
+
+</details>
