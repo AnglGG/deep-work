@@ -3,10 +3,10 @@ import { clockText, hm } from '../shared/format.js';
 import { validDuration } from './session.js';
 export function createSessionView({
   state,
-  elapsed,
   totals,
   goalText,
   getSnapshot,
+  refresh,
   suggestion,
   recentObjectives,
   renderMusic,
@@ -16,10 +16,7 @@ export function createSessionView({
   renderSoundSettings,
   persist,
   notify,
-  start,
-  pause,
-  resume,
-  distraction
+  start
 }) {
   let lastProgress = 0,
     idleTimer,
@@ -60,8 +57,7 @@ export function createSessionView({
             : 'quedan';
     $('dial-label').classList.toggle('editable', !activeSession || Boolean(durationEditor));
     const week = totals(),
-      goal = state.settings.dailyGoalMin * 60000,
-      today = `Hoy ${hm(week.amounts[6])} de ${goalText()}`;
+      goal = state.settings.dailyGoalMin * 60000;
     $('today-text').replaceChildren(
       'Hoy ',
       Object.assign(document.createElement('strong'), { textContent: hm(week.amounts[6]) }),
@@ -135,7 +131,7 @@ export function createSessionView({
     clock.replaceChildren(clockText(state.settings.minutes * 60000));
     clock.setAttribute('role', 'button');
     clock.tabIndex = 0;
-    render();
+    refresh();
     if (save && valid) {
       persist();
       notify('');
@@ -243,7 +239,7 @@ export function createSessionView({
         if (state.active) return;
         state.settings.minutes = Number(button.dataset.minutes);
         persist();
-        render();
+        refresh();
       })
     );
   }

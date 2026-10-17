@@ -138,3 +138,15 @@ test('default clock observes replacement of Date.now used by verification', () =
     assert.equal(running.elapsed(), 2000);
   } finally { Date.now = previous; }
 });
+
+
+test('tick uses its supplied time for both completion detection and final elapsed', () => {
+  const f = fixture();
+  try {
+    f.actions.start('');
+    f.actions.tick(70000);
+    assert.equal(f.state.active.phase, 'review');
+    assert.equal(f.state.active.elapsedMs, 60000);
+    assert.equal(f.state.active.longestBlockMs, 60000);
+  } finally { f.restore(); }
+});

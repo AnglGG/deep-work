@@ -129,10 +129,10 @@ const reviewView = createReviewView(state);
 const { showReview } = reviewView;
 const sessionView = createSessionView({
   state,
-  elapsed,
   totals,
   goalText,
   getSnapshot: () => sessionActions.snapshot(),
+  refresh: () => render(),
   renderSoundSettings: soundView.renderSettings,
   suggestion,
   recentObjectives: (...args) => recentObjectives(...args),
@@ -142,10 +142,7 @@ const sessionView = createSessionView({
   renderProgress: (...args) => renderProgress(...args),
   persist,
   notify,
-  start: (...args) => start(...args),
-  pause: (...args) => pause(...args),
-  resume: (...args) => resume(...args),
-  distraction: (...args) => distraction(...args)
+  start: (...args) => start(...args)
 });
 const { animateDial, finishDurationEdit, editDuration, sleepSoon, wake } = sessionView;
 const sessionActions = createSessionActions({
@@ -177,7 +174,7 @@ function start() {
   if (sessionView.isEditing() && !finishDurationEdit(true)) return;
   sessionActions.start($('objective').value);
 }
-const { pause, resume, distraction, finish, endBlock } = sessionActions;
+const { pause, resume, distraction, finish } = sessionActions;
 const continueWorking = () => sessionActions.continueWorking($('result').value);
 const discardReview = () => sessionActions.discardReview($('result').value);
 const saveReview = (quality) => sessionActions.saveReview(quality, $('result').value);
@@ -320,13 +317,13 @@ Object.assign(window, {
   totals,
   suggestion,
   getSnapshot: () => sessionActions.snapshot(),
+  refresh: () => render(),
   renderClock,
   render,
   renderSoundControl,
   playSound,
   stopSound,
   toggleSound,
-  endBlock,
   start,
   pause,
   resume,

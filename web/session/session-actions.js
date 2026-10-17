@@ -17,7 +17,7 @@ export function createSessionActions({
   function refresh(now = clock(), clockOnly = true) {
     const current = snapshot(now);
     onChange(current, clockOnly);
-    if (state.active?.phase === 'running' && current.remaining <= 0) finish();
+    if (state.active?.phase === 'running' && current.remaining <= 0) finishAt(now);
     return current;
   }
   function checkpoint(now = clock()) {
@@ -83,17 +83,17 @@ export function createSessionActions({
   }
 
   function finish() {
+    finishAt(clock());
+  }
+
+  function finishAt(now) {
     const activeSession = state.active;
     if (!activeSession || activeSession.phase === 'review') return;
-    Object.assign(activeSession, session.finish(activeSession, clock()));
+    Object.assign(activeSession, session.finish(activeSession, now));
     sound.finish();
     persist();
     render();
     presentation.finished();
-  }
-
-  function endBlock(now = clock()) {
-    if (state.active) Object.assign(state.active, session.endBlock(state.active, now));
   }
 
   function continueWorking(draft = '') {
@@ -156,7 +156,6 @@ export function createSessionActions({
     resume,
     distraction,
     finish,
-    endBlock,
     continueWorking,
     discardReview,
     saveReview
