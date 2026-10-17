@@ -41,6 +41,7 @@ export function createProgressView({
       const label = document.createElement('span');
       label.textContent = new Intl.DateTimeFormat('es', { weekday: 'narrow' }).format(date);
       day.title = `${date.toLocaleDateString('es', { weekday: 'long', day: 'numeric' })}: ${hm(week.amounts[index])}`;
+      day.setAttribute('role', 'img');
       day.setAttribute('aria-label', day.title);
       track.append(bar);
       day.append(track);

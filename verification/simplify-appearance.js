@@ -40,6 +40,7 @@ try {
   $('progress-tab').click();
   check('History has total, seven days and all records',$('week-total').textContent&&document.querySelectorAll('.chart-day').length===7&&document.querySelectorAll('.history-row').length===2);
   check('Complete history omits redundant pagination text',$('history-count').hidden&&$('history-count').textContent==='');
+  check('Chart and days expose accessible roles and names',$('chart').getAttribute('role')==='group'&&[...document.querySelectorAll('.chart-day')].every(day=>day.getAttribute('role')==='img'&&day.getAttribute('aria-label')));
   check('Settings and legacy details are secondary',!$('history-options').open&&!document.querySelector('.history-details').open&&!$('tally')&&!$('goal-days'));
   check('History and long titles do not overflow',document.documentElement.scrollWidth<=innerWidth&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
   check('Old metadata stays out of the primary row',document.querySelector('.history-row small').textContent.indexOf('A ratos')<0&&document.querySelector('.history-details').textContent.includes('A ratos'));

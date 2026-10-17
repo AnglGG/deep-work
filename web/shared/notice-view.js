@@ -7,8 +7,10 @@ export function createNoticeView({ persist, render }) {
   }
 
   function notify(message) {
+    const restoreFocus = $('storage-status').contains(document.activeElement);
     clearUndo();
     $('storage-status').textContent = message;
+    if (restoreFocus) ($('session-view').hidden ? $('session-tab') : $('start').hidden ? $('pause') : $('start')).focus({ preventScroll: true });
   }
 
   function offerUndo(message, restore, { persists = false } = {}) {
