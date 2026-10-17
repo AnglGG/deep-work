@@ -191,7 +191,9 @@ export function createSessionView({
   function sleepSoon() {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (state.active?.phase === 'running' && !$('sound-menu').open && $('progress-view').hidden)
+      if (state.active?.phase === 'running' && !$('sound-menu').open && $('progress-view').hidden
+          && !document.querySelector('nav:focus-within, .controls:focus-within, footer:focus-within')
+          && !document.activeElement?.closest('nav, .controls, footer'))
         document.body.dataset.idle = 'true';
     }, 2500);
   }
@@ -246,9 +248,11 @@ export function createSessionView({
   }
 
   function bindActions({ start, command, distraction, finish }) {
-    ['mousemove', 'pointerdown', 'keydown'].forEach((type) =>
+    ['mousemove', 'pointerdown', 'keydown', 'focusin'].forEach((type) =>
       document.addEventListener(type, wake, { passive: true })
     );
+
+    document.addEventListener('focusout', sleepSoon);
 
     $('session-form').addEventListener('submit', (event) => {
       event.preventDefault();

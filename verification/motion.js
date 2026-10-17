@@ -25,5 +25,21 @@ try {
   check('Reduced motion keeps short control fades',getComputedStyle(document.querySelector('.controls')).transitionProperty==='opacity'&&getComputedStyle(document.querySelector('.controls')).transitionDuration==='0.15s');
   media.forEach((r,i)=>r.media.mediaText=original[i]);
   document.documentElement.classList.add('verify');
+  document.querySelector('[data-sound="silent"]').click();
+  document.getElementById('start').click();
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  for (const id of ['pause','session-tab','sound-menu']) {
+    const control=id==='sound-menu' ? document.querySelector('#sound-menu summary') : document.getElementById(id);
+    // Focus only the page; never activate the host window or send global input.
+    control.focus();control.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
+    await wait(2800);
+    check(`${id}: focused controls stay awake`,document.activeElement===control&&document.body.dataset.idle==='false');
+    control.blur();control.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));
+  }
+  await wait(2800);
+  check('Leaving controls reschedules automatic dimming',document.body.dataset.idle==='true');
+  const pause=document.getElementById('pause');
+  pause.focus();pause.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
+  check('Focus wakes already dimmed controls',document.body.dataset.idle==='false');
   return {passed:checks.every(c=>c.passed),checks,preference:'shipping media rule emulated; system unchanged'};
 }catch(error){return {passed:false,checks,error:String(error)};}
