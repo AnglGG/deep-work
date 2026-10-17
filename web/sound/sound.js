@@ -15,8 +15,7 @@ export function selectionPlan(settings, active, sound, wasPlaying) {
   if (!validSound(sound) || settings.sound === sound) return null;
   return {
     sound,
-    selectTrack: sound === 'music' && Boolean(settings.trackID),
-    play: wasPlaying || active?.phase === 'running'
+    selectTrack: sound === 'music' && Boolean(settings.trackID)
   };
 }
 

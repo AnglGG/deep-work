@@ -9,21 +9,18 @@ const {
 } = require('../../web/sound/sound.js');
 const { createSoundPlayer } = require('../../web/sound/sound-player.js');
 
-test('sound selection ignores unknown/current values and restarts only playing or running sessions', () => {
+test('sound selection ignores unknown/current values and selects a configured music track', () => {
   const settings = { sound: 'white', trackID: 'track' };
   assert.equal(selectionPlan(settings, null, 'missing', false), null);
   assert.equal(selectionPlan(settings, null, 'white', false), null);
   assert.deepEqual(selectionPlan(settings, null, 'pink', false), {
     sound: 'pink',
-    selectTrack: false,
-    play: false
+    selectTrack: false
   });
   assert.deepEqual(selectionPlan(settings, { phase: 'running' }, 'music', false), {
     sound: 'music',
-    selectTrack: true,
-    play: true
+    selectTrack: true
   });
-  assert.equal(selectionPlan(settings, { phase: 'paused' }, 'pink', true).play, true);
   // rareza registrada: TECH-DEBT WEB-02, el mapa admite propiedades heredadas.
   assert.equal(validSound('toString'), true);
   assert.equal(selectionPlan(settings, null, 'toString', false).sound, 'toString');
