@@ -47,37 +47,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     var sleepObserver: NSObjectProtocol?
     var lastPhase = "ready"
     var clockTimer: Timer?
-    var verificationBecameActive = false
-    let verifyScript: String?
-    let outputDirectory: URL?
+    let options: RuntimeOptions
+    let verification: VerificationController?
     let stateURL: URL
 
     override init() {
-        let args = CommandLine.arguments
-        if let index = args.firstIndex(of: "--verify") ?? args.firstIndex(of: "--youtube-live-test") ?? args.firstIndex(of: "--calendar-live-test"), args.count > index + 2 {
-            verifyScript = args[index + 1]
-            outputDirectory = URL(fileURLWithPath: args[index + 2], isDirectory: true)
-        } else { verifyScript = nil; outputDirectory = nil }
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        stateURL = (outputDirectory ?? support.appendingPathComponent("Deep Work", isDirectory: true)).appendingPathComponent("state.json")
+        let runtime = NativeRuntime(arguments: CommandLine.arguments)
+        options = runtime.options
+        verification = runtime.verification
+        stateURL = options.stateDirectory.appendingPathComponent("state.json")
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let args = CommandLine.arguments
-        if let index = args.firstIndex(of: "--notch-snapshots"), args.count > index + 1 {
-            NSApp.setActivationPolicy(.prohibited)
-            renderNotchSnapshots(URL(fileURLWithPath: args[index + 1], isDirectory: true))
-        }
-        if let index = args.firstIndex(of: "--notch-demo"), args.count > index + 1 { runNotchDemo(URL(fileURLWithPath: args[index + 1], isDirectory: true)); return }
-        let liveVerification = verifyScript != nil && args.contains("--live-notch")
-        let liveYouTube = args.contains("--youtube-live-test") && !args.contains("--verify")
-        NSApp.setActivationPolicy(verifyScript == nil ? .regular : (liveVerification ? .accessory : .prohibited))
+        if NativeRuntime.runStandaloneMode(arguments: CommandLine.arguments) { return }
+        NSApp.setActivationPolicy(options.activationPolicy)
         makeMenu()
-        calendar = CalendarController(fakeURL: args.contains("--verify") ? stateURL.deletingLastPathComponent().appendingPathComponent("calendar-fake.json") : nil)
-        audio = LocalAudioController(directory: stateURL.deletingLastPathComponent().appendingPathComponent("Audio", isDirectory: true), bundledDirectory: Bundle.main.resourceURL?.appendingPathComponent("music", isDirectory: true), outputMuted: args.contains("--verify") && !liveVerification)
-        let stub = verifyScript != nil && !liveYouTube ? ((try? String(contentsOf: URL(fileURLWithPath: verifyScript!).deletingLastPathComponent().appendingPathComponent("youtube-stub.js"), encoding: .utf8)) ?? "/* Missing offline fixture; never use network in verify. */") : nil
-        youtube = YouTubeAudioController(stub: stub)
+        calendar = CalendarController(fakeURL: options.calendarFixtureURL)
+        audio = LocalAudioController(directory: stateURL.deletingLastPathComponent().appendingPathComponent("Audio", isDirectory: true), bundledDirectory: Bundle.main.resourceURL?.appendingPathComponent("music", isDirectory: true), outputMuted: options.outputMuted)
+        youtube = YouTubeAudioController(stub: options.youtubeStub)
         if let data = try? Data(contentsOf: stateURL), let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let settings = saved["settings"] as? [String: Any] { youtube.restore(settings) }
         audio.onChange = { [weak self] _ in
             guard let self, !self.usingYouTube else { return }
@@ -90,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
 
         let controller = WKUserContentController()
         for name in ["store", "status", "audio", "calendar"] { controller.add(self, name: name) }
-        if verifyScript != nil { controller.add(self, name: "verifyLifecycle") }
+        if verification != nil { controller.add(self, name: "verifyLifecycle") }
         if FileManager.default.fileExists(atPath: stateURL.path) {
             do {
                 let data = try Data(contentsOf: stateURL)
@@ -103,12 +91,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
                 try? FileManager.default.copyItem(at: stateURL, to: backup)
                 let alert = NSAlert(); alert.messageText = "No se ha podido leer el historial"
                 alert.informativeText = "Se ha conservado una copia del archivo original en Deep Work, dentro de Application Support. La app empezará con un historial vacío."
-                if verifyScript != nil { print("Verification state is unreadable: \(error)"); exit(1) }
+                verification?.stateUnreadable(error)
                 alert.runModal()
             }
         }
         // Verification captures a hidden window, where CSS motion never advances.
-        if verifyScript != nil { controller.addUserScript(WKUserScript(source: "document.documentElement.classList.add('verify')", injectionTime: .atDocumentEnd, forMainFrameOnly: true)) }
+        verification?.configure(controller)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: "deepwork")
         config.userContentController = controller
@@ -119,24 +107,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         webView.setValue(false, forKey: "drawsBackground")
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 660), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Deep Work"
-        if verifyScript != nil, let index = args.firstIndex(of: "--verify-theme"), args.count > index + 1 {
-            window.appearance = NSAppearance(named: args[index + 1] == "light" ? .aqua : .darkAqua)
-        }
+        window.appearance = options.appearance
         window.minSize = NSSize(width: 420, height: 520)
         window.contentView = webView
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.backgroundColor = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(calibratedWhite: 0.067, alpha: 1) : NSColor(calibratedWhite: 0.98, alpha: 1) }
-        window.setFrameAutosaveName(verifyScript == nil ? "DeepWorkMain" : "DeepWorkVerification")
+        window.setFrameAutosaveName(options.frameAutosaveName)
         window.center()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if args.contains("--verify") && !liveVerification { statusItem.isVisible = false }
+        statusItem.isVisible = options.statusItemVisible
         statusItem.button?.title = "◒"
         statusItem.button?.toolTip = "Deep Work"
         statusItem.button?.target = self
         statusItem.button?.action = #selector(showWindow)
         statusItem.button?.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        if verifyScript == nil || liveVerification {
+        if options.notchEnabled {
             notch = NotchController { [weak self] action in self?.notchAction(action) }
             notchMenuItem?.state = notch?.enabled == true ? .on : .off
         }
@@ -172,13 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         NSApp.mainMenu = bar
     }
     @objc func showWindow() {
-        if verifyScript != nil {
-            // Verification drives WKWebView directly; it must not activate macOS windows.
-            return
-        } else {
-            window?.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        guard options.windowPresentationAllowed else { return }
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
     @objc func pauseFromMenu() { pause("manual") }
     @objc func toggleNotch() {
@@ -226,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         }
     }
     func chooseMusicFiles() {
-        guard verifyScript == nil else { return }
+        guard options.filePanelsAllowed else { return }
         showWindow()
         let panel = NSOpenPanel()
         panel.title = "Añadir música para concentrarte"
@@ -250,72 +232,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
                 }
             }
         }
-    }
-    /// Shows the real panel for a few seconds and captures the top of the screen, for on-device checks.
-    func runNotchDemo(_ directory: URL) {
-        NSApp.setActivationPolicy(.accessory)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let controller = NotchController { _ in }
-        notch = controller
-        controller.enabled = true
-        let info: [String: Any] = ["phase": "running", "remaining": "18:24", "progress": 0.59, "objective": "Escribir el capítulo 3 del TFG", "worked": "26 min", "audio": true, "interruptions": 0]
-        controller.update(info)
-        func capture(_ name: String) {
-            guard let screen = NotchController.targetScreen() else { return }
-            let top = screen.frame
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            process.arguments = ["-x", "-R", "\(Int(top.midX - 260)),0,520,150", directory.appendingPathComponent("screen-\(name).png").path]
-            try? process.run(); process.waitUntilExit()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            capture("collapsed")
-            controller.tracksMouse = false
-            controller.model.expanded = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                capture("expanded")
-                controller.model.expanded = false
-                var paused = info; paused["phase"] = "paused"
-                controller.update(paused)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    capture("paused")
-                    let frame = controller.debugFrame
-                    print("{\"panelFrame\":\"\(NSStringFromRect(frame))\",\"notchWidth\":\(controller.model.notchWidth),\"notchHeight\":\(controller.model.notchHeight)}")
-                    exit(0)
-                }
-            }
-        }
-    }
-    func renderNotchSnapshots(_ directory: URL) -> Never {
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let base: (NotchModel) -> Void = { $0.shown = true; $0.objective = "Escribir el capítulo 3 del TFG"; $0.remaining = "18:24"; $0.progress = 0.59; $0.worked = "26 min"; $0.audio = true }
-            let states: [(String, (NotchModel) -> Void)] = [
-                ("running", { base($0); $0.phase = "running" }),
-                ("expanded", { base($0); $0.phase = "running"; $0.expanded = true; $0.interruptions = 2 }),
-                ("youtube-expanded", { base($0); $0.phase = "running"; $0.expanded = true; $0.sound = "youtube"; $0.trackName = "The Imitation Game — Best movie soundtracks for studying" }),
-                ("music-expanded", { base($0); $0.phase = "running"; $0.expanded = true; $0.sound = "music"; $0.trackName = "Bach · Suite para violonchelo n.º 1 — Allemande" }),
-                ("paused", { base($0); $0.phase = "paused" }),
-                ("long-timer", { base($0); $0.phase = "paused"; $0.remaining = "1440:00" }),
-                ("paused-expanded", { base($0); $0.phase = "paused"; $0.expanded = true }),
-                ("review", { base($0); $0.phase = "review"; $0.worked = "45 min" }),
-                ("no-notch", { base($0); $0.phase = "running" }),
-            ]
-            let width = NotchController.targetScreen().map { screen -> CGFloat in let m = NotchModel(); NotchController.measure(m, on: screen); return m.notchWidth } ?? 0
-            var report: [String: Any] = ["measuredNotchWidth": width]
-            for (name, configure) in states {
-                try NotchController.snapshot(configure, notchWidth: name == "no-notch" ? 0 : (width > 0 ? width : 185), to: directory.appendingPathComponent("notch-\(name).png"))
-            }
-            report["files"] = states.map { "notch-\($0.0).png" }
-            let hidden = !NSApp.windows.contains { $0.isVisible }
-            report["verification"] = ["becameActive": verificationBecameActive]
-            report["checks"] = [["name": "Notch snapshots render offscreen without visible windows or activation", "passed": hidden && !verificationBecameActive]]
-            report["passed"] = hidden && !verificationBecameActive
-            try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: directory.appendingPathComponent("notch-snapshots.json"))
-            guard hidden && !verificationBecameActive else { exit(1) }
-            print(String(data: try JSONSerialization.data(withJSONObject: report, options: .sortedKeys), encoding: .utf8) ?? "")
-            exit(0)
-        } catch { print(error); exit(1) }
     }
     @objc func revealData() { NSWorkspace.shared.open(stateURL.deletingLastPathComponent()) }
     @objc func musicCredits() {
@@ -343,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     func windowShouldClose(_ sender: NSWindow) -> Bool { pause("close"); sender.orderOut(nil); return false }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }
     func applicationDidBecomeActive(_ notification: Notification) {
-        if verifyScript != nil { verificationBecameActive = true }
+        verification?.becameActive = true
         webView?.evaluateJavaScript("window.deepWork?.tick()", completionHandler: nil)
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -385,11 +301,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             if request["action"] as? String == "import" { chooseMusicFiles() } else { handleAudio(request) }
             return
         }
-        if message.name == "verifyLifecycle", verifyScript != nil, let request = message.body as? [String: Any], let js = request["youtubeStub"] as? String { youtube.injectVerification(js); return }
-        if message.name == "verifyLifecycle", verifyScript != nil, let request = message.body as? [String: Any], request["action"] as? String == "importAudio", let paths = request["paths"] as? [String] {
+        if message.name == "verifyLifecycle", verification != nil, let request = message.body as? [String: Any], let js = request["youtubeStub"] as? String { youtube.injectVerification(js); return }
+        if message.name == "verifyLifecycle", verification != nil, let request = message.body as? [String: Any], request["action"] as? String == "importAudio", let paths = request["paths"] as? [String] {
             importMusic(paths.map { URL(fileURLWithPath: $0) }); return
         }
-        if message.name == "verifyLifecycle", verifyScript != nil, let reason = message.body as? String {
+        if message.name == "verifyLifecycle", verification != nil, let reason = message.body as? String {
             if reason.hasPrefix("notch:") { notchAction(String(reason.dropFirst(6))); return }
             if reason == "close" { window.performClose(nil); showWindow() }
             if reason == "sleep" { NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil) }
@@ -407,7 +323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             statusItem.button?.toolTip = info["tooltip"] as? String ?? "Deep Work"
             let running = info["running"] as? Bool ?? false
             let phase = info["phase"] as? String ?? "ready"
-            if lastPhase == "running" && phase == "review" && verifyScript == nil {
+            if lastPhase == "running" && phase == "review" && options.completionFeedbackAllowed {
                 NSSound(named: "Glass")?.play()
                 if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
             }
@@ -439,47 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         }
         RunLoop.main.add(timer, forMode: .common)
         clockTimer = timer
-        guard let scriptPath = verifyScript, let directory = outputDirectory else { return }
-        do {
-            let script = """
-            const moduleDeadline = Date.now() + 5000;
-            while (!window.deepWork && Date.now() < moduleDeadline) await new Promise(resolve => setTimeout(resolve, 10));
-            if (!window.deepWork) throw new Error('Web modules did not initialize within five seconds');
-            """ + "\n" + (try String(contentsOfFile: scriptPath, encoding: .utf8))
-            let stylesheet = try String(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/web/style.css"), encoding: .utf8)
-            webView.callAsyncJavaScript(script, arguments: ["verificationStylesheet": stylesheet, "verificationDirectory": directory.path], in: nil, in: .page, completionHandler: { result in
-                var report: [String: Any]
-                switch result {
-                case .success(let value): report = value as? [String: Any] ?? ["error": "No result"]
-                case .failure(let error): report = ["error": error.localizedDescription]
-                }
-                report["calendarBackend"] = self.calendar.fakeURL == nil ? "EventKit" : "fake"
-                report["nativeAudio"] = self.audio?.snapshot
-                report["youtubeAudio"] = self.youtube?.snapshot
-                report["menuBar"] = ["text": self.statusItem.button?.title ?? "", "tooltip": self.statusItem.button?.toolTip ?? "", "isVisible": self.statusItem.isVisible]
-                var checks = report["checks"] as? [[String: Any]] ?? []
-                if CommandLine.arguments.contains("--verify") && !CommandLine.arguments.contains("--live-notch") {
-                    checks.append(["name": "Verification status item is invisible", "passed": !self.statusItem.isVisible])
-                    checks.append(["name": "Verification native audio output is muted", "passed": self.audio.snapshot["outputMuted"] as? Bool == true && self.audio.snapshot["outputGain"] as? Float == 0])
-                }
-                report["checks"] = checks
-                report["verification"] = ["becameActive": self.verificationBecameActive]
-                report["passed"] = report["passed"] as? Bool == true && !self.verificationBecameActive && checks.allSatisfy { $0["passed"] as? Bool == true }
-                do {
-                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                    let name = URL(fileURLWithPath: scriptPath).deletingPathExtension().lastPathComponent
-                    try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: directory.appendingPathComponent(name + ".json"))
-                    webView.takeSnapshot(with: nil) { image, _ in
-                        if let data = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data), let png = bitmap.representation(using: .png, properties: [:]) {
-                            try? png.write(to: directory.appendingPathComponent(name + ".png"))
-                        }
-                        let passed = report["passed"] as? Bool == true
-                        print(String(data: (try? JSONSerialization.data(withJSONObject: report, options: .sortedKeys)) ?? Data(), encoding: .utf8) ?? "")
-                        exit(passed ? 0 : 1)
-                    }
-                } catch { print(error); exit(1) }
-            })
-        } catch { print(error); exit(1) }
+        verification?.run(webView: webView, audio: audio, youtube: youtube, statusItem: statusItem, calendarBackend: calendar.fakeURL == nil ? "EventKit" : "fake")
     }
 }
 MainActor.assumeIsolated {
