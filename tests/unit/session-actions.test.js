@@ -95,3 +95,22 @@ test('short work and repeated long blocks preserve the chosen duration', async (
     f.actions.start(''); f.at(at); await f.actions.finish(); assert.equal(f.state.settings.minutes, 60);
   }
 });
+
+test('failed Undo and note writes preserve the saved record and calendar queue for retry', async () => {
+  for (const throws of [false, true]) {
+    const f = fixture(); f.actions.start('Write'); f.at(12000); await f.actions.finish();
+    const record = f.state.sessions[0];
+    record.calendarEvent = { eventID: 'event', calendarID: 'google' };
+    record.result = 'Original';
+    f.save(() => { if (throws) throw Error('disk'); return false; });
+    assert.equal(await f.undo(), false);
+    assert.equal(f.state.active, null); assert.equal(f.state.sessions[0], record);
+    assert.deepEqual(f.state.calendarDeletions, []);
+    assert.equal(await f.note('Changed'), false);
+    assert.equal(record.result, 'Original');
+    f.save(() => true);
+    assert.equal(await f.note('Saved'), true);
+    assert.equal(await f.undo(), true);
+    assert.equal(f.state.active.reviewDraft, 'Saved');
+  }
+});

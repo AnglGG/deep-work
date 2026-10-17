@@ -6,6 +6,9 @@ export function createSessionActions({
 }) {
   let lastCheckpoint = clock(), closing = false, completion = null;
   const persist = () => storage.save();
+  async function persistConfirmed() {
+    try { return (await persist()) !== false; } catch { return false; }
+  }
   const notify = (message) => presentation.notify(message);
   const render = () => refresh(clock(), false);
   function snapshot(now = clock()) {
@@ -81,8 +84,7 @@ export function createSessionActions({
     if (!existing) state.sessions.unshift(record);
     state.active = null;
     // Never announce a successful close until the storage adapter acknowledges it.
-    let saved = false;
-    try { saved = (await persist()) !== false; } catch { /* The same visible recovery applies to throwing adapters. */ }
+    const saved = await persistConfirmed();
     closing = false;
     if (!saved) {
       if (!existing) state.sessions = state.sessions.filter(item => item !== record);
@@ -108,7 +110,7 @@ export function createSessionActions({
     state.active = { ...record, reviewDraft: record.result || '', phase: 'paused', since: null };
     // A resumed block ends again later; retain endedAt only on the saved/tombstone record.
     delete state.active.endedAt;
-    if ((await persist()) === false) {
+    if (!await persistConfirmed()) {
       closing = false;
       state.active = null;
       state.sessions.splice(index, 0, record);
@@ -124,15 +126,18 @@ export function createSessionActions({
   }
   async function updateNote(id, result) {
     const record = state.sessions.find(item => item.id === id);
-    if (!record) return false;
+    if (!record || closing) return false;
+    closing = true;
     const previous = { ...record };
     record.result = result.trim();
     if (record.calendarEvent || record.calendarPending) record.calendarPending = true;
-    if ((await persist()) === false) {
+    if (!await persistConfirmed()) {
+      closing = false;
       Object.assign(record, previous);
       notify('No se ha podido guardar. Mantén la app abierta.');
       return false;
     }
+    closing = false;
     render(); calendar.sync(); return true;
   }
   function clearCompletion() { completion = null; render(); }
