@@ -93,7 +93,8 @@
     <form id="review-form">
       <p id="review-time"></p>
       <label class="sr-only" for="result">¿Qué has conseguido?</label><textarea id="result" rows="2" maxlength="500" placeholder="¿Qué has conseguido? (opcional)"></textarea>
-      <div class="quality" role="group" aria-label="¿Cómo ha ido tu concentración?"><button type="submit" value="1">Dispersa</button><button type="submit" value="2">A ratos</button><button type="submit" value="3">Profunda</button></div>
+      <p id="review-hint" class="review-hint">Elige para guardar</p>
+      <div class="quality" aria-describedby="review-hint" role="group" aria-label="¿Cómo ha ido tu concentración?"><button type="submit" value="1">Dispersa</button><button type="submit" value="2">A ratos</button><button type="submit" value="3">Profunda</button></div>
       <button id="continue-working" type="button" class="continue-working">Seguir trabajando</button>
       <button id="discard" type="button" class="discard">Descartar</button>
     </form>

@@ -136,7 +136,7 @@ textarea:focus-visible{outline:1px solid var(--muted)}
 textarea::placeholder{color:var(--muted);opacity:1}
 .quality{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:12px}
 .quality button{background:var(--soft);min-height:40px;font-size:13px}
-.quality button:last-child{background:var(--button);color:var(--on-button)}
+.review-hint{font-size:11px;color:var(--muted);margin:12px 0 0}
 .discard{display:block;margin:10px auto 0;font-size:11px;color:var(--muted);min-height:28px}
 .continue-working{display:block;width:100%;margin-top:12px;background:var(--soft);font-size:13px}
 .history-row>div:first-child{min-width:0}
