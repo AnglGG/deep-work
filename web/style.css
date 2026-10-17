@@ -222,6 +222,7 @@ body[data-active=true] .session-mode{visibility:hidden}
 body[data-mode=stopwatch] .stopwatch-arc{display:inline}
 body[data-mode=stopwatch] .arc{display:none}
 body[data-phase=paused] .stopwatch-arc{opacity:.3}
+@media(prefers-reduced-motion:reduce){.stopwatch-arc{transition:opacity .15s ease-out}}
 body[data-mode=stopwatch] .dial svg{z-index:1;pointer-events:none}
 body[data-mode=stopwatch][data-active=false] .dial .head{opacity:0}
 body[data-mode=stopwatch][data-active=false] .clock:hover{opacity:1}

@@ -23,6 +23,8 @@ try {
   const arc=getComputedStyle(document.querySelector('.arc')),head=getComputedStyle(document.querySelector('.head'));
   check('Reduced motion keeps only short opacity changes on the dial',arc.transitionProperty==='opacity'&&head.transitionProperty==='opacity'&&arc.transitionDuration==='0.15s');
   check('Reduced motion disables linear progress movement',getComputedStyle(document.querySelector('.progress-line span')).transitionDuration==='0s');
+  const stopwatchArc=getComputedStyle(document.querySelector('.stopwatch-arc'));
+  check('Reduced motion disables stopwatch lap movement',stopwatchArc.transitionProperty==='opacity'&&stopwatchArc.transitionDuration==='0.15s');
   check('Reduced motion keeps short control fades',getComputedStyle(document.querySelector('.controls')).transitionProperty==='opacity'&&getComputedStyle(document.querySelector('.controls')).transitionDuration==='0.15s');
   check('YouTube buttons respect reduced motion',getComputedStyle(document.getElementById('youtube-change')).transitionDuration==='0s');
   check('YouTube switch respects reduced motion',getComputedStyle(document.getElementById('youtube-shuffle'),'::before').transitionDuration==='0s');
