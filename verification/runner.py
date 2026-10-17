@@ -19,7 +19,8 @@ BINARY = APP / 'Contents/MacOS/DeepWork'
 GROUPS = {
     'unit': [],
     'core': [(name, '.', None) for name in ('smoke', 'restore', 'controls', 'restore-controls', 'background', 'progress', 'review')],
-    'appearance': [('appearance', theme, theme) for theme in ('light', 'dark')],
+    'appearance': [(name, theme if name == 'appearance' else theme + '/paused', theme) for theme in ('light', 'dark')
+                   for name in ('appearance', 'paused-appearance')],
     'audio': [('audio', 'audio', None)],
     'motion': [('motion', 'motion', None)],
     'music': [('music', 'music', None), ('music-restore', 'music', None)],
