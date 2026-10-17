@@ -26,6 +26,13 @@ struct NativePolicyVerification {
                                       "youtubeShuffle": ["playlistID": "list", "bag": ["a", "b"], "cursor": 1]])
         check(restore.index == 0 && restore.time == 0 && restore.shuffle?.bag == ["a", "b"],
               "Persisted restore decodes and clamps position without changing JSON")
+        var commandState = YouTubeState()
+        commandState.volume = nil
+        check(commandState.commandVolume == 20, "Missing player volume keeps commands safe")
+        commandState.volume = .nan
+        check(commandState.commandVolume == 20, "Non-finite player volume keeps commands safe")
+        commandState.volume = 37
+        check(commandState.commandVolume == 37, "Valid player volume is unchanged")
         let result: [String: Any] = ["passed": checks.allSatisfy { $0["passed"] as? Bool == true }, "checks": checks]
         try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

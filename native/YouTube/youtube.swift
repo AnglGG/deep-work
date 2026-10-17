@@ -97,7 +97,7 @@ final class YouTubeAudioController {
                 skips = 0
                 create()
             } else if ready {
-                if needsNext { advance() } else { sendPlayerCommand("player.setVolume(\(state.volume!));player.playVideo()") }
+                if needsNext { advance() } else { sendPlayerCommand("player.setVolume(\(state.commandVolume));player.playVideo()") }
             }
         case .pause, .stop:
             desiredPlaying = false
@@ -116,7 +116,7 @@ final class YouTubeAudioController {
             } else {
                 advance()
             }
-        case .volume: if ready { sendPlayerCommand("player.setVolume(\(state.volume!))") } else { emit() }
+        case .volume: if ready { sendPlayerCommand("player.setVolume(\(state.commandVolume))") } else { emit() }
         case .status: if !playerAlive { emit() } else { poll() }
         default: emit()
         }
@@ -327,7 +327,7 @@ final class YouTubeAudioController {
         state.videoID = id
         emit()
         sendPlayerCommand(
-            "playerError=0;playerEnded=false;player.setVolume(\(state.volume!));player.playVideoAt(\(target));\(desiredPlaying ? "" : "player.pauseVideo();")"
+            "playerError=0;playerEnded=false;player.setVolume(\(state.commandVolume));player.playVideoAt(\(target));\(desiredPlaying ? "" : "player.pauseVideo();")"
         )
     }
     func connectionFailed() {

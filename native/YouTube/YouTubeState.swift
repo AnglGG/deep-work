@@ -20,6 +20,12 @@ struct YouTubeState: Encodable {
     var visibility: String?
     var muted: Bool?
 
+    // Missing or non-finite IFrame data must never be interpolated into a player command.
+    var commandVolume: Double {
+        guard let volume, volume.isFinite else { return 20 }
+        return volume
+    }
+
     var wireValue: [String: Any] {
         guard let data = try? JSONEncoder().encode(self),
             let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
