@@ -20,6 +20,7 @@ try {
   mode('timer').click(); check('Returning to timer preserves duration and editing', $('dial').getAttribute('role') === 'slider' && deepWork.state.settings.minutes === minutes);
   mode('stopwatch').click(); $('start').click();
   check('Start locks both selector buttons', deepWork.state.active.mode === 'stopwatch' && mode('timer').disabled && mode('stopwatch').disabled);
+  check('Running session hides the selector', getComputedStyle($('session-mode')).visibility === 'hidden');
   const originalNow = Date.now, start = deepWork.state.active.since;
   Date.now = () => start + 65000; deepWork.tick();
   check('Running counts elapsed minutes rather than remaining', $('clock').textContent === '1:05' && deepWork.elapsed() === 65000);
@@ -28,6 +29,7 @@ try {
   if (deepWork.state.active.phase === 'running') deepWork.command('toggle');
   const paused = deepWork.elapsed(); Date.now = () => start + 365000; deepWork.tick();
   check('Pause excludes elapsed time while keeping mode locked', deepWork.elapsed() === paused && mode('timer').disabled);
+  check('Paused session keeps the selector hidden', getComputedStyle($('session-mode')).visibility === 'hidden');
   deepWork.command('toggle'); Date.now = () => start + 370000; deepWork.tick();
   check('Resume adds only the new running block', deepWork.elapsed() === paused + 5000);
   Date.now = originalNow;
@@ -37,6 +39,7 @@ try {
   $('finish').click(); await settled();
   const record = deepWork.state.sessions[0];
   check('Finish saves actual work with the standard record shape', !deepWork.state.active && record.elapsedMs === 125000 && record.mode === 'stopwatch' && !('quality' in record));
+  check('Finishing restores the selector and its actions', getComputedStyle($('session-mode')).visibility === 'visible' && !mode('timer').disabled && !mode('stopwatch').disabled);
   const calendar = await deepWork.calendarRequest('inspect'), event = calendar.events[record.id];
   check('Calendar records actual effective minutes and no alarms', event && event.notes.includes('Minutos efectivos: 2,1') && event.alarms.length === 0 && event.start === record.startedAt && event.end === record.endedAt);
   $('progress-tab').click();
