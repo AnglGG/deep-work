@@ -12,6 +12,9 @@ export function createProgressView({
   syncCalendar,
   offerUndo
 }) {
+  const historyPageSize = 20;
+  let historyLimit = historyPageSize;
+
   function renderProgress() {
     renderCalendar();
     const week = totals(),
@@ -63,7 +66,10 @@ export function createProgressView({
       p.textContent = 'Aquí aparecerán tus sesiones.';
       $('history').append(p);
     }
-    state.sessions.slice(0, 20).forEach((session) => {
+    const visibleCount = Math.min(historyLimit, state.sessions.length);
+    $('history-count').textContent = state.sessions.length ? `Últimas ${visibleCount} de ${state.sessions.length}` : '';
+    $('history-more').hidden = visibleCount >= state.sessions.length;
+    state.sessions.slice(0, historyLimit).forEach((session) => {
       const row = document.createElement('div');
       row.className = 'history-row';
       const info = document.createElement('div'),
@@ -131,6 +137,12 @@ export function createProgressView({
     );
   }
   function bindGoals() {
+    $('history-more').addEventListener('click', () => {
+      const previousCount = Math.min(historyLimit, state.sessions.length);
+      historyLimit += historyPageSize;
+      renderProgress();
+      $('history').children[previousCount]?.querySelector('button')?.focus();
+    });
     $('goal-down').addEventListener('click', () => {
       state.settings.dailyGoalMin = Math.max(30, state.settings.dailyGoalMin - 30);
       persist();
