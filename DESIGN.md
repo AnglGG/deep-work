@@ -104,3 +104,5 @@ La edición vive en el mismo panel, con etiqueta, campo y Guardar/Cancelar; Intr
 Se reutilizan `--bg`, `--fg`, `--muted`, `--line`, `--soft`, `--control-radius`, 11/12 px y el interruptor de Calendario. `--compact-control-height` (28 px) fija el mínimo de acciones del panel; el área de Aleatorio ocupa toda la fila. Transiciones de 120–150 ms y ninguna traslación con movimiento reducido. El nombre ausente es «Lista de YouTube»; nunca se atribuye un título supuesto.
 
 La metainformación se lee sin clave desde el renderer de metadatos de la página de la lista; es una mejora opcional y su ausencia conserva la etiqueta neutra. El editor contiene Intro para evitar que se propague al atajo general de sesión.
+
+El acabado se revisó en las 16 combinaciones de tema, tamaño y estado; la matriz final coincide por SHA-256 con la revisada. La verificación de interacción, contraste, objetivos de 28 px, foco y movimiento reducido y los límites del ensayo offline se recogen en `verification/RESULTS.md`, sección «Controles de YouTube».
