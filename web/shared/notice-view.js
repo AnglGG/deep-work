@@ -1,0 +1,36 @@
+import { $ } from './dom.js';
+export function createNoticeView({ persist, render }) {
+  let undoTimer, undoAction;
+  function clearUndo() {
+    clearTimeout(undoTimer);
+    undoAction = null;
+  }
+
+  function notify(message) {
+    clearUndo();
+    $('storage-status').textContent = message;
+  }
+
+  function offerUndo(message, restore) {
+    notify(message + ' ');
+    undoAction = restore;
+    const button = document.createElement('button');
+    button.id = 'undo';
+    button.type = 'button';
+    button.textContent = 'Deshacer';
+    button.addEventListener('click', () => {
+      const action = undoAction;
+      notify('');
+      if (action) {
+        action();
+        persist();
+        render();
+      }
+    });
+    $('storage-status').append(button);
+    undoTimer = setTimeout(() => {
+      notify('');
+    }, 8000);
+  }
+  return { clearUndo, notify, offerUndo };
+}

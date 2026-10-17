@@ -1,6 +1,6 @@
 export function createNativeBridge(host) {
   let lastStatus = '';
-  const has = channel => Boolean(host.webkit?.messageHandlers?.[channel]);
+  const has = (channel) => Boolean(host.webkit?.messageHandlers?.[channel]);
   function post(channel, message) {
     host.webkit.messageHandlers[channel].postMessage(message);
   }
@@ -11,5 +11,5 @@ export function createNativeBridge(host) {
       lastStatus = serialized;
     }
   }
-  return {has, post, status};
+  return { has, post, status };
 }

@@ -1,5 +1,20 @@
-import {validSound} from '../sound/sound.js';
-const initial = {version:1,settings:{minutes:45,sound:'white',trackID:'',youtubeURL:'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',volume:20,pauseSound:true,dailyGoalMin:180,calendarEnabled:false,calendarID:""},sessions:[],active:null};
+import { validSound } from '../sound/sound.js';
+const initial = {
+  version: 1,
+  settings: {
+    minutes: 45,
+    sound: 'white',
+    trackID: '',
+    youtubeURL: 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',
+    volume: 20,
+    pauseSound: true,
+    dailyGoalMin: 180,
+    calendarEnabled: false,
+    calendarID: ''
+  },
+  sessions: [],
+  active: null
+};
 
 export function loadState(nativeState, readStored) {
   let state;
@@ -8,9 +23,14 @@ export function loadState(nativeState, readStored) {
   } catch {
     state = structuredClone(initial);
   }
-  state.settings = {...initial.settings, ...state.settings};
+  state.settings = { ...initial.settings, ...state.settings };
   delete state.settings.theme;
-  if (!Number.isInteger(state.settings.minutes) || state.settings.minutes < 1 || state.settings.minutes > 1440) state.settings.minutes = 45;
+  if (
+    !Number.isInteger(state.settings.minutes) ||
+    state.settings.minutes < 1 ||
+    state.settings.minutes > 1440
+  )
+    state.settings.minutes = 45;
   if (!validSound(state.settings.sound)) state.settings.sound = 'white';
   state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
   // Recovery never counts an unattended night as focused time.
@@ -22,7 +42,7 @@ export function loadState(nativeState, readStored) {
   return state;
 }
 
-export function createStore({nativeState, storage, bridge, notify}) {
+export function createStore({ nativeState, storage, bridge, notify }) {
   const state = loadState(nativeState, () => storage.getItem('deep-work-v1'));
   function persist() {
     try {
@@ -33,5 +53,5 @@ export function createStore({nativeState, storage, bridge, notify}) {
       notify('No se ha podido guardar. Mantén la app abierta.');
     }
   }
-  return {state, persist};
+  return { state, persist };
 }
