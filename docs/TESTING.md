@@ -1,5 +1,42 @@
 # Testing
 
+## Ciclo rápido y paralelismo
+
+`zsh scripts/check.sh` ejecuta Node + las pruebas Python de herramientas y los
+grupos afectados por `git diff main` (rama, índice, working tree y untracked).
+`--working-tree` compara con HEAD; `--base <ref>` cambia la base; `--dry-run`
+explica archivos/grupos. `--group <nombre>` fuerza selección y mantiene unitarias.
+El mapa conservador se mantiene en `verification/groups.py`: contratos,
+composición y archivos desconocidos amplían a toda la suite.
+
+`verify` actualiza automáticamente una build obsoleta mediante huellas de
+contenido y un lock compartido con build/check. Una eliminación o contenido
+cambiado con mtime antiguo también invalida. Web/música solo actualizan recursos
+y firma; Swift se compila si cambia native o la receta. `build.sh` sigue
+forzando una build completa; `build.sh --incremental` reutiliza la vigente.
+
+`zsh scripts/verify.sh --jobs 2` ejecuta grupos independientes en paralelo
+(valor por defecto 2); `--jobs 1` conserva ejecución sin solapamientos. Las
+cadenas restore permanecen ordenadas. Cada grupo tiene directorio, bundle ID,
+preferencias y binarios auxiliares propios; las WebViews usan almacenes
+nonPersistent y no necesitan puertos. `SERIAL_GROUPS` documenta por qué audio,
+calendario y escenarios con audio real deben ejecutarse solos. Apariencia
+selecciona silencio explícito antes de iniciar una sesión, por lo que puede
+compartir el tramo paralelo; sus controles YouTube usan el stub. Un lock también
+serializa los grupos de `SERIAL_GROUPS` entre dos runners del mismo repositorio.
+Las copias de verificación se firman ad-hoc; no alteran la firma de la build de desarrollo.
+Los grupos independientes más largos arrancan pronto cuando jobs > 1; unit
+sigue primero y jobs=1 conserva el orden solicitado. Los procesos tienen deadline
+de 120 s (300 s para las dos bolsas de 91 vídeos
+de `youtube-shuffle`, cuyo baseline supera 120 s); los deadlines JS de cada
+aserción se conservan. El log y `result.json` conservan fallos.
+`--repeat N` registra cada intento, sin reintentos automáticos ni ocultar rojos.
+
+**Obligatorio antes de integrar en main:** `zsh scripts/verify.sh --jobs 2`
+completo con retorno 0. El ciclo rápido solo proporciona feedback durante la
+iteración. Evidencia por grupo en `<run>/<grupo>/`, resumen y tiempos en
+`<run>/summary.json`; los intentos repetidos viven en `repeat-NNN/`.
+
 ## Test Strategy
 
 Fases 1–5 web, 17/10/2026. Núcleos por dominio en `web/session`, `progress`, `sound`, `calendar` y `shared/format.js`. `node --test tests/unit` ejecuta las pruebas rápidas sin dependencias; también puede ejecutarse un único `tests/unit/<dominio>.test.js`. Las caracterizaciones iniciales evaluaban las funciones existentes antes de extraerlas; ahora importan los módulos de producción. No se conserva copia del monolito ni se mide porcentaje de cobertura.
@@ -8,7 +45,7 @@ Fases 1–5 web, 17/10/2026. Núcleos por dominio en `web/session`, `progress`, 
 
 - Iteración: `scripts/verify.sh <grupo> [<grupo>…]`; `scripts/verify.sh --list` muestra los grupos. Cada grupo ejecuta sus fixtures y restauraciones en orden y comparte estado solo dentro de su cadena. Se validan únicamente los informes seleccionados.
 - Puertas baratas en cada ejecución: `node --check` de todos los módulos web, `plutil` y `codesign` (solo grupos e2e), más ausencia de permiso de Apple Events en el plist. Los grupos desconocidos fallan antes de lanzar procesos de la app.
-- Tras cambios de `native/` o `web/`: `zsh scripts/build.sh`. Al finalizar: `scripts/verify.sh` completo. En esta fase se permite una pasada completa; una repetición exige un fallo o cambio que la justifique.
+- Tras cambios de `native/` o `web/`: `zsh scripts/check.sh` actualiza automáticamente. Al finalizar: `scripts/verify.sh` completo. En esta fase se permite una pasada completa; una repetición exige un fallo o cambio que la justifique.
 - `--verify` sin `--live-notch`: política `.prohibited`, ventana oculta, sin panel del notch, item de barra invisible. Audio nativo con `outputMuted:true` y ganancia real 0; volumen lógico conservado. Los informes prueban invisibilidad, silencio y `becameActive:false`. Música fija además volumen lógico 7 con ganancia 0. El contador sigue conservando texto y tooltip verificables.
 - YouTube usa `youtube-stub.js`, sin red. Calendario usa el backend falso persistido como `calendar-fake.json`: no instancia EventKit real ni pide permisos. `calendar-live.js` dentro del grupo `calendar` se ejecuta con `--verify` sobre ese falso, pese a su nombre.
 - `native-audio.swift` usa AVAudioPlayer real silenciado, WAV de fixtures y biblioteca temporal. La reproducción y su reloj sí avanzan; escuchar altavoces no forma parte de la prueba.
@@ -35,7 +72,7 @@ Mapa leído de los checks reales de `verification/runtime/20261017-130719/` y de
 | Calendario (`native/calendar.swift` + JS) | Apagado por defecto, permisos y selección simulados, contenido/fechas/notas/sin alarmas, no backfill, idempotencia, fallos pendientes y retry, borrar/deshacer serializados, selección perdida y reinicio | `calendar.js`, `calendar-restore.js`, `calendar-live.js` con falso, `calendar-appearance.js` | Permiso real, almacén EventKit, llegada a Google y latencia; errores del sistema solo simulados |
 | Apariencia y accesibilidad web | Contraste de texto secundario y placeholder en claro/oscuro, etiquetas concretas, controles y calendario en 420×520, sin overflow, reglas CSS de movimiento reducido y animaciones acotadas | `appearance.js`, `motion.js`, `progress.js`, `review.js`, `custom-ready.js`, `calendar-appearance.js` | VoiceOver, navegación completa asistida, fluidez/animación real: `--verify` desactiva movimiento CSS; no es una auditoría AA completa |
 | Menú y notch (`native/main.swift`, `native/notch.swift`) | Texto y tooltip coinciden con contador en controls/restore-controls/background; órdenes del notch por puente; nueve renders fuera de pantalla; invisibilidad y ganancia cero en verify (nuevos) | `controls.js`, `restore-controls.js`, `background.js`, `music.js`, informes nativos y `notch-snapshots.json` | Hover, clic real, capas sobre pantalla completa y múltiples pantallas no ejercitados por la suite silenciosa; PNG no se compara con golden master |
-| Runner (`scripts/verify.sh`, `verification/runner.py`) | Selección de grupos/dependencias, fixture WAV antes de música, validación de informes seleccionados, retorno no cero en errores, grupos listados, total por grupo | Ejecución `music`, `--list`, rechazo de grupo desconocido y suite completa | No hay CI remota configurada ni prueba de interrupción/timeout del runner; un cuelgue del proceso requiere detenerlo externamente |
+| Runner (`scripts/verify.sh`, `verification/runner.py`) | Selección de grupos/dependencias, fixture WAV antes de música, validación de informes seleccionados, retorno no cero en errores, grupos listados, total por grupo | Ejecución `music`, `--list`, rechazo de grupo desconocido y suite completa | No hay CI remota configurada; procesos limitados a 120 s (300 s en shuffle); interrupción del runner pendiente de caracterización |
 
 ### Unitarias por dominio y límites
 

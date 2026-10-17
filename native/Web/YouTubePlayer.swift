@@ -12,6 +12,7 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
     private var loadToken = UUID()
     var connectionUnavailable = false
     private var failed = false
+    var onDiagnostic: (([String: Any]) -> Void)?
 
     init(embeddedAPI: String?) {
         stub = embeddedAPI
@@ -22,7 +23,12 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
     var connectionTimeout: TimeInterval { stub == nil ? 18 : 2 }
 
     private func command(_ script: String, completion: @escaping YouTubeCommandReply) {
-        web?.evaluateJavaScript(script) { _, _ in completion() }
+        onDiagnostic?(["event": "command", "uptime": ProcessInfo.processInfo.systemUptime, "script": script])
+        web?.evaluateJavaScript(script) { [weak self] _, error in
+            self?.onDiagnostic?(["event": "command-result", "uptime": ProcessInfo.processInfo.systemUptime,
+                                "script": script, "error": error?.localizedDescription ?? ""])
+            completion()
+        }
     }
 
     func play(volume: Double, completion: @escaping YouTubeCommandReply) {

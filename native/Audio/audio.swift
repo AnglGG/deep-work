@@ -36,6 +36,23 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
     private var trackID = ""
     private var lastError = ""
     var onChange: (([String: Any]) -> Void)?
+    // Optional sink: verification can diagnose a failed prepare/play without retries.
+    var onDiagnostic: (([String: Any]) -> Void)?
+
+    private func trace(_ event: String, _ details: [String: Any] = [:]) {
+        guard let onDiagnostic else { return }
+        onDiagnostic(details.merging([
+            "event": event, "uptime": ProcessInfo.processInfo.systemUptime,
+            "sound": sound, "playing": player?.isPlaying ?? false,
+        ]) { _, new in new })
+    }
+
+    private func startPlayback(_ candidate: AVAudioPlayer) -> Bool {
+        let started = candidate.play()
+        trace("play-result", ["started": started, "duration": candidate.duration,
+                              "deviceTime": candidate.deviceCurrentTime, "currentTime": candidate.currentTime])
+        return started
+    }
 
     var snapshot: [String: Any] {
         [
@@ -77,6 +94,7 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
     private var selectedTrack: Track? { tracks.first { $0.id == trackID } }
 
     func handle(_ message: AudioRequest) {
+        trace("request", ["action": message.actionName, "requestID": message.requestId ?? -1])
         if message.action != .status { lastError = "" }
         defer { emit() }
         do {
@@ -92,7 +110,7 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
                 let requestedID = suppliedID.isEmpty ? trackID : suppliedID
                 if requestedSound != sound || (requestedSound == "music" && requestedID != trackID) || player == nil {
                     try replacePlayer(sound: requestedSound, trackID: requestedID, playing: true)
-                } else if player?.play() != true {
+                } else if let player, !startPlayback(player) {
                     throw failure("No se pudo iniciar la reproducción.")
                 }
             case .pause: player?.pause()
@@ -225,7 +243,9 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
             next.numberOfLoops = -1
         }
         next.volume = outputGain
-        guard next.prepareToPlay() else { throw failure("No se pudo preparar la salida de audio.") }
+        let prepared = next.prepareToPlay()
+        trace("prepare-result", ["prepared": prepared, "requestedSound": requestedSound, "duration": next.duration])
+        guard prepared else { throw failure("No se pudo preparar la salida de audio.") }
         player?.stop()
         player?.currentTime = 0
         player?.delegate = nil
@@ -234,7 +254,7 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         if requestedSound == "music" { trackID = requestedID }
         next.delegate = self
         next.currentTime = 0
-        if playing && !next.play() { throw failure("No se pudo iniciar la reproducción.") }
+        if playing && !startPlayback(next) { throw failure("No se pudo iniciar la reproducción.") }
     }
 
     private func moveTrack(by delta: Int, playing: Bool) throws {
@@ -256,6 +276,7 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
 
     func audioPlayerDecodeErrorDidOccur(_ failedPlayer: AVAudioPlayer, error: (any Error)?) {
         guard failedPlayer === player else { return }
+        trace("decode-error", ["error": error?.localizedDescription ?? "unknown"])
         failedPlayer.stop()
         lastError = error?.localizedDescription ?? "No se pudo decodificar el audio."
         emit()

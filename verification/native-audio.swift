@@ -26,6 +26,11 @@ struct NativeAudioVerification {
         let manifest: [[String: String]] = [["file": "A.wav", "title": "Pista A", "artist": "Fixture", "license": "CC0", "source": "https://example.com/a"]]
         try JSONSerialization.data(withJSONObject: manifest).write(to: bundle.appendingPathComponent("manifest.json"))
         let engine = LocalAudioController(directory: library, bundledDirectory: bundle, outputMuted: true)
+        var diagnostics: [[String: Any]] = []
+        engine.onDiagnostic = { event in
+            diagnostics.append(event)
+            if diagnostics.count > 512 { diagnostics.removeFirst() }
+        }
         var emissions = 0
         engine.onChange = { _ in emissions += 1 }
         var failure: String?
@@ -145,7 +150,7 @@ struct NativeAudioVerification {
             damaged.handle(AudioRequest(["action": "stop"]))
         } catch { failure = error.localizedDescription }
         engine.handle(AudioRequest(["action": "stop"]))
-        var report: [String: Any] = ["passed": failure == nil, "checks": checks, "root": root.path, "systemVolumeChanged": false, "playbackVolume": 0]
+        var report: [String: Any] = ["passed": failure == nil, "checks": checks, "root": root.path, "systemVolumeChanged": false, "playbackVolume": 0, "diagnostics": diagnostics]
         if let failure { report["error"] = failure }
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])

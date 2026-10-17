@@ -1,0 +1,118 @@
+"""Behavioral checks for freshness, impact selection and scheduling; no GUI."""
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+
+PROJECT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(PROJECT / 'verification'), str(PROJECT / 'scripts')]
+from build_state import build_action, fingerprints
+from groups import affected_groups
+from runner import execute_groups, run
+
+spec = importlib.util.spec_from_file_location('fast_check', PROJECT / 'verification/check.py')
+fast_check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fast_check)
+
+
+class FastVerifyTests(unittest.TestCase):
+    def test_content_fingerprints_handle_web_native_deletion_and_same_mtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ('native', 'web', 'music', 'scripts'): (root / name).mkdir()
+            native = root / 'native/main.swift'
+            native.write_text('original')
+            web = root / 'web/main.js'
+            web.write_text('original')
+            before = fingerprints(root)
+            self.assertEqual(build_action(before, before, True), 'reuse')
+            original_stat = web.stat()
+            web.write_text('changed')
+            os.utime(web, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+            after_web = fingerprints(root)
+            self.assertEqual(build_action(after_web, before, True), 'resources')
+            native.write_text('changed')
+            self.assertEqual(build_action(fingerprints(root), after_web, True), 'compile')
+            native.unlink()
+            self.assertEqual(build_action(fingerprints(root), after_web, True), 'compile')
+            self.assertEqual(build_action(before, {}, True), 'compile')
+            self.assertEqual(build_action(before, before, False), 'compile')
+
+    def test_scoped_changes_and_shared_contract_fallback(self):
+        self.assertEqual(affected_groups(['docs/TESTING.md']), ['unit'])
+        self.assertEqual(affected_groups(['tests/unit/session.test.js']), ['unit'])
+        self.assertIn('premium-dial', affected_groups(['web/session/duration-dial-view.js']))
+        self.assertIn('native-audio', affected_groups(['native/Audio/audio.swift']))
+        for path in ['web/shared/protocol.js', 'native/Protocol/BridgeProtocol.swift', 'web/main.js', 'verification/runner.py', 'verification/youtube-stub.js', 'new-unknown-file']:
+            self.assertIn('core', affected_groups([path]))
+            self.assertIn('notch-snapshots', affected_groups([path]))
+        self.assertEqual(affected_groups(['verification/youtube-restore.js']), ['unit', 'youtube'])
+
+    def test_git_selection_includes_branch_index_worktree_deleted_and_untracked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args): subprocess.run(['git', *args], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            git('init', '-b', 'main')
+            git('config', 'user.name', 'Test')
+            git('config', 'user.email', 'test@example.com')
+            (root / 'deleted.js').write_text('old')
+            (root / 'staged.js').write_text('old')
+            git('add', '.')
+            git('commit', '-m', 'base')
+            git('switch', '-c', 'feature')
+            (root / 'committed.js').write_text('branch')
+            git('add', '.')
+            git('commit', '-m', 'branch')
+            (root / 'staged.js').write_text('new')
+            git('add', '.')
+            (root / 'deleted.js').unlink()
+            (root / 'untracked.js').write_text('new')
+            original = fast_check.PROJECT
+            try:
+                fast_check.PROJECT = root
+                self.assertEqual(fast_check.changed_paths(), ['committed.js', 'deleted.js', 'staged.js', 'untracked.js'])
+                self.assertEqual(fast_check.changed_paths(working_tree=True), ['deleted.js', 'staged.js', 'untracked.js'])
+            finally:
+                fast_check.PROJECT = original
+
+    def test_parallel_overlap_and_serial_exclusion(self):
+        rendezvous = threading.Barrier(2, timeout=3)
+        active = set()
+        lock = threading.Lock()
+        def worker(group):
+            with lock:
+                if group == 'native-audio': self.assertEqual(active, set())
+                active.add(group)
+            if group != 'native-audio': rendezvous.wait()
+            with lock: active.remove(group)
+            return {'passed': True}
+        results = execute_groups(['motion', 'youtube', 'native-audio'], 2, worker)
+        self.assertEqual(len(results), 3)
+
+    def test_process_deadline_stops_hung_child(self):
+        with self.assertRaises(subprocess.TimeoutExpired):
+            run(sys.executable, '-c', 'import time; time.sleep(60)', timeout=0.02)
+
+    def test_invalid_cli_options_fail_before_running(self):
+        for args in [('missing-group',), ('--jobs', '0'), ('--repeat', '0')]:
+            result = subprocess.run([sys.executable, str(PROJECT / 'verification/runner.py'), *args],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn('Evidencias:', result.stdout)
+
+    def test_single_job_and_failed_results_remain_visible(self):
+        order = []
+        def worker(group):
+            order.append(group)
+            return {'passed': group != 'youtube'}
+        result = execute_groups(['motion', 'youtube', 'native-audio'], 1, worker)
+        self.assertEqual(order, ['motion', 'youtube', 'native-audio'])
+        self.assertFalse(result['youtube']['passed'])
+        self.assertTrue(result['native-audio']['passed'])
+
+
+if __name__ == '__main__': unittest.main()
