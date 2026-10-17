@@ -87,6 +87,17 @@ test('store persists through the selected adapter and reports write failures', (
   assert.equal(notice, 'No se ha podido guardar. Mantén la app abierta.');
 });
 
+
+test('native persistence resolves each FIFO acknowledgement and exposes failures', async () => {
+  const { createStore } = require('../../web/state/store.js');
+  let notice = '';
+  const store = createStore({ storage: { getItem: () => null }, bridge: { has: () => true, post() {} }, notify: text => notice = text });
+  const first = store.persist(), second = store.persist();
+  store.storageResult(false); assert.equal(await first, true);
+  store.storageResult(true); assert.equal(await second, false);
+  assert.match(notice, /No se ha podido guardar/);
+});
+
 test('playlist migration replaces only the old default and preserves other state', () => {
   const nextURL = 'https://www.youtube.com/playlist?list=PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe';
   const oldURL = 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi';

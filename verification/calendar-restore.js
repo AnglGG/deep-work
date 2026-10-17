@@ -11,7 +11,7 @@ try{
   await deepWork.configureCalendar(false);
   check('Missing selected calendar falls back to default',deepWork.state.settings.calendarID==='default');
   check('Missing calendar warning is visible',$('storage-status').textContent.includes('ya no está disponible'));
-  $('progress-tab').click();
+  {const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}
   check('Fallback reflected in selector',$('calendar-choice').value==='default');
   deepWork.checkpoint();return {passed:true,checks};
 }catch(error){return {passed:false,checks,error:String(error)};}

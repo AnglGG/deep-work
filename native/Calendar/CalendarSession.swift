@@ -52,8 +52,8 @@ enum CalendarSession {
         let quality = [1: "Dispersa", 2: "A ratos", 3: "Profunda"][session["quality"] as? Int ?? 0] ?? ""
         var lines = [
             "Minutos efectivos: \(String(format: "%.1f", locale: Locale(identifier: "es_ES"), minutes))",
-            "Valoración: \(quality)", "Distracciones: \(session["interruptions"] as? Int ?? 0)",
         ]
+        if !quality.isEmpty { lines.append("Valoración: " + quality) }
         if let result = session["result"] as? String, !result.isEmpty { lines.append("Resultado: " + result) }
         return lines.joined(separator: "\n")
     }

@@ -30,7 +30,7 @@ final class StatusBarController: NSObject {
         item.button?.toolTip = info.tooltip
         let running = info.running
         let phase = info.phase
-        if lastPhase == "running" && phase == "review" && completionFeedbackAllowed {
+        if lastPhase == "running" && phase == "finished" && completionFeedbackAllowed {
             NSSound(named: "Glass")?.play()
             if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
         }

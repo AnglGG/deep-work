@@ -6,7 +6,7 @@ export function hm(milliseconds) {
 }
 
 export function recordFormat(milliseconds) {
-  return milliseconds < 60000
+  return milliseconds < 1000 ? 'menos de 1 s' : milliseconds < 60000
     ? `${Math.max(0, Math.round(milliseconds / 1000))} s`
     : hm(milliseconds);
 }

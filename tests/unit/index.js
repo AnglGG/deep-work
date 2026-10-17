@@ -8,3 +8,4 @@ require('./sound.test.js');
 require('./architecture.test.js');
 require('./session-actions.test.js');
 require('./protocol.test.js');
+require('./simplify-characterization.test.js');

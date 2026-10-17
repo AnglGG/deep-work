@@ -7,11 +7,13 @@ export function createNoticeView({ persist, render }) {
   }
 
   function notify(message) {
+    const restoreFocus = $('storage-status').contains(document.activeElement);
     clearUndo();
     $('storage-status').textContent = message;
+    if (restoreFocus) ($('session-view').hidden ? $('session-tab') : $('start').hidden ? $('pause') : $('start')).focus({ preventScroll: true });
   }
 
-  function offerUndo(message, restore) {
+  function offerUndo(message, restore, { persists = false } = {}) {
     notify(message + ' ');
     undoAction = restore;
     const button = document.createElement('button');
@@ -22,9 +24,14 @@ export function createNoticeView({ persist, render }) {
       const action = undoAction;
       notify('');
       if (action) {
-        action();
-        persist();
-        render();
+        const finish = restored => {
+          if (restored === false) return;
+          if (!persists) persist();
+          render();
+        };
+        const result = action();
+        if (result?.then) result.then(finish);
+        else finish(result);
       }
     });
     $('storage-status').append(button);

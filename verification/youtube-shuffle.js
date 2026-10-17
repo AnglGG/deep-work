@@ -4,7 +4,7 @@ const inject=s=>window.webkit.messageHandlers.verifyLifecycle.postMessage({youtu
 async function until(test,ms=6000){const end=Date.now()+ms;while(!test()&&Date.now()<end)await wait(30);if(!test())throw Error('Timeout '+JSON.stringify(deepWork.audio));}
 function check(name,value){checks.push({name,passed:!!value});if(!value)throw Error(name);}
 async function next(){const old=deepWork.audio.videoID;command('next');await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==old);return deepWork.audio.videoID;}
-function finish(){command('finish');document.querySelector('#review-form button[value="3"]').click();}
+async function finish(){command('finish');await until(()=>!$('start').hidden&&Boolean($('undo')));}
 try{
  $('volume').value='0';$('volume').dispatchEvent(new Event('input'));
  document.querySelector('[data-sound="youtube"]').click();$('session-form').requestSubmit();
@@ -14,7 +14,7 @@ try{
  inject('player.loadingDelay=0');await wait(100);
  command('previous');await until(()=>deepWork.audio.playing&&deepWork.audio.currentTime<1);
  check('Previous without session history restarts current',deepWork.audio.videoID===first);
- finish();$('session-form').requestSubmit();await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==first);
+ await finish();$('session-form').requestSubmit();await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==first);
  seen.push(deepWork.audio.videoID);
  check('New session starts a different video at zero',deepWork.audio.currentTime<1.5);
  for(let i=2;i<91;i++)seen.push(await next());
@@ -35,7 +35,7 @@ try{
  inject('player.end()');await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==id);
  check('Ended event advances through bag',true);
  for(const code of [100,101,150,2,5]){const before=deepWork.audio.videoID;inject('player.fail('+code+')');await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==before);check('Error '+code+' advances through bag',true);}
- finish();command('sound');await until(()=>deepWork.audio.playing);
+ await finish();command('sound');await until(()=>deepWork.audio.playing);
  const preview=deepWork.audio.videoID;
  $('session-form').requestSubmit();await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==preview);
  check('New session differs from last preview',deepWork.audio.currentTime<1.5);
@@ -52,7 +52,7 @@ try{
  const smallFirst=deepWork.audio.videoID;
  command('previous');await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==smallFirst);
  const revisited=deepWork.audio.videoID;
- finish();$('session-form').requestSubmit();await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==revisited);
+ await finish();$('session-form').requestSubmit();await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==revisited);
  check('Session avoids sole remaining ID revisited through history',deepWork.audio.currentTime<1.5);
  // Restore canonical list for the next process, which uses a fresh stub.
  inject('player.playlist='+JSON.stringify(Array.from({length:91},(_,i)=>'stubvideo'+String(i).padStart(2,'0'))));await wait(800);

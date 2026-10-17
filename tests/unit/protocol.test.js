@@ -22,7 +22,7 @@ test('native status retains exact wire shape including ready defaults', () => {
   assert.deepEqual(nativeStatus({ active: null, elapsed: 0, remaining: 60000, today: 'Hoy',
     settings: { sound: 'white', volume: 20, trackID: '' }, playback: { trackName: '', tracks: [] }, audio: false }), {
     text: '◒', tooltip: 'Deep Work · Hoy', running: false, phase: 'ready', remaining: '01:00', progress: 0,
-    objective: 'Deep work', interruptions: 0, audio: false, worked: '0 min', sound: 'white', volume: 20,
+    objective: 'Deep work', audio: false, worked: '0 min', sound: 'white', volume: 20,
     trackName: '', tracks: [], trackID: '', audioError: false
   });
 });
@@ -50,12 +50,12 @@ test('wire status keys are exactly the keys decoded by NativeStatus', () => {
   assert.deepEqual(sent.sort(), decoded.sort());
 });
 
- test('review status announces completion for natural and early endings', () => {
+ test('saved status announces completion for natural and early endings', () => {
   for (const remaining of [0, 120000]) {
-    const status = nativeStatus({active: {phase: 'review', targetMs: 2700000}, elapsed: 2700000,
+    const status = nativeStatus({active: null, completion: {elapsedMs: 2700000}, elapsed: 0,
       remaining, today: 'Hoy 45 min', settings: {sound: 'silent', volume: 0}, playback: {}, audio: false});
     assert.equal(status.text, '✓ 45 min');
-    assert.equal(status.tooltip, 'Sesión terminada · Pendiente de valorar · Llevas 45 min · Hoy 45 min');
+    assert.equal(status.tooltip, 'Sesión guardada · Llevas 45 min · Hoy 45 min');
     assert.equal(status.running, false);
   }
 });

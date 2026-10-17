@@ -10,29 +10,18 @@ export function createProgressView({
   persist,
   render,
   syncCalendar,
-  offerUndo
+  offerUndo,
+  notify
 }) {
   const historyPageSize = 20;
-  let historyLimit = historyPageSize;
+  let historyLimit = historyPageSize, historySaving = false;
 
   function renderProgress() {
     renderCalendar();
     const week = totals(),
       goal = state.settings.dailyGoalMin * 60000,
-      max = Math.max(goal * 1.25, ...week.amounts);
+      max = Math.max($('history-options').open ? goal * 1.25 : 60000, ...week.amounts);
     $('week-total').textContent = hm(week.total);
-    const hours = Math.floor(week.total / 3600000);
-    $('tally').replaceChildren();
-    for (let groupIndex = 0; groupIndex < Math.ceil(hours / 5); groupIndex++) {
-      const group = document.createElement('span');
-      const count = Math.min(5, hours - groupIndex * 5);
-      group.className = 'tally-group' + (count === 5 ? ' full' : '');
-      for (let index = 0; index < Math.min(4, count); index++)
-        group.append(document.createElement('i'));
-      $('tally').append(group);
-    }
-    const met = week.amounts.filter((count) => count >= goal).length;
-    $('goal-days').textContent = `Meta cumplida ${met} de 7 días`;
     $('goal-value').textContent = goalText();
     $('chart').replaceChildren();
     $('chart-labels').replaceChildren();
@@ -40,7 +29,7 @@ export function createProgressView({
     line.className = 'goal-line';
     line.textContent = goalText();
     line.style.bottom = `${(goal / max) * 100}%`;
-    $('chart').append(line);
+    if ($('history-options').open) $('chart').append(line);
     week.dates.forEach((date, index) => {
       const day = document.createElement('div');
       day.className = 'chart-day' + (index === 6 ? ' today' : '');
@@ -52,6 +41,7 @@ export function createProgressView({
       const label = document.createElement('span');
       label.textContent = new Intl.DateTimeFormat('es', { weekday: 'narrow' }).format(date);
       day.title = `${date.toLocaleDateString('es', { weekday: 'long', day: 'numeric' })}: ${hm(week.amounts[index])}`;
+      day.setAttribute('role', 'img');
       day.setAttribute('aria-label', day.title);
       track.append(bar);
       day.append(track);
@@ -67,7 +57,8 @@ export function createProgressView({
       $('history').append(p);
     }
     const visibleCount = Math.min(historyLimit, state.sessions.length);
-    $('history-count').textContent = state.sessions.length ? `Últimas ${visibleCount} de ${state.sessions.length}` : '';
+    $('history-count').hidden = visibleCount >= state.sessions.length;
+    $('history-count').textContent = $('history-count').hidden ? '' : `Últimas ${visibleCount} de ${state.sessions.length}`;
     $('history-more').hidden = visibleCount >= state.sessions.length;
     state.sessions.slice(0, historyLimit).forEach((session) => {
       const row = document.createElement('div');
@@ -77,20 +68,19 @@ export function createProgressView({
         meta = document.createElement('small'),
         duration = document.createElement('span');
       title.textContent = session.objective || 'Deep work';
-      meta.textContent = [
-        new Date(session.endedAt).toLocaleDateString('es', { day: 'numeric', month: 'short' }),
-        ['', 'Dispersa', 'A ratos', 'Profunda'][session.quality],
-        session.interruptions
-          ? `${session.interruptions} ${session.interruptions === 1 ? 'distracción' : 'distracciones'}`
-          : ''
-      ]
-        .filter(Boolean)
-        .join(' · ');
+      meta.textContent = new Date(session.endedAt).toLocaleDateString('es', { day: 'numeric', month: 'short' });
       info.append(title, meta);
-      if (session.result) {
-        const result = document.createElement('small');
-        result.textContent = session.result;
-        info.append(result);
+      const quality = ['', 'Dispersa', 'A ratos', 'Profunda'][session.quality];
+      const note = session.result || session.reviewDraft;
+      if (note || quality) {
+        const details = document.createElement('details'), summary = document.createElement('summary');
+        details.className = 'history-details';
+        summary.textContent = 'Nota y detalles';
+        details.append(summary);
+        for (const text of [note, quality && `Valoración anterior: ${quality}`].filter(Boolean)) {
+          const line = document.createElement('small'); line.textContent = text; details.append(line);
+        }
+        info.append(details);
       }
       duration.className = 'session-time';
       duration.textContent = recordFormat(session.elapsedMs);
@@ -99,35 +89,60 @@ export function createProgressView({
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'delete-session';
+      remove.disabled = historySaving;
       remove.textContent = 'Eliminar';
       remove.setAttribute('aria-label', `Eliminar sesión: ${session.objective || 'Deep work'}`);
       remove.addEventListener('click', () => {
         deleteSession(session);
         $('undo').focus();
       });
-      actions.append(duration, remove);
+      actions.append(duration);
+      info.append(remove);
       row.append(info, actions);
       $('history').append(row);
     });
   }
 
-  function deleteSession(session) {
+  async function persistHistory() {
+    try { return (await persist()) !== false; } catch { return false; }
+  }
+  async function deleteSession(session) {
+    if (historySaving) return;
     const index = state.sessions.indexOf(session);
     if (index < 0) return;
-    if (session.calendarEvent || session.calendarPending) {
-      state.calendarDeletions.push(structuredClone(session));
-      session.calendarPending = true;
-    }
+    historySaving = true;
+    const deletion = session.calendarEvent || session.calendarPending ? structuredClone(session) : null;
+    if (deletion) state.calendarDeletions.push(deletion);
     state.sessions.splice(index, 1);
-    persist();
+    if (!await persistHistory()) {
+      state.sessions.splice(Math.min(index, state.sessions.length), 0, session);
+      state.calendarDeletions = state.calendarDeletions.filter(item => item !== deletion);
+      historySaving = false;
+      render();
+      notify('No se ha podido guardar. Mantén la app abierta.');
+      return false;
+    }
+    historySaving = false;
     render();
     syncCalendar();
-    offerUndo('Sesión eliminada.', () => {
-      if (session.calendarPending) session.calendarRestore = true;
-      state.sessions.splice(Math.min(index, state.sessions.length), 0, session);
-      $('progress-tab').focus();
+    offerUndo('Sesión eliminada.', async () => {
+      if (historySaving) return false;
+      historySaving = true;
+      const restored = { ...session, ...(deletion ? { calendarPending: true, calendarRestore: true } : {}) };
+      state.sessions.splice(Math.min(index, state.sessions.length), 0, restored);
+      if (!await persistHistory()) {
+        state.sessions = state.sessions.filter(item => item !== restored);
+        historySaving = false;
+        render();
+        notify('No se ha podido guardar. Mantén la app abierta.');
+        return false;
+      }
+      historySaving = false;
+      $('session-tab').focus({ preventScroll: true });
       syncCalendar();
-    });
+      return true;
+    }, { persists: true });
+    return true;
   }
 
   function recentObjectives() {
@@ -137,6 +152,7 @@ export function createProgressView({
     );
   }
   function bindGoals() {
+    $('history-options').addEventListener('toggle', render);
     $('history-more').addEventListener('click', () => {
       const previousCount = Math.min(historyLimit, state.sessions.length);
       historyLimit += historyPageSize;

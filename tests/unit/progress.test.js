@@ -7,7 +7,6 @@ const legacy = {
   dayKey: progress.dayKey,
   days: () => progress.days(Date.now()),
   totals: () => progress.totals(state.sessions, state.active?.elapsedMs || 0, Date.now()),
-  suggestion: () => progress.suggestion(state.sessions),
   goalText: () => progress.goalText(state.settings)
 };
 test('calendar keys use local unpadded dates; week includes today and active elapsed', () => {
@@ -24,29 +23,6 @@ test('calendar keys use local unpadded dates; week includes today and active ela
   assert.deepEqual(Array.from(legacy.totals().amounts), [60000, 0, 0, 0, 0, 0, 150000]);
   assert.equal(legacy.totals().total, 210000);
 });
-test('training steps up, down, preserves custom duration and chooses stable ties', () => {
-  const session = (minutes, ratio = 1, quality = 3) => ({
-    targetMs: minutes * 60000,
-    elapsedMs: minutes * 60000 * ratio,
-    quality
-  });
-  state.sessions = [];
-  assert.equal(legacy.suggestion(), null);
-  state.sessions = [session(45), session(45)];
-  assert.equal(legacy.suggestion().minutes, 60);
-  state.sessions = [session(60, 0.59)];
-  assert.equal(legacy.suggestion().minutes, 45);
-  state.sessions = [session(90, 1, 1)];
-  assert.equal(legacy.suggestion().minutes, 60);
-  state.sessions = [session(37, 1, 1)];
-  assert.equal(legacy.suggestion().minutes, 37);
-  state.sessions = [session(45, 0.6, 2)];
-  assert.equal(legacy.suggestion().minutes, 45);
-  state.settings.dailyGoalMin = 30;
-  // rareza registrada: TECH-DEBT WEB-01, metas menores de una hora muestran 0 h.
-  assert.equal(legacy.goalText(), '0 h 30');
-});
-
 test('midnight boundaries use each saved session end date, and active work belongs to today', () => {
   const now = new Date(2026, 9, 18, 0, 0, 1).getTime();
   const sessions = [

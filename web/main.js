@@ -9,7 +9,7 @@ import { createCalendarClient } from './calendar/calendar-client.js';
 import { createCalendarView } from './calendar/calendar-view.js';
 import { createSessionActions } from './session/session-actions.js';
 import { createSessionView } from './session/session-view.js';
-import { createReviewView } from './session/review-view.js';
+import { createCompletionView } from './session/completion-view.js';
 import { $ } from './shared/dom.js';
 import { createProgressView } from './progress/progress-view.js';
 import * as progress from './progress/progress.js';
@@ -22,7 +22,7 @@ const { notify, offerUndo } = createNoticeView({
   persist: () => persist(),
   render: () => render()
 });
-const { state, persist } = createStore({
+const { state, persist, storageResult } = createStore({
   nativeState: window.__NATIVE_STATE__,
   storage: localStorage,
   bridge,
@@ -31,7 +31,7 @@ const { state, persist } = createStore({
 const nativeAudio = bridge.has(Channels.audio);
 
 window.addEventListener('storage-result', (event) => {
-  if (event.detail) notify('No se ha podido guardar. Mantén la app abierta.');
+  storageResult(event.detail);
 });
 
 const elapsed = (at) => sessionActions.elapsed(at);
@@ -44,6 +44,7 @@ function sendNative(remaining, today) {
   bridge.status(
     nativeStatus({
       active: state.active,
+      completion: sessionActions.snapshot().completion,
       elapsed: elapsed(),
       remaining,
       today,
@@ -126,8 +127,7 @@ const calendarClient = createCalendarClient({
 const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calendarStartup } =
   calendarClient;
 const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
-const reviewView = createReviewView(state);
-const { showReview } = reviewView;
+const completionView = createCompletionView({ offerUndo, onExpire: () => sessionActions.clearCompletion() });
 const sessionView = createSessionView({
   state,
   totals,
@@ -135,7 +135,6 @@ const sessionView = createSessionView({
   getSnapshot: () => sessionActions.snapshot(),
   refresh: () => render(),
   renderSoundSettings: soundView.renderSettings,
-  suggestion,
   recentObjectives: (...args) => recentObjectives(...args),
   renderMusic,
   renderYouTube,
@@ -145,57 +144,43 @@ const sessionView = createSessionView({
   notify,
   start: (...args) => start(...args)
 });
-const { animateDial, finishDurationEdit, editDuration, sleepSoon, wake } = sessionView;
+const { animateDial, finishDurationEdit, sleepSoon, wake } = sessionView;
 const sessionActions = createSessionActions({
   state,
   storage: { save: persist },
   sound: { prepareSession: soundPlayer.prepareSession, play: playSound, pause: stopSound, finish: soundPlayer.finish },
   presentation: {
-    notify, offerUndo,
+    notify,
     started: () => { animateDial('enter'); $('pause').focus(); sleepSoon(); },
     resumed: sleepSoon,
-    finished: () => { animateDial('done'); showReview(); },
-    closeReview: () => $('review').close(),
-    continued: () => $('pause').focus(),
-    clearReview: () => { $('review').close(); $('review-form').reset(); },
-    ready: () => $('objective').focus(),
+    finished: completionView.show,
+    clearCompletion: completionView.clear,
+    continued: () => { view('session'); $('pause').focus({ preventScroll: true }); },
     clearObjective: () => { $('objective').value = ''; },
-    restoreReview: () => { view('session'); showReview(); }
   },
-  training: { suggestion },
   calendar: { sync: syncCalendar },
   onChange: (snapshot, clockOnly) => {
     if (clockOnly) sessionView.renderClock(snapshot);
     else sessionView.render(snapshot);
     const week = totals();
-    sendNative(snapshot.remaining, `Hoy ${hm(week.amounts[6])} de ${goalText()}`);
+    sendNative(snapshot.remaining, `Hoy ${hm(week.amounts[6])}${(!$('progress-view').hidden && $('history-options').open) ? ` de ${goalText()}` : ''}`);
   }
 });
 function start() {
   if (sessionView.isEditing() && !finishDurationEdit(true)) return;
   sessionActions.start($('objective').value);
 }
-const { pause, resume, distraction, finish } = sessionActions;
-const continueWorking = () => sessionActions.continueWorking($('result').value);
-const discardReview = () => sessionActions.discardReview($('result').value);
-const saveReview = (quality) => sessionActions.saveReview(quality, $('result').value);
+const { pause, resume, finish } = sessionActions;
 sessionView.bindDuration();
 soundView.bind();
 document.addEventListener('keydown', (event) => {
-  if ($('review').open || event.target === $('result') || event.repeat) return;
+  if (event.target === $('result') || event.repeat) return;
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault();
     view('session');
     if (state.active) {
       sessionActions.command(Commands.toggle);
     } else start();
-  } else if (
-    event.metaKey &&
-    event.key.toLowerCase() === 'd' &&
-    state.active?.phase === 'running'
-  ) {
-    event.preventDefault();
-    distraction();
   } else if (event.metaKey && event.key === '.' && state.active) {
     event.preventDefault();
     view('session');
@@ -231,9 +216,6 @@ function totals() {
 function goalText() {
   return progress.goalText(state.settings);
 }
-function suggestion() {
-  return progress.suggestion(state.sessions);
-}
 function exportText() {
   return progress.exportText(state.sessions, Date.now());
 }
@@ -246,17 +228,18 @@ const progressView = createProgressView({
   persist,
   render,
   syncCalendar,
-  offerUndo
+  offerUndo,
+  notify
 });
 const { renderProgress, recentObjectives } = progressView;
 progressView.bindGoals();
-sessionView.bindActions({ start, command: sessionActions.command, distraction, finish });
-reviewView.bind({ saveReview, discardReview, continueWorking, persist });
+sessionView.bindActions({ start, command: sessionActions.command, finish });
+completionView.bind();
 navigation.bind();
 calendarView.bind({ enableCalendar, persist });
 setInterval(tick, 250);
 render();
-if (state.active?.phase === 'review') showReview();
+void sessionActions.recover();
 // Expose observable state for native commands and the verification scripts.
 window.deepWork = {
   get state() {
@@ -270,7 +253,6 @@ window.deepWork = {
   tick,
   command,
   exportText,
-  suggestion,
   audioStatus,
   musicImported,
   calendarResult,

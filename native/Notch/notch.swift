@@ -21,10 +21,8 @@ final class NotchModel: ObservableObject {
     @Published var tracks: [StatusTrack] = []
     @Published var audioError = false
     var menuTracking = false
-    @Published var interruptions = 0
     @Published var shown = false
     @Published var expanded = false
-    @Published var flash = false
     var notchWidth: CGFloat = 0
     var notchHeight: CGFloat = 32
 
@@ -32,11 +30,11 @@ final class NotchModel: ObservableObject {
     var collapsedSize: CGSize {
         let core = hasNotch ? notchWidth : 0
         let clockExtra = CGFloat(max(0, remaining.count - 5)) * 8
-        return CGSize(width: core + (phase == "review" ? 2 * 66 : 2 * 56) + clockExtra * 2, height: notchHeight)
+        return CGSize(width: core + (phase == "finished" ? 2 * 66 : 2 * 56) + clockExtra * 2, height: notchHeight)
     }
     var expandedSize: CGSize { CGSize(width: max(collapsedSize.width + 60, 420), height: notchHeight + 154) }
     var hiddenSize: CGSize { CGSize(width: hasNotch ? notchWidth : 60, height: notchHeight) }
-    var isOpen: Bool { expanded && phase != "review" }
+    var isOpen: Bool { expanded && phase != "finished" }
     var size: CGSize { !shown ? hiddenSize : (isOpen ? expandedSize : collapsedSize) }
 }
 
@@ -81,7 +79,6 @@ struct RoundButton: View {
     let symbol: String
     let label: String
     let help: String
-    var badge: Int = 0
     var prominent = false
     let action: () -> Void
     @State private var hovering = false
@@ -95,13 +92,6 @@ struct RoundButton: View {
                                 prominent ? Color.black : Color.white.opacity(0.9))
                         )
                         .frame(width: 32, height: 32)
-                    if badge > 0 {
-                        Text("\(badge)").font(.system(size: 9, weight: .bold).monospacedDigit()).foregroundStyle(.black)
-                            .frame(minWidth: 14, minHeight: 14).background(Circle().fill(Color.white)).offset(
-                                x: 4, y: -3
-                            )
-                            .transition(.scale.combined(with: .opacity))
-                    }
                 }
                 Text(label).font(.system(size: 9, weight: .medium)).foregroundStyle(Color.white.opacity(0.55))
                     .lineLimit(1).fixedSize().multilineTextAlignment(.center)
@@ -113,7 +103,6 @@ struct RoundButton: View {
         .onHover { hovering = $0 }
         .help(help)
         .accessibilityLabel(help)
-        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), value: badge)
         .animation(.easeOut(duration: 0.15), value: hovering)
     }
 }
@@ -151,14 +140,13 @@ struct NotchView: View {
                 UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
             )
             .contentShape(Rectangle())
-            .onTapGesture { if model.phase == "review" { act(.named(.open)) } }
+            .onTapGesture { if model.phase == "finished" { act(.named(.open)) } }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(reduceMotion ? nil : spring, value: model.shown)
         .animation(reduceMotion ? nil : spring, value: model.expanded)
         .animation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.6), value: model.phase)
-        .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.55), value: model.flash)
         .preferredColorScheme(.dark)
     }
 
@@ -167,11 +155,8 @@ struct NotchView: View {
     private var collapsed: some View {
         HStack(spacing: 0) {
             ZStack {
-                if model.phase == "review" {
+                if model.phase == "finished" {
                     Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                } else if model.flash {
-                    Text("+1").font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundStyle(.white)
-                        .transition(.scale(scale: 0.3).combined(with: .opacity))
                 } else {
                     Dial(progress: model.progress, lineWidth: 2.2, dimmed: paused)
                         .matchedGeometryEffect(id: "dial", in: space)
@@ -181,7 +166,7 @@ struct NotchView: View {
             .frame(width: (model.collapsedSize.width - model.notchWidth) / 2, height: model.notchHeight)
             Color.clear.frame(width: model.notchWidth)
             Group {
-                if model.phase == "review" {
+                if model.phase == "finished" {
                     Text(model.worked).font(.system(size: 12, weight: .medium))
                 } else {
                     HStack(spacing: 4) {
@@ -229,10 +214,6 @@ struct NotchView: View {
                             label: model.phase == "running" ? "Pausar" : "Seguir",
                             help: model.phase == "running" ? "Pausar" : "Continuar", prominent: true
                         ) { act(.named(.toggle)) }
-                        RoundButton(
-                            symbol: "plus", label: "Distraído", help: "Me he distraído", badge: model.interruptions
-                        ) { act(.named(.distraction)) }
-                        .disabled(model.phase != "running").opacity(model.phase == "running" ? 1 : 0.4)
                         RoundButton(
                             symbol: model.audio ? "speaker.wave.2.fill" : "speaker.slash.fill",
                             label: model.audioError ? "Reintentar" : "Sonido",
@@ -311,7 +292,6 @@ final class NotchController {
     private var panel: NSPanel?
     private var mouseTimer: Timer?
     private var hideWork: DispatchWorkItem?
-    private var lastInterruptions = 0
     var enabled: Bool {
         didSet {
             UserDefaults.standard.set(enabled, forKey: "notchEnabled")
@@ -365,16 +345,9 @@ final class NotchController {
         model.trackID = info.trackID
         model.tracks = info.tracks
         model.audioError = info.audioError
-        let interruptions = info.interruptions
-        if interruptions > lastInterruptions, phase == "running" {
-            model.flash = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.model.flash = false }
-        }
-        lastInterruptions = interruptions
-        model.interruptions = interruptions
         if model.phase != phase {
             model.phase = phase
-            if phase == "review" { model.expanded = false }
+            if phase == "finished" { model.expanded = false }
         }
         refreshVisibility()
     }
@@ -452,7 +425,7 @@ final class NotchController {
             x: screen.frame.midX - current.width / 2 - margin, y: screen.frame.maxY - current.height - margin,
             width: current.width + 2 * margin, height: current.height + margin)
         let inside = rect.contains(mouse)
-        if model.phase == "review" {
+        if model.phase == "finished" {
             panel.ignoresMouseEvents = !inside
         } else if inside != model.expanded {
             model.expanded = inside

@@ -26,7 +26,6 @@ export const CalendarActions = Object.freeze({
 export const Commands = Object.freeze({
   open: 'open',
   toggle: 'toggle',
-  distraction: 'distraction',
   sound: 'sound',
   finish: 'finish',
   next: 'next',
@@ -46,7 +45,6 @@ export const StateKeys = Object.freeze({
   remaining: 'remaining',
   progress: 'progress',
   objective: 'objective',
-  interruptions: 'interruptions',
   audio: 'audio',
   worked: 'worked',
   sound: 'sound',

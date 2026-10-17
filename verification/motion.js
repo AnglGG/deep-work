@@ -15,7 +15,7 @@ try {
   animateDial('enter');
   check('Session entrance has a bounded animation',style().animationName==='dial-in'&&style().animationDuration==='0.6s');
   animateDial('done');
-  check('Session completion has a bounded animation',style().animationName==='dial-done'&&style().animationDuration==='0.7s');
+  check('Session completion has no bounce or scale animation',style().animationName==='none'&&style().transform==='none');
   // Emulate the preference by activating the actual media rule. No OS settings change.
   media.forEach(r=>r.media.mediaText='all');
   check('Reduced motion removes scale and blur animations',style().animationName==='none'&&style().transform==='none'&&style().filter==='none');
@@ -28,7 +28,7 @@ try {
   document.querySelector('[data-sound="silent"]').click();
   document.getElementById('start').click();
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-  for (const id of ['pause','session-tab','sound-menu']) {
+  for (const id of ['pause','progress-tab','sound-menu']) {
     const control=id==='sound-menu' ? document.querySelector('#sound-menu summary') : document.getElementById(id);
     // Focus only the page; never activate the host window or send global input.
     control.focus();control.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));

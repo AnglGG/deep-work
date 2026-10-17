@@ -13,7 +13,11 @@ test('clock rounds up and clamps negatives, including custom duration extremes',
 });
 test('history rounds seconds but floors minutes and pads the remaining minutes', () => {
   for (const [input, expected] of [
-    [-1, '0 s'],
+    [-1, 'menos de 1 s'],
+    [0, 'menos de 1 s'],
+    [499, 'menos de 1 s'],
+    [999, 'menos de 1 s'],
+    [1000, '1 s'],
     [59499, '59 s'],
     [59999, '60 s'],
     [60000, '1 min'],

@@ -1,5 +1,7 @@
 # Dirección visual y referencias
 
+La sección «Simplificación — 17/10/2026» define el flujo vigente. Las secciones anteriores conservan la evolución y sus comprobaciones históricas.
+
 ## Objetivo
 
 Ángel quiere abrir una app local en su Mac y empezar a trabajar enseguida, con una interfaz monocroma próxima a la sobriedad de T3 Code y Grok. La sesión es la pantalla principal; el historial queda aparte. La interfaz usa la tipografía del sistema, cifras tabulares y controles con texto que explican su acción actual.
@@ -79,3 +81,16 @@ Se conserva la identidad monocroma y la prioridad de trabajar sin interrupciones
 - Los radios de sonido usan una sola parada Tab y flechas/Home/End. Historial revela 20 sesiones por acción con contador; el límite es estado local de la vista y no se persiste. Las tres valoraciones tienen el mismo peso y «Elige para guardar» explica el guardado en un clic.
 
 El acabado se contrastó con las capturas de la auditoría. Pruebas, runs y límites de observación en `verification/RESULTS.md`.
+
+## Simplificación — 17/10/2026
+
+Selección expresa de Ángel sobre `docs/SIMPLIFY-REVIEW.md`: simplificaciones 1–4, estética 1–5 y solo el cierre de la 7. No se aplica la simplificación 5 ni la estética 6; el panel de sonido, los motores y los controles de reproducción del notch se conservan.
+
+- Preparación: objetivo opcional de 17 px y un único editor en la esfera, con la pista persistente «min · editar». Admite 1–1440 y recuerda la duración exacta. Sin presets, sugerencias de entrenamiento ni récord de bloque continuo.
+- La esfera mantiene la misma caja al preparar, iniciar, pausar y guardar, incluso sin objetivo. La fila del objetivo reserva su altura. Pausar/Continuar usa una superficie suave; Terminar queda como texto secundario. La entrada conserva una transición breve de opacidad/desenfoque, sin escala; el cierre no rebota.
+- Terminar o llegar a cero guarda el tiempo efectivo y vuelve a preparación. Solo tras confirmar la escritura aparece «Guardado», con Deshacer y Añadir nota durante ocho segundos. La nota se abre por elección, sin foco automático; si ya está abierta puede terminarse después del aviso. Un fallo mantiene la sesión recuperable y muestra el error. No hay modal, sombra ni backdrop de cierre.
+- Deshacer restaura el mismo bloque pausado, su tiempo y nota. Calendario usa la cola de borrado/restauración existente. No hay nueva valoración ni seguimiento de distracciones, tampoco ⌘D o badge/destello +1 del notch. El estado final del notch muestra el check y permite abrir la ventana; los demás controles conservan su diseño.
+- «Historial» queda arriba a la derecha y «Volver a sesión» ocupa el mismo lugar. Conserva total, gráfico, paginación y lista. Meta y Calendario viven en «Opciones de historial», con valores y sincronización intactos; la comparación diaria se muestra al desplegar estas opciones. Sin tally ni recuento de días con meta cumplida.
+- Las filas de historial separan tarea y duración tabular; la fecha es secundaria. Nota y valoración antigua se consultan en «Nota y detalles». Eliminar es una acción terciaria siempre disponible al desplazar la lista, sin depender del hover. Los datos antiguos permanecen exportables, sin cambiar la versión del estado.
+
+La matriz de capturas cubre claro/oscuro y 420 × 520 / 560 × 660. Las comprobaciones de geometría, overflow, foco, contraste y movimiento reducido y los límites de observación están en `verification/RESULTS.md`, sección «Simplificación»; no sustituyen un ensayo de usabilidad ni una sesión real de VoiceOver.

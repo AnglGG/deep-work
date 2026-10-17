@@ -8,7 +8,6 @@ export function createSessionView({
   goalText,
   getSnapshot,
   refresh,
-  suggestion,
   recentObjectives,
   renderMusic,
   renderYouTube,
@@ -22,9 +21,7 @@ export function createSessionView({
   let lastProgress = 0,
     idleTimer,
     durationEditor = null,
-    durationErrorTimer,
-    clockHovered = false,
-    clockFocused = false;
+    durationErrorTimer;
   function renderClock(snapshot = getSnapshot()) {
     const activeSession = state.active,
       remaining = snapshot.remaining;
@@ -46,37 +43,31 @@ export function createSessionView({
     lastProgress = progress;
     $('dial').style.setProperty('--p', String(progress));
     $('head').style.transform = `rotate(${progress * 360}deg)`;
-    const showEditHint = !activeSession && (durationEditor || clockHovered || clockFocused);
-    $('dial-label').textContent = showEditHint
-      ? 'editar'
-      : !activeSession
-        ? ''
-        : activeSession.phase === 'paused'
-          ? 'en pausa'
-          : activeSession.phase === 'review'
-            ? 'hecho'
-            : 'quedan';
+    $('dial-label').textContent = !activeSession ? 'min · editar'
+      : activeSession.phase === 'paused' ? 'en pausa' : 'quedan';
     $('dial-label').classList.toggle('editable', !activeSession || Boolean(durationEditor));
     const week = totals(),
       goal = state.settings.dailyGoalMin * 60000;
     $('today-text').replaceChildren(
       'Hoy ',
       Object.assign(document.createElement('strong'), { textContent: hm(week.amounts[6]) }),
-      ` de ${goalText()}`
+      (!$('progress-view').hidden && $('history-options').open) ? ` de ${goalText()}` : ''
     );
+    $('today-bar').parentElement.hidden = $('progress-view').hidden || !$('history-options').open;
     $('today-bar').style.width = `${Math.min(100, (week.amounts[6] / goal) * 100)}%`;
   }
 
   function render(snapshot = getSnapshot()) {
     const activeSession = state.active,
-      active = Boolean(activeSession);
+      active = Boolean(activeSession),
+      restoreFocus = !active && Boolean(document.activeElement?.closest('#running-controls'));
     document.body.dataset.active = String(active);
     document.body.dataset.phase = activeSession?.phase || 'ready';
     if (activeSession?.phase !== 'running') wake();
     $('objective').value = active ? activeSession.objective : $('objective').value;
     $('objective').hidden = active && !activeSession.objective;
     $('objective').disabled = active;
-    document.querySelector('.duration').hidden = active;
+    $('objective').title = activeSession?.objective || '';
     $('clock').setAttribute('role', active ? 'timer' : 'button');
     $('clock').tabIndex = active ? -1 : 0;
     if (!active && !durationEditor) {
@@ -88,19 +79,8 @@ export function createSessionView({
     }
     $('start').hidden = active;
     $('running-controls').hidden = !active;
+    if (restoreFocus) $('start').focus({ preventScroll: true });
     $('pause').textContent = activeSession?.phase === 'running' ? 'Pausar' : 'Continuar';
-    $('distraction').disabled = activeSession?.phase !== 'running';
-    $('distraction-count').textContent = activeSession?.interruptions
-      ? String(activeSession.interruptions)
-      : '';
-    const hint = active ? null : suggestion();
-    document.querySelectorAll('[data-minutes]').forEach((button) => {
-      const minutes = Number(button.dataset.minutes);
-      button.setAttribute('aria-pressed', String(minutes === state.settings.minutes));
-      button.dataset.suggested = String(Boolean(hint?.reason) && hint.minutes === minutes);
-    });
-    $('suggestion').hidden = !hint?.reason;
-    $('suggestion').textContent = hint?.reason || '';
     renderSoundSettings();
     recentObjectives();
     renderMusic();
@@ -112,8 +92,9 @@ export function createSessionView({
 
   function animateDial(name) {
     const dial = $('dial');
-    dial.classList.remove('enter', 'done');
+    dial.classList.remove('enter');
     void dial.offsetWidth;
+    if (name !== 'enter') return;
     dial.classList.add(name);
     dial.addEventListener('animationend', () => dial.classList.remove(name), { once: true });
   }
@@ -121,6 +102,7 @@ export function createSessionView({
   function finishDurationEdit(save = true) {
     if (!durationEditor) return true;
     const { input, previous } = durationEditor,
+      restoreFocus = document.activeElement === input,
       value = input.value.trim(),
       minutes = Number(value),
       valid = validDuration(value);
@@ -133,6 +115,7 @@ export function createSessionView({
     clock.setAttribute('role', 'button');
     clock.tabIndex = 0;
     refresh();
+    if (restoreFocus) clock.focus({ preventScroll: true });
     if (save && valid) {
       persist();
       notify('');
@@ -165,6 +148,7 @@ export function createSessionView({
     clock.replaceChildren(editor);
     clock.classList.add('clock-editor');
     clock.setAttribute('role', 'group');
+    clock.tabIndex = -1;
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
       if (event.key === 'Enter') {
@@ -210,22 +194,6 @@ export function createSessionView({
         editDuration();
       }
     });
-    $('clock').addEventListener('pointerenter', () => {
-      clockHovered = true;
-      if (!state.active && !durationEditor) $('dial-label').textContent = 'editar';
-    });
-    $('clock').addEventListener('pointerleave', () => {
-      clockHovered = false;
-      if (!clockFocused && !state.active && !durationEditor) $('dial-label').textContent = '';
-    });
-    $('clock').addEventListener('focus', () => {
-      clockFocused = true;
-      if (!state.active && !durationEditor) $('dial-label').textContent = 'editar';
-    });
-    $('clock').addEventListener('blur', () => {
-      clockFocused = false;
-      if (!clockHovered && !state.active && !durationEditor) $('dial-label').textContent = '';
-    });
     document.addEventListener(
       'keydown',
       (event) => {
@@ -237,17 +205,10 @@ export function createSessionView({
       },
       true
     );
-    document.querySelectorAll('[data-minutes]').forEach((button) =>
-      button.addEventListener('click', () => {
-        if (state.active) return;
-        state.settings.minutes = Number(button.dataset.minutes);
-        persist();
-        refresh();
-      })
-    );
+
   }
 
-  function bindActions({ start, command, distraction, finish }) {
+  function bindActions({ start, command, finish }) {
     ['mousemove', 'pointerdown', 'keydown', 'focusin'].forEach((type) =>
       document.addEventListener(type, wake, { passive: true })
     );
@@ -259,7 +220,6 @@ export function createSessionView({
       start();
     });
     $('pause').addEventListener('click', () => command(Commands.toggle));
-    $('distraction').addEventListener('click', distraction);
     $('finish').addEventListener('click', finish);
   }
 

@@ -14,7 +14,7 @@ final class NotchVerification {
         controller.enabled = true
         let info: [String: Any] = [
             "phase": "running", "remaining": "18:24", "progress": 0.59, "objective": "Escribir el capítulo 3 del TFG",
-            "worked": "26 min", "audio": true, "interruptions": 0,
+            "worked": "26 min", "audio": true,
         ]
         controller.update(NativeStatus(info))
         func capture(_ name: String) {
@@ -75,7 +75,6 @@ final class NotchVerification {
                         base($0)
                         $0.phase = "running"
                         $0.expanded = true
-                        $0.interruptions = 2
                     }
                 ),
                 (
@@ -122,10 +121,10 @@ final class NotchVerification {
                     }
                 ),
                 (
-                    "review",
+                    "finished",
                     {
                         base($0)
-                        $0.phase = "review"
+                        $0.phase = "finished"
                         $0.worked = "45 min"
                     }
                 ),

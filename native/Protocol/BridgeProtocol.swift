@@ -30,7 +30,6 @@ enum CalendarAction: String, CaseIterable {
 enum CommandName: String, CaseIterable {
     case open = "open"
     case toggle = "toggle"
-    case distraction = "distraction"
     case sound = "sound"
     case finish = "finish"
     case next = "next"
@@ -52,7 +51,6 @@ enum StateKey: String, CaseIterable {
     case remaining = "remaining"
     case progress = "progress"
     case objective = "objective"
-    case interruptions = "interruptions"
     case audio = "audio"
     case worked = "worked"
     case sound = "sound"
@@ -182,7 +180,6 @@ struct NativeStatus {
     let trackID: String
     let tracks: [StatusTrack]
     let audioError: Bool
-    let interruptions: Int
 
     init(_ info: [String: Any]) {
         text = info[StateKey.text.rawValue] as? String ?? "◒"
@@ -200,7 +197,6 @@ struct NativeStatus {
         trackID = info[StateKey.trackID.rawValue] as? String ?? ""
         tracks = (info[StateKey.tracks.rawValue] as? [[String: String]] ?? []).map(StatusTrack.init)
         audioError = info[StateKey.audioError.rawValue] as? Bool ?? false
-        interruptions = info[StateKey.interruptions.rawValue] as? Int ?? 0
     }
 }
 

@@ -146,10 +146,11 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             return
         }
         if message.name == BridgeChannel.store.rawValue, let text = message.body as? String {
-            do { try stateStore.write(text) } catch {
-                webView.evaluateJavaScript(
-                    "window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil)
-            }
+            var failed = false
+            do { try stateStore.write(text) } catch { failed = true }
+            // Store messages and their acknowledgements retain FIFO order in this web view.
+            webView.evaluateJavaScript(
+                "window.dispatchEvent(new CustomEvent('storage-result',{detail:\(failed)}))", completionHandler: nil)
         } else if message.name == BridgeChannel.status.rawValue, let info = message.body as? [String: Any] {
             let status = NativeStatus(info)
             phase = status.phase

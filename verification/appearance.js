@@ -1,3 +1,4 @@
+async function closed(){const deadline=Date.now()+4000;while((!document.getElementById('undo')||document.getElementById('clock').getAttribute('role')!=='button')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,25));}
 const checks=[];
 function check(name,condition){checks.push({name,passed:Boolean(condition)});if(!condition)throw new Error(name);}
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -18,11 +19,12 @@ try {
   const pausedClock=getComputedStyle(document.getElementById('clock'));
   const pauseRatio=contrast(pausedClock.color,value('--bg'));
   check('Paused clock meets large text contrast',pauseRatio>=3&&Number(pausedClock.opacity)===1);
-  document.getElementById('finish').click();await wait(150);
-  check('Review is usable in this theme',document.getElementById('review').open&&!document.getElementById('continue-working').hidden);
-  const quality=[...document.querySelectorAll('.quality button')].map(b=>getComputedStyle(b));
-  check('All review answers carry equal visual weight',quality.every(s=>s.backgroundColor===quality[0].backgroundColor&&s.color===quality[0].color&&s.fontWeight===quality[0].fontWeight));
-  check('Review explains one-click saving',document.getElementById('review-hint').textContent==='Elige para guardar'&&document.querySelector('.quality').getAttribute('aria-describedby')==='review-hint');
+  document.getElementById('finish').click();await closed();
+  check('Saved confirmation is usable in this theme',!deepWork.state.active&&Boolean(document.getElementById('undo'))&&Boolean(document.getElementById('add-note')));
+  check('There is no review modal or rating',!document.getElementById('review')&&!document.querySelector('.quality'));
+  document.getElementById('add-note').click();
+  check('Optional note does not steal focus',document.activeElement!==document.getElementById('result'));
+  check('Optional note replaces the underlying actions without clipped controls',getComputedStyle(document.getElementById('start')).visibility==='hidden'&&getComputedStyle(document.getElementById('status-bar')).visibility==='hidden'&&!document.getElementById('note-form').hidden);
   const placeholder=getComputedStyle(document.getElementById('result'),'::placeholder');
   const placeholderRatio=contrast(placeholder.color,value('--soft'));
   check('Review placeholder meets AA contrast',placeholderRatio>=4.5&&Number(placeholder.opacity)===1);

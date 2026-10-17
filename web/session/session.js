@@ -26,10 +26,6 @@ export function start(settings, objective, id, now) {
     since: now,
     startedAt: new Date(now).toISOString(),
     phase: 'running',
-    interruptions: 0,
-    longestBlockMs: 0,
-    blockStartedAt: now,
-    blockBaseMs: 0,
     audioPaused: false
   };
 }
@@ -38,10 +34,6 @@ export function endBlock(active, now) {
   if (!active || active.phase !== 'running') return active;
   return {
     ...active,
-    longestBlockMs: Math.max(
-      active.longestBlockMs || 0,
-      Math.min(active.targetMs - active.blockBaseMs, Math.max(0, now - active.blockStartedAt))
-    ),
     elapsedMs: elapsed(active, now),
     since: null
   };
@@ -57,34 +49,19 @@ export function resume(active, now) {
   return {
     ...active,
     phase: 'running',
-    since: now,
-    blockStartedAt: now,
-    blockBaseMs: active.elapsedMs
+    since: now
   };
 }
 
-export function distraction(active) {
-  return active?.phase === 'running'
-    ? { ...active, interruptions: active.interruptions + 1 }
-    : active;
-}
-
-export function finish(active, now) {
-  if (!active || active.phase === 'review') return active;
-  return { ...endBlock(active, now), phase: 'review' };
-}
-
-export function continueWorking(active, draft) {
-  if (!active || active.phase !== 'review' || active.elapsedMs >= active.targetMs) return active;
-  return { ...active, reviewDraft: draft, phase: 'paused', since: null };
-}
-
-export function review(active, quality, result, calendarEnabled, now) {
+// Old review objects are accepted as frozen elapsed time, never resumed on recovery.
+export function complete(active, calendarEnabled, now) {
+  const stopped = pause(active, now);
   return {
-    ...active,
-    endedAt: new Date(now).toISOString(),
-    quality,
-    result: result.trim(),
+    ...stopped,
+    phase: 'finished',
+    since: null,
+    endedAt: active.endedAt || new Date(now).toISOString(),
+    result: (active.reviewDraft ?? active.result ?? '').trim(),
     ...(calendarEnabled ? { calendarPending: true } : {})
   };
 }
