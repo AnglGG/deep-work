@@ -1,8 +1,8 @@
 import { Commands } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
-import { clockText, hm } from '../shared/format.js';
+import { clockText, stopwatchText, hm } from '../shared/format.js';
 import { createDurationDial } from './duration-dial-view.js';
-import { validDuration } from './session.js';
+import { validDuration, isStopwatch } from './session.js';
 export function createSessionView({
   state,
   totals,
@@ -28,18 +28,33 @@ export function createSessionView({
     edit: editDuration, render: () => renderClock(), persist, haptic });
   function renderClock(snapshot = getSnapshot()) {
     const activeSession = state.active,
-      remaining = snapshot.remaining;
+      remaining = snapshot.remaining,
+      stopwatch = isStopwatch(activeSession || state.settings);
     if (!durationEditor) {
-      $('clock').textContent = clockText(remaining);
+      $('clock').textContent = stopwatch ? stopwatchText(snapshot.elapsed) : clockText(remaining);
+      $('clock').classList.toggle('long-clock', stopwatch && snapshot.elapsed >= 3600000);
       $('clock').setAttribute(
         'aria-label',
-        activeSession
+        stopwatch ? 'Tiempo transcurrido' : activeSession
           ? 'Tiempo restante'
           : `Duración: ${state.settings.minutes} minutos. Doble clic para escribir`
       );
     }
     const idleProgress = durationDial.sync();
-    const progress = activeSession ? snapshot.elapsed / activeSession.targetMs : idleProgress;
+    const progress = activeSession ? (stopwatch ? snapshot.elapsed % 3600000 / 3600000
+      : snapshot.elapsed / activeSession.targetMs) : idleProgress;
+    const hours = stopwatch ? Math.floor(snapshot.elapsed / 3600000) : 0;
+    const dots = $('hour-dots');
+    if (dots.childElementCount !== hours) {
+      dots.replaceChildren(...Array.from({ length: hours }, (_, index) => {
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        const angle = index * Math.PI / 6;
+        dot.setAttribute('cx', String(120 + 112 * Math.cos(angle)));
+        dot.setAttribute('cy', String(120 + 112 * Math.sin(angle)));
+        dot.setAttribute('r', '2.4');
+        return dot;
+      }));
+    }
     if (activeSession && progress < lastProgress - 0.001) {
       $('dial').classList.add('instant');
       void $('dial').offsetWidth;
@@ -48,9 +63,9 @@ export function createSessionView({
     lastProgress = progress;
     $('dial').style.setProperty('--p', String(progress));
     $('head').style.transform = `rotate(${progress * 360}deg)`;
-    $('dial-label').textContent = !activeSession ? 'min · editar'
-      : activeSession.phase === 'paused' ? 'en pausa' : 'quedan';
-    $('dial-label').classList.toggle('editable', !activeSession || Boolean(durationEditor));
+    $('dial-label').textContent = !activeSession ? (stopwatch ? 'sin límite' : 'min · editar')
+      : activeSession.phase === 'paused' ? 'en pausa' : stopwatch ? 'transcurrido' : 'quedan';
+    $('dial-label').classList.toggle('editable', (!activeSession && !stopwatch) || Boolean(durationEditor));
     const week = totals(),
       goal = state.settings.dailyGoalMin * 60000;
     $('today-text').replaceChildren(
@@ -66,6 +81,11 @@ export function createSessionView({
     const activeSession = state.active,
       active = Boolean(activeSession),
       restoreFocus = !active && Boolean(document.activeElement?.closest('#running-controls'));
+    document.body.dataset.mode = (activeSession || state.settings).mode || 'timer';
+    for (const button of document.querySelectorAll('button[data-mode]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.mode === document.body.dataset.mode));
+      button.disabled = active;
+    }
     document.body.dataset.active = String(active);
     document.body.dataset.phase = activeSession?.phase || 'ready';
     if (activeSession?.phase !== 'running') wake();
@@ -137,7 +157,7 @@ export function createSessionView({
   }
 
   function editDuration() {
-    if (state.active || durationEditor) return;
+    if (state.active || isStopwatch(state.settings) || durationEditor) return;
     const clock = $('clock'),
       editor = document.createElement('span'),
       input = document.createElement('input'),
@@ -195,6 +215,14 @@ export function createSessionView({
   }
   function bindDuration() {
     durationDial.bind();
+    for (const button of document.querySelectorAll('button[data-mode]')) {
+      button.addEventListener('click', () => {
+        if (state.active) return;
+        if (durationEditor) finishDurationEdit(true);
+        state.settings.mode = button.dataset.mode;
+        persist(); refresh();
+      });
+    }
     document.addEventListener(
       'keydown',
       (event) => {

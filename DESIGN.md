@@ -118,3 +118,28 @@ Modo Operate. La esfera existente se convierte en un control de manipulación di
 - Intro (también Espacio) abre el editor anterior de 1–1440 minutos; conserva validación, Esc y ⌘↵. Un valor superior a 180 llena el arco; el próximo arrastre vuelve al rango físico. El slider anuncia el valor exacto en minutos. Su rango accesible habitual es 5–180 y se amplía temporalmente para incluir valores escritos menores o mayores; así `aria-valuenow` nunca queda fuera de su rango. El texto de ayuda describe ambos modos. Durante una sesión el contenedor vuelve a `role=timer` y sale de la secuencia Tab.
 
 Las pruebas automáticas comprueban geometría, mensajes, estado, persistencia, interacción con eventos de página y capturas de WKWebView aislado. No comprueban la vibración real, el tacto del arrastre ni VoiceOver.
+
+## Cronómetro — 18/10/2026
+
+Modo Operate; se conserva el dial monocromo. «Temporizador · Cronómetro» usa
+botones de texto de 11 px entre objetivo y esfera, `--fg` / `--muted`, sin
+superficie permanente. El foco usa la regla común y ambos botones se bloquean
+durante una sesión, también pausada. La caja del selector permanece estable.
+
+El cronómetro en preparación muestra `0:00` y «sin límite», sin tirador ni
+edición. En marcha muestra M:SS y, desde una hora, H:MM:SS con un tamaño que
+cabe en la esfera compacta. El arco completa una vuelta por hora; cada hora
+deja un punto de 2,4 unidades SVG sobre las doce posiciones del anillo,
+empezando arriba. Los puntos usan `--muted`; la cabeza conserva `--fg`.
+
+Se recuerda el modo y se mantiene aparte la duración del temporizador. Los
+registros conservan el modo en los datos/exportación sin añadir etiquetas a
+la lista. Cierre, nota, Deshacer, progreso y Calendario usan el mismo flujo,
+incluidas las sesiones inferiores a un segundo. No hay alarma ni petición de
+atención al terminar un cronómetro; el límite de seguridad registra exactamente
+12 horas y su fecha de finalización real aunque el tick llegue tarde.
+
+Cerrar la ventana, terminar la app o suspender el Mac pausa como el temporizador.
+Un cierre inesperado recupera un cronómetro que estaba corriendo desde su marca
+de tiempo persistida; una pausa permanece congelada. Los estados antiguos sin
+modo mantienen la recuperación pausada y las reglas del temporizador.

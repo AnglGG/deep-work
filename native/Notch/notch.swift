@@ -9,6 +9,7 @@ private enum NotchStyle {
 @MainActor
 final class NotchModel: ObservableObject {
     @Published var phase = "ready"
+    @Published var mode = "timer"
     @Published var remaining = "00:00"
     @Published var progress: Double = 0
     @Published var objective = ""
@@ -198,7 +199,7 @@ struct NotchView: View {
                         Text(model.remaining).font(.system(size: 17, weight: .medium).monospacedDigit())
                             .contentTransition(.numericText(countsDown: true))
                             .matchedGeometryEffect(id: "time", in: space)
-                        Text(paused ? "en pausa" : "quedan").font(.system(size: 8.5, weight: .medium)).foregroundStyle(
+                        Text(paused ? "en pausa" : model.mode == "stopwatch" ? "llevas" : "quedan").font(.system(size: 8.5, weight: .medium)).foregroundStyle(
                             NotchStyle.secondaryText)
                     }
                     .foregroundStyle(.white)
@@ -334,6 +335,7 @@ final class NotchController {
 
     func update(_ info: NativeStatus) {
         let phase = info.phase
+        model.mode = info.mode
         model.remaining = info.remaining ?? model.remaining
         model.progress = info.progress
         model.objective = info.objective

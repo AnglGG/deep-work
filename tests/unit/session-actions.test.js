@@ -115,3 +115,35 @@ test('failed Undo and note writes preserve the saved record and calendar queue f
     assert.equal(f.state.active.reviewDraft, 'Saved');
   }
 });
+
+test('stopwatch uses elapsed timestamps, pauses, resumes and saves real work with Calendar and Undo', async () => {
+  const f = fixture(); f.state.settings.mode = 'stopwatch'; f.state.settings.calendarEnabled = true;
+  f.actions.start('Sin límite'); f.at(100000); f.actions.pause();
+  f.at(900000); assert.equal(f.actions.elapsed(), 90000);
+  f.actions.resume(); f.at(930000); await f.actions.finish();
+  assert.equal(f.state.sessions[0].elapsedMs, 120000);
+  assert.equal(f.state.sessions[0].mode, 'stopwatch');
+  assert.equal(f.state.sessions[0].calendarPending, true);
+  assert.ok(f.calls.includes('calendar'));
+  await f.undo(); assert.equal(f.state.active.mode, 'stopwatch');
+  assert.equal(f.state.active.elapsedMs, 120000); assert.equal(f.state.active.phase, 'paused');
+});
+test('stopwatch finishes once at twelve effective hours even when the next tick arrives late', async () => {
+  const f = fixture(); f.state.settings.mode = 'stopwatch'; f.actions.start('');
+  f.at(43275000); f.actions.tick(); await Promise.resolve();
+  assert.equal(f.state.active, null); assert.equal(f.state.sessions.length, 1);
+  assert.equal(f.state.sessions[0].elapsedMs, 43200000);
+  assert.equal(f.state.sessions[0].endedAt, '1970-01-01T12:00:10.000Z');
+  f.actions.tick(); await f.actions.finish(); assert.equal(f.state.sessions.length, 1);
+});
+test('a sub-second stopwatch follows the same saving rule as the timer', async () => {
+  const f = fixture(); f.state.settings.mode = 'stopwatch'; f.actions.start('');
+  f.at(10123); await f.actions.finish(); assert.equal(f.state.sessions[0].elapsedMs, 123);
+});
+
+test('pausing a stopwatch at its safety boundary completes it instead of leaving it active', async () => {
+  const f = fixture(); f.state.settings.mode = 'stopwatch'; f.actions.start('');
+  f.at(43225000); await f.actions.pause('sleep');
+  assert.equal(f.state.active, null); assert.equal(f.state.sessions[0].elapsedMs, 43200000);
+  assert.equal(f.state.sessions[0].endedAt, '1970-01-01T12:00:10.000Z');
+});

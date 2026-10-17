@@ -59,6 +59,8 @@ export function createSessionActions({
       if (forced) sound.pause(true);
       return;
     }
+    if (session.isStopwatch(activeSession) && session.elapsed(activeSession, at) >= activeSession.targetMs)
+      return finishAt(at);
     Object.assign(activeSession, session.pause(activeSession, at));
     if (state.settings.pauseSound || forced) sound.pause(forced);
     persist(); render();

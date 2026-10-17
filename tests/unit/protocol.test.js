@@ -21,7 +21,7 @@ test('bridge audio requests retain exact wire keys values and sequence', () => {
 test('native status retains exact wire shape including ready defaults', () => {
   assert.deepEqual(nativeStatus({ active: null, elapsed: 0, remaining: 60000, today: 'Hoy',
     settings: { sound: 'white', volume: 20, trackID: '' }, playback: { trackName: '', tracks: [] }, audio: false }), {
-    text: '◒', tooltip: 'Deep Work · Hoy', running: false, phase: 'ready', remaining: '01:00', progress: 0,
+    text: '◒', tooltip: 'Deep Work · Hoy', running: false, phase: 'ready', remaining: '01:00', mode: 'timer', progress: 0,
     objective: 'Deep work', audio: false, worked: '0 min', sound: 'white', volume: 20,
     trackName: '', tracks: [], trackID: '', audioError: false
   });
@@ -71,4 +71,13 @@ test('haptics validate the exact payload and degrade without native support', ()
   bridge.haptic('step'); bridge.haptic('detent'); bridge.haptic('other');
   assert.deepEqual(requests, [{kind: 'step'}, {kind: 'detent'}]);
   assert.doesNotThrow(() => createNativeBridge({}).haptic('step'));
+});
+
+test('stopwatch publishes elapsed time and hourly progress for menu and notch', () => {
+  const status = nativeStatus({active: {mode: 'stopwatch', phase: 'paused', targetMs: 43200000},
+    elapsed: 7501000, remaining: 35699000, today: 'Hoy 2 h',
+    settings: {}, playback: {tracks: []}, audio: false});
+  assert.equal(status.text, 'Ⅱ 2:05:01'); assert.equal(status.remaining, '2:05:01');
+  assert.equal(status.mode, 'stopwatch'); assert.match(status.tooltip, /^Transcurrido 2:05:01/);
+  assert.equal(status.progress, 301000 / 3600000);
 });

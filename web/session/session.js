@@ -1,3 +1,6 @@
+export const STOPWATCH_LIMIT_MS = 12 * 60 * 60 * 1000;
+export const isStopwatch = value => value?.mode === 'stopwatch';
+
 export function validDuration(raw) {
   const value = raw.trim();
   const minutes = Number(value);
@@ -21,7 +24,8 @@ export function start(settings, objective, id, now) {
   return {
     id,
     objective,
-    targetMs: settings.minutes * 60000,
+    mode: isStopwatch(settings) ? 'stopwatch' : 'timer',
+    targetMs: isStopwatch(settings) ? STOPWATCH_LIMIT_MS : settings.minutes * 60000,
     elapsedMs: 0,
     since: now,
     startedAt: new Date(now).toISOString(),
@@ -56,11 +60,14 @@ export function resume(active, now) {
 // Old review objects are accepted as frozen elapsed time, never resumed on recovery.
 export function complete(active, calendarEnabled, now) {
   const stopped = pause(active, now);
+  // A delayed tick must end the safety-capped session at its actual boundary.
+  const overrun = isStopwatch(active) && active.phase === 'running'
+    ? Math.max(0, active.elapsedMs + Math.max(0, now - active.since) - STOPWATCH_LIMIT_MS) : 0;
   return {
     ...stopped,
     phase: 'finished',
     since: null,
-    endedAt: active.endedAt || new Date(now).toISOString(),
+    endedAt: active.endedAt || new Date(now - overrun).toISOString(),
     result: (active.reviewDraft ?? active.result ?? '').trim(),
     ...(calendarEnabled ? { calendarPending: true } : {})
   };
