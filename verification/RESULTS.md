@@ -1,5 +1,46 @@
 # Verificación de la primera versión — 16/10/2026
 
+## Organización web por dominios — 17/10/2026
+
+Implementación terminada en `refactor/web-domains`, sin push ni merge. Build final: `zsh scripts/build.sh`, retorno 0. **La puerta de una invocación completa verde sobre HEAD final queda pendiente**: se hicieron las dos invocaciones autorizadas y no una tercera.
+
+- Primera completa: `verification/runtime/20261017-143000-202021/`, retorno 0, **411 checks** (387 anteriores + 24 unitarias).
+- Después se corrigió un orden introducido por la extracción: elegir sonido debía volver a consultar la fase después de stop/renderClock, que puede completar el temporizador. La nueva unitaria reprodujo la diferencia con el código original; `baed865` conserva el comportamiento previo.
+- Segunda completa, bundle final: `verification/runtime/20261017-143631-741247/`, retorno 1 por timeout de siete segundos en `youtube-shuffle-restore.js`. La permutación/cursor/historial persistidos coincidieron; el reproductor permaneció conectado y pausado (playerState 2), sin error del motor. El recorrido de la baraja anterior había pasado.
+- Repetición **solo de la restauración fallida**, con copia del mismo estado aislado: `verification/runtime/20261017-143631-741247/youtube-shuffle-restore-retry/`, retorno 0, cinco checks. El informe fallido original se conserva intacto.
+- Grupos restantes ejecutados por separado: `verification/runtime/20261017-152114-724851/`, `calendar` 85 + `native-audio` 42, retorno 0. Notch final dibujado fuera de pantalla en `verification/runtime/20261017-143631-741247/`, retorno 0 y un check.
+- Así se comprobaron **412 casos del estado final** = 387 existentes + **25 unitarias**, repartidos entre el segundo intento, su retry puntual y los grupos restantes. Esto **no** convierte el segundo comando completo en verde. Resumen explícito: `verification/runtime/20261017-143631-741247/validation-summary.json`; `completeSuitePassedOnFinalHEAD:false`, `allCasesPassedAfterTargetedRetry:true`.
+- Unit primero en la suite: **0.072688 s** de proceso Node, menos de un segundo; `unit.tap` y `unit.json`. Las fechas también pasaron con `TZ=Europe/Madrid`.
+
+Se revisaron los 27 informes WKWebView finales seleccionados, más el fallido: todos mantienen `becameActive:false`, `menuBar.isVisible:false`, `outputMuted:true` y `outputGain:0`. El notch no mostró ventanas y el audio nativo pasó sus 42 checks. Los scripts verification/*.js siguen sin cambios.
+
+Carga ES: file no inicializó el módulo, también con espera de cinco segundos; se usa `deepwork://app/` con handler de recursos del bundle y espera acotada en verify. `verification/runtime/20261017-142922-946899-module-storage/` pasó siete checks: prioridad nativa/restauración pausada, fallback y escritura de `deep-work-v1`, propiedades exactas de deepWork, callbacks/globals, invisibilidad y silencio.
+
+Iteración focalizada previa: formato/core 95 (`20261017-141646-265172`), state/core 95 (`20261017-141807-674672`), progress/core 95 (`20261017-141914-286826`), session/custom 38 (`20261017-142017-154015`), calendar 85 (`20261017-142121-801598`), sound/music+youtube 58 (`20261017-142311-271295`), composición/core+custom 133 (`20261017-142642-014460`) y revisión calendar+audio 99 (`20261017-142905-562453`). Carpetas bajo verification/runtime/.
+
+Rarezas conservadas: WEB-01 (0 h 30), WEB-02 (nombres heredados de sonido), WEB-03 (atribución diaria); WEB-04 registra la intermitencia de restauración observada, cuya causa no se ha aislado ni atribuido a Swift o al refactor. No se ha corregido fuera de alcance.
+
+No ejecutado: tercera suite completa, app normal/instalada, datos personales, servicios reales EventKit/YouTube, fallback WebAudio real en navegador, escucha física, VoiceOver, suspensión física y entradas globales. No hubo instalación, push, merge ni delegación. No se modificaron build/verified, build/installed-* ni native fuera de main.swift; este último solo cambia para carga ES y sincronización de verify.
+
+Commits de implementación (la documentación se cierra aparte):
+
+```text
+d72333d test: characterize legacy web formatting progress and elapsed time
+ddd5af0 test: characterize web state restoration and migration
+f411f04 refactor: extract shared format and load ES modules through bundle scheme
+963d5ca test: characterize session transitions and duration validation
+2715858 refactor: isolate state restoration persistence and native bridge
+8793d81 refactor: isolate progress calculations and history view
+1534a8d test: characterize calendar targeting and pending restore payloads
+e58bf27 refactor: isolate session transitions clock editor and review workflow
+bfffa8e test: characterize sound selection audio status and inherited-name quirk
+e31958c refactor: isolate calendar rules serial client and view
+893595d refactor: isolate sound policy playback adapters and controls
+d094961 refactor: compose web domains preserve globals and run fast unit gate first
+baed865 fix: preserve sound selection ordering when timer completes
+```
+
+
 ## Fase 1 — red de seguridad silenciosa — 17/10/2026
 
 Build, `--list`, grupo `music` y suite completa: código 0. Evidencia final: `verification/runtime/20261017-132214-241834/` (`summary.json`, `runner.log` e informes). **387 comprobaciones, 57 nuevas** frente a las 330 de la base: 54 invariantes de silencio/invisibilidad, volumen lógico 7 con salida 0, volumen lógico 100 silenciado en audio nativo y render del notch sin ventanas visibles. Los 27 procesos WKWebView registran `becameActive:false`, `menuBar.isVisible:false`, `outputMuted:true` y `outputGain:0`. Contador/tooltip intactos; nueve PNG del notch fuera de pantalla. Música aislada: 25 checks en `verification/runtime/20261017-132001-837137/`. **Una sola pasada completa**, sin repeticiones.
