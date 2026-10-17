@@ -133,7 +133,10 @@ export function createSessionActions({
     if (record.calendarEvent || record.calendarPending) record.calendarPending = true;
     if (!await persistConfirmed()) {
       closing = false;
-      Object.assign(record, previous);
+      for (const key of ['result', 'calendarPending']) {
+        if (Object.hasOwn(previous, key)) record[key] = previous[key];
+        else delete record[key];
+      }
       notify('No se ha podido guardar. Mantén la app abierta.');
       return false;
     }

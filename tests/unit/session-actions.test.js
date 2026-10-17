@@ -106,8 +106,9 @@ test('failed Undo and note writes preserve the saved record and calendar queue f
     assert.equal(await f.undo(), false);
     assert.equal(f.state.active, null); assert.equal(f.state.sessions[0], record);
     assert.deepEqual(f.state.calendarDeletions, []);
+    const beforeNote = structuredClone(record);
     assert.equal(await f.note('Changed'), false);
-    assert.equal(record.result, 'Original');
+    assert.deepEqual(record, beforeNote);
     f.save(() => true);
     assert.equal(await f.note('Saved'), true);
     assert.equal(await f.undo(), true);
