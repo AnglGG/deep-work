@@ -7,7 +7,7 @@ const initial = {
     [StateKeys.minutes]: 45,
     [StateKeys.sound]: 'white',
     [StateKeys.trackID]: '',
-    [StateKeys.youtubeURL]: 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',
+    [StateKeys.youtubeURL]: 'https://www.youtube.com/playlist?list=PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe',
     [StateKeys.volume]: 20,
     [StateKeys.pauseSound]: true,
     [StateKeys.dailyGoalMin]: 180,
@@ -26,6 +26,8 @@ export function loadState(nativeState, readStored) {
     state = structuredClone(initial);
   }
   state.settings = { ...initial.settings, ...state.settings };
+  if (state.settings.youtubeURL === 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi')
+    state.settings.youtubeURL = initial.settings.youtubeURL;
   delete state.settings.theme;
   if (
     !Number.isInteger(state.settings.minutes) ||

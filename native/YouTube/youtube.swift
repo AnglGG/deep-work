@@ -2,8 +2,8 @@ import Foundation
 
 @MainActor
 final class YouTubeAudioController {
-    static let defaultPlaylistURL = "https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi"
-    private var playlistID = "PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi"
+    static let defaultPlaylistURL = "https://www.youtube.com/playlist?list=PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe"
+    private var playlistID = "PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe"
     private let playback: any YouTubePlayback
     private var playerAlive = false
     private var timer: Timer?
@@ -35,8 +35,11 @@ final class YouTubeAudioController {
     var isBusy: Bool { playerAlive && !ready }
     init(playback: any YouTubePlayback) { self.playback = playback }
     func restore(_ settings: YouTubeRestore) {
-        index = settings.index
-        second = settings.time
+        // Saved positions and permutations belong only to their original playlist.
+        let mismatchedPlaylist = settings.shuffle.map { $0.playlistID != playlistID } ?? false
+        index = mismatchedPlaylist ? 0 : settings.index
+        second = mismatchedPlaylist ? 0 : settings.time
+        if mismatchedPlaylist { queue = YouTubeQueue() }
         state.currentTime = second
         if let saved = settings.shuffle, saved.playlistID == playlistID {
             queue.restore(saved)

@@ -97,3 +97,21 @@ test('native persistence resolves each FIFO acknowledgement and exposes failures
   store.storageResult(true); assert.equal(await second, false);
   assert.match(notice, /No se ha podido guardar/);
 });
+
+test('playlist migration replaces only the old default and preserves other state', () => {
+  const nextURL = 'https://www.youtube.com/playlist?list=PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe';
+  const oldURL = 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi';
+  const customURL = 'https://www.youtube.com/playlist?list=PLcustomPlaylist123';
+  for (const youtubeURL of [oldURL, customURL, undefined]) {
+    const settings = { volume: 37, customSetting: 'keep' };
+    if (youtubeURL !== undefined) settings.youtubeURL = youtubeURL;
+    const saved = { version: 1, settings, sessions: [{ id: 'keep' }] };
+    for (const state of [load(structuredClone(saved), null), load(null, JSON.stringify(saved))]) {
+      assert.equal(state.settings.youtubeURL, youtubeURL === customURL ? customURL : nextURL);
+      assert.equal(state.version, 1);
+      assert.equal(state.settings.volume, 37);
+      assert.equal(state.settings.customSetting, 'keep');
+      assert.deepEqual(state.sessions, [{ id: 'keep' }]);
+    }
+  }
+});
