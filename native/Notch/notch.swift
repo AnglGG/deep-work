@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+private enum NotchStyle {
+    static let secondaryText = Color.white.opacity(0.6)
+}
+
 /// Live session data mirrored from the web view for the notch capsule.
 @MainActor
 final class NotchModel: ObservableObject {
@@ -210,15 +214,15 @@ struct NotchView: View {
                             .contentTransition(.numericText(countsDown: true))
                             .matchedGeometryEffect(id: "time", in: space)
                         Text(paused ? "en pausa" : "quedan").font(.system(size: 8.5, weight: .medium)).foregroundStyle(
-                            Color.white.opacity(0.45))
+                            NotchStyle.secondaryText)
                     }
-                    .foregroundStyle(Color.white.opacity(paused ? 0.6 : 1))
+                    .foregroundStyle(.white)
                 }
                 .frame(width: 78, height: 78)
                 VStack(alignment: .leading, spacing: 7) {
                     Text(model.objective).font(.system(size: 13, weight: .medium)).foregroundStyle(.white).lineLimit(1)
                         .truncationMode(.tail)
-                    Text("Llevas \(model.worked)").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.45))
+                    Text("Llevas \(model.worked)").font(.system(size: 11)).foregroundStyle(NotchStyle.secondaryText)
                     HStack(spacing: 8) {
                         RoundButton(
                             symbol: model.phase == "running" ? "pause.fill" : "play.fill",
