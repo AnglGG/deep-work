@@ -16,6 +16,11 @@ GROUPS = {
                     [('premium-dial-appearance', f'dial-matrix/{theme}-{size}-{surface}', theme)
                      for theme in ('light', 'dark') for size in ('compact', 'normal')
                      for surface in ('ready', 'dragging', 'focus')],
+    'stopwatch': [('stopwatch', 'stopwatch', None), ('stopwatch-restore', 'stopwatch', None),
+                  ('stopwatch-recover-running', 'stopwatch', None)] +
+                 [('stopwatch-appearance', f'stopwatch-matrix/{theme}-{size}-{surface}', theme)
+                  for theme in ('light', 'dark') for size in ('compact', 'normal')
+                  for surface in ('ready', 'running', 'hours', 'focus')],
     'audio': [('audio', 'audio', None)],
     'motion': [('motion', 'motion', None)],
     'music': [('music', 'music', None), ('music-restore', 'music', None)],
@@ -36,6 +41,7 @@ GROUPS = {
 # These groups run alone: AVAudioPlayer uses the host output device even muted;
 # calendar remains serial to keep its persistent permission/write fixture ordered.
 SERIAL_GROUPS = {
+    'stopwatch': 'persistent calendar fixture and session audio',
     'core': 'session commands exercise native audio',
     'audio': 'real AVAudioPlayer / shared host audio device',
     'music': 'real AVAudioPlayer / delegate completion',
@@ -50,18 +56,18 @@ PARALLEL_PRIORITY = {'unit': 0, 'youtube-shuffle': 1, 'appearance': 2,
                      'youtube': 3, 'premium-dial': 4}
 
 IMPACT_RULES = [
-    ('web/session/duration-dial*', ['premium-dial', 'custom', 'custom-ready', 'motion', 'appearance']),
-    ('web/session/*', ['core', 'premium-dial', 'custom', 'custom-ready', 'audio', 'music', 'youtube', 'youtube-shuffle', 'calendar', 'appearance', 'motion']),
+    ('web/session/duration-dial*', ['stopwatch', 'premium-dial', 'custom', 'custom-ready', 'motion', 'appearance']),
+    ('web/session/*', ['stopwatch', 'core', 'premium-dial', 'custom', 'custom-ready', 'audio', 'music', 'youtube', 'youtube-shuffle', 'calendar', 'appearance', 'motion']),
     ('web/progress/*', ['core', 'calendar', 'appearance']),
     ('web/sound/*', ['audio', 'music', 'youtube', 'youtube-shuffle', 'appearance']),
     ('web/calendar/*', ['calendar', 'core', 'appearance']),
-    ('web/style.css', ['appearance', 'premium-dial', 'motion', 'calendar', 'custom-ready']),
+    ('web/style.css', ['stopwatch', 'appearance', 'premium-dial', 'motion', 'calendar', 'custom-ready']),
     ('native/Audio/*', ['audio', 'music', 'native-audio', 'core', 'custom']),
     ('native/YouTube/*', ['youtube', 'youtube-shuffle', 'native-policy', 'appearance']),
     ('native/Web/YouTubePlayer.swift', ['youtube', 'youtube-shuffle', 'appearance']),
     ('native/Calendar/*', ['calendar', 'native-policy', 'core']),
-    ('native/Notch/*', ['notch-snapshots', 'core']),
-    ('native/StatusBar/*', ['core', 'audio', 'music']),
+    ('native/Notch/*', ['stopwatch', 'notch-snapshots', 'core']),
+    ('native/StatusBar/*', ['stopwatch', 'core', 'audio', 'music']),
     ('music/*', ['music', 'native-audio']),
 ]
 

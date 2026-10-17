@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             audio: audio, youtube: youtube, calendar: calendar, stateStore: stateStore, stateJSON: stateJSON, hapticsEnabled: !options.outputMuted)
         bridge.onImportRequest = { [weak self] in self?.chooseMusicFiles() }
         bridge.onStatus = { [weak self] info in
+            self?.verification?.observeStatus(info)
             self?.statusBar.update(info)
             self?.notch?.update(info)
         }

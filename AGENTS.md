@@ -54,6 +54,8 @@ Informes, logs, copias de prueba y resumen en `verification/runtime/<run>/`.
 - `core`: sesión, persistencia, cierre/suspensión simulados, progreso y revisión.
 - `appearance`: claro/oscuro, tamaños, sesión, historial y controles YouTube.
 - `premium-dial`: gestos sintéticos, teclado, límites, restauración y apariencia.
+- `stopwatch`: selector, conteo, pausa, cierre/Calendario, límite de 12 h, reinicio,
+  menú/notch y matriz claro/oscuro de reposo, marcha, horas y foco.
 - `custom`, `custom-ready`: editor de duración, preferencias y preparación.
 - `audio`, `music`: puente, ruido y biblioteca; `native-audio`: AVAudioPlayer
   real silenciado, reloj, bucle e importación.

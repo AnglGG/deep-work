@@ -8,6 +8,17 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
     private let verifyScript: String?
     private let outputDirectory: URL?
     private let enforceSilentOutput: Bool
+    private var statusNotch: NotchController?
+
+    func observeStatus(_ status: NativeStatus) {
+        if statusNotch == nil {
+            let controller = NotchController { _ in }
+            controller.enabled = false
+            statusNotch = controller
+        }
+        statusNotch?.update(status)
+    }
+
     private var diagnosticEvents: [[String: Any]] = []
 
     private func record(_ component: String, _ event: [String: Any]) {
@@ -107,6 +118,10 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
             "text": statusItem.button?.title ?? "", "tooltip": statusItem.button?.toolTip ?? "",
             "isVisible": statusItem.isVisible,
         ]
+        if let model = statusNotch?.model {
+            report["notch"] = ["mode": model.mode, "clock": model.remaining, "phase": model.phase,
+                               "progress": model.progress]
+        }
         var checks = report["checks"] as? [[String: Any]] ?? []
         if enforceSilentOutput {
             checks.append(["name": "Verification status item is invisible", "passed": !statusItem.isVisible])
