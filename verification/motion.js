@@ -1,0 +1,29 @@
+const checks=[];
+function check(name,condition){checks.push({name,passed:Boolean(condition)});if(!condition)throw new Error(name);}
+try {
+  // Exercise the shipping stylesheet, without the blanket animation override used for screenshots.
+  document.documentElement.classList.remove('verify');
+  // WKWebView treats file:// stylesheet CSSOM access as cross-origin. Adopt an identical
+  // native-supplied copy to inspect and emulate its media rule without relaxing app CSP.
+  const sheet=new CSSStyleSheet();sheet.replaceSync(verificationStylesheet);
+  document.adoptedStyleSheets=[sheet];
+  const media=[...sheet.cssRules].filter(r=>r instanceof CSSMediaRule&&r.conditionText.includes('prefers-reduced-motion'));
+  check('Reduced motion stylesheet is present',media.length>0);
+  const original=media.map(r=>r.media.mediaText);
+  media.forEach(r=>r.media.mediaText='not all');
+  const dial=document.getElementById('dial'),style=()=>getComputedStyle(dial);
+  animateDial('enter');
+  check('Session entrance has a bounded animation',style().animationName==='dial-in'&&style().animationDuration==='0.6s');
+  animateDial('done');
+  check('Session completion has a bounded animation',style().animationName==='dial-done'&&style().animationDuration==='0.7s');
+  // Emulate the preference by activating the actual media rule. No OS settings change.
+  media.forEach(r=>r.media.mediaText='all');
+  check('Reduced motion removes scale and blur animations',style().animationName==='none'&&style().transform==='none'&&style().filter==='none');
+  const arc=getComputedStyle(document.querySelector('.arc')),head=getComputedStyle(document.querySelector('.head'));
+  check('Reduced motion keeps only short opacity changes on the dial',arc.transitionProperty==='opacity'&&head.transitionProperty==='opacity'&&arc.transitionDuration==='0.15s');
+  check('Reduced motion disables linear progress movement',getComputedStyle(document.querySelector('.progress-line span')).transitionDuration==='0s');
+  check('Reduced motion keeps short control fades',getComputedStyle(document.querySelector('.controls')).transitionProperty==='opacity'&&getComputedStyle(document.querySelector('.controls')).transitionDuration==='0.15s');
+  media.forEach((r,i)=>r.media.mediaText=original[i]);
+  document.documentElement.classList.add('verify');
+  return {passed:checks.every(c=>c.passed),checks,preference:'shipping media rule emulated; system unchanged'};
+}catch(error){return {passed:false,checks,error:String(error)};}

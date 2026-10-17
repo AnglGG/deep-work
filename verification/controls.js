@@ -1,0 +1,40 @@
+const checks=[];
+function check(name,condition){checks.push({name,passed:Boolean(condition)});if(!condition)throw new Error(name);}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const click=id=>document.getElementById(id).click();
+const $=id=>document.getElementById(id);
+const keep=on=>{$('keep-sound').checked=on;$('keep-sound').dispatchEvent(new Event('change'));};
+try {
+  $('objective').value='Cuidar el foco, a mi ritmo';click('start');
+  const initialClock=$('clock').textContent, deadline=Date.now()+4000;
+  while($('clock').textContent===initialClock&&Date.now()<deadline)await wait(100);
+  check('Countdown is the only session clock',$('clock').textContent!=='25:00'&&!$('elapsed-clock'));
+  check('Today line shows the goal',$('today-text').textContent.startsWith('Hoy ')&&$('today-text').textContent.includes('de 3 h 30'));
+  click('sound-toggle');const before=deepWork.elapsed();await wait(1100);
+  check('Sound can pause without pausing the session',!deepWork.audio.playing&&deepWork.state.active.phase==='running'&&deepWork.elapsed()-before>=1000);
+  check('Sound control describes resume',$('sound-toggle').getAttribute('aria-label')==='Reproducir sonido');
+  click('sound-toggle');await wait(200);
+  check('Sound can resume independently',deepWork.audio.playing&&deepWork.state.active.phase==='running');
+  keep(true);click('pause');const paused=deepWork.elapsed();await wait(1100);
+  check('Keep-sound preference leaves audio playing during session pause',deepWork.audio.playing&&deepWork.state.active.phase==='paused'&&deepWork.elapsed()===paused);
+  const clock=$('clock').textContent;await wait(300);
+  check('Clock freezes during pause',$('clock').textContent===clock);
+  click('sound-toggle');click('pause');await wait(200);
+  check('Resuming session respects manual sound pause',deepWork.state.active.phase==='running'&&!deepWork.audio.playing);
+  click('sound-toggle');await wait(200);keep(false);click('pause');
+  check('Pause-sound preference stops audio with session',!deepWork.audio.playing&&deepWork.state.active.phase==='paused');
+  click('pause');await wait(200);check('Automatic sound pause resumes with session',deepWork.audio.playing);
+  deepWork.command('toggle');check('Notch command pauses',deepWork.state.active.phase==='paused');
+  deepWork.command('toggle');deepWork.command('distraction');
+  check('Notch commands resume and count a distraction',deepWork.state.active.phase==='running'&&deepWork.state.active.interruptions===1);
+  deepWork.command('sound');check('Notch command toggles sound',!deepWork.audio.playing);deepWork.command('sound');await wait(150);
+  keep(true);click('pause');window.webkit.messageHandlers.verifyLifecycle.postMessage('close');await wait(250);
+  check('Closing window still silences audio while already paused',!deepWork.audio.playing&&deepWork.state.active.phase==='paused');
+  click('pause');await wait(100);click('sound-toggle');click('pause');
+  check('Manual sound intention is saved for reopening',deepWork.state.active.audioPaused===true&&deepWork.state.settings.pauseSound===false);
+  deepWork.checkpoint();await wait(200);
+  window.webkit.messageHandlers.verifyLifecycle.postMessage('compact');await wait(300);
+  check('Compact window has no horizontal overflow',document.documentElement.scrollWidth<=innerWidth);
+  check('Controls and footer fit the compact window',$('finish').getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top&&$('sound-toggle').getBoundingClientRect().bottom<=innerHeight);
+  return {passed:checks.every(c=>c.passed),checks,expectedMenuBar:'Ⅱ '+$('clock').textContent};
+}catch(error){return {passed:false,checks,error:String(error),phase:deepWork.state.active?.phase};}

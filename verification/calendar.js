@@ -1,0 +1,70 @@
+const checks=[], $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
+function check(name,value){checks.push({name,passed:Boolean(value)});if(!value)throw Error(name);}
+async function idle(){await wait(120);await deepWork.syncCalendar();await wait(60);}
+async function inspect(){return await deepWork.calendarRequest('inspect');}
+async function fixture(values){return await deepWork.calendarRequest('fixture',{values});}
+function review(goal='Escribir capítulo',quality=3){$('objective').value=goal;$('start').click();deepWork.state.active.startedAt='2026-10-17T09:00:00.000Z';deepWork.state.active.elapsedMs=12*60000;deepWork.state.active.interruptions=2;$('finish').click();$('result').value='Borrador terminado';document.querySelector(`[name="quality"][value="${quality}"]`)?.click();}
+function save(goal='Escribir capítulo',quality=3){review(goal,quality);if(deepWork.state.active)document.querySelector(`button[value="${quality}"]`).click();}
+try{
+  deepWork.state.settings.sound='silent';
+  check('Disabled by default',deepWork.state.settings.calendarEnabled===false);
+  save('Sin calendario');await idle();
+  check('Disabled saves local session',deepWork.state.sessions.length===1);
+  check('Disabled never requests permission or creates', (await inspect()).requests===0&&(await inspect()).creates===0);
+  $('progress-tab').click();$('calendar-enabled').click();await idle();
+  check('First enabling requests access',(await inspect()).requests===1);
+  check('Google source is preferred',deepWork.state.settings.calendarID==='google');
+  check('Editable calendars appear in selector',$('calendar-choice').options.length===2);
+  check('Old session not backfilled',(await inspect()).creates===0&&!deepWork.state.sessions[0].calendarPending);
+  $('session-tab').click();save();await idle();
+  let session=deepWork.state.sessions[0], event=(await inspect()).events[session.id];
+  check('Review creates exactly one event',(await inspect()).creates===1);
+  check('Correct title',event.title==='Deep work · Escribir capítulo');
+  check('Real wall dates including pauses',event.start===session.startedAt&&event.end===session.endedAt);
+  check('Effective minutes in notes',event.notes.includes('Minutos efectivos: 12,0'));
+  check('Quality, distractions and result in notes',event.notes.includes('Profunda')&&event.notes.includes('Distracciones: 2')&&event.notes.includes('Borrador terminado'));
+  check('No alarms',event.alarms.length===0);
+  check('External and local references stored',session.calendarEvent.externalID&&session.calendarEvent.eventID&&session.calendarEvent.calendarID==='google'&&!session.calendarPending);
+  $('start').click();$('finish').click();$('discard').click();await idle();
+  check('Discard never creates event',(await inspect()).creates===1);
+  $('progress-tab').click();document.querySelector('.delete-session').click();await idle();
+  check('History deletion removes event',!(await inspect()).events[session.id]);
+  check('Undo survives async calendar response',Boolean($('undo')));$('undo').click();await idle();
+  check('Undo recreates one event',(await inspect()).creates===2&&Boolean((await inspect()).events[session.id]));
+  session=deepWork.state.sessions[0];session.calendarPending=true;deepWork.checkpoint();await idle();
+  check('Retry after lost acknowledgement is idempotent',(await inspect()).creates===2&&!session.calendarPending);
+  await fixture({allowed:false});$('session-tab').click();save('',2);await idle();
+  let denied=deepWork.state.sessions[0];
+  check('Permission denial preserves saved session',denied.objective===''&&denied.quality===2&&!deepWork.state.active);
+  check('Permission denial remains pending',denied.calendarPending===true);
+  check('Honest permission failure visible',$('storage-status').textContent.includes('No se pudo guardar en Calendario: sin permiso'));
+  await fixture({allowed:true});$('progress-tab').click();$('calendar-enabled').click();$('calendar-enabled').click();await idle();
+  check('Reenabling retries pending only',!denied.calendarPending&&(await inspect()).creates===3);
+  check('Empty objective has generic title',(await inspect()).events[denied.id].title==='Deep work');
+  check('A ratos notes',(await inspect()).events[denied.id].notes.includes('A ratos'));
+  await fixture({failSave:true});$('session-tab').click();save('Fallo de guardado',1);await idle();
+  check('Save failure is pending and visible',deepWork.state.sessions[0].calendarPending&&$('storage-status').textContent.includes('falló el guardado'));
+  await fixture({failSave:false});await idle();
+  check('Save failure recovers once',(await inspect()).creates===4&&!deepWork.state.sessions[0].calendarPending);
+  check('Dispersa notes',(await inspect()).events[deepWork.state.sessions[0].id].notes.includes('Dispersa'));
+  // Queue an operation while deleting and immediately undoing through the real controls.
+  $('progress-tab').click();document.querySelector('.delete-session').click();$('undo').click();await idle();
+  check('Immediate Undo is serialized without duplicates',Object.keys((await inspect()).events).length===3&&deepWork.state.calendarDeletions.length===0);
+  await fixture({allowed:false});document.querySelector('.delete-session').click();await idle();
+  check('Failed deletion retained for retry',deepWork.state.calendarDeletions.length===1&&Boolean($('undo')));
+  $('undo').click();await fixture({allowed:true});await idle();
+  check('Failed delete plus Undo recovers',deepWork.state.calendarDeletions.length===0&&Object.keys((await inspect()).events).length===3);
+  $('calendar-enabled').click();document.querySelector('.delete-session').click();await idle();$('undo').click();await idle();
+  check('Undo recreates linked event even with setting disabled',Object.keys((await inspect()).events).length===3);
+  $('calendar-enabled').click();await idle();
+  $('calendar-choice').value='local';$('calendar-choice').dispatchEvent(new Event('change'));
+  check('Chosen calendar persisted in settings',deepWork.state.settings.calendarID==='local');
+  await fixture({calendars:[]});$('session-tab').click();save('Calendario ausente');await idle();
+  check('Missing calendar preserves session as pending',deepWork.state.sessions[0].calendarPending&&$('storage-status').textContent.includes('el calendario no existe'));
+  await fixture({calendars:[{id:'local',title:'Personal',source:'En mi Mac'},{id:'google',title:'Trabajo',source:'Google · angel@gmail.com'}]});await idle();
+  check('Calendar returning retries saved session',!deepWork.state.sessions[0].calendarPending);
+  // Leave a pending save to exercise launch retry in the next process.
+  await fixture({allowed:false});$('session-tab').click();save('Pendiente al reiniciar');await idle();await fixture({allowed:true});
+  deepWork.checkpoint();
+  return {passed:true,checks};
+}catch(error){return {passed:false,checks,error:String(error)};}

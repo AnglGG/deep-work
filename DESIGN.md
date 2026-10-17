@@ -1,0 +1,69 @@
+# Dirección visual y referencias
+
+## Objetivo
+
+Ángel quiere abrir una app local en su Mac y empezar a trabajar enseguida, con una interfaz monocroma próxima a la sobriedad de T3 Code y Grok. La sesión es la pantalla principal; el historial queda aparte. La interfaz usa la tipografía del sistema, cifras tabulares y controles con texto que explican su acción actual.
+
+## Investigación del 16/10/2026
+
+- [Flow](https://www.flow.app/), [funciones](https://www.flow.app/features): en la captura oficial destaca un único temporizador y un control principal, con estadísticas en otra vista y reloj en la barra de menús del Mac. Es la referencia visual más próxima al uso solicitado. Adoptamos esa jerarquía; conservamos la duración flexible de las sesiones de Deep Work.
+- [Session](https://www.stayinsession.com/): su material oficial separa el objetivo y temporizador del registro de sesiones. Adoptamos esa separación y mantenemos el cierre con valoración breve.
+- [Endel](https://endel.io/): su propuesta está organizada alrededor del audio para distintas actividades. Sirve de referencia funcional para tratar el sonido como un control propio; no se adoptan sus servicios ni se atribuyen efectos cognitivos al ruido blanco.
+
+Se consultaron las páginas oficiales y se inspeccionaron las imágenes oficiales de Flow y Session. No se instalaron estas aplicaciones ni se realizó un benchmark de eficiencia. Las elecciones que siguen son decisiones de diseño para este flujo, no resultados medidos.
+
+## Aplicación concreta
+
+- «Pausar sesión» y «Pausar sonido» son acciones distintas y se identifican con texto.
+- La opción menos frecuente —si el sonido continúa durante una pausa— vive en un desplegable secundario, accesible desde «Opciones de sonido».
+- La ventana principal muestra una sola cuenta atrás y el total del día. El notch muestra el tiempo restante; al desplegarse añade «Llevas» con el tiempo efectivo. Las pausas congelan el reloj.
+- La barra de menús muestra el tiempo restante; su descripción incluye el tiempo efectivo, el total del día y el estado de pausa.
+- Se conserva la pausa manual del sonido durante la sesión, incluso al reabrir la app. Cerrar la ventana o suspender el Mac detiene el audio siempre.
+- Se reduce el espacio vertical para mantener accesibles los controles durante el trabajo. Las cifras mantienen ancho estable y la interfaz respeta la preferencia de reducir movimiento.
+
+## Simplificación y notch — 16/10/2026
+
+Criterio de Ángel: solo lo extremadamente útil. Referencias: Flow (un reloj, controles mínimos), Session (objetivo antes de empezar), NotchNook/[DynamicNotchKit](https://github.com/MrKai77/DynamicNotchKit) (cápsula en el notch) y el marcador de horas de *Deep Work*. Mobbin no fue accesible sin cuenta.
+
+- Un solo reloj: cuenta atrás. Lo trabajado en la sesión se deduce; lo que importa acumular es el total del día frente a la meta.
+- Ángel trabaja en pantalla completa, donde la barra de menús se oculta: el tiempo vive en el notch, negro sobre la franja negra, sin tapar contenido. Se implementó nativamente (sin la librería) para no cambiar el sistema de compilación de un único `swiftc`.
+- Fuera: textos decorativos, logotipo, botón de tema, dibujo de onda, prueba de sonido de 6 s, métricas sin decisión asociada, exportación en pantalla (pasa al menú).
+- Distraído no pausa: el entrenamiento es resistir el impulso sin cortar el bloque.
+
+## Refinamiento de usabilidad — 16/10/2026
+
+Se conserva la dirección monocroma y la esfera circular. El punto de progreso queda fijo, sin respiración decorativa. La tipografía y los radios siguen una escala común; los botones del notch tienen etiquetas y la meta del gráfico se indica con una marca sólida y texto.
+
+Las acciones reversibles forman parte del flujo: «Seguir trabajando» vuelve desde una valoración anticipada a pausa conservando tiempo y nota; descartar o eliminar ofrece «Deshacer» durante ocho segundos. Los objetivos recientes se sugieren al escribir. Los atajos ⌘D y ⌘. se suman a ⌘↵ sin intervenir en la nota de valoración.
+
+El contraste claro y oscuro se ha comprobado en WKWebView mediante ventanas aisladas. El campo del objetivo conserva un indicador de foco y el placeholder de la nota usa el token secundario explícito. Las capturas y pruebas se recogen en `verification/RESULTS.md`.
+
+## Cierre de la interacción nativa — 16/10/2026
+
+Hover y clics comprobados con el ratón real sobre una ventana temporal en pantalla completa: pausar, continuar, registrar distracción, pausar solo el audio y terminar. La cápsula no activó su aplicación durante esos controles. Se grabaron tres ciclos de despliegue y recogida para revisar las transiciones.
+
+El notch consulta `accessibilityReduceMotion`: desactiva resortes, escalas y desenfoque cuando está activo, conservando cambios breves de opacidad. La preferencia equivalente en la interfaz web se comprueba activando su regla CSS real en una vista aislada. El audio inicial vuelve a ser blanco, según la elección de Ángel; los ajustes ya guardados se conservan.
+
+## Audio nativo y música local — 16/10/2026
+
+Se conserva la cápsula y su jerarquía. Una fila secundaria dentro del notch desplegado reúne la fuente de audio y el volumen; con música aparecen anterior/siguiente. El botón de sonido mantiene su función de reproducir o pausar. La selección usa menús nativos y no abre YouTube. Mientras un menú está abierto, el seguimiento del ratón mantiene desplegada la cápsula.
+
+La ventana conserva el desplegable del sonido: añade Música, una lista de pistas y «Añadir archivos…». Incluye Bach y una pieza ambiental de Chris Zabriskie con créditos y licencias en el bundle. Las importaciones se copian al Mac. Cambiar de pista en pausa mantiene el silencio y la última selección se recupera al abrir la app.
+
+AVAudioPlayer sustituye al contexto de audio web en la app instalada. Los iconos reciben confirmación del reproductor; las respuestas antiguas no sustituyen una orden más reciente. La reproducción ya no depende de la visibilidad de WKWebView. La versión del navegador conserva el generador de ruido web.
+
+## Inicio directo y duración personalizada — 16/10/2026
+
+Ángel quiere poder empezar sin describir la tarea y elegir cuánto va a trabajar. El objetivo queda opcional; en una sesión sin título se oculta el campo durante el trabajo y se usa «Deep work» en el notch y el historial. El dato guardado conserva el objetivo vacío, para no convertir el nombre genérico en una sugerencia futura.
+
+La misma fila de tiempos rápidos añade un campo numérico con unidad «min». Actualiza la cuenta atrás al escribir, admite minutos enteros entre 1 y 1440 y conserva el valor tras guardar y reiniciar. La sugerencia de entrenamiento no redondea una duración personalizada. El notch ensancha sus márgenes para que también quepan cuentas atrás de más de 99 minutos.
+
+## Lista personal de YouTube — 16/10/2026
+
+La opción YouTube reutiliza el desplegable de sonido, sin vídeo ni minirreproductor dentro de Deep Work. Mantiene seis fuentes en dos filas, con una conexión explícita a Arc y mensajes de permiso o reproducción. Los controles de pista y volumen mantienen el patrón de Música en la ventana y el notch. El estado procede del elemento multimedia de la pestaña normal de YouTube, con errores visibles de permisos, carga y autoplay; el tiempo de trabajo sigue siendo independiente.
+
+Se eligió una pestaña de Arc porque Ángel quiere su lista concreta, escuchar sin vídeo visible y no tiene Premium. La descarga pública de prueba devolvió HTTP 403; no se intentaron cookies ni mecanismos para eludirlo. El reproductor oficial incrustado oculto no se utiliza. Arc conserva la reproducción y los anuncios normales. La primera conexión requiere consentimiento de Automatización de macOS y permitir JavaScript desde Apple Events en Arc.
+
+## Reproductor propio de YouTube — 17/10/2026
+
+Sustituye la decisión histórica de Arc: el panel conserva su estructura y los controles de pista/volumen, con «Reintentar YouTube» y estado de conexión. No existe vídeo en la ventana ni en el notch. El WKWebView de medios tiene una ventana transparente fuera de pantalla y no activa la app. La decisión de uso personal y la incompatibilidad con las políticas de YouTube están documentadas en README.md.
