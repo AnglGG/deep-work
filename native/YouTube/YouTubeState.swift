@@ -2,6 +2,7 @@ import Foundation
 
 /// Typed state inside the controller; dictionaries exist only for the outgoing JSON wire shape.
 struct YouTubeState: Encodable {
+    var playlistTitle = ""
     var playing = false
     var connected = false
     let engine = "youtube"

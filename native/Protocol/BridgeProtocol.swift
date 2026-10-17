@@ -16,6 +16,9 @@ enum AudioAction: String, CaseIterable {
     case select = "select"
     case next = "next"
     case previous = "previous"
+    case changePlaylist = "changePlaylist"
+    case cancelPlaylist = "cancelPlaylist"
+    case shuffleMode = "shuffleMode"
     case connect = "connect"
     case `import` = "import"
 }
@@ -91,6 +94,10 @@ enum StateKey: String, CaseIterable {
     case lastPlayedID = "lastPlayedID"
     case history = "history"
     case needsNext = "needsNext"
+    case youtubeShuffleEnabled = "youtubeShuffleEnabled"
+    case playlistTitle = "playlistTitle"
+    case playlistLoading = "playlistLoading"
+    case playlistError = "playlistError"
     case youtubeURL = "youtubeURL"
     case settings = "settings"
     case version = "version"
@@ -129,6 +136,7 @@ struct AudioRequest {
     var volume: Double?
     var trackID: String?
     var playlistURL: String?
+    var youtubeShuffleEnabled: Bool?
     var sessionID: String?
     var requestId: Int?
 
@@ -144,6 +152,7 @@ struct AudioRequest {
         volume = (message[StateKey.volume.rawValue] as? NSNumber)?.doubleValue
         trackID = message[StateKey.trackID.rawValue] as? String
         playlistURL = message[StateKey.playlistURL.rawValue] as? String
+        youtubeShuffleEnabled = message[StateKey.youtubeShuffleEnabled.rawValue] as? Bool
         sessionID = message[StateKey.sessionID.rawValue] as? String
         requestId = message[StateKey.requestId.rawValue] as? Int
     }

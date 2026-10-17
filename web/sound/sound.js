@@ -33,6 +33,8 @@ export function audioSettingsPatches(settings, info) {
   const patches = [];
   if (info.trackID && settings.sound === 'music' && settings.trackID !== info.trackID)
     patches.push({ trackID: info.trackID });
+  if (info.engine === 'youtube' && info.playlistURL && info.playlistURL !== settings.youtubeURL)
+    patches.push({ youtubeURL: info.playlistURL });
   if (info.engine === 'youtube' && info.playlistIndex !== undefined) {
     patches.push({
       [StateKeys.youtubeIndex]: info.playlistIndex,

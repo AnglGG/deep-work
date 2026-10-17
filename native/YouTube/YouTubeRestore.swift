@@ -23,11 +23,15 @@ struct YouTubeShuffle: Codable {
 }
 
 struct YouTubeRestore {
+    let url: String
+    let shuffleEnabled: Bool
     let index: Int
     let time: Double
     let shuffle: YouTubeShuffle?
 
     init(_ settings: [String: Any]) {
+        url = settings[StateKey.youtubeURL.rawValue] as? String ?? YouTubeAudioController.defaultPlaylistURL
+        shuffleEnabled = settings[StateKey.youtubeShuffleEnabled.rawValue] as? Bool ?? true
         index = max(0, settings[StateKey.youtubeIndex.rawValue] as? Int ?? 0)
         time = max(0, (settings[StateKey.youtubeTime.rawValue] as? NSNumber)?.doubleValue ?? 0)
         shuffle = (settings[StateKey.youtubeShuffle.rawValue] as? [String: Any]).map(YouTubeShuffle.init)

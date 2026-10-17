@@ -7,8 +7,11 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
     private let stub: String?
     private var web: WKWebView?
     private var window: NSWindow?
+    private var titleTask: URLSessionDataTask?
+    private var playlistTitle = ""
+    private var loadToken = UUID()
     var connectionUnavailable = false
-    var onFailure: (() -> Void)?
+    private var failed = false
 
     init(embeddedAPI: String?) {
         stub = embeddedAPI
@@ -43,6 +46,7 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
     }
 
     func poll(completion: @escaping @MainActor @Sendable (YouTubePlayerSnapshot?, Error?) -> Void) {
+        if failed { completion(nil, URLError(.cannotConnectToHost)); return }
         web?.evaluateJavaScript(
             """
             (function(){if(!window.ready)return {ready:false};var d=player.getVideoData()||{},e=playerError,ended=playerEnded;playerError=0;playerEnded=false;
@@ -50,7 +54,9 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
             playlist:player.getPlaylist()||[],ended:ended,playlistIndex:player.getPlaylistIndex(),volume:player.getVolume(),muted:player.isMuted(),trackName:d.title||'',videoID:d.video_id||'',playerError:e,visibility:document.visibilityState};})()
             """
         ) { value, error in
-            completion((value as? [String: Any]).map(YouTubePlayerSnapshot.init), error)
+            var info = (value as? [String: Any]).map(YouTubePlayerSnapshot.init)
+            info?.playlistTitle = self.playlistTitle
+            completion(info, error)
         }
     }
 
@@ -61,6 +67,11 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
     }
 
     func load(_ playlistID: String) {
+        failed = false
+        titleTask?.cancel()
+        playlistTitle = ""
+        loadToken = UUID()
+        if stub == nil { loadTitle(playlistID, token: loadToken) }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -95,7 +106,26 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
 
     }
 
+    private func loadTitle(_ id: String, token: UUID) {
+        guard let url = URL(string: YouTubeList.url(id)) else { return }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.httpShouldHandleCookies = false
+        request.setValue("en", forHTTPHeaderField: "Accept-Language")
+        titleTask = URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
+            guard let data, data.count < 4_000_000, (response as? HTTPURLResponse)?.statusCode == 200,
+                let html = String(data: data, encoding: .utf8), let title = YouTubeList.title(in: html) else { return }
+            Task { @MainActor in
+                guard let self, self.loadToken == token else { return }
+                self.playlistTitle = title
+            }
+        }
+        titleTask?.resume()
+    }
+
     func stop() {
+        loadToken = UUID()
+        titleTask?.cancel()
+        titleTask = nil
         web?.stopLoading()
         web?.navigationDelegate = nil
         window?.orderOut(nil)
@@ -106,10 +136,10 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        onFailure?()
+        failed = true
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        onFailure?()
+        failed = true
     }
 }

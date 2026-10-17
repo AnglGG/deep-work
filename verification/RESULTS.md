@@ -750,3 +750,30 @@ Todos son directorios de `verification/runtime/`; todos los siguientes terminaro
 ```
 
 </details>
+
+## Controles de YouTube — 17/10/2026
+
+Responsable: GPT/Sol, implementación directa sin otros agentes. Inicio del tramo medido: 2026-10-17T19:27:12Z; la instrucción de medición llegó durante el trabajo, por lo que no cubre su comienzo. La ventana puede compartir consumo con otros hilos y no permite atribución individual.
+
+Verificación incremental: `20261017-213315-325131`, unit + native-policy, 92 comprobaciones, retorno 0. `20261017-213047-987918` completó youtube (57 comprobaciones, incluidos fallos privados/vacíos/sin conexión, cancelación y cambio en pausa); la ejecución se interrumpió antes de generar un resumen global. No se presenta como una pasada completa. El detector mecánico de Impeccable no encontró incidencias (`[]`); esto no acredita calidad visual.
+
+Los medios de estas pruebas proceden del doble local del IFrame API. Las ventanas de verificación permanecen ocultas, la política de activación es prohibited y la salida del motor local está silenciada. Las URL y los estados de prueba se escriben exclusivamente en el directorio runtime del run.
+
+Acabado visual: revisadas individualmente las 16 capturas de `20261017-213527-508672/youtube-matrix/`. Jerarquía, alineación, truncado y editor se mantienen dentro del panel en ambos tamaños y temas. Se detectó que la transición del pseudo-elemento del interruptor quedaba congelada en las capturas ocultas: el modo de verificación ahora desactiva también transiciones de `::before`/`::after`, y el test comprueba la posición apagada. También se corrigió el fixture de orden para conservar la misma lista personalizada al comparar estados. Estas son correcciones del harness, sin cambiar el movimiento de producción. Evaluación Impeccable de acabado realizada en este hilo por la prohibición expresa de delegación; no se atribuye revisión independiente.
+
+Matriz corregida y revisada individualmente: `20261017-213734-997416`, appearance, 452 comprobaciones, retorno 0; las 16 capturas de `youtube-matrix/` muestran el interruptor apagado a la izquierda y la recuperación de la misma lista personalizada. Las capturas usan títulos extensos deterministas a través del contrato público `audioStatus`; no acreditan acceso a los metadatos de YouTube en vivo.
+
+Cierre: una única pasada completa, `DEEPWORK_SIGN_IDENTITY=- zsh scripts/build.sh` seguido de `zsh scripts/verify.sh`. Run `20261017-213839-452354`, código de build 0, código de suite 0, **986 comprobaciones**, 469,89 s incluyendo build. Fuentes comprobadas en `a3327e5` (el commit posterior solo registra estas evidencias). Resumen por grupos en [summary.json](runtime/20261017-213839-452354/summary.json); códigos y duración en [run-exit.json](runtime/20261017-213839-452354/run-exit.json).
+
+Las 16 capturas de la pasada completa son idénticas por SHA-256 a las 16 revisadas del run de acabado; no cambió el diseño entre ambas ejecuciones. Capturas clave de la matriz final:
+
+- [Reproduciendo, claro, 420×520](runtime/20261017-213839-452354/youtube-matrix/light-compact-playing/youtube-appearance.png).
+- [Editor, oscuro, 560×660](runtime/20261017-213839-452354/youtube-matrix/dark-normal-editing/youtube-appearance.png).
+- [Error, claro, 420×520](runtime/20261017-213839-452354/youtube-matrix/light-compact-error/youtube-appearance.png).
+- [Aleatorio apagado, oscuro, 560×660](runtime/20261017-213839-452354/youtube-matrix/dark-normal-ordered/youtube-appearance.png).
+
+El runner validó ausencia de activación, barra de menús de prueba invisible y salida local silenciada en los grupos aplicables. No se abrió, cerró ni modificó `~/Applications/Deep Work.app`, ni se escribió en el estado real, ni se usó entrada global, TCC, instalación, push o merge. El build usa firma ad-hoc explícita para no solicitar una firma del llavero; no modifica los artefactos de verified/installed.
+
+No comprobado: reproducción y anuncios reales de YouTube, disponibilidad real de listas remotas, extracción de metadatos remotos ni VoiceOver con una ventana activa. Se prueban el parser de metadatos con datos locales, el contrato entre WKWebView y Swift y la política de transición con el doble del IFrame. La obtención del título depende del HTML de YouTube, puede cambiar y conserva siempre la etiqueta neutra si falla.
+
+Medición local: [usage.json](runtime/20261017-213839-452354/usage.json), medidor con retorno 0. Tramo parcial desde 19:27:12 UTC, ventana compartida, sin atribución individual ni afirmación de ahorro. El log del medidor queda junto al JSON.

@@ -23,6 +23,8 @@ try {
   check('Reduced motion keeps only short opacity changes on the dial',arc.transitionProperty==='opacity'&&head.transitionProperty==='opacity'&&arc.transitionDuration==='0.15s');
   check('Reduced motion disables linear progress movement',getComputedStyle(document.querySelector('.progress-line span')).transitionDuration==='0s');
   check('Reduced motion keeps short control fades',getComputedStyle(document.querySelector('.controls')).transitionProperty==='opacity'&&getComputedStyle(document.querySelector('.controls')).transitionDuration==='0.15s');
+  check('YouTube buttons respect reduced motion',getComputedStyle(document.getElementById('youtube-change')).transitionDuration==='0s');
+  check('YouTube switch respects reduced motion',getComputedStyle(document.getElementById('youtube-shuffle'),'::before').transitionDuration==='0s');
   media.forEach((r,i)=>r.media.mediaText=original[i]);
   document.documentElement.classList.add('verify');
   document.querySelector('[data-sound="silent"]').click();

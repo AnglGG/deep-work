@@ -1,5 +1,6 @@
 import { StateKeys } from '../shared/protocol.js';
 import { Channels } from '../shared/protocol.js';
+import { DEFAULT_YOUTUBE_URL, parseYouTubeList } from '../sound/youtube-list.js';
 import { validSound } from '../sound/sound.js';
 const initial = {
   [StateKeys.version]: 1,
@@ -7,7 +8,8 @@ const initial = {
     [StateKeys.minutes]: 45,
     [StateKeys.sound]: 'white',
     [StateKeys.trackID]: '',
-    [StateKeys.youtubeURL]: 'https://www.youtube.com/playlist?list=PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe',
+    [StateKeys.youtubeURL]: DEFAULT_YOUTUBE_URL,
+    [StateKeys.youtubeShuffleEnabled]: true,
     [StateKeys.volume]: 20,
     [StateKeys.pauseSound]: true,
     [StateKeys.dailyGoalMin]: 180,
@@ -28,6 +30,8 @@ export function loadState(nativeState, readStored) {
   state.settings = { ...initial.settings, ...state.settings };
   if (state.settings.youtubeURL === 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi')
     state.settings.youtubeURL = initial.settings.youtubeURL;
+  state.settings.youtubeURL = parseYouTubeList(state.settings.youtubeURL) || DEFAULT_YOUTUBE_URL;
+  state.settings.youtubeShuffleEnabled = state.settings.youtubeShuffleEnabled !== false;
   delete state.settings.theme;
   if (
     !Number.isInteger(state.settings.minutes) ||

@@ -14,6 +14,9 @@ export const AudioActions = Object.freeze({
   select: 'select',
   next: 'next',
   previous: 'previous',
+  changePlaylist: 'changePlaylist',
+  cancelPlaylist: 'cancelPlaylist',
+  shuffleMode: 'shuffleMode',
   connect: 'connect',
   import: 'import'
 });
@@ -85,6 +88,10 @@ export const StateKeys = Object.freeze({
   lastPlayedID: 'lastPlayedID',
   history: 'history',
   needsNext: 'needsNext',
+  youtubeShuffleEnabled: 'youtubeShuffleEnabled',
+  playlistTitle: 'playlistTitle',
+  playlistLoading: 'playlistLoading',
+  playlistError: 'playlistError',
   youtubeURL: 'youtubeURL',
   settings: 'settings',
   version: 'version',

@@ -69,11 +69,19 @@
               <div class="music-actions"><button id="previous-track" type="button" aria-label="Pista anterior">Anterior</button><button id="next-track" type="button" aria-label="Pista siguiente">Siguiente</button><button id="import-music" type="button">Añadir archivos…</button></div>
             </div>
             <div id="youtube-panel" class="music-library" hidden>
-              <p class="music-credit">Tu lista · Best movie soundtracks for studying</p>
-              <p id="youtube-status" class="music-credit" role="status" aria-live="polite">Pulsa Reproducir sonido para escuchar tu lista.</p>
-              <button id="connect-youtube" type="button" class="youtube-connect">Reintentar YouTube</button>
+              <div id="youtube-heading" class="youtube-heading"><strong id="youtube-list-name">Lista de YouTube</strong><button id="youtube-change" type="button">Cambiar</button></div>
+              <div id="youtube-editor" hidden>
+                <label for="youtube-url">Enlace de la lista</label>
+                <input id="youtube-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="youtube.com/playlist?list=…" aria-describedby="youtube-feedback">
+                <div class="youtube-edit-actions"><button id="youtube-save" type="button">Guardar</button><button id="youtube-cancel" type="button">Cancelar</button></div>
+              </div>
+              <p id="youtube-feedback" class="music-credit" role="status" aria-live="polite" hidden></p>
+              <p id="youtube-track" class="youtube-track">Sin pista en reproducción</p>
               <div class="music-actions"><button id="youtube-previous" type="button" aria-label="Pista anterior de YouTube">Anterior</button><button id="youtube-next" type="button" aria-label="Pista siguiente de YouTube">Siguiente</button></div>
-              <p class="music-credit">Reproducción dentro de Deep Work. Necesita internet.</p>
+              <label class="calendar-toggle youtube-shuffle" for="youtube-shuffle"><span>Aleatorio</span><input id="youtube-shuffle" type="checkbox" role="switch" checked></label>
+              <button id="youtube-default" type="button" hidden>Usar la lista por defecto</button>
+              <p id="youtube-status" class="music-credit" role="status" aria-live="polite"></p>
+              <button id="connect-youtube" type="button" class="youtube-connect" hidden>Reintentar YouTube</button>
             </div>
             <label class="sr-only" for="volume">Volumen</label><input id="volume" type="range" min="0" max="100" value="20">
             <label class="check"><input id="keep-sound" type="checkbox"> Mantener el sonido en pausa</label>

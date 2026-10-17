@@ -2,9 +2,13 @@ import Foundation
 
 @MainActor
 final class YouTubeAudioController {
-    static let defaultPlaylistURL = "https://www.youtube.com/playlist?list=PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe"
+    nonisolated static let defaultPlaylistURL = "https://www.youtube.com/playlist?list=PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe"
     private var playlistID = "PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe"
-    private let playback: any YouTubePlayback
+    private var playback: any YouTubePlayback
+    private let makePlayback: (() -> any YouTubePlayback)?
+    private var pendingList: YouTubeAudioController?
+    private var playlistError = ""
+    private var changeDeadline: Timer?
     private var playerAlive = false
     private var timer: Timer?
     private var desiredPlaying = false
@@ -22,6 +26,10 @@ final class YouTubeAudioController {
     var onChange: (([String: Any]) -> Void)?
     var snapshot: [String: Any] {
         var value = state.wireValue
+        value[StateKey.playlistURL.rawValue] = YouTubeList.url(playlistID)
+        value[StateKey.playlistLoading.rawValue] = pendingList != nil
+        value[StateKey.playlistError.rawValue] = playlistError
+        value[StateKey.youtubeShuffleEnabled.rawValue] = queue.shuffleEnabled
         value[StateKey.playlistIndex.rawValue] = index
         value[StateKey.resumeTime.rawValue] = second
         value[StateKey.shuffle.rawValue] = [
@@ -33,30 +41,37 @@ final class YouTubeAudioController {
         return value
     }
     var isBusy: Bool { playerAlive && !ready }
-    init(playback: any YouTubePlayback) { self.playback = playback }
+    init(playback: any YouTubePlayback, makePlayback: (() -> any YouTubePlayback)? = nil) {
+        self.playback = playback
+        self.makePlayback = makePlayback
+    }
     func restore(_ settings: YouTubeRestore) {
+        let url = settings.url == "https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi" ? Self.defaultPlaylistURL : settings.url
+        playlistID = YouTubeList.id(url) ?? "PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe"
         // Saved positions and permutations belong only to their original playlist.
         let mismatchedPlaylist = settings.shuffle.map { $0.playlistID != playlistID } ?? false
         index = mismatchedPlaylist ? 0 : settings.index
         second = mismatchedPlaylist ? 0 : settings.time
         if mismatchedPlaylist { queue = YouTubeQueue() }
+        queue.setShuffle(settings.shuffleEnabled)
         state.currentTime = second
         if let saved = settings.shuffle, saved.playlistID == playlistID {
             queue.restore(saved)
         }
     }
     func handle(_ message: AudioRequest) {
-        if let url = message.playlistURL,
-            let parts = URLComponents(string: url), parts.scheme == "https",
-            ["youtube.com", "www.youtube.com"].contains(parts.host ?? ""),
-            let id = parts.queryItems?.first(where: { $0.name == "list" })?.value,
-            id.range(of: "^[A-Za-z0-9_-]{10,100}$", options: .regularExpression) != nil, id != playlistID
-        {
-            destroy()
-            playlistID = id
-            index = 0
-            second = 0
-            queue.resetPlaylist()
+        if let enabled = message.youtubeShuffleEnabled {
+            queue.setShuffle(enabled)
+            pendingList?.queue.setShuffle(enabled)
+        }
+        if message.action == .changePlaylist {
+            changePlaylist(message.playlistURL)
+            return
+        }
+        if message.action == .cancelPlaylist {
+            cancelPlaylist()
+            emit()
+            return
         }
         if let volume = message.volume, volume.isFinite {
             state.volume = min(100, max(0, volume))
@@ -95,7 +110,101 @@ final class YouTubeAudioController {
         default: emit()
         }
     }
+    private func cancelPlaylist() {
+        changeDeadline?.invalidate()
+        changeDeadline = nil
+        pendingList?.onChange = nil
+        pendingList?.destroy()
+        pendingList = nil
+        playlistError = ""
+    }
+
+    private func changePlaylist(_ url: String?) {
+        cancelPlaylist()
+        guard let url, let id = YouTubeList.id(url) else {
+            playlistError = "Pega un enlace de YouTube que incluya una lista."
+            emit()
+            return
+        }
+        guard id != playlistID else { emit(); return }
+        guard let makePlayback else {
+            playlistError = "No se pudo cargar la lista. Prueba de nuevo."
+            emit()
+            return
+        }
+        let candidate = YouTubeAudioController(playback: makePlayback())
+        candidate.playlistID = id
+        candidate.queue.setShuffle(queue.shuffleEnabled)
+        pendingList = candidate
+        candidate.onChange = { [weak self, weak candidate] _ in
+            guard let self, let candidate, self.pendingList === candidate else { return }
+            if candidate.state.playing {
+                self.commitPlaylist(candidate)
+            } else if !candidate.playerAlive || candidate.state.error == "No hay vídeos disponibles en esta lista." {
+                self.failPlaylist()
+            }
+        }
+        let timeout = Timer(timeInterval: candidate.playback.connectionTimeout + 3, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.failPlaylist() }
+        }
+        changeDeadline = timeout
+        RunLoop.main.add(timeout, forMode: .common)
+        emit()
+        var request = AudioRequest(action: .play)
+        request.volume = 0 // Validate playable media silently while the old player continues.
+        request.sessionID = queue.sessionID
+        candidate.handle(request)
+    }
+
+    private func failPlaylist() {
+        cancelPlaylist()
+        playlistError = "No se pudo cargar la lista. Comprueba que sea pública, tenga vídeos y haya conexión."
+        emit()
+    }
+
+    private func commitPlaylist(_ candidate: YouTubeAudioController) {
+        let wantedPlaying = desiredPlaying
+        let volume = state.commandVolume
+        changeDeadline?.invalidate()
+        changeDeadline = nil
+        candidate.onChange = nil
+        candidate.timer?.invalidate()
+        candidate.timer = nil
+        generation += 1
+        playback.stop()
+        playback = candidate.playback
+        playlistID = candidate.playlistID
+        queue = candidate.queue
+        index = candidate.index
+        second = candidate.second
+        state = candidate.state
+        state.volume = volume
+        desiredPlaying = wantedPlaying
+        playerAlive = true
+        ready = true
+        polling = false
+        resumePending = false
+        attempts = 0
+        skips = 0
+        pendingList = nil
+        playlistError = ""
+        deadline = Date().addingTimeInterval(18)
+        startPolling()
+        state.playing = wantedPlaying
+        if !wantedPlaying { playback.pause(completion: afterCommand()) }
+        playback.setVolume(volume, completion: afterCommand())
+        emit()
+    }
+
+    private func startPolling() {
+        timer?.invalidate()
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.poll() } }
+        timer = t
+        RunLoop.main.add(t, forMode: .common)
+    }
+
     func destroy() {
+        cancelPlaylist()
         generation += 1
         desiredPlaying = false
         ready = false
@@ -119,10 +228,7 @@ final class YouTubeAudioController {
         playerAlive = true
         deadline = Date().addingTimeInterval(playback.connectionTimeout)
         playback.load(playlistID)
-        timer?.invalidate()
-        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.poll() } }
-        timer = t
-        RunLoop.main.add(t, forMode: .common)
+        startPolling()
         emit()
     }
     func afterCommand() -> YouTubeCommandReply {
@@ -230,6 +336,7 @@ final class YouTubeAudioController {
         state.currentTime = info.currentTime
         state.duration = info.duration
         state.volume = info.volume
+        state.playlistTitle = info.playlistTitle
         state.trackName = info.trackName
         state.videoID = info.videoID
         state.playerState = info.playerState

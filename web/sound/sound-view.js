@@ -1,5 +1,6 @@
 import { AudioActions } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
+import { createYouTubeView } from './youtube-view.js';
 import { SOUND_NAMES } from './sound.js';
 export function createSoundView({
   state,
@@ -17,6 +18,7 @@ export function createSoundView({
   renderClock,
   wake
 }) {
+  const youtube = createYouTubeView({ state, getPlayback, requestAudio, persist, connect });
   function renderMusic() {
     const nativePlayback = getPlayback();
     const tracks = nativePlayback.tracks || [],
@@ -46,20 +48,7 @@ export function createSoundView({
   }
 
   function renderYouTube() {
-    const nativePlayback = getPlayback();
-    $('youtube-panel').hidden = state.settings.sound !== 'youtube';
-    const yt = nativePlayback.engine === 'youtube';
-    const text = yt
-      ? nativePlayback.error ||
-        (nativePlayback.connected
-          ? nativePlayback.playing
-            ? 'Reproduciendo tu lista.'
-            : 'Pulsa Reproducir sonido para continuar.'
-          : 'Pulsa Reproducir sonido para escuchar tu lista.')
-      : 'Pulsa Reproducir sonido para escuchar tu lista.';
-    if ($('youtube-status').textContent !== text) $('youtube-status').textContent = text;
-    $('connect-youtube').textContent = 'Reintentar YouTube';
-    $('youtube-previous').disabled = $('youtube-next').disabled = !yt || !nativePlayback.connected;
+    youtube.render();
   }
 
   function renderSoundControl() {
@@ -122,7 +111,7 @@ export function createSoundView({
     $('music-track').addEventListener('change', () => selectTrack($('music-track').value));
     $('previous-track').addEventListener('click', () => changeTrack(AudioActions.previous));
     $('next-track').addEventListener('click', () => changeTrack(AudioActions.next));
-    $('connect-youtube').addEventListener('click', connect);
+    youtube.bind();
     $('youtube-previous').addEventListener('click', () => changeTrack(AudioActions.previous));
     $('youtube-next').addEventListener('click', () => changeTrack(AudioActions.next));
     $('import-music').addEventListener('click', () => {
