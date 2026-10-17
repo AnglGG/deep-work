@@ -123,14 +123,17 @@ Las pruebas automáticas comprueban geometría, mensajes, estado, persistencia, 
 
 Modo Operate; se conserva el dial monocromo. «Temporizador · Cronómetro» usa
 botones de texto de 11 px entre objetivo y esfera, `--fg` / `--muted`, sin
-superficie permanente. El foco usa la regla común y ambos botones se bloquean
-durante una sesión, también pausada. La caja del selector permanece estable.
+superficie permanente. El foco subraya la palabra con 1 px en `--fg`, sin caja.
+Ambos botones se bloquean y el selector se oculta durante una sesión, también
+pausada; reaparece al terminar. Su caja permanece estable para no mover el dial.
 
 El cronómetro en preparación muestra `0:00` y «sin límite», sin tirador ni
 edición. En marcha muestra M:SS y, desde una hora, H:MM:SS con un tamaño que
-cabe en la esfera compacta. El arco completa una vuelta por hora; cada hora
-deja un punto de 2,4 unidades SVG sobre las doce posiciones del anillo,
-empezando arriba. Los puntos usan `--muted`; la cabeza conserva `--fg`.
+cabe en la esfera compacta. Un único trazo SVG completa una vuelta por hora y
+reinicia sobre el track, sin acumular vueltas ni máscaras. Las horas completadas
+forman una fila corta centrada justo encima de la cifra: se leen como un recuento,
+sin confundirse con posiciones horarias del anillo. Los puntos de 2,4 unidades
+SVG usan `--muted`, separados 8 unidades; la cabeza conserva `--fg`.
 
 Se recuerda el modo y se mantiene aparte la duración del temporizador. Los
 registros conservan el modo en los datos/exportación sin añadir etiquetas a

@@ -48,9 +48,8 @@ export function createSessionView({
     if (dots.childElementCount !== hours) {
       dots.replaceChildren(...Array.from({ length: hours }, (_, index) => {
         const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        const angle = index * Math.PI / 6;
-        dot.setAttribute('cx', String(120 + 112 * Math.cos(angle)));
-        dot.setAttribute('cy', String(120 + 112 * Math.sin(angle)));
+        dot.setAttribute('cx', String(120 + (index - (hours - 1) / 2) * 8));
+        dot.setAttribute('cy', '76');
         dot.setAttribute('r', '2.4');
         return dot;
       }));

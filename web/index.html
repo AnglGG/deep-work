@@ -24,7 +24,8 @@
         <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Duración en minutos" aria-valuemin="5" aria-valuemax="180" aria-valuenow="45" aria-valuetext="45 minutos" aria-describedby="dial-help">
           <svg viewBox="0 0 240 240" aria-hidden="true">
             <circle class="track" cx="120" cy="120" r="112"/>
-            <g id="hour-dots" class="hour-dots"></g>
+            <path class="stopwatch-arc" pathLength="1" d="M232 120 A112 112 0 1 1 8 120 A112 112 0 1 1 232 120"/>
+            <g id="hour-dots" class="hour-dots" transform="rotate(90 120 120)"></g>
             <g class="head" id="head"><circle cx="232" cy="120" r="3.2"/></g>
           </svg>
           <div class="arc" id="arc" aria-hidden="true"></div>
