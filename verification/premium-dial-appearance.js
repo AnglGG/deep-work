@@ -8,7 +8,7 @@ try {
  check('Dial and controls fit without overflow',rect.left>=0&&rect.right<=innerWidth&&$('start').getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top&&document.documentElement.scrollWidth<=innerWidth);
  check('Ready arc and visible thumb are proportional',Number(dial.style.getPropertyValue('--p'))===.25&&getComputedStyle($('head')).opacity==='1');
  const sheet=new CSSStyleSheet();sheet.replaceSync(verificationStylesheet.replaceAll(':focus-visible','[data-verification-focus]'));document.adoptedStyleSheets=[sheet];
- if(surface==='focus') {dial.focus();dial.dataset.verificationFocus='true';check('Keyboard focus is visibly outlined',getComputedStyle(dial).outlineStyle==='solid'&&document.activeElement===dial);}
+ if(surface==='focus') {const track=dial.querySelector('.track'),before=getComputedStyle(track).stroke;dial.focus();dial.dataset.verificationFocus='true';const focused=getComputedStyle(track).stroke,halo=getComputedStyle(dial.querySelector('.head circle')).strokeWidth;check('Keyboard focus is visibly marked on the ring',document.activeElement===dial&&focused!==before&&parseFloat(halo)>0);}
  if(surface==='dragging') {
    const pointer=(type,angle)=>{const a=angle*Math.PI/180,r=rect.width*112/240;dial.dispatchEvent(new PointerEvent(type,{pointerId:81,isPrimary:true,button:0,clientX:rect.x+rect.width/2+Math.sin(a)*r,clientY:rect.y+rect.height/2-Math.cos(a)*r,bubbles:true,cancelable:true}));};
    pointer('pointerdown',90);pointer('pointermove',121);

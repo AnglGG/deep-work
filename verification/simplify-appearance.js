@@ -16,8 +16,9 @@ try {
   check('No horizontal overflow in preparation',document.documentElement.scrollWidth<=innerWidth);
   // Exercise the real shipping focus selectors without activating a native window.
   const sheet=new CSSStyleSheet();sheet.replaceSync(verificationStylesheet.replaceAll(':focus-visible','[data-verification-focus]'));
+  const restingTrack=getComputedStyle($('dial').querySelector('.track')).stroke;
   document.adoptedStyleSheets=[sheet];$('dial').dataset.verificationFocus='true';
-  check('Duration keeps a visible focus outline',getComputedStyle($('dial')).outlineStyle==='solid');
+  check('Duration keeps a visible focus mark',getComputedStyle($('dial').querySelector('.track')).stroke!==restingTrack);
   delete $('dial').dataset.verificationFocus;
   if(surface==='ready')return report();
   $('start').click();await wait(120);rects.running=rect();
