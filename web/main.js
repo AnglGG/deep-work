@@ -280,7 +280,7 @@ window.deepWork = {
 };
 calendarStartup();
 if (nativeAudio)
-  requestAudio(state.settings.sound === 'music' && state.settings.trackID ? 'select' : 'status');
+  requestAudio(state.settings.sound === 'music' && state.settings.trackID ? AudioActions.select : AudioActions.status);
 
 Object.assign(window, { $, animateDial });
 for (const [name, read] of Object.entries({

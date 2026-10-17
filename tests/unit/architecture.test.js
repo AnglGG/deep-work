@@ -100,3 +100,13 @@ test('YouTube policy uses domain verbs and typed snapshots with two player adapt
   assert.match(nativeSource('Web/YouTubePlayer.swift'), /class YouTubePlayer[^\n]*YouTubePlayback/);
   assert.match(nativeSource('Verification/MemoryYouTubePlayer.swift'), /class MemoryYouTubePlayer: YouTubePlayback/);
 });
+
+
+test('web bridge callers use the shared channel and action vocabulary', () => {
+  for (const file of fs.readdirSync(root, { recursive: true }).filter(file => file.endsWith('.js'))) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotMatch(source, /bridge\.(?:has|post)\(['"](?:store|status|audio|calendar)['"]/, file);
+    assert.doesNotMatch(source, /(?:requestAudio|changeTrack|calendarRequest)\(['"]/, file);
+  }
+  assert.match(fs.readFileSync(path.join(root, 'main.js'), 'utf8'), /\? AudioActions\.select : AudioActions\.status/);
+});
