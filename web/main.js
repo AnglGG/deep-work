@@ -1,3 +1,5 @@
+import {createCalendarClient} from './calendar/calendar-client.js';
+import {createCalendarView} from './calendar/calendar-view.js';
 import * as session from './session/session.js';
 import {createSessionActions} from './session/session-actions.js';
 import {createSessionView} from './session/session-view.js';
@@ -71,82 +73,7 @@ function selectTrack(id){state.settings.trackID=id;requestAudio('select',{trackI
 function changeTrack(direction){requestAudio(direction);}
 
 // Calendar operations are serialized. Pending writes and deletion tombstones survive a crash.
-let calendarSequence=0, calendarChain=Promise.resolve(), calendarWaiters=new Map(), calendarOptions=[], calendarSyncing=false, calendarAgain=false, calendarCompletion=Promise.resolve();
-function calendarRequest(action,extra={}){
-  const run=()=>new Promise(resolve=>{
-    if(!bridge.has('calendar')){resolve({error:'disponible en la app del Mac.'});return;}
-    const requestId=++calendarSequence;calendarWaiters.set(requestId,resolve);
-    bridge.post('calendar', {action,requestId,...extra});
-  });
-  const result=calendarChain.then(run);calendarChain=result.catch(()=>{});return result;
-}
-function calendarResult(info){const resolve=calendarWaiters.get(info.requestId);calendarWaiters.delete(info.requestId);resolve?.(info);}
-function calendarNotice(message){
-  // Calendar failures must preserve the eight-second Undo action.
-  let text=$('calendar-notice');if(!text){text=document.createElement('span');text.id='calendar-notice';$('storage-status').append(text);}
-  text.textContent=' '+message;
-}
-function renderCalendar(){
-  $('calendar-enabled').checked=Boolean(state.settings.calendarEnabled);
-  const select=$('calendar-choice');
-  select.replaceChildren(...calendarOptions.map(c=>Object.assign(document.createElement('option'),{value:c.id,textContent:`${c.title} · ${c.source}`})));
-  select.value=state.settings.calendarID||'';
-  select.disabled=!state.settings.calendarEnabled||!calendarOptions.length;
-  $('calendar-selection').hidden=!state.settings.calendarEnabled;
-}
-async function configureCalendar(ask=false){
-  const result=await calendarRequest('configure',{ask,calendarID:state.settings.calendarID||''});
-  if(result.error){calendarNotice('No se pudo guardar en Calendario: '+result.error);renderCalendar();return false;}
-  calendarOptions=result.calendars;state.settings.calendarID=result.calendarID;
-  for(const session of state.sessions.filter(s=>s.calendarPending)){
-    if(session.calendarTarget&&!calendarOptions.some(c=>c.id===session.calendarTarget))session.calendarTarget=result.calendarID;
-  }
-  persist();renderCalendar();
-  if(result.warning)calendarNotice(result.warning);
-  return true;
-}
-function syncCalendar(){
-  if(calendarSyncing){calendarAgain=true;return calendarCompletion;}
-  calendarSyncing=true;
-  calendarCompletion=(async()=>{
-  let calendarChanged=false;
-  try {
-    if(state.settings.calendarEnabled)await configureCalendar(false);
-    do {
-      calendarAgain=false;
-      for(const deletion of [...state.calendarDeletions]){
-        const result=await calendarRequest('delete',{session:deletion});
-        if(result.error){calendarNotice('No se pudo eliminar de Calendario: '+result.error);continue;}
-        calendarChanged=true;
-        state.calendarDeletions=state.calendarDeletions.filter(s=>s!==deletion);
-        const restored=state.sessions.find(s=>s.id===deletion.id);
-        if(restored){restored.calendarPending=true;restored.calendarRestore=true;}
-        persist();
-      }
-      for(const session of [...state.sessions].filter(s=>s.calendarPending&&(state.settings.calendarEnabled||s.calendarRestore))){
-        if(!state.sessions.includes(session)||state.calendarDeletions.some(s=>s.id===session.id))continue;
-        // Preserve the original destination of an attempted save, to find it after a crash.
-        session.calendarTarget ||= state.settings.calendarID;
-        persist();
-        const result=await calendarRequest('save',{session});
-        if(result.error){calendarNotice('No se pudo guardar en Calendario: '+result.error);continue;}
-        calendarChanged=true;
-        if(state.sessions.includes(session)){session.calendarEvent=result.event;session.calendarPending=false;delete session.calendarRestore;persist();}
-      }
-    } while(calendarAgain);
-    if(calendarChanged&&!state.sessions.some(s=>s.calendarPending)&&!state.calendarDeletions.length&&$('calendar-notice')?.textContent.includes('No se pudo'))$('calendar-notice').remove();
-  } finally {calendarSyncing=false;}
-  })();
-  return calendarCompletion;
-}
-async function enableCalendar(){
-  state.settings.calendarEnabled=$('calendar-enabled').checked;persist();renderCalendar();
-  if(state.settings.calendarEnabled){await configureCalendar(true);await syncCalendar();}
-}
-async function calendarStartup(){
-  if(state.settings.calendarEnabled)await configureCalendar(false);
-  if(state.calendarDeletions.length||state.settings.calendarEnabled||state.sessions.some(s=>s.calendarRestore))await syncCalendar();
-}
+
 
 let undoTimer, undoAction;
 
@@ -236,6 +163,10 @@ function view(name){
 }
 
 // While a session runs, only the objective and the clock stay on screen.
+const {renderCalendar,calendarNotice,clearFailureNotice} = createCalendarView({state,getOptions:()=>calendarClient.getOptions()});
+const calendarClient = createCalendarClient({state,bridge,persist,calendarNotice,renderCalendar,clearFailureNotice});
+const {calendarRequest,calendarResult,configureCalendar,syncCalendar,calendarStartup} = calendarClient;
+const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
 const {showReview} = createReviewView(state);
 const sessionView = createSessionView({state,elapsed,totals,goalText,sendNative,
   finish:(...args)=>finish(...args),suggestion,recentObjectives:(...args)=>recentObjectives(...args),
