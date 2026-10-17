@@ -1,7 +1,9 @@
 import WebKit
+import OSLog
 
 @MainActor
 final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    private static let logger = Logger(subsystem: "DeepWork", category: "Storage")
     let webView: WKWebView
     private let audio: LocalAudioController
     private let youtube: YouTubeAudioController
@@ -74,6 +76,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             self?.webView.evaluateJavaScript("JSON.stringify(window.deepWork?.state)") { [weak self] result, _ in
                 if let text = result as? String {
                     do { try self?.stateStore.write(text) } catch {
+                        Self.logger.error("Failed to persist state before termination: \(error.localizedDescription, privacy: .public)")
                         self?.webView.evaluateJavaScript(
                             "window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil)
                     }
