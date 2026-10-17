@@ -84,14 +84,21 @@ const soundPlayer = createSoundPlayer({
   bridge,
   persist,
   notify,
-  render: () => render(),
-  renderClock: () => renderClock(),
-  renderSoundControl,
-  renderMusic,
-  renderYouTube,
-  showAudioError,
-  setAudioErrorHidden,
-  showImported
+  onChange: (change) => {
+    if (change.status) showAudioError(change.status);
+    if (change.errorHidden !== undefined) setAudioErrorHidden(change.errorHidden);
+    if (change.imported) showImported();
+    if (change.scope === 'import' || change.scope === 'error') return;
+    if (change.scope === 'music') { renderMusic(); return; }
+    if (change.scope === 'control') { renderSoundControl(); return; }
+    if (change.full) render();
+    else {
+      renderSoundControl();
+      renderMusic();
+      renderYouTube();
+      renderClock();
+    }
+  }
 });
 const {
   isPlaying,
@@ -101,7 +108,6 @@ const {
   musicImported,
   selectTrack,
   changeTrack,
-  noiseBuffer,
   playSound,
   stopSound,
   toggleSound
@@ -145,12 +151,7 @@ const { animateDial, finishDurationEdit, editDuration, sleepSoon, wake } = sessi
 const sessionActions = createSessionActions({
   state,
   storage: { save: persist },
-  sound: {
-    prepareSession: () => { if (!nativeAudio) stopSound(); },
-    play: playSound,
-    pause: stopSound,
-    finish: () => { stopSound(); requestAudio('stop'); }
-  },
+  sound: { prepareSession: soundPlayer.prepareSession, play: playSound, pause: stopSound, finish: soundPlayer.finish },
   presentation: {
     notify, offerUndo,
     started: () => { animateDial('enter'); $('pause').focus(); sleepSoon(); },
@@ -322,7 +323,6 @@ Object.assign(window, {
   renderClock,
   render,
   renderSoundControl,
-  noiseBuffer,
   playSound,
   stopSound,
   toggleSound,
