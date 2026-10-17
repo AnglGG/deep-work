@@ -94,3 +94,13 @@ Selección expresa de Ángel sobre `docs/SIMPLIFY-REVIEW.md`: simplificaciones 1
 - Las filas de historial separan tarea y duración tabular; la fecha es secundaria. Nota y valoración antigua se consultan en «Nota y detalles». Eliminar es una acción terciaria siempre disponible al desplazar la lista, sin depender del hover. Los datos antiguos permanecen exportables, sin cambiar la versión del estado.
 
 La matriz de capturas cubre claro/oscuro y 420 × 520 / 560 × 660. Las comprobaciones de geometría, overflow, foco, contraste y movimiento reducido y los límites de observación están en `verification/RESULTS.md`, sección «Simplificación»; no sustituyen un ensayo de usabilidad ni una sesión real de VoiceOver.
+
+## Controles de YouTube — 17/10/2026
+
+Modo Operate; refinamiento del menú de sonido existente. La lista ocupa la cabecera (peso medio) con «Cambiar» a la derecha; la pista usa el nivel secundario, ambas en una línea truncada con nombre completo accesible. Debajo, anterior/siguiente y Aleatorio. No se amplía la pantalla principal ni el notch.
+
+La edición vive en el mismo panel, con etiqueta, campo y Guardar/Cancelar; Intro confirma y Esc cancela. El error permanece junto al campo. La lista anterior sigue sonando durante la comprobación silenciosa de la nueva; la URL solo se guarda tras confirmar medios reproducibles. La opción por defecto solo aparece para una lista distinta. Al guardar o cancelar el foco vuelve a Cambiar.
+
+Se reutilizan `--bg`, `--fg`, `--muted`, `--line`, `--soft`, `--control-radius`, 11/12 px y el interruptor de Calendario. `--compact-control-height` (28 px) fija el mínimo de acciones del panel; el área de Aleatorio ocupa toda la fila. Transiciones de 120–150 ms y ninguna traslación con movimiento reducido. El nombre ausente es «Lista de YouTube»; nunca se atribuye un título supuesto.
+
+La metainformación se lee sin clave desde el renderer de metadatos de la página de la lista; es una mejora opcional y su ausencia conserva la etiqueta neutra. El editor contiene Intro para evitar que se propague al atajo general de sesión.

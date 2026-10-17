@@ -23,13 +23,17 @@ GROUPS = {
                    for name in ('appearance', 'paused-appearance')] +
                   [('simplify-appearance', f'matrix/{theme}-{size}-{surface}', theme)
                    for theme in ('light', 'dark') for size in ('compact', 'normal')
-                   for surface in ('ready', 'session', 'close', 'history')],
+                   for surface in ('ready', 'session', 'close', 'history')] +
+                  [('youtube-appearance', f'youtube-matrix/{theme}-{size}-{surface}', theme)
+                   for theme in ('light', 'dark') for size in ('compact', 'normal')
+                   for surface in ('playing', 'editing', 'error', 'ordered')],
     'audio': [('audio', 'audio', None)],
     'motion': [('motion', 'motion', None)],
     'music': [('music', 'music', None), ('music-restore', 'music', None)],
     'custom': [('custom-session', 'custom', None), ('custom-restore', 'custom', None)],
     'custom-ready': [('custom-ready', 'custom-ready', None)],
-    'youtube': [('youtube', 'youtube', None), ('youtube-restore', 'youtube', None)],
+    'youtube': [('youtube', 'youtube', None), ('youtube-restore', 'youtube', None),
+                ('youtube-controls', 'youtube-controls', None), ('youtube-controls-restore', 'youtube-controls', None)],
     'youtube-shuffle': [('youtube-shuffle', 'youtube-shuffle', None), ('youtube-shuffle-restore', 'youtube-shuffle', None)],
     'calendar': [('calendar', 'calendar', None), ('calendar-restore', 'calendar', None),
                  ('calendar-live', 'calendar-live-fake', None)] +
