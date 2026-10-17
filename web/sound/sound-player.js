@@ -67,7 +67,8 @@ export function createSoundPlayer({
   }
 
   function chooseSound(sound) {
-    const plan = selectionPlan(state.settings, state.active, sound, isPlaying());
+    const wasPlaying = isPlaying();
+    const plan = selectionPlan(state.settings, state.active, sound, wasPlaying);
     if (!plan) return;
     playAfterConnect = false;
     stopSound();
@@ -75,7 +76,7 @@ export function createSoundPlayer({
     requestAudio('status');
     if (plan.selectTrack) requestAudio('select');
     if (state.active) state.active.audioPaused = false;
-    if (plan.play) playSound();
+    if (wasPlaying || state.active?.phase === 'running') playSound();
     persist();
     render();
   }

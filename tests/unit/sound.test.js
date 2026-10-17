@@ -78,3 +78,30 @@ test('native player preserves selection effects and merges accepted status witho
   assert.equal(state.settings.trackID, 'new');
   assert.equal(player.audioSnapshot().volume, 0.07);
 });
+
+test('selection rechecks the session phase after stopping audio can complete the timer', () => {
+  const state = {
+    settings: { sound: 'white', trackID: '' },
+    active: { phase: 'running', audioPaused: true }
+  };
+  const requests = [];
+  const noop = () => {};
+  const player = createSoundPlayer({
+    state,
+    bridge: { has: () => true, post: (_, request) => requests.push(request.action) },
+    persist: noop,
+    notify: noop,
+    render: noop,
+    renderClock: () => {
+      state.active.phase = 'review';
+    },
+    renderSoundControl: noop,
+    renderMusic: noop,
+    renderYouTube: noop,
+    showAudioError: noop,
+    setAudioErrorHidden: noop,
+    showImported: noop
+  });
+  player.chooseSound('pink');
+  assert.deepEqual(requests, ['pause', 'status']);
+});
