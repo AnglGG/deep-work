@@ -7,23 +7,22 @@ const {
   audioSettingsPatches,
   validSound
 } = require('../../web/sound/sound.js');
-const { createSoundPlayer } = require('../../web/sound/sound-player.js');
+const { createPlaybackIntent } = require('../../web/sound/playback-intent.js');
+const fakeEngine = (request) => ({ reportsPlayback: true, request, isPlaying: () => false,
+  prepareSession() {}, snapshot: playback => ({ ...playback, volume: playback.volume / 100 }) });
 
-test('sound selection ignores unknown/current values and restarts only playing or running sessions', () => {
+test('sound selection ignores unknown/current values and selects a configured music track', () => {
   const settings = { sound: 'white', trackID: 'track' };
   assert.equal(selectionPlan(settings, null, 'missing', false), null);
   assert.equal(selectionPlan(settings, null, 'white', false), null);
   assert.deepEqual(selectionPlan(settings, null, 'pink', false), {
     sound: 'pink',
-    selectTrack: false,
-    play: false
+    selectTrack: false
   });
   assert.deepEqual(selectionPlan(settings, { phase: 'running' }, 'music', false), {
     sound: 'music',
-    selectTrack: true,
-    play: true
+    selectTrack: true
   });
-  assert.equal(selectionPlan(settings, { phase: 'paused' }, 'pink', true).play, true);
   // rareza registrada: TECH-DEBT WEB-02, el mapa admite propiedades heredadas.
   assert.equal(validSound('toString'), true);
   assert.equal(selectionPlan(settings, null, 'toString', false).sound, 'toString');
@@ -54,19 +53,12 @@ test('native player preserves selection effects and merges accepted status witho
   };
   const requests = [];
   const noop = () => {};
-  const player = createSoundPlayer({
+  const player = createPlaybackIntent({
     state,
-    bridge: { has: () => true, post: (_, request) => requests.push(request.action) },
+    engine: fakeEngine(request => requests.push(request.action)),
     persist: noop,
     notify: noop,
-    render: noop,
-    renderClock: noop,
-    renderSoundControl: noop,
-    renderMusic: noop,
-    renderYouTube: noop,
-    showAudioError: noop,
-    setAudioErrorHidden: noop,
-    showImported: noop
+    onChange: noop
   });
   player.chooseSound('music');
   assert.deepEqual(requests, ['pause', 'status', 'select', 'play']);
@@ -86,22 +78,53 @@ test('selection rechecks the session phase after stopping audio can complete the
   };
   const requests = [];
   const noop = () => {};
-  const player = createSoundPlayer({
+  const player = createPlaybackIntent({
     state,
-    bridge: { has: () => true, post: (_, request) => requests.push(request.action) },
+    engine: fakeEngine(request => requests.push(request.action)),
     persist: noop,
     notify: noop,
-    render: noop,
-    renderClock: () => {
-      state.active.phase = 'review';
-    },
-    renderSoundControl: noop,
-    renderMusic: noop,
-    renderYouTube: noop,
-    showAudioError: noop,
-    setAudioErrorHidden: noop,
-    showImported: noop
+    onChange: () => { state.active.phase = 'review'; }
   });
   player.chooseSound('pink');
   assert.deepEqual(requests, ['pause', 'status']);
+});
+
+test('connect replays only accepted connected YouTube status and cancels on pause or error', () => {
+  const state = { settings: { sound: 'youtube' }, active: { phase: 'running', audioPaused: false } };
+  const requests = [];
+  const noop = () => {};
+  const player = createPlaybackIntent({ state, engine: fakeEngine(payload => requests.push(payload)),
+    persist: noop, notify: noop, onChange: noop });
+  player.connect();
+  player.audioStatus({ requestId: 1, engine: 'youtube', connected: true });
+  assert.deepEqual(requests.map(p => p.action), ['connect', 'play']);
+  player.audioStatus({ requestId: 1, playing: false });
+  assert.equal(player.isPlaying(), true);
+  player.stopSound(true);
+  assert.equal(requests.at(-1).managedOnly, true);
+  player.audioStatus({ requestId: 3, engine: 'youtube', connected: true, playing: false });
+  assert.equal(requests.length, 3);
+  player.connect(); player.audioStatus({ requestId: 4, engine: 'youtube', error: 'offline' });
+  player.audioStatus({ engine: 'youtube', connected: true, error: '' });
+  assert.equal(requests.length, 4);
+});
+
+
+test('local engine uses the same intention interface without native requests', async () => {
+  const state = { settings: { sound: 'white', volume: 7 }, active: null };
+  const effects = [];
+  let playing = false;
+  const engine = {
+    reportsPlayback: false, isPlaying: () => playing,
+    play: () => { playing = true; effects.push('play'); },
+    pause: () => { playing = false; effects.push('pause'); },
+    prepareSession: () => effects.push('prepare'), changeVolume: () => effects.push('volume'),
+    snapshot: () => ({ playing }), request: () => assert.fail('local request')
+  };
+  const player = createPlaybackIntent({ state, engine, persist: () => {}, notify: () => {}, onChange: () => {} });
+  player.prepareSession(); await player.playSound();
+  assert.equal(player.isPlaying(), true);
+  player.toggleSound(); assert.equal(player.isPlaying(), false);
+  player.changeVolume(); player.finish();
+  assert.deepEqual(effects, ['prepare', 'play', 'pause', 'volume', 'pause']);
 });

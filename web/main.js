@@ -1,3 +1,5 @@
+import { Commands, CommandPrefixes, AudioActions } from './shared/protocol.js';
+import { Channels } from './shared/protocol.js';
 import { createNoticeView } from './shared/notice-view.js';
 import { createNavigationView } from './shared/navigation-view.js';
 import { nativeStatus } from './shared/native-status.js';
@@ -5,7 +7,6 @@ import { createSoundPlayer } from './sound/sound-player.js';
 import { createSoundView } from './sound/sound-view.js';
 import { createCalendarClient } from './calendar/calendar-client.js';
 import { createCalendarView } from './calendar/calendar-view.js';
-import * as session from './session/session.js';
 import { createSessionActions } from './session/session-actions.js';
 import { createSessionView } from './session/session-view.js';
 import { createReviewView } from './session/review-view.js';
@@ -14,10 +15,10 @@ import { createProgressView } from './progress/progress-view.js';
 import * as progress from './progress/progress.js';
 import { createStore } from './state/store.js';
 import { createNativeBridge } from './shared/native-bridge.js';
-import { hm, recordFormat, clockText } from './shared/format.js';
+import { hm } from './shared/format.js';
 
 const bridge = createNativeBridge(window);
-const { clearUndo, notify, offerUndo } = createNoticeView({
+const { notify, offerUndo } = createNoticeView({
   persist: () => persist(),
   render: () => render()
 });
@@ -27,24 +28,17 @@ const { state, persist } = createStore({
   bridge,
   notify
 });
-let lastCheckpoint = Date.now();
-const nativeAudio = bridge.has('audio');
+const nativeAudio = bridge.has(Channels.audio);
 
 window.addEventListener('storage-result', (event) => {
   if (event.detail) notify('No se ha podido guardar. Mantén la app abierta.');
 });
 
-function elapsed(at = Date.now()) {
-  return session.elapsed(state.active, at);
-}
-function checkpoint() {
-  if (state.active?.phase === 'running') {
-    state.active.elapsedMs = elapsed();
-    state.active.since = Date.now();
-  }
-  lastCheckpoint = Date.now();
-  persist();
-}
+const elapsed = (at) => sessionActions.elapsed(at);
+const checkpoint = () => sessionActions.checkpoint();
+const renderClock = () => sessionActions.refresh();
+const render = () => sessionActions.refresh(Date.now(), false);
+const tick = () => sessionActions.tick();
 
 function sendNative(remaining, today) {
   bridge.status(
@@ -91,14 +85,21 @@ const soundPlayer = createSoundPlayer({
   bridge,
   persist,
   notify,
-  render: () => render(),
-  renderClock: () => renderClock(),
-  renderSoundControl,
-  renderMusic,
-  renderYouTube,
-  showAudioError,
-  setAudioErrorHidden,
-  showImported
+  onChange: (change) => {
+    if (change.status) showAudioError(change.status);
+    if (change.errorHidden !== undefined) setAudioErrorHidden(change.errorHidden);
+    if (change.imported) showImported();
+    if (change.scope === 'import' || change.scope === 'error') return;
+    if (change.scope === 'music') { renderMusic(); return; }
+    if (change.scope === 'control') { renderSoundControl(); return; }
+    if (change.full) render();
+    else {
+      renderSoundControl();
+      renderMusic();
+      renderYouTube();
+      renderClock();
+    }
+  }
 });
 const {
   isPlaying,
@@ -108,7 +109,6 @@ const {
   musicImported,
   selectTrack,
   changeTrack,
-  noiseBuffer,
   playSound,
   stopSound,
   toggleSound
@@ -130,12 +130,11 @@ const reviewView = createReviewView(state);
 const { showReview } = reviewView;
 const sessionView = createSessionView({
   state,
-  elapsed,
   totals,
   goalText,
-  sendNative,
+  getSnapshot: () => sessionActions.snapshot(),
+  refresh: () => render(),
   renderSoundSettings: soundView.renderSettings,
-  finish: (...args) => finish(...args),
   suggestion,
   recentObjectives: (...args) => recentObjectives(...args),
   renderMusic,
@@ -144,42 +143,42 @@ const sessionView = createSessionView({
   renderProgress: (...args) => renderProgress(...args),
   persist,
   notify,
-  start: (...args) => start(...args),
-  pause: (...args) => pause(...args),
-  resume: (...args) => resume(...args),
-  distraction: (...args) => distraction(...args)
+  start: (...args) => start(...args)
 });
-const { renderClock, render, animateDial, finishDurationEdit, editDuration, sleepSoon, wake } =
-  sessionView;
-const {
-  start,
-  pause,
-  resume,
-  distraction,
-  finish,
-  endBlock,
-  continueWorking,
-  discardReview,
-  saveReview
-} = createSessionActions({
+const { animateDial, finishDurationEdit, editDuration, sleepSoon, wake } = sessionView;
+const sessionActions = createSessionActions({
   state,
-  isEditing: sessionView.isEditing,
-  finishDurationEdit,
-  notify,
-  nativeAudio,
-  stopSound,
-  persist,
-  playSound,
-  render,
-  animateDial,
-  sleepSoon,
-  requestAudio,
-  showReview,
-  view,
-  offerUndo,
-  suggestion,
-  syncCalendar
+  storage: { save: persist },
+  sound: { prepareSession: soundPlayer.prepareSession, play: playSound, pause: stopSound, finish: soundPlayer.finish },
+  presentation: {
+    notify, offerUndo,
+    started: () => { animateDial('enter'); $('pause').focus(); sleepSoon(); },
+    resumed: sleepSoon,
+    finished: () => { animateDial('done'); showReview(); },
+    closeReview: () => $('review').close(),
+    continued: () => $('pause').focus(),
+    clearReview: () => { $('review').close(); $('review-form').reset(); },
+    ready: () => $('objective').focus(),
+    clearObjective: () => { $('objective').value = ''; },
+    restoreReview: () => { view('session'); showReview(); }
+  },
+  training: { suggestion },
+  calendar: { sync: syncCalendar },
+  onChange: (snapshot, clockOnly) => {
+    if (clockOnly) sessionView.renderClock(snapshot);
+    else sessionView.render(snapshot);
+    const week = totals();
+    sendNative(snapshot.remaining, `Hoy ${hm(week.amounts[6])} de ${goalText()}`);
+  }
 });
+function start() {
+  if (sessionView.isEditing() && !finishDurationEdit(true)) return;
+  sessionActions.start($('objective').value);
+}
+const { pause, resume, distraction, finish } = sessionActions;
+const continueWorking = () => sessionActions.continueWorking($('result').value);
+const discardReview = () => sessionActions.discardReview($('result').value);
+const saveReview = (quality) => sessionActions.saveReview(quality, $('result').value);
 sessionView.bindDuration();
 soundView.bind();
 document.addEventListener('keydown', (event) => {
@@ -188,7 +187,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     view('session');
     if (state.active) {
-      state.active.phase === 'running' ? pause() : resume();
+      sessionActions.command(Commands.toggle);
     } else start();
   } else if (
     event.metaKey &&
@@ -206,30 +205,24 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('pagehide', () => pause('close'));
 window.nativePause = (reason, at) => pause(reason, at);
 
-function tick() {
-  renderClock();
-  if (state.active?.phase === 'running' && Date.now() - lastCheckpoint > 15000) checkpoint();
-}
 function command(name) {
-  if (name.startsWith('music-track:')) {
+  if (name.startsWith(CommandPrefixes.musicTrack)) {
     state.settings.trackID = name.slice(12);
     chooseSound('music');
-    if (!isPlaying()) requestAudio('select', { trackID: state.settings.trackID });
+    if (!isPlaying()) requestAudio(AudioActions.select, { trackID: state.settings.trackID });
   }
-  if (name.startsWith('sound:')) chooseSound(name.slice(6));
-  if (name.startsWith('track:')) selectTrack(name.slice(6));
-  if (name === 'next' || name === 'previous') changeTrack(name);
-  if (name.startsWith('volume:')) {
+  if (name.startsWith(CommandPrefixes.sound)) chooseSound(name.slice(6));
+  if (name.startsWith(CommandPrefixes.track)) selectTrack(name.slice(6));
+  if (name === Commands.next || name === Commands.previous) changeTrack(name);
+  if (name.startsWith(CommandPrefixes.volume)) {
     state.settings.volume = Math.max(0, Math.min(100, Number(name.slice(7)) || 0));
-    $('volume').value = state.settings.volume;
-    requestAudio('volume');
+    soundView.renderSettings();
+    requestAudio(AudioActions.volume);
     persist();
     renderClock();
   }
-  if (name === 'toggle') state.active?.phase === 'running' ? pause() : resume();
-  if (name === 'distraction') distraction();
-  if (name === 'finish') finish();
-  if (name === 'sound') toggleSound();
+  sessionActions.command(name);
+  if (name === Commands.sound) toggleSound();
 }
 
 function totals() {
@@ -244,8 +237,6 @@ function suggestion() {
 function exportText() {
   return progress.exportText(state.sessions, Date.now());
 }
-const dayKey = progress.dayKey;
-const days = () => progress.days(Date.now());
 
 const progressView = createProgressView({
   state,
@@ -257,9 +248,9 @@ const progressView = createProgressView({
   syncCalendar,
   offerUndo
 });
-const { renderProgress, deleteSession, recentObjectives } = progressView;
+const { renderProgress, recentObjectives } = progressView;
 progressView.bindGoals();
-sessionView.bindActions({ start, pause, resume, distraction, finish });
+sessionView.bindActions({ start, command: sessionActions.command, distraction, finish });
 reviewView.bind({ saveReview, discardReview, continueWorking, persist });
 navigation.bind();
 calendarView.bind({ enableCalendar, persist });
@@ -289,72 +280,9 @@ window.deepWork = {
 };
 calendarStartup();
 if (nativeAudio)
-  requestAudio(state.settings.sound === 'music' && state.settings.trackID ? 'select' : 'status');
+  requestAudio(state.settings.sound === 'music' && state.settings.trackID ? AudioActions.select : AudioActions.status);
 
-Object.assign(window, {
-  isPlaying,
-  requestAudio,
-  audioStatus,
-  renderMusic,
-  renderYouTube,
-  chooseSound,
-  musicImported,
-  selectTrack,
-  changeTrack,
-  calendarRequest,
-  calendarResult,
-  calendarNotice,
-  renderCalendar,
-  configureCalendar,
-  syncCalendar,
-  enableCalendar,
-  calendarStartup,
-  clearUndo,
-  notify,
-  offerUndo,
-  recentObjectives,
-  persist,
-  elapsed,
-  checkpoint,
-  hm,
-  recordFormat,
-  goalText,
-  clockText,
-  dayKey,
-  days,
-  totals,
-  suggestion,
-  sendNative,
-  renderClock,
-  render,
-  renderSoundControl,
-  noiseBuffer,
-  playSound,
-  stopSound,
-  toggleSound,
-  endBlock,
-  start,
-  pause,
-  resume,
-  distraction,
-  finish,
-  animateDial,
-  showReview,
-  continueWorking,
-  discardReview,
-  deleteSession,
-  saveReview,
-  renderProgress,
-  view,
-  sleepSoon,
-  wake,
-  finishDurationEdit,
-  editDuration,
-  tick,
-  command,
-  exportText,
-  $
-});
+Object.assign(window, { $, animateDial });
 for (const [name, read] of Object.entries({
   state: () => state,
   nativeAudio: () => nativeAudio,

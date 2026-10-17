@@ -4,7 +4,7 @@
 
 Inicio: 17/10/2026. App macOS local Deep Work, un solo usuario (Ángel). Stack: AppKit + WKWebView y JavaScript sin framework. Sin BD: `state.json` y EventKit. Dependencias externas: YouTube en WebView oculto y calendario del sistema. Núcleo inicial: `web/app.js`, especialmente sesiones, duración y progreso; ahora sustituido por los dominios de `web/`. Fallar puede alterar el historial/tiempo registrado o interrumpir una sesión de concentración; no se ha cuantificado el impacto.
 
-La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit inicial `0d22bd0`, en el repositorio privado `AnglGG/deep-work`. El encargo web se realizó en `refactor/web-domains` y quedó integrado en main. La continuación actual trabaja solo native en `refactor/native-domains`, sin push, merge, instalación ni pruebas live.
+La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit inicial `0d22bd0`, en el repositorio privado `AnglGG/deep-work`. El encargo web se realizó en `refactor/web-domains` y quedó integrado en main. La continuación nativa de `refactor/native-domains` quedó integrada en main. La ronda actual profundiza módulos web en `refactor/deepen-modules`, desde `b3249a3`, sin push, merge, instalación ni pruebas live.
 
 Ángel ha autorizado las cinco decisiones pendientes. Se aplican caracterización previa, organización por dominios y capas, reloj inyectado y commits de un solo propósito. La verificación conserva foco, ganancia cero e item invisible.
 
@@ -18,6 +18,8 @@ La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit in
 | 4 — Reduce web complexity | software-design-philosophy | done | Dominios, adaptadores y composición | 17/10/2026 |
 | 5 — Draw the web/native architecture boundary | clean-architecture | done (web + native) | ARCHITECTURE.md + guarda unit | 17/10/2026 |
 | Native — separación Swift (fase 5) | clean-architecture | done | native/ + guarda Swift + grupos silenciosos | 17/10/2026 |
+| Ronda 1 — módulos web más profundos | codebase-design | done | ARCHITECTURE.md + RESULTS.md | 17/10/2026 |
+| Ronda 2 — protocolo tipado y YouTube | codebase-design | done | ARCHITECTURE.md + RESULTS.md | 17/10/2026 |
 | 6 — Lock in the habits | pragmatic-programmer | pending | TECH-DEBT.md | |
 | 7 — Make it survive production | release-it | skipped: app local de un solo usuario | RELIABILITY.md | 17/10/2026 |
 | 8 — Size for real load | system-design | skipped: app local de un solo usuario | ARCHITECTURE.md + RELIABILITY.md | 17/10/2026 |
@@ -105,3 +107,36 @@ Secuencia: estructura/build → RuntimeOptions y verificación → StateStore �
 - `c94fe61`: legibilidad/guardas. Puerta final **done**: `zsh scripts/build.sh && zsh scripts/verify.sh`, código 0, **414 checks** en `verification/runtime/20261017-155133-969786/`. Una completa, sin retry; WEB-04 no reproducida y continúa abierta.
 - Auditoría final: 27 informes WKWebView inactivos, item invisible, silenciados y ganancia cero; nueve PNG del notch; AVFoundation sin cambios de volumen del sistema. Build sin avisos nuevos. Fuente de evidencia: RESULTS y summary/runner/native-build del directorio final.
 - No se detectan dependencias exteriores desde dominios con la guarda léxica. Permanecen contratos dinámicos y adaptadores de sistema; NAT-01–06 conservadas. Integraciones reales, paneles con foco, disco/permisos reales y flags inválidos no ejecutados.
+
+
+## Ronda 1: módulos web más profundos — 17/10/2026
+
+Base main `b3249a3`; rama local `refactor/deepen-modules`. Q1 (estructura) y Q2 (conducta con prueba roja/verde) están separados. C1 y C3 tienen commits previos de caracterización; C5 conserva solo los globals consumidos. Los nuevos controllers entran en la guarda de dependencias. Sin delegación, Swift, instalación, push, merge ni cambios en datos personales o snapshots protegidos.
+
+| Candidata | Resultado / interface | Protección |
+|---|---|---|
+| Q1 | selectionPlan conserva selección y selectTrack; retirado play muerto | sound unit y selección con reentrada |
+| Q2 | discardReview no construye discarded sin active | prueba roja/verde de no lectura DOM/efectos |
+| C1 Strong | acciones con valores explícitos; command único de pausa; tick/snapshot/checkpoint; adapters storage/sound/presentation/training/calendar | sesión con reloj y adapters falsos; core/motion |
+| C3 Worth exploring | playback intent con un engine y onChange; dos engines reales NativeBridge/WebAudio | intención con engine falso; audio/music/custom/custom-ready/native-audio |
+| C5 Speculative | $, animateDial y cuatro getters consumidos, nativePause y deepWork completos; sin aliases dayKey/days | búsqueda rg de todos los nombres; core/appearance y suite final |
+
+Deletion test favorable para sesión e intención: retirarlos devolvería coordinación y estado a varios callers. Se preserva la reentrada al refrescar reloj durante operaciones de audio y el umbral estricto del checkpoint. Ronda 2 queda pendiente para protocolo y Swift; no se han adelantado esos cambios. Evidencias y resultado final en `verification/RESULTS.md`, sección de esta ronda.
+
+Puerta de cierre de ronda 1: **done**, una única suite completa con código 0 y **423 checks** (`verification/runtime/20261017-172629-507285/`), sin retry. Auditoría de 27 informes silenciosos/inactivos y nueve PNG offscreen; NAT-07 no se reproduce. Código final `c481c41`; cierre documental separado. Los IDs de todas las iteraciones, incluidos fallo y repetición de C1 y Q2 rojo/verde, constan en RESULTS.
+
+
+## Ronda 2: protocolo tipado y YouTube — 17/10/2026
+
+Base `7803379`, misma rama local `refactor/deepen-modules`. Q-Swift y protocolo son estructura; notificación de fallo de guardado y protección de volumen son conducta en commits propios. Caracterización de formas de mensajes antes de C2 y de restore Swift antes de C4. Sin delegación, instalaciones, push, merge, cambios en datos personales ni snapshots protegidos.
+
+- Q-Swift: retirado callback info sin uso y self redundantes; build sin avisos nuevos.
+- Q-Conducta: fallo de escritura al terminar sigue el evento storage-result existente. Prueba léxica; no simulación de disco fallando en terminación.
+- C2 Strong: protocolo JS/Swift común; WebBridge decodifica AudioRequest/NativeStatus; Notch emite Command; restauración entra como YouTubeRestore. Calendar y snapshots serializados mantienen su interface dinámica anterior. Contrato léxico y guardas de arquitectura ampliados.
+- C4 Worth exploring: YouTubePlayback usa verbos de dominio y devuelve snapshots tipados; YouTubePlayer encapsula JS, MemoryYouTubePlayer realiza la segunda implementación, y YouTubeQueue concentra shuffle/historial/restore. Grupo Foundation native-policy, sin UI ni dependencias nuevas; deletion test favorable como juicio de diseño.
+- Verificación: grupos afectados individuales y una sola suite completa al final. Se añade selección explícita de notch-snapshots offscreen y el mecanismo mínimo native-policy en el runner existente. Tiempos/reintentos del producto y tests e2e intactos.
+
+Las evidencias e incidencias están en RESULTS, sección «Ronda 2: protocolo tipado y YouTube». WEB-04/NAT-04/NAT-07 no se cierran por esta extracción.
+
+
+Puerta final de ronda 2: **done**, código probado `26b778b`. Build sin warnings nuevos y `zsh scripts/verify.sh` con código 0, **456 checks**, `verification/runtime/20261017-175715-278076/`. Una completa terminada y sin retry de grupos; se registra un intento parcial detenido antes de corregir el último literal de arranque. Auditoría de 27 informes inactivos/invisibles/silenciados, nueve PNG offscreen y ausencia de cambio del volumen del sistema. NAT-07/WEB-04 no se reprodujeron. Solo documentación después de la puerta final.

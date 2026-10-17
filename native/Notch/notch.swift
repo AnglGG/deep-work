@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+private enum NotchStyle {
+    static let secondaryText = Color.white.opacity(0.6)
+}
+
 /// Live session data mirrored from the web view for the notch capsule.
 @MainActor
 final class NotchModel: ObservableObject {
@@ -14,7 +18,7 @@ final class NotchModel: ObservableObject {
     @Published var volume = 20.0
     @Published var trackName = ""
     @Published var trackID = ""
-    @Published var tracks: [[String: String]] = []
+    @Published var tracks: [StatusTrack] = []
     @Published var audioError = false
     var menuTracking = false
     @Published var interruptions = 0
@@ -125,7 +129,7 @@ struct PressStyle: ButtonStyle {
 struct NotchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: NotchModel
-    let act: (String) -> Void
+    let act: (Command) -> Void
     @Namespace private var space
     private let spring = Animation.spring(response: 0.46, dampingFraction: 0.8)
 
@@ -147,7 +151,7 @@ struct NotchView: View {
                 UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
             )
             .contentShape(Rectangle())
-            .onTapGesture { if model.phase == "review" { act("open") } }
+            .onTapGesture { if model.phase == "review" { act(.named(.open)) } }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -210,31 +214,31 @@ struct NotchView: View {
                             .contentTransition(.numericText(countsDown: true))
                             .matchedGeometryEffect(id: "time", in: space)
                         Text(paused ? "en pausa" : "quedan").font(.system(size: 8.5, weight: .medium)).foregroundStyle(
-                            Color.white.opacity(0.45))
+                            NotchStyle.secondaryText)
                     }
-                    .foregroundStyle(Color.white.opacity(paused ? 0.6 : 1))
+                    .foregroundStyle(.white)
                 }
                 .frame(width: 78, height: 78)
                 VStack(alignment: .leading, spacing: 7) {
                     Text(model.objective).font(.system(size: 13, weight: .medium)).foregroundStyle(.white).lineLimit(1)
                         .truncationMode(.tail)
-                    Text("Llevas \(model.worked)").font(.system(size: 11)).foregroundStyle(Color.white.opacity(0.45))
+                    Text("Llevas \(model.worked)").font(.system(size: 11)).foregroundStyle(NotchStyle.secondaryText)
                     HStack(spacing: 8) {
                         RoundButton(
                             symbol: model.phase == "running" ? "pause.fill" : "play.fill",
                             label: model.phase == "running" ? "Pausar" : "Seguir",
                             help: model.phase == "running" ? "Pausar" : "Continuar", prominent: true
-                        ) { act("toggle") }
+                        ) { act(.named(.toggle)) }
                         RoundButton(
                             symbol: "plus", label: "Distraído", help: "Me he distraído", badge: model.interruptions
-                        ) { act("distraction") }
+                        ) { act(.named(.distraction)) }
                         .disabled(model.phase != "running").opacity(model.phase == "running" ? 1 : 0.4)
                         RoundButton(
                             symbol: model.audio ? "speaker.wave.2.fill" : "speaker.slash.fill",
                             label: model.audioError ? "Reintentar" : "Sonido",
                             help: model.audio ? "Pausar sonido" : "Reproducir sonido"
-                        ) { act("sound") }.disabled(model.sound == "silent")
-                        RoundButton(symbol: "stop.fill", label: "Terminar", help: "Terminar sesión") { act("finish") }
+                        ) { act(.named(.sound)) }.disabled(model.sound == "silent")
+                        RoundButton(symbol: "stop.fill", label: "Terminar", help: "Terminar sesión") { act(.named(.finish)) }
                     }
                     .padding(.top, 3)
                 }
@@ -245,17 +249,17 @@ struct NotchView: View {
             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             HStack(spacing: 12) {
                 Menu {
-                    Button("Ruido blanco") { act("sound:white") }
-                    Button("Ruido rosa") { act("sound:pink") }
-                    Button("Ruido marrón") { act("sound:brown") }
-                    Button("YouTube · mi lista") { act("sound:youtube") }
-                    Button("Mi música local") { act("sound:music") }
+                    Button("Ruido blanco") { act(.sound(.white)) }
+                    Button("Ruido rosa") { act(.sound(.pink)) }
+                    Button("Ruido marrón") { act(.sound(.brown)) }
+                    Button("YouTube · mi lista") { act(.sound(.youtube)) }
+                    Button("Mi música local") { act(.sound(.music)) }
                     Divider()
                     ForEach(model.tracks, id: \.self) { track in
-                        Button(track["title"] ?? "Música") { act("music-track:" + (track["id"] ?? "")) }
+                        Button(track.title) { act(.musicTrack(track.id)) }
                     }
                     Divider()
-                    Button("Silencio") { act("sound:silent") }
+                    Button("Silencio") { act(.sound(.silent)) }
                 } label: {
                     Text(audioTitle).lineLimit(1).truncationMode(.tail)
                         .font(.system(size: 10)).foregroundStyle(Color.white.opacity(0.7))
@@ -265,13 +269,13 @@ struct NotchView: View {
                 .accessibilityLabel("Elegir sonido o música")
                 if model.sound == "music" || model.sound == "youtube" {
                     Button {
-                        act("previous")
+                        act(.named(.previous))
                     } label: {
                         Image(systemName: "backward.end.fill")
                     }
                     .help("Pista anterior").accessibilityLabel("Pista anterior")
                     Button {
-                        act("next")
+                        act(.named(.next))
                     } label: {
                         Image(systemName: "forward.end.fill")
                     }
@@ -280,7 +284,7 @@ struct NotchView: View {
                 Image(systemName: model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill").font(
                     .system(size: 9)
                 ).foregroundStyle(Color.white.opacity(0.6))
-                Slider(value: Binding(get: { model.volume }, set: { act("volume:" + String(Int($0))) }), in: 0...100)
+                Slider(value: Binding(get: { model.volume }, set: { act(.volume(Int($0))) }), in: 0...100)
                     .frame(width: 80).tint(.white).controlSize(.mini)
                     .accessibilityLabel("Volumen del sonido")
                     .disabled(model.sound == "silent")
@@ -314,9 +318,9 @@ final class NotchController {
             refreshVisibility()
         }
     }
-    let act: (String) -> Void
+    let act: (Command) -> Void
 
-    init(act: @escaping (String) -> Void) {
+    init(act: @escaping (Command) -> Void) {
         self.act = act
         enabled = UserDefaults.standard.object(forKey: "notchEnabled") as? Bool ?? true
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main)
@@ -348,20 +352,20 @@ final class NotchController {
         }
     }
 
-    func update(_ info: [String: Any]) {
-        let phase = info["phase"] as? String ?? "ready"
-        model.remaining = info["remaining"] as? String ?? model.remaining
-        model.progress = info["progress"] as? Double ?? 0
-        model.objective = info["objective"] as? String ?? ""
-        model.worked = info["worked"] as? String ?? ""
-        model.audio = info["audio"] as? Bool ?? false
-        model.sound = info["sound"] as? String ?? "white"
-        model.volume = info["volume"] as? Double ?? 20
-        model.trackName = info["trackName"] as? String ?? ""
-        model.trackID = info["trackID"] as? String ?? ""
-        model.tracks = info["tracks"] as? [[String: String]] ?? []
-        model.audioError = info["audioError"] as? Bool ?? false
-        let interruptions = info["interruptions"] as? Int ?? 0
+    func update(_ info: NativeStatus) {
+        let phase = info.phase
+        model.remaining = info.remaining ?? model.remaining
+        model.progress = info.progress
+        model.objective = info.objective
+        model.worked = info.worked
+        model.audio = info.audio
+        model.sound = info.sound
+        model.volume = info.volume
+        model.trackName = info.trackName
+        model.trackID = info.trackID
+        model.tracks = info.tracks
+        model.audioError = info.audioError
+        let interruptions = info.interruptions
         if interruptions > lastInterruptions, phase == "running" {
             model.flash = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in self?.model.flash = false }

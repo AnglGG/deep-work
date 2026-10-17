@@ -19,7 +19,8 @@ BINARY = APP / 'Contents/MacOS/DeepWork'
 GROUPS = {
     'unit': [],
     'core': [(name, '.', None) for name in ('smoke', 'restore', 'controls', 'restore-controls', 'background', 'progress', 'review')],
-    'appearance': [('appearance', theme, theme) for theme in ('light', 'dark')],
+    'appearance': [(name, theme if name == 'appearance' else theme + '/paused', theme) for theme in ('light', 'dark')
+                   for name in ('appearance', 'paused-appearance')],
     'audio': [('audio', 'audio', None)],
     'motion': [('motion', 'motion', None)],
     'music': [('music', 'music', None), ('music-restore', 'music', None)],
@@ -32,6 +33,8 @@ GROUPS = {
                 [('calendar-appearance', f'calendar-{theme}-{size}', theme)
                  for theme in ('light', 'dark') for size in ('normal', 'compact')],
     'native-audio': [],
+    'native-policy': [],
+    'notch-snapshots': [],
 }
 
 
@@ -74,7 +77,8 @@ def validate_report(path, group, theme=None):
 def main(args):
     if args == ['--list']:
         for group, scripts in GROUPS.items():
-            print(group + ': ' + ('node --test tests/unit' if group == 'unit' else ', '.join(name for name, _, _ in scripts) or 'native-audio.swift'))
+            print(group + ': ' + ('node --test tests/unit' if group == 'unit' else ', '.join(name for name, _, _ in scripts) or {'native-policy': 'native-policy.swift (Foundation, no UI)',
+                 'notch-snapshots': 'offscreen snapshots'}.get(group, 'native-audio.swift')))
         return
     unknown = [arg for arg in args if arg not in GROUPS]
     if unknown:
@@ -109,6 +113,22 @@ def main(args):
     for group in selected:
         if group == 'unit':
             continue
+        if group == 'notch-snapshots':
+            continue
+        if group == 'native-policy':
+            binary = PROJECT / 'build/verify-native-policy'
+            run('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
+                PROJECT / 'native/Protocol/BridgeProtocol.swift',
+                PROJECT / 'native/Calendar/CalendarSession.swift',
+                *sorted((PROJECT / 'native/YouTube').glob('*.swift')),
+                PROJECT / 'native/Verification/MemoryYouTubePlayer.swift',
+                PROJECT / 'verification/native-policy.swift', '-o', binary)
+            run(binary, root / 'native-policy.json')
+            report = json.loads((root / 'native-policy.json').read_text())
+            assert report['passed'] and all(check['passed'] for check in report['checks']), report
+            counts[group] = len(report['checks'])
+            print(f'{group}: {counts[group]} comprobaciones superadas', flush=True)
+            continue
         reports = []
         if group == 'music':
             music_fixture(root / 'music')
@@ -123,14 +143,14 @@ def main(args):
         if group == 'native-audio':
             native_binary = PROJECT / 'build/verify-native-audio'
             run('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
-                '-framework', 'AVFoundation', PROJECT / 'native/Audio/audio.swift',
+                '-framework', 'AVFoundation', PROJECT / 'native/Protocol/BridgeProtocol.swift', PROJECT / 'native/Audio/audio.swift',
                 PROJECT / 'verification/native-audio.swift', '-o', native_binary)
             run(native_binary, root / 'native-audio')
             reports.append((root / 'native-audio/native-audio-report.json', None))
         counts[group] = sum(validate_report(path, group, theme) for path, theme in reports)
         print(f'{group}: {counts[group]} comprobaciones superadas', flush=True)
-    # Only the full suite renders these offscreen images; isolated groups stay cheap.
-    if not args:
+    # Explicit selection and the full suite render offscreen; no panel is shown.
+    if 'notch-snapshots' in selected:
         run(BINARY, '--notch-snapshots', root)
         snapshots = json.loads((root / 'notch-snapshots.json').read_text())
         assert snapshots['passed'] and snapshots['verification']['becameActive'] is False, snapshots

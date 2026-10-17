@@ -274,3 +274,161 @@ Antes de la puerta final: 27 unitarias verdes (incluidas dos guardas nativas). L
 - `b17eeb8`: `native/Audio/audio.swift` se compila desde su dominio y se elimina el enlace simbólico; unit 27 verdes.
 - Primera completa tras `b17eeb8`: **falló** en native-audio («white: real native playback clock advances with volume zero», «No se pudo iniciar la reproducción.»), `verification/runtime/20261017-160140-071182/`. El grupo aislado con el mismo binario pasó 3 veces (42 checks). Registrado como NAT-07.
 - Segunda completa, mismo HEAD: **código 0, 414 checks**, `verification/runtime/20261017-162243-522164/`.
+
+## Ronda 1: módulos web más profundos
+
+Base main `b3249a3`; trabajo local en `refactor/deepen-modules`. Q1 es estructura; Q2 es conducta en commit separado con prueba roja antes del cambio. C1 y C3 se caracterizaron antes de mover conducta. Sin delegación, cambios Swift, instalación, push, merge ni pruebas live. `scripts/build.sh` solo reconstruyó la app de desarrollo; no se escribieron datos personales, `build/verified/` ni `build/installed-*`.
+
+Todos los IDs siguientes son subdirectorios de `verification/runtime/`. Las iteraciones unitarias se ejecutaron mediante `zsh scripts/verify.sh unit`; las candidatas e2e tuvieron build previo mediante `zsh scripts/build.sh` (código 0). No se cambiaron el runner, los scripts de verificación, los tiempos ni los reintentos.
+
+| Paso / comando | Run ID | Resultado |
+|---|---|---|
+| Q1, unit | `20261017-171823-290375` | código 0, 27 checks |
+| Primer intento Q2, unit | `20261017-171831-324932` | código 0, 27 checks: todavía no incluía el archivo nuevo en index; no se usa como prueba de Q2 |
+| Q2 rojo, unit con archivo registrado | `20261017-171839-304607` | código 1: 1 de 28 falla por leer review sin sesión; `unit.tap` conserva el fallo |
+| Q2 verde, unit | `20261017-171844-252190` | código 0, 28 checks |
+| C1 caracterización, unit | `20261017-171903-718858` | código 0, 30 checks |
+| C1 extracción, unit | `20261017-172001-040264` | código 0, 32 checks |
+| C1, `zsh scripts/verify.sh core motion` | `20261017-172016-947425` | código 1, restore «Target completion opens review»; no llegó a motion |
+| C3 caracterización, unit | `20261017-172029-538964` | código 0, 33 checks |
+| C1 reloj corregido, `zsh scripts/verify.sh core motion` | `20261017-172053-852962` | código 0, core 95 + motion 9 = 104 checks |
+| C1 regresión del reloj, unit | `20261017-172124-195683` | código 0, 34 checks |
+| C3 extracción, unit | `20261017-172153-465476` | código 0, 35 checks |
+| C3, `zsh scripts/verify.sh audio music custom custom-ready native-audio` | `20261017-172218-274250` | código 0, audio 14 + music 25 + custom 38 + custom-ready 5 + native-audio 42 = 124 checks |
+| C5, unit | `20261017-172325-030065` | código 0, 35 checks |
+| C5, `zsh scripts/verify.sh core appearance` | `20261017-172345-359253` | código 0, core 95 + appearance 14 = 109 checks |
+| Último ajuste de interface de sesión, unit | `20261017-172411-987031` | código 0, 36 checks |
+| Código final, `zsh scripts/verify.sh core motion appearance` | `20261017-172459-435232` | código 0, core 95 + motion 9 + appearance 14 = 118 checks |
+
+El fallo de C1 era una regresión de la extracción: el argumento por defecto capturaba la función `Date.now` y no observaba la sustitución que usa restore para avanzar el reloj. Se cambió a una closure que consulta Date.now al llamar y se añadió un test dedicado. `tick(now)` usa el mismo instante para detectar y registrar el fin; la finalización manual no recibe el evento DOM como reloj. No se modificó el escenario restore ni su reloj de prueba.
+
+Pruebas nuevas respecto a base: siete casos de acciones de sesión y dos de intención de sonido (36 unitarias frente a 27). Cubren guard sin active, identidad y orden de efectos, pausa forzada/manual, revisión/deshacer/guardado, checkpoint estricto, alternancia única, reloj reemplazado, tick explícito, conexión/errores/obsolescencia y engine local falso. Las dos nuevas entradas de la guarda de arquitectura están dentro del check existente; no se cuentan como casos adicionales. C5 reutiliza core/appearance y la suite final; no añade un test que replique la lista de aliases.
+
+La búsqueda por nombre comprobó los consumidores en verification, native/Verification y tests. Además de $, animateDial, nativeAudio, source y audioContext, `verification/audio.js:7` necesita state global. Las doce funciones de deepWork se conservan completas; verification usa ocho de ellas y los getters state/audio. Las coincidencias en imports, métodos, variables locales o textos no exigen aliases globales.
+
+### Puerta final de ronda 1
+
+- `zsh scripts/verify.sh`: **código 0, 423 checks**, una sola completa, sin retry. Run: `verification/runtime/20261017-172629-507285/`. Código probado: `c481c41`; el cierre posterior modifica solo documentación.
+- Grupos: unit 36, core 95, appearance 14, audio 14, motion 9, music 25, custom 38, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 85, native-audio 42, notch-snapshots 1. Los nueve PNG del notch se generaron fuera de pantalla.
+- Evidencias: `summary.json`, `runner.log`, `native-build.log`, `source-head.txt`, `round1-audit.json`, informes por grupo, estado aislado y capturas. Los grupos candidatos conservan también runner.log/native-build.log en su run.
+- Auditoría de 27 informes WKWebView: todos becameActive:false, menuBar.isVisible:false, nativeAudio.outputMuted:true y outputGain:0. AVFoundation indica systemVolumeChanged:false. Notch verifica ausencia de activación/ventanas visibles. NAT-07 y WEB-04 no se reprodujeron; siguen abiertas, sin cambiar tiempos ni reintentos.
+- Comprobación estática adicional: mismas claves y orden de `window.deepWork` comparados contra b3249a3; movimiento literal de noiseBuffer al engine WebAudio comprobado por comparación de texto. `git diff --check` pasa. El diff no incluye native, scripts/runner ni scripts JS de verificación.
+- Límites/dudas para revisión: `session-actions.js:12` entrega active mutable por compatibilidad; `playback-intent.js:42` conserva cambios parciales y reentrada de presentación, con política pending según reportsPlayback; no se afirma haber eliminado toda coordinación de presentación. `web-audio-engine.js:4` y `native/Audio/audio.swift:290` conservan generadores duplicados (WEB-05). Ronda 2 debe revisar protocolo/Swift; no se han adelantado cambios allí.
+- No ejecutado: app instalada/normal, WebAudio real, EventKit/YouTube reales, escucha física, suspensión física, paneles con foco, VoiceOver y fallos reales de disco. Se probaron el engine nativo real con ganancia cero, WebAudio mediante engine local falso en la seam de intención y las integraciones externas con los dobles existentes.
+
+Commits: `1b7267c` Q1 estructura; `6fbd5d8` Q2 conducta; `1b8fba5` caracterización C1; `e62c3be` estructura C1; `b62e212` caracterización C3; `218529e` estructura C3; `298dea2` ajuste de interface/reloj C1; `c481c41` estructura C5. Cierre documental en commit propio.
+
+
+## Ronda 2: protocolo tipado y YouTube
+
+Base `7803379`; rama local `refactor/deepen-modules`. Sin delegación, push, merge, instalación ni pruebas live. Solo `scripts/verify.sh` para las comprobaciones y `scripts/build.sh` para compilar; app de desarrollo en segundo plano, item invisible y ganancia cero. No se modifica el estado personal ni `build/verified/` o `build/installed-*`.
+
+### Commits e interfaces
+
+- `ff14e50` — estructura: argumento info sin uso y self redundantes Swift.
+- `809b357` — conducta: el cierre captura fallo de escritura y usa storage-result, con guarda léxica.
+- `7324221` — test: caracterización exacta de payloads audio/status antes de migrarlos.
+- `4a3a99a` — estructura: protocolo JS/Swift; decode AudioRequest/NativeStatus; StatusTrack/Command; restauración y estado YouTube tipados. Incluye el mecanismo mínimo native-policy y selección explícita offscreen de notch-snapshots.
+- `5e5a435` — conducta: commandVolume evita force unwrap con volumen ausente/no finito (fallback 20); tres checks Swift.
+- `c6f0d4b` — test: caracterización de restore Swift sin WKWebView antes de C4.
+- `da0bbff` — estructura: vocabulario calendario/snapshots, últimos callers web y acción de audio decodificada una sola vez.
+- `7f9491f` — estructura: YouTubePlayback con verbos load/play/playAt/seek/pause/setVolume/poll/stop y snapshot tipado; WebKit y Memory adapters; Queue pura. Incluye guardas y pruebas por la interface.
+- `26b778b` — estructura: últimos literales de acciones en el arranque nativo y guarda de callers web.
+- Cierre de docs en commit propio posterior a la puerta final.
+
+C2: StatusBar/Notch reciben NativeStatus; Audio/YouTube reciben AudioRequest; Notch emite Command y usa StatusTrack; restore entra como YouTubeRestore. El contrato léxico comprueba canales, acciones de audio/calendario, órdenes/prefijos, sonidos y claves, más igualdad entre claves realmente enviadas/decodificadas de NativeStatus. Las guardas rechazan casts de message/info en consumidores y conservan la regla de dependencias. Calendar y snapshots de serialización mantienen sus diccionarios por alcance; no se afirma haber tipado todo state.json.
+
+C4: el controller ya no construye JS ni recibe resultados Any. El adapter WebKit posee los scripts y los decodifica a YouTubePlayerSnapshot; el adapter en memoria cruza la misma seam. Queue concentra permutación, historial y restore. Native-policy termina con 25 checks Foundation sin UI: decode/defaults, órdenes parametrizadas, restore de cursor/duplicados/lista ajena, volumen inválido, carga con tiempo cero/índice -1, seek al coincidir grabación, shuffle sin repeticiones, refill/historial/pausa/volumen, respuesta obsoleta, reconciliación y forma de JSON inicial. Las 44 unitarias web finales incluyen caracterización de mensajes y guardas; la regla pura audioSettingsPatches de ronda 1 sigue protegiendo persistencia de restore en JS.
+
+### Iteraciones y grupos candidatos
+
+Todos los IDs son subdirectorios de `verification/runtime/`. Los grupos se invocaron individualmente con `zsh scripts/verify.sh <grupo>`. Los runs posteriores a 17:45 conservan runner.log y native-build.log; todas las compilaciones de candidatas devolvieron 0 sin warnings nuevos. Los grupos candidatos comprobaron árboles de trabajo durante la extracción; la puerta final identifica el commit estable completo.
+
+| Paso / comando | Run ID | Resultado |
+|---|---|---|
+| Q-Conducta, unit | `20261017-174158-777337` | 0, 37 checks; guarda de cierre, no fallo real de disco |
+| Caracterización inicial C2, unit | `20261017-174241-180510` | 1; expectativa escrita como 1:00, código real devuelve 01:00; corregida la prueba, sin cambiar producto |
+| Caracterización C2, unit | `20261017-174247-440102` | 0, 39 checks |
+| C2 inicial, unit | `20261017-174425-170901` | 0, 41 checks |
+| C2, unit | `20261017-174516-264287` | 0, 41 checks |
+| Q/C2, core | `20261017-174516-406400` | 0, 95 checks |
+| C2, native-policy | `20261017-174546-297346` | 0, 5 checks |
+| Q/C2, appearance | `20261017-174557-356236` | 0, 14 checks |
+| Q/C2, calendar | `20261017-174559-681658` | 0, 85 checks |
+| Q/C2, native-audio inicial | `20261017-174607-873423` | 1 de compilación: quedaba empty.handle(action) sin envolver en AudioRequest; corregido el caller de prueba; no NAT-07 |
+| Volumen inválido, native-policy inicial | `20261017-174618-534441` | 1 de compilación: commandVolume aún no existía; no se presenta como reproducción del crash anterior |
+| Volumen protegido, native-policy | `20261017-174637-623441` | 0, 8 checks |
+| Q/C2, native-audio repetición | `20261017-174639-073001` | 0, 42 checks |
+| Restore caracterizado, native-policy | `20261017-174650-062537` | 0, 11 checks |
+| Q/C2, notch-snapshots | `20261017-174658-211951` | 0, 1 check y nueve PNG offscreen |
+| Q/C2, audio | `20261017-174659-002738` | 0, 14 checks |
+| C4 fake/Queue, native-policy | `20261017-174910-961453` | 0, 23 checks |
+| C4 guardas, unit | `20261017-174947-356562` | 0, 43 checks |
+| C4, youtube | `20261017-174947-509075` | 0, 33 checks |
+| Vocabulario final, unit | `20261017-175127-106690` | 0, 43 checks |
+| C4 completo, native-policy | `20261017-175158-706144` | 0, 25 checks |
+| C4, youtube-shuffle | `20261017-175047-824461` | 0, 26 checks |
+| C4, music | `20261017-175420-706234` | 0, 25 checks |
+
+El ajuste final de C4 reutiliza también el callback con comprobación de generación para las inyecciones de la API embebida. Se reconstruyó después; la suite completa siguiente comprueba el commit C4 `7f9491f`. No se ejecuta una segunda suite completa.
+
+| Revisión final, unit | `20261017-175648-561938` | 0, 44 checks |
+| Intento previo de suite, detenido | `20261017-175519-285737` | Interrumpido, sin summary; se detectó el último caller de acciones literales de arranque. No fallo de grupo ni suite completada; logs conservados y corrección 26b778b antes de la puerta final |
+
+La revisión detectó `requestAudio(... ? 'select' : 'status')` en el arranque. Se sustituyeron ambas acciones por AudioActions y se añadió una guarda para los callers web. La ejecución parcial anterior se detuvo antes de completar la suite, sin repetirla por un fallo de grupo. Tras reconstruir, la única suite completa terminada se ejecuta sobre `26b778b`; los cambios posteriores son exclusivamente documentación.
+
+
+### Puerta final de ronda 2
+
+- `zsh scripts/build.sh`: código 0, sin warnings nuevos. El log final se conserva como native-build.log dentro del run siguiente.
+- `zsh scripts/verify.sh`: **código 0, 456 checks**, run `verification/runtime/20261017-175715-278076/`, código probado `26b778b`. Una suite completa terminada; el intento parcial anterior se conserva expresamente como interrumpido, no se cuenta como suite pasada ni como fallo de grupo. No se repitió ningún grupo de esta suite.
+- Grupos del run final: unit 44, core 95, appearance 14, audio 14, motion 9, music 25, custom 38, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 85, native-audio 42, native-policy 25 y notch-snapshots 1.
+- Evidencias: summary.json, runner.log, native-build.log, source-head.txt, unit.tap, informes por grupo, native-policy.json, round2-audit.json y nueve PNG del notch. Los runs individuales anteriores conservan el comando/grupo y resultado de la tabla; este run contiene todos los grupos sobre el código final.
+- Auditoría final de los 27 informes WKWebView seleccionados por el manifiesto: becameActive:false, menuBar.isVisible:false, nativeAudio.outputMuted:true y outputGain:0 en todos. Notch pasó su check offscreen y generó nueve PNG. AVFoundation: systemVolumeChanged:false. La auditoría lee solo informes del manifiesto, no los fixtures deliberadamente dañados que también guarda la suite.
+- Comparación estática contra 7803379: misma interface window.deepWork y misma publicación de nativePause, $, animateDial y los cuatro getters; sondeo IFrame movido literalmente y mismas constantes de deadline. La única sustitución posterior en el arranque usa AudioActions.select/status con los mismos valores wire. git diff --check pasa.
+- NAT-07 y WEB-04 no se reprodujeron. Se mantienen abiertas; no se modifican sus tiempos, reintentos ni timeouts. No hubo fallos funcionales en los grupos candidatos; se corrigieron dos fallos de compilación del harness/test y una expectativa inicial de caracterización, detallados arriba.
+- Límites/dudas para el revisor: `native/Web/WebBridge.swift:70` comunica el error de cierre por el patrón existente, pero no se ha provocado fallo real de disco ni se garantiza que el aviso sea visible antes de salir. `native/YouTube/youtube.swift:194` conserva resumePending y el orden índice/videoID/seek: el fake protege decisiones, no latencia real de WKWebView (WEB-04/NAT-04). `native/Protocol/BridgeProtocol.swift:173` mantiene phase como String por compatibilidad, y `native/Calendar/CalendarHandling.swift:5` conserva su interface dinámica. Los snapshots de salida continúan como diccionarios en `native/YouTube/youtube.swift:23` y `native/Audio/audio.swift:40`.
+- No ejecutado: app instalada/normal, YouTube/EventKit reales, escucha física, salida audible, paneles con foco, VoiceOver, suspensión física y errores reales de disco. Verificación sin ventanas visibles, cambios de foco ni entrada global. Sin instalación, push, merge ni modificaciones de datos personales o snapshots protegidos.
+
+## Ronda 3: diseño
+
+17/10/2026 · base `4b707d8`, rama `refactor/deepen-modules`. Implementación directa, sin delegación. Ocho hallazgos aprobados y dos restos, cada uno en un commit de propósito único. Documentación en commit independiente. Sin instalación, merge ni push.
+
+### Cambios y evidencia
+
+| Hallazgo | Commit / tipo | Conducta y evidencia |
+|---|---|---|
+| 1 · Foco invisible | `7e0885e` · fix | `session-view` inhibe idle con `:focus-within` o `activeElement` dentro de navegación/controles/footer; focusin despierta y focusout reprograma. `motion.js`: foco en Pause, navegación y sonido, salida y despertar desde idle; eventos JS dentro de WKWebView. `smoke` deja explícitamente el foco antes de esperar atenuación. |
+| 2 · Pausa clara | `af9f7e0` · fix | `--paused-clock`, reloj opaco y arco atenuado. `appearance.js`: contraste **5,1058:1 claro / 5,4698:1 oscuro**; `paused-appearance.js` produce capturas dedicadas en `light/paused/` y `dark/paused/`. |
+| 3 · Notch | `95d87cc` · fix | `NotchStyle.secondaryText` blanco al 60 %, sin atenuación heredada del reloj. Contraste sRGB calculado sobre negro **7,37:1**, superior a 4,5:1. `notch-snapshots`: nueve capturas offscreen; inspeccionadas expanded y paused-expanded frente a la auditoría. El check automático acredita renderizado e inactividad, no mide los píxeles del texto. |
+| 4 · Radios | `eb6cb9d` · fix | Un tab stop en el seleccionado; flechas en ambos ejes, Home/End y vuelta circular. Cinco checks de `audio.js` envían KeyboardEvent y comprueban selección/foco en la página. Sin entradas globales. |
+| 5 · Historial | `7b5e531` · feat | Contador «Últimas X de N» y carga incremental de 20; estado local de la vista, state.json intacto. Seis checks de `progress.js` sobre 45 sesiones: 20→40→45, ocultación del botón, eliminación antigua y Deshacer. No hay paginación en el módulo puro. |
+| 6 · Revisión en barra | `49e4286` · fix | `✓ tiempo efectivo` y tooltip «Sesión terminada · Pendiente de valorar…». Unit test con fin natural y anticipado; payload observado en los JSON de apariencia. No cambia la acción de abrir ni añade alertas/audio. |
+| 7 · Valoración | `357edd3` · fix | Tres respuestas del mismo peso y «Elige para guardar». Checks en ambos temas comparan relleno/color/peso y descripción accesible; core conserva guardado en un clic, nota opcional y continuación reversible. Capturas `light/appearance.png` y `dark/appearance.png`. |
+| 8 · Selectores | `7668448` · style | Calendario con superficie `--soft`, radio común, sin borde permanente, chevron y foco interior para evitar recorte lateral. Cuatro `calendar-*/calendar-appearance.png`; checks de tamaño, superficie, radio, foco de página y regla de outline. La pseudoclase de foco se emula solo en el harness oculto. |
+| R1 · Calendario tipado | `1e324df` · fix | `CalendarChoice` descarta campos ausentes/vacíos y evita forced unwraps. Tres checks Foundation sin UI en `native-policy`: fallback con advertencia, error seguro sin válidos y preferencia Google. Reutiliza claves existentes de BridgeProtocol; contrato JS/Swift verde. |
+| R2 · Error al cerrar | `0257467` · fix | `Logger.error` en el catch, además del evento existente, antes de completion y sin esperas. Build y guarda unitaria del flujo de terminación; no se provocó fallo real de disco ni se comprobó Console. |
+
+### Iteración y runs
+
+Todos los IDs siguientes son carpetas de `verification/runtime/` (ignoradas por Git).
+
+- `20261017-181843-464115`: **40 checks**, appearance 26 y motion 14; código 0. Revisión clara/oscura y pausa dedicada inspeccionadas frente a `20261017-180613-796998`.
+- `20261017-181902-407827`: core **101**, audio **19**, music **25** verdes; después se detuvo por el test de calendario que comparaba el estilo del select de audio oculto. No tiene summary completo.
+- `20261017-182116-708560`: **130 checks**, calendar 101, native-policy 28 y notch-snapshots 1; código 0. Inspeccionadas las cuatro capturas de calendario y notch expandido/pausado, comparadas con `20261017-180742-027759` y `20261017-180613-796998`. Esta inspección detectó el recorte lateral del outline y motivó el inset final, comprobado por la suite definitiva.
+- Intentos de diagnóstico conservados: `20261017-181717-917840` y `20261017-181753-419383` fallaron porque WKWebView oculto no activa `:focus-within` aunque activeElement sea Pause; se añadió la consulta de activeElement. `20261017-181759-717093` falló por compartir directorio de estado entre revisión y la nueva captura de pausa; ahora son carpetas aisladas. `20261017-181838-452654` reprodujo la expectativa anterior de smoke de ocultar Pause mientras estaba enfocado; se corrigió el escenario para salir del control. `20261017-182043-113619` confirmó el estilo nativo devuelto por el select de audio dentro del desplegable cerrado; el test de calendario compara ahora su radio con el token común.
+- `20261017-182202-916713`: intento completo **interrumpido deliberadamente durante core**, después de unit 45, al descubrir visualmente el recorte del foco. No se cuenta como suite completa ni como evidencia final. No se ejecutaron de nuevo grupos ya aprobados por una intermitencia supuesta.
+
+### Puerta final
+
+**Comprobado:** `zsh scripts/build.sh` terminó con código 0, sin warnings de compilación (solo reemplazo informativo de firma). `node --test tests/unit`: 45/45. Una suite definitiva completa `zsh scripts/verify.sh` sobre **`0257467`**, código 0, **504 checks**, sin retries: **`20261017-182251-004161`**. El intento interrumpido anterior queda separado arriba.
+
+`summary.json`: unit 45, core 101, appearance 26, audio 19, motion 14, music 25, custom 38, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 101, native-audio 42, native-policy 28, notch-snapshots 1. NAT-07 no se reprodujo; no se cierra por ausencia de fallo. También siguen abiertas las deudas WEB-04/NAT-04.
+
+Auditados los **29 informes WKWebView**: `becameActive: false`, barra oculta, `outputMuted: true` y ganancia 0. Nueve snapshots del notch offscreen. Inspeccionadas las cuatro capturas finales `calendar-{light,dark}-{normal,compact}/calendar-appearance.png`: el outline interior queda completo, sin recorte lateral, en ambas medidas/temas. Las capturas de revisión y pausa conservan la identidad y los controles compactos. `source-head.txt` y `build.log` fijan procedencia y compilación. No hubo cambios de producto tras esta suite; el commit de cierre solo contiene documentación.
+
+### Acabado y límites
+
+Aplicados craft-floor y polish de Impeccable sobre las superficies tocadas; detector manual `detect --json web` devolvió `[]` (antes del último inset de foco), sin sustituir pruebas funcionales ni juicio visual. Identidad, radio común, textos y estados de pausa/revisión contrastados con las capturas originales. Tokens registrados en DESIGN.md. Diff y árbol revisados antes del commit de documentación.
+
+No observado: VoiceOver, Tab/Shift-Tab físicos, notch real/hover/menús ni barra de menús visible; las ventanas de prueba permanecieron ocultas. `verification/calendar-appearance.js:18` explica la emulación de la regla de foco. `native/Web/WebBridge.swift:79` registra el fallo al terminar, pero no se inyectó un error real de escritura. Sin EventKit/YouTube de cuentas reales, escucha física ni panel de importación. No se abrió la app instalada ni se escribió su state.json; no se tocaron build/verified ni build/installed-* ni se enviaron eventos globales. No se añadieron avisos ni sonidos.

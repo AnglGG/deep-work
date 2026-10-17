@@ -1,0 +1,61 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { createPlaybackIntent } = require('../../web/sound/playback-intent.js');
+const { nativeStatus } = require('../../web/shared/native-status.js');
+
+test('bridge audio requests retain exact wire keys values and sequence', () => {
+  const requests = [];
+  const intent = createPlaybackIntent({
+    state: { settings: { sound: 'youtube', volume: 23, trackID: 'a', youtubeURL: 'https://example.com' }, active: { id: 'session' } },
+    engine: { reportsPlayback: true, request: value => requests.push(value) },
+    persist() {}, notify() {}, onChange() {}
+  });
+  intent.requestAudio('play');
+  intent.stopSound(true);
+  assert.deepEqual(requests, [
+    { action: 'play', sound: 'youtube', volume: 23, trackID: 'a', playlistURL: 'https://example.com', sessionID: 'session', requestId: 1 },
+    { action: 'pause', sound: 'youtube', volume: 23, trackID: 'a', playlistURL: 'https://example.com', sessionID: 'session', requestId: 2, managedOnly: true }
+  ]);
+});
+
+test('native status retains exact wire shape including ready defaults', () => {
+  assert.deepEqual(nativeStatus({ active: null, elapsed: 0, remaining: 60000, today: 'Hoy',
+    settings: { sound: 'white', volume: 20, trackID: '' }, playback: { trackName: '', tracks: [] }, audio: false }), {
+    text: '◒', tooltip: 'Deep Work · Hoy', running: false, phase: 'ready', remaining: '01:00', progress: 0,
+    objective: 'Deep work', interruptions: 0, audio: false, worked: '0 min', sound: 'white', volume: 20,
+    trackName: '', tracks: [], trackID: '', audioError: false
+  });
+});
+
+const fs = require('node:fs');
+const path = require('node:path');
+const protocol = require('../../web/shared/protocol.js');
+test('JS and Swift use identical channel action command sound and state vocabulary', () => {
+  const swift = fs.readFileSync(path.resolve(__dirname, '../../native/Protocol/BridgeProtocol.swift'), 'utf8');
+  for (const [js, native] of Object.entries({ Channels: 'BridgeChannel', AudioActions: 'AudioAction',
+    CalendarActions: 'CalendarAction', Commands: 'CommandName', CommandPrefixes: 'CommandPrefix', StateKeys: 'StateKey', Sounds: 'SoundName' })) {
+    const body = swift.match(new RegExp(`enum ${native}: String, CaseIterable \\{([^}]+)\\}`))[1];
+    const values = [...body.matchAll(/case [`\w]+ = "([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(values.sort(), Object.values(protocol[js]).sort(), js);
+    assert.equal(new Set(values).size, values.length, native);
+  }
+});
+
+test('wire status keys are exactly the keys decoded by NativeStatus', () => {
+  const web = fs.readFileSync(path.resolve(__dirname, '../../web/shared/native-status.js'), 'utf8');
+  const swift = fs.readFileSync(path.resolve(__dirname, '../../native/Protocol/BridgeProtocol.swift'), 'utf8');
+  const body = swift.slice(swift.indexOf('struct NativeStatus'), swift.indexOf('enum Command {'));
+  const decoded = [...body.matchAll(/info\[StateKey\.(\w+)\.rawValue\]/g)].map(match => match[1]);
+  const sent = [...web.matchAll(/\[StateKeys\.(\w+)\]:/g)].map(match => match[1]);
+  assert.deepEqual(sent.sort(), decoded.sort());
+});
+
+ test('review status announces completion for natural and early endings', () => {
+  for (const remaining of [0, 120000]) {
+    const status = nativeStatus({active: {phase: 'review', targetMs: 2700000}, elapsed: 2700000,
+      remaining, today: 'Hoy 45 min', settings: {sound: 'silent', volume: 0}, playback: {}, audio: false});
+    assert.equal(status.text, '✓ 45 min');
+    assert.equal(status.tooltip, 'Sesión terminada · Pendiente de valorar · Llevas 45 min · Hoy 45 min');
+    assert.equal(status.running, false);
+  }
+});

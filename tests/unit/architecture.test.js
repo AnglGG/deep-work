@@ -5,9 +5,12 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../../web');
 const pure = [
   'shared/format.js',
+  'shared/protocol.js',
   'session/session.js',
+  'session/session-actions.js',
   'progress/progress.js',
   'sound/sound.js',
+  'sound/playback-intent.js',
   'calendar/calendar.js'
 ];
 
@@ -64,4 +67,46 @@ test('production Web adapters contain no verification commands and App never eva
   }
   const looseFiles = fs.readdirSync(nativeRoot).filter((file) => file.endsWith('.swift'));
   assert.deepEqual(looseFiles, [], 'Swift sources live inside a domain folder');
+});
+
+test('termination reports persistence failure before acknowledging completion', () => {
+  const source = nativeSource('Web/WebBridge.swift');
+  const closing = source.slice(source.indexOf('func prepareForTermination'), source.indexOf('func callWeb'));
+  assert.doesNotMatch(closing, /try\?/);
+  assert.match(closing, /catch\s*\{[\s\S]*storage-result[\s\S]*completion\(\)/);
+});
+
+
+test('native consumers receive decoded requests status and commands', () => {
+  for (const file of ['Audio/audio.swift', 'YouTube/youtube.swift']) {
+    assert.match(nativeSource(file), /func handle\(_ message: AudioRequest\)/, file);
+    assert.doesNotMatch(nativeSource(file), /message\[/, file);
+  }
+  for (const file of ['StatusBar/StatusBarController.swift', 'Notch/notch.swift']) {
+    assert.match(nativeSource(file), /func update\(_ info: NativeStatus\)/, file);
+    assert.doesNotMatch(nativeSource(file), /info\[/, file);
+  }
+  assert.match(nativeSource('Notch/notch.swift'), /let act: \(Command\) -> Void/);
+  assert.match(nativeSource('YouTube/youtube.swift'), /func restore\(_ settings: YouTubeRestore\)/);
+});
+
+test('YouTube policy uses domain verbs and typed snapshots with two player adapters', () => {
+  for (const file of nativeFiles('YouTube')) {
+    assert.doesNotMatch(nativeSource(file), /player\.|evaluateJavaScript|sendPlayerCommand|let evaluate:/, file);
+  }
+  assert.match(nativeSource('YouTube/youtube.swift'), /info: YouTubePlayerSnapshot/);
+  assert.doesNotMatch(nativeSource('YouTube/youtube.swift'), /state\.volume!/);
+  assert.doesNotMatch(nativeSource('YouTube/YouTubeQueue.swift'), /\[String:\s*Any\]|Timer|DispatchQueue|WebKit|AppKit/);
+  assert.match(nativeSource('Web/YouTubePlayer.swift'), /class YouTubePlayer[^\n]*YouTubePlayback/);
+  assert.match(nativeSource('Verification/MemoryYouTubePlayer.swift'), /class MemoryYouTubePlayer: YouTubePlayback/);
+});
+
+
+test('web bridge callers use the shared channel and action vocabulary', () => {
+  for (const file of fs.readdirSync(root, { recursive: true }).filter(file => file.endsWith('.js'))) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotMatch(source, /bridge\.(?:has|post)\(['"](?:store|status|audio|calendar)['"]/, file);
+    assert.doesNotMatch(source, /(?:requestAudio|changeTrack|calendarRequest)\(['"]/, file);
+  }
+  assert.match(fs.readFileSync(path.join(root, 'main.js'), 'utf8'), /\? AudioActions\.select : AudioActions\.status/);
 });

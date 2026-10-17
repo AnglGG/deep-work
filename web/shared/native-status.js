@@ -1,3 +1,4 @@
+import { StateKeys } from './protocol.js';
 import { hm, clockText } from './format.js';
 export function nativeStatus({
   active: activeSession,
@@ -9,25 +10,28 @@ export function nativeStatus({
   audio
 }) {
   const worked = hm(elapsed),
-    clock = clockText(remaining);
+    clock = clockText(remaining),
+    reviewing = activeSession?.phase === 'review';
   return {
-    text: activeSession ? (activeSession.phase === 'running' ? clock : `Ⅱ ${clock}`) : '◒',
-    tooltip: activeSession
+    [StateKeys.text]: reviewing ? `✓ ${worked}` : activeSession ? (activeSession.phase === 'running' ? clock : `Ⅱ ${clock}`) : '◒',
+    [StateKeys.tooltip]: reviewing
+      ? `Sesión terminada · Pendiente de valorar · Llevas ${worked} · ${today}`
+      : activeSession
       ? `Quedan ${clock} · Llevas ${worked} · ${today}${activeSession.phase === 'paused' ? ' · En pausa' : ''}`
       : `Deep Work · ${today}`,
-    running: activeSession?.phase === 'running',
-    phase: activeSession?.phase || 'ready',
-    remaining: clock,
-    progress: activeSession ? Math.min(1, elapsed / activeSession.targetMs) : 0,
-    objective: activeSession?.objective || 'Deep work',
-    interruptions: activeSession?.interruptions || 0,
-    audio: audio,
-    worked,
-    sound: settings.sound,
-    volume: settings.volume,
-    trackName: playback.trackName,
-    tracks: playback.tracks,
-    trackID: settings.trackID,
-    audioError: Boolean(playback.error)
+    [StateKeys.running]: activeSession?.phase === 'running',
+    [StateKeys.phase]: activeSession?.phase || 'ready',
+    [StateKeys.remaining]: clock,
+    [StateKeys.progress]: activeSession ? Math.min(1, elapsed / activeSession.targetMs) : 0,
+    [StateKeys.objective]: activeSession?.objective || 'Deep work',
+    [StateKeys.interruptions]: activeSession?.interruptions || 0,
+    [StateKeys.audio]: audio,
+    [StateKeys.worked]: worked,
+    [StateKeys.sound]: settings.sound,
+    [StateKeys.volume]: settings.volume,
+    [StateKeys.trackName]: playback.trackName,
+    [StateKeys.tracks]: playback.tracks,
+    [StateKeys.trackID]: settings.trackID,
+    [StateKeys.audioError]: Boolean(playback.error)
   };
 }

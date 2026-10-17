@@ -1,0 +1,117 @@
+// Wire vocabulary shared by callers; JSON values and persisted keys stay unchanged.
+export const Channels = Object.freeze({
+  store: 'store',
+  status: 'status',
+  audio: 'audio',
+  calendar: 'calendar'
+});
+export const AudioActions = Object.freeze({
+  status: 'status',
+  play: 'play',
+  pause: 'pause',
+  stop: 'stop',
+  volume: 'volume',
+  select: 'select',
+  next: 'next',
+  previous: 'previous',
+  connect: 'connect',
+  import: 'import'
+});
+export const CalendarActions = Object.freeze({
+  configure: 'configure',
+  save: 'save',
+  delete: 'delete',
+  exists: 'exists'
+});
+export const Commands = Object.freeze({
+  open: 'open',
+  toggle: 'toggle',
+  distraction: 'distraction',
+  sound: 'sound',
+  finish: 'finish',
+  next: 'next',
+  previous: 'previous'
+});
+export const CommandPrefixes = Object.freeze({
+  sound: 'sound:',
+  track: 'track:',
+  musicTrack: 'music-track:',
+  volume: 'volume:'
+});
+export const StateKeys = Object.freeze({
+  text: 'text',
+  tooltip: 'tooltip',
+  running: 'running',
+  phase: 'phase',
+  remaining: 'remaining',
+  progress: 'progress',
+  objective: 'objective',
+  interruptions: 'interruptions',
+  audio: 'audio',
+  worked: 'worked',
+  sound: 'sound',
+  volume: 'volume',
+  trackName: 'trackName',
+  tracks: 'tracks',
+  trackID: 'trackID',
+  audioError: 'audioError',
+  action: 'action',
+  playlistURL: 'playlistURL',
+  sessionID: 'sessionID',
+  requestId: 'requestId',
+  managedOnly: 'managedOnly',
+  playing: 'playing',
+  connected: 'connected',
+  engine: 'engine',
+  currentTime: 'currentTime',
+  duration: 'duration',
+  videoID: 'videoID',
+  videoURL: 'videoURL',
+  error: 'error',
+  needsPermission: 'needsPermission',
+  playlistIndex: 'playlistIndex',
+  resumeTime: 'resumeTime',
+  shuffle: 'shuffle',
+  webViewAlive: 'webViewAlive',
+  loadAttempts: 'loadAttempts',
+  playerState: 'playerState',
+  visibility: 'visibility',
+  muted: 'muted',
+  youtubeIndex: 'youtubeIndex',
+  youtubeTime: 'youtubeTime',
+  youtubeShuffle: 'youtubeShuffle',
+  playlistID: 'playlistID',
+  bag: 'bag',
+  cursor: 'cursor',
+  currentID: 'currentID',
+  lastPlayedID: 'lastPlayedID',
+  history: 'history',
+  needsNext: 'needsNext',
+  youtubeURL: 'youtubeURL',
+  settings: 'settings',
+  version: 'version',
+  sessions: 'sessions',
+  active: 'active',
+  calendarDeletions: 'calendarDeletions',
+  minutes: 'minutes',
+  pauseSound: 'pauseSound',
+  dailyGoalMin: 'dailyGoalMin',
+  calendarEnabled: 'calendarEnabled',
+  calendarID: 'calendarID',
+  numberOfLoops: 'numberOfLoops',
+  outputMuted: 'outputMuted',
+  outputGain: 'outputGain',
+  id: 'id',
+  title: 'title',
+  artist: 'artist',
+  license: 'license',
+  source: 'source'
+});
+export const Sounds = Object.freeze({
+  white: 'white',
+  pink: 'pink',
+  brown: 'brown',
+  music: 'music',
+  youtube: 'youtube',
+  silent: 'silent'
+});

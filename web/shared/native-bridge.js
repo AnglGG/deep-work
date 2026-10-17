@@ -1,3 +1,4 @@
+import { Channels } from './protocol.js';
 export function createNativeBridge(host) {
   let lastStatus = '';
   const has = (channel) => Boolean(host.webkit?.messageHandlers?.[channel]);
@@ -6,8 +7,8 @@ export function createNativeBridge(host) {
   }
   function status(value) {
     const serialized = JSON.stringify(value);
-    if (has('store') && serialized !== lastStatus) {
-      post('status', value);
+    if (has(Channels.store) && serialized !== lastStatus) {
+      post(Channels.status, value);
       lastStatus = serialized;
     }
   }

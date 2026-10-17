@@ -12,7 +12,7 @@ final class CalendarController: CalendarHandling {
     private var allowed: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
     func handle(_ request: [String: Any], reply: @escaping ([String: Any]) -> Void) {
         let action = request["action"] as? String ?? ""
-        if action == "configure", request["ask"] as? Bool == true {
+        if action == CalendarAction.configure.rawValue, request["ask"] as? Bool == true {
             if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
                 eventStore.requestFullAccessToEvents { _, _ in
                     Task { @MainActor in
@@ -29,7 +29,7 @@ final class CalendarController: CalendarHandling {
             return
         }
         do {
-            if action == "configure" {
+            if action == CalendarAction.configure.rawValue {
                 let calendars = eventStore.calendars(for: .event).filter { $0.allowsContentModifications }.map {
                     ["id": $0.calendarIdentifier, "title": $0.title, "source": $0.source.title]
                 }
@@ -44,7 +44,7 @@ final class CalendarController: CalendarHandling {
             }
             let reference = session["calendarEvent"] as? [String: String] ?? [:]
             let calendarID =
-                action == "save"
+                action == CalendarAction.save.rawValue
                 ? (session["calendarTarget"] as? String ?? reference["calendarID"] ?? "")
                 : (reference["calendarID"] ?? session["calendarTarget"] as? String ?? "")
             let marker = URL(string: "deepwork://session/\(id)")!
@@ -69,11 +69,11 @@ final class CalendarController: CalendarHandling {
                     end: max(end, start.addingTimeInterval(1)).addingTimeInterval(1), calendars: nil)
                 found = eventStore.events(matching: predicate).first { $0.url == marker }
             }
-            if action == "exists" {
+            if action == CalendarAction.exists.rawValue {
                 reply(["exists": found != nil])
                 return
             }
-            if action == "delete" {
+            if action == CalendarAction.delete.rawValue {
                 if found == nil && !calendarID.isEmpty && eventStore.calendar(withIdentifier: calendarID) == nil {
                     throw CalendarSession.failure("el calendario no existe; el borrado queda pendiente.")
                 }

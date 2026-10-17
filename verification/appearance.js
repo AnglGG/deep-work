@@ -14,10 +14,17 @@ try {
   check('Objective has an accessible name',Boolean(document.querySelector('label[for=objective]')));
   document.getElementById('objective').value='Concentrarme en una sola cosa';
   document.getElementById('start').click();await wait(150);
+  document.getElementById('pause').click();await wait(350);
+  const pausedClock=getComputedStyle(document.getElementById('clock'));
+  const pauseRatio=contrast(pausedClock.color,value('--bg'));
+  check('Paused clock meets large text contrast',pauseRatio>=3&&Number(pausedClock.opacity)===1);
   document.getElementById('finish').click();await wait(150);
   check('Review is usable in this theme',document.getElementById('review').open&&!document.getElementById('continue-working').hidden);
+  const quality=[...document.querySelectorAll('.quality button')].map(b=>getComputedStyle(b));
+  check('All review answers carry equal visual weight',quality.every(s=>s.backgroundColor===quality[0].backgroundColor&&s.color===quality[0].color&&s.fontWeight===quality[0].fontWeight));
+  check('Review explains one-click saving',document.getElementById('review-hint').textContent==='Elige para guardar'&&document.querySelector('.quality').getAttribute('aria-describedby')==='review-hint');
   const placeholder=getComputedStyle(document.getElementById('result'),'::placeholder');
   const placeholderRatio=contrast(placeholder.color,value('--soft'));
   check('Review placeholder meets AA contrast',placeholderRatio>=4.5&&Number(placeholder.opacity)===1);
-  return {passed:checks.every(c=>c.passed),checks,theme:dark?'dark':'light',secondaryContrast:ratio,placeholderContrast:placeholderRatio};
+  return {passed:checks.every(c=>c.passed),checks,theme:dark?'dark':'light',secondaryContrast:ratio,placeholderContrast:placeholderRatio,pausedClockContrast:pauseRatio};
 }catch(error){return {passed:false,checks,error:String(error)};}

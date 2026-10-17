@@ -1,3 +1,4 @@
+import { Channels, CalendarActions, StateKeys } from '../shared/protocol.js';
 import { retargetPending, pendingSessions, eventSession } from './calendar.js';
 export function createCalendarClient({
   state,
@@ -17,13 +18,13 @@ export function createCalendarClient({
   function calendarRequest(action, extra = {}) {
     const run = () =>
       new Promise((resolve) => {
-        if (!bridge.has('calendar')) {
+        if (!bridge.has(Channels.calendar)) {
           resolve({ error: 'disponible en la app del Mac.' });
           return;
         }
         const requestId = ++calendarSequence;
         calendarWaiters.set(requestId, resolve);
-        bridge.post('calendar', { action, requestId, ...extra });
+        bridge.post(Channels.calendar, { [StateKeys.action]: action, [StateKeys.requestId]: requestId, ...extra });
       });
     const result = calendarChain.then(run);
     calendarChain = result.catch(() => {});
@@ -37,7 +38,7 @@ export function createCalendarClient({
   }
 
   async function configureCalendar(ask = false) {
-    const result = await calendarRequest('configure', {
+    const result = await calendarRequest(CalendarActions.configure, {
       ask,
       calendarID: state.settings.calendarID || ''
     });
@@ -70,7 +71,7 @@ export function createCalendarClient({
         do {
           calendarAgain = false;
           for (const deletion of [...state.calendarDeletions]) {
-            const result = await calendarRequest('delete', { session: deletion });
+            const result = await calendarRequest(CalendarActions.delete, { session: deletion });
             if (result.error) {
               calendarNotice('No se pudo eliminar de Calendario: ' + result.error);
               continue;
@@ -98,7 +99,7 @@ export function createCalendarClient({
             // Preserve the original destination of an attempted save, to find it after a crash.
             Object.assign(session, eventSession(session, state.settings.calendarID));
             persist();
-            const result = await calendarRequest('save', { session });
+            const result = await calendarRequest(CalendarActions.save, { session });
             if (result.error) {
               calendarNotice('No se pudo guardar en Calendario: ' + result.error);
               continue;

@@ -24,6 +24,8 @@ try {
   check('Session starts and countdown advances',deepWork.state.active.phase==='running'&&$('clock').textContent!=='25:00');
   check('Audio starts with the session',deepWork.audio.playing&&deepWork.audio.state==='running');
   check('Elapsed indicator was removed',!$('elapsed-indicator')&&!$('theme'));
+  // Start intentionally focuses Pause. Idle fading now requires leaving the controls.
+  document.activeElement.blur();
   await wait(2700);
   check('Controls fade out while working',document.body.dataset.idle==='true');
   document.dispatchEvent(new MouseEvent('mousemove'));

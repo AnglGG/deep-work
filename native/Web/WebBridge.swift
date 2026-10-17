@@ -1,7 +1,9 @@
 import WebKit
+import OSLog
 
 @MainActor
 final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    private static let logger = Logger(subsystem: "DeepWork", category: "Storage")
     let webView: WKWebView
     private let audio: LocalAudioController
     private let youtube: YouTubeAudioController
@@ -12,7 +14,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private var phase = "ready"
     private var clockTimer: Timer?
     var onImportRequest: () -> Void = {}
-    var onStatus: ([String: Any]) -> Void = { _ in }
+    var onStatus: (NativeStatus) -> Void = { _ in }
     var onLoaded: (() -> Void)?
 
     init(
@@ -37,14 +39,14 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         config.mediaTypesRequiringUserActionForPlayback = []
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
-        for name in ["store", "status", "audio", "calendar"] { controller.add(self, name: name) }
+        for channel in BridgeChannel.allCases { controller.add(self, name: channel.rawValue) }
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
         audio.onChange = { [weak self] _ in
             guard let self, !self.usingYouTube else { return }
             self.publishAudio()
         }
-        youtube.onChange = { [weak self] info in
+        youtube.onChange = { [weak self] _ in
             guard let self else { return }
             if self.usingYouTube { self.publishAudio() }
         }
@@ -72,7 +74,13 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             [weak self] _, _ in
             // Persist synchronously before acknowledging termination to macOS.
             self?.webView.evaluateJavaScript("JSON.stringify(window.deepWork?.state)") { [weak self] result, _ in
-                if let text = result as? String { try? self?.stateStore.write(text) }
+                if let text = result as? String {
+                    do { try self?.stateStore.write(text) } catch {
+                        Self.logger.error("Failed to persist state before termination: \(error.localizedDescription, privacy: .public)")
+                        self?.webView.evaluateJavaScript(
+                            "window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil)
+                    }
+                }
                 completion()
             }
         }
@@ -87,12 +95,12 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
     func publishAudio() {
         var info = usingYouTube ? youtube.snapshot : audio.snapshot
-        info["requestId"] = audioRequestID
+        info[StateKey.requestId.rawValue] = audioRequestID
         callWeb("audioStatus", value: info)
     }
-    func handleAudio(_ request: [String: Any]) {
-        if request["sound"] as? String == "youtube" {
-            if !usingYouTube { audio.handle(["action": "pause"]) }
+    func handleAudio(_ request: AudioRequest) {
+        if request.sound == "youtube" {
+            if !usingYouTube { audio.handle(AudioRequest(action: .pause)) }
             usingYouTube = true
             youtube.handle(request)
         } else {
@@ -110,40 +118,42 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 callWeb(
                     "musicImported",
                     value: [
-                        "trackID": id,
+                        StateKey.trackID.rawValue: id,
                         "message": result.rejected.isEmpty
                             ? "Música añadida al Mac." : "Música añadida. Algunos archivos no se pudieron leer.",
                     ])
             }
         } catch {
             var info = audio.snapshot
-            info["error"] = "No se ha podido añadir la música. Elige archivos MP3, M4A o WAV sin protección."
+            info[StateKey.error.rawValue] = "No se ha podido añadir la música. Elige archivos MP3, M4A o WAV sin protección."
             callWeb("audioStatus", value: info)
         }
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame else { return }
-        if message.name == "calendar", let request = message.body as? [String: Any] {
+        if message.name == BridgeChannel.calendar.rawValue, let request = message.body as? [String: Any] {
             calendar.handle(request) { [weak self] result in
                 var response = result
-                response["requestId"] = request["requestId"]
+                response[StateKey.requestId.rawValue] = request[StateKey.requestId.rawValue]
                 self?.callWeb("calendarResult", value: response)
             }
             return
         }
-        if message.name == "audio", let request = message.body as? [String: Any] {
-            audioRequestID = request["requestId"] as? Int ?? audioRequestID
-            if request["action"] as? String == "import" { onImportRequest() } else { handleAudio(request) }
+        if message.name == BridgeChannel.audio.rawValue, let body = message.body as? [String: Any] {
+            let request = AudioRequest(body)
+            audioRequestID = request.requestId ?? audioRequestID
+            if request.action == .import { onImportRequest() } else { handleAudio(request) }
             return
         }
-        if message.name == "store", let text = message.body as? String {
+        if message.name == BridgeChannel.store.rawValue, let text = message.body as? String {
             do { try stateStore.write(text) } catch {
                 webView.evaluateJavaScript(
                     "window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil)
             }
-        } else if message.name == "status", let info = message.body as? [String: Any] {
-            phase = info["phase"] as? String ?? "ready"
-            onStatus(info)
+        } else if message.name == BridgeChannel.status.rawValue, let info = message.body as? [String: Any] {
+            let status = NativeStatus(info)
+            phase = status.phase
+            onStatus(status)
         }
     }
     func webView(
@@ -170,7 +180,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if self.usingYouTube {
-                    if self.youtube.snapshot["connected"] as? Bool == true { self.youtube.handle(["action": "status"]) }
+                    if self.youtube.snapshot[StateKey.connected.rawValue] as? Bool == true { self.youtube.handle(AudioRequest(action: .status)) }
                 } else {
                     self.publishAudio()
                 }

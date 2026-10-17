@@ -19,7 +19,7 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         let originalName: String?
 
         var publicValue: [String: Any] {
-            ["id": id, "title": title, "artist": artist, "license": license, "source": source]
+            [StateKey.id.rawValue: id, StateKey.title.rawValue: title, StateKey.artist.rawValue: artist, StateKey.license.rawValue: license, StateKey.source.rawValue: source]
         }
     }
 
@@ -39,12 +39,12 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
 
     var snapshot: [String: Any] {
         [
-            "playing": player?.isPlaying ?? false, "sound": sound, "volume": volume,
-            "trackID": trackID, "trackName": selectedTrack?.title ?? "",
-            "tracks": tracks.map(\.publicValue), "currentTime": player?.currentTime ?? 0,
-            "duration": player?.duration ?? 0, "error": lastError, "engine": "native",
-            "numberOfLoops": player?.numberOfLoops ?? 0, "outputMuted": outputMuted,
-            "outputGain": player?.volume ?? outputGain,
+            StateKey.playing.rawValue: player?.isPlaying ?? false, StateKey.sound.rawValue: sound, StateKey.volume.rawValue: volume,
+            StateKey.trackID.rawValue: trackID, StateKey.trackName.rawValue: selectedTrack?.title ?? "",
+            StateKey.tracks.rawValue: tracks.map(\.publicValue), StateKey.currentTime.rawValue: player?.currentTime ?? 0,
+            StateKey.duration.rawValue: player?.duration ?? 0, StateKey.error.rawValue: lastError, StateKey.engine.rawValue: "native",
+            StateKey.numberOfLoops.rawValue: player?.numberOfLoops ?? 0, StateKey.outputMuted.rawValue: outputMuted,
+            StateKey.outputGain.rawValue: player?.volume ?? outputGain,
         ]
     }
 
@@ -76,39 +76,38 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
     private var indexURL: URL { directory.appendingPathComponent("music-index.json") }
     private var selectedTrack: Track? { tracks.first { $0.id == trackID } }
 
-    func handle(_ message: [String: Any]) {
-        let action = message["action"] as? String ?? "status"
-        if action != "status" { lastError = "" }
+    func handle(_ message: AudioRequest) {
+        if message.action != .status { lastError = "" }
         defer { emit() }
         do {
-            switch action {
-            case "status": break
-            case "play":
-                let requestedSound = message["sound"] as? String ?? sound
+            switch message.action {
+            case .status: break
+            case .play:
+                let requestedSound = message.sound ?? sound
                 guard ["white", "pink", "brown", "music"].contains(requestedSound) else {
                     throw failure("Sonido desconocido: \(requestedSound).")
                 }
-                if let requestedVolume = message["volume"] as? NSNumber { setVolume(requestedVolume.doubleValue) }
-                let suppliedID = message["trackID"] as? String ?? ""
+                if let requestedVolume = message.volume { setVolume(requestedVolume) }
+                let suppliedID = message.trackID ?? ""
                 let requestedID = suppliedID.isEmpty ? trackID : suppliedID
                 if requestedSound != sound || (requestedSound == "music" && requestedID != trackID) || player == nil {
                     try replacePlayer(sound: requestedSound, trackID: requestedID, playing: true)
                 } else if player?.play() != true {
                     throw failure("No se pudo iniciar la reproducción.")
                 }
-            case "pause": player?.pause()
-            case "stop":
+            case .pause: player?.pause()
+            case .stop:
                 player?.stop()
                 player?.currentTime = 0
-            case "volume":
-                guard let value = message["volume"] as? NSNumber else { throw failure("Falta el volumen.") }
-                setVolume(value.doubleValue)
-            case "select":
-                guard let id = message["trackID"] as? String else { throw failure("Falta la pista.") }
+            case .volume:
+                guard let value = message.volume else { throw failure("Falta el volumen.") }
+                setVolume(value)
+            case .select:
+                guard let id = message.trackID else { throw failure("Falta la pista.") }
                 try replacePlayer(sound: "music", trackID: id, playing: player?.isPlaying ?? false)
-            case "next", "previous":
-                try moveTrack(by: action == "next" ? 1 : -1, playing: player?.isPlaying ?? false)
-            default: throw failure("Acción de audio desconocida: \(action).")
+            case .next, .previous:
+                try moveTrack(by: message.action == .next ? 1 : -1, playing: player?.isPlaying ?? false)
+            default: throw failure("Acción de audio desconocida: \(message.actionName).")
             }
         } catch {
             lastError = error.localizedDescription
@@ -182,7 +181,7 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         let manifestURL = bundledDirectory.appendingPathComponent("manifest.json")
         var metadata: [[String: Any]] = []
         if let data = try? Data(contentsOf: manifestURL), let value = try? JSONSerialization.jsonObject(with: data) {
-            metadata = (value as? [[String: Any]]) ?? (value as? [String: Any])?["tracks"] as? [[String: Any]] ?? []
+            metadata = (value as? [[String: Any]]) ?? (value as? [String: Any])?[StateKey.tracks.rawValue] as? [[String: Any]] ?? []
         }
         for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             guard ["mp3", "m4a", "wav"].contains(url.pathExtension.lowercased()),
@@ -192,9 +191,9 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
             tracks.append(
                 Track(
                     id: "bundled:" + url.lastPathComponent, file: url.lastPathComponent,
-                    title: info["title"] as? String ?? url.deletingPathExtension().lastPathComponent,
-                    artist: info["artist"] as? String ?? "", license: info["license"] as? String ?? "",
-                    source: info["source"] as? String ?? "", originalName: nil))
+                    title: info[StateKey.title.rawValue] as? String ?? url.deletingPathExtension().lastPathComponent,
+                    artist: info[StateKey.artist.rawValue] as? String ?? "", license: info[StateKey.license.rawValue] as? String ?? "",
+                    source: info[StateKey.source.rawValue] as? String ?? "", originalName: nil))
         }
     }
 

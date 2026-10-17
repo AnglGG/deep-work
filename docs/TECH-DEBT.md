@@ -56,7 +56,7 @@ Fase 1 conservada como baseline. El encargo web de fases 2–5 autorizó: organi
 ## Límites de la extracción web
 
 - Contrato global y estado mutable expuesto: conservados deliberadamente para Swift y verification; no los consumen los núcleos puros.
-- Algunas factories tienen una lista amplia de callbacks por la coordinación heredada del render. No hay service locator ni DI container. Reducir esa superficie es deuda de simplicidad; no justifica cambiar comportamiento en esta iteración.
+- Algunas vistas conservan una lista amplia de callbacks por la coordinación heredada del render. La ronda 1 reduce sesión a adapters de dominio y sonido a un único onChange, sin service locator ni DI container. Cualquier reducción adicional debe conservar el orden de efectos caracterizado.
 - El generador WebAudio sigue en el adaptador de sonido, con su algoritmo original; el audio nativo y EventKit siguen en Swift, ahora separados por dominio y con el fixture fuera de Calendar.
 - El ajuste mínimo de `native/main.swift` sirve módulos desde el bundle y sincroniza el arranque de verify. La continuación nativa extrae ese handler a Web/ y organiza las responsabilidades restantes.
 
@@ -73,3 +73,40 @@ Fase 1 conservada como baseline. El encargo web de fases 2–5 autorizó: organi
 | NAT-07 | La suite completa del 2026-10-17 (`verification/runtime/20261017-160140-071182/native-audio`) falló una vez en «white: real native playback clock advances with volume zero» con «No se pudo iniciar la reproducción.» (bundled:A.wav). El mismo binario pasó el grupo aislado 3 veces (42 checks). | Intermitencia probable de AVAudioPlayer al arrancar bajo la carga de la suite completa; no se ha demostrado la causa ni cambiado tiempos o reintentos. Abierta. |
 
 Estos registros son observaciones o hipótesis explícitas, no autorización para corregir comportamiento. La suite offline no cubre EventKit/YouTube reales, paneles de archivos ni errores reales de disco.
+
+
+## Ronda 1: módulos web más profundos
+
+- Q1 resuelto como estructura: eliminado `selectionPlan.play`, muerto porque la selección debe volver a consultar la fase después de pausar sonido. La prueba conserva esa reentrada.
+- Q2 resuelto como conducta en commit propio: `discardReview` comprueba active antes de construir discarded/leer el borrador. Prueba roja anterior al cambio y verde posterior; tras la extracción recibe el borrador como argumento y no consulta el DOM.
+- C1 resuelto en este alcance: sesión dueña del fin/checkpoint y alternancia de pausa; adapters con nombre de dominio, snapshots y pruebas con reloj falso. La compatibilidad conserva helpers de observación/checkpoint además de las acciones; no se oculta el store mutable público ni se cambia el protocolo.
+- C3 aplicado: intención y estado de peticiones localizados, engines NativeBridge/WebAudio y un único aviso de cambio. El alcance parcial/completo del aviso conserva el orden de efectos y los renders que pueden provocar fin; no se agrupan ni difieren peticiones nativas.
+- C5 aplicado: retirados aliases globales sin consumidores, dayKey/days y escritura directa de volumen en main (la pinta sound-view). Se preservan state, $, animateDial, nativeAudio, source, audioContext, nativePause y deepWork.
+- **WEB-05 — duplicación de ruido, pendiente deliberadamente**: `web/sound/web-audio-engine.js:4` y `native/Audio/audio.swift:290` generan ruido/normalizan el bucle por separado. No unificar en esta ronda; exigir equivalencia de señal y decisión de ownership antes de moverlo. No hay defecto de señal demostrado.
+- Pruebas detectaron y corrigieron durante el refactor la captura prematura de `Date.now` (`session-actions.js:4`): ocultaba el avance de reloj de verification. Fallo de core conservado en `20261017-172016-947425`; repetición de core/motion verde en `20261017-172053-852962`. Hay regresión unitaria dedicada; no es una rareza de producto aceptada.
+
+WEB-01–04 y NAT-01–07 permanecen abiertas sin cambiar conducta, tiempos ni reintentos. Protocolo web↔native, diccionarios y Swift quedan para ronda 2. La suite silenciosa sigue sin acreditar YouTube/EventKit reales, salida audible ni app instalada. La generación WebAudio se ha movido literalmente; la suite nativa ejercita el engine NativeBridge y los tests unitarios usan un engine local falso, sin afirmar una escucha o ejecución WebAudio real.
+
+
+## Ronda 2: protocolo tipado y YouTube — 17/10/2026
+
+- Q-Swift resuelta como estructura: argumento de callback sin uso eliminado y `self.` redundantes retirados solo fuera de closures que los necesitan.
+- Q-Conducta resuelta en commit propio: el cierre captura el error de StateStore y emite storage-result antes de invocar completion, igual que la escritura del bridge. Guarda léxica y build; no se ha provocado un fallo real de disco durante la terminación y no se afirma que el aviso llegue a ser visible antes de salir.
+- C2 resuelta para los consumidores solicitados: vocabulario JS/Swift común; AudioRequest/NativeStatus/StatusTrack/Command/YouTubeRestore tipados. El decode conserva defaults y el error original de acciones desconocidas. StatusBar, Notch, Audio y YouTube ya no reciben el diccionario del bridge. Snapshots de salida y Calendar siguen usando diccionarios para el wire existente; no se anuncia una migración completa de state.json ni del contrato Calendar.
+- Conducta separada C2: el optional de volumen del reproductor ya no se fuerza al construir comandos. Ausente o no finito → 20; válido → mismo valor. Tres checks Swift lo protegen. El primer intento de prueba falló por no existir aún commandVolume (compilación), no fue una reproducción ejecutable del crash anterior.
+- C4 resuelta en este alcance: verbos de dominio en YouTubePlayback, snapshots tipados y JS IFrame encapsulado en YouTubePlayer. Segundo adapter en memoria, Queue pura y políticas de restore ejercitadas sin WKWebView. El permiso de ejecutar comandos embebidos sigue limitado al adapter con API embebida.
+- Nueva obligación de mantenimiento: los vocabularios JS/Swift se mantienen manualmente y un contrato léxico comprueba sus conjuntos y las claves reales del status. Esa guarda no demuestra compatibilidad semántica por sí sola; los casos Swift y WKWebView cubren defaults y recorrido funcional.
+- WEB-04, NAT-04 y NAT-07 siguen abiertas. El fake facilita investigar orden de snapshots, pero no reproduce la latencia real de WebKit ni demuestra la hipótesis de NAT-04. No se cambian temporizadores, reintentos ni timeouts. Los resultados observados y cualquier intermitencia de esta ronda constan en RESULTS.
+
+Se mantienen los límites de integración: sin YouTube/EventKit reales, app instalada, escucha física, paneles con foco ni errores reales de disco. Ninguna candidata se ha descartado por deletion test en esta ronda; los límites dinámicos restantes se conservan por alcance y compatibilidad.
+
+
+Resultado observado de cierre: build y suite final sobre `26b778b`, código 0 y 456 checks, `verification/runtime/20261017-175715-278076/`. Sin reproducción de NAT-07 o WEB-04; no se cierran por ausencia de fallo. Cierre documentado después de la verificación; sin cambios de producto posteriores.
+
+## Ronda 3: diseño y restos técnicos — 17/10/2026
+
+- Hallazgos 1–8 de DESIGN-REVIEW resueltos, con sus commits y pruebas en ese informe y en RESULTS. No se cambian los núcleos puros, state.json ni el contrato `window.deepWork`.
+- **R1 resuelto · `1e324df`**: `CalendarChoice` decodifica los campos existentes del protocolo, descarta destinos sin ID/título válido y conserva la selección anterior, preferencia Google y fallback. Sin forced unwraps; si no queda destino válido devuelve el error de calendario existente. Pruebas Foundation sin UI en `native-policy`.
+- **R2 resuelto · `0257467`**: el catch de escritura al terminar registra el error mediante `Logger` (subsistema DeepWork, categoría Storage), además del evento existente, y mantiene completion sin esperas ni reintentos. Build y guarda de terminación comprobados; no se provocó un fallo real de disco ni se observó el mensaje en Console.
+- WEB-04 y NAT-07 siguen abiertas; esta ronda no modifica tiempos ni reintentos. Se conservan las demás deudas ajenas al encargo.
+- Límite de verificación: las ventanas ocultas mantienen `activeElement` pero no `:focus-within`/`:focus-visible`. Los tests de foco y radios actúan con JS dentro de la página. Calendario emula la regla CSS de foco de producción para inspeccionar su outline; no acredita Tab físico ni VoiceOver. Las capturas del notch son offscreen y no prueban hover o hardware real.
