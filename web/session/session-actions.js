@@ -106,6 +106,8 @@ export function createSessionActions({
     if (record.calendarEvent || record.calendarPending) state.calendarDeletions.push(structuredClone(record));
     state.sessions.splice(index, 1);
     state.active = { ...record, reviewDraft: record.result || '', phase: 'paused', since: null };
+    // A resumed block ends again later; retain endedAt only on the saved/tombstone record.
+    delete state.active.endedAt;
     if ((await persist()) === false) {
       closing = false;
       state.active = null;

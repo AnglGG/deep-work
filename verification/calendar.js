@@ -72,8 +72,10 @@ try{
   const closed=deepWork.state.sessions[0], createsBeforeUndo=(await inspect()).creates;
   $('undo').click();await idle();
   check('Undo close compensates the linked Calendar event',deepWork.state.active?.phase==='paused'&&deepWork.state.active.id===closed.id&&deepWork.state.active.reviewDraft==='Borrador terminado'&&!(await inspect()).events[closed.id]&&deepWork.state.calendarDeletions.length===0);
-  $('finish').click();await idle();
+  $('pause').click();await wait(80);$('finish').click();await idle();
   check('Refinishing restores one event with the same session ID',Boolean((await inspect()).events[closed.id])&&(await inspect()).creates===createsBeforeUndo+1&&deepWork.state.sessions.filter(s=>s.id===closed.id).length===1);
+  const refinished=deepWork.state.sessions.find(record=>record.id===closed.id);
+  check('Refinished event uses the new close date after resuming',new Date(refinished.endedAt)>new Date(closed.endedAt)&&(await inspect()).events[closed.id].end===refinished.endedAt);
   // Leave a pending save to exercise launch retry in the next process.
   await fixture({allowed:false});{const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}save('Pendiente al reiniciar');await idle();await fixture({allowed:true});
   deepWork.checkpoint();

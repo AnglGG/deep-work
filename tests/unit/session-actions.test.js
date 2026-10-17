@@ -78,7 +78,10 @@ test('Undo restores paused time and note and queues the linked calendar event fo
   assert.equal(f.state.active.elapsedMs, 2000); assert.equal(f.state.active.reviewDraft, 'Mi nota');
   assert.equal(f.state.sessions.length, 0); assert.equal(f.state.calendarDeletions.length, 1);
   assert.equal(f.state.calendarDeletions[0].calendarEvent.eventID, 'event');
+  f.at(20000); f.actions.resume(); f.at(25000);
   await f.actions.finish(); assert.equal(f.state.sessions.length, 1); assert.equal(f.state.sessions[0].id, saved.id);
+  assert.equal(f.state.sessions[0].elapsedMs, 7000);
+  assert.equal(f.state.sessions[0].endedAt, '1970-01-01T00:00:25.000Z');
 });
 test('tick uses supplied time, strict 15-second checkpoint and keeps active identity', async () => {
   const f = fixture(); f.actions.start(''); const active = f.state.active;
