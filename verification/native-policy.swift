@@ -33,6 +33,24 @@ struct NativePolicyVerification {
         check(commandState.commandVolume == 20, "Non-finite player volume keeps commands safe")
         commandState.volume = 37
         check(commandState.commandVolume == 37, "Valid player volume is unchanged")
+        let controller = YouTubeAudioController(playback: YouTubePlayback(
+            connectionTimeout: 18, load: { _ in }, evaluate: { _, reply in reply(nil, nil) }, stop: {}))
+        let playlistID = "PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi"
+        controller.restore(YouTubeRestore(["youtubeIndex": 2, "youtubeTime": 42,
+            "youtubeShuffle": ["playlistID": playlistID, "bag": ["a", "b", "c"], "cursor": 99,
+                               "currentID": "b", "lastPlayedID": "a", "history": ["a"], "sessionID": "s"]]))
+        let snapshot = controller.snapshot
+        let shuffled = snapshot["shuffle"] as? [String: Any]
+        check(snapshot["playlistIndex"] as? Int == 2 && snapshot["resumeTime"] as? Double == 42
+              && shuffled?["cursor"] as? Int == 3 && shuffled?["currentID"] as? String == "b",
+              "Restore retains position and IDs while clamping permutation cursor")
+        controller.restore(YouTubeRestore(["youtubeShuffle": ["playlistID": playlistID, "bag": ["a", "a"], "cursor": 1]]))
+        let duplicate = controller.snapshot["shuffle"] as? [String: Any]
+        check((duplicate?["bag"] as? [String])?.isEmpty == true && duplicate?["cursor"] as? Int == 0,
+              "Restore rejects duplicate saved IDs before clamping cursor")
+        controller.restore(YouTubeRestore(["youtubeShuffle": ["playlistID": "different", "bag": ["x"]]]))
+        check(((controller.snapshot["shuffle"] as? [String: Any])?["bag"] as? [String])?.isEmpty == true,
+              "Restore ignores another playlist permutation")
         let result: [String: Any] = ["passed": checks.allSatisfy { $0["passed"] as? Bool == true }, "checks": checks]
         try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
