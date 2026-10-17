@@ -1,14 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const vm = require('node:vm');
-const fs = require('node:fs');
-const source = fs.readFileSync('web/app.js','utf8');
-function load(nativeState,stored) {
-  const context = vm.createContext({window:{__NATIVE_STATE__:nativeState}, localStorage:{getItem:()=>stored}, structuredClone, SOUND_NAMES:{white:'White',music:'Music'}});
-  const start=source.indexOf('const initial =');
-  const end=source.indexOf('let lastProgress');
-  return vm.runInContext(source.slice(start,end)+'\nstate;', context);
-}
+const {loadState} = require('../../web/state/store.js');
+const load = (nativeState, stored) => loadState(nativeState, () => stored);
 test('native state takes precedence; migration fills defaults and pauses unattended running time', () => {
   const state=load({settings:{minutes:37,theme:'dark',sound:'music'},sessions:[],active:{phase:'running',since:123,elapsedMs:42}},'{"settings":{"minutes":90}}');
   assert.equal(state.settings.minutes,37);

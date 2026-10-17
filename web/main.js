@@ -1,27 +1,20 @@
+import {createStore} from './state/store.js';
+import {createNativeBridge} from './shared/native-bridge.js';
 import {hm, recordFormat, clockText} from './shared/format.js';
 'use strict';
 const $ = id => document.getElementById(id);
-const native = Boolean(window.webkit?.messageHandlers?.store);
+const bridge = createNativeBridge(window);
+const native = bridge.has('store');
 const STEPS = [25,45,60,90];
 const SOUND_NAMES = {brown:'Ruido marrón',pink:'Ruido rosa',white:'Ruido blanco',music:'Música',youtube:'YouTube',silent:'Silencio'};
-const initial = {version:1,settings:{minutes:45,sound:'white',trackID:'',youtubeURL:'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',volume:20,pauseSound:true,dailyGoalMin:180,calendarEnabled:false,calendarID:""},sessions:[],active:null};
-let state;
-try { state = window.__NATIVE_STATE__ || JSON.parse(localStorage.getItem('deep-work-v1')) || structuredClone(initial); }
-catch { state = structuredClone(initial); }
-state.settings = {...initial.settings,...state.settings};
-delete state.settings.theme;
-if(!Number.isInteger(state.settings.minutes)||state.settings.minutes<1||state.settings.minutes>1440)state.settings.minutes=45;
-if(!SOUND_NAMES[state.settings.sound]) state.settings.sound = 'white';
-state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
-// A crash or a quit must never turn an unattended night into focused time.
-if(state.active?.phase === 'running') { state.active.phase='paused';state.active.since=null; }
+const {state, persist} = createStore({nativeState:window.__NATIVE_STATE__, storage:localStorage, bridge, notify});
 let lastProgress=0, lastCheckpoint=Date.now(), audioContext, source, gain, lastNativeStatus='', idleTimer, durationEditor=null, durationErrorTimer, clockHovered=false, clockFocused=false;
 const buffers = {};
-const nativeAudio=Boolean(window.webkit?.messageHandlers?.audio);
+const nativeAudio=bridge.has('audio');
 let playAfterConnect=false;
 let audioRequest=0, pendingPlayback=null, nativePlayback={playing:false,tracks:[],trackID:'',trackName:'',volume:20,error:'',currentTime:0,duration:0};
 function isPlaying(){return nativeAudio?(pendingPlayback??nativePlayback.playing):Boolean(source);}
-function requestAudio(action,extra={}){if(nativeAudio)window.webkit.messageHandlers.audio.postMessage({action,sound:state.settings.sound,volume:state.settings.volume,trackID:state.settings.trackID,playlistURL:state.settings.youtubeURL,sessionID:state.active?.id||'',requestId:++audioRequest,...extra});}
+function requestAudio(action,extra={}){if(nativeAudio)bridge.post('audio', {action,sound:state.settings.sound,volume:state.settings.volume,trackID:state.settings.trackID,playlistURL:state.settings.youtubeURL,sessionID:state.active?.id||'',requestId:++audioRequest,...extra});}
 function audioStatus(info){
   if(info.requestId&&info.requestId<audioRequest)return;
   pendingPlayback=null;nativePlayback={...nativePlayback,...info};
@@ -71,13 +64,12 @@ function selectTrack(id){state.settings.trackID=id;requestAudio('select',{trackI
 function changeTrack(direction){requestAudio(direction);}
 
 // Calendar operations are serialized. Pending writes and deletion tombstones survive a crash.
-state.calendarDeletions = Array.isArray(state.calendarDeletions) ? state.calendarDeletions : [];
 let calendarSequence=0, calendarChain=Promise.resolve(), calendarWaiters=new Map(), calendarOptions=[], calendarSyncing=false, calendarAgain=false, calendarCompletion=Promise.resolve();
 function calendarRequest(action,extra={}){
   const run=()=>new Promise(resolve=>{
-    if(!window.webkit?.messageHandlers?.calendar){resolve({error:'disponible en la app del Mac.'});return;}
+    if(!bridge.has('calendar')){resolve({error:'disponible en la app del Mac.'});return;}
     const requestId=++calendarSequence;calendarWaiters.set(requestId,resolve);
-    window.webkit.messageHandlers.calendar.postMessage({action,requestId,...extra});
+    bridge.post('calendar', {action,requestId,...extra});
   });
   const result=calendarChain.then(run);calendarChain=result.catch(()=>{});return result;
 }
@@ -164,13 +156,6 @@ function recentObjectives(){
   const objectives=[...new Set(state.sessions.map(s=>s.objective).filter(Boolean))].slice(0,8);
   $('recent-objectives').replaceChildren(...objectives.map(value=>Object.assign(document.createElement('option'),{value})));
 }
-function persist(){
-  try {
-    const serialized=JSON.stringify(state);
-    if(native) window.webkit.messageHandlers.store.postMessage(serialized);
-    else localStorage.setItem('deep-work-v1',serialized);
-  } catch { notify('No se ha podido guardar. Mantén la app abierta.'); }
-}
 window.addEventListener('storage-result',event=>{if(event.detail) notify('No se ha podido guardar. Mantén la app abierta.');});
 
 function elapsed(at=Date.now()) {const a=state.active;return a ? Math.min(a.targetMs,a.elapsedMs+(a.phase==='running'?Math.max(0,at-a.since):0)) : 0;}
@@ -208,7 +193,7 @@ function sendNative(remaining,today){
     interruptions:a?.interruptions||0,audio:isPlaying(),worked,sound:state.settings.sound,volume:state.settings.volume,trackName:nativePlayback.trackName,tracks:nativePlayback.tracks,trackID:state.settings.trackID,audioError:Boolean(nativePlayback.error)
   };
   const serialized=JSON.stringify(status);
-  if(native&&serialized!==lastNativeStatus){window.webkit.messageHandlers.status.postMessage(status);lastNativeStatus=serialized;}
+  bridge.status(status);
 }
 function renderClock(){
   const a=state.active, remaining=a?Math.max(0,a.targetMs-elapsed()):state.settings.minutes*60000;

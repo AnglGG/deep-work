@@ -1,0 +1,36 @@
+const initial = {version:1,settings:{minutes:45,sound:'white',trackID:'',youtubeURL:'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',volume:20,pauseSound:true,dailyGoalMin:180,calendarEnabled:false,calendarID:""},sessions:[],active:null};
+
+export function loadState(nativeState, readStored) {
+  let state;
+  try {
+    state = nativeState || JSON.parse(readStored()) || structuredClone(initial);
+  } catch {
+    state = structuredClone(initial);
+  }
+  state.settings = {...initial.settings, ...state.settings};
+  delete state.settings.theme;
+  if (!Number.isInteger(state.settings.minutes) || state.settings.minutes < 1 || state.settings.minutes > 1440) state.settings.minutes = 45;
+  if (!['brown','pink','white','music','youtube','silent'].includes(state.settings.sound)) state.settings.sound = 'white';
+  state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
+  // Recovery never counts an unattended night as focused time.
+  if (state.active?.phase === 'running') {
+    state.active.phase = 'paused';
+    state.active.since = null;
+  }
+  state.calendarDeletions = Array.isArray(state.calendarDeletions) ? state.calendarDeletions : [];
+  return state;
+}
+
+export function createStore({nativeState, storage, bridge, notify}) {
+  const state = loadState(nativeState, () => storage.getItem('deep-work-v1'));
+  function persist() {
+    try {
+      const serialized = JSON.stringify(state);
+      if (bridge.has('store')) bridge.post('store', serialized);
+      else storage.setItem('deep-work-v1', serialized);
+    } catch {
+      notify('No se ha podido guardar. Mantén la app abierta.');
+    }
+  }
+  return {state, persist};
+}
