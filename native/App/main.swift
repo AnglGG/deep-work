@@ -49,13 +49,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     var clockTimer: Timer?
     let options: RuntimeOptions
     let verification: VerificationController?
-    let stateURL: URL
+    let stateStore: StateStore
+    var stateURL: URL { stateStore.url }
 
     override init() {
         let runtime = NativeRuntime(arguments: CommandLine.arguments)
         options = runtime.options
         verification = runtime.verification
-        stateURL = options.stateDirectory.appendingPathComponent("state.json")
+        stateStore = StateStore(directory: options.stateDirectory)
         super.init()
     }
 
@@ -66,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         calendar = CalendarController(fakeURL: options.calendarFixtureURL)
         audio = LocalAudioController(directory: stateURL.deletingLastPathComponent().appendingPathComponent("Audio", isDirectory: true), bundledDirectory: Bundle.main.resourceURL?.appendingPathComponent("music", isDirectory: true), outputMuted: options.outputMuted)
         youtube = YouTubeAudioController(stub: options.youtubeStub)
-        if let data = try? Data(contentsOf: stateURL), let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let settings = saved["settings"] as? [String: Any] { youtube.restore(settings) }
+        if let settings = stateStore.settings { youtube.restore(settings) }
         audio.onChange = { [weak self] _ in
             guard let self, !self.usingYouTube else { return }
             self.publishAudio()
@@ -79,21 +80,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         let controller = WKUserContentController()
         for name in ["store", "status", "audio", "calendar"] { controller.add(self, name: name) }
         if verification != nil { controller.add(self, name: "verifyLifecycle") }
-        if FileManager.default.fileExists(atPath: stateURL.path) {
-            do {
-                let data = try Data(contentsOf: stateURL)
-                _ = try JSONSerialization.jsonObject(with: data)
-                let json = String(decoding: data, as: UTF8.self)
+        do {
+            if let json = try stateStore.loadJSON() {
                 controller.addUserScript(WKUserScript(source: "window.__NATIVE_STATE__ = \(json);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            } catch {
-                // Preserve the original file. Never silently overwrite a damaged history.
-                let backup = stateURL.deletingLastPathComponent().appendingPathComponent("state-unreadable-\(Int(Date().timeIntervalSince1970)).json")
-                try? FileManager.default.copyItem(at: stateURL, to: backup)
-                let alert = NSAlert(); alert.messageText = "No se ha podido leer el historial"
-                alert.informativeText = "Se ha conservado una copia del archivo original en Deep Work, dentro de Application Support. La app empezará con un historial vacío."
-                verification?.stateUnreadable(error)
-                alert.runModal()
             }
+        } catch {
+            verification?.stateUnreadable(error)
+            let alert = NSAlert()
+            alert.messageText = "No se ha podido leer el historial"
+            alert.informativeText = "Se ha conservado una copia del archivo original en Deep Work, dentro de Application Support. La app empezará con un historial vacío."
+            alert.runModal()
         }
         // Verification captures a hidden window, where CSS motion never advances.
         verification?.configure(controller)
@@ -267,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         webView.evaluateJavaScript("window.nativePause?.('close'); window.deepWork?.checkpoint();") { [weak self] _, _ in
             // The file is saved synchronously by the bridge before termination is acknowledged.
             self?.webView.evaluateJavaScript("JSON.stringify(window.deepWork?.state)") { [weak self] result, _ in
-                if let text = result as? String { try? self?.writeState(text) }
+                if let text = result as? String { try? self?.stateStore.write(text) }
                 self?.finishTermination(deadline: Date().addingTimeInterval(8.2))
             }
         }
@@ -278,15 +274,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         NSApp.reply(toApplicationShouldTerminate: true)
     }
 
-    func writeState(_ text: String) throws {
-        guard let data = text.data(using: .utf8), data.count < 20_000_000,
-              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              object["version"] as? Int == 1, object["sessions"] is [Any] else {
-            throw NSError(domain: "DeepWork", code: 1)
-        }
-        try FileManager.default.createDirectory(at: stateURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: stateURL, options: .atomic)
-    }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame else { return }
         if message.name == "calendar", let request = message.body as? [String: Any] {
@@ -315,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             return
         }
         if message.name == "store", let text = message.body as? String {
-            do { try writeState(text) }
+            do { try stateStore.write(text) }
             catch { webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil) }
         } else if message.name == "status", let info = message.body as? [String: Any] {
             statusItem.button?.title = info["text"] as? String ?? "◒"
