@@ -102,3 +102,24 @@ test('selection rechecks the session phase after stopping audio can complete the
   player.chooseSound('pink');
   assert.deepEqual(requests, ['pause', 'status']);
 });
+
+test('connect replays only accepted connected YouTube status and cancels on pause or error', () => {
+  const state = { settings: { sound: 'youtube' }, active: { phase: 'running', audioPaused: false } };
+  const requests = [];
+  const noop = () => {};
+  const player = createSoundPlayer({ state, bridge: { has: () => true, post: (_, payload) => requests.push(payload) },
+    persist: noop, notify: noop, render: noop, renderClock: noop, renderSoundControl: noop,
+    renderMusic: noop, renderYouTube: noop, showAudioError: noop, setAudioErrorHidden: noop, showImported: noop });
+  player.connect();
+  player.audioStatus({ requestId: 1, engine: 'youtube', connected: true });
+  assert.deepEqual(requests.map(p => p.action), ['connect', 'play']);
+  player.audioStatus({ requestId: 1, playing: false });
+  assert.equal(player.isPlaying(), true);
+  player.stopSound(true);
+  assert.equal(requests.at(-1).managedOnly, true);
+  player.audioStatus({ requestId: 3, engine: 'youtube', connected: true, playing: false });
+  assert.equal(requests.length, 3);
+  player.connect(); player.audioStatus({ requestId: 4, engine: 'youtube', error: 'offline' });
+  player.audioStatus({ engine: 'youtube', connected: true, error: '' });
+  assert.equal(requests.length, 4);
+});
