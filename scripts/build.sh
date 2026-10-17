@@ -37,5 +37,20 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 <key>NSSupportsAutomaticTermination</key><false/>
 </dict></plist>
 PLIST
-codesign --force --sign - "$app_dir"
+# TCC must be able to match the app across builds; ad-hoc requirements use cdhash.
+# An explicit identity (name or SHA-1) fails normally if unavailable, rather than
+# silently replacing a stable signature with ad-hoc signing.
+sign_identity="${DEEPWORK_SIGN_IDENTITY:-}"
+if [[ -z "$sign_identity" ]]; then
+  identities="$(security find-identity -v -p codesigning)"
+  sign_identity="$(print -r -- "$identities" | awk '/"Apple Development:/ {print $2; exit}')"
+  if [[ -z "$sign_identity" ]]; then
+    sign_identity="$(print -r -- "$identities" | awk '/^[[:space:]]*[0-9]+\)/ {print $2; exit}')"
+  fi
+  sign_identity="${sign_identity:--}"
+fi
+if [[ "$sign_identity" == "-" ]]; then
+  print -u2 "AVISO: firma ad-hoc; el permiso de Calendario puede perderse al reconstruir. Configura DEEPWORK_SIGN_IDENTITY con una identidad válida."
+fi
+codesign --force --sign "$sign_identity" "$app_dir"
 print "App creada: $app_dir"
