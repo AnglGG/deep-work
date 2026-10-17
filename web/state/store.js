@@ -46,14 +46,31 @@ export function loadState(nativeState, readStored) {
 
 export function createStore({ nativeState, storage, bridge, notify }) {
   const state = loadState(nativeState, () => storage.getItem('deep-work-v1'));
+  const pendingWrites = [];
+  function storageResult(failed) {
+    if (failed) notify('No se ha podido guardar. Mantén la app abierta.');
+    pendingWrites.shift()?.(!failed);
+  }
   function persist() {
     try {
       const serialized = JSON.stringify(state);
-      if (bridge.has(Channels.store)) bridge.post(Channels.store, serialized);
+      if (bridge.has(Channels.store)) {
+        return new Promise(resolve => {
+          pendingWrites.push(resolve);
+          try { bridge.post(Channels.store, serialized); }
+          catch {
+            pendingWrites.splice(pendingWrites.indexOf(resolve), 1);
+            notify('No se ha podido guardar. Mantén la app abierta.');
+            resolve(false);
+          }
+        });
+      }
       else storage.setItem('deep-work-v1', serialized);
+      return true;
     } catch {
       notify('No se ha podido guardar. Mantén la app abierta.');
+      return false;
     }
   }
-  return { state, persist };
+  return { state, persist, storageResult };
 }

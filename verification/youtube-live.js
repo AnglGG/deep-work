@@ -17,7 +17,7 @@ try{
   check('Session '+(i+1)+' advances ten seconds within twenty',withinTwenty&&withinTwenty.currentTime-start>=10);
   check('Session '+(i+1)+' stays on chosen video while hidden',deepWork.audio.playing&&deepWork.audio.visibility==='hidden'&&deepWork.audio.videoID===videoID);
   deepWork.command('finish');await until(()=>!deepWork.audio.playing);
-  document.querySelector('#review-form button[value="3"]').click();
+
  }
  check('Two new sessions start on different video IDs',sessions[0].videoID!==sessions[1].videoID);
  window.nativePause('close');await wait(700);return {passed:true,checks,sessions,audio:deepWork.audio};

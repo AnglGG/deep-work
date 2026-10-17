@@ -30,11 +30,11 @@ final class NotchModel: ObservableObject {
     var collapsedSize: CGSize {
         let core = hasNotch ? notchWidth : 0
         let clockExtra = CGFloat(max(0, remaining.count - 5)) * 8
-        return CGSize(width: core + (phase == "review" ? 2 * 66 : 2 * 56) + clockExtra * 2, height: notchHeight)
+        return CGSize(width: core + (phase == "finished" ? 2 * 66 : 2 * 56) + clockExtra * 2, height: notchHeight)
     }
     var expandedSize: CGSize { CGSize(width: max(collapsedSize.width + 60, 420), height: notchHeight + 154) }
     var hiddenSize: CGSize { CGSize(width: hasNotch ? notchWidth : 60, height: notchHeight) }
-    var isOpen: Bool { expanded && phase != "review" }
+    var isOpen: Bool { expanded && phase != "finished" }
     var size: CGSize { !shown ? hiddenSize : (isOpen ? expandedSize : collapsedSize) }
 }
 
@@ -140,7 +140,7 @@ struct NotchView: View {
                 UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
             )
             .contentShape(Rectangle())
-            .onTapGesture { if model.phase == "review" { act(.named(.open)) } }
+            .onTapGesture { if model.phase == "finished" { act(.named(.open)) } }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -155,7 +155,7 @@ struct NotchView: View {
     private var collapsed: some View {
         HStack(spacing: 0) {
             ZStack {
-                if model.phase == "review" {
+                if model.phase == "finished" {
                     Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
                 } else {
                     Dial(progress: model.progress, lineWidth: 2.2, dimmed: paused)
@@ -166,7 +166,7 @@ struct NotchView: View {
             .frame(width: (model.collapsedSize.width - model.notchWidth) / 2, height: model.notchHeight)
             Color.clear.frame(width: model.notchWidth)
             Group {
-                if model.phase == "review" {
+                if model.phase == "finished" {
                     Text(model.worked).font(.system(size: 12, weight: .medium))
                 } else {
                     HStack(spacing: 4) {
@@ -347,7 +347,7 @@ final class NotchController {
         model.audioError = info.audioError
         if model.phase != phase {
             model.phase = phase
-            if phase == "review" { model.expanded = false }
+            if phase == "finished" { model.expanded = false }
         }
         refreshVisibility()
     }
@@ -425,7 +425,7 @@ final class NotchController {
             x: screen.frame.midX - current.width / 2 - margin, y: screen.frame.maxY - current.height - margin,
             width: current.width + 2 * margin, height: current.height + margin)
         let inside = rect.contains(mouse)
-        if model.phase == "review" {
+        if model.phase == "finished" {
             panel.ignoresMouseEvents = !inside
         } else if inside != model.expanded {
             model.expanded = inside

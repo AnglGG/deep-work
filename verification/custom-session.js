@@ -1,3 +1,4 @@
+async function closed(){const deadline=Date.now()+4000;while((!document.getElementById('undo')||document.getElementById('clock').getAttribute('role')!=='button')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,25));}
 const checks=[];const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const $=id=>document.getElementById(id);
 function check(name,condition){checks.push({name,passed:Boolean(condition)});if(!condition)throw Error(name);}
@@ -30,13 +31,11 @@ try {
   input=openEditor();input.value='37';document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true,cancelable:true}));await wait(100);
   check('Command+Enter commits active edit before starting custom session',deepWork.state.settings.minutes===37&&deepWork.state.active?.phase==='running'&&deepWork.state.active.targetMs===37*60000);
   check('Clock cannot be edited during a session', $('clock').getAttribute('role')==='timer'&&$('clock').tabIndex===-1);
-  $('pause').click();check('Clock stays locked while paused',$('clock').getAttribute('role')==='timer'&&$('clock').tabIndex===-1);$('pause').click();$('finish').click();check('Clock stays locked during review',$('clock').getAttribute('role')==='timer');
-  $('discard').click();
+  $('pause').click();check('Clock stays locked while paused',$('clock').getAttribute('role')==='timer'&&$('clock').tabIndex===-1);$('pause').click();$('finish').click();await closed();check('Saved close unlocks the duration editor',$('clock').getAttribute('role')==='button');
   $('objective').value='   ';$('session-form').requestSubmit();await wait(150);
   check('Real form starts a custom session with a blank objective',deepWork.state.active?.phase==='running'&&deepWork.state.active.targetMs===37*60000&&deepWork.state.active.objective==='');
   $('finish').click();
-  check('Anonymous review has a useful name without empty quotes',$('review').open&&$('review-time').textContent.includes('de deep work')&&!$('review-time').textContent.includes('«»'));
-  document.querySelector('#review-form button[value="3"]').click();
+  await closed();check('Anonymous close saves without a rating',!deepWork.state.active&&!('quality' in deepWork.state.sessions[0]));
   check('Saving preserves custom duration for the next session',deepWork.state.settings.minutes===37&&!('suggestion' in deepWork));
   $('progress-tab').click();
   check('Anonymous history and export preserve the actual session',document.querySelector('.history-row strong').textContent==='Deep work'&&JSON.parse(deepWork.exportText()).sessions[0].objective===''&&JSON.parse(deepWork.exportText()).sessions[0].targetMs===37*60000);

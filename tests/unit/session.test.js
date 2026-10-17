@@ -26,45 +26,6 @@ test('elapsed excludes pauses, clamps target and ignores backwards clock', () =>
   assert.equal(legacy.elapsed(999999), 11000);
 });
 
-test('session lifecycle preserves timestamps, interruptions, blocks and review draft', () => {
-  const state = { settings: { minutes: 45 }, sessions: [], active: null };
-  const element = { value: '  Escribir  ' };
-  const legacy = {
-    state,
-    start: () =>
-      (state.active = session.start(state.settings, element.value.trim(), 'session-id', 10000)),
-    pause: (_, now) => (state.active = session.pause(state.active, now)),
-    resume: () => (state.active = session.resume(state.active, 10000)),
-    finish: () => (state.active = session.finish(state.active, 10000)),
-    continueWorking: () => (state.active = session.continueWorking(state.active, element.value)),
-    saveReview: (quality) => {
-      state.sessions.unshift(session.review(state.active, quality, element.value, false, 10000));
-      state.active = null;
-    }
-  };
-  legacy.start();
-  assert.equal(legacy.state.active.id, 'session-id');
-  assert.equal(legacy.state.active.objective, 'Escribir');
-  assert.equal(legacy.state.active.phase, 'running');
-  assert.equal(legacy.state.active.targetMs, 2700000);
-  legacy.pause('sleep', 12000);
-  assert.equal(legacy.state.active.elapsedMs, 2000);
-  assert.equal(legacy.state.active.phase, 'paused');
-  legacy.resume();
-  legacy.finish();
-  assert.equal(legacy.state.active.phase, 'review');
-  element.value = 'draft';
-  legacy.continueWorking();
-  assert.equal(legacy.state.active.reviewDraft, 'draft');
-  assert.equal(legacy.state.active.phase, 'paused');
-  legacy.finish();
-  element.value = '  Done  ';
-  legacy.saveReview(3);
-  assert.equal(legacy.state.active, null);
-  assert.equal(legacy.state.sessions[0].quality, 3);
-  assert.equal(legacy.state.sessions[0].result, 'Done');
-});
-
 test('duration accepts only decimal digits representing an integer from one to 1440', () => {
   const { validDuration } = session;
   for (const raw of ['1', '1440', ' 37 ', '0037']) assert.equal(validDuration(raw), true);
@@ -72,21 +33,18 @@ test('duration accepts only decimal digits representing an integer from one to 1
     assert.equal(validDuration(raw), false);
 });
 
-test('pure transitions leave inputs intact and reject transitions from other phases', () => {
+test('completion is pure, uses effective time and preserves the legacy note', () => {
   const active = session.start({ minutes: 1 }, '', 'one', 0);
   const copy = structuredClone(active);
-  assert.equal(session.resume(active, 10), active);
-  assert.equal(session.continueWorking(active, 'draft'), active);
-  const paused = session.pause(active, 1000);
+  const completed = session.complete(active, true, 1000);
   assert.deepEqual(active, copy);
-  assert.equal(session.pause(paused, 2000), paused);
-  assert.equal(session.finish(null, 1000), null);
-  const completed = session.finish(active, 999999);
-  assert.equal(completed.elapsedMs, 60000);
-  assert.equal(session.continueWorking(completed, 'draft'), completed);
-  const saved = session.review(completed, 3, ' ok ', true, 10000);
-  assert.equal(saved.calendarPending, true);
-  assert.equal(saved.endedAt, '1970-01-01T00:00:10.000Z');
+  assert.equal(completed.elapsedMs, 1000);
+  assert.equal(completed.calendarPending, true);
+  assert.equal(completed.phase, 'finished');
+  assert.equal(completed.endedAt, '1970-01-01T00:00:01.000Z');
+  assert.ok(!('quality' in completed));
+  const old = session.complete({ ...copy, phase: 'review', elapsedMs: 500, reviewDraft: ' nota ' }, false, 999999);
+  assert.equal(old.result, 'nota'); assert.equal(old.elapsedMs, 500);
 });
 
 test('remaining uses configured duration before starting and stays zero at completion', () => {

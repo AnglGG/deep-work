@@ -11,7 +11,7 @@ export function createNoticeView({ persist, render }) {
     $('storage-status').textContent = message;
   }
 
-  function offerUndo(message, restore) {
+  function offerUndo(message, restore, { persists = false } = {}) {
     notify(message + ' ');
     undoAction = restore;
     const button = document.createElement('button');
@@ -22,9 +22,14 @@ export function createNoticeView({ persist, render }) {
       const action = undoAction;
       notify('');
       if (action) {
-        action();
-        persist();
-        render();
+        const finish = restored => {
+          if (restored === false) return;
+          if (!persists) persist();
+          render();
+        };
+        const result = action();
+        if (result?.then) result.then(finish);
+        else finish(result);
       }
     });
     $('storage-status').append(button);

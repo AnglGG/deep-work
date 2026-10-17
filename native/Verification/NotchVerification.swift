@@ -121,10 +121,10 @@ final class NotchVerification {
                     }
                 ),
                 (
-                    "review",
+                    "finished",
                     {
                         base($0)
-                        $0.phase = "review"
+                        $0.phase = "finished"
                         $0.worked = "45 min"
                     }
                 ),

@@ -9,7 +9,7 @@ import { createCalendarClient } from './calendar/calendar-client.js';
 import { createCalendarView } from './calendar/calendar-view.js';
 import { createSessionActions } from './session/session-actions.js';
 import { createSessionView } from './session/session-view.js';
-import { createReviewView } from './session/review-view.js';
+import { createCompletionView } from './session/completion-view.js';
 import { $ } from './shared/dom.js';
 import { createProgressView } from './progress/progress-view.js';
 import * as progress from './progress/progress.js';
@@ -22,7 +22,7 @@ const { notify, offerUndo } = createNoticeView({
   persist: () => persist(),
   render: () => render()
 });
-const { state, persist } = createStore({
+const { state, persist, storageResult } = createStore({
   nativeState: window.__NATIVE_STATE__,
   storage: localStorage,
   bridge,
@@ -31,7 +31,7 @@ const { state, persist } = createStore({
 const nativeAudio = bridge.has(Channels.audio);
 
 window.addEventListener('storage-result', (event) => {
-  if (event.detail) notify('No se ha podido guardar. Mantén la app abierta.');
+  storageResult(event.detail);
 });
 
 const elapsed = (at) => sessionActions.elapsed(at);
@@ -44,6 +44,7 @@ function sendNative(remaining, today) {
   bridge.status(
     nativeStatus({
       active: state.active,
+      completion: sessionActions.snapshot().completion,
       elapsed: elapsed(),
       remaining,
       today,
@@ -126,8 +127,7 @@ const calendarClient = createCalendarClient({
 const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calendarStartup } =
   calendarClient;
 const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
-const reviewView = createReviewView(state);
-const { showReview } = reviewView;
+const completionView = createCompletionView({ offerUndo, notify, onExpire: () => sessionActions.clearCompletion() });
 const sessionView = createSessionView({
   state,
   totals,
@@ -153,13 +153,10 @@ const sessionActions = createSessionActions({
     notify, offerUndo,
     started: () => { animateDial('enter'); $('pause').focus(); sleepSoon(); },
     resumed: sleepSoon,
-    finished: () => { animateDial('done'); showReview(); },
-    closeReview: () => $('review').close(),
+    finished: completionView.show,
+    clearCompletion: completionView.clear,
     continued: () => $('pause').focus(),
-    clearReview: () => { $('review').close(); $('review-form').reset(); },
-    ready: () => $('objective').focus(),
     clearObjective: () => { $('objective').value = ''; },
-    restoreReview: () => { view('session'); showReview(); }
   },
   calendar: { sync: syncCalendar },
   onChange: (snapshot, clockOnly) => {
@@ -174,13 +171,10 @@ function start() {
   sessionActions.start($('objective').value);
 }
 const { pause, resume, finish } = sessionActions;
-const continueWorking = () => sessionActions.continueWorking($('result').value);
-const discardReview = () => sessionActions.discardReview($('result').value);
-const saveReview = (quality) => sessionActions.saveReview(quality, $('result').value);
 sessionView.bindDuration();
 soundView.bind();
 document.addEventListener('keydown', (event) => {
-  if ($('review').open || event.target === $('result') || event.repeat) return;
+  if (event.target === $('result') || event.repeat) return;
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault();
     view('session');
@@ -239,12 +233,12 @@ const progressView = createProgressView({
 const { renderProgress, recentObjectives } = progressView;
 progressView.bindGoals();
 sessionView.bindActions({ start, command: sessionActions.command, finish });
-reviewView.bind({ saveReview, discardReview, continueWorking, persist });
+completionView.bind();
 navigation.bind();
 calendarView.bind({ enableCalendar, persist });
 setInterval(tick, 250);
 render();
-if (state.active?.phase === 'review') showReview();
+void sessionActions.recover();
 // Expose observable state for native commands and the verification scripts.
 window.deepWork = {
   get state() {

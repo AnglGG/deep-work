@@ -18,7 +18,7 @@ BINARY = APP / 'Contents/MacOS/DeepWork'
 # deliberately share a directory; selecting a group always runs the whole chain.
 GROUPS = {
     'unit': [],
-    'core': [(name, '.', None) for name in ('smoke', 'restore', 'controls', 'restore-controls', 'background', 'progress', 'review')],
+    'core': [(name, '.', None) for name in ('smoke', 'restore', 'controls', 'restore-controls', 'background', 'progress', 'review', 'legacy-review-restore')],
     'appearance': [(name, theme if name == 'appearance' else theme + '/paused', theme) for theme in ('light', 'dark')
                    for name in ('appearance', 'paused-appearance')],
     'audio': [('audio', 'audio', None)],

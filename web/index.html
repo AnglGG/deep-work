@@ -85,18 +85,13 @@
       </div>
     </footer>
     <p class="storage-status" id="storage-status" role="status" aria-live="polite"></p>
+    <form id="note-form" hidden>
+      <label class="sr-only" for="result">Nota de la sesión</label>
+      <textarea id="result" rows="2" maxlength="500" placeholder="¿Qué has conseguido? (opcional)"></textarea>
+      <button type="submit">Guardar nota</button><button id="cancel-note" type="button">Cerrar</button>
+    </form>
     <p id="audio-error" class="error" role="alert" hidden>No se pudo iniciar el sonido.</p>
   </div>
-  <dialog id="review" aria-labelledby="review-time">
-    <form id="review-form">
-      <p id="review-time"></p>
-      <label class="sr-only" for="result">¿Qué has conseguido?</label><textarea id="result" rows="2" maxlength="500" placeholder="¿Qué has conseguido? (opcional)"></textarea>
-      <p id="review-hint" class="review-hint">Elige para guardar</p>
-      <div class="quality" aria-describedby="review-hint" role="group" aria-label="¿Cómo ha ido tu concentración?"><button type="submit" value="1">Dispersa</button><button type="submit" value="2">A ratos</button><button type="submit" value="3">Profunda</button></div>
-      <button id="continue-working" type="button" class="continue-working">Seguir trabajando</button>
-      <button id="discard" type="button" class="discard">Descartar</button>
-    </form>
-  </dialog>
   <script type="module" src="main.js"></script>
 </body>
 </html>

@@ -44,7 +44,7 @@ try{
  window.webkit.messageHandlers.verifyLifecycle.postMessage('sleep');await until(()=>!deepWork.audio.playing&&deepWork.state.active.phase==='paused');
  check('Sleep notification pauses session and audio',true);
  notch('toggle');await until(()=>deepWork.audio.playing);
- deepWork.command('finish');await until(()=>!deepWork.audio.playing&&deepWork.state.active.phase==='review');
+ deepWork.command('finish');await until(()=>!deepWork.audio.playing&&!deepWork.state.active&&deepWork.state.sessions.length>0);
  check('Finish stops playback',!deepWork.audio.playing);
  $('continue-working').click();await wait(150);$('sound-menu').open=true;
  window.webkit.messageHandlers.verifyLifecycle.postMessage('compact');await wait(200);

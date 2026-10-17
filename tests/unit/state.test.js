@@ -86,3 +86,14 @@ test('store persists through the selected adapter and reports write failures', (
   failing.persist();
   assert.equal(notice, 'No se ha podido guardar. Mantén la app abierta.');
 });
+
+
+test('native persistence resolves each FIFO acknowledgement and exposes failures', async () => {
+  const { createStore } = require('../../web/state/store.js');
+  let notice = '';
+  const store = createStore({ storage: { getItem: () => null }, bridge: { has: () => true, post() {} }, notify: text => notice = text });
+  const first = store.persist(), second = store.persist();
+  store.storageResult(false); assert.equal(await first, true);
+  store.storageResult(true); assert.equal(await second, false);
+  assert.match(notice, /No se ha podido guardar/);
+});

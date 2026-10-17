@@ -53,22 +53,15 @@ export function resume(active, now) {
   };
 }
 
-export function finish(active, now) {
-  if (!active || active.phase === 'review') return active;
-  return { ...endBlock(active, now), phase: 'review' };
-}
-
-export function continueWorking(active, draft) {
-  if (!active || active.phase !== 'review' || active.elapsedMs >= active.targetMs) return active;
-  return { ...active, reviewDraft: draft, phase: 'paused', since: null };
-}
-
-export function review(active, quality, result, calendarEnabled, now) {
+// Old review objects are accepted as frozen elapsed time, never resumed on recovery.
+export function complete(active, calendarEnabled, now) {
+  const stopped = pause(active, now);
   return {
-    ...active,
-    endedAt: new Date(now).toISOString(),
-    quality,
-    result: result.trim(),
+    ...stopped,
+    phase: 'finished',
+    since: null,
+    endedAt: active.endedAt || new Date(now).toISOString(),
+    result: (active.reviewDraft ?? active.result ?? '').trim(),
     ...(calendarEnabled ? { calendarPending: true } : {})
   };
 }

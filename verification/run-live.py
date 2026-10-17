@@ -44,7 +44,6 @@ try:
         command('move',849,16);time.sleep(1);capture('expanded')
         click('Pausar');check('Real pointer click pauses the session',state()['active']['phase']=='paused');capture('paused')
         click('Continuar');check('Real pointer click resumes the session',state()['active']['phase']=='running')
-        click('Me he distraído');check('Real pointer click records a distraction',state()['active']['interruptions']==1)
         click('Pausar sonido');check('Real pointer click pauses only sound',state()['active']['audioPaused'] and state()['active']['phase']=='running')
         command('move',400,250);time.sleep(1);capture('collapsed')
         command('move',30,8);time.sleep(1.2);capture('menu-bar')
