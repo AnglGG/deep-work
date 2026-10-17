@@ -1,7 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {characterize} = require('./legacy.cjs');
-const {clockText, hm, recordFormat} = characterize(['clockText','hm','recordFormat']);
+const {clockText, hm, recordFormat} = require('../../web/shared/format.js');
 test('clock rounds up and clamps negatives, including custom duration extremes', () => {
   for (const [input,expected] of [[-1,'00:00'],[0,'00:00'],[1,'00:01'],[60000,'01:00'],[86400000,'1440:00']]) assert.equal(clockText(input), expected);
 });

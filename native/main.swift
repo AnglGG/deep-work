@@ -2,6 +2,35 @@ import AppKit
 import WebKit
 import UniformTypeIdentifiers
 
+// Bundle resources share an origin so WKWebView can load ES module imports.
+final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url,
+              url.host == "app",
+              let root = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true) else {
+            urlSchemeTask.didFailWithError(URLError(.badURL))
+            return
+        }
+        let file = root.appendingPathComponent(url.path).standardizedFileURL
+        guard file.path.hasPrefix(root.path + "/") else {
+            urlSchemeTask.didFailWithError(URLError(.noPermissionsToReadFile))
+            return
+        }
+        do {
+            let data = try Data(contentsOf: file)
+            let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"]
+            let response = URLResponse(url: url, mimeType: types[file.pathExtension] ?? "application/octet-stream", expectedContentLength: data.count, textEncodingName: "utf-8")
+            urlSchemeTask.didReceive(response)
+            urlSchemeTask.didReceive(data)
+            urlSchemeTask.didFinish()
+        } catch {
+            urlSchemeTask.didFailWithError(error)
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     var window: NSWindow!
@@ -81,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         // Verification captures a hidden window, where CSS motion never advances.
         if verifyScript != nil { controller.addUserScript(WKUserScript(source: "document.documentElement.classList.add('verify')", injectionTime: .atDocumentEnd, forMainFrameOnly: true)) }
         let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: "deepwork")
         config.userContentController = controller
         config.websiteDataStore = .nonPersistent()
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -113,9 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.pause("sleep") }
         }
-        if let resources = Bundle.main.resourceURL {
-            webView.loadFileURL(resources.appendingPathComponent("web/index.html"), allowingReadAccessTo: resources)
-        }
+        webView.load(URLRequest(url: URL(string: "deepwork://app/index.html")!))
         showWindow()
     }
 
@@ -390,7 +418,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url, let resources = Bundle.main.resourceURL else { decisionHandler(.cancel); return }
-        decisionHandler(url.isFileURL && url.standardizedFileURL.path.hasPrefix(resources.path + "/") ? .allow : .cancel)
+        let bundledFile = url.isFileURL && url.standardizedFileURL.path.hasPrefix(resources.path + "/")
+        let bundledModule = url.scheme == "deepwork" && url.host == "app"
+        decisionHandler(bundledFile || bundledModule ? .allow : .cancel)
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // WebKit can throttle JavaScript timers when its window is occluded.
@@ -411,7 +441,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         clockTimer = timer
         guard let scriptPath = verifyScript, let directory = outputDirectory else { return }
         do {
-            let script = try String(contentsOfFile: scriptPath, encoding: .utf8)
+            let script = """
+            const moduleDeadline = Date.now() + 5000;
+            while (!window.deepWork && Date.now() < moduleDeadline) await new Promise(resolve => setTimeout(resolve, 10));
+            if (!window.deepWork) throw new Error('Web modules did not initialize within five seconds');
+            """ + "\n" + (try String(contentsOfFile: scriptPath, encoding: .utf8))
             let stylesheet = try String(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/web/style.css"), encoding: .utf8)
             webView.callAsyncJavaScript(script, arguments: ["verificationStylesheet": stylesheet, "verificationDirectory": directory.path], in: nil, in: .page, completionHandler: { result in
                 var report: [String: Any]
