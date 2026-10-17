@@ -47,7 +47,7 @@ struct NativePolicyVerification {
         commandState.volume = 37
         check(commandState.commandVolume == 37, "Valid player volume is unchanged")
         let controller = YouTubeAudioController(playback: MemoryYouTubePlayer())
-        let playlistID = "PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi"
+        let playlistID = "PLvTv1sBOFIoBibm2iAEN9dAg8erjl6FHe"
         controller.restore(YouTubeRestore(["youtubeIndex": 2, "youtubeTime": 42,
             "youtubeShuffle": ["playlistID": playlistID, "bag": ["a", "b", "c"], "cursor": 99,
                                "currentID": "b", "lastPlayedID": "a", "history": ["a"], "sessionID": "s"]]))
@@ -60,9 +60,18 @@ struct NativePolicyVerification {
         let duplicate = controller.snapshot["shuffle"] as? [String: Any]
         check((duplicate?["bag"] as? [String])?.isEmpty == true && duplicate?["cursor"] as? Int == 0,
               "Restore rejects duplicate saved IDs before clamping cursor")
-        controller.restore(YouTubeRestore(["youtubeShuffle": ["playlistID": "different", "bag": ["x"]]]))
-        check(((controller.snapshot["shuffle"] as? [String: Any])?["bag"] as? [String])?.isEmpty == true,
-              "Restore ignores another playlist permutation")
+        controller.restore(YouTubeRestore(["youtubeIndex": 2, "youtubeTime": 42,
+            "youtubeShuffle": ["playlistID": "PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi", "bag": ["x"],
+                               "cursor": 1, "currentID": "x", "history": ["x"], "sessionID": "old"]]))
+        let changedPlaylist = controller.snapshot
+        let changedShuffle = changedPlaylist["shuffle"] as? [String: Any]
+        check((changedShuffle?["bag"] as? [String])?.isEmpty == true
+              && (changedShuffle?["history"] as? [String])?.isEmpty == true
+              && changedShuffle?["cursor"] as? Int == 0 && changedShuffle?["currentID"] as? String == ""
+              && changedShuffle?["sessionID"] as? String == ""
+              && changedPlaylist["playlistIndex"] as? Int == 0 && changedPlaylist["resumeTime"] as? Double == 0
+              && changedPlaylist["currentTime"] as? Double == 0,
+              "Restore resets another playlist permutation, history and position")
         let player = MemoryYouTubePlayer()
         player.autoCompleteSelection = false
         let restored = YouTubeAudioController(playback: player)
