@@ -17,7 +17,7 @@ La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit in
 | 3 — Apply named refactorings | refactoring-patterns | done | Extract Function/Module, tests/unit | 17/10/2026 |
 | 4 — Reduce web complexity | software-design-philosophy | done | Dominios, adaptadores y composición | 17/10/2026 |
 | 5 — Draw the web architecture boundary | clean-architecture | done (web) | ARCHITECTURE.md + guarda unit | 17/10/2026 |
-| Native — separación Swift | clean-architecture | pending | Encargo posterior | |
+| Native — separación Swift (fase 5) | clean-architecture | in-progress | native/ + guarda Swift + grupos silenciosos | 17/10/2026 |
 | 6 — Lock in the habits | pragmatic-programmer | pending | TECH-DEBT.md | |
 | 7 — Make it survive production | release-it | skipped: app local de un solo usuario | RELIABILITY.md | 17/10/2026 |
 | 8 — Size for real load | system-design | skipped: app local de un solo usuario | ARCHITECTURE.md + RELIABILITY.md | 17/10/2026 |
@@ -82,3 +82,12 @@ La valoración cualitativa de la red es 8/10 según el criterio de working-with-
 - Dos invocaciones completas, ninguna tercera. WEB-04 registra la intermitencia, de causa no aislada.
 - Metadatos de silencio/foco/invisibilidad revisados en los 27 informes finales seleccionados y el fallido. Contrato/estado: siete checks en `verification/runtime/20261017-142922-946899-module-storage/`.
 - Fases 2–4 done; fase 5 web **done**: suite completa del coordinador sobre el HEAD final, código 0, 412 checks, `verification/runtime/20261017-152437-953268/`. Native **pending**. WEB-04 sigue abierta (intermitencia no reproducida en esta pasada).
+
+## Continuación nativa — 17/10/2026
+
+Base `main` 5f75700; rama `refactor/native-domains`, solo commits locales. Sin cambios en web ni runner, sin instalación, datos reales, foco, sonido o pruebas live. Contratos de mensajes, state.json e informes conservados.
+
+Secuencia: estructura/build → RuntimeOptions y verificación → StateStore → StatusBar → WebBridge y transporte YouTube → composición App, guarda y documentación. Cada paso compila y pasa su grupo antes del commit. Puerta final: una suite completa; un único retry completo permitido si solo falla WEB-04.
+
+- En curso: movimientos puros; el runner compila `native/audio.swift` por ruta fija. Un enlace simbólico mantiene esa entrada y el glob de archivos regulares evita compilar dos veces el mismo código.
+- Decisión: el dominio YouTube recibirá operaciones del reproductor mediante closures; Web/ conservará el WKWebView oculto. No se introduce un protocolo de reenvío.
