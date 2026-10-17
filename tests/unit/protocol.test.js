@@ -13,8 +13,8 @@ test('bridge audio requests retain exact wire keys values and sequence', () => {
   intent.requestAudio('play');
   intent.stopSound(true);
   assert.deepEqual(requests, [
-    { action: 'play', sound: 'youtube', volume: 23, trackID: 'a', playlistURL: 'https://example.com', sessionID: 'session', requestId: 1 },
-    { action: 'pause', sound: 'youtube', volume: 23, trackID: 'a', playlistURL: 'https://example.com', sessionID: 'session', requestId: 2, managedOnly: true }
+    { action: 'play', sound: 'youtube', volume: 23, trackID: 'a', playlistURL: 'https://example.com', youtubeShuffleEnabled: true, sessionID: 'session', requestId: 1 },
+    { action: 'pause', sound: 'youtube', volume: 23, trackID: 'a', playlistURL: 'https://example.com', youtubeShuffleEnabled: true, sessionID: 'session', requestId: 2, managedOnly: true }
   ]);
 });
 

@@ -10,6 +10,7 @@ const pure = [
   'session/session-actions.js',
   'progress/progress.js',
   'sound/sound.js',
+  'sound/youtube-list.js',
   'sound/playback-intent.js',
   'calendar/calendar.js'
 ];

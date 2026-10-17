@@ -17,6 +17,7 @@ protocol YouTubePlayback: AnyObject {
 typealias YouTubeCommandReply = @MainActor @Sendable () -> Void
 
 struct YouTubePlayerSnapshot {
+    var playlistTitle = ""
     var ready = false
     var playlist: [String] = []
     var playerState: Int?
@@ -33,6 +34,7 @@ struct YouTubePlayerSnapshot {
 
     init() {}
     init(_ info: [String: Any]) {
+        playlistTitle = info["playlistTitle"] as? String ?? ""
         ready = info["ready"] as? Bool ?? false
         playlist = info["playlist"] as? [String] ?? []
         playerState = info["playerState"] as? Int

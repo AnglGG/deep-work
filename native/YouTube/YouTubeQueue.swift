@@ -3,6 +3,17 @@ import Foundation
 /// Owns the consumed prefix, remaining suffix, history and restoration invariants.
 struct YouTubeQueue {
     // The consumed prefix plus remaining suffix form one permutation, persisted by ID.
+    private(set) var shuffleEnabled = true
+
+    mutating func setShuffle(_ enabled: Bool) {
+        guard enabled != shuffleEnabled else { return }
+        shuffleEnabled = enabled
+        if enabled {
+            bag = playlist.filter { $0 != currentID }.shuffled()
+            cursor = 0
+        }
+    }
+
     private(set) var playlist: [String] = []
     private(set) var bag: [String] = []
     private(set) var cursor = 0
@@ -40,6 +51,10 @@ struct YouTubeQueue {
     }
 
     mutating func previousID() -> String {
+        if !shuffleEnabled, !playlist.isEmpty {
+            let position = playlist.firstIndex(of: currentID) ?? 0
+            return playlist[(position + playlist.count - 1) % playlist.count]
+        }
         if history.last == currentID && history.count > 1 { history.removeLast() }
         return history.last ?? currentID
     }
@@ -69,6 +84,11 @@ struct YouTubeQueue {
     }
     mutating func next() -> String? {
         guard !playlist.isEmpty else { return nil }
+        if !shuffleEnabled {
+            let position = playlist.firstIndex(of: currentID) ?? -1
+            needsNext = false
+            return playlist[(position + 1) % playlist.count]
+        }
         if cursor >= bag.count {
             bag = playlist.shuffled()
             cursor = 0

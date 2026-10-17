@@ -136,8 +136,56 @@ struct NativePolicyVerification {
         check(queue.next() == "b", "Already played sole remainder is consumed before refilling")
         var empty = YouTubeQueue()
         check(empty.next() == nil, "Empty playlist has no next recording")
+        var ordered = YouTubeQueue()
+        ordered.reconcile(["a", "b", "c"])
+        ordered.setShuffle(false)
+        check(ordered.next() == "a", "Ordered playback starts at the first playlist item")
+        ordered.select("b")
+        check(ordered.next() == "c", "Ordered next continues from the current item")
+        ordered.select("c")
+        check(ordered.next() == "a" && ordered.previousID() == "b", "Ordered controls wrap and previous follows playlist order")
+        ordered.setShuffle(true)
+        check(ordered.next() != "c", "Enabling shuffle excludes the current item from the new bag")
+        let modePlayer = MemoryYouTubePlayer()
+        let modePolicy = YouTubeAudioController(playback: modePlayer)
+        modePolicy.handle(play)
+        modePolicy.handle(AudioRequest(action: .status))
+        let beforeMode = modePlayer.commands
+        let beforeID = modePolicy.snapshot["videoID"] as? String
+        var mode = AudioRequest(action: .shuffleMode)
+        mode.youtubeShuffleEnabled = false
+        modePolicy.handle(mode)
+        check(modePlayer.commands == beforeMode && modePolicy.snapshot["videoID"] as? String == beforeID,
+              "Changing mode sends no playback command and keeps the current recording")
+        mode.youtubeShuffleEnabled = true
+        modePolicy.handle(mode)
+        check(modePlayer.commands == beforeMode && modePolicy.snapshot["videoID"] as? String == beforeID,
+              "Enabling shuffle also leaves playback untouched")
+        mode.youtubeShuffleEnabled = false
+        modePolicy.handle(mode)
+        modePolicy.handle(AudioRequest(action: .next))
+        let originalIndex = modePlayer.snapshot.playlist.firstIndex(of: beforeID ?? "") ?? 0
+        check(modePlayer.snapshot.playlistIndex == (originalIndex + 1) % 3, "Next after mode change follows playlist order")
+        modePolicy.handle(AudioRequest(action: .pause))
+        let pausedCommands = modePlayer.commands
+        mode.youtubeShuffleEnabled = true
+        modePolicy.handle(mode)
+        check(modePlayer.commands == pausedCommands && modePolicy.snapshot["playing"] as? Bool == false,
+              "Changing shuffle during pause never starts playback")
+        modePolicy.destroy()
+        let custom = YouTubeAudioController(playback: MemoryYouTubePlayer())
+        custom.restore(YouTubeRestore(["youtubeURL": "https://youtu.be/video?list=PL1234567890&si=x", "youtubeShuffleEnabled": false]))
+        check(custom.snapshot["playlistURL"] as? String == "https://www.youtube.com/playlist?list=PL1234567890"
+              && custom.snapshot["youtubeShuffleEnabled"] as? Bool == false, "Custom playlist and ordered mode survive restore")
+        check(YouTubeList.id("https://youtube.com.evil/playlist?list=PL1234567890") == nil
+              && YouTubeList.id("https://youtube.com/playlist?list=PL1234567890&list=PL9999999999") == nil,
+              "Native playlist boundary rejects hosts and ambiguous IDs")
+        check(YouTubeList.title(in: #"{"playlistMetadataRenderer":{"title":"Study \"night\" \u0026 focus"}}"#) == "Study \"night\" & focus",
+              "Playlist metadata decodes escaped quotes and entities from the actual playlist renderer")
+        check(YouTubeList.title(in: #"{"videoDetails":{"title":"Not a playlist title"}}"#) == nil,
+              "Missing playlist metadata never substitutes a video or page title")
         let wire = YouTubeState().wireValue
-        check(Set(wire.keys) == Set(["playing", "connected", "engine", "sound", "volume", "currentTime", "duration",
+        check(Set(wire.keys) == Set(["playlistTitle", "playing", "connected", "engine", "sound", "volume", "currentTime", "duration",
                                     "trackName", "videoID", "videoURL", "tracks", "trackID", "error", "needsPermission"]),
               "Typed YouTube state retains the exact initial outgoing JSON keys")
         let malformedPlayer = YouTubePlayerSnapshot(["ready": true, "volume": "bad", "playlistIndex": "bad"])

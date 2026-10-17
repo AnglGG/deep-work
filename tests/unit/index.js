@@ -9,3 +9,4 @@ require('./architecture.test.js');
 require('./session-actions.test.js');
 require('./protocol.test.js');
 require('./simplify-characterization.test.js');
+require('./youtube-list.test.js');

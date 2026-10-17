@@ -26,6 +26,7 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
         [StateKeys.volume]: state.settings.volume,
         [StateKeys.trackID]: state.settings.trackID,
         [StateKeys.playlistURL]: state.settings.youtubeURL,
+        [StateKeys.youtubeShuffleEnabled]: state.settings.youtubeShuffleEnabled !== false,
         [StateKeys.sessionID]: state.active?.id || '',
         [StateKeys.requestId]: ++audioRequest,
         ...extra
