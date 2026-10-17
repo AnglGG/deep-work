@@ -16,7 +16,7 @@ La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit in
 | 2 — Make the web readable and organize domains | clean-code | done | TECH-DEBT.md + web/ | 17/10/2026 |
 | 3 — Apply named refactorings | refactoring-patterns | done | Extract Function/Module, tests/unit | 17/10/2026 |
 | 4 — Reduce web complexity | software-design-philosophy | done | Dominios, adaptadores y composición | 17/10/2026 |
-| 5 — Draw the web architecture boundary | clean-architecture | awaiting-evidence | ARCHITECTURE.md + guarda unit | 17/10/2026 |
+| 5 — Draw the web architecture boundary | clean-architecture | done (web) | ARCHITECTURE.md + guarda unit | 17/10/2026 |
 | Native — separación Swift | clean-architecture | pending | Encargo posterior | |
 | 6 — Lock in the habits | pragmatic-programmer | pending | TECH-DEBT.md | |
 | 7 — Make it survive production | release-it | skipped: app local de un solo usuario | RELIABILITY.md | 17/10/2026 |
@@ -81,4 +81,4 @@ La valoración cualitativa de la red es 8/10 según el criterio de working-with-
 - Cobertura final repartida: **412 casos**; no equivale a comando completo final verde. Evidencia y estado de puerta: `verification/runtime/20261017-143631-741247/validation-summary.json`.
 - Dos invocaciones completas, ninguna tercera. WEB-04 registra la intermitencia, de causa no aislada.
 - Metadatos de silencio/foco/invisibilidad revisados en los 27 informes finales seleccionados y el fallido. Contrato/estado: siete checks en `verification/runtime/20261017-142922-946899-module-storage/`.
-- Fases 2–4 done; fase 5 web implementada, **awaiting-evidence** por la puerta final. Native **pending**. Revisión del coordinador, sin push ni merge.
+- Fases 2–4 done; fase 5 web **done**: suite completa del coordinador sobre el HEAD final, código 0, 412 checks, `verification/runtime/20261017-152437-953268/`. Native **pending**. WEB-04 sigue abierta (intermitencia no reproducida en esta pasada).
