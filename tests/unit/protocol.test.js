@@ -49,3 +49,13 @@ test('wire status keys are exactly the keys decoded by NativeStatus', () => {
   const sent = [...web.matchAll(/\[StateKeys\.(\w+)\]:/g)].map(match => match[1]);
   assert.deepEqual(sent.sort(), decoded.sort());
 });
+
+ test('review status announces completion for natural and early endings', () => {
+  for (const remaining of [0, 120000]) {
+    const status = nativeStatus({active: {phase: 'review', targetMs: 2700000}, elapsed: 2700000,
+      remaining, today: 'Hoy 45 min', settings: {sound: 'silent', volume: 0}, playback: {}, audio: false});
+    assert.equal(status.text, '✓ 45 min');
+    assert.equal(status.tooltip, 'Sesión terminada · Pendiente de valorar · Llevas 45 min · Hoy 45 min');
+    assert.equal(status.running, false);
+  }
+});

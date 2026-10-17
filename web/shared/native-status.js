@@ -10,10 +10,13 @@ export function nativeStatus({
   audio
 }) {
   const worked = hm(elapsed),
-    clock = clockText(remaining);
+    clock = clockText(remaining),
+    reviewing = activeSession?.phase === 'review';
   return {
-    [StateKeys.text]: activeSession ? (activeSession.phase === 'running' ? clock : `Ⅱ ${clock}`) : '◒',
-    [StateKeys.tooltip]: activeSession
+    [StateKeys.text]: reviewing ? `✓ ${worked}` : activeSession ? (activeSession.phase === 'running' ? clock : `Ⅱ ${clock}`) : '◒',
+    [StateKeys.tooltip]: reviewing
+      ? `Sesión terminada · Pendiente de valorar · Llevas ${worked} · ${today}`
+      : activeSession
       ? `Quedan ${clock} · Llevas ${worked} · ${today}${activeSession.phase === 'paused' ? ' · En pausa' : ''}`
       : `Deep Work · ${today}`,
     [StateKeys.running]: activeSession?.phase === 'running',
