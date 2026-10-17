@@ -65,17 +65,19 @@ export function createProgressView({
         meta = document.createElement('small'),
         duration = document.createElement('span');
       title.textContent = session.objective || 'Deep work';
-      meta.textContent = [
-        new Date(session.endedAt).toLocaleDateString('es', { day: 'numeric', month: 'short' }),
-        ['', 'Dispersa', 'A ratos', 'Profunda'][session.quality]
-      ]
-        .filter(Boolean)
-        .join(' · ');
+      meta.textContent = new Date(session.endedAt).toLocaleDateString('es', { day: 'numeric', month: 'short' });
       info.append(title, meta);
-      if (session.result) {
-        const result = document.createElement('small');
-        result.textContent = session.result;
-        info.append(result);
+      const quality = ['', 'Dispersa', 'A ratos', 'Profunda'][session.quality];
+      const note = session.result || session.reviewDraft;
+      if (note || quality) {
+        const details = document.createElement('details'), summary = document.createElement('summary');
+        details.className = 'history-details';
+        summary.textContent = 'Nota y detalles';
+        details.append(summary);
+        for (const text of [note, quality && `Valoración anterior: ${quality}`].filter(Boolean)) {
+          const line = document.createElement('small'); line.textContent = text; details.append(line);
+        }
+        info.append(details);
       }
       duration.className = 'session-time';
       duration.textContent = recordFormat(session.elapsedMs);
@@ -90,7 +92,8 @@ export function createProgressView({
         deleteSession(session);
         $('undo').focus();
       });
-      actions.append(duration, remove);
+      actions.append(duration);
+      info.append(remove);
       row.append(info, actions);
       $('history').append(row);
     });
@@ -110,7 +113,7 @@ export function createProgressView({
     offerUndo('Sesión eliminada.', () => {
       if (session.calendarPending) session.calendarRestore = true;
       state.sessions.splice(Math.min(index, state.sessions.length), 0, session);
-      $('progress-tab').focus();
+      $('session-tab').focus();
       syncCalendar();
     });
   }

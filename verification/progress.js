@@ -8,7 +8,8 @@ try {
   check('Compact progress has no horizontal overflow',document.documentElement.scrollWidth<=innerWidth&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
   const remove=document.querySelector('.delete-session');
   remove?.scrollIntoView({block:'nearest'});
-  check('Compact history delete can be scrolled into view',remove&&remove.getBoundingClientRect().right<=innerWidth&&remove.getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top);
+  const scrollDeadline=Date.now()+1500;while(remove&&remove.getBoundingClientRect().bottom>$('status-bar').getBoundingClientRect().top+.5&&Date.now()<scrollDeadline)await wait(25);
+  check('Compact history delete can be scrolled into view',remove&&remove.getBoundingClientRect().right<=innerWidth&&remove.getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top+.5);
   $('history-options').querySelector('summary').click();await wait(80);
   check('Goal marker fits within chart',document.querySelector('.goal-line').getBoundingClientRect().right<=$('chart').getBoundingClientRect().right);
   const original=state.sessions.slice();

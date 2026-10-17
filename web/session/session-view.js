@@ -66,6 +66,7 @@ export function createSessionView({
     $('objective').value = active ? activeSession.objective : $('objective').value;
     $('objective').hidden = active && !activeSession.objective;
     $('objective').disabled = active;
+    $('objective').title = activeSession?.objective || '';
     $('clock').setAttribute('role', active ? 'timer' : 'button');
     $('clock').tabIndex = active ? -1 : 0;
     if (!active && !durationEditor) {
@@ -91,6 +92,7 @@ export function createSessionView({
     const dial = $('dial');
     dial.classList.remove('enter', 'done');
     void dial.offsetWidth;
+    if (name !== 'enter') return;
     dial.classList.add(name);
     dial.addEventListener('animationend', () => dial.classList.remove(name), { once: true });
   }

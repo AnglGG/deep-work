@@ -1,0 +1,47 @@
+const checks=[], $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
+function check(name,value){checks.push({name,passed:Boolean(value)});if(!value)throw Error(name);}
+const rect=()=>{const r=$('dial').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
+const equal=(a,b)=>Object.keys(a).every(key=>Math.abs(a[key]-b[key])<.5);
+const report=()=>({passed:true,checks,theme:matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light',size:[innerWidth,innerHeight],rects});
+let rects={};
+try {
+  const compact=verificationDirectory.includes('-compact-'),surface=verificationDirectory.split('-').at(-1);
+  window.webkit.messageHandlers.verifyLifecycle.postMessage(compact?'compact':'normal');await wait(120);
+  deepWork.state.settings.sound='silent';
+  $('clock').click();const editor=$('clock').querySelector('input');editor.value='37';editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  rects.ready=rect();
+  check('Requested viewport',innerWidth===(compact?420:560)&&innerHeight===(compact?520:660));
+  check('Single duration editor and persistent hint',!document.querySelector('[data-minutes]')&&$('dial-label').textContent==='min · editar');
+  check('Secondary history access',!$('progress-tab').hidden&&$('session-tab').hidden&&$('progress-tab').textContent==='Historial');
+  check('No horizontal overflow in preparation',document.documentElement.scrollWidth<=innerWidth);
+  // Exercise the real shipping focus selectors without activating a native window.
+  const sheet=new CSSStyleSheet();sheet.replaceSync(verificationStylesheet.replaceAll(':focus-visible','[data-verification-focus]'));
+  document.adoptedStyleSheets=[sheet];$('clock').dataset.verificationFocus='true';
+  check('Duration keeps a visible focus outline',getComputedStyle($('clock')).outlineStyle==='solid');
+  delete $('clock').dataset.verificationFocus;
+  if(surface==='ready')return report();
+  $('start').click();await wait(120);rects.running=rect();
+  check('Sphere size and centre stay fixed when starting without objective',equal(rects.ready,rects.running));
+  check('Only pause and finish accompany the timer',!$('running-controls').hidden&&$('running-controls').querySelectorAll('button').length===2);
+  check('Session and footer fit',document.documentElement.scrollWidth<=innerWidth&&$('finish').getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top);
+  if(surface==='session')return report();
+  $('pause').click();rects.paused=rect();
+  check('Sphere stays fixed on pause',equal(rects.ready,rects.paused));
+  $('finish').click();const deadline=Date.now()+4000;while(!$('undo')&&Date.now()<deadline)await wait(25);
+  rects.closed=rect();
+  check('Saved close returns to the same sphere',equal(rects.ready,rects.closed)&&!deepWork.state.active&&Boolean($('undo')));
+  check('Close is inline and does not focus the note',!document.querySelector('dialog')&&Boolean($('add-note'))&&$('note-form').hidden&&document.activeElement!==$('result'));
+  check('Confirmation fits', $('storage-status').getBoundingClientRect().bottom<=innerHeight&&document.documentElement.scrollWidth<=innerWidth);
+  if(surface==='close')return report();
+  // Seed history as data, then traverse the visible navigation and disclosure controls.
+  deepWork.state.sessions.unshift({id:'legacy-visual',objective:'Una tarea larga que mantiene todo su texto disponible en el historial de sesiones',elapsedMs:2220000,endedAt:new Date().toISOString(),quality:2,interruptions:3,result:'Nota antigua conservada para consultar después.'});
+  $('progress-tab').click();
+  check('History has total, seven days and all records',$('week-total').textContent&&document.querySelectorAll('.chart-day').length===7&&document.querySelectorAll('.history-row').length===2);
+  check('Settings and legacy details are secondary',!$('history-options').open&&!document.querySelector('.history-details').open&&!$('tally')&&!$('goal-days'));
+  check('History and long titles do not overflow',document.documentElement.scrollWidth<=innerWidth&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
+  check('Old metadata stays out of the primary row',document.querySelector('.history-row small').textContent.indexOf('A ratos')<0&&document.querySelector('.history-details').textContent.includes('A ratos'));
+  const remove=document.querySelector('.delete-session');remove.scrollIntoView({block:'nearest'});
+  const scrollDeadline=Date.now()+1500;while(remove.getBoundingClientRect().bottom>$('status-bar').getBoundingClientRect().top+.5&&Date.now()<scrollDeadline)await wait(25);
+  check('History delete remains visible after scrolling',remove.getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top+.5);
+  return report();
+}catch(error){return {passed:false,checks,error:String(error),rects};}

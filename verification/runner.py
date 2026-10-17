@@ -20,7 +20,10 @@ GROUPS = {
     'unit': [],
     'core': [(name, '.', None) for name in ('smoke', 'restore', 'controls', 'restore-controls', 'background', 'progress', 'review', 'legacy-review-restore')],
     'appearance': [(name, theme if name == 'appearance' else theme + '/paused', theme) for theme in ('light', 'dark')
-                   for name in ('appearance', 'paused-appearance')],
+                   for name in ('appearance', 'paused-appearance')] +
+                  [('simplify-appearance', f'matrix/{theme}-{size}-{surface}', theme)
+                   for theme in ('light', 'dark') for size in ('compact', 'normal')
+                   for surface in ('ready', 'session', 'close', 'history')],
     'audio': [('audio', 'audio', None)],
     'motion': [('motion', 'motion', None)],
     'music': [('music', 'music', None), ('music-restore', 'music', None)],
