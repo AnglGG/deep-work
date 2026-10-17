@@ -15,6 +15,7 @@ export function createSessionActions({
   }
   function refresh(now = clock(), clockOnly = true) {
     const current = snapshot(now);
+    if (closing) return current;
     onChange(current, clockOnly);
     if (!closing && state.active?.phase === 'running' && current.remaining <= 0) void finishAt(now);
     return current;

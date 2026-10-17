@@ -39,7 +39,11 @@ test('manual and natural finish persist once by ID and never fabricate quality o
 test('confirmation and calendar wait for the write acknowledgement; repeated finish cannot duplicate', async () => {
   const f = fixture(); f.actions.start(''); let acknowledge;
   f.save(() => new Promise(resolve => acknowledge = resolve));
-  const pending = f.actions.finish(); await f.actions.finish(); f.actions.start('another'); f.actions.tick();
+  const pending = f.actions.finish();
+  const renders = f.calls.filter(call => call === 'render').length;
+  f.actions.refresh();
+  assert.equal(f.calls.filter(call => call === 'render').length, renders, 'no intermediate ready status before acknowledgement');
+  await f.actions.finish(); f.actions.start('another'); f.actions.tick();
   assert.ok(!f.calls.includes('confirmed')); assert.ok(!f.calls.includes('calendar'));
   acknowledge(true); await pending;
   assert.equal(f.state.sessions.length, 1); assert.ok(f.calls.indexOf('confirmed') < f.calls.indexOf('calendar'));
