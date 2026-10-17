@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 final class StatusBarController: NSObject {
     let item: NSStatusItem
-    private(set) var lastPhase = "ready"
+    private var lastPhase = "ready"
     private var activity: NSObjectProtocol?
     private let completionFeedbackAllowed: Bool
     private let onShowWindow: () -> Void

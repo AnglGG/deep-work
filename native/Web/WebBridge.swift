@@ -45,6 +45,32 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     }
 
+    func pause(_ reason: String) {
+        let at = Date().timeIntervalSince1970 * 1000
+        webView.evaluateJavaScript("window.nativePause?.('\(reason)',\(at))", completionHandler: nil)
+    }
+
+    func tick() {
+        webView.evaluateJavaScript("window.deepWork?.tick()", completionHandler: nil)
+    }
+
+    func exportText(completion: @escaping (String) -> Void) {
+        webView.evaluateJavaScript("window.deepWork?.exportText()") { result, _ in
+            guard let text = result as? String else { return }
+            completion(text)
+        }
+    }
+
+    func prepareForTermination(completion: @escaping () -> Void) {
+        webView.evaluateJavaScript("window.nativePause?.('close'); window.deepWork?.checkpoint();") { [weak self] _, _ in
+            // Persist synchronously before acknowledging termination to macOS.
+            self?.webView.evaluateJavaScript("JSON.stringify(window.deepWork?.state)") { [weak self] result, _ in
+                if let text = result as? String { try? self?.stateStore.write(text) }
+                completion()
+            }
+        }
+    }
+
     func callWeb(_ method: String, value: Any) {
         guard JSONSerialization.isValidJSONObject([value]), let data = try? JSONSerialization.data(withJSONObject: [value]), let json = String(data: data, encoding: .utf8) else { return }
         webView.evaluateJavaScript("window.deepWork?.\(method)(...\(json))", completionHandler: nil)
@@ -107,6 +133,10 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         decisionHandler(bundledFile || bundledModule ? .allow : .cancel)
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        startClock()
+        onLoaded?()
+    }
+    private func startClock() {
         // WebKit can throttle JavaScript timers when its window is occluded.
         // A macOS timer also drives the clock so menu-bar time stays current.
         clockTimer?.invalidate()
@@ -123,6 +153,6 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         }
         RunLoop.main.add(timer, forMode: .common)
         clockTimer = timer
-        onLoaded?()
     }
+
 }

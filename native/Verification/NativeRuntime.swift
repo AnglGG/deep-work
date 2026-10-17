@@ -1,20 +1,5 @@
 import AppKit
 
-struct RuntimeOptions {
-    var stateDirectory: URL
-    var activationPolicy: NSApplication.ActivationPolicy = .regular
-    var outputMuted = false
-    var statusItemVisible = true
-    var windowPresentationAllowed = true
-    var filePanelsAllowed = true
-    var completionFeedbackAllowed = true
-    var notchEnabled = true
-    var frameAutosaveName = "DeepWorkMain"
-    var appearance: NSAppearance?
-    var calendarFixtureURL: URL?
-    var youtubeStub: String?
-}
-
 @MainActor
 struct NativeRuntime {
     let options: RuntimeOptions
@@ -48,12 +33,13 @@ struct NativeRuntime {
         if script != nil, let index = arguments.firstIndex(of: "--verify-theme"), arguments.count > index + 1 {
             options.appearance = NSAppearance(named: arguments[index + 1] == "light" ? .aqua : .darkAqua)
         }
+        options.launchStandaloneMode = { Self.runStandaloneMode(arguments: arguments) }
         self.options = options
         verification = script.map { VerificationController(scriptPath: $0, directory: directory, enforceSilentOutput: options.outputMuted) }
     }
 
     static func runStandaloneMode(arguments: [String]) -> Bool {
-        let renderer = VerificationController(scriptPath: nil, directory: nil, enforceSilentOutput: false)
+        let renderer = NotchVerification()
         if let index = arguments.firstIndex(of: "--notch-snapshots"), arguments.count > index + 1 {
             NSApp.setActivationPolicy(.prohibited)
             renderer.renderNotchSnapshots(URL(fileURLWithPath: arguments[index + 1], isDirectory: true))
