@@ -9,7 +9,7 @@ export function createCompletionView({ offerUndo, notify, onExpire }) {
   }
   function show(record, undo, updateNote) {
     clear();
-    offerUndo(`Guardado · ${recordFormat(record.elapsedMs)}.`, undo, { persists: true });
+    offerUndo(`Guardado · ${recordFormat(record.elapsedMs)}`, undo, { persists: true });
     const add = document.createElement('button');
     add.id = 'add-note'; add.type = 'button'; add.textContent = 'Añadir nota';
     add.addEventListener('click', () => {

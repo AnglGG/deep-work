@@ -31,6 +31,7 @@ try {
   rects.closed=rect();
   check('Saved close returns to the same sphere',equal(rects.ready,rects.closed)&&!deepWork.state.active&&Boolean($('undo')));
   check('Close is inline and does not focus the note',!document.querySelector('dialog')&&Boolean($('add-note'))&&$('note-form').hidden&&document.activeElement!==$('result'));
+  check('Short confirmation has honest duration and no trailing punctuation',$('storage-status').firstChild.textContent==='Guardado · menos de 1 s ');
   check('Confirmation fits', $('storage-status').getBoundingClientRect().bottom<=innerHeight&&document.documentElement.scrollWidth<=innerWidth);
   if(surface==='close')return report();
   // Seed history as data, then traverse the visible navigation and disclosure controls.
