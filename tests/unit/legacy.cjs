@@ -4,7 +4,8 @@ const source = fs.readFileSync(new URL('../../web/app.js', `file://${__filename}
 function characterize(names, state = {settings:{minutes:45,dailyGoalMin:180},sessions:[],active:null}) {
   const context = vm.createContext({state, Date, Math, Set, STEPS:[25,45,60,90]});
   for (const name of names) {
-    const start = source.indexOf(`function ${name}(`);
+    let start = source.indexOf(`function ${name}(`);
+    if (source.slice(start - 6, start) === 'async ') start -= 6;
     const lineEnd = source.indexOf('\n', start);
     const first = source.slice(start, lineEnd);
     const balanced = (first.match(/\{/g)||[]).length === (first.match(/\}/g)||[]).length;
