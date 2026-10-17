@@ -1,7 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {characterize} = require('./legacy.cjs');
-const legacy=characterize(['elapsed','endBlock']);
+const session = require('../../web/session/session.js');
+const legacy={state:{active:null},elapsed:(now)=>session.elapsed(legacy.state.active,now),endBlock:(now)=>Object.assign(legacy.state.active,session.endBlock(legacy.state.active,now))};
 test('elapsed excludes pauses, clamps target and ignores backwards clock', () => {
   assert.equal(legacy.elapsed(1000),0);
   legacy.state.active={targetMs:60000,elapsedMs:10000,since:1000,phase:'running',longestBlockMs:0,blockBaseMs:10000,blockStartedAt:1000};
@@ -16,12 +16,17 @@ test('elapsed excludes pauses, clamps target and ignores backwards clock', () =>
 });
 
 test('session lifecycle preserves timestamps, interruptions, blocks and review draft', () => {
-  const legacy=characterize(['elapsed','endBlock','start','pause','resume','distraction','finish','continueWorking','saveReview']);
-  const element={value:'  Escribir  ',focus(){},close(){},reset(){}};
-  Object.assign(legacy,{durationEditor:null,nativeAudio:true,crypto:{randomUUID:()=> 'session-id'},$:()=>element});
-  for(const name of ['notify','persist','playSound','stopSound','render','animateDial','sleepSoon','showReview','requestAudio','syncCalendar']) legacy[name]=()=>{};
-  legacy.suggestion=()=>null;
-  legacy.Date=class extends Date { constructor(...args){super(...(args.length?args:[10000]));} static now(){return 10000;} };
+  const state={settings:{minutes:45},sessions:[],active:null};
+  const element={value:'  Escribir  '};
+  const legacy={state,
+    start:()=>state.active=session.start(state.settings,element.value.trim(),'session-id',10000),
+    distraction:()=>state.active=session.distraction(state.active),
+    pause:(_,now)=>state.active=session.pause(state.active,now),
+    resume:()=>state.active=session.resume(state.active,10000),
+    finish:()=>state.active=session.finish(state.active,10000),
+    continueWorking:()=>state.active=session.continueWorking(state.active,element.value),
+    saveReview:(quality)=>{state.sessions.unshift(session.review(state.active,quality,element.value,false,10000));state.active=null;}
+  };
   legacy.start();
   assert.equal(legacy.state.active.id,'session-id');
   assert.equal(legacy.state.active.objective,'Escribir');
@@ -44,10 +49,25 @@ test('session lifecycle preserves timestamps, interruptions, blocks and review d
 });
 
 test('duration accepts only decimal digits representing an integer from one to 1440', () => {
-  const fs=require('node:fs');
-  const source=fs.readFileSync('web/app.js','utf8');
-  const expression=source.match(/minutes=Number\(value\),valid=(.*);/)[1];
-  const validDuration=new Function('raw',`const value=raw.trim(),minutes=Number(value); return ${expression};`);
+  const {validDuration}=session;
   for(const raw of ['1','1440',' 37 ','0037']) assert.equal(validDuration(raw),true);
   for(const raw of ['','0','-1','1.5','1441','1e2','+1','Infinity']) assert.equal(validDuration(raw),false);
+});
+
+test('pure transitions leave inputs intact and reject transitions from other phases', () => {
+  const active=session.start({minutes:1},'', 'one',0);
+  const copy=structuredClone(active);
+  assert.equal(session.resume(active,10),active);
+  assert.equal(session.continueWorking(active,'draft'),active);
+  const paused=session.pause(active,1000);
+  assert.deepEqual(active,copy);
+  assert.equal(session.distraction(paused),paused);
+  assert.equal(session.pause(paused,2000),paused);
+  assert.equal(session.finish(null,1000),null);
+  const completed=session.finish(active,999999);
+  assert.equal(completed.elapsedMs,60000);
+  assert.equal(session.continueWorking(completed,'draft'),completed);
+  const saved=session.review(completed,3,' ok ',true,10000);
+  assert.equal(saved.calendarPending,true);
+  assert.equal(saved.endedAt,'1970-01-01T00:00:10.000Z');
 });
