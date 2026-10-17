@@ -5,7 +5,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     let webView: WKWebView
     private let audio: LocalAudioController
     private let youtube: YouTubeAudioController
-    private let calendar: CalendarController
+    private let calendar: any CalendarHandling
     private let stateStore: StateStore
     private var usingYouTube = false
     private var audioRequestID = 0
@@ -15,7 +15,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     var onStatus: ([String: Any]) -> Void = { _ in }
     var onLoaded: (() -> Void)?
 
-    init(audio: LocalAudioController, youtube: YouTubeAudioController, calendar: CalendarController, stateStore: StateStore, stateJSON: String?) {
+    init(audio: LocalAudioController, youtube: YouTubeAudioController, calendar: any CalendarHandling, stateStore: StateStore, stateJSON: String?) {
         self.audio = audio
         self.youtube = youtube
         self.calendar = calendar

@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var bridge: WebBridge!
     var statusBar: StatusBarController!
     var audio: LocalAudioController!
-    var calendar: CalendarController!
+    var calendar: (any CalendarHandling)!
     var youtube: YouTubeAudioController!
     var youtubePlayer: YouTubePlayer!
     var notch: NotchController?
@@ -32,7 +32,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NativeRuntime.runStandaloneMode(arguments: CommandLine.arguments) { return }
         NSApp.setActivationPolicy(options.activationPolicy)
         makeMenu()
-        calendar = CalendarController(fakeURL: options.calendarFixtureURL)
+        if let fixtureURL = options.calendarFixtureURL {
+            calendar = CalendarFixture(url: fixtureURL)
+        } else {
+            calendar = CalendarController()
+        }
         audio = LocalAudioController(directory: stateURL.deletingLastPathComponent().appendingPathComponent("Audio", isDirectory: true), bundledDirectory: Bundle.main.resourceURL?.appendingPathComponent("music", isDirectory: true), outputMuted: options.outputMuted)
         youtubePlayer = YouTubePlayer(embeddedAPI: options.youtubeStub)
         youtube = YouTubeAudioController(playback: youtubePlayer.playback)
@@ -58,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         bridge.onLoaded = { [weak self] in
             guard let self else { return }
-            self.verification?.run(webView: self.webView, audio: self.audio, youtube: self.youtube, statusItem: self.statusBar.item, calendarBackend: self.calendar.fakeURL == nil ? "EventKit" : "fake")
+            self.verification?.run(webView: self.webView, audio: self.audio, youtube: self.youtube, statusItem: self.statusBar.item, calendarBackend: self.options.calendarFixtureURL == nil ? "EventKit" : "fake")
         }
         webView = bridge.webView
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 660), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
