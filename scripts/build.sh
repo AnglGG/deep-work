@@ -1,11 +1,19 @@
 #!/bin/zsh
 set -euo pipefail
 project_dir="${0:A:h:h}"
+if [[ "${DEEPWORK_BUILD_LOCKED:-}" != "1" ]]; then
+  if [[ "${1:-}" == "--incremental" ]]; then
+    exec python3 "$project_dir/scripts/build_state.py"
+  fi
+  exec python3 "$project_dir/scripts/build_state.py" --force "$@"
+fi
 app_dir="$project_dir/build/Deep Work.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 native_sources=("$project_dir"/native/**/*.swift(.N))
+if [[ "${1:-}" != "--resources-only" ]]; then
 xcrun swiftc -O -target "$(uname -m)-apple-macosx14.0" -framework AppKit -framework WebKit -framework SwiftUI -framework AVFoundation -framework EventKit "${native_sources[@]}" -o "$app_dir/Contents/MacOS/DeepWork"
-rm -rf "$app_dir/Contents/Resources/web"
+fi
+rm -rf "$app_dir/Contents/Resources/web" "$app_dir/Contents/Resources/music"
 cp -R "$project_dir/web" "$app_dir/Contents/Resources/"
 cp -R "$project_dir/music" "$app_dir/Contents/Resources/"
 if [[ ! -f "$project_dir/build/AppIcon.icns" ]]; then

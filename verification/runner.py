@@ -1,56 +1,32 @@
-"""Offline verification groups. No installed app, real user state or live tests."""
+"""Offline verification: isolated group bundles, ordered chains, bounded processes."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+import fcntl
 import json
 import platform
 import plistlib
+from pathlib import Path
 import re
-import time
+import shutil
 import struct
 import subprocess
 import sys
+import time
+import uuid
 import wave
-from datetime import datetime
-from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
-APP = PROJECT / 'build/Deep Work.app'
-BINARY = APP / 'Contents/MacOS/DeepWork'
-# (script, output relative directory, optional appearance). Restore dependencies
-# deliberately share a directory; selecting a group always runs the whole chain.
-GROUPS = {
-    'unit': [],
-    'core': [(name, '.', None) for name in ('smoke', 'restore', 'controls', 'restore-controls', 'background', 'progress', 'review', 'legacy-review-restore')],
-    'appearance': [(name, theme if name == 'appearance' else theme + '/paused', theme) for theme in ('light', 'dark')
-                   for name in ('appearance', 'paused-appearance')] +
-                  [('simplify-appearance', f'matrix/{theme}-{size}-{surface}', theme)
-                   for theme in ('light', 'dark') for size in ('compact', 'normal')
-                   for surface in ('ready', 'session', 'close', 'history')] +
-                  [('youtube-appearance', f'youtube-matrix/{theme}-{size}-{surface}', theme)
-                   for theme in ('light', 'dark') for size in ('compact', 'normal')
-                   for surface in ('playing', 'editing', 'error', 'ordered')],
-    'premium-dial': [('premium-dial', 'premium-dial', None), ('premium-dial-restore', 'premium-dial', None)] +
-                    [('premium-dial-appearance', f'dial-matrix/{theme}-{size}-{surface}', theme)
-                     for theme in ('light', 'dark') for size in ('compact', 'normal')
-                     for surface in ('ready', 'dragging', 'focus')],
-    'audio': [('audio', 'audio', None)],
-    'motion': [('motion', 'motion', None)],
-    'music': [('music', 'music', None), ('music-restore', 'music', None)],
-    'custom': [('custom-session', 'custom', None), ('custom-restore', 'custom', None)],
-    'custom-ready': [('custom-ready', 'custom-ready', None)],
-    'youtube': [('youtube', 'youtube', None), ('youtube-restore', 'youtube', None),
-                ('youtube-controls', 'youtube-controls', None), ('youtube-controls-restore', 'youtube-controls', None)],
-    'youtube-shuffle': [('youtube-shuffle', 'youtube-shuffle', None), ('youtube-shuffle-restore', 'youtube-shuffle', None)],
-    'calendar': [('calendar', 'calendar', None), ('calendar-restore', 'calendar', None),
-                 ('calendar-live', 'calendar-live-fake', None)] +
-                [('calendar-appearance', f'calendar-{theme}-{size}', theme)
-                 for theme in ('light', 'dark') for size in ('normal', 'compact')],
-    'native-audio': [],
-    'native-policy': [],
-    'notch-snapshots': [],
-}
+sys.path.insert(0, str(PROJECT / 'scripts'))
+from build_state import APP, digest, ensure_build, fingerprints
+from groups import GROUPS, SERIAL_GROUPS
 
 
-def run(*args):
-    subprocess.run([str(arg) for arg in args], cwd=PROJECT, check=True)
+# shuffle visits two complete 91-video bags through a 0.5 s native poller.
+# This outer hang guard is separate from each scenario's unchanged JS deadlines.
+def run(*args, log=None, timeout=120):
+    subprocess.run([str(arg) for arg in args], cwd=PROJECT, check=True,
+                   stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
 
 
 def music_fixture(directory):
@@ -85,97 +61,173 @@ def validate_report(path, group, theme=None):
     return len(data['checks'])
 
 
+def run_unit(root, log):
+    started = time.perf_counter()
+    result = subprocess.run(['node', '--test', '--test-reporter=tap', 'tests/unit'], cwd=PROJECT,
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+    elapsed = time.perf_counter() - started
+    (root / 'unit.tap').write_text(result.stdout)
+    log.write(result.stdout)
+    log.flush()
+    result.check_returncode()
+    tests = re.search(r'^# tests (\d+)$', result.stdout, re.MULTILINE)
+    assert tests and elapsed < 1, ('Unit suite must finish under one second', elapsed)
+    count = int(tests.group(1))
+    (root / 'unit.json').write_text(json.dumps({'passed': True, 'checks': count, 'elapsedSeconds': elapsed}, indent=2))
+    tooling = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/tooling'],
+                             cwd=PROJECT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+    log.write(tooling.stdout)
+    tooling.check_returncode()
+    tooling_tests = re.search(r'Ran (\d+) tests?', tooling.stdout)
+    assert tooling_tests, tooling.stdout
+    tooling_count = int(tooling_tests.group(1))
+    (root / 'tooling.json').write_text(json.dumps({'passed': True, 'checks': tooling_count}, indent=2))
+    return count + tooling_count
+
+
+def isolated_bundle(root, group, source):
+    app = root / 'Deep Work.app'
+    shutil.copytree(source, app)
+    info_path = app / 'Contents/Info.plist'
+    info = plistlib.loads(info_path.read_bytes())
+    info['CFBundleIdentifier'] = 'local.angel.deepwork.verify.' + uuid.uuid4().hex + '.' + group
+    info_path.write_bytes(plistlib.dumps(info))
+    # Test copies only; the development-signed build remains untouched.
+    run('codesign', '--force', '--sign', '-', app, log=subprocess.DEVNULL)
+    run('codesign', '--verify', '--deep', '--strict', app, log=subprocess.DEVNULL)
+    (root / 'isolation.json').write_text(json.dumps({
+        'bundleID': info['CFBundleIdentifier'], 'stateRoot': str(root),
+        'webDataStore': 'nonPersistent per WKWebView', 'ports': [],
+        'statusItem': 'invisible', 'serialReason': SERIAL_GROUPS.get(group),
+    }, indent=2))
+    return app / 'Contents/MacOS/DeepWork'
+
+
+def run_group(group, root, source):
+    root.mkdir(parents=True)
+    started = time.perf_counter()
+    result = {'passed': False, 'checks': 0, 'startedUTC': datetime.now(timezone.utc).isoformat()}
+    try:
+        with (root / 'group.log').open('w') as log:
+            def execute(*args, timeout=120): run(*args, log=log, timeout=timeout)
+            if group == 'unit':
+                result['checks'] = run_unit(root, log)
+            elif group == 'native-policy':
+                binary = root / 'verify-native-policy'
+                execute('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
+                        PROJECT / 'native/Protocol/BridgeProtocol.swift', PROJECT / 'native/Calendar/CalendarSession.swift',
+                        *sorted((PROJECT / 'native/YouTube').glob('*.swift')),
+                        PROJECT / 'native/Verification/MemoryYouTubePlayer.swift', PROJECT / 'verification/native-policy.swift', '-o', binary)
+                execute(binary, root / 'native-policy.json')
+                report = json.loads((root / 'native-policy.json').read_text())
+                assert report['passed'] and all(check['passed'] for check in report['checks']), report
+                result['checks'] = len(report['checks'])
+            elif group == 'native-audio':
+                binary = root / 'verify-native-audio'
+                execute('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
+                        '-framework', 'AVFoundation', PROJECT / 'native/Protocol/BridgeProtocol.swift',
+                        PROJECT / 'native/Audio/audio.swift', PROJECT / 'verification/native-audio.swift', '-o', binary)
+                execute(binary, root / 'native-audio')
+                result['checks'] = validate_report(root / 'native-audio/native-audio-report.json', group)
+            else:
+                binary = isolated_bundle(root, group, source)
+                if group == 'notch-snapshots':
+                    execute(binary, '--notch-snapshots', root)
+                    report = json.loads((root / 'notch-snapshots.json').read_text())
+                    assert report['passed'] and report['verification']['becameActive'] is False, report
+                    assert all((root / name).is_file() for name in report['files']), report
+                    result['checks'] = len(report['checks'])
+                else:
+                    if group == 'music': music_fixture(root / 'music')
+                    for name, directory, theme in GROUPS[group]:
+                        if name == 'music-restore': (root / 'music/personal.wav').unlink()
+                        command = [binary, '--verify', PROJECT / 'verification' / (name + '.js'), root / directory]
+                        if theme: command += ['--verify-theme', theme]
+                        execute(*command, timeout=300 if name == 'youtube-shuffle' else 120)
+                        result['checks'] += validate_report(root / directory / (name + '.json'), group, theme)
+            result['passed'] = True
+    except Exception as error:
+        result['error'] = str(error)
+    finally:
+        result['elapsedSeconds'] = time.perf_counter() - started
+        (root / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+    print(f"{group}: {'OK' if result['passed'] else 'FALLO'} ({result['checks']} checks, {result['elapsedSeconds']:.2f} s); {root}", flush=True)
+    return result
+
+
+def execute_groups(selected, jobs, worker):
+    results = {}
+    # Serial groups never overlap any other group. Each restore chain is one job.
+    parallel = [group for group in selected if group not in SERIAL_GROUPS]
+    with ThreadPoolExecutor(max_workers=jobs) as executor:
+        pending = {executor.submit(worker, group): group for group in parallel}
+        for future in as_completed(pending): results[pending[future]] = future.result()
+    for group in selected:
+        if group in SERIAL_GROUPS:
+            # Also protect the host device against a second runner in this repo.
+            (PROJECT / 'build').mkdir(exist_ok=True)
+            with (PROJECT / 'build/.verification-serial.lock').open('w') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                results[group] = worker(group)
+    return results
+
+
 def main(args):
-    if args == ['--list']:
-        for group, scripts in GROUPS.items():
-            print(group + ': ' + ('node --test tests/unit' if group == 'unit' else ', '.join(name for name, _, _ in scripts) or {'native-policy': 'native-policy.swift (Foundation, no UI)',
-                 'notch-snapshots': 'offscreen snapshots'}.get(group, 'native-audio.swift')))
-        return
-    unknown = [arg for arg in args if arg not in GROUPS]
-    if unknown:
-        raise SystemExit('Grupos desconocidos: ' + ', '.join(unknown) + '. Usa --list.')
-    selected = list(dict.fromkeys(args)) if args else list(GROUPS)
-    root = PROJECT / 'verification/runtime' / datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('groups', nargs='*')
+    parser.add_argument('--jobs', type=int, default=2, help='Independent groups in parallel (default: 2; serial groups run alone)')
+    parser.add_argument('--repeat', type=int, default=1, help='Directed repetitions; every attempt is reported, no retries')
+    parser.add_argument('--list', action='store_true')
+    options = parser.parse_args(args)
+    if options.list:
+        for group, chain in GROUPS.items():
+            print(group + ': ' + (', '.join(dict.fromkeys(name for name, _, _ in chain)) or
+                  {'unit': 'Node tests/unit + Python tests/tooling', 'native-policy': 'Foundation policies',
+                   'native-audio': 'AVAudioPlayer muted', 'notch-snapshots': 'offscreen snapshots'}[group]) +
+                  (' [SERIE: ' + SERIAL_GROUPS[group] + ']' if group in SERIAL_GROUPS else ' [paralelo]'))
+        return 0
+    unknown = set(options.groups) - GROUPS.keys()
+    if unknown: parser.error('Grupos desconocidos: ' + ', '.join(sorted(unknown)))
+    if options.jobs < 1 or options.repeat < 1: parser.error('--jobs y --repeat deben ser positivos')
+    selected = list(dict.fromkeys(options.groups)) if options.groups else list(GROUPS)
+    started = time.perf_counter()
+    root = PROJECT / 'verification/runtime' / (datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%f') + '-' + uuid.uuid4().hex[:8])
     root.mkdir(parents=True)
     print('Evidencias: ' + str(root), flush=True)
-    counts = {}
-    if 'unit' in selected:
-        started = time.perf_counter()
-        result = subprocess.run(['node', '--test', '--test-reporter=tap', 'tests/unit'], cwd=PROJECT,
-                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        elapsed = time.perf_counter() - started
-        (root / 'unit.tap').write_text(result.stdout)
-        print(result.stdout, end='', flush=True)
-        if result.returncode:
-            raise subprocess.CalledProcessError(result.returncode, result.args)
-        tests = re.search(r'^# tests (\d+)$', result.stdout, re.MULTILINE)
-        assert tests and elapsed < 1, ('Unit suite must finish under one second', elapsed)
-        counts['unit'] = int(tests.group(1))
-        (root / 'unit.json').write_text(json.dumps({'passed': True, 'checks': counts['unit'],
-                                                   'elapsedSeconds': elapsed}, indent=2) + '\n')
-        print(f'unit: {counts["unit"]} comprobaciones superadas en {elapsed:.6f} s', flush=True)
+    source = root / 'source.app'
     if any(group != 'unit' for group in selected):
-        for script in (PROJECT / 'web').rglob('*.js'):
-            run('node', '--check', script)
-        run('plutil', '-lint', APP / 'Contents/Info.plist')
-        run('codesign', '--verify', '--deep', '--strict', APP)
-        info = plistlib.loads((APP / 'Contents/Info.plist').read_bytes())
-        assert 'NSAppleEventsUsageDescription' not in info
-    for group in selected:
-        if group == 'unit':
-            continue
-        if group == 'notch-snapshots':
-            continue
-        if group == 'native-policy':
-            binary = PROJECT / 'build/verify-native-policy'
-            run('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
-                PROJECT / 'native/Protocol/BridgeProtocol.swift',
-                PROJECT / 'native/Calendar/CalendarSession.swift',
-                *sorted((PROJECT / 'native/YouTube').glob('*.swift')),
-                PROJECT / 'native/Verification/MemoryYouTubePlayer.swift',
-                PROJECT / 'verification/native-policy.swift', '-o', binary)
-            run(binary, root / 'native-policy.json')
-            report = json.loads((root / 'native-policy.json').read_text())
-            assert report['passed'] and all(check['passed'] for check in report['checks']), report
-            counts[group] = len(report['checks'])
-            print(f'{group}: {counts[group]} comprobaciones superadas', flush=True)
-            continue
-        reports = []
-        if group == 'music':
-            music_fixture(root / 'music')
-        for name, directory, theme in GROUPS[group]:
-            if name == 'music-restore':
-                (root / 'music/personal.wav').unlink()
-            command = [BINARY, '--verify', PROJECT / 'verification' / (name + '.js'), root / directory]
-            if theme:
-                command += ['--verify-theme', theme]
-            run(*command)
-            reports.append((root / directory / (name + '.json'), theme))
-        if group == 'native-audio':
-            native_binary = PROJECT / 'build/verify-native-audio'
-            run('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
-                '-framework', 'AVFoundation', PROJECT / 'native/Protocol/BridgeProtocol.swift', PROJECT / 'native/Audio/audio.swift',
-                PROJECT / 'verification/native-audio.swift', '-o', native_binary)
-            run(native_binary, root / 'native-audio')
-            reports.append((root / 'native-audio/native-audio-report.json', None))
-        counts[group] = sum(validate_report(path, group, theme) for path, theme in reports)
-        print(f'{group}: {counts[group]} comprobaciones superadas', flush=True)
-    # Explicit selection and the full suite render offscreen; no panel is shown.
-    if 'notch-snapshots' in selected:
-        run(BINARY, '--notch-snapshots', root)
-        snapshots = json.loads((root / 'notch-snapshots.json').read_text())
-        assert snapshots['passed'] and snapshots['verification']['becameActive'] is False, snapshots
-        assert all((root / name).is_file() for name in snapshots['files']), snapshots
-        counts['notch-snapshots'] = len(snapshots['checks'])
-    summary = {'passed': True, 'groups': selected, 'checksByGroup': counts, 'totalChecks': sum(counts.values())}
+        # Copy while holding the build lock: concurrent runs get a coherent snapshot.
+        ensure_build(snapshot=source)
+        for script in (PROJECT / 'web').rglob('*.js'): run('node', '--check', script)
+        run('plutil', '-lint', source / 'Contents/Info.plist')
+        run('codesign', '--verify', '--deep', '--strict', source)
+        assert 'NSAppleEventsUsageDescription' not in plistlib.loads((source / 'Contents/Info.plist').read_bytes())
+    inputs = fingerprints()
+    harness = digest([p for name in ('verification', 'tests', 'scripts') for p in (PROJECT / name).rglob('*')
+                      if p.suffix in ('.js', '.py', '.swift', '.sh') and 'runtime' not in p.parts])
+    attempts = []
+    for attempt in range(1, options.repeat + 1):
+        attempt_root = root if options.repeat == 1 else root / f'repeat-{attempt:03d}'
+        results = execute_groups(selected, options.jobs, lambda group: run_group(group, attempt_root / group, source))
+        attempts.append(results)
+    passed = all(result['passed'] for results in attempts for result in results.values())
+    sources_unchanged = inputs == fingerprints() and harness == digest([p for name in ('verification', 'tests', 'scripts') for p in (PROJECT / name).rglob('*')
+                      if p.suffix in ('.js', '.py', '.swift', '.sh') and 'runtime' not in p.parts])
+    passed = passed and sources_unchanged
+    counts = {group: sum(results[group]['checks'] for results in attempts) for group in selected}
+    summary = {'passed': passed, 'groups': selected, 'jobs': options.jobs, 'repetitions': options.repeat,
+               'sourcesUnchanged': sources_unchanged, 'sourceFingerprints': inputs,
+               'serialGroups': {group: SERIAL_GROUPS[group] for group in selected if group in SERIAL_GROUPS},
+               'checksByGroup': counts, 'totalChecks': sum(counts.values()), 'attempts': attempts,
+               'elapsedSeconds': time.perf_counter() - started}
     (root / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
-    print(f"Comprobaciones funcionales: {summary['totalChecks']}")
-    print('Verificación en segundo plano sin activar la app: OK')
+    print(f"Comprobaciones funcionales: {summary['totalChecks']}; {summary['elapsedSeconds']:.2f} s; passed={passed}")
     print('Evidencias: ' + str(root))
+    return 0 if passed else 1
 
 
 if __name__ == '__main__':
     try:
-        main(sys.argv[1:])
+        sys.exit(main(sys.argv[1:]))
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
