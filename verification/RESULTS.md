@@ -1,5 +1,8 @@
 # Verificación de la primera versión — 16/10/2026
 
+**Última entrega nativa (17/10/2026):** `refactor/native-domains`, build y suite completa con código 0, **414 checks**, una invocación sin retry. Evidencia: `verification/runtime/20261017-155133-969786/` (`summary.json`, `runner.log`, `native-build.log`). Los apartados web y anteriores conservan su contexto histórico.
+
+
 ## Organización web por dominios — 17/10/2026
 
 Implementación terminada en `refactor/web-domains`, sin push ni merge. Build final: `zsh scripts/build.sh`, retorno 0. **La puerta de una invocación completa verde sobre HEAD final queda pendiente**: se hicieron las dos invocaciones autorizadas y no una tercera.
@@ -237,3 +240,37 @@ Evidencias finales nativas: `verification/runtime/20261016-211940/` (`smoke.json
 - No se suspendió físicamente el Mac: se probó el recorrido de la notificación nativa. El final de sesión se probó adelantando el reloj dentro del proceso de prueba.
 - No se completó una exportación mediante el diálogo de archivos de macOS ni una revisión con VoiceOver.
 - No hay bloqueo de webs, clasificación automática de concentración ni progresión automática del entrenamiento.
+
+## Extracción nativa por dominios — 17/10/2026
+
+Base: main `5f75700`; rama local `refactor/native-domains`. Sin push, merge, instalación ni pruebas live. Todos los procesos de prueba usan directorios bajo verification/runtime, ganancia cero y ventanas sin activar. Los builds escriben solo la app de desarrollo y el ejecutable de prueba de audio, no build/verified ni build/installed-*.
+
+| Paso | Comando además del build | Evidencia en verification/runtime | Resultado |
+|---|---|---|---|
+| Estructura pura | verify.sh core native-audio music youtube youtube-shuffle calendar | `20261017-153329-820717/` | 306 checks, código 0; capturas notch offscreen ejecutadas aparte en el mismo directorio, 1 check |
+| RuntimeOptions y verificación | verify.sh core | `20261017-153953-920028/` | 95 checks, código 0 |
+| StateStore | verify.sh core | `20261017-154052-377677/` | 95 checks, código 0 |
+| StatusBar | verify.sh core | `20261017-154213-154830/` | 95 checks, código 0 |
+| WebBridge y transporte YouTube | verify.sh core youtube youtube-shuffle | `20261017-154318-706565/` | 154 checks, código 0; recompilación sin avisos tras tipar el callback MainActor/Sendable |
+| Calendar real/fixture | verify.sh calendar | `20261017-154900-716898/` | 85 checks, código 0 |
+| App/composición y runner de snapshots separado | verify.sh core + --notch-snapshots | `20261017-154932-989188/` | 95 + 1 checks, código 0 |
+
+Antes de la puerta final: 27 unitarias verdes (incluidas dos guardas nativas). La pasada final de legibilidad expande todas las sentencias Swift, extrae fases del sondeo YouTube y comparte la selección de calendario. Las pruebas completas siguientes corresponden a ese código final.
+
+### Puerta final nativa
+
+- `zsh scripts/build.sh && zsh scripts/verify.sh`: **código 0**, **414 checks**; una sola suite completa, sin fallo WEB-04 ni retry. Los dos checks adicionales respecto a 412 son las guardas de arquitectura Swift.
+- Evidencia: `verification/runtime/20261017-155133-969786/`; `summary.json`, `runner.log`, `native-build.log`, 27 informes WKWebView, informe AVFoundation y nueve PNG del notch.
+- Grupos: unit 27, core 95, appearance 14, audio 14, motion 9, music 25, custom 38, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 85, native-audio 42, notch-snapshots 1.
+- Auditoría adicional de los 27 informes: todos `becameActive:false`, `menuBar.isVisible:false`, `outputMuted:true`, `outputGain:0`. Notch sin ventanas visibles/activación; `systemVolumeChanged:false` en AVFoundation. Build sin avisos ni errores. Unitarias de la suite: 0,080816 s observados.
+- El primer barrido auxiliar de todos los JSON encontró el índice intencionadamente roto de `native-audio/.../damaged/music-index.json` (fixture de native-audio.swift:140). Se delimitó la auditoría a informes por sus claves y pasó; no hubo fallo de suite ni repetición.
+- Tamaños observados: main.swift 490 → 9 líneas; clase AppDelegate 450 → 149 (archivo nuevo 153); menús/paneles en AppMenu.swift, 93 líneas. El tamaño no se usa como prueba de calidad; el mapa y las dependencias están en ARCHITECTURE.
+- Commits de implementación: `565611e` estructura; `ea5ffa0` runtime; `2575451` State; `6ff6291` StatusBar; `666c4ed` Web/YouTube; `66e7ec2` Calendar; `6470e06` App; `c94fe61` legibilidad y guardas. El cierre documental es un commit separado.
+- No se detectan dependencias prohibidas con la guarda léxica. Se conservan diccionarios dinámicos, adaptadores de sistema en sus dominios y AppMenu como extensión del delegado. Rarezas NAT-01–06 documentadas; WEB-04 abierta y su posible causa sigue siendo hipótesis, sin corrección.
+- No ejecutado: app normal/instalada, flags malformados, EventKit/YouTube reales, pruebas live, escucha física, suspensión física, paneles con foco, VoiceOver ni fallos reales de disco. No se modificaron datos personales, web, scripts JS de verificación, runner, build/verified o build/installed-*. Sin delegación, instalación, push ni merge.
+
+### Revisión del coordinador e integración nativa
+
+- `b17eeb8`: `native/Audio/audio.swift` se compila desde su dominio y se elimina el enlace simbólico; unit 27 verdes.
+- Primera completa tras `b17eeb8`: **falló** en native-audio («white: real native playback clock advances with volume zero», «No se pudo iniciar la reproducción.»), `verification/runtime/20261017-160140-071182/`. El grupo aislado con el mismo binario pasó 3 veces (42 checks). Registrado como NAT-07.
+- Segunda completa, mismo HEAD: **código 0, 414 checks**, `verification/runtime/20261017-162243-522164/`.

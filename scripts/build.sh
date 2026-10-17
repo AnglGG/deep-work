@@ -3,7 +3,8 @@ set -euo pipefail
 project_dir="${0:A:h:h}"
 app_dir="$project_dir/build/Deep Work.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
-xcrun swiftc -O -target "$(uname -m)-apple-macosx14.0" -framework AppKit -framework WebKit -framework SwiftUI -framework AVFoundation -framework EventKit "$project_dir/native/youtube.swift" "$project_dir/native/audio.swift" "$project_dir/native/notch.swift" "$project_dir/native/calendar.swift" "$project_dir/native/main.swift" -o "$app_dir/Contents/MacOS/DeepWork"
+native_sources=("$project_dir"/native/**/*.swift(.N))
+xcrun swiftc -O -target "$(uname -m)-apple-macosx14.0" -framework AppKit -framework WebKit -framework SwiftUI -framework AVFoundation -framework EventKit "${native_sources[@]}" -o "$app_dir/Contents/MacOS/DeepWork"
 rm -rf "$app_dir/Contents/Resources/web"
 cp -R "$project_dir/web" "$app_dir/Contents/Resources/"
 cp -R "$project_dir/music" "$app_dir/Contents/Resources/"
