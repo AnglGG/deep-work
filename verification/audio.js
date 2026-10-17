@@ -10,6 +10,20 @@ try {
   while(deepWork.audio.volume!==0&&Date.now()<gainDeadline)await wait(50);
   check('Session starts with zero gain',state.active?.phase==='running'&&deepWork.audio.volume===0);
 
+  $('sound-menu').open=true;
+  const radios=[...document.querySelectorAll('[data-sound]')];
+  const key=(button,key)=>button.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  key(radios[0],'End');
+  check('End selects and focuses the last sound radio',document.activeElement===radios.at(-1)&&radios.at(-1).getAttribute('aria-checked')==='true');
+  key(radios.at(-1),'ArrowRight');
+  check('ArrowRight wraps to the first sound radio',document.activeElement===radios[0]&&radios[0].tabIndex===0);
+  key(radios[0],'ArrowLeft');
+  check('ArrowLeft wraps to the last sound radio',document.activeElement===radios.at(-1));
+  key(radios.at(-1),'Home');
+  check('Home restores one tab stop at the first radio',document.activeElement===radios[0]&&radios.filter(r=>r.tabIndex===0).length===1);
+  key(radios[0],'ArrowDown');key(radios[1],'ArrowUp');
+  check('Vertical arrows follow sound radio order',document.activeElement===radios[0]&&state.settings.sound===radios[0].dataset.sound);
+  $('sound-menu').open=false;
   const metrics={};
   if(nativeAudio){
     for(const type of ['white','pink','brown']){

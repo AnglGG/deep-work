@@ -92,9 +92,11 @@ export function createSoundView({
   function renderSettings() {
     document
       .querySelectorAll('[data-sound]')
-      .forEach((button) =>
-        button.setAttribute('aria-checked', String(button.dataset.sound === state.settings.sound))
-      );
+      .forEach((button) => {
+        const selected = button.dataset.sound === state.settings.sound;
+        button.setAttribute('aria-checked', String(selected));
+        button.tabIndex = selected ? 0 : -1;
+      });
     $('volume').value = state.settings.volume;
     $('volume').disabled = state.settings.sound === 'silent';
     $('keep-sound').checked = !state.settings.pauseSound;
@@ -103,9 +105,20 @@ export function createSoundView({
   function bind() {
     document
       .querySelectorAll('[data-sound]')
-      .forEach((button) =>
-        button.addEventListener('click', () => chooseSound(button.dataset.sound))
-      );
+      .forEach((button, index, buttons) => {
+        button.addEventListener('click', () => chooseSound(button.dataset.sound));
+        button.addEventListener('keydown', (event) => {
+          let next;
+          if (event.key === 'Home') next = 0;
+          else if (event.key === 'End') next = buttons.length - 1;
+          else if (['ArrowRight', 'ArrowDown'].includes(event.key)) next = (index + 1) % buttons.length;
+          else if (['ArrowLeft', 'ArrowUp'].includes(event.key)) next = (index - 1 + buttons.length) % buttons.length;
+          else return;
+          event.preventDefault();
+          buttons[next].focus();
+          chooseSound(buttons[next].dataset.sound);
+        });
+      });
     $('music-track').addEventListener('change', () => selectTrack($('music-track').value));
     $('previous-track').addEventListener('click', () => changeTrack(AudioActions.previous));
     $('next-track').addEventListener('click', () => changeTrack(AudioActions.next));
