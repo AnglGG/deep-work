@@ -1,9 +1,10 @@
-import Foundation
 import EventKit
+import Foundation
 
 @MainActor
 final class CalendarController: CalendarHandling {
     private var store: EKEventStore?
+    // Keep EventKit construction lazy so TCC access follows explicit configuration.
     private var eventStore: EKEventStore {
         if store == nil { store = EKEventStore() }
         return store!
@@ -14,54 +15,91 @@ final class CalendarController: CalendarHandling {
         if action == "configure", request["ask"] as? Bool == true {
             if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
                 eventStore.requestFullAccessToEvents { _, _ in
-                    Task { @MainActor in var next = request; next["ask"] = false; self.handle(next, reply: reply) }
+                    Task { @MainActor in
+                        var next = request
+                        next["ask"] = false
+                        self.handle(next, reply: reply)
+                    }
                 }
                 return
             }
         }
-        guard allowed else { reply(["error": "sin permiso. Activa el acceso completo en Ajustes del Sistema."]); return }
+        guard allowed else {
+            reply(["error": "sin permiso. Activa el acceso completo en Ajustes del Sistema."])
+            return
+        }
         do {
             if action == "configure" {
-                let calendars = eventStore.calendars(for: .event).filter { $0.allowsContentModifications }.map { ["id": $0.calendarIdentifier, "title": $0.title, "source": $0.source.title] }
+                let calendars = eventStore.calendars(for: .event).filter { $0.allowsContentModifications }.map {
+                    ["id": $0.calendarIdentifier, "title": $0.title, "source": $0.source.title]
+                }
                 let defaultID = eventStore.defaultCalendarForNewEvents?.calendarIdentifier ?? ""
-                let previous = request["calendarID"] as? String ?? ""
-                let google = calendars.first { let source = ($0["source"] ?? "").lowercased(); return source.contains("google") || source.contains("gmail") }
-                let fallback = calendars.first { $0["id"] == defaultID } ?? calendars.first
-                let selected = calendars.first { $0["id"] == previous } ?? (previous.isEmpty ? google ?? fallback : fallback)
-                guard let selected else { throw CalendarSession.failure("no hay calendarios editables.") }
-                reply(["calendars": calendars, "calendarID": selected["id"]!, "warning": !previous.isEmpty && previous != selected["id"] ? "El calendario elegido ya no está disponible. Se usará \(selected["title"]!)." : ""])
+                reply(
+                    try CalendarSession.configuration(
+                        calendars: calendars, defaultID: defaultID, previous: request["calendarID"] as? String ?? ""))
                 return
             }
-            guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else { throw CalendarSession.failure("sesión no válida.") }
+            guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else {
+                throw CalendarSession.failure("sesión no válida.")
+            }
             let reference = session["calendarEvent"] as? [String: String] ?? [:]
-            let calendarID = action == "save" ? (session["calendarTarget"] as? String ?? reference["calendarID"] ?? "") : (reference["calendarID"] ?? session["calendarTarget"] as? String ?? "")
+            let calendarID =
+                action == "save"
+                ? (session["calendarTarget"] as? String ?? reference["calendarID"] ?? "")
+                : (reference["calendarID"] ?? session["calendarTarget"] as? String ?? "")
             let marker = URL(string: "deepwork://session/\(id)")!
             // Restrict external identifiers to their calendar; they can have multiple matches.
             var found: EKEvent?
             if let external = reference["externalID"], !external.isEmpty {
-                found = eventStore.calendarItems(withExternalIdentifier: external).compactMap { $0 as? EKEvent }.first { $0.calendar.calendarIdentifier == calendarID }
+                found = eventStore.calendarItems(withExternalIdentifier: external).compactMap { $0 as? EKEvent }.first {
+                    $0.calendar.calendarIdentifier == calendarID
+                }
             }
-            if found == nil, let local = reference["eventID"], let event = eventStore.event(withIdentifier: local), event.calendar.calendarIdentifier == calendarID { found = event }
-            let start = CalendarSession.date(session["startedAt"]), end = CalendarSession.date(session["endedAt"])
+            if found == nil, let local = reference["eventID"], let event = eventStore.event(withIdentifier: local),
+                event.calendar.calendarIdentifier == calendarID
+            {
+                found = event
+            }
+            let start = CalendarSession.date(session["startedAt"])
+            let end = CalendarSession.date(session["endedAt"])
             // Marker survives a changed CalDAV/local ID and a crash between save and acknowledgement.
             if found == nil {
-                let predicate = eventStore.predicateForEvents(withStart: start.addingTimeInterval(-1), end: max(end, start.addingTimeInterval(1)).addingTimeInterval(1), calendars: nil)
+                let predicate = eventStore.predicateForEvents(
+                    withStart: start.addingTimeInterval(-1),
+                    end: max(end, start.addingTimeInterval(1)).addingTimeInterval(1), calendars: nil)
                 found = eventStore.events(matching: predicate).first { $0.url == marker }
             }
-            if action == "exists" { reply(["exists": found != nil]); return }
-            if action == "delete" {
-                if found == nil && !calendarID.isEmpty && eventStore.calendar(withIdentifier: calendarID) == nil { throw CalendarSession.failure("el calendario no existe; el borrado queda pendiente.") }
-                if let event = found { try eventStore.remove(event, span: .thisEvent, commit: true) }
-                reply([:]); return
+            if action == "exists" {
+                reply(["exists": found != nil])
+                return
             }
-            guard let calendar = eventStore.calendar(withIdentifier: calendarID), calendar.allowsContentModifications else { throw CalendarSession.failure("el calendario no existe o no permite cambios.") }
+            if action == "delete" {
+                if found == nil && !calendarID.isEmpty && eventStore.calendar(withIdentifier: calendarID) == nil {
+                    throw CalendarSession.failure("el calendario no existe; el borrado queda pendiente.")
+                }
+                if let event = found { try eventStore.remove(event, span: .thisEvent, commit: true) }
+                reply([:])
+                return
+            }
+            guard let calendar = eventStore.calendar(withIdentifier: calendarID), calendar.allowsContentModifications
+            else { throw CalendarSession.failure("el calendario no existe o no permite cambios.") }
             let event = found ?? EKEvent(eventStore: eventStore)
             if found == nil {
-                event.calendar = calendar; event.title = CalendarSession.title(session); event.startDate = start; event.endDate = max(end, start)
-                event.notes = CalendarSession.notes(session); event.url = marker; event.alarms = []
+                event.calendar = calendar
+                event.title = CalendarSession.title(session)
+                event.startDate = start
+                event.endDate = max(end, start)
+                event.notes = CalendarSession.notes(session)
+                event.url = marker
+                event.alarms = []
                 try eventStore.save(event, span: .thisEvent, commit: true)
             }
-            reply(["event": ["externalID": event.calendarItemExternalIdentifier ?? "", "eventID": event.eventIdentifier ?? "", "calendarID": event.calendar.calendarIdentifier]])
+            reply([
+                "event": [
+                    "externalID": event.calendarItemExternalIdentifier ?? "", "eventID": event.eventIdentifier ?? "",
+                    "calendarID": event.calendar.calendarIdentifier,
+                ]
+            ])
         } catch { reply(["error": error.localizedDescription]) }
     }
 }

@@ -15,14 +15,20 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     var onStatus: ([String: Any]) -> Void = { _ in }
     var onLoaded: (() -> Void)?
 
-    init(audio: LocalAudioController, youtube: YouTubeAudioController, calendar: any CalendarHandling, stateStore: StateStore, stateJSON: String?) {
+    init(
+        audio: LocalAudioController, youtube: YouTubeAudioController, calendar: any CalendarHandling,
+        stateStore: StateStore, stateJSON: String?
+    ) {
         self.audio = audio
         self.youtube = youtube
         self.calendar = calendar
         self.stateStore = stateStore
         let controller = WKUserContentController()
         if let json = stateJSON {
-            controller.addUserScript(WKUserScript(source: "window.__NATIVE_STATE__ = \(json);", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            controller.addUserScript(
+                WKUserScript(
+                    source: "window.__NATIVE_STATE__ = \(json);", injectionTime: .atDocumentStart,
+                    forMainFrameOnly: true))
         }
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: "deepwork")
@@ -62,7 +68,8 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     func prepareForTermination(completion: @escaping () -> Void) {
-        webView.evaluateJavaScript("window.nativePause?.('close'); window.deepWork?.checkpoint();") { [weak self] _, _ in
+        webView.evaluateJavaScript("window.nativePause?.('close'); window.deepWork?.checkpoint();") {
+            [weak self] _, _ in
             // Persist synchronously before acknowledging termination to macOS.
             self?.webView.evaluateJavaScript("JSON.stringify(window.deepWork?.state)") { [weak self] result, _ in
                 if let text = result as? String { try? self?.stateStore.write(text) }
@@ -72,7 +79,10 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
 
     func callWeb(_ method: String, value: Any) {
-        guard JSONSerialization.isValidJSONObject([value]), let data = try? JSONSerialization.data(withJSONObject: [value]), let json = String(data: data, encoding: .utf8) else { return }
+        guard JSONSerialization.isValidJSONObject([value]),
+            let data = try? JSONSerialization.data(withJSONObject: [value]),
+            let json = String(data: data, encoding: .utf8)
+        else { return }
         webView.evaluateJavaScript("window.deepWork?.\(method)(...\(json))", completionHandler: nil)
     }
     func publishAudio() {
@@ -97,10 +107,17 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         do {
             let result = try audio.importFiles(urls)
             if let id = result.imported.first {
-                callWeb("musicImported", value: ["trackID": id, "message": result.rejected.isEmpty ? "Música añadida al Mac." : "Música añadida. Algunos archivos no se pudieron leer."])
+                callWeb(
+                    "musicImported",
+                    value: [
+                        "trackID": id,
+                        "message": result.rejected.isEmpty
+                            ? "Música añadida al Mac." : "Música añadida. Algunos archivos no se pudieron leer.",
+                    ])
             }
         } catch {
-            var info = audio.snapshot; info["error"] = "No se ha podido añadir la música. Elige archivos MP3, M4A o WAV sin protección."
+            var info = audio.snapshot
+            info["error"] = "No se ha podido añadir la música. Elige archivos MP3, M4A o WAV sin protección."
             callWeb("audioStatus", value: info)
         }
     }
@@ -108,7 +125,8 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         guard message.frameInfo.isMainFrame else { return }
         if message.name == "calendar", let request = message.body as? [String: Any] {
             calendar.handle(request) { [weak self] result in
-                var response = result; response["requestId"] = request["requestId"]
+                var response = result
+                response["requestId"] = request["requestId"]
                 self?.callWeb("calendarResult", value: response)
             }
             return
@@ -119,15 +137,23 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             return
         }
         if message.name == "store", let text = message.body as? String {
-            do { try stateStore.write(text) }
-            catch { webView.evaluateJavaScript("window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil) }
+            do { try stateStore.write(text) } catch {
+                webView.evaluateJavaScript(
+                    "window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil)
+            }
         } else if message.name == "status", let info = message.body as? [String: Any] {
             phase = info["phase"] as? String ?? "ready"
             onStatus(info)
         }
     }
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = navigationAction.request.url, let resources = Bundle.main.resourceURL else { decisionHandler(.cancel); return }
+    func webView(
+        _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url, let resources = Bundle.main.resourceURL else {
+            decisionHandler(.cancel)
+            return
+        }
         let bundledFile = url.isFileURL && url.standardizedFileURL.path.hasPrefix(resources.path + "/")
         let bundledModule = url.scheme == "deepwork" && url.host == "app"
         decisionHandler(bundledFile || bundledModule ? .allow : .cancel)
@@ -145,8 +171,9 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                 guard let self else { return }
                 if self.usingYouTube {
                     if self.youtube.snapshot["connected"] as? Bool == true { self.youtube.handle(["action": "status"]) }
+                } else {
+                    self.publishAudio()
                 }
-                else { self.publishAudio() }
                 guard self.phase == "running" else { return }
                 self.webView.evaluateJavaScript("window.deepWork?.tick()", completionHandler: nil)
             }

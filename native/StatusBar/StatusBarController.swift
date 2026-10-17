@@ -26,16 +26,22 @@ final class StatusBarController: NSObject {
     }
 
     func update(_ info: [String: Any]) {
-            item.button?.title = info["text"] as? String ?? "◒"
-            item.button?.toolTip = info["tooltip"] as? String ?? "Deep Work"
-            let running = info["running"] as? Bool ?? false
-            let phase = info["phase"] as? String ?? "ready"
-            if lastPhase == "running" && phase == "review" && completionFeedbackAllowed {
-                NSSound(named: "Glass")?.play()
-                if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
-            }
-            lastPhase = phase
-            if running && activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Sesión de concentración") }
-            if !running, let token = activity { ProcessInfo.processInfo.endActivity(token); activity = nil }
+        item.button?.title = info["text"] as? String ?? "◒"
+        item.button?.toolTip = info["tooltip"] as? String ?? "Deep Work"
+        let running = info["running"] as? Bool ?? false
+        let phase = info["phase"] as? String ?? "ready"
+        if lastPhase == "running" && phase == "review" && completionFeedbackAllowed {
+            NSSound(named: "Glass")?.play()
+            if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
+        }
+        lastPhase = phase
+        if running && activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep], reason: "Sesión de concentración")
+        }
+        if !running, let token = activity {
+            ProcessInfo.processInfo.endActivity(token)
+            activity = nil
+        }
     }
 }

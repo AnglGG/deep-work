@@ -9,7 +9,8 @@ final class StateStore {
 
     var settings: [String: Any]? {
         guard let data = try? Data(contentsOf: url),
-              let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            let saved = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
         return saved["settings"] as? [String: Any]
     }
 
@@ -21,7 +22,8 @@ final class StateStore {
             return String(decoding: data, as: UTF8.self)
         } catch {
             // Keep the damaged original and a backup rather than discard history silently.
-            let backup = url.deletingLastPathComponent().appendingPathComponent("state-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+            let backup = url.deletingLastPathComponent().appendingPathComponent(
+                "state-unreadable-\(Int(Date().timeIntervalSince1970)).json")
             try? FileManager.default.copyItem(at: url, to: backup)
             throw error
         }
@@ -29,8 +31,9 @@ final class StateStore {
 
     func write(_ text: String) throws {
         guard let data = text.data(using: .utf8), data.count < 20_000_000,
-              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              object["version"] as? Int == 1, object["sessions"] is [Any] else {
+            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            object["version"] as? Int == 1, object["sessions"] is [Any]
+        else {
             throw NSError(domain: "DeepWork", code: 1)
         }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

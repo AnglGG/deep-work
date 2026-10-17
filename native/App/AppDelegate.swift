@@ -33,15 +33,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         composeDomains()
         let stateJSON = loadStateJSON()
         connectWebBridge(stateJSON: stateJSON)
-        window = MainWindow(content: webView, configuredAppearance: options.appearance, frameAutosaveName: options.frameAutosaveName)
+        window = MainWindow(
+            content: webView, configuredAppearance: options.appearance, frameAutosaveName: options.frameAutosaveName)
         window.delegate = self
-        statusBar = StatusBarController(visible: options.statusItemVisible, completionFeedbackAllowed: options.completionFeedbackAllowed) { [weak self] in self?.showWindow() }
+        statusBar = StatusBarController(
+            visible: options.statusItemVisible, completionFeedbackAllowed: options.completionFeedbackAllowed
+        ) { [weak self] in self?.showWindow() }
         if options.notchEnabled {
             notch = NotchController { [weak self] action in self?.notchAction(action) }
             notchMenuItem?.state = notch?.enabled == true ? .on : .off
         }
-        verification?.attach(to: webView.configuration.userContentController, window: window, youtube: youtube, player: youtubePlayer, importMusic: { [weak self] in self?.bridge.importMusic($0) }, notchAction: { [weak self] in self?.notchAction($0) }, showWindow: { [weak self] in self?.showWindow() })
-        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+        verification?.attach(
+            to: webView.configuration.userContentController, window: window, youtube: youtube, player: youtubePlayer,
+            importMusic: { [weak self] in self?.bridge.importMusic($0) },
+            notchAction: { [weak self] in self?.notchAction($0) }, showWindow: { [weak self] in self?.showWindow() })
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
             MainActor.assumeIsolated { self?.bridge.pause("sleep") }
         }
         webView.load(URLRequest(url: URL(string: "deepwork://app/index.html")!))
@@ -54,7 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         } else {
             calendar = CalendarController()
         }
-        audio = LocalAudioController(directory: stateURL.deletingLastPathComponent().appendingPathComponent("Audio", isDirectory: true), bundledDirectory: Bundle.main.resourceURL?.appendingPathComponent("music", isDirectory: true), outputMuted: options.outputMuted)
+        audio = LocalAudioController(
+            directory: stateURL.deletingLastPathComponent().appendingPathComponent("Audio", isDirectory: true),
+            bundledDirectory: Bundle.main.resourceURL?.appendingPathComponent("music", isDirectory: true),
+            outputMuted: options.outputMuted)
         youtubePlayer = YouTubePlayer(embeddedAPI: options.youtubeStub)
         youtube = YouTubeAudioController(playback: youtubePlayer.playback)
         youtubePlayer.onFailure = { [weak self] in self?.youtube.connectionFailed() }
@@ -71,14 +82,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             verification?.stateUnreadable(error)
             let alert = NSAlert()
             alert.messageText = "No se ha podido leer el historial"
-            alert.informativeText = "Se ha conservado una copia del archivo original en Deep Work, dentro de Application Support. La app empezará con un historial vacío."
+            alert.informativeText =
+                "Se ha conservado una copia del archivo original en Deep Work, dentro de Application Support. La app empezará con un historial vacío."
             alert.runModal()
         }
         return stateJSON
     }
 
     private func connectWebBridge(stateJSON: String?) {
-        bridge = WebBridge(audio: audio, youtube: youtube, calendar: calendar, stateStore: stateStore, stateJSON: stateJSON)
+        bridge = WebBridge(
+            audio: audio, youtube: youtube, calendar: calendar, stateStore: stateStore, stateJSON: stateJSON)
         bridge.onImportRequest = { [weak self] in self?.chooseMusicFiles() }
         bridge.onStatus = { [weak self] info in
             self?.statusBar.update(info)
@@ -86,7 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         bridge.onLoaded = { [weak self] in
             guard let self else { return }
-            self.verification?.run(webView: self.webView, audio: self.audio, youtube: self.youtube, statusItem: self.statusBar.item, calendarBackend: self.options.calendarFixtureURL == nil ? "EventKit" : "fake")
+            self.verification?.run(
+                webView: self.webView, audio: self.audio, youtube: self.youtube, statusItem: self.statusBar.item,
+                calendarBackend: self.options.calendarFixtureURL == nil ? "EventKit" : "fake")
         }
         webView = bridge.webView
     }
@@ -103,12 +118,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         notchMenuItem?.state = notch.enabled ? .on : .off
     }
     func notchAction(_ action: String) {
-        if action == "open" { showWindow(); return }
+        if action == "open" {
+            showWindow()
+            return
+        }
         bridge.callWeb("command", value: action)
         if action == "finish" { showWindow() }
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { bridge.pause("close"); sender.orderOut(nil); return false }
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { showWindow(); return true }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        bridge.pause("close")
+        sender.orderOut(nil)
+        return false
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
     func applicationDidBecomeActive(_ notification: Notification) {
         verification?.becameActive = true
         bridge?.tick()
@@ -124,6 +149,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         youtube.destroy()
         NSApp.reply(toApplicationShouldTerminate: true)
     }
-
 
 }

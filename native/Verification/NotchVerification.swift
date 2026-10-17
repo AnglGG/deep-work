@@ -12,15 +12,22 @@ final class NotchVerification {
         let controller = NotchController { _ in }
         notch = controller
         controller.enabled = true
-        let info: [String: Any] = ["phase": "running", "remaining": "18:24", "progress": 0.59, "objective": "Escribir el capítulo 3 del TFG", "worked": "26 min", "audio": true, "interruptions": 0]
+        let info: [String: Any] = [
+            "phase": "running", "remaining": "18:24", "progress": 0.59, "objective": "Escribir el capítulo 3 del TFG",
+            "worked": "26 min", "audio": true, "interruptions": 0,
+        ]
         controller.update(info)
         func capture(_ name: String) {
             guard let screen = NotchController.targetScreen() else { return }
             let top = screen.frame
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            process.arguments = ["-x", "-R", "\(Int(top.midX - 260)),0,520,150", directory.appendingPathComponent("screen-\(name).png").path]
-            try? process.run(); process.waitUntilExit()
+            process.arguments = [
+                "-x", "-R", "\(Int(top.midX - 260)),0,520,150",
+                directory.appendingPathComponent("screen-\(name).png").path,
+            ]
+            try? process.run()
+            process.waitUntilExit()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             capture("collapsed")
@@ -29,12 +36,15 @@ final class NotchVerification {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 capture("expanded")
                 controller.model.expanded = false
-                var paused = info; paused["phase"] = "paused"
+                var paused = info
+                paused["phase"] = "paused"
                 controller.update(paused)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     capture("paused")
                     let frame = controller.debugFrame
-                    print("{\"panelFrame\":\"\(NSStringFromRect(frame))\",\"notchWidth\":\(controller.model.notchWidth),\"notchHeight\":\(controller.model.notchHeight)}")
+                    print(
+                        "{\"panelFrame\":\"\(NSStringFromRect(frame))\",\"notchWidth\":\(controller.model.notchWidth),\"notchHeight\":\(controller.model.notchHeight)}"
+                    )
                     exit(0)
                 }
             }
@@ -43,32 +53,122 @@ final class NotchVerification {
     func renderNotchSnapshots(_ directory: URL) -> Never {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let base: (NotchModel) -> Void = { $0.shown = true; $0.objective = "Escribir el capítulo 3 del TFG"; $0.remaining = "18:24"; $0.progress = 0.59; $0.worked = "26 min"; $0.audio = true }
+            let base: (NotchModel) -> Void = {
+                $0.shown = true
+                $0.objective = "Escribir el capítulo 3 del TFG"
+                $0.remaining = "18:24"
+                $0.progress = 0.59
+                $0.worked = "26 min"
+                $0.audio = true
+            }
             let states: [(String, (NotchModel) -> Void)] = [
-                ("running", { base($0); $0.phase = "running" }),
-                ("expanded", { base($0); $0.phase = "running"; $0.expanded = true; $0.interruptions = 2 }),
-                ("youtube-expanded", { base($0); $0.phase = "running"; $0.expanded = true; $0.sound = "youtube"; $0.trackName = "The Imitation Game — Best movie soundtracks for studying" }),
-                ("music-expanded", { base($0); $0.phase = "running"; $0.expanded = true; $0.sound = "music"; $0.trackName = "Bach · Suite para violonchelo n.º 1 — Allemande" }),
-                ("paused", { base($0); $0.phase = "paused" }),
-                ("long-timer", { base($0); $0.phase = "paused"; $0.remaining = "1440:00" }),
-                ("paused-expanded", { base($0); $0.phase = "paused"; $0.expanded = true }),
-                ("review", { base($0); $0.phase = "review"; $0.worked = "45 min" }),
-                ("no-notch", { base($0); $0.phase = "running" }),
+                (
+                    "running",
+                    {
+                        base($0)
+                        $0.phase = "running"
+                    }
+                ),
+                (
+                    "expanded",
+                    {
+                        base($0)
+                        $0.phase = "running"
+                        $0.expanded = true
+                        $0.interruptions = 2
+                    }
+                ),
+                (
+                    "youtube-expanded",
+                    {
+                        base($0)
+                        $0.phase = "running"
+                        $0.expanded = true
+                        $0.sound = "youtube"
+                        $0.trackName = "The Imitation Game — Best movie soundtracks for studying"
+                    }
+                ),
+                (
+                    "music-expanded",
+                    {
+                        base($0)
+                        $0.phase = "running"
+                        $0.expanded = true
+                        $0.sound = "music"
+                        $0.trackName = "Bach · Suite para violonchelo n.º 1 — Allemande"
+                    }
+                ),
+                (
+                    "paused",
+                    {
+                        base($0)
+                        $0.phase = "paused"
+                    }
+                ),
+                (
+                    "long-timer",
+                    {
+                        base($0)
+                        $0.phase = "paused"
+                        $0.remaining = "1440:00"
+                    }
+                ),
+                (
+                    "paused-expanded",
+                    {
+                        base($0)
+                        $0.phase = "paused"
+                        $0.expanded = true
+                    }
+                ),
+                (
+                    "review",
+                    {
+                        base($0)
+                        $0.phase = "review"
+                        $0.worked = "45 min"
+                    }
+                ),
+                (
+                    "no-notch",
+                    {
+                        base($0)
+                        $0.phase = "running"
+                    }
+                ),
             ]
-            let width = NotchController.targetScreen().map { screen -> CGFloat in let m = NotchModel(); NotchController.measure(m, on: screen); return m.notchWidth } ?? 0
+            let width =
+                NotchController.targetScreen().map { screen -> CGFloat in
+                    let m = NotchModel()
+                    NotchController.measure(m, on: screen)
+                    return m.notchWidth
+                } ?? 0
             var report: [String: Any] = ["measuredNotchWidth": width]
             for (name, configure) in states {
-                try NotchController.snapshot(configure, notchWidth: name == "no-notch" ? 0 : (width > 0 ? width : 185), to: directory.appendingPathComponent("notch-\(name).png"))
+                try NotchController.snapshot(
+                    configure, notchWidth: name == "no-notch" ? 0 : (width > 0 ? width : 185),
+                    to: directory.appendingPathComponent("notch-\(name).png"))
             }
             report["files"] = states.map { "notch-\($0.0).png" }
             let hidden = !NSApp.windows.contains { $0.isVisible }
             report["verification"] = ["becameActive": becameActive]
-            report["checks"] = [["name": "Notch snapshots render offscreen without visible windows or activation", "passed": hidden && !becameActive]]
+            report["checks"] = [
+                [
+                    "name": "Notch snapshots render offscreen without visible windows or activation",
+                    "passed": hidden && !becameActive,
+                ]
+            ]
             report["passed"] = hidden && !becameActive
-            try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: directory.appendingPathComponent("notch-snapshots.json"))
+            try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(
+                to: directory.appendingPathComponent("notch-snapshots.json"))
             guard hidden && !becameActive else { exit(1) }
-            print(String(data: try JSONSerialization.data(withJSONObject: report, options: .sortedKeys), encoding: .utf8) ?? "")
+            print(
+                String(data: try JSONSerialization.data(withJSONObject: report, options: .sortedKeys), encoding: .utf8)
+                    ?? "")
             exit(0)
-        } catch { print(error); exit(1) }
+        } catch {
+            print(error)
+            exit(1)
+        }
     }
 }

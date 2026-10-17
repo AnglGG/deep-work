@@ -4,8 +4,9 @@ import WebKit
 final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         guard let url = urlSchemeTask.request.url,
-              url.host == "app",
-              let root = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true) else {
+            url.host == "app",
+            let root = Bundle.main.resourceURL?.appendingPathComponent("web", isDirectory: true)
+        else {
             urlSchemeTask.didFailWithError(URLError(.badURL))
             return
         }
@@ -17,7 +18,9 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
         do {
             let data = try Data(contentsOf: file)
             let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"]
-            let response = URLResponse(url: url, mimeType: types[file.pathExtension] ?? "application/octet-stream", expectedContentLength: data.count, textEncodingName: "utf-8")
+            let response = URLResponse(
+                url: url, mimeType: types[file.pathExtension] ?? "application/octet-stream",
+                expectedContentLength: data.count, textEncodingName: "utf-8")
             urlSchemeTask.didReceive(response)
             urlSchemeTask.didReceive(data)
             urlSchemeTask.didFinish()
@@ -28,4 +31,3 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }
-

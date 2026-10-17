@@ -15,7 +15,11 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
         self.enforceSilentOutput = enforceSilentOutput
     }
 
-    func attach(to content: WKUserContentController, window: NSWindow, youtube: YouTubeAudioController, player: YouTubePlayer, importMusic: @escaping ([URL]) -> Void, notchAction: @escaping (String) -> Void, showWindow: @escaping () -> Void) {
+    func attach(
+        to content: WKUserContentController, window: NSWindow, youtube: YouTubeAudioController, player: YouTubePlayer,
+        importMusic: @escaping ([URL]) -> Void, notchAction: @escaping (String) -> Void,
+        showWindow: @escaping () -> Void
+    ) {
         configure(content)
         content.add(self, name: "verifyLifecycle")
         onMessage = { [weak self] body in
@@ -23,7 +27,9 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
                 self?.injectYouTube(script, player: player, controller: youtube)
                 return
             }
-            if let request = body as? [String: Any], request["action"] as? String == "importAudio", let paths = request["paths"] as? [String] {
+            if let request = body as? [String: Any], request["action"] as? String == "importAudio",
+                let paths = request["paths"] as? [String]
+            {
                 importMusic(paths.map { URL(fileURLWithPath: $0) })
                 return
             }
@@ -32,8 +38,13 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
                 notchAction(String(reason.dropFirst(6)))
                 return
             }
-            if reason == "close" { window.performClose(nil); showWindow() }
-            if reason == "sleep" { NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil) }
+            if reason == "close" {
+                window.performClose(nil)
+                showWindow()
+            }
+            if reason == "sleep" {
+                NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
+            }
             if reason == "normal" { window.setContentSize(NSSize(width: 560, height: 660)) }
             if reason == "compact" { window.setContentSize(NSSize(width: 420, height: 520)) }
             if reason == "hide" { NSApp.hide(nil) }
@@ -64,56 +75,91 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
 
     func configure(_ controller: WKUserContentController) {
         // Hidden-window captures cannot advance CSS motion.
-        controller.addUserScript(WKUserScript(source: "document.documentElement.classList.add('verify')", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        controller.addUserScript(
+            WKUserScript(
+                source: "document.documentElement.classList.add('verify')", injectionTime: .atDocumentEnd,
+                forMainFrameOnly: true))
     }
 
-    private func makeReport(result: Result<Any, Error>, audio: LocalAudioController, youtube: YouTubeAudioController, statusItem: NSStatusItem, calendarBackend: String) -> [String: Any] {
-                var report: [String: Any]
-                switch result {
-                case .success(let value): report = value as? [String: Any] ?? ["error": "No result"]
-                case .failure(let error): report = ["error": error.localizedDescription]
-                }
-                report["calendarBackend"] = calendarBackend
-                report["nativeAudio"] = audio.snapshot
-                report["youtubeAudio"] = youtube.snapshot
-                report["menuBar"] = ["text": statusItem.button?.title ?? "", "tooltip": statusItem.button?.toolTip ?? "", "isVisible": statusItem.isVisible]
-                var checks = report["checks"] as? [[String: Any]] ?? []
-                if enforceSilentOutput {
-                    checks.append(["name": "Verification status item is invisible", "passed": !statusItem.isVisible])
-                    checks.append(["name": "Verification native audio output is muted", "passed": audio.snapshot["outputMuted"] as? Bool == true && audio.snapshot["outputGain"] as? Float == 0])
-                }
-                report["checks"] = checks
-                report["verification"] = ["becameActive": becameActive]
-                report["passed"] = report["passed"] as? Bool == true && !becameActive && checks.allSatisfy { $0["passed"] as? Bool == true }
+    private func makeReport(
+        result: Result<Any, Error>, audio: LocalAudioController, youtube: YouTubeAudioController,
+        statusItem: NSStatusItem, calendarBackend: String
+    ) -> [String: Any] {
+        var report: [String: Any]
+        switch result {
+        case .success(let value): report = value as? [String: Any] ?? ["error": "No result"]
+        case .failure(let error): report = ["error": error.localizedDescription]
+        }
+        report["calendarBackend"] = calendarBackend
+        report["nativeAudio"] = audio.snapshot
+        report["youtubeAudio"] = youtube.snapshot
+        report["menuBar"] = [
+            "text": statusItem.button?.title ?? "", "tooltip": statusItem.button?.toolTip ?? "",
+            "isVisible": statusItem.isVisible,
+        ]
+        var checks = report["checks"] as? [[String: Any]] ?? []
+        if enforceSilentOutput {
+            checks.append(["name": "Verification status item is invisible", "passed": !statusItem.isVisible])
+            checks.append([
+                "name": "Verification native audio output is muted",
+                "passed": audio.snapshot["outputMuted"] as? Bool == true && audio.snapshot["outputGain"] as? Float == 0,
+            ])
+        }
+        report["checks"] = checks
+        report["verification"] = ["becameActive": becameActive]
+        report["passed"] =
+            report["passed"] as? Bool == true && !becameActive && checks.allSatisfy { $0["passed"] as? Bool == true }
         return report
     }
 
-    func run(webView: WKWebView, audio: LocalAudioController, youtube: YouTubeAudioController, statusItem: NSStatusItem, calendarBackend: String) {
+    func run(
+        webView: WKWebView, audio: LocalAudioController, youtube: YouTubeAudioController, statusItem: NSStatusItem,
+        calendarBackend: String
+    ) {
         guard let scriptPath = verifyScript, let directory = outputDirectory else { return }
         do {
             let script = """
-            const moduleDeadline = Date.now() + 5000;
-            while (!window.deepWork && Date.now() < moduleDeadline) await new Promise(resolve => setTimeout(resolve, 10));
-            if (!window.deepWork) throw new Error('Web modules did not initialize within five seconds');
-            """ + "\n" + (try String(contentsOfFile: scriptPath, encoding: .utf8))
-            let stylesheet = try String(contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/web/style.css"), encoding: .utf8)
-            webView.callAsyncJavaScript(script, arguments: ["verificationStylesheet": stylesheet, "verificationDirectory": directory.path], in: nil, in: .page, completionHandler: { result in
-                let report = self.makeReport(result: result, audio: audio, youtube: youtube, statusItem: statusItem, calendarBackend: calendarBackend)
-                do {
-                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                    let name = URL(fileURLWithPath: scriptPath).deletingPathExtension().lastPathComponent
-                    try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: directory.appendingPathComponent(name + ".json"))
-                    webView.takeSnapshot(with: nil) { image, _ in
-                        if let data = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data), let png = bitmap.representation(using: .png, properties: [:]) {
-                            try? png.write(to: directory.appendingPathComponent(name + ".png"))
+                const moduleDeadline = Date.now() + 5000;
+                while (!window.deepWork && Date.now() < moduleDeadline) await new Promise(resolve => setTimeout(resolve, 10));
+                if (!window.deepWork) throw new Error('Web modules did not initialize within five seconds');
+                """ + "\n" + (try String(contentsOfFile: scriptPath, encoding: .utf8))
+            let stylesheet = try String(
+                contentsOf: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/web/style.css"),
+                encoding: .utf8)
+            webView.callAsyncJavaScript(
+                script, arguments: ["verificationStylesheet": stylesheet, "verificationDirectory": directory.path],
+                in: nil, in: .page,
+                completionHandler: { result in
+                    let report = self.makeReport(
+                        result: result, audio: audio, youtube: youtube, statusItem: statusItem,
+                        calendarBackend: calendarBackend)
+                    do {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        let name = URL(fileURLWithPath: scriptPath).deletingPathExtension().lastPathComponent
+                        try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys])
+                            .write(to: directory.appendingPathComponent(name + ".json"))
+                        webView.takeSnapshot(with: nil) { image, _ in
+                            if let data = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data),
+                                let png = bitmap.representation(using: .png, properties: [:])
+                            {
+                                try? png.write(to: directory.appendingPathComponent(name + ".png"))
+                            }
+                            let passed = report["passed"] as? Bool == true
+                            print(
+                                String(
+                                    data: (try? JSONSerialization.data(withJSONObject: report, options: .sortedKeys))
+                                        ?? Data(), encoding: .utf8) ?? "")
+                            exit(passed ? 0 : 1)
                         }
-                        let passed = report["passed"] as? Bool == true
-                        print(String(data: (try? JSONSerialization.data(withJSONObject: report, options: .sortedKeys)) ?? Data(), encoding: .utf8) ?? "")
-                        exit(passed ? 0 : 1)
+                    } catch {
+                        print(error)
+                        exit(1)
                     }
-                } catch { print(error); exit(1) }
-            })
-        } catch { print(error); exit(1) }
+                })
+        } catch {
+            print(error)
+            exit(1)
+        }
     }
 
 }

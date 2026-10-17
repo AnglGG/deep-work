@@ -4,13 +4,16 @@ import UniformTypeIdentifiers
 extension AppDelegate {
     func makeMenu() {
         let bar = NSMenu()
-        let item = NSMenuItem(); bar.addItem(item)
-        let menu = NSMenu(); item.submenu = menu
+        let item = NSMenuItem()
+        bar.addItem(item)
+        let menu = NSMenu()
+        item.submenu = menu
         menu.addItem(withTitle: "Acerca de Deep Work", action: #selector(about), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Mostrar Deep Work", action: #selector(showWindow), keyEquivalent: "0")
         menu.addItem(withTitle: "Pausar sesión", action: #selector(pauseFromMenu), keyEquivalent: "p")
-        let notchItem = menu.addItem(withTitle: "Contador en el notch", action: #selector(toggleNotch), keyEquivalent: "")
+        let notchItem = menu.addItem(
+            withTitle: "Contador en el notch", action: #selector(toggleNotch), keyEquivalent: "")
         notchMenuItem = notchItem
         menu.addItem(.separator())
         menu.addItem(withTitle: "Exportar historial…", action: #selector(exportHistory), keyEquivalent: "e")
@@ -18,10 +21,16 @@ extension AppDelegate {
         menu.addItem(withTitle: "Abrir carpeta de datos", action: #selector(revealData), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Ocultar Deep Work", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        menu.addItem(withTitle: "Salir de Deep Work", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let editItem = NSMenuItem(); bar.addItem(editItem)
-        let edit = NSMenu(title: "Edición"); editItem.submenu = edit
-        for (title, action, key) in [("Deshacer", "undo:", "z"), ("Cortar", "cut:", "x"), ("Copiar", "copy:", "c"), ("Pegar", "paste:", "v"), ("Seleccionar todo", "selectAll:", "a")] {
+        menu.addItem(
+            withTitle: "Salir de Deep Work", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let editItem = NSMenuItem()
+        bar.addItem(editItem)
+        let edit = NSMenu(title: "Edición")
+        editItem.submenu = edit
+        for (title, action, key) in [
+            ("Deshacer", "undo:", "z"), ("Cortar", "cut:", "x"), ("Copiar", "copy:", "c"), ("Pegar", "paste:", "v"),
+            ("Seleccionar todo", "selectAll:", "a"),
+        ] {
             edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
         }
         NSApp.mainMenu = bar
@@ -43,11 +52,13 @@ extension AppDelegate {
         bridge?.exportText { [weak self] text in
             guard let self else { return }
             self.showWindow()
-            let panel = NSSavePanel(); panel.nameFieldStringValue = "deep-work-historial.json"
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "deep-work-historial.json"
             panel.beginSheetModal(for: self.window) { response in
                 if response == .OK, let url = panel.url {
-                    do { try text.write(to: url, atomically: true, encoding: .utf8) }
-                    catch { NSAlert(error: error).beginSheetModal(for: self.window) }
+                    do { try text.write(to: url, atomically: true, encoding: .utf8) } catch {
+                        NSAlert(error: error).beginSheetModal(for: self.window)
+                    }
                 }
             }
         }
@@ -56,19 +67,27 @@ extension AppDelegate {
     @objc func musicCredits() {
         showWindow()
         let url = Bundle.main.resourceURL?.appendingPathComponent("music/manifest.json")
-        let tracks = url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: String]] ?? []
+        let tracks =
+            url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+            as? [[String: String]] ?? []
         let text = tracks.map { track in
             let license = track["license"] ?? ""
-            let link = license == "CC BY 3.0" ? "https://creativecommons.org/licenses/by/3.0/" : "https://creativecommons.org/licenses/by/4.0/"
-            return [track["title"] ?? "", track["artist"] ?? "", license + " · " + link, track["source"] ?? ""].joined(separator: "\n")
+            let link =
+                license == "CC BY 3.0"
+                ? "https://creativecommons.org/licenses/by/3.0/" : "https://creativecommons.org/licenses/by/4.0/"
+            return [track["title"] ?? "", track["artist"] ?? "", license + " · " + link, track["source"] ?? ""].joined(
+                separator: "\n")
         }.joined(separator: "\n\n")
-        let alert = NSAlert(); alert.messageText = "Música incluida"
+        let alert = NSAlert()
+        alert.messageText = "Música incluida"
         alert.informativeText = text + "\n\nConvertida de Ogg a MP3 para reproducción local."
         alert.beginSheetModal(for: window)
     }
     @objc func about() {
-        let alert = NSAlert(); alert.messageText = "Deep Work"
-        alert.informativeText = "Sesiones de trabajo profundo con sonido y registro local.\n⌘ ↵ para empezar, pausar o continuar.\n\nTus datos permanecen en este Mac."
+        let alert = NSAlert()
+        alert.messageText = "Deep Work"
+        alert.informativeText =
+            "Sesiones de trabajo profundo con sonido y registro local.\n⌘ ↵ para empezar, pausar o continuar.\n\nTus datos permanecen en este Mac."
         alert.runModal()
     }
 }

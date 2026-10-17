@@ -15,4 +15,3 @@ struct RuntimeOptions {
     var calendarFixtureURL: URL?
     var youtubeStub: String?
 }
-

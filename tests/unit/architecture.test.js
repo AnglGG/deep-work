@@ -35,3 +35,34 @@ test('only native-bridge accesses webkit and views never import adapters', () =>
       assert.doesNotMatch(source, /from\s+['"][^'"]*(?:-client|-player|native-bridge)/, file);
   }
 });
+
+const nativeRoot = path.resolve(__dirname, '../../native');
+const nativeFiles = (directory) => fs.readdirSync(path.join(nativeRoot, directory), { recursive: true })
+  .filter((file) => file.endsWith('.swift'))
+  .map((file) => path.join(directory, file));
+const nativeSource = (file) => fs.readFileSync(path.join(nativeRoot, file), 'utf8')
+  .replace(/\/\/[^\n]*/g, '');
+
+test('Swift domains never depend on app composition web hosts or verification', () => {
+  const outerFiles = ['App', 'Web', 'Verification'].flatMap(nativeFiles);
+  const outerTypes = outerFiles.flatMap((file) =>
+    [...nativeSource(file).matchAll(/\b(?:class|struct|enum|protocol)\s+(\w+)/g)]
+      .map((match) => match[1]));
+  for (const file of ['Audio', 'YouTube', 'Calendar', 'State', 'Notch'].flatMap(nativeFiles)) {
+    const source = nativeSource(file);
+    assert.doesNotMatch(source, /\b(?:AppDelegate|WKWebView|WebKit|CommandLine|fakeURL|saveFake|injectVerification)\b|--verify|verifyLifecycle/, file);
+    for (const type of outerTypes) assert.doesNotMatch(source, new RegExp(`\\b${type}\\b`), `${file} depends on ${type}`);
+  }
+});
+
+test('production Web adapters contain no verification commands and App never evaluates JS', () => {
+  for (const file of nativeFiles('App')) {
+    assert.doesNotMatch(nativeSource(file), /evaluateJavaScript|callAsyncJavaScript|--verify|verifyLifecycle/, file);
+  }
+  for (const file of nativeFiles('Web')) {
+    assert.doesNotMatch(nativeSource(file), /--verify|verifyLifecycle|VerificationController|injectVerification/, file);
+  }
+  // The standalone AVFoundation runner keeps its original compilation entrypoint.
+  assert.equal(fs.realpathSync(path.join(nativeRoot, 'audio.swift')),
+    path.join(nativeRoot, 'Audio/audio.swift'));
+});

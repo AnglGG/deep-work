@@ -1,5 +1,5 @@
-import Foundation
 @preconcurrency import AVFoundation
+import Foundation
 
 struct AudioImportResult {
     let imported: [String]
@@ -38,12 +38,14 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
     var onChange: (([String: Any]) -> Void)?
 
     var snapshot: [String: Any] {
-        ["playing": player?.isPlaying ?? false, "sound": sound, "volume": volume,
-         "trackID": trackID, "trackName": selectedTrack?.title ?? "",
-         "tracks": tracks.map(\.publicValue), "currentTime": player?.currentTime ?? 0,
-         "duration": player?.duration ?? 0, "error": lastError, "engine": "native",
-         "numberOfLoops": player?.numberOfLoops ?? 0, "outputMuted": outputMuted,
-         "outputGain": player?.volume ?? outputGain]
+        [
+            "playing": player?.isPlaying ?? false, "sound": sound, "volume": volume,
+            "trackID": trackID, "trackName": selectedTrack?.title ?? "",
+            "tracks": tracks.map(\.publicValue), "currentTime": player?.currentTime ?? 0,
+            "duration": player?.duration ?? 0, "error": lastError, "engine": "native",
+            "numberOfLoops": player?.numberOfLoops ?? 0, "outputMuted": outputMuted,
+            "outputGain": player?.volume ?? outputGain,
+        ]
     }
 
     init(directory: URL, bundledDirectory: URL?, outputMuted: Bool = false) {
@@ -127,8 +129,11 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    guard FileManager.default.fileExists(atPath: url.path) else { throw failure("No se encuentra el archivo.") }
-                    guard ["wav", "mp3", "m4a", "aac", "aif", "aiff", "caf"].contains(url.pathExtension.lowercased()) else {
+                    guard FileManager.default.fileExists(atPath: url.path) else {
+                        throw failure("No se encuentra el archivo.")
+                    }
+                    guard ["wav", "mp3", "m4a", "aac", "aif", "aiff", "caf"].contains(url.pathExtension.lowercased())
+                    else {
                         throw failure("Formato de audio no compatible.")
                     }
                     let probe = try AVAudioPlayer(contentsOf: url)
@@ -138,12 +143,16 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
                     let destination = musicDirectory.appendingPathComponent(filename)
                     try FileManager.default.copyItem(at: url, to: destination)
                     copied.append(destination)
-                    additions.append(Track(id: "local:" + id, file: filename,
-                                           title: url.deletingPathExtension().lastPathComponent,
-                                           artist: "Biblioteca personal", license: "Archivo local", source: "",
-                                           originalName: url.lastPathComponent))
+                    additions.append(
+                        Track(
+                            id: "local:" + id, file: filename,
+                            title: url.deletingPathExtension().lastPathComponent,
+                            artist: "Biblioteca personal", license: "Archivo local", source: "",
+                            originalName: url.lastPathComponent))
                 } catch {
-                    let reason = (error as NSError).domain == NSOSStatusErrorDomain ? "El archivo no contiene audio compatible." : error.localizedDescription
+                    let reason =
+                        (error as NSError).domain == NSOSStatusErrorDomain
+                        ? "El archivo no contiene audio compatible." : error.localizedDescription
                     rejected.append("\(url.lastPathComponent): \(reason)")
                 }
             }
@@ -168,7 +177,8 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
 
     private func loadBundledTracks() {
         guard let bundledDirectory else { return }
-        let urls = (try? FileManager.default.contentsOfDirectory(at: bundledDirectory, includingPropertiesForKeys: nil)) ?? []
+        let urls =
+            (try? FileManager.default.contentsOfDirectory(at: bundledDirectory, includingPropertiesForKeys: nil)) ?? []
         let manifestURL = bundledDirectory.appendingPathComponent("manifest.json")
         var metadata: [[String: Any]] = []
         if let data = try? Data(contentsOf: manifestURL), let value = try? JSONSerialization.jsonObject(with: data) {
@@ -176,12 +186,15 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         }
         for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             guard ["mp3", "m4a", "wav"].contains(url.pathExtension.lowercased()),
-                  let probe = try? AVAudioPlayer(contentsOf: url), probe.duration > 0 else { continue }
+                let probe = try? AVAudioPlayer(contentsOf: url), probe.duration > 0
+            else { continue }
             let info = metadata.first { $0["file"] as? String == url.lastPathComponent } ?? [:]
-            tracks.append(Track(id: "bundled:" + url.lastPathComponent, file: url.lastPathComponent,
-                                title: info["title"] as? String ?? url.deletingPathExtension().lastPathComponent,
-                                artist: info["artist"] as? String ?? "", license: info["license"] as? String ?? "",
-                                source: info["source"] as? String ?? "", originalName: nil))
+            tracks.append(
+                Track(
+                    id: "bundled:" + url.lastPathComponent, file: url.lastPathComponent,
+                    title: info["title"] as? String ?? url.deletingPathExtension().lastPathComponent,
+                    artist: info["artist"] as? String ?? "", license: info["license"] as? String ?? "",
+                    source: info["source"] as? String ?? "", originalName: nil))
         }
     }
 
@@ -194,14 +207,19 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         let next: AVAudioPlayer
         if requestedSound == "music" {
             guard let track = tracks.first(where: { $0.id == requestedID }) else {
-                throw failure(tracks.isEmpty ? "La biblioteca de música está vacía." : "La pista seleccionada ya no está disponible.")
+                throw failure(
+                    tracks.isEmpty
+                        ? "La biblioteca de música está vacía." : "La pista seleccionada ya no está disponible.")
             }
             let base = track.id.hasPrefix("bundled:") ? bundledDirectory : musicDirectory
             guard let base else { throw failure("No se encuentra la carpeta de música.") }
             let url = base.appendingPathComponent(track.file)
-            guard FileManager.default.fileExists(atPath: url.path) else { throw failure("No se encuentra «\(track.title)» en la biblioteca.") }
-            do { next = try AVAudioPlayer(contentsOf: url) }
-            catch { throw failure("No se pudo leer el audio de «\(track.title)».") }
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw failure("No se encuentra «\(track.title)» en la biblioteca.")
+            }
+            do { next = try AVAudioPlayer(contentsOf: url) } catch {
+                throw failure("No se pudo leer el audio de «\(track.title)».")
+            }
             next.numberOfLoops = 0
         } else {
             next = try noisePlayer(requestedSound)
@@ -245,7 +263,9 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
     }
 
     private func emit() { onChange?(snapshot) }
-    private func failure(_ text: String) -> NSError { NSError(domain: "DeepWork.Audio", code: 1, userInfo: [NSLocalizedDescriptionKey: text]) }
+    private func failure(_ text: String) -> NSError {
+        NSError(domain: "DeepWork.Audio", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
+    }
 
     private func noisePlayer(_ type: String) throws -> AVAudioPlayer {
         if let cached = noisePlayers[type] { return cached }
@@ -253,7 +273,9 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
         let url = cache.appendingPathComponent("\(type)-v1.wav")
         let data: Data
-        if let saved = try? Data(contentsOf: url), let decoded = try? AVAudioPlayer(data: saved), abs(decoded.duration - 10) < 0.01 {
+        if let saved = try? Data(contentsOf: url), let decoded = try? AVAudioPlayer(data: saved),
+            abs(decoded.duration - 10) < 0.01
+        {
             data = saved
         } else {
             data = Self.noiseWAV(type)
@@ -266,20 +288,36 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
 
     /// Same filters, seam crossfade, and 0.18 RMS target as the web player.
     private static func noiseWAV(_ type: String) -> Data {
-        let rate = 48_000, length = rate * 10, fade = rate / 4
+        let rate = 48_000
+        let length = rate * 10
+        let fade = rate / 4
         var raw = [Double](repeating: 0, count: length + fade)
-        var b0 = 0.0, b1 = 0.0, b2 = 0.0, b3 = 0.0, b4 = 0.0, b5 = 0.0, b6 = 0.0, last = 0.0
+        var b0 = 0.0
+        var b1 = 0.0
+        var b2 = 0.0
+        var b3 = 0.0
+        var b4 = 0.0
+        var b5 = 0.0
+        var b6 = 0.0
+        var last = 0.0
         var rng = SystemRandomNumberGenerator()
         for i in raw.indices {
             let w = Double.random(in: -1...1, using: &rng)
             if type == "pink" {
-                b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759
-                b2 = 0.969 * b2 + w * 0.153852; b3 = 0.8665 * b3 + w * 0.3104856
-                b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898
-                raw[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362; b6 = w * 0.115926
+                b0 = 0.99886 * b0 + w * 0.0555179
+                b1 = 0.99332 * b1 + w * 0.0750759
+                b2 = 0.969 * b2 + w * 0.153852
+                b3 = 0.8665 * b3 + w * 0.3104856
+                b4 = 0.55 * b4 + w * 0.5329522
+                b5 = -0.7616 * b5 - w * 0.016898
+                raw[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362
+                b6 = w * 0.115926
             } else if type == "brown" {
-                last = (last + 0.02 * w) / 1.02; raw[i] = last
-            } else { raw[i] = w }
+                last = (last + 0.02 * w) / 1.02
+                raw[i] = last
+            } else {
+                raw[i] = w
+            }
         }
         for i in 0..<fade {
             let k = Double(i) / Double(fade)
@@ -289,11 +327,26 @@ final class LocalAudioController: NSObject, @preconcurrency AVAudioPlayerDelegat
         let scale = 0.18 / rms
         var data = Data()
         func text(_ string: String) { data.append(contentsOf: string.utf8) }
-        func u16(_ value: UInt16) { var v = value.littleEndian; withUnsafeBytes(of: &v) { data.append(contentsOf: $0) } }
-        func u32(_ value: UInt32) { var v = value.littleEndian; withUnsafeBytes(of: &v) { data.append(contentsOf: $0) } }
-        text("RIFF"); u32(UInt32(36 + length * 2)); text("WAVEfmt "); u32(16)
-        u16(1); u16(1); u32(UInt32(rate)); u32(UInt32(rate * 2)); u16(2); u16(16)
-        text("data"); u32(UInt32(length * 2))
+        func u16(_ value: UInt16) {
+            var v = value.littleEndian
+            withUnsafeBytes(of: &v) { data.append(contentsOf: $0) }
+        }
+        func u32(_ value: UInt32) {
+            var v = value.littleEndian
+            withUnsafeBytes(of: &v) { data.append(contentsOf: $0) }
+        }
+        text("RIFF")
+        u32(UInt32(36 + length * 2))
+        text("WAVEfmt ")
+        u32(16)
+        u16(1)
+        u16(1)
+        u32(UInt32(rate))
+        u32(UInt32(rate * 2))
+        u16(2)
+        u16(16)
+        text("data")
+        u32(UInt32(length * 2))
         for sample in raw.prefix(length) {
             let pcm = Int16((min(1, max(-1, sample * scale)) * 32767).rounded())
             u16(UInt16(bitPattern: pcm))
