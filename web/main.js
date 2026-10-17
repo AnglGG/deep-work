@@ -135,7 +135,6 @@ const sessionView = createSessionView({
   getSnapshot: () => sessionActions.snapshot(),
   refresh: () => render(),
   renderSoundSettings: soundView.renderSettings,
-  suggestion,
   recentObjectives: (...args) => recentObjectives(...args),
   renderMusic,
   renderYouTube,
@@ -162,7 +161,6 @@ const sessionActions = createSessionActions({
     clearObjective: () => { $('objective').value = ''; },
     restoreReview: () => { view('session'); showReview(); }
   },
-  training: { suggestion },
   calendar: { sync: syncCalendar },
   onChange: (snapshot, clockOnly) => {
     if (clockOnly) sessionView.renderClock(snapshot);
@@ -224,9 +222,6 @@ function totals() {
 function goalText() {
   return progress.goalText(state.settings);
 }
-function suggestion() {
-  return progress.suggestion(state.sessions);
-}
 function exportText() {
   return progress.exportText(state.sessions, Date.now());
 }
@@ -263,7 +258,6 @@ window.deepWork = {
   tick,
   command,
   exportText,
-  suggestion,
   audioStatus,
   musicImported,
   calendarResult,

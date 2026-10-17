@@ -1,5 +1,3 @@
-const STEPS = [25, 45, 60, 90];
-
 export function dayKey(date) {
   return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
@@ -28,42 +26,6 @@ export function totals(sessions, activeElapsed, now) {
 export function goalText(settings) {
   const minutes = settings.dailyGoalMin;
   return minutes % 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60}` : `${minutes / 60} h`;
-}
-
-export function suggestion(sessions) {
-  const [last, previous] = sessions;
-  if (!last) return null;
-  const nearest = (milliseconds) =>
-    STEPS.reduce(
-      (best, candidate) =>
-        Math.abs(candidate * 60000 - milliseconds) < Math.abs(best * 60000 - milliseconds)
-          ? candidate
-          : best,
-      STEPS[0]
-    );
-  const full = (session) => session.elapsedMs >= session.targetMs * 0.95;
-  const step = nearest(last.targetMs);
-  const index = STEPS.indexOf(step);
-  if (!STEPS.includes(last.targetMs / 60000)) return { minutes: last.targetMs / 60000, reason: '' };
-  if (
-    full(last) &&
-    last.quality === 3 &&
-    previous &&
-    full(previous) &&
-    previous.quality === 3 &&
-    previous.targetMs === last.targetMs &&
-    index < STEPS.length - 1
-  )
-    return {
-      minutes: STEPS[index + 1],
-      reason: `Sube a ${STEPS[index + 1]} min: tus dos últimas de ${step} fueron profundas.`
-    };
-  if ((last.elapsedMs < last.targetMs * 0.6 || last.quality === 1) && index > 0)
-    return {
-      minutes: STEPS[index - 1],
-      reason: `Consolida en ${STEPS[index - 1]} min: la última se quedó corta.`
-    };
-  return { minutes: step, reason: '' };
 }
 
 export function exportText(sessions, now) {

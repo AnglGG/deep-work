@@ -26,9 +26,6 @@ export function start(settings, objective, id, now) {
     since: now,
     startedAt: new Date(now).toISOString(),
     phase: 'running',
-    longestBlockMs: 0,
-    blockStartedAt: now,
-    blockBaseMs: 0,
     audioPaused: false
   };
 }
@@ -37,10 +34,6 @@ export function endBlock(active, now) {
   if (!active || active.phase !== 'running') return active;
   return {
     ...active,
-    longestBlockMs: Math.max(
-      active.longestBlockMs || 0,
-      Math.min(active.targetMs - active.blockBaseMs, Math.max(0, now - active.blockStartedAt))
-    ),
     elapsedMs: elapsed(active, now),
     since: null
   };
@@ -56,9 +49,7 @@ export function resume(active, now) {
   return {
     ...active,
     phase: 'running',
-    since: now,
-    blockStartedAt: now,
-    blockBaseMs: active.elapsedMs
+    since: now
   };
 }
 

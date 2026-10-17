@@ -1,7 +1,7 @@
 import { Commands } from '../shared/protocol.js';
 import * as session from './session.js';
 export function createSessionActions({
-  state, storage, sound, presentation, training, calendar, onChange,
+  state, storage, sound, presentation, calendar, onChange,
   clock = () => Date.now(), identify = () => crypto.randomUUID()
 }) {
   let lastCheckpoint = clock();
@@ -130,8 +130,6 @@ export function createSessionActions({
       )
     );
     state.active = null;
-    const next = training.suggestion();
-    if (next) state.settings.minutes = next.minutes;
     persist();
     presentation.clearReview();
     presentation.clearObjective();

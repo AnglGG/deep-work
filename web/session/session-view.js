@@ -8,7 +8,6 @@ export function createSessionView({
   goalText,
   getSnapshot,
   refresh,
-  suggestion,
   recentObjectives,
   renderMusic,
   renderYouTube,
@@ -89,14 +88,10 @@ export function createSessionView({
     $('start').hidden = active;
     $('running-controls').hidden = !active;
     $('pause').textContent = activeSession?.phase === 'running' ? 'Pausar' : 'Continuar';
-    const hint = active ? null : suggestion();
     document.querySelectorAll('[data-minutes]').forEach((button) => {
       const minutes = Number(button.dataset.minutes);
       button.setAttribute('aria-pressed', String(minutes === state.settings.minutes));
-      button.dataset.suggested = String(Boolean(hint?.reason) && hint.minutes === minutes);
     });
-    $('suggestion').hidden = !hint?.reason;
-    $('suggestion').textContent = hint?.reason || '';
     renderSoundSettings();
     recentObjectives();
     renderMusic();

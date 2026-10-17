@@ -20,14 +20,8 @@ try {
   check('Completed review hides continue working',$('continue-working').hidden);
   click('discard');check('Discard keeps saved history',deepWork.state.active===null&&deepWork.state.sessions.length===1);
   await wait(8200);check('Undo expires after eight seconds',!$('undo')&&deepWork.state.active===null);
-  const saved=deepWork.state.sessions, full=(m,q)=>({targetMs:m*60000,elapsedMs:m*60000,quality:q,endedAt:new Date().toISOString(),objective:'x',interruptions:0});
-  deepWork.state.sessions=[full(45,3),full(45,3)];
-  check('Two full deep sessions suggest a longer block',deepWork.suggestion().minutes===60&&deepWork.suggestion().reason.length>0);
-  deepWork.state.sessions=[{...full(60,2),elapsedMs:20*60000},full(45,3)];
-  check('An abandoned session suggests a shorter block',deepWork.suggestion().minutes===45);
-  deepWork.state.sessions=[full(45,2)];
-  check('Otherwise the last duration is kept silently',deepWork.suggestion().minutes===45&&deepWork.suggestion().reason==='');
-  deepWork.state.sessions=saved;
+  check('Training contract and suggestion are removed',!('suggestion' in deepWork)&&!$('suggestion'));
+  check('Chosen duration survives short and completed blocks',deepWork.state.settings.minutes===25);
   const style=getComputedStyle($('start')), dark=matchMedia('(prefers-color-scheme: dark)').matches;
   check('Primary button follows system appearance',style.backgroundColor===(dark?'rgb(237, 237, 237)':'rgb(22, 22, 22)'));
   return {passed:checks.every(c=>c.passed),checks};

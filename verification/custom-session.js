@@ -37,7 +37,7 @@ try {
   $('finish').click();
   check('Anonymous review has a useful name without empty quotes',$('review').open&&$('review-time').textContent.includes('de deep work')&&!$('review-time').textContent.includes('«»'));
   document.querySelector('#review-form button[value="3"]').click();
-  check('Saving preserves custom duration for the next session',deepWork.state.settings.minutes===37&&deepWork.suggestion().minutes===37);
+  check('Saving preserves custom duration for the next session',deepWork.state.settings.minutes===37&&!('suggestion' in deepWork));
   $('progress-tab').click();
   check('Anonymous history and export preserve the actual session',document.querySelector('.history-row strong').textContent==='Deep work'&&JSON.parse(deepWork.exportText()).sessions[0].objective===''&&JSON.parse(deepWork.exportText()).sessions[0].targetMs===37*60000);
   check('Anonymous sessions do not become objective suggestions',$('recent-objectives').options.length===0);

@@ -59,8 +59,6 @@ body[data-phase=paused] .clock{color:var(--paused-clock)}
 .duration{display:flex;justify-content:center;gap:4px}
 .duration button{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:48px;position:relative}
 .duration button[aria-pressed=true]{color:var(--fg);background:var(--soft)}
-.duration button[data-suggested=true]::after{content:'';position:absolute;top:6px;right:8px;width:4px;height:4px;border-radius:50%;background:var(--fg)}
-.suggestion{font-size:11px;color:var(--muted);margin:10px 0 0}
 .primary{background:var(--button);color:var(--on-button);min-height:46px;border-radius:var(--control-radius);font-weight:500;width:100%;max-width:280px;margin:22px auto 0;transition-property:opacity,transform;transition-duration:.15s;display:flex;align-items:center;justify-content:center;gap:14px}
 .primary:hover{background:var(--button);opacity:.85}
 .primary kbd{font-family:inherit;font-size:11px;opacity:.45}

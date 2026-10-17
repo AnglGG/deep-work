@@ -21,7 +21,6 @@ test('elapsed excludes pauses, clamps target and ignores backwards clock', () =>
   assert.equal(legacy.elapsed(2000), 11000);
   assert.equal(legacy.elapsed(999999), 60000);
   legacy.endBlock(2000);
-  assert.equal(legacy.state.active.longestBlockMs, 1000);
   assert.equal(legacy.state.active.since, null);
   legacy.state.active.phase = 'paused';
   assert.equal(legacy.elapsed(999999), 11000);
@@ -50,10 +49,8 @@ test('session lifecycle preserves timestamps, interruptions, blocks and review d
   assert.equal(legacy.state.active.targetMs, 2700000);
   legacy.pause('sleep', 12000);
   assert.equal(legacy.state.active.elapsedMs, 2000);
-  assert.equal(legacy.state.active.longestBlockMs, 2000);
   assert.equal(legacy.state.active.phase, 'paused');
   legacy.resume();
-  assert.equal(legacy.state.active.blockBaseMs, 2000);
   legacy.finish();
   assert.equal(legacy.state.active.phase, 'review');
   element.value = 'draft';

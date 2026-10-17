@@ -40,7 +40,7 @@ function fixture() {
       clearObjective: () => {}, restoreReview: () => calls.push('session', 'review'),
       offerUndo: (_, callback) => { undo = callback; }
     },
-    training: { suggestion: () => ({ minutes: 25 }) }, calendar: { sync: () => calls.push('calendar') },
+    calendar: { sync: () => calls.push('calendar') },
     onChange: () => calls.push('render')
   });
   return { state, calls, nodes, actions, at: value => now = value, undo: () => undo(),
@@ -65,7 +65,6 @@ test('session effects preserve active identity, pause timing, forced stop and fi
     f.at(20000); f.actions.resume();
     f.at(23000); f.calls.length = 0; f.actions.finish();
     assert.equal(active.elapsedMs, 5000);
-    assert.equal(active.longestBlockMs, 3000);
     assert.deepEqual(f.calls, [['pauseAudio', undefined], 'stop', 'persist', 'render', 'done', 'review']);
     f.actions.continueWorking(f.nodes.result.value);
     assert.equal(active.reviewDraft, ' draft ');
@@ -75,7 +74,7 @@ test('session effects preserve active identity, pause timing, forced stop and fi
     f.actions.saveReview(3, f.nodes.result.value);
     assert.equal(f.state.sessions[0].result, 'draft');
     assert.equal(f.state.sessions[0].endedAt, '1970-01-01T00:00:23.000Z');
-    assert.equal(f.state.settings.minutes, 25);
+    assert.equal(f.state.settings.minutes, 1);
     assert.equal(f.calls.at(-1), 'calendar');
   } finally { f.restore(); }
 });
@@ -147,6 +146,18 @@ test('tick uses its supplied time for both completion detection and final elapse
     f.actions.tick(70000);
     assert.equal(f.state.active.phase, 'review');
     assert.equal(f.state.active.elapsedMs, 60000);
-    assert.equal(f.state.active.longestBlockMs, 60000);
+  } finally { f.restore(); }
+});
+
+
+test('closing short work or two long blocks never changes the selected duration', () => {
+  const f = fixture();
+  try {
+    f.state.settings.minutes = 60;
+    for (const duration of [1000, 3600000, 3600000]) {
+      f.actions.start(''); f.at(Date.now() + duration); f.actions.finish(); f.actions.saveReview(3);
+      assert.equal(f.state.settings.minutes, 60);
+    }
+    assert.ok(!('longestBlockMs' in f.state.sessions[0]));
   } finally { f.restore(); }
 });
