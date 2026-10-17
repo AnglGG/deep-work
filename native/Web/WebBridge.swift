@@ -1,3 +1,4 @@
+import AppKit
 import WebKit
 import OSLog
 
@@ -9,6 +10,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private let youtube: YouTubeAudioController
     private let calendar: any CalendarHandling
     private let stateStore: StateStore
+    private let hapticsEnabled: Bool
     private var usingYouTube = false
     private var audioRequestID = 0
     private var phase = "ready"
@@ -19,8 +21,9 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 
     init(
         audio: LocalAudioController, youtube: YouTubeAudioController, calendar: any CalendarHandling,
-        stateStore: StateStore, stateJSON: String?
+        stateStore: StateStore, stateJSON: String?, hapticsEnabled: Bool = true
     ) {
+        self.hapticsEnabled = hapticsEnabled
         self.audio = audio
         self.youtube = youtube
         self.calendar = calendar
@@ -131,6 +134,12 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame else { return }
+        if message.name == BridgeChannel.haptic.rawValue {
+            guard hapticsEnabled, phase != "running", phase != "paused", let request = HapticRequest(message.body) else { return }
+            NSHapticFeedbackManager.defaultPerformer.perform(
+                request.kind == .detent ? .levelChange : .alignment, performanceTime: .now)
+            return
+        }
         if message.name == BridgeChannel.calendar.rawValue, let request = message.body as? [String: Any] {
             calendar.handle(request) { [weak self] result in
                 var response = result

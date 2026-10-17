@@ -5,6 +5,22 @@ enum BridgeChannel: String, CaseIterable {
     case status = "status"
     case audio = "audio"
     case calendar = "calendar"
+    case haptic = "haptic"
+}
+
+enum HapticKind: String, CaseIterable {
+    case step = "step"
+    case detent = "detent"
+}
+
+struct HapticRequest {
+    let kind: HapticKind
+    init?(_ message: Any) {
+        guard let body = message as? [String: Any], body.count == 1,
+              let value = body["kind"] as? String, let kind = HapticKind(rawValue: value)
+        else { return nil }
+        self.kind = kind
+    }
 }
 
 enum AudioAction: String, CaseIterable {
