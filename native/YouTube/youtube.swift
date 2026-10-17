@@ -1,14 +1,12 @@
-import AppKit
-import WebKit
+import Foundation
 
 /// Owns only Deep Work's invisible player; never controls another app.
 @MainActor
-final class YouTubeAudioController: NSObject, WKNavigationDelegate {
+final class YouTubeAudioController {
     static let defaultPlaylistURL = "https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi"
     private var playlistID = "PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi"
-    private let stub: String?
-    private var web: WKWebView?
-    private var window: NSWindow?
+    private let playback: YouTubePlayback
+    private var playerAlive = false
     private var timer: Timer?
     private var desiredPlaying = false
     private var ready = false
@@ -16,7 +14,6 @@ final class YouTubeAudioController: NSObject, WKNavigationDelegate {
     private var generation = 0
     private var attempts = 0
     private var resumePending = false
-    private var offlineFixture = false
     private var skips = 0
     private var deadline = Date.distantFuture
     private var index = 0
@@ -37,11 +34,11 @@ final class YouTubeAudioController: NSObject, WKNavigationDelegate {
         value["playlistIndex"] = index; value["resumeTime"] = second
         value["shuffle"] = ["playlistID":playlistID,"bag":bag,"cursor":cursor,"currentID":currentID,
                             "lastPlayedID":lastPlayedID,"sessionID":sessionID,"history":history,"needsNext":needsNext]
-        value["webViewAlive"] = web != nil; value["loadAttempts"] = attempts
+        value["webViewAlive"] = playerAlive; value["loadAttempts"] = attempts
         return value
     }
-    var isBusy: Bool { web != nil && !ready }
-    init(stub: String? = nil) { self.stub = stub }
+    var isBusy: Bool { playerAlive && !ready }
+    init(playback: YouTubePlayback) { self.playback = playback }
     func restore(_ settings: [String: Any]) {
         index = max(0, settings["youtubeIndex"] as? Int ?? 0)
         second = max(0, (settings["youtubeTime"] as? NSNumber)?.doubleValue ?? 0)
@@ -78,7 +75,7 @@ final class YouTubeAudioController: NSObject, WKNavigationDelegate {
                 sessionID = requestedSession; history = []; needsNext = true
             } else if currentID.isEmpty { needsNext = true }
             desiredPlaying = true; deadline = Date().addingTimeInterval(18)
-            if web == nil { attempts = 0; skips = 0; create() }
+            if !playerAlive { attempts = 0; skips = 0; create() }
             else if ready {
                 if needsNext { advance() }
                 else { run("player.setVolume(\(state["volume"]!));player.playVideo()") }
@@ -95,55 +92,37 @@ final class YouTubeAudioController: NSObject, WKNavigationDelegate {
                 select(history.last ?? currentID)
             } else { advance() }
         case "volume": if ready { run("player.setVolume(\(state["volume"]!))") } else { emit() }
-        case "status": if web == nil { emit() } else { poll() }
+        case "status": if !playerAlive { emit() } else { poll() }
         default: emit()
         }
     }
     func destroy() {
         generation += 1; desiredPlaying = false; ready = false; polling = false
         timer?.invalidate(); timer = nil
-        web?.stopLoading(); web?.navigationDelegate = nil
-        window?.orderOut(nil); window?.contentView = nil; window?.close()
-        web = nil; window = nil
+        playback.stop()
+        playerAlive = false
         state["playing"] = false; state["connected"] = false; emit()
     }
     private func create() {
         generation += 1; ready = false; polling = false; resumePending = true
         state["connected"] = false; state["playing"] = false; state["error"] = "Conectando con YouTube…"
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        config.mediaTypesRequiringUserActionForPlayback = []
-        let view = WKWebView(frame: NSRect(x:0,y:0,width:320,height:200), configuration: config)
-        view.navigationDelegate = self; web = view
-        let host = NSWindow(contentRect:NSRect(x:-5000,y:-5000,width:320,height:200),styleMask:[.borderless],backing:.buffered,defer:false)
-        host.isReleasedWhenClosed = false; host.alphaValue = 0; host.ignoresMouseEvents = true
-        host.contentView = view; window = host; host.orderFrontRegardless()
-        let api = stub.map { "<script>\(offlineFixture ? "" : $0)</script>" } ?? "<script src='https://www.youtube.com/iframe_api'></script>"
-        let policy = stub == nil ? "" : "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'\">"
-        let html = """
-        <!doctype html><html><head>\(policy)</head><body><div id="p"></div><script>
-        var player,ready=false,playerError=0,playerEnded=false;
-        function onYouTubeIframeAPIReady(){player=new YT.Player('p',{width:320,height:200,
-        playerVars:{listType:'playlist',list:'\(playlistID)',autoplay:0,playsinline:1,origin:'https://deepwork.local'},
-        events:{onReady:function(){ready=true;},onError:function(e){playerError=e.data;},onStateChange:function(e){if(e.data===0)playerEnded=true;}}});}
-        </script>\(api)</body></html>
-        """
-        deadline = Date().addingTimeInterval(stub == nil ? 18 : 2)
-        view.loadHTMLString(html, baseURL: URL(string:"https://deepwork.local/"))
+        playerAlive = true
+        deadline = Date().addingTimeInterval(playback.connectionTimeout)
+        playback.load(playlistID)
         timer?.invalidate()
         let t = Timer(timeInterval:0.5,repeats:true) { [weak self] _ in MainActor.assumeIsolated { self?.poll() } }
         timer = t; RunLoop.main.add(t,forMode:.common); emit()
     }
     private func run(_ js: String) {
         let token = generation
-        web?.evaluateJavaScript(js) { [weak self] _, _ in
+        playback.evaluate(js) { [weak self] _, _ in
             guard let self, self.generation == token else { return }; self.poll()
         }
     }
     private func poll() {
-        guard let web, !polling else { return }
+        guard playerAlive, !polling else { return }
         polling = true; let token = generation
-        web.evaluateJavaScript("""
+        playback.evaluate("""
         (function(){if(!window.ready)return {ready:false};var d=player.getVideoData()||{},e=playerError,ended=playerEnded;playerError=0;playerEnded=false;
         return {ready:true,playerState:player.getPlayerState(),currentTime:player.getCurrentTime(),duration:player.getDuration(),
         playlist:player.getPlaylist()||[],ended:ended,playlistIndex:player.getPlaylistIndex(),volume:player.getVolume(),muted:player.isMuted(),trackName:d.title||'',videoID:d.video_id||'',playerError:e,visibility:document.visibilityState};})()
@@ -256,13 +235,13 @@ final class YouTubeAudioController: NSObject, WKNavigationDelegate {
             }
         }
     }
-    func injectVerification(_ js: String) {
-        guard stub != nil else { return }
-        if js == "offline" { offlineFixture = true; loadFailed() }
-        else if js == "online" { offlineFixture = false }
-        else { run(js) }
+    func connectionFailed() {
+        loadFailed()
     }
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { loadFailed() }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadFailed() }
+
+    func sendPlayerCommand(_ script: String) {
+        run(script)
+    }
+
     private func emit() { onChange?(snapshot) }
 }

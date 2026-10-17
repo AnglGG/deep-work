@@ -2,7 +2,8 @@ import AppKit
 import WebKit
 
 @MainActor
-final class VerificationController {
+final class VerificationController: NSObject, WKScriptMessageHandler {
+    private var onMessage: ((Any) -> Void)?
     var becameActive = false
     private let verifyScript: String?
     private let outputDirectory: URL?
@@ -13,6 +14,48 @@ final class VerificationController {
         verifyScript = scriptPath
         outputDirectory = directory
         self.enforceSilentOutput = enforceSilentOutput
+    }
+
+    func attach(to content: WKUserContentController, window: NSWindow, youtube: YouTubeAudioController, player: YouTubePlayer, importMusic: @escaping ([URL]) -> Void, notchAction: @escaping (String) -> Void, showWindow: @escaping () -> Void) {
+        configure(content)
+        content.add(self, name: "verifyLifecycle")
+        onMessage = { [weak self] body in
+            if let request = body as? [String: Any], let script = request["youtubeStub"] as? String {
+                self?.injectYouTube(script, player: player, controller: youtube)
+                return
+            }
+            if let request = body as? [String: Any], request["action"] as? String == "importAudio", let paths = request["paths"] as? [String] {
+                importMusic(paths.map { URL(fileURLWithPath: $0) })
+                return
+            }
+            guard let reason = body as? String else { return }
+            if reason.hasPrefix("notch:") {
+                notchAction(String(reason.dropFirst(6)))
+                return
+            }
+            if reason == "close" { window.performClose(nil); showWindow() }
+            if reason == "sleep" { NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil) }
+            if reason == "normal" { window.setContentSize(NSSize(width: 560, height: 660)) }
+            if reason == "compact" { window.setContentSize(NSSize(width: 420, height: 520)) }
+            if reason == "hide" { NSApp.hide(nil) }
+        }
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame else { return }
+        onMessage?(message.body)
+    }
+
+    func injectYouTube(_ script: String, player: YouTubePlayer, controller: YouTubeAudioController) {
+        guard player.acceptsEmbeddedCommands else { return }
+        if script == "offline" {
+            player.connectionUnavailable = true
+            controller.connectionFailed()
+        } else if script == "online" {
+            player.connectionUnavailable = false
+        } else {
+            controller.sendPlayerCommand(script)
+        }
     }
 
     func stateUnreadable(_ error: Error) -> Never {
