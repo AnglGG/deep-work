@@ -1074,3 +1074,106 @@ Medidor local → **0**, resultado `passed`, ventana UTC
 Comando literal, retorno y salida en `runtime/stopwatch-evidence/usage-audit-meta.json`
 y `usage-audit.log`. Ventana potencialmente compartida: no se atribuye su consumo
 individualmente a esta tarea ni se afirman ahorros.
+
+## Cronómetro — ronda 2, 18/10/2026
+
+Inicio UTC del encargo: `2026-10-17T23:39:03Z`. Responsable: Sol; coordinación: Claude. Sin delegación según AGENTS.md. Corrección acotada de foco, arco horario, agrupación de horas y selector durante sesión. Medidor local a cargo de Sol al cerrar.
+
+### Cambios y regresiones
+
+- Foco del selector: subrayado de 1 px en `--fg`, sin outline ni sombra. Se
+  comprueba con foco programático y `[data-verification-focus]`, según AGENTS.
+- El cronómetro usa un único path SVG de progreso; el gradiente con máscara
+  queda oculto en este modo. La vuelta representa solo la fracción de hora en
+  curso. Se verifica 59:59 → 1:00:00: el mismo path vuelve a cero y aparece un
+  punto centrado. El trazo respeta pausa y reducir movimiento.
+- Las horas completadas forman una fila corta centrada encima de la cifra:
+  su agrupación se lee como recuento, sin sugerir posiciones del reloj.
+- El selector conserva su caja y queda invisible durante marcha y pausa;
+  vuelve habilitado al terminar. La geometría del dial no cambia.
+- Se conservan las aserciones anteriores de contraste, geometría, semántica,
+  formato, persistencia y flujo. Las comprobaciones visuales reúnen los fallos
+  en un informe y solo declaran éxito cuando pasan todas las aserciones.
+
+### Ejecuciones y retrabajo
+
+- `zsh scripts/verify.sh stopwatch --jobs 2` con producto anterior y nuevas
+  regresiones → **1**, run `20261017-234019-729668-ff088ae4`, 2,22 s. Se detiene
+  al detectar el selector visible en marcha; el runner cuenta 0 checks de
+  grupos completos, y el informe individual conserva 6 checks web pasados,
+  el fallo esperado y 2 comprobaciones nativas de aislamiento pasadas.
+- Sobre esa misma build anterior se ejecutaron las cuatro superficies oscuras
+  compactas de `stopwatch-appearance.js` con el harness WKWebView aislado:
+  cada proceso devolvió **1**. La nueva aserción detectó el foco anterior,
+  los puntos dispersos, el selector visible y la ausencia de un único path
+  limpio. Resumen: `runtime/stopwatch-r2-evidence/regression-summary.json`;
+  informes completos: `runtime/stopwatch-r2-regression-matrix/`.
+- `zsh scripts/check.sh --group stopwatch` → **0**, run
+  `20261017-234037-999776-71ba8833`, **307 checks**, 12,77 s
+  (unit/herramientas 67 + stopwatch 240). Revisión personal de sus cuatro
+  capturas equivalentes: foco claro normal, horas oscuro compacto, marcha
+  oscuro normal y reposo claro compacto. Arco limpio, foco discreto, puntos
+  centrados y selector oculto; esto es juicio visual del modelo, además de
+  las aserciones automáticas.
+- Primera puerta completa `zsh scripts/build.sh && zsh scripts/verify.sh --jobs 2`:
+  build **0**; run `20261017-234144-239628-74d5b19b` interrumpido deliberadamente
+  (**143**) al detectar en la revisión que el nuevo path debía respetar reducir
+  movimiento. No se cuenta como suite superada. Se cancelaron exclusivamente
+  el runner y sus copias aisladas activas. Se añadió la regla y una regresión
+  de movimiento, y se reinició la puerta completa sobre el código final.
+
+Impeccable: contexto y `polish` de refinamiento en modo Operate, conservando
+DESIGN.md. Sin PRODUCT.md, se usó el contexto existente para esta corrección
+acotada. Detector de fuentes final → **0**, sin hallazgos:
+`runtime/stopwatch-r2-evidence/design-audit.json`. No se ejecutó detector CDP;
+la evidencia renderizada es WKWebView real con su harness oculto. No se
+instalaron hooks ni dependencias.
+
+### Límites de esta ronda
+
+Sin EventKit/TCC real, red de YouTube, escucha, suspensión física/reinicio del
+Mac, ratón/teclado globales, vibración ni VoiceOver. Calendario usa backend fake,
+el tiempo usa marcas simuladas y las capturas congelan animaciones. Las
+aserciones de reducir movimiento inspeccionan la regla real emulada sin cambiar
+el sistema; no acreditan la percepción de una animación real. No se abrió la
+app instalada, no se escribió su estado ni se tocaron verified/installed,
+permisos o llavero. Sin delegación, merge ni push.
+
+### Puerta final y capturas revisadas
+
+Sobre `5759166` (producto), `de845c6` (regresiones visuales) y `6373180`
+(reducir movimiento):
+
+- `zsh scripts/build.sh && zsh scripts/verify.sh --jobs 2` → **0**. Build
+  completa y firma → **0**; suite → **0, 1410 checks, 355,26 s**. Run
+  `20261017-234216-559252-0f65cd14`; fuentes/harness sin cambios durante el run.
+- Por grupo: unit 67, core 109, appearance 452, premium-dial 152, stopwatch 248, audio 19, motion 18, music 25, custom 35, custom-ready 5, youtube 59, youtube-shuffle 26, calendar 105, native-audio 42, native-policy 47, notch-snapshots 1.
+- Auditoría de 98 informes WKWebView → **0**, sin activación,
+  status item invisible y audio nativo silenciado con ganancia cero.
+  `runtime/stopwatch-r2-evidence/isolation-audit.json`.
+- Firma verificada con `codesign --verify --deep --strict` → **0**;
+  `Apple Development: Ángel Gallego (FYT3CY62ZP)`, conservada. Detalle en
+  `runtime/stopwatch-r2-evidence/signature.txt`.
+
+Se abrieron y revisaron las cuatro capturas del run final, bajo
+`runtime/20261017-234216-559252-0f65cd14/stopwatch/stopwatch-matrix/`:
+
+- `light-normal-focus/stopwatch-appearance.png`
+- `dark-compact-hours/stopwatch-appearance.png`
+- `dark-normal-running/stopwatch-appearance.png`
+- `light-compact-ready/stopwatch-appearance.png`
+
+La matriz completa cubre 16 combinaciones de tema/tamaño/estado. Las cuatro
+capturas finales coinciden por SHA-256 con las revisadas en el ciclo dirigido;
+`runtime/stopwatch-r2-evidence/capture-comparison.json`. No es un ensayo de
+usabilidad ni sustituye el recorrido funcional que también pasó.
+
+Medidor local → **0**, resultado `passed`, ventana UTC
+`2026-10-17T23:39:03Z` → `2026-10-17T23:48:37Z`. Responsable: Sol; coordinación: Claude.
+JSON: `/Users/angelgallegogueto/.t3/usage-audits/deep-work-stopwatch-r2-20261017T234837Z.json`.
+Comando literal, retorno y salida en `runtime/stopwatch-r2-evidence/usage-audit-meta.json`
+y `usage-audit.log`. La ventana puede contener trabajos simultáneos de ambos
+proveedores: no se atribuye su consumo individual a esta tarea ni se afirma ahorro.
+
+`git diff --check` → **0**. Los cambios posteriores a la suite solo registran
+evidencia; no cambian producto ni harness.
