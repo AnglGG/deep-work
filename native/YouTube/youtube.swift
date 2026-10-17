@@ -187,45 +187,45 @@ final class YouTubeAudioController {
     private func acceptPlayerSnapshot(_ info: [String: Any]) {
         let ids = info["playlist"] as? [String] ?? []
         guard !ids.isEmpty else {
-            if Date() > self.deadline { self.connectionFailed() }
+            if Date() > deadline { connectionFailed() }
             return
         }
-        let previousPlaylist = self.playlist
-        self.reconcile(ids)
-        if self.ready && previousPlaylist != self.playlist {
-            if self.playlist.contains(self.currentID) {
-                self.select(self.currentID, at: self.second)
+        let previousPlaylist = playlist
+        reconcile(ids)
+        if ready && previousPlaylist != playlist {
+            if playlist.contains(currentID) {
+                select(currentID, at: second)
             } else {
-                self.advance()
+                advance()
             }
             return
         }
-        if !self.ready {
-            self.ready = true
-            self.state["connected"] = true
-            self.state["error"] = ""
-            if self.needsNext || !ids.contains(self.currentID) {
-                self.advance()
+        if !ready {
+            ready = true
+            state["connected"] = true
+            state["error"] = ""
+            if needsNext || !ids.contains(currentID) {
+                advance()
             } else {
-                self.select(self.currentID, at: self.second)
+                select(currentID, at: second)
             }
             return
         }
         let code = info["playerError"] as? Int ?? 0
         if [100, 101, 150, 2, 5].contains(code) {
-            self.skips += 1
-            if self.skips <= self.playlist.count {
-                self.advance()
+            skips += 1
+            if skips <= playlist.count {
+                advance()
             } else {
-                self.desiredPlaying = false
-                self.sendPlayerCommand("player.pauseVideo()")
-                self.state["error"] = "No hay vídeos disponibles en esta lista."
-                self.emit()
+                desiredPlaying = false
+                sendPlayerCommand("player.pauseVideo()")
+                state["error"] = "No hay vídeos disponibles en esta lista."
+                emit()
             }
             return
         }
-        if !self.resumePending && (info["ended"] as? Bool == true || info["playerState"] as? Int == 0) {
-            self.advance()
+        if !resumePending && (info["ended"] as? Bool == true || info["playerState"] as? Int == 0) {
+            advance()
             return
         }
         restorePositionOrUpdatePlayback(info)
@@ -234,50 +234,50 @@ final class YouTubeAudioController {
     private func restorePositionOrUpdatePlayback(_ info: [String: Any]) {
         // Loading returns time 0 and sometimes index -1. Do not overwrite the saved
         // position until the requested recording is actually ready to seek.
-        if self.resumePending {
-            if [1, 2, 5].contains(info["playerState"] as? Int ?? -1), info["playlistIndex"] as? Int == self.index,
+        if resumePending {
+            if [1, 2, 5].contains(info["playerState"] as? Int ?? -1), info["playlistIndex"] as? Int == index,
                 !(info["videoID"] as? String ?? "").isEmpty
             {
-                self.resumePending = false
-                self.sendPlayerCommand(
-                    "player.seekTo(\(self.second),true);\(self.desiredPlaying ? "player.playVideo()" : "player.pauseVideo()")"
+                resumePending = false
+                sendPlayerCommand(
+                    "player.seekTo(\(second),true);\(desiredPlaying ? "player.playVideo()" : "player.pauseVideo()")"
                 )
-            } else if Date() > self.deadline {
-                self.connectionFailed()
+            } else if Date() > deadline {
+                connectionFailed()
             }
             return
         }
         // Ignore the IFrame's automatic sequential transition; our selection owns order.
-        guard info["videoID"] as? String == self.currentID else { return }
+        guard info["videoID"] as? String == currentID else { return }
         updatePlayback(info)
     }
 
     private func updatePlayback(_ info: [String: Any]) {
         let playing = info["playerState"] as? Int == 1
         if playing {
-            self.lastPlayedID = self.currentID
-            if self.history.last != self.currentID { self.history.append(self.currentID) }
+            lastPlayedID = currentID
+            if history.last != currentID { history.append(currentID) }
         }
         if playing {
-            self.skips = 0
-            self.state["error"] = ""
+            skips = 0
+            state["error"] = ""
         }
-        if self.desiredPlaying && !playing && Date() > self.deadline {
-            self.connectionFailed()
+        if desiredPlaying && !playing && Date() > deadline {
+            connectionFailed()
             return
         }
-        if playing { self.deadline = Date().addingTimeInterval(18) }
+        if playing { deadline = Date().addingTimeInterval(18) }
         for key in ["currentTime", "duration", "volume", "trackName", "videoID", "playerState", "visibility", "muted"] {
-            self.state[key] = info[key]
+            state[key] = info[key]
         }
         if let id = info["videoID"] as? String, !id.isEmpty {
-            self.state["videoURL"] = "https://www.youtube.com/watch?v=\(id)&list=\(self.playlistID)"
+            state["videoURL"] = "https://www.youtube.com/watch?v=\(id)&list=\(playlistID)"
         }
-        self.state["playing"] = playing && self.desiredPlaying
-        if !self.desiredPlaying && playing { self.sendPlayerCommand("player.pauseVideo()") }
-        self.index = max(0, info["playlistIndex"] as? Int ?? self.index)
-        self.second = max(0, (info["currentTime"] as? NSNumber)?.doubleValue ?? self.second)
-        self.emit()
+        state["playing"] = playing && desiredPlaying
+        if !desiredPlaying && playing { sendPlayerCommand("player.pauseVideo()") }
+        index = max(0, info["playlistIndex"] as? Int ?? index)
+        second = max(0, (info["currentTime"] as? NSNumber)?.doubleValue ?? second)
+        emit()
     }
 
     private func reconcile(_ ids: [String]) {

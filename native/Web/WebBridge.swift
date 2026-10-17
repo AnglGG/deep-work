@@ -44,7 +44,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             guard let self, !self.usingYouTube else { return }
             self.publishAudio()
         }
-        youtube.onChange = { [weak self] info in
+        youtube.onChange = { [weak self] _ in
             guard let self else { return }
             if self.usingYouTube { self.publishAudio() }
         }
