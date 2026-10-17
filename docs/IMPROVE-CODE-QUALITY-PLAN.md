@@ -4,7 +4,7 @@
 
 Inicio: 17/10/2026. App macOS local Deep Work, un solo usuario (Ángel). Stack: AppKit + WKWebView y JavaScript sin framework. Sin BD: `state.json` y EventKit. Dependencias externas: YouTube en WebView oculto y calendario del sistema. Núcleo inicial: `web/app.js`, especialmente sesiones, duración y progreso; ahora sustituido por los dominios de `web/`. Fallar puede alterar el historial/tiempo registrado o interrumpir una sesión de concentración; no se ha cuantificado el impacto.
 
-La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit inicial `0d22bd0`, en el repositorio privado `AnglGG/deep-work`. Este encargo continúa exclusivamente con la web en `refactor/web-domains`, sin push, merge, instalación ni pruebas live. Swift queda para otro encargo; solo se permite su ajuste mínimo para cargar módulos ES.
+La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit inicial `0d22bd0`, en el repositorio privado `AnglGG/deep-work`. El encargo web se realizó en `refactor/web-domains` y quedó integrado en main. La continuación actual trabaja solo native en `refactor/native-domains`, sin push, merge, instalación ni pruebas live.
 
 Ángel ha autorizado las cinco decisiones pendientes. Se aplican caracterización previa, organización por dominios y capas, reloj inyectado y commits de un solo propósito. La verificación conserva foco, ganancia cero e item invisible.
 
@@ -16,8 +16,8 @@ La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit in
 | 2 — Make the web readable and organize domains | clean-code | done | TECH-DEBT.md + web/ | 17/10/2026 |
 | 3 — Apply named refactorings | refactoring-patterns | done | Extract Function/Module, tests/unit | 17/10/2026 |
 | 4 — Reduce web complexity | software-design-philosophy | done | Dominios, adaptadores y composición | 17/10/2026 |
-| 5 — Draw the web architecture boundary | clean-architecture | done (web) | ARCHITECTURE.md + guarda unit | 17/10/2026 |
-| Native — separación Swift (fase 5) | clean-architecture | in-progress | native/ + guarda Swift + grupos silenciosos | 17/10/2026 |
+| 5 — Draw the web/native architecture boundary | clean-architecture | done (web + native) | ARCHITECTURE.md + guarda unit | 17/10/2026 |
+| Native — separación Swift (fase 5) | clean-architecture | done | native/ + guarda Swift + grupos silenciosos | 17/10/2026 |
 | 6 — Lock in the habits | pragmatic-programmer | pending | TECH-DEBT.md | |
 | 7 — Make it survive production | release-it | skipped: app local de un solo usuario | RELIABILITY.md | 17/10/2026 |
 | 8 — Size for real load | system-design | skipped: app local de un solo usuario | ARCHITECTURE.md + RELIABILITY.md | 17/10/2026 |
@@ -26,7 +26,7 @@ La fase 1 dejó 387 comprobaciones silenciosas y quedó guardada en el commit in
 
 Statuses: pending · in-progress · awaiting-evidence · done · deferred: <reason> · skipped: <reason>
 
-Las fases 7–9 se omiten por decisión explícita del encargo, sin afirmar que datos o dependencias externas carezcan de riesgo. Reconsiderarlas si cambia el uso. Las fases 2–5 están autorizadas para la web; la fase 5 no incluye reestructurar native.
+Las fases 7–9 se omiten por decisión explícita del encargo, sin afirmar que datos o dependencias externas carezcan de riesgo. Reconsiderarlas si cambia el uso. Las fases 2–5 web están terminadas; la continuación nativa de la fase 5 está autorizada y se registra al final.
 
 ## Key Decisions
 
@@ -47,8 +47,8 @@ Las fases 7–9 se omiten por decisión explícita del encargo, sin afirmar que 
 - [x] **Conservar rarezas y corregirlas aparte**; WEB-01–03 fijadas en unitarias; WEB-04 conserva informe e2e fallido y retry, con causa pendiente de aislar.
 - [x] **Bloque de deuda por iteración**, acotado al dominio y protegido por pruebas; sin porcentaje inventado.
 - [x] Caracterizar puntos de cambio y extraer shared/format, state, progress, session, calendar, sound y main en ese orden.
-- [ ] Puerta final: falta una invocación completa verde sobre HEAD final. Dos invocaciones autorizadas realizadas; primera verde, segunda timeout de restauración. Retry puntual y grupos restantes verdes; no se ejecuta una tercera.
-- [ ] Native: **pending**, posterior a la revisión de la web por el coordinador.
+- [x] Puerta web final: completa del coordinador sobre HEAD final, código 0 y 412 checks (`20261017-152437-953268`). Los intentos y retries anteriores se conservan como evidencia histórica.
+- [x] Native: **done**, dominios, opciones inyectadas, dos implementaciones Calendar, WebBridge y composición; suite completa final 414 checks, código 0, sin retry.
 - [ ] Integraciones reales y accesibilidad humana: otra sesión, sin activaciones automáticas.
 
 ## Decisiones de fases 2–5
@@ -58,7 +58,7 @@ Las fases 7–9 se omiten por decisión explícita del encargo, sin afirmar que 
 | 17/10/2026 | Reglas puras por dominio y callbacks desde main; conservar contrato global | Cambios de estructura revisables sin alterar controles ni Swift |
 | 17/10/2026 | ES modules mediante esquema del bundle y espera de inicialización en verify | file no inicializa; didFinish puede adelantarse al módulo |
 | 17/10/2026 | `unit` primero en la suite y ejecutable sin build | Iteración de milisegundos, con tiempo real medido |
-| 17/10/2026 | Swift pending; no instalación, push o merge | Alcance explícito del encargo |
+| 17/10/2026 | Swift se difirió en el encargo web; continuación nativa autorizada después | Alcance por bloques, sin instalación, push o merge |
 
 ## Evidencia de fase 1
 
@@ -81,7 +81,7 @@ La valoración cualitativa de la red es 8/10 según el criterio de working-with-
 - Cobertura final repartida: **412 casos**; no equivale a comando completo final verde. Evidencia y estado de puerta: `verification/runtime/20261017-143631-741247/validation-summary.json`.
 - Dos invocaciones completas, ninguna tercera. WEB-04 registra la intermitencia, de causa no aislada.
 - Metadatos de silencio/foco/invisibilidad revisados en los 27 informes finales seleccionados y el fallido. Contrato/estado: siete checks en `verification/runtime/20261017-142922-946899-module-storage/`.
-- Fases 2–4 done; fase 5 web **done**: suite completa del coordinador sobre el HEAD final, código 0, 412 checks, `verification/runtime/20261017-152437-953268/`. Native **pending**. WEB-04 sigue abierta (intermitencia no reproducida en esta pasada).
+- Fases 2–4 done; fase 5 web **done**: suite completa del coordinador sobre el HEAD final, código 0, 412 checks, `verification/runtime/20261017-152437-953268/`. Native estaba pendiente al cerrar la web; su continuación se registra debajo. WEB-04 sigue abierta (intermitencia no reproducida en esta pasada).
 
 ## Continuación nativa — 17/10/2026
 
@@ -89,5 +89,19 @@ Base `main` 5f75700; rama `refactor/native-domains`, solo commits locales. Sin c
 
 Secuencia: estructura/build → RuntimeOptions y verificación → StateStore → StatusBar → WebBridge y transporte YouTube → composición App, guarda y documentación. Cada paso compila y pasa su grupo antes del commit. Puerta final: una suite completa; un único retry completo permitido si solo falla WEB-04.
 
-- En curso: movimientos puros; el runner compila `native/audio.swift` por ruta fija. Un enlace simbólico mantiene esa entrada y el glob de archivos regulares evita compilar dos veces el mismo código.
+- Completado: movimientos puros; el runner compila `native/audio.swift` por ruta fija. Un enlace simbólico mantiene esa entrada y el glob de archivos regulares evita compilar dos veces el mismo código.
 - Decisión: el dominio YouTube recibirá operaciones del reproductor mediante closures; Web/ conservará el WKWebView oculto. No se introduce un protocolo de reenvío.
+
+### Avance nativo comprobado
+
+- `565611e`: estructura/build; 306 checks seleccionados y notch offscreen, código 0.
+- `ea5ffa0`: runtime/verificación; core 95, código 0.
+- `2575451`: StateStore; core 95, código 0.
+- `6ff6291`: StatusBar; core 95, código 0.
+- `666c4ed`: WebBridge/transporte YouTube; core 95 + youtube 33 + shuffle 26, código 0. Build final de ese paso sin avisos nuevos.
+- `66e7ec2`: backends Calendar; calendar 85, código 0.
+- `6470e06`: App/main/ventana/menús y separación NotchVerification; core 95 + notch offscreen 1, código 0.
+- Pasada final de legibilidad: sentencias Swift expandidas, sondeo YouTube dividido por fases y selección Calendar compartida entre backends. Dos guardas Swift añadidas: unit 27 verdes.
+- `c94fe61`: legibilidad/guardas. Puerta final **done**: `zsh scripts/build.sh && zsh scripts/verify.sh`, código 0, **414 checks** en `verification/runtime/20261017-155133-969786/`. Una completa, sin retry; WEB-04 no reproducida y continúa abierta.
+- Auditoría final: 27 informes WKWebView inactivos, item invisible, silenciados y ganancia cero; nueve PNG del notch; AVFoundation sin cambios de volumen del sistema. Build sin avisos nuevos. Fuente de evidencia: RESULTS y summary/runner/native-build del directorio final.
+- No se detectan dependencias exteriores desde dominios con la guarda léxica. Permanecen contratos dinámicos y adaptadores de sistema; NAT-01–06 conservadas. Integraciones reales, paneles con foco, disco/permisos reales y flags inválidos no ejecutados.
