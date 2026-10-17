@@ -100,8 +100,8 @@ export function createSessionActions({
   }
 
   function discardReview() {
-    const discarded = { ...state.active, reviewDraft: $('result').value };
     if (!state.active) return;
+    const discarded = { ...state.active, reviewDraft: $('result').value };
     state.active = null;
     persist();
     $('review').close();

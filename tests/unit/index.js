@@ -6,3 +6,4 @@ require('./session.test.js');
 require('./calendar.test.js');
 require('./sound.test.js');
 require('./architecture.test.js');
+require('./session-actions.test.js');
