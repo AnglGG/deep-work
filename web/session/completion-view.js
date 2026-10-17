@@ -20,16 +20,21 @@ export function createCompletionView({ offerUndo, notify, onExpire }) {
     $('storage-status').append(add);
     timer = setTimeout(onExpire, 8000);
   }
+  function closeNote() {
+    const restoreFocus = $('note-form').contains(document.activeElement);
+    $('note-form').hidden = true;
+    if (restoreFocus) ($('add-note') || ($('session-view').hidden ? $('session-tab') : $('start'))).focus({ preventScroll: true });
+  }
   function bind() {
     $('note-form').addEventListener('submit', async event => {
       event.preventDefault();
       if (saveNote && await saveNote($('result').value)) {
-        $('note-form').hidden = true;
+        closeNote();
         const add = $('add-note');
         if (add) add.textContent = 'Editar nota';
       }
     });
-    $('cancel-note').addEventListener('click', () => { $('note-form').hidden = true; });
+    $('cancel-note').addEventListener('click', closeNote);
   }
   return { show, clear, bind };
 }

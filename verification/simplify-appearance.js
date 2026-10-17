@@ -27,6 +27,7 @@ try {
   if(surface==='session')return report();
   $('pause').click();rects.paused=rect();
   check('Sphere stays fixed on pause',equal(rects.ready,rects.paused));
+  deepWork.state.active.elapsedMs=250;
   $('finish').click();const deadline=Date.now()+4000;while(!$('undo')&&Date.now()<deadline)await wait(25);
   rects.closed=rect();
   check('Saved close returns to the same sphere',equal(rects.ready,rects.closed)&&!deepWork.state.active&&Boolean($('undo')));

@@ -155,7 +155,7 @@ const sessionActions = createSessionActions({
     resumed: sleepSoon,
     finished: completionView.show,
     clearCompletion: completionView.clear,
-    continued: () => $('pause').focus(),
+    continued: () => { view('session'); $('pause').focus({ preventScroll: true }); },
     clearObjective: () => { $('objective').value = ''; },
   },
   calendar: { sync: syncCalendar },

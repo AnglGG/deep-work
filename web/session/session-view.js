@@ -59,7 +59,8 @@ export function createSessionView({
 
   function render(snapshot = getSnapshot()) {
     const activeSession = state.active,
-      active = Boolean(activeSession);
+      active = Boolean(activeSession),
+      restoreFocus = !active && Boolean(document.activeElement?.closest('#running-controls'));
     document.body.dataset.active = String(active);
     document.body.dataset.phase = activeSession?.phase || 'ready';
     if (activeSession?.phase !== 'running') wake();
@@ -78,6 +79,7 @@ export function createSessionView({
     }
     $('start').hidden = active;
     $('running-controls').hidden = !active;
+    if (restoreFocus) $('start').focus({ preventScroll: true });
     $('pause').textContent = activeSession?.phase === 'running' ? 'Pausar' : 'Continuar';
     renderSoundSettings();
     recentObjectives();
@@ -100,6 +102,7 @@ export function createSessionView({
   function finishDurationEdit(save = true) {
     if (!durationEditor) return true;
     const { input, previous } = durationEditor,
+      restoreFocus = document.activeElement === input,
       value = input.value.trim(),
       minutes = Number(value),
       valid = validDuration(value);
@@ -112,6 +115,7 @@ export function createSessionView({
     clock.setAttribute('role', 'button');
     clock.tabIndex = 0;
     refresh();
+    if (restoreFocus) clock.focus({ preventScroll: true });
     if (save && valid) {
       persist();
       notify('');
