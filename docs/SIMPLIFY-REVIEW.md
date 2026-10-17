@@ -16,7 +16,17 @@ Implementación elegida por Ángel desde `main` `5035392`: simplificaciones **#1
 | #4 | Un editor de 1–1440 con «min · editar» persistente. Historial secundario con total/gráfico/lista; meta y Calendario en opciones. Sin tally ni «Meta cumplida N de 7»; valores y sincronización conservados. |
 | Estética 1–5 y cierre 7 | Objetivo de 17 px, esfera estable, pausa/fin jerarquizados, navegación lateral discreta, notas/metadatos secundarios y cierre sin modal/sombra/backdrop/rebote. |
 
-Se mantiene version 1 y la política «ignorar conservando». No se ejecuta una migración ni se modifican eventos externos por retirar superficies. Las pruebas afectadas se adaptaron a los controles visibles y al acuse de escritura, sin controles fantasma. `DESIGN.md` y `docs/ARCHITECTURE.md` describen el flujo vigente. Ejecución, capturas y límites: `verification/RESULTS.md`, sección «Simplificación».
+Se mantiene version 1 y la política «ignorar conservando». No se ejecuta una migración de esquema ni se modifican eventos externos por retirar superficies. La migración del valor por defecto de YouTube integrada desde main conserva las listas personalizadas. Las pruebas afectadas se adaptaron a los controles visibles y al acuse de escritura, sin controles fantasma. `DESIGN.md` y `docs/ARCHITECTURE.md` describen el flujo vigente. Ejecución, capturas y límites: `verification/RESULTS.md`, sección «Integración de main y revisión final».
+
+## Integración y revisión de cierre — 17/10/2026
+
+`feat/simplify` integra `main` `85f6cf3` mediante merge `--no-ff`, conservando la migración de YouTube y los acuses FIFO. Fuente final verificada: `fa1bb4c`; después solo cambia la documentación. Sin instalación, push ni merge a main.
+
+Corregidos el contador redundante de Historial, «0 s.» por «menos de 1 s», el foco visible al cerrar/Deshacer/navegar, la semántica del gráfico y las acciones cubiertas por la nota. Eliminar/Deshacer en Historial esperan persistencia antes de sincronizar Calendario; los rechazos de notas y Deshacer restituyen exactamente sus datos. Dos caracterizaciones que no entraban en el índice unitario ahora se ejecutan. Recuperación y exportación nativas del formato antiguo conservan interruptions, quality, nota y campos desconocidos. Retirados restos sin consumidor; las ramas de recuperación de review siguen siendo necesarias.
+
+Puerta final: build **0** y una sola suite completa **0**, **735 checks**, run [`20261017-203553-944298`](../verification/runtime/20261017-203553-944298/summary.json). Inspeccionadas las 16 imágenes de la matriz y las cuatro de pausa/nota; 46 informes WKWebView inactivos, con barra invisible y audio silenciado. El intento anterior incompleto se registra separado, sin presentarlo como verde.
+
+Evidencia, commits y límites detallados en [RESULTS](../verification/RESULTS.md). EventKit/TCC reales, VoiceOver, notch físico y reproducción audible/red no se certifican. WEB-04/NAT-04/NAT-07 siguen abiertas por falta de causa demostrada; una suite verde no acredita su resolución.
 
 ## Auditoría original
 

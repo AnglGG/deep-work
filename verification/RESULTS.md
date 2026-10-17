@@ -1,5 +1,63 @@
 # Verificación de la primera versión — 16/10/2026
 
+## Integración de main y revisión final — 17/10/2026
+
+Integración local de `main` / `origin/main` `85f6cf3` mediante merge `--no-ff` en `feat/simplify`. Conservadas la nueva lista de YouTube y su migración desde la anterior, el reinicio de la cola al cambiar playlistID, las pruebas de migración y las garantías de simplificación. El conflicto de `tests/unit/state.test.js` se resolvió conservando ambos bloques. Sin instalación, push ni merge a main.
+
+### Hallazgos corregidos
+
+- Historial oculta el contador cuando ya muestra todos los registros; sigue mostrando «Últimas N de M» durante la paginación y permite llegar a los 45 registros de la fixture.
+- Para tiempos inferiores a 1000 ms, confirmación e historial dicen «menos de 1 s». No se inventa un segundo ni se borra el bloque; la confirmación ya no termina en punto. Las unitarias fijan −1, 0, 499, 999 y 1000 ms.
+- Foco de página: Terminar pasa a Empezar si el control que desaparece lo tenía; Deshacer desde Historial vuelve a la sesión pausada y enfoca Continuar. Navegación, editor de duración, guardado/cierre de nota y desaparición de avisos conservan un destino visible. Gráfico y días tienen roles y nombres explícitos; se evita una parada extra en el grupo del editor.
+- Deshacer y notas recuperan sus datos tanto con false como con excepciones del adaptador. Una regresión unitaria reprodujo la excepción sin tratar. Otra comparación completa del registro detectó que un fallo de nota creaba calendarPending antes ausente; ahora se restauran exactamente los dos campos editados, sin sobrescribir metadatos ajenos.
+- Eliminar en Historial y su Deshacer esperan el acuse local antes de sincronizar Calendario. Una escritura rechazada restaura registro y cola, y no borra el evento externo de la fixture. Se comprueba también que un Deshacer rechazado mantiene la eliminación ya confirmada.
+- Dos caracterizaciones de legado estaban fuera de `tests/unit/index.js` y no se ejecutaban al pasar el directorio a Node: ya se incluyen. El reinicio nativo de core conserva quality, interruptions, nota y un campo desconocido y comprueba su exportación.
+- Retirados imports, parámetros/bindings y dos reglas CSS sin consumidor, más la referencia a la antigua animación done. El botón dice «Editar nota» cuando ya hay texto. La nota opcional oculta temporalmente las acciones que cubre, conservando su espacio, para evitar la franja recortada de Empezar y controles ocultos bajo el formulario; al cerrarla se recuperan.
+
+### Iteración y puerta final
+
+Grupos dirigidos aprobados: `20261017-202558-442834`, core 106 + appearance 238; `20261017-202830-291339`, core 108 + calendar 105; `20261017-202954-056004`, unit 49 + youtube 33 + native-policy 28. La primera iteración de la eliminación asíncrona (`20261017-202756-566501`) detectó una expectativa sincrónica de smoke; se adaptó al acuse, sin ocultar el fallo.
+
+La invocación `20261017-203133-146498` sobre aa781a6 fue **interrumpida deliberadamente**, antes de terminar, al inspeccionar la captura de nota y ver un botón parcialmente cubierto. Build 0, unit/core/appearance y otros grupos aprobados hasta ese momento no equivalen a una suite completa. Se conservaron runner.log y el retorno de terminación −15 en `simplify-integration-20261017/interrupted-run.json`. Después se corrigió la superposición y se comprobaron appearance + core en `20261017-203406-551120`: 353 checks, salida 0; capturas clara/oscura de nota inspeccionadas. Detector final de Impeccable sobre web: `[]`; es análisis mecánico de fuentes, no una sesión de usabilidad o VoiceOver.
+
+**Puerta final completa:** fuente `fa1bb4c`, `zsh scripts/build.sh` y `zsh scripts/verify.sh`, ambas con **salida 0**. Run `20261017-203553-944298`, **735 checks**, una sola pasada completa sobre la corrección final, sin retries. Duración conjunta build + suite: 428.474 s. `source-head.txt`, `native-build.log`, `runner.log` y `summary.json` guardan procedencia y retornos; los cambios posteriores son exclusivamente esta documentación y SIMPLIFY-REVIEW.
+
+Desglose: unit 49, core 109, appearance 244, audio 19, motion 14, music 25, custom 35, custom-ready 5, youtube 33, youtube-shuffle 26, calendar 105, native-audio 42, native-policy 28, notch-snapshots 1.
+
+### Inspección final y límites
+
+Inspeccionadas individualmente las 16 capturas nuevas de matrix (claro/oscuro, 420×520 y 560×660, preparación/sesión/cierre/historial), más las cuatro de pausa y nota en ambos temas. No se observan recortes, superposiciones de controles ni el contador redundante. La nota ya no deja visible la franja de Empezar. Son juicios visuales del modelo sobre fixtures, no uso físico ni una prueba con usuarios.
+
+La esfera conserva exactamente las cajas (x, y, ancho, alto) de preparación, sesión sin objetivo, pausa y cierre: compacta (115, 129, 189.984375, 189.984375), normal (140, 154, 280, 280). Sin overflow horizontal en la matriz. Historial compacto está desplazado para mostrar Eliminar completo sobre el pie; no es una pérdida del total superior. Contraste calculado por WKWebView: texto secundario/reloj pausado 5,1058:1 claro y 5,4698:1 oscuro; placeholder de nota 4,6347:1 y 4,8831:1. Movimiento reducido usa la regla de producción emulada sin cambiar preferencias del sistema.
+
+Auditoría de los 46 informes WKWebView: todos aprobados, becameActive:false, menuBar.isVisible:false, outputMuted:true y outputGain:0. AVFoundation: 42 checks aprobados, playbackVolume:0 y systemVolumeChanged:false. Notch: nueve PNG y check de renderizado fuera de pantalla sin ventanas visibles ni activación. Build sin líneas de warning/error. final-audit.json registra informes, geometría y hashes de las 20 imágenes inspeccionadas; final-run.json registra salida y duración del proceso.
+
+Capturas clave: [preparación clara compacta](runtime/20261017-203553-944298/matrix/light-compact-ready/simplify-appearance.png), [sesión oscura normal](runtime/20261017-203553-944298/matrix/dark-normal-session/simplify-appearance.png), [cierre claro compacto](runtime/20261017-203553-944298/matrix/light-compact-close/simplify-appearance.png), [historial oscuro normal](runtime/20261017-203553-944298/matrix/dark-normal-history/simplify-appearance.png) y [nota opcional clara](runtime/20261017-203553-944298/light/appearance.png).
+
+Se conserva version 1 y todo dato histórico, incluidos campos no usados; contrato window.deepWork intacto salvo las retiradas ya acordadas. No quedan claves de distraction/suggestion en los protocolos JS/Swift; se conservan sus vocabularios de audio, estado y Calendario y la guarda architecture.test.js. Las ramas review de audio siguen protegiendo la recuperación de archivos antiguos: no son código muerto. Sonido, notch y opciones fuera de la selección mantienen su diseño; no se añade funcionalidad.
+
+No ejecutado: EventKit/TCC reales, red/cuenta de YouTube, VoiceOver, teclado/ratón globales, notch físico/hover, escucha, suspensión física ni fallo de disco real. Los fallos locales de integración se inducen en el validador nativo sobre fixtures version 2, con estado propio. WEB-04/NAT-04/NAT-07 siguen abiertos: estos resultados no acreditan una causa ni su resolución. No se abrió, cerró o mató la app instalada, no se escribió el state.json personal, no se cambiaron permisos ni se aceptaron avisos de llavero; build/verified y build/installed-* permanecen fuera de los comandos del encargo. Revisión directa sin delegación.
+
+### Commits de esta integración
+
+La documentación de cierre se añade después de la fuente verificada. Commits nuevos anteriores a ese cierre:
+
+```text
+76294ba merge: integrate YouTube playlist migration into simplification
+606f045 fix: omit the history counter when all sessions are visible
+2a8f0e6 fix: describe subsecond sessions without a zero duration
+af2d6dd fix: preserve visible keyboard focus through session transitions
+1714cd1 test: execute legacy characterization and verify native restart preservation
+42db5da fix: recover failed undo and note writes consistently
+8fdf2b7 fix: acknowledge history writes before calendar synchronization
+ecd87ad fix: expose chart semantics and retain focus when notices clear
+b597d73 refactor: remove unused simplification remnants and clarify note editing
+aa781a6 fix: restore optional note fields exactly after a rejected write
+fa1bb4c fix: replace covered actions while editing the optional note
+```
+
+Todos llevan el trailer solicitado. El commit de main 85f6cf3 entra por el segundo padre del merge y conserva su autoría original.
+
 ## Simplificación — 17/10/2026
 
 Rama `feat/simplify`, base `5035392`. Aplicadas las simplificaciones #1–4, estética 1–5 y solo el cierre de la 7 de `docs/SIMPLIFY-REVIEW.md`. Sonido, reproductor y notch conservan su comportamiento y controles, con las excepciones autorizadas de distracciones y final/check. Sin push, merge ni instalación.
