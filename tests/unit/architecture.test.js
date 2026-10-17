@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '../../web');
 const pure = [
   'shared/format.js',
   'session/session.js',
+  'session/session-actions.js',
   'progress/progress.js',
   'sound/sound.js',
   'calendar/calendar.js'

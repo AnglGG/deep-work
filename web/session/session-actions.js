@@ -1,48 +1,62 @@
-import { $ } from '../shared/dom.js';
 import * as session from './session.js';
 export function createSessionActions({
-  state,
-  isEditing,
-  finishDurationEdit,
-  notify,
-  nativeAudio,
-  stopSound,
-  persist,
-  playSound,
-  render,
-  animateDial,
-  sleepSoon,
-  requestAudio,
-  showReview,
-  view,
-  offerUndo,
-  suggestion,
-  syncCalendar
+  state, storage, sound, presentation, training, calendar, onChange,
+  clock = () => Date.now(), identify = () => crypto.randomUUID()
 }) {
-  function start() {
-    if (state.active) return;
-    if (isEditing() && !finishDurationEdit(true)) return;
-    const objective = $('objective').value.trim();
-    notify('');
-    if (!nativeAudio) stopSound();
-    state.active = session.start(state.settings, objective, crypto.randomUUID(), Date.now());
+  let lastCheckpoint = clock();
+  const persist = () => storage.save();
+  const notify = (message) => presentation.notify(message);
+  const render = () => refresh(clock(), false);
+  function snapshot(now = clock()) {
+    return {
+      active: state.active,
+      elapsed: session.elapsed(state.active, now),
+      remaining: session.remaining(state.active, state.settings.minutes, now)
+    };
+  }
+  function refresh(now = clock(), clockOnly = true) {
+    const current = snapshot(now);
+    onChange(current, clockOnly);
+    if (state.active?.phase === 'running' && current.remaining <= 0) finish();
+    return current;
+  }
+  function checkpoint(now = clock()) {
+    if (state.active?.phase === 'running') {
+      state.active.elapsedMs = session.elapsed(state.active, now);
+      state.active.since = now;
+    }
+    lastCheckpoint = now;
     persist();
-    playSound();
+  }
+  function tick(now = clock()) {
+    refresh(now);
+    if (state.active?.phase === 'running' && now - lastCheckpoint > 15000) checkpoint(now);
+  }
+  function command(name) {
+    if (name === 'toggle') state.active?.phase === 'running' ? pause() : resume();
+    if (name === 'distraction') distraction();
+    if (name === 'finish') finish();
+  }
+  function start(objective = '') {
+    if (state.active) return;
+    notify('');
+    sound.prepareSession();
+    state.active = session.start(state.settings, objective.trim(), identify(), clock());
+    persist();
+    sound.play();
     render();
-    animateDial('enter');
-    $('pause').focus();
-    sleepSoon();
+    presentation.started();
   }
 
-  function pause(reason, at = Date.now()) {
+  function pause(reason, at = clock()) {
     const activeSession = state.active,
       forced = reason === 'sleep' || reason === 'close';
     if (!activeSession || activeSession.phase !== 'running') {
-      if (forced) stopSound(true);
+      if (forced) sound.pause(true);
       return;
     }
     Object.assign(activeSession, session.pause(activeSession, at));
-    if (state.settings.pauseSound || forced) stopSound(forced);
+    if (state.settings.pauseSound || forced) sound.pause(forced);
     persist();
     render();
     if (reason === 'sleep') notify('Sesión pausada al suspender el Mac.');
@@ -52,12 +66,12 @@ export function createSessionActions({
   function resume() {
     const activeSession = state.active;
     if (!activeSession || activeSession.phase !== 'paused') return;
-    Object.assign(activeSession, session.resume(activeSession, Date.now()));
+    Object.assign(activeSession, session.resume(activeSession, clock()));
     notify('');
     persist();
-    if (!activeSession.audioPaused) playSound();
+    if (!activeSession.audioPaused) sound.play();
     render();
-    sleepSoon();
+    presentation.resumed();
   }
 
   function distraction() {
@@ -71,20 +85,18 @@ export function createSessionActions({
   function finish() {
     const activeSession = state.active;
     if (!activeSession || activeSession.phase === 'review') return;
-    Object.assign(activeSession, session.finish(activeSession, Date.now()));
-    stopSound();
-    requestAudio('stop');
+    Object.assign(activeSession, session.finish(activeSession, clock()));
+    sound.finish();
     persist();
     render();
-    animateDial('done');
-    showReview();
+    presentation.finished();
   }
 
-  function endBlock(now = Date.now()) {
+  function endBlock(now = clock()) {
     if (state.active) Object.assign(state.active, session.endBlock(state.active, now));
   }
 
-  function continueWorking() {
+  function continueWorking(draft = '') {
     const activeSession = state.active;
     if (
       !activeSession ||
@@ -92,54 +104,53 @@ export function createSessionActions({
       activeSession.elapsedMs >= activeSession.targetMs
     )
       return;
-    Object.assign(activeSession, session.continueWorking(activeSession, $('result').value));
-    $('review').close();
+    Object.assign(activeSession, session.continueWorking(activeSession, draft));
+    presentation.closeReview();
     persist();
     render();
-    $('pause').focus();
+    presentation.continued();
   }
 
-  function discardReview() {
+  function discardReview(draft = '') {
     if (!state.active) return;
-    const discarded = { ...state.active, reviewDraft: $('result').value };
+    const discarded = { ...state.active, reviewDraft: draft };
     state.active = null;
     persist();
-    $('review').close();
-    $('review-form').reset();
+    presentation.clearReview();
     render();
-    $('objective').focus();
-    offerUndo('Sesión descartada.', () => {
+    presentation.ready();
+    presentation.offerUndo('Sesión descartada.', () => {
       state.active = discarded;
-      view('session');
-      showReview();
+      presentation.restoreReview();
     });
   }
 
-  function saveReview(quality) {
+  function saveReview(quality, result = '') {
     const activeSession = state.active;
     if (!activeSession || !quality) return;
     state.sessions.unshift(
       session.review(
         activeSession,
         quality,
-        $('result').value,
+        result,
         state.settings.calendarEnabled,
-        Date.now()
+        clock()
       )
     );
     state.active = null;
-    const next = suggestion();
+    const next = training.suggestion();
     if (next) state.settings.minutes = next.minutes;
     persist();
-    $('review').close();
-    $('review-form').reset();
-    $('objective').value = '';
+    presentation.clearReview();
+    presentation.clearObjective();
     notify('Sesión guardada. Ahora, un descanso.');
     render();
-    $('objective').focus();
-    syncCalendar();
+    presentation.ready();
+    calendar.sync();
   }
   return {
+    snapshot, refresh, checkpoint, tick, command,
+    elapsed: (at = clock()) => session.elapsed(state.active, at),
     start,
     pause,
     resume,

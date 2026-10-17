@@ -27,24 +27,17 @@ const { state, persist } = createStore({
   bridge,
   notify
 });
-let lastCheckpoint = Date.now();
 const nativeAudio = bridge.has('audio');
 
 window.addEventListener('storage-result', (event) => {
   if (event.detail) notify('No se ha podido guardar. Mantén la app abierta.');
 });
 
-function elapsed(at = Date.now()) {
-  return session.elapsed(state.active, at);
-}
-function checkpoint() {
-  if (state.active?.phase === 'running') {
-    state.active.elapsedMs = elapsed();
-    state.active.since = Date.now();
-  }
-  lastCheckpoint = Date.now();
-  persist();
-}
+const elapsed = (at) => sessionActions.elapsed(at);
+const checkpoint = () => sessionActions.checkpoint();
+const renderClock = () => sessionActions.refresh();
+const render = () => sessionActions.refresh(Date.now(), false);
+const tick = () => sessionActions.tick();
 
 function sendNative(remaining, today) {
   bridge.status(
@@ -133,9 +126,8 @@ const sessionView = createSessionView({
   elapsed,
   totals,
   goalText,
-  sendNative,
+  getSnapshot: () => sessionActions.snapshot(),
   renderSoundSettings: soundView.renderSettings,
-  finish: (...args) => finish(...args),
   suggestion,
   recentObjectives: (...args) => recentObjectives(...args),
   renderMusic,
@@ -149,37 +141,45 @@ const sessionView = createSessionView({
   resume: (...args) => resume(...args),
   distraction: (...args) => distraction(...args)
 });
-const { renderClock, render, animateDial, finishDurationEdit, editDuration, sleepSoon, wake } =
-  sessionView;
-const {
-  start,
-  pause,
-  resume,
-  distraction,
-  finish,
-  endBlock,
-  continueWorking,
-  discardReview,
-  saveReview
-} = createSessionActions({
+const { animateDial, finishDurationEdit, editDuration, sleepSoon, wake } = sessionView;
+const sessionActions = createSessionActions({
   state,
-  isEditing: sessionView.isEditing,
-  finishDurationEdit,
-  notify,
-  nativeAudio,
-  stopSound,
-  persist,
-  playSound,
-  render,
-  animateDial,
-  sleepSoon,
-  requestAudio,
-  showReview,
-  view,
-  offerUndo,
-  suggestion,
-  syncCalendar
+  storage: { save: persist },
+  sound: {
+    prepareSession: () => { if (!nativeAudio) stopSound(); },
+    play: playSound,
+    pause: stopSound,
+    finish: () => { stopSound(); requestAudio('stop'); }
+  },
+  presentation: {
+    notify, offerUndo,
+    started: () => { animateDial('enter'); $('pause').focus(); sleepSoon(); },
+    resumed: sleepSoon,
+    finished: () => { animateDial('done'); showReview(); },
+    closeReview: () => $('review').close(),
+    continued: () => $('pause').focus(),
+    clearReview: () => { $('review').close(); $('review-form').reset(); },
+    ready: () => $('objective').focus(),
+    clearObjective: () => { $('objective').value = ''; },
+    restoreReview: () => { view('session'); showReview(); }
+  },
+  training: { suggestion },
+  calendar: { sync: syncCalendar },
+  onChange: (snapshot, clockOnly) => {
+    if (clockOnly) sessionView.renderClock(snapshot);
+    else sessionView.render(snapshot);
+    const week = totals();
+    sendNative(snapshot.remaining, `Hoy ${hm(week.amounts[6])} de ${goalText()}`);
+  }
 });
+function start() {
+  if (sessionView.isEditing() && !finishDurationEdit(true)) return;
+  sessionActions.start($('objective').value);
+}
+const { pause, resume, distraction, finish, endBlock } = sessionActions;
+const continueWorking = () => sessionActions.continueWorking($('result').value);
+const discardReview = () => sessionActions.discardReview($('result').value);
+const saveReview = (quality) => sessionActions.saveReview(quality, $('result').value);
 sessionView.bindDuration();
 soundView.bind();
 document.addEventListener('keydown', (event) => {
@@ -188,7 +188,7 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     view('session');
     if (state.active) {
-      state.active.phase === 'running' ? pause() : resume();
+      sessionActions.command('toggle');
     } else start();
   } else if (
     event.metaKey &&
@@ -206,10 +206,6 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('pagehide', () => pause('close'));
 window.nativePause = (reason, at) => pause(reason, at);
 
-function tick() {
-  renderClock();
-  if (state.active?.phase === 'running' && Date.now() - lastCheckpoint > 15000) checkpoint();
-}
 function command(name) {
   if (name.startsWith('music-track:')) {
     state.settings.trackID = name.slice(12);
@@ -226,9 +222,7 @@ function command(name) {
     persist();
     renderClock();
   }
-  if (name === 'toggle') state.active?.phase === 'running' ? pause() : resume();
-  if (name === 'distraction') distraction();
-  if (name === 'finish') finish();
+  sessionActions.command(name);
   if (name === 'sound') toggleSound();
 }
 
@@ -259,7 +253,7 @@ const progressView = createProgressView({
 });
 const { renderProgress, deleteSession, recentObjectives } = progressView;
 progressView.bindGoals();
-sessionView.bindActions({ start, pause, resume, distraction, finish });
+sessionView.bindActions({ start, command: sessionActions.command, distraction, finish });
 reviewView.bind({ saveReview, discardReview, continueWorking, persist });
 navigation.bind();
 calendarView.bind({ enableCalendar, persist });
@@ -324,7 +318,7 @@ Object.assign(window, {
   days,
   totals,
   suggestion,
-  sendNative,
+  getSnapshot: () => sessionActions.snapshot(),
   renderClock,
   render,
   renderSoundControl,

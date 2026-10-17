@@ -1,13 +1,12 @@
 import { $ } from '../shared/dom.js';
 import { clockText, hm } from '../shared/format.js';
-import { validDuration, remaining as remainingTime } from './session.js';
+import { validDuration } from './session.js';
 export function createSessionView({
   state,
   elapsed,
   totals,
   goalText,
-  sendNative,
-  finish,
+  getSnapshot,
   suggestion,
   recentObjectives,
   renderMusic,
@@ -28,9 +27,9 @@ export function createSessionView({
     durationErrorTimer,
     clockHovered = false,
     clockFocused = false;
-  function renderClock() {
+  function renderClock(snapshot = getSnapshot()) {
     const activeSession = state.active,
-      remaining = remainingTime(activeSession, state.settings.minutes, Date.now());
+      remaining = snapshot.remaining;
     if (!durationEditor) {
       $('clock').textContent = clockText(remaining);
       $('clock').setAttribute(
@@ -40,7 +39,7 @@ export function createSessionView({
           : `Duración: ${state.settings.minutes} minutos. Pulsa para cambiar`
       );
     }
-    const progress = activeSession ? elapsed() / activeSession.targetMs : 0;
+    const progress = activeSession ? snapshot.elapsed / activeSession.targetMs : 0;
     if (progress < lastProgress - 0.001) {
       $('dial').classList.add('instant');
       void $('dial').offsetWidth;
@@ -69,11 +68,9 @@ export function createSessionView({
       ` de ${goalText()}`
     );
     $('today-bar').style.width = `${Math.min(100, (week.amounts[6] / goal) * 100)}%`;
-    sendNative(remaining, today);
-    if (activeSession?.phase === 'running' && remaining <= 0) finish();
   }
 
-  function render() {
+  function render(snapshot = getSnapshot()) {
     const activeSession = state.active,
       active = Boolean(activeSession);
     document.body.dataset.active = String(active);
@@ -112,7 +109,7 @@ export function createSessionView({
     renderMusic();
     renderYouTube();
     renderSoundControl();
-    renderClock();
+    renderClock(snapshot);
     if (!$('progress-view').hidden) renderProgress();
   }
 
@@ -251,7 +248,7 @@ export function createSessionView({
     );
   }
 
-  function bindActions({ start, pause, resume, distraction, finish }) {
+  function bindActions({ start, command, distraction, finish }) {
     ['mousemove', 'pointerdown', 'keydown'].forEach((type) =>
       document.addEventListener(type, wake, { passive: true })
     );
@@ -260,9 +257,7 @@ export function createSessionView({
       event.preventDefault();
       start();
     });
-    $('pause').addEventListener('click', () =>
-      state.active?.phase === 'running' ? pause() : resume()
-    );
+    $('pause').addEventListener('click', () => command('toggle'));
     $('distraction').addEventListener('click', distraction);
     $('finish').addEventListener('click', finish);
   }
