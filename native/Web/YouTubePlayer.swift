@@ -3,7 +3,7 @@ import WebKit
 
 /// Owns only Deep Work's invisible player; never controls another app.
 @MainActor
-final class YouTubePlayer: NSObject, WKNavigationDelegate {
+final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
     private let stub: String?
     private var web: WKWebView?
     private var window: NSWindow?
@@ -16,16 +16,51 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate {
 
     var acceptsEmbeddedCommands: Bool { stub != nil }
 
-    var playback: YouTubePlayback {
-        YouTubePlayback(
-            connectionTimeout: stub == nil ? 18 : 2,
-            load: { [self] playlistID in load(playlistID) },
-            evaluate: { [self] script, reply in web?.evaluateJavaScript(script, completionHandler: reply) },
-            stop: { [self] in stop() }
-        )
+    var connectionTimeout: TimeInterval { stub == nil ? 18 : 2 }
+
+    private func command(_ script: String, completion: @escaping YouTubeCommandReply) {
+        web?.evaluateJavaScript(script) { _, _ in completion() }
     }
 
-    private func load(_ playlistID: String) {
+    func play(volume: Double, completion: @escaping YouTubeCommandReply) {
+        command("player.setVolume(\(volume));player.playVideo()", completion: completion)
+    }
+
+    func playAt(_ index: Int, volume: Double, playing: Bool, completion: @escaping YouTubeCommandReply) {
+        command("playerError=0;playerEnded=false;player.setVolume(\(volume));player.playVideoAt(\(index));\(playing ? "" : "player.pauseVideo();")", completion: completion)
+    }
+
+    func seek(_ second: Double, playing: Bool, completion: @escaping YouTubeCommandReply) {
+        command("player.seekTo(\(second),true);\(playing ? "player.playVideo()" : "player.pauseVideo()")", completion: completion)
+    }
+
+    func pause(completion: @escaping YouTubeCommandReply) {
+        command("player.pauseVideo()", completion: completion)
+    }
+
+    func setVolume(_ volume: Double, completion: @escaping YouTubeCommandReply) {
+        command("player.setVolume(\(volume))", completion: completion)
+    }
+
+    func poll(completion: @escaping @MainActor @Sendable (YouTubePlayerSnapshot?, Error?) -> Void) {
+        web?.evaluateJavaScript(
+            """
+            (function(){if(!window.ready)return {ready:false};var d=player.getVideoData()||{},e=playerError,ended=playerEnded;playerError=0;playerEnded=false;
+            return {ready:true,playerState:player.getPlayerState(),currentTime:player.getCurrentTime(),duration:player.getDuration(),
+            playlist:player.getPlaylist()||[],ended:ended,playlistIndex:player.getPlaylistIndex(),volume:player.getVolume(),muted:player.isMuted(),trackName:d.title||'',videoID:d.video_id||'',playerError:e,visibility:document.visibilityState};})()
+            """
+        ) { value, error in
+            completion((value as? [String: Any]).map(YouTubePlayerSnapshot.init), error)
+        }
+    }
+
+    /// Available only for the embedded IFrame adapter; production playback uses domain verbs.
+    func embeddedCommand(_ script: String, completion: @escaping YouTubeCommandReply) {
+        guard acceptsEmbeddedCommands else { return }
+        command(script, completion: completion)
+    }
+
+    func load(_ playlistID: String) {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -60,7 +95,7 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate {
 
     }
 
-    private func stop() {
+    func stop() {
         web?.stopLoading()
         web?.navigationDelegate = nil
         window?.orderOut(nil)

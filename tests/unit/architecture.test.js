@@ -89,3 +89,14 @@ test('native consumers receive decoded requests status and commands', () => {
   assert.match(nativeSource('Notch/notch.swift'), /let act: \(Command\) -> Void/);
   assert.match(nativeSource('YouTube/youtube.swift'), /func restore\(_ settings: YouTubeRestore\)/);
 });
+
+test('YouTube policy uses domain verbs and typed snapshots with two player adapters', () => {
+  for (const file of nativeFiles('YouTube')) {
+    assert.doesNotMatch(nativeSource(file), /player\.|evaluateJavaScript|sendPlayerCommand|let evaluate:/, file);
+  }
+  assert.match(nativeSource('YouTube/youtube.swift'), /info: YouTubePlayerSnapshot/);
+  assert.doesNotMatch(nativeSource('YouTube/youtube.swift'), /state\.volume!/);
+  assert.doesNotMatch(nativeSource('YouTube/YouTubeQueue.swift'), /\[String:\s*Any\]|Timer|DispatchQueue|WebKit|AppKit/);
+  assert.match(nativeSource('Web/YouTubePlayer.swift'), /class YouTubePlayer[^\n]*YouTubePlayback/);
+  assert.match(nativeSource('Verification/MemoryYouTubePlayer.swift'), /class MemoryYouTubePlayer: YouTubePlayback/);
+});

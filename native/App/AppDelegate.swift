@@ -69,7 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             bundledDirectory: Bundle.main.resourceURL?.appendingPathComponent("music", isDirectory: true),
             outputMuted: options.outputMuted)
         youtubePlayer = YouTubePlayer(embeddedAPI: options.youtubeStub)
-        youtube = YouTubeAudioController(playback: youtubePlayer.playback)
+        youtube = YouTubeAudioController(playback: youtubePlayer)
         youtubePlayer.onFailure = { [weak self] in self?.youtube.connectionFailed() }
         if let settings = stateStore.settings { youtube.restore(YouTubeRestore(settings)) }
     }

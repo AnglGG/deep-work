@@ -76,7 +76,8 @@ def validate_report(path, group, theme=None):
 def main(args):
     if args == ['--list']:
         for group, scripts in GROUPS.items():
-            print(group + ': ' + ('node --test tests/unit' if group == 'unit' else ', '.join(name for name, _, _ in scripts) or 'native-audio.swift'))
+            print(group + ': ' + ('node --test tests/unit' if group == 'unit' else ', '.join(name for name, _, _ in scripts) or {'native-policy': 'native-policy.swift (Foundation, no UI)',
+                 'notch-snapshots': 'offscreen snapshots'}.get(group, 'native-audio.swift')))
         return
     unknown = [arg for arg in args if arg not in GROUPS]
     if unknown:
@@ -118,6 +119,7 @@ def main(args):
             run('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
                 PROJECT / 'native/Protocol/BridgeProtocol.swift',
                 *sorted((PROJECT / 'native/YouTube').glob('*.swift')),
+                PROJECT / 'native/Verification/MemoryYouTubePlayer.swift',
                 PROJECT / 'verification/native-policy.swift', '-o', binary)
             run(binary, root / 'native-policy.json')
             report = json.loads((root / 'native-policy.json').read_text())

@@ -64,7 +64,7 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
         } else if script == "online" {
             player.connectionUnavailable = false
         } else {
-            controller.sendPlayerCommand(script)
+            player.embeddedCommand(script, completion: controller.afterCommand())
         }
     }
 
