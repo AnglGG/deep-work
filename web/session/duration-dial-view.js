@@ -5,7 +5,7 @@ import { beginDialDrag, moveDialDrag, dialMinutes, pointerAngle, wheelStep,
 export function createDurationDial({ state, isEditing, edit, render, persist, haptic }) {
   const dial = $('dial');
   let drag = null, wheelRemainder = 0, lastWheel = 0, saveTimer, contextTimer;
-  function available() { return !state.active && !isEditing(); }
+  function available() { return !state.active && state.settings.mode !== 'stopwatch' && !isEditing(); }
   function context(show) {
     clearTimeout(contextTimer);
     dial.classList.toggle('adjusting', show);
@@ -47,24 +47,26 @@ export function createDurationDial({ state, isEditing, edit, render, persist, ha
     persist();
   }
   function sync() {
-    const active = Boolean(state.active), editing = isEditing();
-    if (active) {
+    const active = Boolean(state.active), editing = isEditing(), stopwatch = (state.active || state.settings).mode === 'stopwatch';
+    const locked = active || stopwatch;
+    if (locked) {
       finishDrag();
       context(false);
     }
-    dial.setAttribute('role', active ? 'timer' : editing ? 'group' : 'slider');
-    dial.tabIndex = active || editing ? -1 : 0;
-    dial.setAttribute('aria-label', active ? 'Tiempo restante' : 'Duración en minutos');
-    if (active) dial.removeAttribute('aria-describedby');
+    dial.setAttribute('role', locked ? 'timer' : editing ? 'group' : 'slider');
+    dial.tabIndex = locked || editing ? -1 : 0;
+    dial.setAttribute('aria-label', stopwatch ? 'Tiempo transcurrido' : active ? 'Tiempo restante' : 'Duración en minutos');
+    if (locked) dial.removeAttribute('aria-describedby');
     else dial.setAttribute('aria-describedby', 'dial-help');
     for (const [key, value] of Object.entries({
       valuemin: Math.min(DIAL_MIN, state.settings.minutes), valuemax: Math.max(DIAL_MAX, state.settings.minutes),
       valuenow: state.settings.minutes, valuetext: `${state.settings.minutes} minutos`
     })) {
-      if (active || editing) dial.removeAttribute(`aria-${key}`);
+      if (locked || editing) dial.removeAttribute(`aria-${key}`);
       else dial.setAttribute(`aria-${key}`, String(value));
     }
     dial.classList.toggle('editing', editing);
+    if (stopwatch) return 0;
     return drag ? drag.position / 360 : Math.min(1, state.settings.minutes / DIAL_MAX);
   }
   function bind() {

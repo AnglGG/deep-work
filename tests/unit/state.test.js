@@ -115,3 +115,13 @@ test('playlist migration replaces only the old default and preserves other state
     }
   }
 });
+
+test('legacy modes default to timer and stopwatch recovery retains running and paused timestamps', () => {
+  assert.equal(load({settings: {}, sessions: []}).settings.mode, 'timer');
+  assert.equal(load({settings: {mode: 'unknown'}, sessions: []}).settings.mode, 'timer');
+  for (const phase of ['running', 'paused']) {
+    const active = {mode: 'stopwatch', phase, since: phase === 'running' ? 12345 : null, elapsedMs: 6789, targetMs: 43200000};
+    const state = load(JSON.parse(JSON.stringify({settings: {mode: 'stopwatch'}, sessions: [], active})));
+    assert.equal(state.settings.mode, 'stopwatch'); assert.deepEqual(state.active, active);
+  }
+});

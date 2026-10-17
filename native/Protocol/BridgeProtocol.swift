@@ -120,6 +120,7 @@ enum StateKey: String, CaseIterable {
     case sessions = "sessions"
     case active = "active"
     case calendarDeletions = "calendarDeletions"
+    case mode = "mode"
     case minutes = "minutes"
     case pauseSound = "pauseSound"
     case dailyGoalMin = "dailyGoalMin"
@@ -190,6 +191,7 @@ struct StatusTrack: Hashable {
 }
 
 struct NativeStatus {
+    let mode: String
     let text: String
     let tooltip: String
     let running: Bool
@@ -207,6 +209,7 @@ struct NativeStatus {
     let audioError: Bool
 
     init(_ info: [String: Any]) {
+        mode = info[StateKey.mode.rawValue] as? String ?? "timer"
         text = info[StateKey.text.rawValue] as? String ?? "◒"
         tooltip = info[StateKey.tooltip.rawValue] as? String ?? "Deep Work"
         running = info[StateKey.running.rawValue] as? Bool ?? false

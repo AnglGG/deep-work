@@ -33,7 +33,7 @@ main{flex:1;display:flex;flex-direction:column;justify-content:center;min-height
 .arc{position:absolute;inset:calc(3.333% - 1.4px);border-radius:50%;background:conic-gradient(color-mix(in srgb,var(--fg) 8%,transparent) 0turn,var(--fg) calc(var(--p) * 1turn),transparent 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.8px),#000 calc(100% - 2.4px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.8px),#000 calc(100% - 2.4px));transition-property:--p,opacity;transition-duration:1s,.4s;transition-timing-function:linear,ease-out}
 .head{transform-box:view-box;transform-origin:120px 120px;transition-property:transform,opacity;transition-duration:1s,.4s;transition-timing-function:linear,ease-out;opacity:0}
 .head circle{fill:var(--fg);filter:drop-shadow(0 0 2px var(--fg))}
-.dial.instant .arc,.dial.instant .head{transition:none}
+.dial.instant .arc,.dial.instant .head,.dial.instant .stopwatch-arc{transition:none}
 
 body[data-active=true] .head{opacity:1}
 body[data-phase=paused] .arc,body[data-phase=paused] .head{opacity:.3}
@@ -150,7 +150,7 @@ html.verify *,html.verify *::before,html.verify *::after{transition:none!importa
 #history-options{margin:10px 0 18px;font-size:11px;color:var(--muted)}
 #history-options>summary{cursor:pointer;padding:8px 0;border-radius:var(--control-radius)}
 
-#session-form{display:grid;grid-template-rows:40px auto 46px;gap:16px;align-items:center}
+#session-form{display:grid;grid-template-rows:40px 28px auto 46px;gap:16px;align-items:center}
 .objective-slot{height:40px;min-width:0}
 .app{position:relative}
 #note-form{position:absolute;bottom:58px;left:32px;right:32px;padding:10px 0;background:var(--bg);z-index:1}
@@ -207,3 +207,24 @@ body[data-active=false] .head circle{filter:none}
 body[data-active=false] .dial:focus-visible{outline:0}
 body[data-active=false] .dial:focus-visible .track{stroke:var(--muted)}
 body[data-active=false] .dial:focus-visible .head circle{stroke:color-mix(in srgb,var(--fg) 22%,transparent);stroke-width:6;paint-order:stroke}
+
+/* Mode stays subordinate to the clock and reserves the same space in session. */
+.session-mode{display:flex;align-items:center;justify-content:center;gap:4px;height:28px;color:var(--muted);margin:-8px 0}
+.session-mode button{font-size:11px;min-height:28px;padding:0 5px;border-radius:3px;color:var(--muted)}
+.session-mode button[aria-pressed=true]{color:var(--fg)}
+.session-mode button:hover{background:transparent;color:var(--fg)}
+.session-mode button:disabled{opacity:1}
+.session-mode button:active{transform:none}
+.session-mode button:focus-visible{outline:0;color:var(--fg);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+body[data-active=true] .session-mode{visibility:hidden}
+.hour-dots{fill:var(--muted)}
+.stopwatch-arc{display:none;fill:none;stroke:var(--fg);stroke-width:2;stroke-dasharray:1;stroke-dashoffset:calc(1 - var(--p));transition:stroke-dashoffset 1s linear,opacity .4s ease-out}
+body[data-mode=stopwatch] .stopwatch-arc{display:inline}
+body[data-mode=stopwatch] .arc{display:none}
+body[data-phase=paused] .stopwatch-arc{opacity:.3}
+@media(prefers-reduced-motion:reduce){.stopwatch-arc{transition:opacity .15s ease-out}}
+body[data-mode=stopwatch] .dial svg{z-index:1;pointer-events:none}
+body[data-mode=stopwatch][data-active=false] .dial .head{opacity:0}
+body[data-mode=stopwatch][data-active=false] .clock:hover{opacity:1}
+body[data-mode=stopwatch] .dial{cursor:default}
+.clock.long-clock{font-size:17cqw}

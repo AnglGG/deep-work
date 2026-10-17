@@ -27,3 +27,10 @@ test('history rounds seconds but floors minutes and pads the remaining minutes',
     assert.equal(recordFormat(input), expected);
   assert.equal(hm(3599999), '59 min');
 });
+
+test('stopwatch floors elapsed seconds and adds hours from exactly one hour', () => {
+  const { stopwatchText } = require('../../web/shared/format.js');
+  for (const [ms, text] of [[0, '0:00'], [999, '0:00'], [61000, '1:01'], [3599999, '59:59'],
+    [3600000, '1:00:00'], [3661000, '1:01:01'], [43200000, '12:00:00']])
+    assert.equal(stopwatchText(ms), text);
+});

@@ -105,6 +105,27 @@ final class NotchVerification {
                     }
                 ),
                 (
+                    "stopwatch-expanded",
+                    {
+                        base($0)
+                        $0.mode = "stopwatch"
+                        $0.phase = "running"
+                        $0.expanded = true
+                        $0.remaining = "2:05:01"
+                        $0.progress = 301.0 / 3600
+                        $0.worked = "2 h 05"
+                    }
+                ),
+                (
+                    "stopwatch-long",
+                    {
+                        base($0)
+                        $0.mode = "stopwatch"
+                        $0.phase = "paused"
+                        $0.remaining = "11:59:59"
+                    }
+                ),
+                (
                     "long-timer",
                     {
                         base($0)

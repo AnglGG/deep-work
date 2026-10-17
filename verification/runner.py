@@ -51,6 +51,10 @@ def validate_report(path, group, theme=None):
     if group == 'core' and path.stem in ('controls', 'restore-controls', 'background'):
         assert data['menuBar']['text'] == data['expectedMenuBar'], (path, data)
         assert 'Quedan' in data['menuBar']['tooltip'] and 'Hoy' in data['menuBar']['tooltip'], (path, data)
+    if group == 'stopwatch' and 'expectedMenuBar' in data:
+        assert data['menuBar']['text'] == data['expectedMenuBar'], (path, data)
+        assert data['notch']['clock'] == data['expectedClock'], (path, data)
+        assert data['notch']['mode'] == 'stopwatch', (path, data)
     if group == 'appearance':
         assert data['theme'] == theme, (path, data)
     if group == 'calendar':

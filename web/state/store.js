@@ -6,6 +6,7 @@ const initial = {
   [StateKeys.version]: 1,
   [StateKeys.settings]: {
     [StateKeys.minutes]: 45,
+    [StateKeys.mode]: 'timer',
     [StateKeys.sound]: 'white',
     [StateKeys.trackID]: '',
     [StateKeys.youtubeURL]: DEFAULT_YOUTUBE_URL,
@@ -40,9 +41,10 @@ export function loadState(nativeState, readStored) {
   )
     state.settings.minutes = 45;
   if (!validSound(state.settings.sound)) state.settings.sound = 'white';
+  state.settings.mode = state.settings.mode === 'stopwatch' ? 'stopwatch' : 'timer';
   state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
-  // Recovery never counts an unattended night as focused time.
-  if (state.active?.phase === 'running') {
+  // Legacy timers retain paused recovery. Stopwatch timestamps recover the running block.
+  if (state.active?.phase === 'running' && state.active.mode !== 'stopwatch') {
     state.active.phase = 'paused';
     state.active.since = null;
   }

@@ -105,6 +105,7 @@ export const StateKeys = Object.freeze({
   sessions: 'sessions',
   active: 'active',
   calendarDeletions: 'calendarDeletions',
+  mode: 'mode',
   minutes: 'minutes',
   pauseSound: 'pauseSound',
   dailyGoalMin: 'dailyGoalMin',
