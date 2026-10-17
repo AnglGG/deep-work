@@ -9,7 +9,7 @@ try {
     check('Light muted text has the specified contrast',getComputedStyle($('today-text')).color==='rgb(107, 107, 107)');
   check('Empty history on first launch',deepWork.state.sessions.length===0);
   check('White noise is the requested default sound',deepWork.state.settings.sound==='white'&&$('sound-name').textContent==='Ruido blanco');
-  $('clock').click();$('clock').querySelector('input').value='25';$('clock').querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  $('clock').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));$('clock').querySelector('input').value='25';$('clock').querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   check('Duration selection updates clock',$('clock').textContent==='25:00');
   click('sound-toggle');
   const soundDeadline=Date.now()+4000;

@@ -39,8 +39,8 @@ body[data-active=true] .head{opacity:1}
 body[data-phase=paused] .arc,body[data-phase=paused] .head{opacity:.3}
 .dial-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .clock{font-size:23cqw;font-weight:200;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums;transition:opacity .3s ease-out}
-.clock[role=button]{cursor:text;transition:opacity .15s ease-out}
-.clock[role=button]:hover,.clock[role=button]:focus-visible{opacity:.72}
+body[data-active=false] .clock:not(.clock-editor){cursor:default;transition:opacity .15s ease-out}
+body[data-active=false] .clock:not(.clock-editor):hover,body[data-active=false] .clock:not(.clock-editor):focus-visible{opacity:.72}
 .clock-editor{display:inline-flex;align-items:baseline;justify-content:center;font-size:23cqw;font-weight:200;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums;white-space:nowrap}
 .clock-editor input{width:4ch;min-width:4ch;padding:0;border:0;outline:0;background:transparent;text-align:right;font:inherit;letter-spacing:inherit;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text;appearance:none}
 .clock-editor input:focus{outline:0}
@@ -183,3 +183,22 @@ input,textarea{caret-color:var(--fg)}
 #youtube-default{color:var(--muted);padding:0;text-align:left;text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:3px}
 #youtube-panel .youtube-connect{align-self:flex-start;padding:0 8px}
 @media(prefers-reduced-motion:reduce){#youtube-panel button{transition:none}}
+
+/* Preparation is a physical dial; the running timer retains its linear motion. */
+body[data-active=false] .dial{cursor:grab;touch-action:none;-webkit-app-region:no-drag;user-select:none;-webkit-user-select:none;border-radius:50%}
+body[data-active=false] .dial .arc,body[data-active=false] .dial .head{transition-duration:200ms,150ms;transition-timing-function:cubic-bezier(.2,.85,.25,1),ease-out}
+body[data-active=false] .dial .head{opacity:1}
+body[data-active=false] .head circle{filter:none}
+.dial-center{pointer-events:none}
+.clock{pointer-events:auto;white-space:nowrap}
+.dial.editing{cursor:default}
+.dial.dragging,.dial.dragging .clock{cursor:grabbing}
+.dial.dragging .arc,.dial.dragging .head{transition:none!important}
+.dial-label{position:relative;width:100%;white-space:nowrap;transition:color 150ms ease-out}
+.dial-label::after{content:attr(data-end);position:absolute;inset:0;color:var(--muted);opacity:0;transition:opacity 150ms ease-out;font-variant-numeric:tabular-nums;letter-spacing:0}
+.dial.adjusting .dial-label{color:transparent}
+.dial.adjusting .dial-label::after{opacity:1}
+@media(prefers-reduced-motion:reduce){
+  body[data-active=false] .dial .arc,body[data-active=false] .dial .head{transition-property:opacity;transition-duration:.15s}
+  .dial-label,.dial-label::after{transition:none}
+}

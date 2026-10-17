@@ -18,14 +18,15 @@
         <label class="sr-only" for="objective">Objetivo de la sesión (opcional)</label>
         <div class="objective-slot"><input id="objective" list="recent-objectives" type="text" maxlength="180" placeholder="Objetivo (opcional)" autocomplete="off"></div>
         <datalist id="recent-objectives"></datalist>
-        <div class="dial" id="dial">
+        <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Duración en minutos" aria-valuemin="5" aria-valuemax="180" aria-valuenow="45" aria-valuetext="45 minutos" aria-describedby="dial-help">
           <svg viewBox="0 0 240 240" aria-hidden="true">
             <circle class="track" cx="120" cy="120" r="112"/>
             <g class="head" id="head"><circle cx="232" cy="120" r="3.2"/></g>
           </svg>
           <div class="arc" id="arc" aria-hidden="true"></div>
-          <div class="dial-center"><span class="clock" id="clock" role="button" tabindex="0" aria-label="Duración: 45 minutos. Pulsa para cambiar">45:00</span><span class="dial-label" id="dial-label"></span></div>
+          <div class="dial-center"><span class="clock" id="clock">45:00</span><span class="dial-label" id="dial-label"></span></div>
         </div>
+        <span id="dial-help" class="sr-only">Arrastra el anillo o usa las flechas para cambiar 5 minutos; con Mayúsculas, 1 minuto. Inicio y Fin: 5 y 180. Intro o doble clic en la cifra para escribir entre 1 y 1440 minutos.</span>
         <button class="primary" id="start" type="submit" title="Empezar (⌘↵)">Empezar <kbd>⌘ ↵</kbd></button>
         <div id="running-controls" class="controls" hidden>
           <button id="pause" type="button" title="Pausar o continuar (⌘↵)">Pausar</button>

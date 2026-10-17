@@ -1,6 +1,7 @@
 import { Commands } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
 import { clockText, hm } from '../shared/format.js';
+import { createDurationDial } from './duration-dial-view.js';
 import { validDuration } from './session.js';
 export function createSessionView({
   state,
@@ -16,12 +17,15 @@ export function createSessionView({
   renderSoundSettings,
   persist,
   notify,
-  start
+  start,
+  haptic
 }) {
   let lastProgress = 0,
     idleTimer,
     durationEditor = null,
     durationErrorTimer;
+  const durationDial = createDurationDial({ state, isEditing: () => Boolean(durationEditor),
+    edit: editDuration, render: () => renderClock(), persist, haptic });
   function renderClock(snapshot = getSnapshot()) {
     const activeSession = state.active,
       remaining = snapshot.remaining;
@@ -31,11 +35,12 @@ export function createSessionView({
         'aria-label',
         activeSession
           ? 'Tiempo restante'
-          : `Duración: ${state.settings.minutes} minutos. Pulsa para cambiar`
+          : `Duración: ${state.settings.minutes} minutos. Doble clic para escribir`
       );
     }
-    const progress = activeSession ? snapshot.elapsed / activeSession.targetMs : 0;
-    if (progress < lastProgress - 0.001) {
+    const idleProgress = durationDial.sync();
+    const progress = activeSession ? snapshot.elapsed / activeSession.targetMs : idleProgress;
+    if (activeSession && progress < lastProgress - 0.001) {
       $('dial').classList.add('instant');
       void $('dial').offsetWidth;
       requestAnimationFrame(() => $('dial').classList.remove('instant'));
@@ -68,13 +73,14 @@ export function createSessionView({
     $('objective').hidden = active && !activeSession.objective;
     $('objective').disabled = active;
     $('objective').title = activeSession?.objective || '';
-    $('clock').setAttribute('role', active ? 'timer' : 'button');
-    $('clock').tabIndex = active ? -1 : 0;
+    if (durationEditor) $('clock').setAttribute('role', 'group');
+    else $('clock').removeAttribute('role');
+    $('clock').tabIndex = -1;
     if (!active && !durationEditor) {
       $('clock').textContent = clockText(state.settings.minutes * 60000);
       $('clock').setAttribute(
         'aria-label',
-        `Duración: ${state.settings.minutes} minutos. Pulsa para cambiar`
+        `Duración: ${state.settings.minutes} minutos. Doble clic para escribir`
       );
     }
     $('start').hidden = active;
@@ -112,10 +118,10 @@ export function createSessionView({
     const clock = $('clock');
     clock.classList.remove('clock-editor');
     clock.replaceChildren(clockText(state.settings.minutes * 60000));
-    clock.setAttribute('role', 'button');
-    clock.tabIndex = 0;
+    clock.removeAttribute('role');
+    clock.tabIndex = -1;
     refresh();
-    if (restoreFocus) clock.focus({ preventScroll: true });
+    if (restoreFocus) $('dial').focus({ preventScroll: true });
     if (save && valid) {
       persist();
       notify('');
@@ -168,6 +174,7 @@ export function createSessionView({
       }
     });
     input.addEventListener('blur', () => finishDurationEdit(true));
+    durationDial.sync();
     input.focus();
     input.select();
   }
@@ -187,13 +194,7 @@ export function createSessionView({
     sleepSoon();
   }
   function bindDuration() {
-    $('clock').addEventListener('click', editDuration);
-    $('clock').addEventListener('keydown', (event) => {
-      if (!state.active && (event.key === 'Enter' || event.key === ' ')) {
-        event.preventDefault();
-        editDuration();
-      }
-    });
+    durationDial.bind();
     document.addEventListener(
       'keydown',
       (event) => {

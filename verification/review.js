@@ -1,4 +1,4 @@
-async function closed(){const deadline=Date.now()+4000;while((!document.getElementById('undo')||document.getElementById('clock').getAttribute('role')!=='button')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,25));}
+async function closed(){const deadline=Date.now()+4000;while((!document.getElementById('undo')||document.getElementById('dial').getAttribute('role')!=='slider')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,25));}
 const checks=[],wait=ms=>new Promise(r=>setTimeout(r,ms)),$=id=>document.getElementById(id);
 function check(name,condition){checks.push({name,passed:Boolean(condition)});if(!condition)throw Error(name);}
 try {

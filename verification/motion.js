@@ -12,6 +12,7 @@ try {
   const original=media.map(r=>r.media.mediaText);
   media.forEach(r=>r.media.mediaText='not all');
   const dial=document.getElementById('dial'),style=()=>getComputedStyle(dial);
+  check('Preparation settles within 200 ms',getComputedStyle(document.querySelector('.head')).transitionDuration==='0.2s, 0.15s'&&getComputedStyle(document.querySelector('.head')).transitionTimingFunction.startsWith('cubic-bezier(0.2, 0.85, 0.25, 1)'));
   animateDial('enter');
   check('Session entrance has a bounded animation',style().animationName==='dial-in'&&style().animationDuration==='0.6s');
   animateDial('done');
