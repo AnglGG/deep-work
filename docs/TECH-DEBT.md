@@ -86,3 +86,19 @@ Estos registros son observaciones o hipótesis explícitas, no autorización par
 - Pruebas detectaron y corrigieron durante el refactor la captura prematura de `Date.now` (`session-actions.js:4`): ocultaba el avance de reloj de verification. Fallo de core conservado en `20261017-172016-947425`; repetición de core/motion verde en `20261017-172053-852962`. Hay regresión unitaria dedicada; no es una rareza de producto aceptada.
 
 WEB-01–04 y NAT-01–07 permanecen abiertas sin cambiar conducta, tiempos ni reintentos. Protocolo web↔native, diccionarios y Swift quedan para ronda 2. La suite silenciosa sigue sin acreditar YouTube/EventKit reales, salida audible ni app instalada. La generación WebAudio se ha movido literalmente; la suite nativa ejercita el engine NativeBridge y los tests unitarios usan un engine local falso, sin afirmar una escucha o ejecución WebAudio real.
+
+
+## Ronda 2: protocolo tipado y YouTube — 17/10/2026
+
+- Q-Swift resuelta como estructura: argumento de callback sin uso eliminado y `self.` redundantes retirados solo fuera de closures que los necesitan.
+- Q-Conducta resuelta en commit propio: el cierre captura el error de StateStore y emite storage-result antes de invocar completion, igual que la escritura del bridge. Guarda léxica y build; no se ha provocado un fallo real de disco durante la terminación y no se afirma que el aviso llegue a ser visible antes de salir.
+- C2 resuelta para los consumidores solicitados: vocabulario JS/Swift común; AudioRequest/NativeStatus/StatusTrack/Command/YouTubeRestore tipados. El decode conserva defaults y el error original de acciones desconocidas. StatusBar, Notch, Audio y YouTube ya no reciben el diccionario del bridge. Snapshots de salida y Calendar siguen usando diccionarios para el wire existente; no se anuncia una migración completa de state.json ni del contrato Calendar.
+- Conducta separada C2: el optional de volumen del reproductor ya no se fuerza al construir comandos. Ausente o no finito → 20; válido → mismo valor. Tres checks Swift lo protegen. El primer intento de prueba falló por no existir aún commandVolume (compilación), no fue una reproducción ejecutable del crash anterior.
+- C4 resuelta en este alcance: verbos de dominio en YouTubePlayback, snapshots tipados y JS IFrame encapsulado en YouTubePlayer. Segundo adapter en memoria, Queue pura y políticas de restore ejercitadas sin WKWebView. El permiso de ejecutar comandos embebidos sigue limitado al adapter con API embebida.
+- Nueva obligación de mantenimiento: los vocabularios JS/Swift se mantienen manualmente y un contrato léxico comprueba sus conjuntos y las claves reales del status. Esa guarda no demuestra compatibilidad semántica por sí sola; los casos Swift y WKWebView cubren defaults y recorrido funcional.
+- WEB-04, NAT-04 y NAT-07 siguen abiertas. El fake facilita investigar orden de snapshots, pero no reproduce la latencia real de WebKit ni demuestra la hipótesis de NAT-04. No se cambian temporizadores, reintentos ni timeouts. Los resultados observados y cualquier intermitencia de esta ronda constan en RESULTS.
+
+Se mantienen los límites de integración: sin YouTube/EventKit reales, app instalada, escucha física, paneles con foco ni errores reales de disco. Ninguna candidata se ha descartado por deletion test en esta ronda; los límites dinámicos restantes se conservan por alcance y compatibilidad.
+
+
+Resultado observado de cierre: build y suite final sobre `26b778b`, código 0 y 456 checks, `verification/runtime/20261017-175715-278076/`. Sin reproducción de NAT-07 o WEB-04; no se cierran por ausencia de fallo. Cierre documentado después de la verificación; sin cambios de producto posteriores.

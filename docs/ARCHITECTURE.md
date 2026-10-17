@@ -96,7 +96,10 @@ native/
   Audio/audio.swift            # biblioteca, importación, ruido y AVAudioPlayer
   YouTube/
     youtube.swift              # intención, restauración, permutación y sondeo
-    YouTubePlayback.swift      # operaciones del reproductor recibidas como closures
+    YouTubePlayback.swift      # verbos de dominio y snapshot tipado del reproductor
+    YouTubeQueue.swift         # permutación, historial y restauración de IDs
+    YouTubeRestore.swift / YouTubeState.swift # valores de entrada y estado tipados
+  Protocol/BridgeProtocol.swift # vocabulario wire y decode de status/audio/órdenes
   Calendar/
     calendar.swift             # adaptador EventKit
     CalendarHandling.swift     # contrato con dos implementaciones
@@ -107,6 +110,7 @@ native/
     VerificationController.swift # mensajes de prueba, espera de módulos e informes/captura
     CalendarFixture.swift      # backend JSON de calendario aislado
     NotchVerification.swift    # capturas offscreen y demo existente
+    MemoryYouTubePlayer.swift  # segundo adapter de YouTube, sin WebKit
 ```
 
 `scripts/build.sh` compila con un glob todos los Swift anidados, en orden. `verification/runner.py` compila `native/Audio/audio.swift` directamente para la prueba aislada de AVFoundation.
@@ -116,7 +120,7 @@ native/
 - `App/` crea dominios, adaptadores Web, estado, barra de menús y opciones. Conecta callbacks y ciclo de vida. `main.swift` solo crea NSApplication, runtime y delegado, mantiene su vida y ejecuta el run loop.
 - Audio, YouTube, Calendar, State y Notch no nombran AppDelegate, WKWebView ni tipos de verificación y no leen argumentos. La guarda unitaria escanea los tipos declarados en las carpetas externas y rechaza sus referencias desde dominios; también prohíbe WebKit y comandos de verificación allí.
 - `WebBridge` registra store/status/audio/calendar y conserva los payloads y globals. Solo Web/ y Verification/ evalúan JS. El reloj nativo sigue compensando el throttling de WebKit en ventanas ocultas. El scheme handler mantiene la validación de origen y ruta del bundle.
-- YouTube conserva restauración, permutación, historial, reintentos y tiempos. Recibe load/evaluate/stop y timeout mediante `YouTubePlayback`, un conjunto de closures, sin protocolo de reenvío. `YouTubePlayer` contiene la ventana invisible y sus callbacks de navegación; recibe la API embebida desde la composición.
+- YouTube conserva restauración, permutación, historial, reintentos y tiempos. `YouTubePlayback` ofrece verbos de dominio y snapshots tipados, implementados por el host WebKit y el adapter en memoria. `YouTubePlayer` contiene la ventana invisible, el JS IFrame y sus callbacks de navegación; recibe la API embebida desde la composición. Véase ronda 2.
 - Calendar tiene dos implementaciones reales de `CalendarHandling`: EventKit y el fixture JSON. El runtime decide cuál construir; el dominio no sabe qué modo ejecuta. Ambos reutilizan `CalendarSession` para selección del calendario, fechas, títulos y notas. EventKit sigue construyéndose de forma perezosa y los permisos siguen ligados a la solicitud explícita.
 - `RuntimeOptions` concentra ganancia silenciada, visibilidad, presentación, paneles, aviso final, notch, apariencia y directorio. Solo `Verification/NativeRuntime.swift` interpreta los flags. La composición inyecta el observador de activación y conecta la sesión de verificación opcional.
 - `StateStore` recibe el directorio y conserva las dos lecturas, la validación asimétrica, la copia y los errores existentes. Menús y ventanas permanecen en AppKit, con sus selectores originales en una extensión del delegado.
@@ -126,7 +130,7 @@ native/
 
 No se detectan dependencias de los dominios hacia App, Web o Verification con la guarda estática. Es una comprobación léxica, no un sistema de módulos Swift ni una prueba de ausencia de efectos.
 
-La comunicación sigue usando diccionarios `[String: Any]` y nombres JS dinámicos por contrato. Audio/EventKit/AppKit/SwiftUI siguen como adaptadores dentro de sus dominios; solo `CalendarSession` y la política de YouTube se separan del motor exterior que antes los rodeaba. No se afirma que toda la capa nativa sea pura ni independiente de los frameworks del sistema. `AppMenu` es una extensión de AppDelegate y conserva acceso al estado de composición para los paneles; separar esa superficie en objetos adicionales no aportaba un límite nuevo en este encargo.
+La serialización conserva nombres JS y objetos JSON por contrato. StatusBar/Notch reciben `NativeStatus`, Audio/YouTube reciben `AudioRequest`, y Notch emite `Command`. El payload de Calendar y los snapshots de salida conservan diccionarios; no se ha tipado todo state.json. Audio/EventKit/AppKit/SwiftUI siguen como adaptadores dentro de sus dominios; `CalendarSession`, `YouTubeQueue` y los valores de restauración se pueden comprobar sin esos frameworks. No se afirma que toda la capa nativa sea pura ni independiente de los frameworks del sistema. `AppMenu` es una extensión de AppDelegate y conserva acceso al estado de composición para los paneles; separar esa superficie en objetos adicionales no aportaba un límite nuevo en este encargo.
 
 Las rarezas NAT-01–06 se conservan en TECH-DEBT. WEB-04 sigue abierta; NAT-04 documenta una hipótesis estática, sin causalidad demostrada. La suite silenciosa no verifica EventKit/YouTube reales, la app instalada, paneles con foco, escucha física, animaciones/VoiceOver ni fallos reales de almacenamiento.
 
@@ -149,3 +153,25 @@ Deletion test (juicio de diseño): borrar Session devuelve ciclo, reloj, checkpo
 Protección nueva: pruebas de acciones con reloj/adapters falsos (identidad, tiempos, orden, pausa forzada/manual, borrador/deshacer, guardado, checkpoint y fin); pruebas de intención con engine falso (obsolescencia, reconexión, cancelación y engine local). La guarda de arquitectura incorpora ambos controllers. Los escenarios WKWebView permanecen intactos; véase RESULTS para ejecución final y límites.
 
 Puerta final de ronda 1 comprobada: una suite completa, código 0, 423 checks sobre `c481c41`, `verification/runtime/20261017-172629-507285/`; 27 informes inactivos/silenciados y nueve capturas offscreen. Sin retry ni reproducción de NAT-07. Resultados completos y límites en RESULTS.
+
+
+## Ronda 2: protocolo tipado y YouTube
+
+`web/shared/protocol.js` concentra canales, acciones de audio/calendario, órdenes, prefijos, sonidos y claves compartidas. Los callers de transporte y constructores de mensajes importan ese vocabulario. Las propiedades JS siguen usando acceso normal por nombre; no hay generación de código ni cambios en las formas JSON o en state.json.
+
+`native/Protocol/BridgeProtocol.swift` declara el mismo vocabulario. WebBridge decodifica una vez cada petición de audio y status a `AudioRequest` y `NativeStatus`; conserva los defaults por campo del código anterior, incluido remaining opcional para que Notch mantenga el último texto si falta. La acción de audio se decodifica a enum una vez y conserva el nombre original para el error heredado de acción desconocida. Audio y YouTube reciben peticiones tipadas; StatusBar y Notch reciben status tipado con `[StatusTrack]`. Notch construye `Command` con casos para órdenes simples, sonido, pista y volumen; la conversión a string queda en la salida hacia `deepWork.command`. La restauración del archivo se convierte a `YouTubeRestore` en AppDelegate, junto a la lectura del store, antes de entrar al controller.
+
+El decode es deliberadamente permisivo por compatibilidad: un cuerpo de tipo incorrecto se ignora en el bridge; los campos opcionales inválidos conservan los defaults anteriores. Fase y sonido de status siguen siendo strings para no imponer validaciones nuevas sobre valores heredados. Calendar mantiene su interface de diccionarios existente y usa el vocabulario común de acciones; sus dos adapters no se rediseñan en esta ronda. Los diccionarios de snapshots de salida son serialización, no entrada a los cuatro consumidores migrados.
+
+`YouTubePlayback` es la seam del reproductor: `load`, `play`, `playAt`, `seek`, `pause`, `setVolume`, `poll` → `YouTubePlayerSnapshot` y `stop`, más el timeout de conexión ya existente. El callback de cada comando conserva el sondeo posterior y la comprobación de generación; la composición conserva 18 s en producción y 2 s con la API embebida. Solo `Web/YouTubePlayer` construye/evalúa el JS IFrame, incluido el sondeo literal anterior. Su operación `embeddedCommand` sigue restringida a la API embebida y permite las inyecciones de los tests existentes; reutiliza el callback del controller con captura de generación, y el controller no recibe scripts.
+
+La seam tiene dos adapters: `YouTubePlayer` sobre WKWebView y `Verification/MemoryYouTubePlayer` en memoria. `YouTubeQueue` posee la permutación, cursor, historial y normalización de restauración; conserva orden, selección aleatoria y casos de borde. El controller conserva el reloj/reintentos y la coordinación de buscar solo cuando coincide índice y existe videoID. Esa política ya se prueba con el fake, sin WKWebView. `audioSettingsPatches` sigue siendo la regla JS pura de persistencia de la respuesta y conserva sus dos fronteras de guardado.
+
+Deletion test (juicio de diseño): borrar el protocolo volvería a repartir vocabulario y casts entre callers; borrar los verbos del player devolvería JS IFrame al controller y obligaría a su fake a interpretar scripts; borrar Queue devolvería invariantes de permutación e historial al controller. El fake cruza la misma interface que producción, por lo que la seam es real. No se afirma que desaparezcan los riesgos de latencia de WebKit: WEB-04/NAT-04 siguen abiertas.
+
+Pruebas: contrato léxico JS/Swift (conjuntos de vocabulario y claves reales de NativeStatus), caracterización exacta de mensajes, guardas Swift y pureza JS, y grupo `native-policy` compilado por el runner existente con Foundation y sin UI. Este grupo comprueba decode, restauración, shuffle, historial, reconciliación, volumen inválido, sondeo obsoleto y forma inicial de salida. `notch-snapshots` se puede seleccionar por separado y continúa siendo offscreen. No se añaden dependencias ni se cambian tiempos/reintentos.
+
+Dos cambios de conducta están separados de la estructura: el cierre comunica el error de escritura con el evento storage-result ya existente; el volumen ausente/no finito del IFrame usa 20 para comandos y no fuerza un optional. Las demás rarezas permanecen. Evidencias, incidencias y puerta final en RESULTS, sección de ronda 2.
+
+
+Puerta final de ronda 2 comprobada sobre `26b778b`: build sin warnings nuevos y una suite completa terminada, código 0, **456 checks** (`verification/runtime/20261017-175715-278076/`). Un intento parcial previo quedó detenido antes de la última sustitución de constantes de arranque; no se presenta como suite completa. Auditoría: 27 informes inactivos/invisibles/silenciados, nueve PNG offscreen y AVFoundation sin cambio de volumen del sistema. WEB-04/NAT-04/NAT-07 siguen abiertas; detalle e incidencias en RESULTS.
