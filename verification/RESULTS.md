@@ -268,3 +268,9 @@ Antes de la puerta final: 27 unitarias verdes (incluidas dos guardas nativas). L
 - Commits de implementación: `565611e` estructura; `ea5ffa0` runtime; `2575451` State; `6ff6291` StatusBar; `666c4ed` Web/YouTube; `66e7ec2` Calendar; `6470e06` App; `c94fe61` legibilidad y guardas. El cierre documental es un commit separado.
 - No se detectan dependencias prohibidas con la guarda léxica. Se conservan diccionarios dinámicos, adaptadores de sistema en sus dominios y AppMenu como extensión del delegado. Rarezas NAT-01–06 documentadas; WEB-04 abierta y su posible causa sigue siendo hipótesis, sin corrección.
 - No ejecutado: app normal/instalada, flags malformados, EventKit/YouTube reales, pruebas live, escucha física, suspensión física, paneles con foco, VoiceOver ni fallos reales de disco. No se modificaron datos personales, web, scripts JS de verificación, runner, build/verified o build/installed-*. Sin delegación, instalación, push ni merge.
+
+### Revisión del coordinador e integración nativa
+
+- `b17eeb8`: `native/Audio/audio.swift` se compila desde su dominio y se elimina el enlace simbólico; unit 27 verdes.
+- Primera completa tras `b17eeb8`: **falló** en native-audio («white: real native playback clock advances with volume zero», «No se pudo iniciar la reproducción.»), `verification/runtime/20261017-160140-071182/`. El grupo aislado con el mismo binario pasó 3 veces (42 checks). Registrado como NAT-07.
+- Segunda completa, mismo HEAD: **código 0, 414 checks**, `verification/runtime/20261017-162243-522164/`.
