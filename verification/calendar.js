@@ -32,7 +32,12 @@ try{
   check('External and local references stored',session.calendarEvent.externalID&&session.calendarEvent.eventID&&session.calendarEvent.calendarID==='google'&&!session.calendarPending);
   deepWork.command('finish');deepWork.tick();await idle();
   check('Repeated finish never duplicates event',(await inspect()).creates===1);
-  {const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}document.querySelector('.delete-session').click();await idle();
+  {const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}
+  const beforeFailedDelete=await inspect();deepWork.state.version=2;
+  document.querySelector('.delete-session').click();await idle();
+  const afterFailedDelete=await inspect();
+  check('Rejected local deletion keeps its session and external event',deepWork.state.sessions.includes(session)&&deepWork.state.calendarDeletions.length===0&&Boolean(afterFailedDelete.events[session.id])&&afterFailedDelete.deletes===beforeFailedDelete.deletes);
+  deepWork.state.version=1;document.querySelector('.delete-session').click();await idle();
   check('History deletion removes event',!(await inspect()).events[session.id]);
   check('Undo survives async calendar response',Boolean($('undo')));$('undo').click();await idle();
   check('Undo recreates one event',(await inspect()).creates===2&&Boolean((await inspect()).events[session.id]));
@@ -53,8 +58,8 @@ try{
   check('Save failure recovers once',(await inspect()).creates===4&&!deepWork.state.sessions[0].calendarPending);
   check('Failed saves also omit rating',!(await inspect()).events[deepWork.state.sessions[0].id].notes.includes('Valoración:'));
   // Queue an operation while deleting and immediately undoing through the real controls.
-  {const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}document.querySelector('.delete-session').click();$('undo').click();await idle();
-  check('Immediate Undo is serialized without duplicates',Object.keys((await inspect()).events).length===3&&deepWork.state.calendarDeletions.length===0);
+  {const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}document.querySelector('.delete-session').click();await wait(80);$('undo').click();await idle();
+  check('Undo after local acknowledgement is serialized without duplicates',Object.keys((await inspect()).events).length===3&&deepWork.state.calendarDeletions.length===0);
   await fixture({allowed:false});document.querySelector('.delete-session').click();await idle();
   check('Failed deletion retained for retry',deepWork.state.calendarDeletions.length===1&&Boolean($('undo')));
   $('undo').click();await fixture({allowed:true});await idle();

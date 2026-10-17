@@ -228,7 +228,8 @@ const progressView = createProgressView({
   persist,
   render,
   syncCalendar,
-  offerUndo
+  offerUndo,
+  notify
 });
 const { renderProgress, recentObjectives } = progressView;
 progressView.bindGoals();

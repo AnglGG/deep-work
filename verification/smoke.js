@@ -46,8 +46,8 @@ try {
   check('Progress displays saved session safely',document.querySelector('.history-row strong').textContent==='Comprobar concentración <img src=x>'&&document.querySelectorAll('#history img').length===0);
   const savedSession=deepWork.state.sessions[0],remove=document.querySelector('.delete-session');
   check('Delete action is visible and keyboard accessible',remove.textContent==='Eliminar'&&remove.getAttribute('aria-label').includes(savedSession.objective)&&remove.tabIndex===0&&getComputedStyle(remove).opacity==='1');
-  remove.click();check('History deletion updates totals and offers undo',deepWork.state.sessions.length===0&&Boolean($('undo'))&&Boolean(document.querySelector('.empty')));
-  click('undo');check('Undo history deletion restores original session',deepWork.state.sessions.length===1&&deepWork.state.sessions[0].id===savedSession.id&&document.querySelector('.history-row strong').textContent===savedSession.objective);
+  remove.click();await wait(150);check('History deletion updates totals and offers undo',deepWork.state.sessions.length===0&&Boolean($('undo'))&&Boolean(document.querySelector('.empty')));
+  click('undo');await wait(150);check('Undo history deletion restores original session',deepWork.state.sessions.length===1&&deepWork.state.sessions[0].id===savedSession.id&&document.querySelector('.history-row strong').textContent===savedSession.objective);
   check('Saved objectives populate datalist',$('objective').getAttribute('list')==='recent-objectives'&&$('recent-objectives').options[0].value===savedSession.objective);
   const originalSessions=deepWork.state.sessions;
   deepWork.state.sessions=[...Array.from({length:10},(_,i)=>({...savedSession,objective:'Objetivo '+Math.floor(i/2)})),...Array.from({length:8},(_,i)=>({...savedSession,objective:'Otro '+i}))];

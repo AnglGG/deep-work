@@ -22,10 +22,16 @@ try {
   check('History reveals the next twenty',document.querySelectorAll('.history-row').length===40&&$('history-count').textContent==='Últimas 40 de 45');
   $('history-more').click();
   check('History reaches every saved session',document.querySelectorAll('.history-row').length===45&&$('history-count').hidden&&$('history-count').textContent===''&&$('history-more').hidden);
-  document.querySelectorAll('.delete-session')[44].click();
+  document.querySelectorAll('.delete-session')[44].click();await wait(150);
   check('An older session can be deleted',state.sessions.length===44&&!state.sessions.some(s=>s.id==='history-44'));
-  $('undo').click();
+  $('undo').click();await wait(150);
   check('Older session deletion remains reversible',state.sessions.length===45&&state.sessions[44].id==='history-44');
+  state.version=2;document.querySelector('.delete-session').click();await wait(150);
+  check('Failed history deletion restores the record and queue',state.sessions.length===45&&state.calendarDeletions.length===0&&$('storage-status').textContent.includes('No se ha podido guardar'));
+  state.version=1;document.querySelector('.delete-session').click();await wait(150);
+  state.version=2;$('undo').click();await wait(150);
+  check('Failed history Undo preserves the acknowledged deletion',state.sessions.length===44&&$('storage-status').textContent.includes('No se ha podido guardar'));
+  state.version=1;
   state.sessions=original;deepWork.checkpoint();{const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}
   return {passed:true,checks};
 }catch(error){return {passed:false,checks,error:String(error)};}

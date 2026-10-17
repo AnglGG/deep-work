@@ -10,10 +10,11 @@ export function createProgressView({
   persist,
   render,
   syncCalendar,
-  offerUndo
+  offerUndo,
+  notify
 }) {
   const historyPageSize = 20;
-  let historyLimit = historyPageSize;
+  let historyLimit = historyPageSize, historySaving = false;
 
   function renderProgress() {
     renderCalendar();
@@ -87,6 +88,7 @@ export function createProgressView({
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'delete-session';
+      remove.disabled = historySaving;
       remove.textContent = 'Eliminar';
       remove.setAttribute('aria-label', `Eliminar sesión: ${session.objective || 'Deep work'}`);
       remove.addEventListener('click', () => {
@@ -100,23 +102,46 @@ export function createProgressView({
     });
   }
 
-  function deleteSession(session) {
+  async function persistHistory() {
+    try { return (await persist()) !== false; } catch { return false; }
+  }
+  async function deleteSession(session) {
+    if (historySaving) return;
     const index = state.sessions.indexOf(session);
     if (index < 0) return;
-    if (session.calendarEvent || session.calendarPending) {
-      state.calendarDeletions.push(structuredClone(session));
-      session.calendarPending = true;
-    }
+    historySaving = true;
+    const deletion = session.calendarEvent || session.calendarPending ? structuredClone(session) : null;
+    if (deletion) state.calendarDeletions.push(deletion);
     state.sessions.splice(index, 1);
-    persist();
+    if (!await persistHistory()) {
+      state.sessions.splice(Math.min(index, state.sessions.length), 0, session);
+      state.calendarDeletions = state.calendarDeletions.filter(item => item !== deletion);
+      historySaving = false;
+      render();
+      notify('No se ha podido guardar. Mantén la app abierta.');
+      return false;
+    }
+    historySaving = false;
     render();
     syncCalendar();
-    offerUndo('Sesión eliminada.', () => {
-      if (session.calendarPending) session.calendarRestore = true;
-      state.sessions.splice(Math.min(index, state.sessions.length), 0, session);
-      $('session-tab').focus();
+    offerUndo('Sesión eliminada.', async () => {
+      if (historySaving) return false;
+      historySaving = true;
+      const restored = { ...session, ...(deletion ? { calendarPending: true, calendarRestore: true } : {}) };
+      state.sessions.splice(Math.min(index, state.sessions.length), 0, restored);
+      if (!await persistHistory()) {
+        state.sessions = state.sessions.filter(item => item !== restored);
+        historySaving = false;
+        render();
+        notify('No se ha podido guardar. Mantén la app abierta.');
+        return false;
+      }
+      historySaving = false;
+      $('session-tab').focus({ preventScroll: true });
       syncCalendar();
-    });
+      return true;
+    }, { persists: true });
+    return true;
   }
 
   function recentObjectives() {
