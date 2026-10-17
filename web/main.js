@@ -1,3 +1,5 @@
+import {createSoundPlayer} from './sound/sound-player.js';
+import {createSoundView} from './sound/sound-view.js';
 import {createCalendarClient} from './calendar/calendar-client.js';
 import {createCalendarView} from './calendar/calendar-view.js';
 import * as session from './session/session.js';
@@ -15,62 +17,9 @@ import {hm, recordFormat, clockText} from './shared/format.js';
 const bridge = createNativeBridge(window);
 const native = bridge.has('store');
 const STEPS = [25,45,60,90];
-const SOUND_NAMES = {brown:'Ruido marrón',pink:'Ruido rosa',white:'Ruido blanco',music:'Música',youtube:'YouTube',silent:'Silencio'};
 const {state, persist} = createStore({nativeState:window.__NATIVE_STATE__, storage:localStorage, bridge, notify});
-let lastCheckpoint=Date.now(), audioContext, source, gain;
-const buffers = {};
+let lastCheckpoint=Date.now();
 const nativeAudio=bridge.has('audio');
-let playAfterConnect=false;
-let audioRequest=0, pendingPlayback=null, nativePlayback={playing:false,tracks:[],trackID:'',trackName:'',volume:20,error:'',currentTime:0,duration:0};
-function isPlaying(){return nativeAudio?(pendingPlayback??nativePlayback.playing):Boolean(source);}
-function requestAudio(action,extra={}){if(nativeAudio)bridge.post('audio', {action,sound:state.settings.sound,volume:state.settings.volume,trackID:state.settings.trackID,playlistURL:state.settings.youtubeURL,sessionID:state.active?.id||'',requestId:++audioRequest,...extra});}
-function audioStatus(info){
-  if(info.requestId&&info.requestId<audioRequest)return;
-  pendingPlayback=null;nativePlayback={...nativePlayback,...info};
-  if(info.trackID&&state.settings.sound==='music'&&state.settings.trackID!==info.trackID){state.settings.trackID=info.trackID;persist();}
-  if(info.engine==='youtube'&&info.playlistIndex!==undefined){state.settings.youtubeIndex=info.playlistIndex;state.settings.youtubeTime=info.resumeTime;if(info.shuffle)state.settings.youtubeShuffle=info.shuffle;persist();}
-  $('audio-error').hidden=!info.error||state.settings.sound==='youtube';$('audio-error').textContent=info.error||'';
-  renderSoundControl();renderMusic();renderYouTube();renderClock();
-  if(playAfterConnect&&info.engine==='youtube'&&info.connected&&!info.error){playAfterConnect=false;playSound();}
-  else if(info.error)playAfterConnect=false;
-}
-function renderMusic(){
-  const tracks=nativePlayback.tracks||[], select=$('music-track');
-  if(!select)return;
-  const signature=JSON.stringify(tracks.map(t=>[t.id,t.title]));
-  if(select.dataset.tracks!==signature){select.replaceChildren(...tracks.map(t=>Object.assign(document.createElement('option'),{value:t.id,textContent:t.title})));select.dataset.tracks=signature;}
-  select.value=state.settings.trackID||nativePlayback.trackID||tracks[0]?.id||'';
-  $('music-library').hidden=state.settings.sound!=='music';
-  select.disabled=!tracks.length;
-  $('previous-track').disabled=$('next-track').disabled=tracks.length<2;
-  $('music-empty').hidden=tracks.length>0;
-  const selected=tracks.find(t=>t.id===select.value);
-  $('music-credit').textContent=selected?[selected.artist,selected.license].filter(Boolean).join(' · '):'';
-}
-function renderYouTube(){
-  $('youtube-panel').hidden=state.settings.sound!=='youtube';
-  const yt=nativePlayback.engine==='youtube';
-  const text=yt?(nativePlayback.error||(nativePlayback.connected?(nativePlayback.playing?'Reproduciendo tu lista.':'Pulsa Reproducir sonido para continuar.'):'Pulsa Reproducir sonido para escuchar tu lista.')):'Pulsa Reproducir sonido para escuchar tu lista.';
-  if($('youtube-status').textContent!==text)$('youtube-status').textContent=text;
-  $('connect-youtube').textContent='Reintentar YouTube';
-  $('youtube-previous').disabled=$('youtube-next').disabled=!yt||!nativePlayback.connected;
-}
-function chooseSound(sound){
-  if(!SOUND_NAMES[sound])return;
-  if(state.settings.sound===sound)return;
-  const wasPlaying=isPlaying();playAfterConnect=false;stopSound();state.settings.sound=sound;requestAudio('status');
-  if(sound==='music'&&state.settings.trackID)requestAudio('select');
-  if(state.active)state.active.audioPaused=false;
-  if(wasPlaying||state.active?.phase==='running')playSound();
-  persist();render();
-}
-function musicImported(info){
-  if(info.trackID)state.settings.trackID=info.trackID;
-  chooseSound('music');if(info.trackID)requestAudio('select',{trackID:info.trackID});$('sound-menu').open=true;wake();
-  if(info.message)notify(info.message);
-}
-function selectTrack(id){state.settings.trackID=id;requestAudio('select',{trackID:id});persist();renderMusic();}
-function changeTrack(direction){requestAudio(direction);}
 
 // Calendar operations are serialized. Pending writes and deletion tombstones survive a crash.
 
@@ -101,58 +50,12 @@ function sendNative(remaining,today){
     tooltip:a?`Quedan ${clock} · Llevas ${worked} · ${today}${a.phase==='paused'?' · En pausa':''}`:`Deep Work · ${today}`,
     running:a?.phase==='running',phase:a?.phase||'ready',remaining:clock,
     progress:a?Math.min(1,elapsed()/a.targetMs):0,objective:a?.objective||'Deep work',
-    interruptions:a?.interruptions||0,audio:isPlaying(),worked,sound:state.settings.sound,volume:state.settings.volume,trackName:nativePlayback.trackName,tracks:nativePlayback.tracks,trackID:state.settings.trackID,audioError:Boolean(nativePlayback.error)
+    interruptions:a?.interruptions||0,audio:isPlaying(),worked,sound:state.settings.sound,volume:state.settings.volume,trackName:soundPlayer.getPlayback().trackName,tracks:soundPlayer.getPlayback().tracks,trackID:state.settings.trackID,audioError:Boolean(soundPlayer.getPlayback().error)
   };
   const serialized=JSON.stringify(status);
   bridge.status(status);
 }
-function renderSoundControl(){
-  const playing=isPlaying(), silent=state.settings.sound==='silent';
-  $('sound-toggle').disabled=silent||state.active?.phase==='review';
-  $('sound-toggle').setAttribute('aria-pressed',String(playing));
-  $('sound-toggle').setAttribute('aria-label',playing?'Pausar sonido':'Reproducir sonido');
-  $('sound-name').textContent=['music','youtube'].includes(state.settings.sound)?(nativePlayback.trackName||SOUND_NAMES[state.settings.sound]):SOUND_NAMES[state.settings.sound];
-  $('sound-toggle').title=$('sound-name').textContent;
-  $('sound-icon').setAttribute('d',playing?'M5 4h3v12H5ZM12 4h3v12h-3Z':'M7 4.5 15 10l-8 5.5Z');
-}
 
-function noiseBuffer(type){
-  if(buffers[type])return buffers[type];
-  const rate=audioContext.sampleRate, length=rate*10, fade=Math.floor(rate*.25), buffer=audioContext.createBuffer(1,length,rate), data=buffer.getChannelData(0), raw=new Float32Array(length+fade);
-  let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,last=0;
-  for(let i=0;i<raw.length;i++){
-    const w=Math.random()*2-1;
-    if(type==='pink'){b0=.99886*b0+w*.0555179;b1=.99332*b1+w*.0750759;b2=.969*b2+w*.153852;b3=.8665*b3+w*.3104856;b4=.55*b4+w*.5329522;b5=-.7616*b5-w*.016898;raw[i]=b0+b1+b2+b3+b4+b5+b6+w*.5362;b6=w*.115926;}
-    else if(type==='brown'){last=(last+.02*w)/1.02;raw[i]=last;}
-    else raw[i]=w;
-  }
-  // Crossfade the loop seam and normalise loudness so every colour sits at the same volume.
-  data.set(raw.subarray(0,length));
-  // Continue the generated tail at the start, then blend into the original head.
-  // The last-to-first sample step now follows the same filter as the rest of the signal.
-  for(let i=0;i<fade;i++){const k=i/fade;data[i]=raw[length+i]*(1-k)+raw[i]*k;}
-  let sum=0;for(let i=0;i<length;i++)sum+=data[i]*data[i];
-  const scale=.18/Math.sqrt(sum/length);for(let i=0;i<length;i++)data[i]*=scale;
-  return buffers[type]=buffer;
-}
-async function playSound(){
-  if(nativeAudio){if(state.settings.sound==='silent'){stopSound();return;}pendingPlayback=true;requestAudio('play');renderSoundControl();renderClock();return;}
-  if(['music','youtube'].includes(state.settings.sound)){notify('Este sonido está disponible en la app del Mac.');return;}
-  if(state.settings.sound==='silent'){stopSound();return;}
-  try {
-    if(!audioContext){audioContext=new AudioContext();gain=audioContext.createGain();gain.connect(audioContext.destination);}
-    if(!source){source=audioContext.createBufferSource();source.buffer=noiseBuffer(state.settings.sound);source.loop=true;source.connect(gain);source.start();}
-    gain.gain.setValueAtTime(state.settings.volume/100,audioContext.currentTime);
-    await audioContext.resume();$('audio-error').hidden=true;renderSoundControl();
-  } catch {stopSound();$('audio-error').hidden=false;}
-}
-function stopSound(managedOnly=false){playAfterConnect=false;if(nativeAudio){pendingPlayback=false;nativePlayback.playing=false;requestAudio('pause',{managedOnly});renderSoundControl();renderClock();return;}if(source){source.stop();source.disconnect();source=null;}if(audioContext?.state==='running')audioContext.suspend();renderSoundControl();}
-function toggleSound(){
-  if(state.settings.sound==='silent'||state.active?.phase==='review')return;
-  if(isPlaying()){if(state.active)state.active.audioPaused=true;stopSound();}
-  else {if(state.active)state.active.audioPaused=false;playSound();}
-  persist();renderSoundControl();renderClock();
-}
 
 
 function view(name){
@@ -163,13 +66,21 @@ function view(name){
 }
 
 // While a session runs, only the objective and the clock stay on screen.
+const soundView = createSoundView({state,getPlayback:()=>soundPlayer.getPlayback(),isPlaying:()=>isPlaying(),
+  chooseSound:(...args)=>chooseSound(...args),selectTrack:(...args)=>selectTrack(...args),changeTrack:(...args)=>changeTrack(...args),
+  connect:()=>soundPlayer.connect(),requestAudio:(...args)=>requestAudio(...args),stopSound:(...args)=>stopSound(...args),persist,
+  changeVolume:()=>soundPlayer.changeVolume(),toggleSound:()=>toggleSound(),renderClock:()=>renderClock(),wake:()=>wake()});
+const {renderMusic,renderYouTube,renderSoundControl,showAudioError,setAudioErrorHidden,showImported} = soundView;
+const soundPlayer = createSoundPlayer({state,bridge,persist,notify,render:()=>render(),renderClock:()=>renderClock(),
+  renderSoundControl,renderMusic,renderYouTube,showAudioError,setAudioErrorHidden,showImported});
+const {isPlaying,requestAudio,audioStatus,chooseSound,musicImported,selectTrack,changeTrack,noiseBuffer,playSound,stopSound,toggleSound} = soundPlayer;
 const {renderCalendar,calendarNotice,clearFailureNotice} = createCalendarView({state,getOptions:()=>calendarClient.getOptions()});
 const calendarClient = createCalendarClient({state,bridge,persist,calendarNotice,renderCalendar,clearFailureNotice});
 const {calendarRequest,calendarResult,configureCalendar,syncCalendar,calendarStartup} = calendarClient;
 const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
 const {showReview} = createReviewView(state);
 const sessionView = createSessionView({state,elapsed,totals,goalText,sendNative,
-  finish:(...args)=>finish(...args),suggestion,recentObjectives:(...args)=>recentObjectives(...args),
+  renderSoundSettings:soundView.renderSettings,finish:(...args)=>finish(...args),suggestion,recentObjectives:(...args)=>recentObjectives(...args),
   renderMusic,renderYouTube,renderSoundControl,renderProgress:(...args)=>renderProgress(...args),persist,notify,
   start:(...args)=>start(...args),pause:(...args)=>pause(...args),resume:(...args)=>resume(...args),distraction:(...args)=>distraction(...args)});
 const {renderClock,render,animateDial,finishDurationEdit,editDuration,sleepSoon,wake} = sessionView;
@@ -177,6 +88,7 @@ const {start,pause,resume,distraction,finish,endBlock,continueWorking,discardRev
   isEditing:sessionView.isEditing,finishDurationEdit,notify,nativeAudio,stopSound,persist,playSound,render,animateDial,
   sleepSoon,requestAudio,showReview,view,offerUndo,suggestion,syncCalendar});
 sessionView.bindDuration();
+soundView.bind();
 ['mousemove','pointerdown','keydown'].forEach(type=>document.addEventListener(type,wake,{passive:true}));
 
 $('session-form').addEventListener('submit',e=>{e.preventDefault();start();});
@@ -188,18 +100,6 @@ $('review').addEventListener('cancel',e=>e.preventDefault());
 $('discard').addEventListener('click',discardReview);
 $('continue-working').addEventListener('click',continueWorking);
 $('result').addEventListener('input',()=>{if(state.active?.phase==='review'){state.active.reviewDraft=$('result').value;persist();}});
-document.querySelectorAll('[data-sound]').forEach(b=>b.addEventListener('click',()=>chooseSound(b.dataset.sound)));
-$('music-track').addEventListener('change',()=>selectTrack($('music-track').value));
-$('previous-track').addEventListener('click',()=>changeTrack('previous'));
-$('next-track').addEventListener('click',()=>changeTrack('next'));
-$('connect-youtube').addEventListener('click',()=>{playAfterConnect=state.active?.phase==='running'&&!state.active.audioPaused;requestAudio('connect');});
-$('youtube-previous').addEventListener('click',()=>changeTrack('previous'));
-$('youtube-next').addEventListener('click',()=>changeTrack('next'));
-$('import-music').addEventListener('click',()=>{requestAudio('import');});
-$('keep-sound').addEventListener('change',()=>{state.settings.pauseSound=!$('keep-sound').checked;if(state.active?.phase==='paused'&&state.settings.pauseSound)stopSound();persist();});
-$('volume').addEventListener('input',()=>{state.settings.volume=Number($('volume').value);if(nativeAudio)requestAudio('volume');else if(gain)gain.gain.setValueAtTime(state.settings.volume/100,audioContext.currentTime);persist();renderClock();});
-$('sound-toggle').addEventListener('click',toggleSound);
-document.addEventListener('click',e=>{if($('sound-menu').open&&!$('sound-menu').contains(e.target))$('sound-menu').open=false;});
 $('goal-down').addEventListener('click',()=>{state.settings.dailyGoalMin=Math.max(30,state.settings.dailyGoalMin-30);persist();render();});
 $('goal-up').addEventListener('click',()=>{state.settings.dailyGoalMin=Math.min(600,state.settings.dailyGoalMin+30);persist();render();});
 $('calendar-enabled').addEventListener('change',enableCalendar);
@@ -238,9 +138,9 @@ const {renderProgress,deleteSession,recentObjectives} = createProgressView({stat
 setInterval(tick,250);
 render();if(state.active?.phase==='review')showReview();
 // Expose observable state for native commands and the verification scripts.
-window.deepWork={get state(){return state;},get audio(){return nativeAudio?{...nativePlayback,state:nativePlayback.playing?'running':'suspended',volume:nativePlayback.volume/100}:{state:audioContext?.state||'none',playing:Boolean(source),volume:gain?.gain.value||0};},elapsed,checkpoint,tick,command,exportText,suggestion,audioStatus,musicImported,calendarResult,calendarRequest,syncCalendar,configureCalendar};
+window.deepWork={get state(){return state;},get audio(){return soundPlayer.audioSnapshot();},elapsed,checkpoint,tick,command,exportText,suggestion,audioStatus,musicImported,calendarResult,calendarRequest,syncCalendar,configureCalendar};
 calendarStartup();
 if(nativeAudio)requestAudio(state.settings.sound==='music'&&state.settings.trackID?'select':'status');
 
 Object.assign(window, {isPlaying, requestAudio, audioStatus, renderMusic, renderYouTube, chooseSound, musicImported, selectTrack, changeTrack, calendarRequest, calendarResult, calendarNotice, renderCalendar, configureCalendar, syncCalendar, enableCalendar, calendarStartup, clearUndo, notify, offerUndo, recentObjectives, persist, elapsed, checkpoint, hm, recordFormat, goalText, clockText, totals, suggestion, sendNative, renderClock, render, renderSoundControl, noiseBuffer, playSound, stopSound, toggleSound, endBlock, start, pause, resume, distraction, finish, animateDial, showReview, continueWorking, discardReview, deleteSession, saveReview, renderProgress, view, sleepSoon, wake, finishDurationEdit, editDuration, tick, command, exportText, $});
-for (const [name, read] of Object.entries({state:()=>state,source:()=>source,audioContext:()=>audioContext})) Object.defineProperty(window,name,{configurable:true,get:read});
+for (const [name, read] of Object.entries({state:()=>state,source:()=>soundPlayer.source,audioContext:()=>soundPlayer.audioContext})) Object.defineProperty(window,name,{configurable:true,get:read});

@@ -1,3 +1,4 @@
+import {validSound} from '../sound/sound.js';
 const initial = {version:1,settings:{minutes:45,sound:'white',trackID:'',youtubeURL:'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi',volume:20,pauseSound:true,dailyGoalMin:180,calendarEnabled:false,calendarID:""},sessions:[],active:null};
 
 export function loadState(nativeState, readStored) {
@@ -10,7 +11,7 @@ export function loadState(nativeState, readStored) {
   state.settings = {...initial.settings, ...state.settings};
   delete state.settings.theme;
   if (!Number.isInteger(state.settings.minutes) || state.settings.minutes < 1 || state.settings.minutes > 1440) state.settings.minutes = 45;
-  if (!['brown','pink','white','music','youtube','silent'].includes(state.settings.sound)) state.settings.sound = 'white';
+  if (!validSound(state.settings.sound)) state.settings.sound = 'white';
   state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
   // Recovery never counts an unattended night as focused time.
   if (state.active?.phase === 'running') {

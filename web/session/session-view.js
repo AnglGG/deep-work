@@ -1,7 +1,7 @@
 import {$} from '../shared/dom.js';
 import {clockText,hm} from '../shared/format.js';
 import {validDuration} from './session.js';
-export function createSessionView({state,elapsed,totals,goalText,sendNative,finish,suggestion,recentObjectives,renderMusic,renderYouTube,renderSoundControl,renderProgress,persist,notify,start,pause,resume,distraction}) {
+export function createSessionView({state,elapsed,totals,goalText,sendNative,finish,suggestion,recentObjectives,renderMusic,renderYouTube,renderSoundControl,renderProgress,renderSoundSettings,persist,notify,start,pause,resume,distraction}) {
 let lastProgress=0,idleTimer,durationEditor=null,durationErrorTimer,clockHovered=false,clockFocused=false;
 function renderClock(){
   const a=state.active, remaining=a?Math.max(0,a.targetMs-elapsed()):state.settings.minutes*60000;
@@ -44,9 +44,7 @@ function render(){
     b.dataset.suggested=String(Boolean(hint?.reason)&&hint.minutes===m);
   });
   $('suggestion').hidden=!hint?.reason;$('suggestion').textContent=hint?.reason||'';
-  document.querySelectorAll('[data-sound]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.sound===state.settings.sound)));
-  $('volume').value=state.settings.volume;$('volume').disabled=state.settings.sound==='silent';
-  $('keep-sound').checked=!state.settings.pauseSound;
+  renderSoundSettings();
   recentObjectives();renderMusic();renderYouTube();
   renderSoundControl();
   renderClock();

@@ -20,3 +20,8 @@ test('storage fallback, malformed JSON and invalid settings retain current defau
   assert.equal(load({settings:{sound:'missing'},sessions:'bad'},null).settings.sound,'white');
   assert.equal(load({settings:{},sessions:'bad'},null).sessions.length,0);
 });
+
+test('restoration preserves the inherited sound-name quirk', () => {
+  // rareza registrada: TECH-DEBT WEB-02.
+  assert.equal(load({settings:{sound:'toString'},sessions:[]},null).settings.sound,'toString');
+});
