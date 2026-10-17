@@ -72,7 +72,12 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
             [weak self] _, _ in
             // Persist synchronously before acknowledging termination to macOS.
             self?.webView.evaluateJavaScript("JSON.stringify(window.deepWork?.state)") { [weak self] result, _ in
-                if let text = result as? String { try? self?.stateStore.write(text) }
+                if let text = result as? String {
+                    do { try self?.stateStore.write(text) } catch {
+                        self?.webView.evaluateJavaScript(
+                            "window.dispatchEvent(new CustomEvent('storage-result',{detail:true}))", completionHandler: nil)
+                    }
+                }
                 completion()
             }
         }

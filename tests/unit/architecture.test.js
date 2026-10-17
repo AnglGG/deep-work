@@ -67,3 +67,10 @@ test('production Web adapters contain no verification commands and App never eva
   const looseFiles = fs.readdirSync(nativeRoot).filter((file) => file.endsWith('.swift'));
   assert.deepEqual(looseFiles, [], 'Swift sources live inside a domain folder');
 });
+
+test('termination reports persistence failure before acknowledging completion', () => {
+  const source = nativeSource('Web/WebBridge.swift');
+  const closing = source.slice(source.indexOf('func prepareForTermination'), source.indexOf('func callWeb'));
+  assert.doesNotMatch(closing, /try\?/);
+  assert.match(closing, /catch\s*\{[\s\S]*storage-result[\s\S]*completion\(\)/);
+});
