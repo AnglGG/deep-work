@@ -1,8 +1,9 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {characterize} = require('./legacy.cjs');
-const legacy = characterize(['dayKey','days','elapsed','totals','goalText','suggestion']);
-const {state} = legacy;
+const progress = require('../../web/progress/progress.js');
+const {elapsed} = require('./legacy.cjs').characterize(['elapsed']);
+const state={settings:{dailyGoalMin:180},sessions:[],active:null};
+const legacy={state, dayKey:progress.dayKey, days:()=>progress.days(Date.now()), totals:()=>progress.totals(state.sessions,state.active?.elapsedMs||0,Date.now()), suggestion:()=>progress.suggestion(state.sessions), goalText:()=>progress.goalText(state.settings)};
 test('calendar keys use local unpadded dates; week includes today and active elapsed', () => {
   assert.equal(legacy.dayKey(new Date(2026,0,2)), '2026-1-2');
   const dates=legacy.days();

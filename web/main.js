@@ -1,8 +1,11 @@
+import {$} from './shared/dom.js';
+import {createProgressView} from './progress/progress-view.js';
+import * as progress from './progress/progress.js';
 import {createStore} from './state/store.js';
 import {createNativeBridge} from './shared/native-bridge.js';
 import {hm, recordFormat, clockText} from './shared/format.js';
 'use strict';
-const $ = id => document.getElementById(id);
+
 const bridge = createNativeBridge(window);
 const native = bridge.has('store');
 const STEPS = [25,45,60,90];
@@ -152,36 +155,13 @@ function offerUndo(message,restore){
   $('storage-status').append(button);
   undoTimer=setTimeout(()=>{notify('');},8000);
 }
-function recentObjectives(){
-  const objectives=[...new Set(state.sessions.map(s=>s.objective).filter(Boolean))].slice(0,8);
-  $('recent-objectives').replaceChildren(...objectives.map(value=>Object.assign(document.createElement('option'),{value})));
-}
+
 window.addEventListener('storage-result',event=>{if(event.detail) notify('No se ha podido guardar. Mantén la app abierta.');});
 
 function elapsed(at=Date.now()) {const a=state.active;return a ? Math.min(a.targetMs,a.elapsedMs+(a.phase==='running'?Math.max(0,at-a.since):0)) : 0;}
 function checkpoint(){if(state.active?.phase==='running'){state.active.elapsedMs=elapsed();state.active.since=Date.now();}lastCheckpoint=Date.now();persist();}
-function goalText(){const m=state.settings.dailyGoalMin;return m%60?`${Math.floor(m/60)} h ${m%60}`:`${m/60} h`;}
-function dayKey(date){return `${date.getFullYear()}-${date.getMonth()+1}-${date.getDate()}`;}
-function days(){return Array.from({length:7},(_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-6+i);return d;});}
-function totals(){
-  const dates=days(),keys=dates.map(dayKey);
-  const amounts=keys.map(k=>state.sessions.filter(s=>dayKey(new Date(s.endedAt))===k).reduce((n,s)=>n+s.elapsedMs,0));
-  amounts[6]+=elapsed();
-  return {dates,keys,amounts,total:amounts.reduce((a,b)=>a+b,0)};
-}
 
 // Training: step up after two full deep sessions, step down after a scattered or abandoned one.
-function suggestion(){
-  const [last,previous]=state.sessions;if(!last)return null;
-  const nearest=ms=>STEPS.reduce((best,s)=>Math.abs(s*60000-ms)<Math.abs(best*60000-ms)?s:best,STEPS[0]);
-  const full=s=>s.elapsedMs>=s.targetMs*.95, step=nearest(last.targetMs), i=STEPS.indexOf(step);
-  if(!STEPS.includes(last.targetMs/60000))return {minutes:last.targetMs/60000,reason:''};
-  if(full(last)&&last.quality===3&&previous&&full(previous)&&previous.quality===3&&previous.targetMs===last.targetMs&&i<STEPS.length-1)
-    return {minutes:STEPS[i+1],reason:`Sube a ${STEPS[i+1]} min: tus dos últimas de ${step} fueron profundas.`};
-  if((last.elapsedMs<last.targetMs*.6||last.quality===1)&&i>0)
-    return {minutes:STEPS[i-1],reason:`Consolida en ${STEPS[i-1]} min: la última se quedó corta.`};
-  return {minutes:step,reason:''};
-}
 
 function sendNative(remaining,today){
   const a=state.active, worked=hm(elapsed()), clock=clockText(remaining);
@@ -327,18 +307,6 @@ function discardReview(){
   state.active=null;persist();$('review').close();$('review-form').reset();render();$('objective').focus();
   offerUndo('Sesión descartada.',()=>{state.active=discarded;view('session');showReview();});
 }
-function deleteSession(session){
-  const index=state.sessions.indexOf(session);if(index<0)return;
-  if(session.calendarEvent||session.calendarPending){
-    state.calendarDeletions.push(structuredClone(session));session.calendarPending=true;
-  }
-  state.sessions.splice(index,1);persist();render();syncCalendar();
-  offerUndo('Sesión eliminada.',()=>{
-    if(session.calendarPending)session.calendarRestore=true;
-    state.sessions.splice(Math.min(index,state.sessions.length),0,session);
-    $('progress-tab').focus();syncCalendar();
-  });
-}
 function saveReview(quality){
   const a=state.active;if(!a||!quality)return;
   state.sessions.unshift({...a,endedAt:new Date().toISOString(),quality,result:$('result').value.trim(),...(state.settings.calendarEnabled?{calendarPending:true}: {})});
@@ -347,41 +315,6 @@ function saveReview(quality){
   persist();$('review').close();$('review-form').reset();$('objective').value='';notify('Sesión guardada. Ahora, un descanso.');render();$('objective').focus();syncCalendar();
 }
 
-function renderProgress(){
-  renderCalendar();
-  const t=totals(), goal=state.settings.dailyGoalMin*60000, max=Math.max(goal*1.25,...t.amounts);
-  $('week-total').textContent=hm(t.total);
-  const hours=Math.floor(t.total/3600000);$('tally').replaceChildren();
-  for(let g=0;g<Math.ceil(hours/5);g++){const group=document.createElement('span');const n=Math.min(5,hours-g*5);group.className='tally-group'+(n===5?' full':'');for(let i=0;i<Math.min(4,n);i++)group.append(document.createElement('i'));$('tally').append(group);}
-  const met=t.amounts.filter(n=>n>=goal).length;
-  $('goal-days').textContent=`Meta cumplida ${met} de 7 días`;
-  $('goal-value').textContent=goalText();
-  $('chart').replaceChildren();$('chart-labels').replaceChildren();
-  const line=document.createElement('div');line.className='goal-line';line.textContent=goalText();line.style.bottom=`${goal/max*100}%`;$('chart').append(line);
-  t.dates.forEach((date,i)=>{
-    const day=document.createElement('div');day.className='chart-day'+(i===6?' today':'');
-    const track=document.createElement('div');track.className='bar-track';
-    const bar=document.createElement('div');bar.className='bar'+(t.amounts[i]?'':' zero');bar.style.height=`${Math.max(1.5,t.amounts[i]/max*100)}%`;
-    const label=document.createElement('span');label.textContent=new Intl.DateTimeFormat('es',{weekday:'narrow'}).format(date);
-    day.title=`${date.toLocaleDateString('es',{weekday:'long',day:'numeric'})}: ${hm(t.amounts[i])}`;day.setAttribute('aria-label',day.title);
-    track.append(bar);day.append(track);$('chart').append(day);if(i===6)label.className='today';$('chart-labels').append(label);
-  });
-  $('history').replaceChildren();
-  if(!state.sessions.length){const p=document.createElement('p');p.className='empty';p.textContent='Aquí aparecerán tus sesiones.';$('history').append(p);}
-  state.sessions.slice(0,20).forEach(s=>{
-    const row=document.createElement('div');row.className='history-row';
-    const info=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small'),duration=document.createElement('span');
-    title.textContent=s.objective||'Deep work';
-    meta.textContent=[new Date(s.endedAt).toLocaleDateString('es',{day:'numeric',month:'short'}),['','Dispersa','A ratos','Profunda'][s.quality],s.interruptions?`${s.interruptions} ${s.interruptions===1?'distracción':'distracciones'}`:''].filter(Boolean).join(' · ');
-    info.append(title,meta);
-    if(s.result){const result=document.createElement('small');result.textContent=s.result;info.append(result);}
-    duration.className='session-time';duration.textContent=recordFormat(s.elapsedMs);
-    const actions=document.createElement('div');actions.className='history-actions';
-    const remove=document.createElement('button');remove.type='button';remove.className='delete-session';remove.textContent='Eliminar';remove.setAttribute('aria-label',`Eliminar sesión: ${s.objective||'Deep work'}`);
-    remove.addEventListener('click',()=>{deleteSession(s);$('undo').focus();});
-    actions.append(duration,remove);row.append(info,actions);$('history').append(row);
-  });
-}
 function view(name){
   const progress=name==='progress';
   $('session-view').hidden=progress;$('progress-view').hidden=!progress;
@@ -477,7 +410,15 @@ function command(name){
   if(name==='finish')finish();
   if(name==='sound')toggleSound();
 }
-function exportText(){return JSON.stringify({version:1,exportedAt:new Date().toISOString(),sessions:state.sessions},null,2);}
+
+function totals() { return progress.totals(state.sessions, elapsed(), Date.now()); }
+function goalText() { return progress.goalText(state.settings); }
+function suggestion() { return progress.suggestion(state.sessions); }
+function exportText() { return progress.exportText(state.sessions, Date.now()); }
+const dayKey = progress.dayKey;
+const days = () => progress.days(Date.now());
+
+const {renderProgress,deleteSession,recentObjectives} = createProgressView({state,totals,goalText,renderCalendar,persist,render,syncCalendar,offerUndo});
 setInterval(tick,250);
 render();if(state.active?.phase==='review')showReview();
 // Expose observable state for native commands and the verification scripts.
@@ -485,5 +426,5 @@ window.deepWork={get state(){return state;},get audio(){return nativeAudio?{...n
 calendarStartup();
 if(nativeAudio)requestAudio(state.settings.sound==='music'&&state.settings.trackID?'select':'status');
 
-Object.assign(window, {isPlaying, requestAudio, audioStatus, renderMusic, renderYouTube, chooseSound, musicImported, selectTrack, changeTrack, calendarRequest, calendarResult, calendarNotice, renderCalendar, configureCalendar, syncCalendar, enableCalendar, calendarStartup, clearUndo, notify, offerUndo, recentObjectives, persist, elapsed, checkpoint, hm, recordFormat, goalText, clockText, dayKey, days, totals, suggestion, sendNative, renderClock, render, renderSoundControl, noiseBuffer, playSound, stopSound, toggleSound, endBlock, start, pause, resume, distraction, finish, animateDial, showReview, continueWorking, discardReview, deleteSession, saveReview, renderProgress, view, sleepSoon, wake, finishDurationEdit, editDuration, tick, command, exportText, $});
+Object.assign(window, {isPlaying, requestAudio, audioStatus, renderMusic, renderYouTube, chooseSound, musicImported, selectTrack, changeTrack, calendarRequest, calendarResult, calendarNotice, renderCalendar, configureCalendar, syncCalendar, enableCalendar, calendarStartup, clearUndo, notify, offerUndo, recentObjectives, persist, elapsed, checkpoint, hm, recordFormat, goalText, clockText, totals, suggestion, sendNative, renderClock, render, renderSoundControl, noiseBuffer, playSound, stopSound, toggleSound, endBlock, start, pause, resume, distraction, finish, animateDial, showReview, continueWorking, discardReview, deleteSession, saveReview, renderProgress, view, sleepSoon, wake, finishDurationEdit, editDuration, tick, command, exportText, $});
 for (const [name, read] of Object.entries({state:()=>state,source:()=>source,audioContext:()=>audioContext})) Object.defineProperty(window,name,{configurable:true,get:read});
