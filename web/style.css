@@ -160,3 +160,4 @@ html.verify *{transition:none!important;animation:none!important}
 .clock-editor:focus-within{outline:1px solid var(--muted);outline-offset:4px;border-radius:4px}
 ::selection{background:var(--fg);color:var(--bg)}
 input,textarea{caret-color:var(--fg)}
+.app:has(#note-form:not([hidden])) :is(#start,#status-bar){visibility:hidden}

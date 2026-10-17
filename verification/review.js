@@ -22,6 +22,7 @@ try {
   check('Adding a note has no forced focus',!$('note-form').hidden&&document.activeElement!==$('result'));
   $('result').focus();$('result').value='Nota final';$('note-form').requestSubmit();await wait(150);
   check('Note persists without a rating',deepWork.state.sessions[0].result==='Nota final'&&!('quality' in deepWork.state.sessions[0]));
+  check('Saving the note restores the ordinary actions',getComputedStyle($('start')).visibility==='visible'&&getComputedStyle($('status-bar')).visibility==='visible');
   check('Saving the note restores focus to its visible action',document.activeElement===$('add-note'));
   // Leave an old review already saved by ID for a genuine process-restart recovery.
   Object.assign(deepWork.state.sessions[0],{quality:2,interruptions:4,legacyExtra:{keep:true}});

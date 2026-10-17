@@ -24,6 +24,7 @@ try {
   check('There is no review modal or rating',!document.getElementById('review')&&!document.querySelector('.quality'));
   document.getElementById('add-note').click();
   check('Optional note does not steal focus',document.activeElement!==document.getElementById('result'));
+  check('Optional note replaces the underlying actions without clipped controls',getComputedStyle(document.getElementById('start')).visibility==='hidden'&&getComputedStyle(document.getElementById('status-bar')).visibility==='hidden'&&!document.getElementById('note-form').hidden);
   const placeholder=getComputedStyle(document.getElementById('result'),'::placeholder');
   const placeholderRatio=contrast(placeholder.color,value('--soft'));
   check('Review placeholder meets AA contrast',placeholderRatio>=4.5&&Number(placeholder.opacity)===1);
