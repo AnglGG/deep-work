@@ -110,3 +110,22 @@ Resultado observado de cierre: build y suite final sobre `26b778b`, código 0 y 
 - **R2 resuelto · `0257467`**: el catch de escritura al terminar registra el error mediante `Logger` (subsistema DeepWork, categoría Storage), además del evento existente, y mantiene completion sin esperas ni reintentos. Build y guarda de terminación comprobados; no se provocó un fallo real de disco ni se observó el mensaje en Console.
 - WEB-04 y NAT-07 siguen abiertas; esta ronda no modifica tiempos ni reintentos. Se conservan las demás deudas ajenas al encargo.
 - Límite de verificación: las ventanas ocultas mantienen `activeElement` pero no `:focus-within`/`:focus-visible`. Los tests de foco y radios actúan con JS dentro de la página. Calendario emula la regla CSS de foco de producción para inspeccionar su outline; no acredita Tab físico ni VoiceOver. Las capturas del notch son offscreen y no prueban hover o hardware real.
+
+
+## Firma estable
+
+`scripts/build.sh` selecciona una identidad válida de firma del llavero (prefiere Apple Development; si no existe, usa la primera válida). `DEEPWORK_SIGN_IDENTITY` permite fijar el nombre o SHA-1; una identidad explícita inválida hace fallar la firma. Sin identidades válidas, o con `DEEPWORK_SIGN_IDENTITY=-`, usa ad-hoc y avisa de que el permiso puede perderse. No se añaden hardened runtime, notarización ni entitlements: la app no está sandboxed y ya contiene `NSCalendarsFullAccessUsageDescription` para `requestFullAccessToEvents`.
+
+Comprobado el 17/10/2026: Authority `Apple Development: Ángel Gallego (FYT3CY62ZP)`, TeamIdentifier `P8S62G64UF`. Dos builds sucesivas, una con un comentario temporal en `web/index.html` y otra tras retirarlo, producen CDHash `d1db0fc9c365d75087ab2358a120b2b4af16818b` y `fa3c88c5966d9d4367c0b60c963d382c20440fff`; `codesign --verify --deep --strict` pasa en ambas y `codesign -d -r-` devuelve exactamente el mismo requisito, sin cdhash:
+
+```text
+designated => identifier "local.angel.deepwork" and anchor apple generic and certificate leaf[subject.CN] = 0x4170706c6520446576656c6f706d656e743a20c3816e67656c2047616c6c65676f202846595433435936325a5029 and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */
+```
+
+La CN codificada es `Apple Development: Ángel Gallego (FYT3CY62ZP)`. Evidencia local: `verification/runtime/stable-signing/build-{2,final}-{signature,requirement}.txt`. El comentario de prueba está retirado. Selección de identidad comprobada con fixtures: preferencia Development, otra identidad válida, ausencia de identidades, override y ad-hoc explícito; sintaxis zsh y diff sin errores.
+
+`verify.sh` no construye ni firma otro bundle: usa `build/Deep Work.app`, con el mismo bundle id que la app real. Se conserva esa conducta. En los grupos offline, `--verify` usa directorios de estado de cada run, `CalendarFixture` (incluido `calendar-live`, ejecutado como fake), audio silenciado y ventanas ocultas; no se invoca EventKit ni se solicita permiso TCC. Los snapshots del notch se renderizan offscreen. No se ejecuta `run-calendar-live.py`.
+
+Tras instalar la primera build con esta firma, Ángel tendrá que conceder Calendario una última vez por el cambio desde ad-hoc. A partir de ahí se espera conservar el permiso al reconstruir/reinstalar con el mismo bundle id y requisito de firma. La persistencia TCC real no se ha ejercitado: no se instala ni abre la app real, no se modifica su estado ni se resetean permisos. Cambiar la identidad puede exigir otra autorización. Sin avisos del llavero durante estas builds.
+
+Validación: `zsh scripts/verify.sh unit` → código 0, 45 checks (`20261017-192524-030883`); `calendar` → código 0, 101 checks (`20261017-192528-269146`); una única suite completa final → código 0, 504 checks (`20261017-192600-526760`), sin reintentos. Auditados los 29 informes WKWebView: calendario fake, sin activación, barra oculta y audio silenciado; snapshots offscreen correctos. Logs en `verification/runtime/stable-signing/{unit,calendar,full}.log`. No se tocaron `build/verified/`, `build/installed-*`, la app instalada ni su `state.json`.
