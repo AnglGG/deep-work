@@ -2142,3 +2142,91 @@ reutilizan responsabilidades existentes sin dependencias nuevas.
 | Alcance | Orientación | Primer flujo comprobado | Runner final | Repeticiones/motivo | Retrabajo tras entregar |
 | --- | --- | --- | --- | --- | --- |
 | Bloqueantes Astra: Cancelar con Intro y Shorts web/Swift | Causas localizadas en manejador de fila y parser; sin rediseño | Repro rojo WKWebView y unitaria roja; después 8 unitarias verdes | 193,12 s, siete grupos y diez conservados | Ninguna repetición de la puerta final; reproducción roja deliberada antes del fix | Dos bloqueantes de revisión corregidos y protegidos |
+
+## Biblioteca YouTube — filas estables y verificación local, 22/10/2026
+
+Encargo: reducir fricción y retrabajo sin cambiar el diseño ni comportamiento
+aprobados. Base `baf341d`. Durante la implementación se detectó el acabado de
+accesibilidad concurrente de Conocer Opal: se conservaron Escape, mensaje asociado
+al nombre vacío, limpieza de aria-invalid, foco interior al scroll y texto de
+estado de 11 px. Sus cambios en sound-view/escenario y DESIGN-REVIEW son ajenos;
+no se atribuyen a esta refactorización. Tras coordinación se congelaron entradas.
+La pasada ajena `20261022-190741-625763-ddd4726e` acredita su copia, no este árbol.
+Un primer intento propio de `verify youtube-library` fue rechazado por el lock
+antes de arrancar otra suite; no se ejecutaron dos verificaciones simultáneas.
+
+- `youtube-library-view.js` posee filas por ID y el editor; los cambios del player
+  actualizan datos sin sustituir filas, summary, botones ni borrador. El handler
+  del editor se retira al terminar; guardar/cancelar vuelve al mismo summary.
+  YouTubeView conserva feedback y controles del reproductor; biblioteca/parseo,
+  estado, persistencia y puente no cambian.
+- CSS de biblioteca separado y acotado a #youtube-panel; el límite de altura de
+  sound-panel permanece compartido. Guarda unitaria de selectores y orden de
+  carga; tooling protege selección de CSS/vista y conserva alcance de CSS global.
+  El cambio del manifiesto invalida evidencia previa transversal: adopción por
+  check sin flags, no excepción para ocultar dependencias ni segunda completa.
+- Grupo rápido nuevo `youtube-library`: WKWebView real oculto, sin reproducir,
+  conserva casos de integración completa en `youtube`. Cubre lotes/deduplicación
+  Shorts, identidad DOM, menú/foco, metadata/pausa, borrador/selección, nombre vacío,
+  Intro/Cancelar/Escape repetidos, alta, borrado/Deshacer y carga de CSS local.
+- Node dirigido (youtube-library, youtube-list, architecture): 22/22, 62,97 ms,
+  retorno 0. Tooling test_verified_impact: 8/8, 0,011 s. Sintaxis de vistas y
+  compilación AsyncFunction del escenario: 0; git diff --check: 0.
+- `verify.sh youtube-library`: 0, `20261022-191012-029776-8e24b062`, 14 checks,
+  grupo 2,29 s / runner 4,96 s. No acredita teclado físico ni YouTube real.
+- `verify.sh youtube appearance`: 0, `20261022-191031-281175-4bfa3b78`,
+  963 checks, youtube 77,39 s, appearance 49,07 s / runner 79,31 s.
+  snapshot/sourcesUnchanged true. Las veinte capturas youtube-matrix son idénticas
+  byte a byte a las del acabado concurrente 190741: claro/oscuro, normal/compacto,
+  vacío, reproduciendo, pausa/orden, error y edición. Inspección directa adicional:
+  light-compact-playing y dark-normal-editing. Sin cambio visual por la extracción.
+- Impeccable context, craft-floor y revisión de fuente/PNG dentro del ámbito;
+  critique/audit en un contexto por prohibición de delegar del repo. No se atribuye
+  revisión independiente. Detector final sobre ambas vistas, CSS e index: tres
+  avisos previos de index (escala 11 px, objective-period, nested-cards); ninguno
+  en las nuevas vistas/CSS. El diseño aprobado no cambia. Sin VoiceOver/entrada
+  física ni certificación AA; la revisión independiente del acabado ajeno sigue
+  a cargo de su coordinador y no es sustituida por este registro.
+
+Puerta final por impacto en curso `20261022-191215-506896-721383d6`; resultado
+pendiente hasta la siguiente anotación. No editar entradas mientras se ejecuta.
+No se instala, abre/cierra la app de usuario ni modifica su estado personal.
+
+Cierre acreditado: `zsh scripts/check.sh` retorno 0, run
+`20261022-191215-506896-721383d6`, 2255 checks ejecutados en 378,92 s (6 min 19 s).
+Ejecuta 15 grupos y conserva tres de pasadas propias vigentes: appearance/youtube
+(191031) y youtube-library (191012). Cobertura conjunta: 3232 checks en 18 grupos,
+sin sumar tiempo de grupos solapados. `deliveryReady:true`, sin grupos ausentes;
+`passed/snapshotUnchanged/sourcesUnchanged:true`. Se contrastó inventario actual
+contra inputHashes del recibo después de terminar: idéntico. No se repite suite.
+
+La adopción amplia se debe a modificar el manifiesto y la carga CSS de index;
+no se extrapola a una edición futura local. Regresiones del selector confirman:
+CSS local requiere unit+appearance+motion+youtube-library+youtube; vista de lista
+requiere unit+appearance+youtube-library+youtube. Calendario, cronómetro, dial y
+audio nativo conservan evidencia si no cambian sus entradas; CSS global sigue
+seleccionando consumidores transversales. No se promete acelerar cualquier tarea.
+
+La revisión independiente del acabado de Conocer Opal permanece fuera de esta
+entrega; no se marca realizada. Sin commit/push/instalación desde este hilo.
+El registro y documentos no forman parte de las entradas ejecutables; anotarlos
+no invalida la cobertura. La regla de presupuesto Node no se ha cambiado.
+
+Medición local limitada al tramo de verificación 19:10:12–19:18:35 UTC:
+`/Users/angelgallegogueto/.t3/usage-audits/deepwork-library-refactor-verification.json`,
+retorno 0. No representa el tiempo total del encargo: excluye exploración/edición
+anteriores. No detecta sesiones Codex; las sesiones Claude coinciden con otros
+trabajos. No acredita consumo propio ni ahorro de cuota.
+
+### Integración e instalación autorizadas por Ángel
+
+Ángel ordena en este hilo subir todos los cambios e instalar, 22/10/2026. Se usa
+el recibo conjunto 191215 vigente, sin otra suite: inventario, fingerprints de
+build y entorno contrastados de nuevo; main coincide con origin/main tras fetch.
+Se incluyen refactor y acabado concurrente conservado, PRODUCT y documentos.
+La revisión independiente adicional del acabado continúa pendiente; no se declara
+aprobada ni se usa para impedir esta orden explícita de instalación.
+El procedimiento existente de instalación verifica firma estable y hashes de
+build/source/staging/instalada, conserva backup y rollback; no abre/cierra la app.
+El resultado efectivo y hash integrado se guardarán en
+`runtime/20261022-191215-506896-721383d6/installation.json` y su copia junto al backup.

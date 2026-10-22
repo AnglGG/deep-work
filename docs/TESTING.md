@@ -2,6 +2,14 @@
 
 ## Ciclo rápido y paralelismo
 
+Biblioteca YouTube: `zsh scripts/verify.sh youtube-library` comprueba pegado,
+deduplicación, metadatos/pausa sin reemplazar filas, borrador y selección de texto,
+Intro/Cancelar/Escape, borrado y Deshacer en WKWebView real sin reproducir medios.
+Es feedback rápido de la vista; `youtube` conserva integración con el reproductor.
+Las guardas unitarias protegen el alcance de los selectores de
+`web/sound/youtube-library.css` y las pruebas de tooling su selección por impacto.
+Los estilos compartidos de `web/style.css` conservan su alcance transversal.
+
 `zsh scripts/check.sh` es la puerta de entrega: ejecuta Node + las pruebas Python
 de herramientas y los grupos sin evidencia verde vigente para las entradas actuales.
 Reutiliza resultados por contenido y entorno, incluidos grupos verdes de una pasada

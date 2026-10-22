@@ -3,6 +3,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../../web');
+
+test('library stylesheet stays inside its panel and is loaded after shared styles', () => {
+  const css = fs.readFileSync(path.join(root, 'sound/youtube-library.css'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(css, /@(?:import|font-face|keyframes)|:root|:has\([^)]*#youtube-panel/);
+  const rules = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)];
+  assert.ok(rules.length > 0);
+  for (const [, selectors] of rules) for (const selector of selectors.split(','))
+    assert.match(selector.trim(), /^#youtube-panel(?:\s|[.:\[]|$)/, selector);
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.ok(html.indexOf('href="style.css"') < html.indexOf('href="sound/youtube-library.css"'));
+});
 const pure = [
   'shared/format.js',
   'shared/work-kinds.js',

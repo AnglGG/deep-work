@@ -127,6 +127,13 @@ export function createSoundView({
       if (state.settings.sound === 'silent') { $('sound-menu').open = true; return; }
       toggleSound();
     });
+    $('sound-menu').addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault(); event.stopPropagation();
+      const submenu = event.target.closest('.youtube-item-actions[open]');
+      if (submenu) { submenu.open = false; submenu.querySelector('summary').focus(); }
+      else { $('sound-menu').open = false; $('sound-menu').querySelector('summary').focus(); }
+    });
     document.addEventListener('click', (event) => {
       if ($('sound-menu').open && !event.composedPath().some(node => node.classList?.contains('sound')))
         $('sound-menu').open = false;

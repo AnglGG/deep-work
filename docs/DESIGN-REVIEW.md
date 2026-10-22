@@ -159,3 +159,124 @@ Los run JSON de apariencia miden contraste secundario de **5,11:1 claro / 5,47:1
 Orden propuesto en la auditoría original (ejecutado en ronda 3): `/impeccable harden` para foco/contraste/radios/historial; `/impeccable clarify` para revisión y barra; `/impeccable polish` al final para unificar el selector. Se pueden elegir por separado o en otro orden; después conviene repetir `/impeccable audit` con evidencia de los estados corregidos.
 
 Questions skipped: el encargo pide solo auditoría y deja la selección de propuestas para una ronda posterior. No se persiste `.impeccable/critique/`: la única escritura versionada autorizada es este informe.
+
+## Biblioteca de música — acabado iniciado el 22/10/2026
+
+**Estado: en coordinación; no constituye visto bueno de entrega.** Inicio UTC
+`2026-10-22T19:03:34Z`, base `baf341d`. Alcance aprobado: panel existente,
+claro/oscuro, 560×660 y compacto 420×520; vacío, elementos, reproduciendo/pausa,
+renombrado y avisos de pegado. No se reabre identidad ni composición del reloj.
+
+### Procedencia y método
+
+- Se consultaron `angl-development/references/diseno-ui.md`, apartado Acabado y
+  comprobación; Impeccable context (target `web/sound/youtube-view.js`), DESIGN.md,
+  craft-floor, audit, polish y accessibility. La superficie evaluada es HTML/CSS
+  en WKWebView de macOS; no es una app iOS/Android. `audit.native.md` se consultó
+  para delimitar esa diferencia; no se atribuye auditoría de controles AppKit.
+- No se aplicó make-interfaces-feel-better: no se identificó una necesidad de
+  motion o detalle expresivo que justificara cambiar la identidad existente.
+- Capturas **nuevas de antes**, sobre el artefacto `baf341d`, en
+  `verification/runtime/music-library-design/before/`: veinte combinaciones,
+  `light|dark` × `normal|compact` × `empty|playing|ordered|editing|error`, cada una
+  con `youtube-appearance.png`, JSON y log. `ordered` representa selección en pausa.
+  El resumen `capture-summary.json` registra veinte capturas válidas y cero fallos.
+  Se inspeccionaron inicialmente claro-compacto reproduciendo, oscuro-compacto
+  edición y oscuro-normal vacío. Son capturas WKWebView de ventana aislada;
+  no se abrió ni cerró la app instalada ni se usó entrada global.
+
+### Audit técnico (hallazgos del implementador, previos al revisor independiente)
+
+| ID / gravedad | Dimensión / evidencia | Hallazgo | Estado |
+| --- | --- | --- | --- |
+| M1 · P2 | Accesibilidad; fuente de sound-view en baf341d | Escape no cerraba panel/submenú ni devolvía foco a sus triggers | Implementado en sound-view; prueba verde sobre snapshot, pendiente árbol conjunto |
+| M2 · P2 | Accesibilidad; editor de renombrado en baf341d | Nombre vacío solo exponía aria-invalid; faltaba texto asociado de corrección | Mensaje visible con role=alert/aria-describedby y limpieza al escribir; trasladado por el otro agente a youtube-library-view |
+| M3 · P2 provisional | Foco; `overflow-y:auto` de biblioteca y outline-offset global positivo | Posible recorte del contorno de filas en el borde de scroll | Offset interior aplicado; pendiente medición/captura de foco del árbol conjunto |
+| M4 · P3 | Tipografía; small del elemento activo a 10 px | Estado reproduciendo/pausa menor que controles de 11 px | Elevado a 11 px; trasladado a CSS aislado por el otro agente |
+
+Rendimiento: el audit inicial observa trabajo DOM condicionado por firma y sin
+nuevas dependencias; no se ha hecho perfil de frames/energía. El agente paralelo
+está simplificando render/foco con identidad estable; su resultado no se certifica
+por esta observación del código anterior. Temas: los controles usan tokens de
+DESIGN, sin nuevo color ni inversión de tema. Adaptación: controles de 28 px y
+panel/lista acotados, comprobados por el fixture; no se afirma soporte móvil táctil
+ni certificación de zoom/VoiceOver. Integridad: familia visual existente, sin
+nuevas tarjetas, ilustraciones ni efectos.
+
+### Juicio visual del modelo (separado de mediciones)
+
+La biblioteca sigue siendo un panel temporal de operación, con el campo de pegar
+antes de la lista y estado activo explícito. El reloj conserva su composición;
+el acabado no autoriza cambiar su material, tamaños o renderer. El texto de estado
+puede ganar legibilidad al igualarse a los controles. Estas son apreciaciones del
+implementador sobre las capturas anteriores, **no revisión independiente**, ni
+resultado del detector, ni contraste calculado.
+
+### Detector, contraste y pruebas
+
+- El detector existente de la entrega previa tiene tres avisos documentados
+  (escala base de 11 px, padding de objective-period y nested-cards). Se conserva;
+  no se ha repetido por rutina. El detector de fuente no observa píxeles de
+  WKWebView. Falta contrastar sus targets tras la extracción concurrente de CSS.
+- El fixture previo comprueba contraste secundario >=4,5:1 y geometría, pero no
+  devuelve aquí un inventario numérico de todos los controles/foco. Ese cálculo
+  adicional sigue pendiente; no se extrapola una certificación AA.
+- Pasada activa preservada: `20261022-190741-625763-ddd4726e`, 1091 checks
+  (unit 128, appearance 900, youtube 63), 88,79 s; `passed:true`,
+  `snapshotUnchanged:true`, **`sourcesUnchanged:false`**. `check.sh` retorna 1:
+  el árbol cambió por el trabajo paralelo expresamente autorizado de simplificar
+  render/foco y aislar CSS. La copia pasó; no acredita el árbol actual.
+
+### Coordinación y cierre pendiente
+
+El otro agente comunicó sus nuevas responsabilidades: `youtube-library-view.js`,
+`youtube-library.css` y grupo/escenario `youtube-library`, con guardas actualizadas.
+Conservó Escape, mensajes/aria-invalid y estilos de este acabado. Tras su aviso se
+congelaron escrituras de archivos compartidos; el runner anterior ya está libre.
+No se iniciará otra puerta, commit, push o instalación sobre ese trabajo hasta
+que comunique un estado estable.
+
+Pendientes: capturas posteriores y foco/contraste sobre la versión conjunta;
+paquete de Impeccable con rutas válidas; lanzamiento **nuevo, sin historial**, del
+rol `impeccable_finish_reviewer` original; registrar su disposición y material
+fixes aquí; resolverlos por lote si procede; puerta por impacto y deliveryReady.
+La revisión independiente **no se ha lanzado ni se sustituye por autorrevisión**.
+No existe todavía un PRODUCT.md ni una ronda nueva de comps: el paquete debe
+explicar que se trata de una extensión de la identidad aprobada y documentar el
+contexto real, sin inventar elecciones de dirección.
+
+### Reanudación sobre el árbol conjunto estable
+
+El coordinador confirmó el árbol estable y asumió todos los cambios sin commit;
+no queda un escritor paralelo. Nueva pasada de feedback conjunta
+`20261022-191031-281175-4bfa3b78`: youtube + appearance, 963 checks, 79,31 s,
+passed/snapshotUnchanged/sourcesUnchanged true. Sus veinte capturas
+`appearance/youtube-matrix/` son el **después** de este acabado/refactor; se conserva
+el **antes** independiente en `runtime/music-library-design/before/`.
+El grupo rápido `youtube-library` aporta además 14 checks en 2,29 s
+(`20261022-191012-029776-8e24b062`), identidad DOM/foco/borrador y aislamiento de CSS.
+
+La puerta conjunta `20261022-191215-506896-721383d6` fue iniciada por el otro
+agente por los cambios de groups.py/tooling. Durante su ejecución no se escriben
+código/tests/fixtures ni se lanza otra puerta. PRODUCT.md se ha documentado solo
+a partir de fuentes/brief vigentes para completar el paquete, sin entrevista nueva,
+comps ficticios ni otra dirección. El paquete está bajo
+`verification/runtime/music-library-design/review/`: request.md, direction.md,
+quality-bar.md, capture-inventory.json, detector.json y source-contrast.json.
+
+El detector se repitió una vez porque cambió el target/hoja cargada tras la extracción,
+no por rutina: mantiene los tres avisos anteriores. No hubo scan CDP, overlay ni
+lectura de píxeles del detector. Los valores siguientes son **cálculo del modelo
+sobre tokens resueltos por cascada en fuente**, no todavía medición DOM:
+
+| Par | Claro | Oscuro |
+| --- | ---: | ---: |
+| Texto principal / panel | 15,738:1 | 14,399:1 |
+| Secundario / panel | 5,386:1 | 7,256:1 |
+| Secundario / elemento activo | 5,934:1 | 8,128:1 |
+| Foco fg / fondo activo | 17,337:1 | 16,129:1 |
+
+Fuente: `style.css` con sus overrides de tokens, y `youtube-library.css`.
+El foco tiene 1 px y offset interior de -2 px en la biblioteca. Su cálculo
+geométrico y capturas dedicadas se medirán en WKWebView después de liberar el
+runner; no se presenta lectura de CSS como prueba física o VoiceOver.

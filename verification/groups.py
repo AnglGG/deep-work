@@ -27,6 +27,7 @@ GROUPS = {
     'music': [('music', 'music', None), ('music-restore', 'music', None)],
     'custom': [('custom-session', 'custom', None), ('custom-restore', 'custom', None)],
     'custom-ready': [('custom-ready', 'custom-ready', None)],
+    'youtube-library': [('youtube-library', 'youtube-library', None)],
     'youtube': [('youtube', 'youtube', None), ('youtube-restore', 'youtube', None),
                 ('youtube-controls', 'youtube-controls', None), ('youtube-controls-restore', 'youtube-controls', None)],
     'youtube-shuffle': [('youtube-shuffle', 'youtube-shuffle', None), ('youtube-shuffle-restore', 'youtube-shuffle', None)],
@@ -60,6 +61,9 @@ PARALLEL_PRIORITY = {'unit': 0, 'youtube-shuffle': 1, 'appearance': 2,
                      'youtube': 3, 'premium-dial': 4}
 
 IMPACT_RULES = [
+    ('web/sound/youtube-library.css', ['youtube-library', 'youtube', 'appearance', 'motion']),
+    ('web/sound/youtube-library-view.js', ['youtube-library', 'youtube', 'appearance']),
+    ('web/sound/youtube-view.js', ['youtube-library', 'youtube', 'youtube-shuffle', 'appearance']),
     ('web/session/duration-dial*', ['stopwatch', 'premium-dial', 'custom', 'custom-ready', 'motion', 'appearance']),
     ('web/session/dial-renderer.js', ['stopwatch', 'premium-dial', 'custom', 'custom-ready', 'motion', 'appearance']),
     ('web/session/preparation-view.js', ['calendar', 'core', 'appearance', 'premium-dial', 'custom', 'custom-ready', 'stopwatch']),
@@ -67,7 +71,7 @@ IMPACT_RULES = [
     ('web/progress/progress-view.js', ['core', 'appearance']),
     ('web/progress/progress.js', ['core', 'appearance']),
     ('web/progress/*', ['core', 'calendar', 'appearance']),
-    ('web/sound/*', ['audio', 'music', 'youtube', 'youtube-shuffle', 'appearance']),
+    ('web/sound/*', ['audio', 'music', 'youtube-library', 'youtube', 'youtube-shuffle', 'appearance']),
     ('web/calendar/*', ['calendar', 'core', 'appearance']),
     ('web/style.css', ['stopwatch', 'appearance', 'premium-dial', 'motion', 'calendar', 'custom-ready']),
     ('native/Playback/*', ['audio', 'music', 'native-audio', 'youtube', 'youtube-shuffle', 'core', 'custom']),

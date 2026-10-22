@@ -1,0 +1,27 @@
+/* Saved sources share the sound panel's tokens and compact controls. */
+#youtube-panel #youtube-url{height:auto;min-height:44px;padding:8px;resize:none;max-height:90px;line-height:1.4;color:var(--fg);font-family:inherit}
+#youtube-panel #youtube-library{list-style:none;padding:0;margin:0;max-height:156px;overflow-y:auto;scrollbar-color:var(--faint) transparent}
+#youtube-panel .youtube-item{padding:4px 0;border-bottom:1px solid var(--line);min-width:0;display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:4px;align-items:center;position:relative}
+#youtube-panel .youtube-select{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;padding:6px 8px;border-radius:var(--control-radius);background:transparent;box-shadow:none}
+#youtube-panel .youtube-select span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+#youtube-panel .youtube-select small{font-size:11px;color:var(--muted);margin-top:3px}
+#youtube-panel .youtube-item[data-active=true] .youtube-select{background:var(--bg);font-weight:600;box-shadow:inset 1px 0 var(--fg)}
+#youtube-panel .youtube-item-actions button{padding:0 6px;background:transparent;box-shadow:none;color:var(--muted)}
+#youtube-panel .youtube-item input{width:100%;min-width:0;padding:6px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--control-radius);font:inherit;user-select:text;-webkit-user-select:text}
+@media(max-height:560px){#youtube-panel #youtube-library{max-height:100px}}
+
+#youtube-panel #youtube-editor{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center}
+#youtube-panel #youtube-editor label{grid-column:1/-1;margin:0}
+#youtube-panel #youtube-editor .youtube-edit-actions{margin:0;flex-direction:column}
+#youtube-panel{gap:6px}
+
+#youtube-panel .youtube-item:has(.youtube-item-actions[open]){padding-bottom:32px}
+#youtube-panel .youtube-item-actions{display:block;position:static}
+#youtube-panel .youtube-item-actions summary{width:34px;height:28px;min-height:28px;line-height:28px;font-size:11px;color:var(--muted)}
+#youtube-panel .youtube-item-actions>div{display:flex;gap:8px;position:absolute;right:0;bottom:2px;background:var(--soft);z-index:1}
+#youtube-panel .youtube-item:has(>input){display:block}
+
+#youtube-panel #youtube-controls .youtube-shuffle{border:0;padding:0;min-height:28px;margin-left:auto;gap:6px;font-size:11px}
+
+#youtube-panel #youtube-library :focus-visible{outline-offset:-2px}
+#youtube-panel #youtube-rename-error{margin:4px 0 0;color:var(--fg)}

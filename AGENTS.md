@@ -30,6 +30,7 @@ App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
 | Borrado/deshacer/meta | `progress/progress-actions.js`, estado `access.progress`; vista sin escrituras | `state-access.test.js`, `core` + `calendar` |
 | Selección local/YouTube | `native/Playback/PlaybackCoordinator.swift`; motores independientes, puente transporta | `native-audio`, `audio`, `music`, `youtube` |
 | Permutación/reproducción YouTube | `native/YouTube/YouTubeQueue.swift` y controller; WebKit en el adaptador | `native-policy` + recorrido `youtube-shuffle` |
+| Biblioteca YouTube: filas, edición, foco y estilos propios | `sound/youtube-library-view.js` conserva nodos por ID; `youtube-library.css` solo selecciona `#youtube-panel` y descendientes; acciones en `youtube-library.js` | `verify.sh youtube-library` (WKWebView sin reproducción), `youtube` + `appearance`; CSS incluye `motion` |
 
 No añadas lógica de preparación en `main.js`: construye y conecta módulos.
 La coordinación de render entre dominios vive allí: ninguna vista renderiza
@@ -129,6 +130,8 @@ medir. Después compara tareas de alcance equivalente.
 - `audio`, `music`: puente, ruido y biblioteca; `native-audio`: AVAudioPlayer
   real silenciado, reloj, bucle e importación.
 - `youtube`, `youtube-shuffle`: controles, listas, orden y restauración con stub.
+- `youtube-library`: pegado, edición, foco y estabilidad del DOM en WKWebView real,
+  sin reproducción ni recorridos de red; no sustituye integración `youtube`.
 - `calendar`: permisos/escrituras simulados, reinicio y apariencia, sin EventKit.
 - `motion`: reglas de movimiento; `notch-snapshots`: renders fuera de pantalla.
 - `native-policy`: políticas Foundation con adaptadores en memoria.

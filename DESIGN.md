@@ -303,3 +303,8 @@ regreso del foco a ese summary tras editar, y reproducción/aleatorio en una fil
 Sin biblioteca ni reproducción se ocultan esos controles; el vacío queda breve.
 Durante un renombrado se bloquean otras acciones de la lista para conservar un
 único borrador; un nombre vacío conserva el editor y anuncia invalidez nativa.
+
+Las actualizaciones de reproducción o metadatos conservan las filas, el menú
+abierto y el foco. El borrador y su selección de texto no se sustituyen durante
+una actualización; guardar o cancelar devuelve foco al mismo control Más.
+La separación de estilos de biblioteca conserva la composición y tokens vigentes.

@@ -33,6 +33,19 @@ class VerifiedImpactTests(unittest.TestCase):
         # Persistence/compensation remains an actual integration, not a view concern.
         self.assertIn('calendar', affected_groups(['web/progress/progress-actions.js']))
 
+    def test_library_presentation_reuses_unrelated_groups_but_shared_css_does_not(self):
+        for path, required in [
+            ('web/sound/youtube-library.css', ['unit', 'appearance', 'motion', 'youtube-library', 'youtube']),
+            ('web/sound/youtube-library-view.js', ['unit', 'appearance', 'youtube-library', 'youtube']),
+        ]:
+            with self.subTest(path=path):
+                plan = self.plan({path: 'old'}, {path: 'new'})
+                self.assertEqual(set(plan['groups']), set(required))
+                for group in ['calendar', 'premium-dial', 'stopwatch', 'native-audio']:
+                    self.assertIn(group, plan['reusedGroups'])
+        self.assertIn('calendar', affected_groups(['web/style.css']))
+        self.assertIn('youtube-library', affected_groups(['web/sound/youtube-library.js']))
+
     def test_dirty_files_additions_deletions_and_unknowns_are_not_hidden_by_git(self):
         before = {'web/progress/progress-view.js': 'already-dirty'}
         after = {'web/progress/progress-view.js': 'next-edit', 'web/session/duration-dial.js': 'new'}

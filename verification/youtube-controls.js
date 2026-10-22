@@ -15,8 +15,8 @@ try {
  const rename=[...document.querySelectorAll('[data-rename]')].find(n=>n.dataset.rename==='video:dQw4w9WgXcQ');rename.closest('details').querySelector('summary').click();rename.click();
  const name=document.querySelector('.youtube-item input');
  check('One inline edit at a time leaves other library actions disabled',[...document.querySelectorAll('[data-select],[data-rename],[data-remove]')].every(node=>node.disabled));
- name.value=' ';key(name,'Enter');check('Empty rename retains the editor and marks it invalid',name.isConnected&&name.getAttribute('aria-invalid')==='true');
- name.value='Mi canción';key(name,'Enter');
+ name.value=' ';key(name,'Enter');check('Empty rename retains editor with linked correction text',name.isConnected&&name.getAttribute('aria-invalid')==='true'&&name.getAttribute('aria-describedby')==='youtube-rename-error'&&!$('youtube-rename-error').hidden&&$('youtube-rename-error').textContent==='Escribe un nombre para guardar.');
+ name.value='Mi canción';name.dispatchEvent(new Event('input'));check('Valid draft clears stale validation state',!name.hasAttribute('aria-invalid')&&$('youtube-rename-error').hidden);key(name,'Enter');
  check('Inline rename persists and returns focus',deepWork.state.settings.youtubeLibrary[1].title==='Mi canción'&&document.activeElement.dataset.options==='video:dQw4w9WgXcQ');
  const editAgain=[...document.querySelectorAll('[data-rename]')].find(n=>n.dataset.rename==='video:dQw4w9WgXcQ');editAgain.closest('details').querySelector('summary').click();editAgain.click();
  document.querySelector('.youtube-item input').value='Borrador cancelado';
@@ -26,6 +26,10 @@ try {
  cancel.click();check('Cancel activation discards the draft and returns focus',!document.querySelector('.youtube-item input')&&deepWork.state.settings.youtubeLibrary[1].title==='Mi canción'&&document.activeElement.dataset.options==='video:dQw4w9WgXcQ');
  add('https://youtube.com/shorts/dQw4w9WgXcQ?si=xyz');
  check('Pasted Short deduplicates against saved watch URL',deepWork.state.settings.youtubeLibrary.length===3&&$('youtube-feedback').textContent==='1 ya guardada');
+ const options=[...document.querySelectorAll('[data-options]')].find(n=>n.dataset.options==='video:dQw4w9WgXcQ');
+ options.click();key(options,'Escape');check('Escape closes item options and restores its trigger',!options.closest('details').open&&document.activeElement===options&&$('sound-menu').open);
+ key($('youtube-url'),'Escape');check('Escape closes sound panel and returns focus to its trigger',!$('sound-menu').open&&document.activeElement===$('sound-menu').querySelector('summary'));
+ $('sound-menu').open=true;
  const remove=[...document.querySelectorAll('[data-remove]')].find(n=>n.dataset.remove==='video:dQw4w9WgXcQ');remove.closest('details').querySelector('summary').click();remove.click();
  check('Delete removes and offers undo',deepWork.state.settings.youtubeLibrary.length===2&&Boolean($('undo')));
  $('undo').click();check('Undo restores the original position and title',deepWork.state.settings.youtubeLibrary[1].title==='Mi canción');
