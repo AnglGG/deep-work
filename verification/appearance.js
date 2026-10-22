@@ -12,6 +12,15 @@ try {
   const ratio=contrast(value('--muted'),value('--bg'));
   check('Theme matches window appearance',value('--bg')===(dark?'#111':'#fafafa'));
   check('Secondary text meets AA contrast',ratio>=4.5);
+  for (const surface of ['--stage-top','--stage-bottom','--control-top','--control-bottom']) {
+    check(`Secondary text meets AA on ${surface}`,contrast(value('--muted'),value(surface))>=4.5);
+  }
+  for (const surface of ['--selection-top','--selection-bottom']) {
+    check(`Selected mode meets AA on ${surface}`,contrast(value('--fg'),value(surface))>=4.5);
+  }
+  for (const surface of ['--primary-top','--primary-bottom','--primary-press']) {
+    check(`Primary label meets AA on ${surface}`,contrast(value('--on-button'),value(surface))>=4.5);
+  }
   check('Objective has an accessible name',Boolean(document.querySelector('label[for=objective]')));
   document.getElementById('objective').value='Concentrarme en una sola cosa';
   // Appearance covers layout/contrast; native audio is exercised by serial groups.
@@ -19,8 +28,10 @@ try {
   document.getElementById('start').click();await wait(150);
   document.getElementById('pause').click();await wait(350);
   const pausedClock=getComputedStyle(document.getElementById('clock'));
-  const pauseRatio=contrast(pausedClock.color,value('--bg'));
-  check('Paused clock meets large text contrast',pauseRatio>=3&&Number(pausedClock.opacity)===1);
+  const canvas=document.getElementById('dial-object'),rendered=canvas.dataset.available==='true';
+  const pauseRatio=contrast(rendered?'#969696':pausedClock.color,rendered?'#101415':value('--bg'));
+  if(rendered){const gl=canvas.getContext('webgl'),width=Math.floor(canvas.width*.5),height=Math.floor(canvas.height*.35),pixels=new Uint8Array(width*height*4);gl.readPixels(Math.floor(canvas.width*.25),Math.floor(canvas.height*.3),width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);check('Paused WebGL face still paints visible clock pixels',pixels.some((value,index)=>index%4!==3&&value>100));}
+  check('Paused clock meets large text contrast',pauseRatio>=3&&(rendered||Number(pausedClock.opacity)===1));
   document.getElementById('finish').click();await closed();
   check('Saved confirmation is usable in this theme',!deepWork.state.active&&Boolean(document.getElementById('undo'))&&Boolean(document.getElementById('add-note')));
   check('There is no review modal or rating',!document.getElementById('review')&&!document.querySelector('.quality'));

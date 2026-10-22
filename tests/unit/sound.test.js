@@ -55,6 +55,7 @@ test('native player preserves selection effects and merges accepted status witho
   const noop = () => {};
   const player = createPlaybackIntent({
     state,
+    setAudioPaused: value => { if (state.active) state.active.audioPaused = value; },
     engine: fakeEngine(request => requests.push(request.action)),
     persist: noop,
     notify: noop,
@@ -80,6 +81,7 @@ test('selection rechecks the session phase after stopping audio can complete the
   const noop = () => {};
   const player = createPlaybackIntent({
     state,
+    setAudioPaused: value => { if (state.active) state.active.audioPaused = value; },
     engine: fakeEngine(request => requests.push(request.action)),
     persist: noop,
     notify: noop,
@@ -93,7 +95,7 @@ test('connect replays only accepted connected YouTube status and cancels on paus
   const state = { settings: { sound: 'youtube' }, active: { phase: 'running', audioPaused: false } };
   const requests = [];
   const noop = () => {};
-  const player = createPlaybackIntent({ state, engine: fakeEngine(payload => requests.push(payload)),
+  const player = createPlaybackIntent({ state, setAudioPaused: value => { if (state.active) state.active.audioPaused = value; }, engine: fakeEngine(payload => requests.push(payload)),
     persist: noop, notify: noop, onChange: noop });
   player.connect();
   player.audioStatus({ requestId: 1, engine: 'youtube', connected: true });
@@ -121,7 +123,7 @@ test('local engine uses the same intention interface without native requests', a
     prepareSession: () => effects.push('prepare'), changeVolume: () => effects.push('volume'),
     snapshot: () => ({ playing }), request: () => assert.fail('local request')
   };
-  const player = createPlaybackIntent({ state, engine, persist: () => {}, notify: () => {}, onChange: () => {} });
+  const player = createPlaybackIntent({ state, setAudioPaused: value => { if (state.active) state.active.audioPaused = value; }, engine, persist: () => {}, notify: () => {}, onChange: () => {} });
   player.prepareSession(); await player.playSound();
   assert.equal(player.isPlaying(), true);
   player.toggleSound(); assert.equal(player.isPlaying(), false);

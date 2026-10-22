@@ -1,6 +1,7 @@
 import { Commands } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
 import { clockText, stopwatchText, hm } from '../shared/format.js';
+import { createDialRenderer } from './dial-renderer.js';
 import { createDurationDial } from './duration-dial-view.js';
 import { validDuration, isStopwatch } from './session.js';
 export function createSessionView({
@@ -9,37 +10,44 @@ export function createSessionView({
   goalText,
   getSnapshot,
   refresh,
-  recentObjectives,
-  renderMusic,
-  renderYouTube,
-  renderSoundControl,
-  renderProgress,
-  renderSoundSettings,
   persist,
+  setMinutes,
+  setMode,
   notify,
   start,
-  haptic
+  haptic,
+  getPreparation = () => null,
+  detachDuration = () => {}
 }) {
   let lastProgress = 0,
     idleTimer,
     durationEditor = null,
     durationErrorTimer;
-  const durationDial = createDurationDial({ state, isEditing: () => Boolean(durationEditor),
-    edit: editDuration, render: () => renderClock(), persist, haptic });
+  const dialRenderer = createDialRenderer($('dial-object'));
+  const dialState = { get active() { return state.active; }, get settings() { return getPreparation() && !state.active ? { ...state.settings, mode: 'timer', minutes: getPreparation() } : state.settings; } };
+  const durationDial = createDurationDial({ state: dialState, isLocked: () => Boolean(getPreparation()), isEditing: () => Boolean(durationEditor),
+    setMinutes, edit: editDuration, render: () => renderClock(), persist, haptic, presentation: dialRenderer });
   function renderClock(snapshot = getSnapshot()) {
     const activeSession = state.active,
       remaining = snapshot.remaining,
-      stopwatch = isStopwatch(activeSession || state.settings);
+      stopwatch = isStopwatch(activeSession || dialState.settings);
     if (!durationEditor) {
       $('clock').textContent = stopwatch ? stopwatchText(snapshot.elapsed) : clockText(remaining);
-      $('clock').classList.toggle('long-clock', stopwatch && snapshot.elapsed >= 3600000);
+      $('clock').classList.toggle('long-clock', $('clock').textContent.length > 5);
       $('clock').setAttribute(
         'aria-label',
         stopwatch ? 'Tiempo transcurrido' : activeSession
           ? 'Tiempo restante'
-          : `Duración: ${state.settings.minutes} minutos. Doble clic para escribir`
+          : `Duración: ${dialState.settings.minutes} minutos. Clic para escribir`
       );
     }
+    const input = durationEditor?.input,
+      draft = input && /^\d{0,4}$/.test(input.value) ? input.value : String(durationEditor?.previous ?? ''),
+      editing = input ? { start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0 } : false;
+    // The native input owns editing; the same recessed segments paint its value and selection.
+    $('clock').style.setProperty('opacity', input && dialRenderer.available ? '0' : '', 'important');
+    dialRenderer.update({ text: input ? draft + ':00' : stopwatch ? stopwatchText(snapshot.elapsed) : clockText(remaining),
+      paused: activeSession?.phase === 'paused', running: Boolean(activeSession), editing });
     const idleProgress = durationDial.sync();
     const progress = activeSession ? (stopwatch ? snapshot.elapsed % 3600000 / 3600000
       : snapshot.elapsed / activeSession.targetMs) : idleProgress;
@@ -62,14 +70,14 @@ export function createSessionView({
     lastProgress = progress;
     $('dial').style.setProperty('--p', String(progress));
     $('head').style.transform = `rotate(${progress * 360}deg)`;
-    $('dial-label').textContent = !activeSession ? (stopwatch ? 'sin límite' : 'min · editar')
+    $('dial-label').textContent = !activeSession ? (stopwatch ? 'sin límite' : '')
       : activeSession.phase === 'paused' ? 'en pausa' : stopwatch ? 'transcurrido' : 'quedan';
     $('dial-label').classList.toggle('editable', (!activeSession && !stopwatch) || Boolean(durationEditor));
     const week = totals(),
       goal = state.settings.dailyGoalMin * 60000;
     $('today-text').replaceChildren(
       'Hoy ',
-      Object.assign(document.createElement('strong'), { textContent: hm(week.amounts[6]) }),
+      Object.assign(document.createElement('strong'), { textContent: hm(week.amounts[6]) + (week.amounts[6] >= 3600000 && Math.floor(week.amounts[6] / 60000) % 60 ? ' min' : '') }),
       (!$('progress-view').hidden && $('history-options').open) ? ` de ${goalText()}` : ''
     );
     $('today-bar').parentElement.hidden = $('progress-view').hidden || !$('history-options').open;
@@ -80,7 +88,7 @@ export function createSessionView({
     const activeSession = state.active,
       active = Boolean(activeSession),
       restoreFocus = !active && Boolean(document.activeElement?.closest('#running-controls'));
-    document.body.dataset.mode = (activeSession || state.settings).mode || 'timer';
+    document.body.dataset.mode = (activeSession || dialState.settings).mode || 'timer';
     for (const button of document.querySelectorAll('button[data-mode]')) {
       button.setAttribute('aria-pressed', String(button.dataset.mode === document.body.dataset.mode));
       button.disabled = active;
@@ -99,20 +107,14 @@ export function createSessionView({
       $('clock').textContent = clockText(state.settings.minutes * 60000);
       $('clock').setAttribute(
         'aria-label',
-        `Duración: ${state.settings.minutes} minutos. Doble clic para escribir`
+        `Duración: ${dialState.settings.minutes} minutos. Clic para escribir`
       );
     }
     $('start').hidden = active;
     $('running-controls').hidden = !active;
     if (restoreFocus) $('start').focus({ preventScroll: true });
     $('pause').textContent = activeSession?.phase === 'running' ? 'Pausar' : 'Continuar';
-    renderSoundSettings();
-    recentObjectives();
-    renderMusic();
-    renderYouTube();
-    renderSoundControl();
     renderClock(snapshot);
-    if (!$('progress-view').hidden) renderProgress();
   }
 
   function animateDial(name) {
@@ -132,10 +134,11 @@ export function createSessionView({
       minutes = Number(value),
       valid = validDuration(value);
     durationEditor = null;
-    if (save && valid) state.settings.minutes = minutes;
-    else if (save && !valid) state.settings.minutes = previous;
+    if (save && valid) setMinutes(minutes);
+    else if (save && !valid) setMinutes(previous);
     const clock = $('clock');
     clock.classList.remove('clock-editor');
+    clock.style.removeProperty('opacity');
     clock.replaceChildren(clockText(state.settings.minutes * 60000));
     clock.removeAttribute('role');
     clock.tabIndex = -1;
@@ -157,6 +160,7 @@ export function createSessionView({
 
   function editDuration() {
     if (state.active || isStopwatch(state.settings) || durationEditor) return;
+    detachDuration();
     const clock = $('clock'),
       editor = document.createElement('span'),
       input = document.createElement('input'),
@@ -190,12 +194,15 @@ export function createSessionView({
           Math.max(1, Math.min(1440, base + (event.key === 'ArrowUp' ? step : -step)))
         );
         input.select();
+        renderClock();
       }
     });
+    for (const type of ['input', 'select', 'keyup', 'click']) input.addEventListener(type, () => renderClock());
     input.addEventListener('blur', () => finishDurationEdit(true));
-    durationDial.sync();
+    renderClock();
     input.focus();
     input.select();
+    renderClock();
   }
 
   function sleepSoon() {
@@ -213,12 +220,18 @@ export function createSessionView({
     sleepSoon();
   }
   function bindDuration() {
+    $('duration-edit').addEventListener('click', editDuration);
+    for (const button of document.querySelectorAll('[data-minutes]')) button.addEventListener('click', () => {
+      if (state.active) return;
+      detachDuration();
+      setMinutes(Number(button.dataset.minutes)); persist(); refresh();
+    });
     durationDial.bind();
     for (const button of document.querySelectorAll('button[data-mode]')) {
       button.addEventListener('click', () => {
         if (state.active) return;
         if (durationEditor) finishDurationEdit(true);
-        state.settings.mode = button.dataset.mode;
+        setMode(button.dataset.mode);
         persist(); refresh();
       });
     }

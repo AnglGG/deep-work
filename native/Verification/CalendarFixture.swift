@@ -50,8 +50,36 @@ final class CalendarFixture: CalendarHandling {
                         calendars: calendars, defaultID: defaultID, previous: request["calendarID"] as? String ?? ""))
                 return
             }
+            if action == CalendarAction.upcoming.rawValue {
+                let id = request["calendarID"] as? String ?? ""
+                guard (fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == id }) else {
+                    throw CalendarSession.failure("el calendario elegido ya no está disponible.")
+                }
+                let events = Array((fake["plannedEvents"] as? [String: [String: Any]] ?? [:]).values)
+                reply(["events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: Date()) as Any? ?? NSNull()])
+                return
+            }
             guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else {
                 throw CalendarSession.failure("sesión no válida.")
+            }
+            if let plan = session["plannedEvent"] as? [String: Any] {
+                let key = plan["eventID"] as? String ?? ""
+                var events = fake["plannedEvents"] as? [String: [String: Any]] ?? [:]
+                if action == CalendarAction.exists.rawValue { reply(["exists": events[key] != nil]); return }
+                guard var event = events[key], event["calendarID"] as? String == plan["calendarID"] as? String,
+                    (fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == plan["calendarID"] as? String })
+                else { throw CalendarSession.failure("el evento previsto ya no existe o no permite cambios; no se creará un duplicado.") }
+                if fake["failSave"] as? Bool == true { throw CalendarSession.failure("falló el guardado de prueba.") }
+                let restoring = action == CalendarAction.delete.rawValue
+                let fields = try CalendarSession.plannedWrite(session, current: event, restoring: restoring)
+                for (key, value) in fields { event[key] = value }
+                events[key] = event
+                fake["plannedEvents"] = events
+                fake["updates"] = (fake["updates"] as? Int ?? 0) + 1
+                saveFake()
+                reply(restoring ? [:] : ["event": ["eventID": key, "externalID": plan["externalID"] as? String ?? "",
+                    "calendarID": plan["calendarID"] as? String ?? "", "writtenStart": fields["start"] ?? "", "writtenEnd": fields["end"] ?? "", "writtenNotes": fields["notes"] ?? ""]])
+                return
             }
             let reference = session["calendarEvent"] as? [String: String] ?? [:]
             let calendarID =

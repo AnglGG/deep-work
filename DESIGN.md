@@ -146,3 +146,83 @@ Cerrar la ventana, terminar la app o suspender el Mac pausa como el temporizador
 Un cierre inesperado recupera un cronómetro que estaba corriendo desde su marca
 de tiempo persistida; una pausa permanece congelada. Los estados antiguos sin
 modo mantienen la recuperación pausada y las reglas del temporizador.
+
+## Reloj y controles táctiles — 21/10/2026
+
+Esta revisión sustituye las decisiones visuales anteriores de aro plano, cifras uniformes y controles sin relieve. Dirección autorizada tras prototipo Monochrome: un objeto central de aluminio mecanizado, cristal oscuro con reflejo iridiscente localizado en el canto, cifras blancas sin segmentos apagados de fondo y botones negros con bisel; CTA blanco en oscuro. Fondo negro con degradado sobrio, sin paisajes, luces ambientales ni paneles añadidos. Se conserva una variante clara basada en los tokens existentes; no se fuerza la apariencia de macOS ni del notch.
+
+La revisión previa fue dual e independiente (A: premium_reviewer, B: premium_builder), 31/40 en A y cero hallazgos del detector de fuente sobre `web/index.html` en B. El scan no midió píxeles ni el runtime WKWebView (sin CDP); no hubo overlay ni app visible. Decisiones posteriores del coordinador: conservar DOM accesible, progreso de sesión, editor real, hápticos, persistencia y recuperación de WebGL; mantener todo el comportamiento de negocio fuera del renderer.
+
+El renderer es un módulo de presentación WebGL1 sin dependencias. Bisel, estrías y marcador giran, iluminación y lectura permanecen fijas. Gesto relativo: agarrar no cambia duración; reagarrar interrumpe el asentamiento desde el ángulo visible. Ajustes relativos hasta 1440 minutos; snap de 5, flechas Shift de 1 y Home/End de 5/180. Editor exacto 1–1440 dentro de la esfera; clic o dobleclic, Intro/Espacio, selección inicial, Enter/blur, Escape, flechas ±1/Shift±5 y CmdEnter conservan el flujo real. Los segundos son secundarios; 100:00 y 1440:00 siguen mostrando todos los minutos. Cronómetro conserva h:mm:ss y puntos de horas completas.
+
+El progreso sigue los snapshots de sesión, con un trazo discreto dentro del cristal y estado explícito de pausa. El canvas es decorativo para accesibilidad; `#clock`, ARIA y controles permanecen en DOM. Si no hay WebGL o se pierde su contexto, aparece el reloj DOM y el editor sigue disponible; al restaurarse se reconstruye la presentación actual. Render bajo demanda, sin bucle en reposo; asentamiento de 130 ms con finalización acotada a 140 ms si una ventana oculta suspende RAF. El finalizador se cancela al reagarrar/perder contexto y nunca cambia minutos.
+
+Botones: respuesta de press inmediata, con sombra y desplazamiento corto; CTA conserva contraste desde el primer frame, sin transición de transparente a claro. Reduced motion elimina desplazamiento y asentamiento. La composición mantiene tamaños 560×660 y 420×520, con separación mínima de 8 px entre CTA y control de audio; audio, historial y Calendario conservan sus controles y datos reales. No se añade el calendario ficticio del prototipo ni se modifica el notch.
+
+Cierre de revisión nativa: el texto secundario claro pasa de `#6b6b6b` a `#616161` para conservar 4,92:1 en el extremo `#e5e5e5` del bisel (antes 4,23:1). Se comprueban ambos extremos de los degradados de controles y fondo. Criterio: `apple-hig-design-review/references/hig/accessibility.md`, «Vision», contraste mínimo de texto pequeño; `motion.md`, «Providing feedback», respuesta breve e interrumpible. Se mantiene la composición aprobada: un reloj protagonista y controles familiares; no se añaden adornos.
+
+## Cristal suave e interacción de botones — 21/10/2026
+
+Ángel elige «Cristal suave» del comparador y pide aplicar ideas de [7 Tiny Tricks That Make Buttons Feel Alive, Liam Hammett](https://www.youtube.com/watch?v=EimqTZUoS2E). Revisados los subtítulos originales y ejemplos visuales del vídeo: [compresión al pulsar, 1:00](https://www.youtube.com/watch?v=EimqTZUoS2E&t=60s), [hover, 1:18](https://www.youtube.com/watch?v=EimqTZUoS2E&t=78s), [estados, 3:39](https://www.youtube.com/watch?v=EimqTZUoS2E&t=219s). Esta decisión sustituye el bisel de los botones de la revisión anterior.
+
+Cápsulas con degradado tenue y un único reflejo superior; sin borde doble ni sombra de botón elevado. Temporizador/cronómetro comparten una cápsula deslizante de 200 ms y dos áreas de clic iguales; el texto y `aria-pressed` cambian inmediatamente. CTA de alto contraste con contorno redondo. Se conservan tamaños y posiciones de la composición nativa. El acabado se dibuja en CSS y no se presenta como el material nativo Liquid Glass.
+
+Del vídeo se aplica una compresión del 2 % al pulsar, con respuesta de 80 ms; un resalte tenue en hover y desplazamiento de 1 px del icono de reproducción; y ancho fijo de Pausar/Continuar para que cambiar de estado no mueva los controles. Se usan los estados reales existentes, sin esperas ni animaciones de carga ficticias. El movimiento reducido elimina compresión, deslizamiento y movimiento del icono, también al mantener pulsado. El foco de teclado conserva su contorno visible.
+
+No se incorporan sonidos de clic a una aplicación de concentración ni vibración móvil a una interfaz de macOS. Los hápticos del dial siguen su implementación anterior. La fuente recomienda elegir las mejoras por contexto, sin aplicarlas todas a cada control (4:56).
+
+## Apariencia elegible — 21/10/2026
+
+Ángel confirma como referencia el diseño claro de la derecha de la entrega anterior y pide poder usarlo en claro y oscuro. Se conserva esa composición y se añade un selector compacto junto a Historial: Claro, Oscuro y Sistema. La preferencia `settings.appearance` se valida y guarda con el estado existente; los estados anteriores siguen el sistema hasta que el usuario elige.
+
+El selector modifica `NSWindow.appearance`, por lo que la ventana y los controles de WebKit usan la misma apariencia. Se reutilizan los tokens y los media queries existentes, sin duplicar temas ni modificar la apariencia de macOS. La selección se restaura antes de cargar el contenido; cambiarla no inicia, pausa ni reinicia sesiones. El encabezado mantiene su comportamiento de concentración y no se oculta mientras el selector tiene foco.
+
+## Próximo evento real — 21/10/2026
+
+La nueva petición de Ángel incorpora el bloque de calendario del prototipo Monochrome (`/tmp/deep-work-monochrome-20261021/concept.html`, `plannedMinutes:90`, inicio ligado y alternativa libre). Se sustituye su contenido simulado por la primera cita con horario del calendario editable elegido en Historial: en curso o dentro de siete días. Se excluyen los eventos de día completo y los registros ya producidos por Deep Work. No se incorpora un organizador ni se crean ejemplos en el producto.
+
+«Conectar» reutiliza la activación explícita existente y su permiso completo; las consultas posteriores nunca solicitan permiso. La tarjeta muestra título como texto, fecha y horario local, duración y alcance del cierre. Ofrece actualizar, estados desconectado/vacío/error y «Empezar». Cuando hay un evento, el botón habitual se llama «Empezar libre», conservando el objetivo que estuviera escrito. Se consulta de nuevo antes de iniciar: un cambio exige revisar la tarjeta; un evento borrado no inicia una sesión obsoleta.
+
+«Empezar» inicia el temporizador real con el título y la duración completa prevista (redondeo al minuto superior, mínimo uno, máximo 1440); no modifica las preferencias libres ni escribe en Calendario. La sesión conserva una copia de las fechas y notas originales y la referencia al evento. Al terminar con Calendario activado se actualizan solo fechas y notas de esa ocurrencia, sin crear otra entrada ni cambiar título, URL, asistentes, ubicación o alarmas. Las notas conservan la planificación y añaden el tiempo efectivo. Deshacer el cierre o borrar su registro recupera las fechas y notas originales; deshacer ese borrado vuelve a aplicar los tiempos reales. La cola existente serializa las compensaciones y persiste reintentos. Si faltan el evento/calendario o hay cambios externos en los campos que se modificarían, se conserva el registro local pendiente sin sobrescribir ni duplicar el evento. Un destino previsto nunca se redirige al cambiar de calendario.
+
+La tarjeta tiene jerarquía secundaria y el mismo vocabulario monocromo. Su espacio se reserva mientras la sesión está activa, con contenido invisible e inerte, para que el reloj no salte al empezar o pausar. Se ajustan las proporciones del reloj y las filas compactas para mantener los controles en 420×520 y 560×660. Se conserva el renderer, la apariencia elegida, el sonido y el notch. La verificación usa exclusivamente el backend de calendario simulado; no acredita permisos, recurrencias o sincronización Google reales.
+
+## Reloj protagonista y bloques de foco — 21/10/2026
+
+Dirección especificada por Ángel: se conserva el reloj de cristal suave y su renderer, y se retira la cabecera de evento. El total diario vive a la izquierda de la barra superior, con unidades explícitas; Historial y el menú de opciones están a la derecha. Apariencia conserva el selector y persistencia existentes dentro del menú, junto a Actualizar calendario y las clasificaciones manuales por evento/serie/título.
+
+El objetivo es un campo visible de fondo sutil. El modo permanece secundario. Una fila compacta sobre el dial muestra únicamente un foco en curso o que empieza dentro de diez minutos; permite descartarlo durante esta ejecución. El título y los minutos restantes preparan el temporizador sin alterar las preferencias libres. Un único CTA inicia el bloque ligado; sin foco dice Empezar. El efecto de actualizar el evento y restaurarlo con Deshacer se explica en el tooltip. Una reunión que solapa la duración elegida o el bloque de foco muestra un aviso bajo el dial y ofrece dejar cinco minutos de margen; con menos de cinco minutos solo informa. Los presets 25/50/90 y Editar minutos reutilizan el editor y las reglas de duración, y se ocultan en cronómetro. Su fila conserva altura al iniciar para mantener el centro del reloj. Durante un solape, el aviso tiene su propia fila; los presets y Editar minutos siguen disponibles en Temporizador. Elegir una duración propia conserva el vínculo con el evento y lo explica en el tooltip del chip. El control de música une reproducción y opciones en un botón dividido.
+
+Se reutilizan renderer, campo, selector, flujo de sesión/calendario/Deshacer, tokens y variantes de controles. Nuevas piezas de responsabilidad acotada: chip de foco, aviso de solape y menú de opciones. No se añaden dependencias ni una dirección visual nueva. Fuente visual: captura WKWebView de la ronda anterior y brief completo de Ángel; no se necesitan alternativas ni nuevas referencias externas. Verificación de esta revisión y límites en RESULTS.md.
+
+
+### Correcciones de la ronda 2
+
+El chip evita repetir el objetivo: «🎯 Bloque del calendario» cuando coincide con el título; el título del evento cuando el usuario escribe otro objetivo. Se ajusta al contenido, centrado sobre el dial y limitado a unos 300 px (260 en compacto). El campo trunca con elipsis al perder foco. Sin foco de calendario, su fila desaparece; en Cronómetro desaparece también la fila vacía de duraciones. Al iniciar/pausar se conserva la geometría con contenido contextual invisible e inerte.
+
+La llegada de un foco no cambia Cronómetro: el selector, ARIA y las cifras conservan ese modo; Empezar bloque inicia un Temporizador ligado y refleja su modo inmediatamente. La llegada, expiración y descarte actualizan los controles completos. Un cambio de título de la misma ocurrencia actualiza únicamente el objetivo todavía sin editar. Los overrides usan calendario e identidad estable (serie, externalID o evento); título solo sin ninguna identidad.
+
+El aviso cuenta minutos completos hacia abajo y descuenta cinco: «en 44 min · Ajustar a 39». Música en silencio sigue siendo un control legible y abre la elección de fuentes; el chevron conserva su acceso propio. Se conservan tokens y familia de cristal, con capturas separadas de reposo y foco de teclado. Fuente de esta corrección: revisión de Astra y decisiones explícitas del coordinador, sin reabrir la dirección visual.
+
+
+## Totales diarios y edición directa — 21/10/2026
+
+Modo Operate, dos cambios acotados aprobados por Ángel. El gráfico existente de
+siete días muestra el tiempo efectivo de cada fecha bajo su inicial, incluidos
+«0 min» en días vacíos. Reutiliza el formato de duración del historial, cifras
+tabulares y color heredado; no añade tarjetas, selectores ni paradas Tab a datos
+estáticos. Las barras anuncian fecha local completa y total. Las cifras incluyen
+todos los registros, aunque la lista esté paginada, y cambian con borrar/deshacer.
+
+La edición de duración conserva los segmentos y las unidades MIN/SEG del reloj.
+El input nativo mantiene edición, selección, teclado y accesibilidad; el renderer
+pinta su borrador, selección y cursor en el mismo cristal. No cambia el estado
+persistido hasta confirmar. Se conservan 1–1440 minutos, segundos fijos, Intro,
+Escape, blur y flechas, y el bloqueo durante sesión o preparación en Cronómetro.
+Sin WebGL se conserva el editor DOM legible. No se añaden dependencias ni un
+segundo sistema de estado.
+
+Referencias de esta revisión: dos capturas proporcionadas por Ángel (editor fino
+con subrayado que se sustituye y reloj de segmentos que se conserva), más las
+capturas WKWebView existentes. Totales visibles en el gráfico elegidos explícitamente
+por el usuario. Las evidencias nuevas y límites están en verification/RESULTS.md.

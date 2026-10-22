@@ -2,7 +2,7 @@ import { AudioActions } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
 import { DEFAULT_YOUTUBE_URL, parseYouTubeList } from './youtube-list.js';
 
-export function createYouTubeView({ state, getPlayback, requestAudio, persist, connect }) {
+export function createYouTubeView({ state, getPlayback, requestAudio, setShuffle, connect }) {
   let editing = false, submitted = false, targetURL = '', localError = '', dismissedError = '';
   function feedback(text) {
     const node = $('youtube-feedback');
@@ -93,9 +93,7 @@ export function createYouTubeView({ state, getPlayback, requestAudio, persist, c
     });
     $('youtube-default').addEventListener('click', () => save(DEFAULT_YOUTUBE_URL));
     $('youtube-shuffle').addEventListener('change', () => {
-      state.settings.youtubeShuffleEnabled = $('youtube-shuffle').checked;
-      requestAudio(AudioActions.shuffleMode);
-      persist();
+      setShuffle($('youtube-shuffle').checked);
     });
     $('connect-youtube').addEventListener('click', connect);
   }

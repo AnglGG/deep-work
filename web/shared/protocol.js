@@ -4,7 +4,8 @@ export const Channels = Object.freeze({
   status: 'status',
   audio: 'audio',
   calendar: 'calendar',
-  haptic: 'haptic'
+  haptic: 'haptic',
+  appearance: 'appearance'
 });
 export const HapticKinds = Object.freeze({ step: 'step', detent: 'detent' });
 export function validHaptic(message) {
@@ -31,7 +32,8 @@ export const CalendarActions = Object.freeze({
   configure: 'configure',
   save: 'save',
   delete: 'delete',
-  exists: 'exists'
+  exists: 'exists',
+  upcoming: 'upcoming'
 });
 export const Commands = Object.freeze({
   open: 'open',
@@ -106,6 +108,7 @@ export const StateKeys = Object.freeze({
   active: 'active',
   calendarDeletions: 'calendarDeletions',
   mode: 'mode',
+  appearance: 'appearance',
   minutes: 'minutes',
   pauseSound: 'pauseSound',
   dailyGoalMin: 'dailyGoalMin',

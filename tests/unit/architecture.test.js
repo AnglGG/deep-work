@@ -10,10 +10,14 @@ const pure = [
   'session/duration-dial.js',
   'session/session-actions.js',
   'progress/progress.js',
+  'progress/progress-actions.js',
+  'state/access.js',
   'sound/sound.js',
   'sound/youtube-list.js',
   'sound/playback-intent.js',
-  'calendar/calendar.js'
+  'calendar/calendar.js',
+  'calendar/calendar-ledger.js',
+  'calendar/session-preparation.js'
 ];
 
 test('pure domain modules do not depend on DOM native bridges or adapters', () => {
@@ -27,6 +31,13 @@ test('pure domain modules do not depend on DOM native bridges or adapters', () =
       );
       assert.ok(pure.includes(target), `${file} imports ${target}`);
     }
+  }
+});
+
+test('session rules actions and clock view accept preparation values without importing calendar policy', () => {
+  for (const file of ['session/session.js', 'session/session-actions.js', 'session/session-view.js', 'session/duration-dial.js']) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotMatch(source, /from\s+['"][^'"]*calendar\//, file);
   }
 });
 
@@ -53,7 +64,7 @@ test('Swift domains never depend on app composition web hosts or verification', 
   const outerTypes = outerFiles.flatMap((file) =>
     [...nativeSource(file).matchAll(/\b(?:class|struct|enum|protocol)\s+(\w+)/g)]
       .map((match) => match[1]));
-  for (const file of ['Audio', 'YouTube', 'Calendar', 'State', 'Notch'].flatMap(nativeFiles)) {
+  for (const file of ['Audio', 'YouTube', 'Calendar', 'State', 'Notch', 'StatusBar', 'Playback'].flatMap(nativeFiles)) {
     const source = nativeSource(file);
     assert.doesNotMatch(source, /\b(?:AppDelegate|WKWebView|WebKit|CommandLine|fakeURL|saveFake|injectVerification)\b|--verify|verifyLifecycle/, file);
     for (const type of outerTypes) assert.doesNotMatch(source, new RegExp(`\\b${type}\\b`), `${file} depends on ${type}`);
@@ -111,4 +122,60 @@ test('web bridge callers use the shared channel and action vocabulary', () => {
     assert.doesNotMatch(source, /(?:requestAudio|changeTrack|calendarRequest)\(['"]/, file);
   }
   assert.match(fs.readFileSync(path.join(root, 'main.js'), 'utf8'), /\? AudioActions\.select : AudioActions\.status/);
+});
+
+
+test('web dependencies stay within their feature or shared contracts and have no cycles', () => {
+  const files = fs.readdirSync(root, { recursive: true }).filter(file => file.endsWith('.js'));
+  const edges = new Map();
+  const migrations = new Set(['sound/sound.js', 'sound/youtube-list.js']);
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    const dependencies = [...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map(([, dependency]) => {
+      const target = path.relative(root, path.resolve(root, path.dirname(file), dependency));
+      assert.ok(files.includes(target), `${file}: missing ${target}`);
+      const owner = file.split('/')[0], destination = target.split('/')[0];
+      assert.ok(file === 'main.js' || owner === destination || destination === 'shared' ||
+        (file === 'state/store.js' && migrations.has(target)), `${file} crosses feature boundary to ${target}`);
+      return target;
+    });
+    edges.set(file, dependencies);
+  }
+  function visit(file, ancestors) {
+    assert.ok(!ancestors.includes(file), `dependency cycle: ${[...ancestors, file].join(' -> ')}`);
+    for (const dependency of edges.get(file)) visit(dependency, [...ancestors, file]);
+  }
+  for (const file of files) visit(file, []);
+});
+
+test('views cannot write persisted state and composition supplies scoped capabilities', () => {
+  for (const file of fs.readdirSync(root, { recursive: true }).filter(file => file.endsWith('-view.js'))) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.doesNotMatch(source, /state(?:\??\.[\w]+|\[[^\]]+\])+\s*(?:=(?!=|>)|\+=|-=|\+\+|--)/, file);
+    assert.doesNotMatch(source, /state\.(?:sessions|calendarDeletions)\.(?:push|pop|splice|shift|unshift|sort|reverse)\(/, file);
+    assert.doesNotMatch(source, /Object\.assign\(state|delete\s+state\./, file);
+  }
+  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+  for (const [factory, scope] of [['createSessionActions', 'session'], ['createProgressActions', 'progress'],
+    ['createSoundPlayer', 'sound'], ['createCalendarClient', 'calendar']]) {
+    assert.match(main, new RegExp(factory + '\\(\\{\\s*state: access\\.' + scope));
+  }
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'calendar/calendar-client.js'), 'utf8'), /state\.(?:sessions|calendarDeletions)/);
+});
+
+test('native provider coordination belongs to Playback and engines remain independent', () => {
+  assert.doesNotMatch(nativeSource('Web/WebBridge.swift'), /LocalAudioController|YouTubeAudioController|usingYouTube/);
+  assert.match(nativeSource('Web/WebBridge.swift'), /playback\.handle\(request\)/);
+  for (const file of nativeFiles('Audio')) assert.doesNotMatch(nativeSource(file), /YouTubeAudioController|PlaybackCoordinator/, file);
+  for (const file of nativeFiles('YouTube')) assert.doesNotMatch(nativeSource(file), /LocalAudioController|PlaybackCoordinator/, file);
+});
+
+
+test('feature views leave rendering other features to the shared composition', () => {
+  const progress = fs.readFileSync(path.join(root, 'progress/progress-view.js'), 'utf8');
+  assert.doesNotMatch(progress, /renderCalendar|calendar-client|calendar-view/);
+  const session = fs.readFileSync(path.join(root, 'session/session-view.js'), 'utf8');
+  assert.doesNotMatch(session, /renderMusic|renderYouTube|renderSound|renderProgress|recentObjectives/);
+  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+  assert.match(main, /function renderProgress\(\)\s*\{\s*renderCalendar\(\);\s*progressView\.renderProgress\(\)/);
 });

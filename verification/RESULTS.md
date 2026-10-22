@@ -1177,3 +1177,473 @@ proveedores: no se atribuye su consumo individual a esta tarea ni se afirma ahor
 
 `git diff --check` → **0**. Los cambios posteriores a la suite solo registran
 evidencia; no cambian producto ni harness.
+
+## 21/10/2026 — Integración del reloj Monochrome y controles táctiles
+
+Rama `codex/deep-work-tactile-design`, desde main limpio. Implementación Astra por petición expresa de Ángel. Revisión previa dual: A (`premium_reviewer`) 31/40, B (`premium_builder`) `impeccable detect --json web/index.html`, retorno0, JSON `[]`, cero hallazgos. B solo fuente: WKWebView no expone CDP, sin overlay ni contraste de píxeles; esta limitación no se confunde con validación nativa. Dirección y decisiones en DESIGN.md.
+
+El renderer WebGL es presentación modular sin dependencias; se conservan editor DOM/ARIA, progreso de sesión, cronómetro/horas, hápticos, puentes, persistencia, historial, sonido y Calendario reales. No se porta ningún mock del prototipo. Se mantiene variante clara y oscura; sin cambios nativos/notch, instalación ni manipulación de estado personal.
+
+Evidencia dirigida inicial, conservando fallos:
+
+- `20261021-084436-353453-6c8cb821`: custom-ready 6 checks, retorno0, primer render WebGL en WKWebView aislada a420×520, 3,83s.
+- `20261021-084728-559771-b1bc136a`: retorno1, 123 checks acreditados; unit67, custom-ready6 y motion18 verdes. Fallos en expectativas antiguas de hint/color, muestra de píxeles demasiado estrecha y finalización RAF suspendida en ventana oculta. Cambios: expectativas actualizadas al diseño autorizado, muestra ampliada, finalizador único140ms cancelable juntoRAF (sin modificar duración).
+- `20261021-084905-101033-d3136e39`: retorno1, 220 checks acreditados; custom34 verde. Fallos concretos restantes: contraste con parser RGB recibiendo hex, rama paused del offset del test, cierre movía esfera1px por borde del botón en reserva de aviso. Corregidos parseo/expectativa y reserva de30px.
+- `20261021-085033-289245-5338a7c5`: retorno1, 719 checks acreditados; premium-dial233 y appearance454 verdes, incluidas capturas claras/oscuras, edición1440 y pérdida/restauración real del contexto con `WEBGL_lose_context`. Stopwatch señaló borde superior del formulario compacto0,5px fuera del espacio; ajuste de fila produjo otro fallo dirigido en running.
+- `20261021-085221-095505-a83ae424`: retorno1, stopwatch44 checks acreditados, fallo de margen de controles en running; resuelto manteniendo fila46px y reduciendo gaps compactos a7px (sin reducir reloj/lectura).
+
+La verificación usa bundles, estado y preferencias aislados, WKWebView efímera, ventanas ocultas, audio silenciado y servicios simulados. No acredita VoiceOver real, fluidez/FPS, escucha física ni servicios EventKit/YouTube reales. El contexto perdido sí se ejercita en el contexto WebGL nativo; contraste/lectura se complementan con inspección de PNG, no se deducen solo de compilar.
+
+
+### Cierre tras reanudación de T3
+
+- `20261021-085322-654618-00021cba`: stopwatch → **0**, 304 checks, 16,97 s; corregidos los márgenes compactos de la ronda anterior.
+- `20261021-085427-629878-64f07450`: ejecución previa interrumpida por el reinicio; sin `summary.json`, no cuenta como pasada completa.
+- Corrección final de contraste: `--muted` claro `#616161` sobre el extremo `#e5e5e5` de los controles → **4,92:1**, frente a 4,23:1 anterior. Appearance comprueba ahora ambos extremos de los degradados de controles y fondo.
+- `zsh scripts/verify.sh --jobs 2` → **1**, run `20261021-085855-685910-3d4a3b66`, 305,71 s, 1448 checks acreditados, `sourcesUnchanged:true`. Quince grupos verdes; core detuvo su primer escenario por exigir el antiguo texto visible «min · editar». Se conserva el rojo y se actualiza la expectativa a la ayuda accesible aprobada, comprobando además que el clic abre y selecciona el editor real. La aserción de gris claro se alinea con el token revisado.
+- `zsh scripts/verify.sh core --jobs 1` → **1**, run `20261021-090417-874454-15ce35a0`, 28,47 s, 33 checks acreditados. Smoke pasó; restore aún exigía el antiguo fondo plano del CTA. Se actualiza para comprobar degradado y texto según apariencia. Revisados los otros seis escenarios de core: no contienen expectativas del acabado sustituido. Sin cambios de producto tras la ejecución completa.
+
+Inspección visual propia de capturas WKWebView del run `20261021-085855-685910-3d4a3b66`: preparación oscura normal y clara compacta (`appearance/matrix/`), 1440 minutos y su editor oscuro compacto (`premium-dial/dial-matrix/`), cronómetro con horas oscuro compacto (`stopwatch/stopwatch-matrix/`). El reloj conserva el relieve y el canto iridiscente aprobado, lectura completa y separación de controles. Es juicio visual, no certificación HIG ni ensayo humano de tacto/FPS/VoiceOver.
+
+Auditoría de 102 informes WKWebView del run completo: sin activación, status item invisible, audio nativo silenciado y ganancia cero; `isolation-audit.json`. Los snapshots del notch tienen su propia aserción fuera de pantalla. `codesign --verify --deep --strict 'build/Deep Work.app'` → **0**; `codesign -dvv` confirma **Apple Development: Ángel Gallego (FYT3CY62ZP)**. No se modificaron archivos nativos, notch, app instalada, estado personal, permisos ni llavero. Servicios externos simulados; AVAudioPlayer real silenciado.
+
+- `zsh scripts/verify.sh core --jobs 1` → **0**, run `20261021-090513-744305-fc087b5d`, **110 checks**, 53,12 s, `sourcesUnchanged:true`. Pasan los ocho escenarios de sesión/restauración.
+- Cobertura final acumulada: **16 grupos, 1558 checks** (1448 de los quince grupos verdes del run completo + 110 del core corregido). No se presenta como una única ejecución completa verde. Solo se cambiaron expectativas del harness después del run completo; no hubo nuevos cambios de producto. Antes de integrar en main sigue siendo obligatoria una ejecución completa con retorno 0. Rama de trabajo y build firmada entregadas; sin merge, push ni instalación.
+- `git diff --check` → **0**. Revisión final de código y diseño: sin hallazgos bloqueantes pendientes identificados en este alcance; se conserva la separación entre presentación 3D y datos/puentes reales. No se repitió la revisión independiente del prototipo: este cierre es la revisión propia de su integración nativa.
+
+
+### Instalación solicitada al cerrar la entrega — 21/10/2026
+
+Tras señalar Ángel que faltaba sustituir la app, instalada la build verificada en `~/Applications/Deep Work.app`. Fingerprints de producto idénticos al run completo `20261021-085855-685910-3d4a3b66`; copia mediante `ditto`, verificación de firma y comparación SHA-256 de todos los archivos antes y después del reemplazo → **0**. Conservada la versión anterior en `~/Library/Application Support/Deep Work Backups/20261021-111518/Deep Work.app`, con `installation.json`. El proceso existente (PID 18696) sigue vivo; no se abrió, cerró ni reinició la app, ni se escribió su estado. La interfaz nueva se cargará al cerrar y volver a abrir la aplicación.
+
+
+## 21/10/2026 — Arco transitorio al cambiar a cronómetro
+
+Reproducido el fallo comunicado por Ángel con las transiciones reales en `motion.js`, retirando `html.verify`. El path SVG heredaba el progreso de preparación del temporizador y lo interpolaba al cambiar a cronómetro; la matriz de capturas anterior desactivaba las transiciones y ocultaba ese estado intermedio.
+
+- Antes de corregir: `zsh scripts/verify.sh motion --jobs 1` → **1**, `20261021-091742-967941-6ad45e2d`, 3,28 s. Dos cambios de modo: offset observado **0,75** inmediatamente, a 40 ms y tras otros 160 ms; debería ser 1 (vacío). Una WKWebView oculta puede suspender el avance de la animación: se acredita el estado residual, no su duración visual exacta.
+- Corrección acotada a una regla CSS: cronómetro sin sesión activa fija `stroke-dashoffset:1` y `transition:none`. Durante la sesión mantiene la animación de progreso existente.
+- Después: `zsh scripts/verify.sh unit motion stopwatch premium-dial --jobs 2` → **0**, `20261021-091758-784086-2f597502`, **623 checks**, 31,23 s, `sourcesUnchanged:true`. Las seis muestras del cambio de modo devuelven **1**. Se conservan giro, edición, pausa, vueltas por hora y movimiento reducido.
+- Instalada la build firmada en `~/Applications/Deep Work.app`; firma y SHA-256 de todos los archivos coinciden con la build probada. Copia anterior en `/Users/angelgallegogueto/Library/Application Support/Deep Work Backups/20261021-111848/Deep Work.app`. No se abrió ni cerró la aplicación; sin cambios en estado personal, permisos, notch ni servicios reales. El arreglo se carga al volver a abrir la app.
+
+
+## 21/10/2026 — Lectura limpia de cifras
+
+Ángel indica que las cifras se confunden con los segmentos del fondo. Se dejan de dibujar los segmentos apagados de cada dígito; quedan solo los trazos del valor actual. Sin cambios de fuente, tamaño, brillo en pausa, edición, cristal ni aro.
+
+`zsh scripts/verify.sh custom-ready premium-dial stopwatch --jobs 2` → **0**, run `20261021-091914-172692-ee70b9c6`, **543 checks**, 32,41 s, `sourcesUnchanged:true`. Inspeccionadas las capturas nativas `custom-ready/custom-ready/custom-ready.png` (45:00) y `premium-dial/dial-matrix/dark-compact-long/premium-dial-appearance.png` (1440:00): sin trazos apagados ni recortes. Comprobación visual propia, no ensayo humano de legibilidad.
+
+Instalada la build probada; firma y SHA-256 de todos los archivos verificados. Copia previa: `/Users/angelgallegogueto/Library/Application Support/Deep Work Backups/20261021-112006/Deep Work.app`. No se abrió ni cerró la app, ni se alteraron datos personales o permisos. No se repitieron grupos ajenos al cambio visual del renderer. `git diff --check` → **0**.
+
+## 21/10/2026 — Botones de cristal suave
+
+Ángel elige la propuesta «Cristal suave» y aporta el vídeo de Liam Hammett (`EimqTZUoS2E`). Investigación mediante subtítulos públicos originales y fotogramas locales de los ejemplos de press, hover y estados. Cambios: cápsulas y reflejo sutil, selección deslizante, compresión al pulsar, reacción pequeña del icono de play y ancho estable de Pausar/Continuar. Sin librerías, sonidos de clic ni cambios de lógica de sesión.
+
+- `zsh scripts/verify.sh unit appearance motion stopwatch core --jobs 2` → **0**, run `20261021-092728-404196-fe201985`, **996 checks**, 101,48 s, `sourcesUnchanged:true`.
+- Cobertura añadida: contraste de los extremos del degradado seleccionado y del CTA también pulsado; alineación de la cápsula con el modo seleccionado; ancho/posición idénticos tras Pausar/Continuar; movimiento reducido elimina compresión y transición del selector. El press de reduced motion usa una copia idéntica de la hoja con `:active` sustituido por atributo de verificación, porque la ventana oculta no recibe interacción global.
+- Inspección propia de los PNG nativos: oscuro normal y claro compacto en preparación, y editor de YouTube oscuro compacto. Texto completo, contraste legible, controles redondeados y ausencia de desbordamiento. El CTA Guardar de YouTube conserva su contraste propio, sin heredar el degradado secundario.
+- La verificación no acredita tacto humano, FPS ni VoiceOver real. Se mantienen ventanas ocultas, audio silenciado, estado aislado y servicios externos simulados; la app instalada no se abre ni se cierra.
+- Cierre completo requerido por `docs/TESTING.md`: `zsh scripts/verify.sh --jobs 2` → **0**, run `20261021-092928-164427-84caa472`, **1593 checks en los 16 grupos**, 368,64 s, `sourcesUnchanged:true`. Sin cambios de producto entre la pasada dirigida y la completa.
+- Instalada la build probada en `~/Applications/Deep Work.app`. `codesign --verify --deep --strict` y SHA-256 de todos los archivos coinciden con la build; firma estable **Apple Development: Ángel Gallego (FYT3CY62ZP)**, equipo P8S62G64UF. Copia anterior: `/Users/angelgallegogueto/Library/Application Support/Deep Work Backups/20261021-113553/Deep Work.app`, con manifiesto `installation.json`. Instalación → **0**, sin abrir, cerrar ni reiniciar la app. El acabado se carga al volver a abrirla. Sin escritura de estado personal, permisos ni llavero. `git diff --check` → **0**; sin commit, merge ni push.
+
+## 21/10/2026 — Selector de apariencia
+
+Se conserva el diseño claro elegido por Ángel y su variante oscura. Selector accesible junto a Historial con Claro/Oscuro/Sistema, estado validado `settings.appearance` y aplicación mediante `NSWindow.appearance`. La preferencia se restaura antes de cargar WebKit; los estados anteriores mantienen Sistema hasta elegir. No cambia preferencias de macOS ni añade un segundo juego de tokens CSS.
+
+- `zsh scripts/verify.sh unit --jobs 1` → **0**, `20261021-094105-859333-2f8f2bfe`, **68 checks**, 1,61 s. Persistencia/migración de las tres opciones y rechazo de valores inválidos.
+- `zsh scripts/verify.sh appearance-choice appearance motion --jobs 2` → **0**, `20261021-094147-246660-7956c6a6`, **541 checks**, 42,79 s, `sourcesUnchanged:true`. Compilación Swift y firma estable correctas.
+- Nuevo grupo `appearance-choice`: cambio claro/oscuro sobre ventanas nativas configuradas en ambos temas, retorno al sistema, sesiones corriendo/pausadas intactas, geometría estable, selector enfocable y sin desbordamiento compacto, y reinicio real del proceso aislado con restauración de Claro e historial.
+- Inspección propia del PNG `appearance-choice/choice-dark/appearance-choice.png`: Claro sobre ventana originalmente oscura, composición compacta conservada y selector junto a Historial. Las pruebas usan ventanas ocultas, estado aislado, audio silenciado y servicios simulados. No acreditan navegación humana completa con VoiceOver ni interacción global con el menú desplegable.
+- Pasada completa: `zsh scripts/verify.sh --jobs 2` → **0**, `20261021-094241-566800-c6b808ec`, **1640 checks / 17 grupos**, 365,91 s, `sourcesUnchanged:true`. Incluye nuevo selector, reinicio, contraste, sesión, reloj, audio, calendario y políticas nativas.
+- Instalada la build verificada: firma estable y SHA-256 de todos los archivos coinciden. Copia anterior en `/Users/angelgallegogueto/Library/Application Support/Deep Work Backups/20261021-114851/Deep Work.app`, con `installation.json`. Reemplazo → **0**, sin abrir/cerrar la app ni alterar estado personal, preferencias de macOS, permisos o llavero. `git diff --check` → **0**. Sin commit, merge ni push.
+
+## 21/10/2026 — Próximo evento y comienzo desde un bloque previsto
+
+Implementación sobre el trabajo anterior sin reset, commit, merge ni push. Propuesta contrastada con el prototipo Monochrome local y mensajes acotados del hilo `b6fa00f7-fb98-4195-8d1d-6c316f3ee718`: título/duración del bloque, alternativa libre y un único evento actualizado al cierre. Nuevo `upcoming` en el contrato JS/Swift, lectura del calendario elegido, inicio sin escritura externa, planificación persistida, actualización/compensación del evento original y conflictos pendientes sin duplicar. Backend falso sin eventos por defecto; los ejemplos solo se inyectan en las pruebas.
+
+Iteración dirigida (fallos conservados):
+
+- Build incremental nativa → **0**, firma de desarrollo estable.
+- `verify.sh unit calendar --jobs 1`, `20261021-100136-965691-04505525` → **1**, 110 checks. La prueba existente de reinicio detectó una petición adicional al apagar/encender rápidamente: tras esperar la actualización de apagado se releía el estado mutable. Corregido para decidir por el argumento original `enabled`.
+- `verify.sh calendar --jobs 1`, `20261021-100206-621043-7e5fd1ed` → **1**, 57 checks; el nuevo inicio rechazaba snapshots idénticos por comparar el orden JSON de claves de diccionarios Swift. Cambiado a comparación explícita de campos. Esta ejecución también coincidió con cambios de fuentes y no es evidencia final.
+- `verify.sh calendar native-policy --jobs 1`, `20261021-100440-553073-63d28c9a` → **1**, 139 checks; flujo próximo-evento y restauración verdes, `native-policy` 53 checks verdes; la nueva comprobación de separación de audio exigió ajustar la composición.
+- `verify.sh calendar --jobs 1`, `20261021-101114-411220-e0a5f928` → **1**, 96 checks; flujo y apariencia normal verdes, separación compacta pendiente. Se acortó la explicación sin quitar el alcance del cierre ni Deshacer. PNG reales inspeccionados en las tres últimas ejecuciones, sin activar ventanas.
+
+Cobertura nueva: filtrado de eventos, texto seguro, inicio/revalidación/doble clic, preferencias libres, ausencia de escrituras al inicio, actualización sin duplicados, conservación de campos ajenos, cierre/borrado/deshacer, cambios externos, evento ausente, fallo/reintento, sesión ligada tras reinicio y cuatro vistas claro/oscuro × normal/compacta con foco emulado usando las reglas reales. Políticas Foundation prueban también planificación original, idempotencia y fechas normalizadas a segundos. No se consulta EventKit personal ni se solicitan permisos del sistema.
+
+- `zsh scripts/check.sh --dry-run` → **0**, selección conservadora de los 17 grupos. `zsh scripts/check.sh` → **0**, pasada completa `20261021-101220-274644-c1a684fa`, **1717 checks / 17 grupos**, **373,42 s**, `sourcesUnchanged:true`. PNG de Próximo evento oscuro/compacto inspeccionado: título largo truncado, reloj y ambas acciones caben; la captura reveló que la prueba debía esperar al fin de sincronización antes de comprobar el foco (se añadió esa espera).
+- Revisión posterior: se completó la tolerancia inferior a un segundo también en la resolución de la ocurrencia nativa, compartiendo el comparador seguro con la política de escritura. Motivo de la nueva pasada completa final: la búsqueda usaba igualdad textual pese a que la política ya toleraba normalización de milisegundos por el proveedor. Las fechas inválidas se rechazan. No se alteró el resto del flujo tras la pasada anterior.
+
+- `zsh scripts/verify.sh --jobs 2`, `20261021-101855-399781-9c91e4a7` → **1** pese a **1722 checks verdes / 17 grupos**, 377,36 s: `sourcesUnchanged:false`. Las fuentes de app y build coinciden exactamente con las huellas del resumen; la invalidación la causó editar las dos pruebas de espera/fechas después de que el runner capturara la huella del harness, antes de que esas pruebas arrancaran. No se modifica el resultado ni se instala con ese resumen. Se elimina la consulta automática al recibir foco (el propio foco de la prueba disparaba una recarga y capturaba controles desactivados); quedan el refresco periódico, el explícito, los cambios de destino y la revalidación obligatoria antes de empezar. Nueva pasada con fuentes y harness congelados.
+
+Cierre final:
+
+- `zsh scripts/verify.sh --jobs 2` → **0**, `20261021-102558-755549-465ca915`, **1722 checks / 17 grupos**, **366,72 s**, `passed:true`, `sourcesUnchanged:true`. Todos los grupos verdes, incluidos Calendario **178** y políticas nativas **55**. Fuentes y harness congelados durante esta ejecución.
+- Inspección visual propia de PNG finales `calendar/upcoming-light-normal/upcoming-appearance.png` y `calendar/upcoming-dark-compact/upcoming-appearance.png`: lectura, título largo truncado, foco visible, dos acciones diferenciadas, controles habilitados y separación de audio. La matriz automatizada cubre los cuatro tamaños/temas. Solo app macOS: no se declara verificación móvil.
+- Reemplazo autorizado → **0**, receta `/tmp/deep-work-install-upcoming.py` actualizada al run final. Firma `Apple Development: Ángel Gallego (FYT3CY62ZP)`, Team `P8S62G64UF`; huellas de fuentes, codesign estricto y SHA-256 de todos los archivos coincidentes entre build, staging e instalada. Copia anterior: `/Users/angelgallegogueto/Library/Application Support/Deep Work Backups/20261021-123226/Deep Work.app`, manifiesto `installation.json` junto al bundle. Sin abrir/cerrar/matar la app ni escribir el estado personal. Sin commit/merge/push.
+
+⚠️ DEGRADED: single-context (instrucción explícita de no usar más subagentes).
+
+Cierre abreviado de Impeccable `critique`/`audit`, aplicado tras recibir el flujo de diseño actualizado. Fuente: skill existente `/Users/angelgallegogueto/Developer/t3-workspaces/.agents/skills/impeccable/SKILL.md` y referencias `critique.md`, `audit.md`. `context --target web/calendar/calendar-view.js` ejecutado con el motor ya instalado, sin descargar dependencias; no hay PRODUCT.md y el alcance sigue la dirección existente documentada, sin iniciar un rediseño. `reference-to-design` localizado y leído en `~/.codex/skills/reference-to-design/SKILL.md`; no se abren alternativas para una dirección ya elegida.
+
+Crítica visual basada en los PNG anteriores antes del detector: jerarquía secundaria para la cita y principal para el reloj; diferencia explícita entre iniciar el bloque previsto y empezar libre; texto largo truncado sin empujar el botón; explicación del efecto de terminar y Deshacer. Sin bloqueos visuales observados en ese alcance. Se reutilizan tokens de color, controles, renderer y lógica de sesión; la tarjeta tiene responsabilidad propia, sin biblioteca ni componente universal añadido.
+
+Auditoría mecánica: `impeccable detect --json web/index.html web/calendar/calendar-view.js web/style.css` → **0**, resultado `[]` (conservado en `/tmp/deep-work-upcoming-design-audit.json`). Es análisis de fuentes, no contraste de píxeles: WKWebView no ofrece CDP. Las pruebas reales de WKWebView aportan foco de página, reglas de foco emuladas en ventana oculta, overflow, variantes y flujos; no equivalen a VoiceOver ni a una auditoría AA completa. El escáner sin hallazgos no acredita calidad visual por sí solo. Sin acceso a EventKit personal, permisos reales, Google o recurrencias reales. Questions skipped: dirección ya aprobada, entrega de implementación y petición explícita de bajo consumo.
+
+## Reloj protagonista y bloques de foco — 21/10/2026
+
+Encargo `deepwork-focus-redesign`, inicio de medición `2026-10-21T16:39:18Z`. Implementación en un único contexto, por petición expresa, sin delegación, commit, merge ni push. Se conservan los cambios preexistentes de las rondas anteriores.
+
+Cambios de esta ronda:
+
+- `web/index.html`, `web/style.css`: retirada de cabecera/divisor/CTA de evento; total diario en la barra superior; Historial y menú de opciones; campo de objetivo visible; chip compacto con fin del bloque; aviso de reunión, presets y edición explícita; Música como control dividido. El dial conserva cristal, renderer y proporciones; 244 px en compacto, hasta 300 px en normal. Las filas del contexto y los controles mantienen geometría al iniciar/pausar/cerrar. `DESIGN.md` registra la dirección especificada por Ángel.
+- `web/calendar/calendar.js`: clasificación pura con exclusiones, prioridades, override por calendario + serie/título, descarte por ocurrencia, minutos restantes desde ahora/inicio futuro, selección de foco y aviso de solape con cinco minutos de margen. `calendar-client.js` recibe el conjunto de eventos; `calendar-view.js` presenta contexto/override y conserva descartes en memoria durante esta ejecución.
+- `native/Calendar/calendar.swift`: devuelve eventos y evidencias de calendario, propiedad, invitados, ubicación, cancelación y rechazo; conserva el camino existente de actualización/restauración de una ocurrencia. `native/Verification/CalendarFixture.swift` expone la misma colección con backend en memoria.
+- `web/main.js`, `web/session/session-actions.js`, `session-view.js`, `duration-dial-view.js`: inicio único con revalidación; preparación de foco sin cambiar preferencias libres; duración restante, campo precargado y dial bloqueado para un bloque ligado; presets reutilizan estado/editor; total diario con «min». `dial-renderer.js`: MIN/SEG más legibles. `web/sound/sound-view.js`: Música para las fuentes musicales. `web/state/store.js`: saneamiento de overrides persistidos.
+- Unitarias en `tests/unit/calendar.test.js` y `session-actions.test.js`: clasificación, exclusiones, videollamadas, precedencia, override entre ocurrencias/serie/título, duración restante/futura/límites, solape/margen, estados del CTA y preferencias libres al iniciar foco. Suites `verification/upcoming*.js`, `appearance-choice.js`, `simplify-appearance.js`, `custom-session.js`, `stopwatch-appearance.js` y matriz de `groups.py` adaptadas al nuevo contrato.
+
+Métodos aplicados: `angl-development`, search-first sobre los dominios existentes, verificación por impacto y verification-loop; Impeccable context antes de editar, craft-floor, crítica y auditoría de acabado. Se usa la dirección visual completa del encargo y las capturas WKWebView previas como referencia: no se reabre la elección de diseño ni se añaden dependencias. Sin PRODUCT.md; refinamiento acotado del sistema existente.
+
+Diagnóstico y correcciones: la primera suite completa `20261021-164353-130546-c385d7fc` falló (675 checks acumulados, 387,68 s) con fuentes/harness modificados durante el diagnóstico; no es evidencia de cierre. Se corrigieron solape de CTA/audio, altura desigual de CTA/controles y línea de confirmación, y expectativas antiguas que prohibían presets o fijaban 48 px de cabecera. Pasadas dirigidas: `20261021-164729-219770-c9c9657a` aportó 293 checks verdes de calendario y 233 de dial; `20261021-164916-567048-006c9128`, 472 de apariencia; ambas se consideran diagnósticas por cambios posteriores. `20261021-165037-490371-91ed8fe4`: unit 74 y custom 34 verdes; se corrigió después la expectativa de cabecera del cronómetro. La ejecución `20261021-164956-799288-201baa2d` se detuvo al detectar esas expectativas obsoletas para no continuar una suite invalidada: solo su runner y copias aisladas; la app instalada quedó intacta.
+
+Auditoría mecánica final: `impeccable detect --json web/index.html web/style.css web/calendar/calendar-view.js web/session/session-view.js` → 0, informe `/tmp/deepwork-focus-design-audit.json`. Un warning `nested-cards` se considera falso positivo tras inspección: `.focus-slot` es una fila sin superficie que contiene el chip, no una tarjeta dentro de otra. Crítica propia de la jerarquía: un solo CTA, reloj como elemento mayor, contexto de una línea, campo reconocible, tiempo final separado del título largo para evitar truncarlo. El control dividido usa la familia de cristal existente. Auditoría de fuentes, no píxeles mediante CDP: WKWebView no lo ofrece. Las pruebas comprueban temas, contraste CSS, foco de página, overflow, movimiento reducido y geometría; no se declara certificación AA completa ni sesión de VoiceOver.
+
+Límites de integración: pruebas con EventKit simulado y WKWebView real oculto. Sin permisos ni calendarios personales, llamadas Google reales, recurrencias reales, audio/YouTube real, VoiceOver o tacto/háptica real. EventKit no expone el campo `eventType` de Google: la prioridad `focusTime` está implementada y probada cuando el payload lo contiene; el adaptador EventKit aporta el resto de evidencias, y siguen disponibles calendario Foco/Focus, título 🎯 y override. No se añade una integración Google API con credenciales. No se usó ratón/teclado global ni se activó ninguna app.
+
+Revisión funcional antes del cierre: se añadió un caso de reunión con segundos residuales. El aviso sigue redondeando la distancia para leerla en minutos, pero la duración ofrecida se redondea hacia abajo y deja **al menos** cinco minutos reales; si faltan 44 min 30 s, ofrece 39, no 40. Regresión en unitarias y comprobación de fecha real en la interacción de la matriz. La pasada `20261021-165123-524429-6ab64591` se detuvo por esta corrección tras tener verdes unit, apariencia, YouTube, dial, elección de tema, movimiento, custom-ready, políticas, notch, core, cronómetro y audio; no se instala una pasada invalidada. Nueva ejecución completa: `20261021-165637-700937-6a3ae4c4`.
+
+La pasada `20261021-165637-700937-6a3ae4c4` terminó en verde: **1842 checks / 17 grupos**, **388,39 s**, `passed:true`, `sourcesUnchanged:true`. No se instaló: la inspección de sus seis capturas compactas encontró que el aviso de reunión, aunque presente en DOM, quedaba bajo el CTA al coexistir con presets en una fila de altura fija. Se corrigió para que el aviso ocupe temporalmente esa fila durante el solape; el dial y el CTA conservan posición. Se añadió una aserción de geometría del aviso entre dial y CTA, y las capturas del estado vacío esperan la expiración real de la confirmación. Se exige de nuevo la suite completa para esta corrección visual; el verde anterior no se presenta como evidencia de la versión final.
+
+
+Cierre final de la versión instalada:
+
+- `zsh scripts/verify.sh --jobs 2` → **0**, run **`20261021-170406-764287-5fdff9c9`**, **1850 checks / 17 grupos**, **404.53 s**, `passed:true`, `sourcesUnchanged:true`. Unit **74**, apariencia **472**, elección de tema **46**, dial **233**, cronómetro **324**, calendario **301**; resto de grupos verdes en `summary.json`. Fuentes y harness congelados durante esta ejecución.
+- `git diff --check` → **0**. Sin commit/merge/push. Se conserva el trabajo preexistente.
+- Matriz final: **12 PNG**, tres estados × dos temas × dos tamaños (420×520 y 560×660), en `verification/runtime/20261021-170406-764287-5fdff9c9/calendar/upcoming-{light,dark}-{compact,normal}-{focus,meeting,empty}/upcoming-appearance.png`. Manifiesto con rutas absolutas y SHA-256: `verification/runtime/20261021-170406-764287-5fdff9c9/focus-redesign-captures.json`. Inspección propia de los seis compactos del run verde previo y sus correcciones en la dirigida `20261021-170433-459974-16cd725c` (**301 checks**, `sourcesUnchanged:true`), y de los PNG finales `dark-normal-meeting`, `light-normal-focus`, `light-compact-empty`, además del menú de apariencia final. El aviso se ve bajo el dial, el título largo no oculta la hora final, no se observan recortes ni solapes en lo revisado; no se atribuye una prueba manual de VoiceOver. La interacción real en WKWebView oculto cubre iniciar foco, terminar/Deshacer, descarte, actualización, override/restauración tras reinicio, ajuste de reunión y comienzo libre con preset. Los informes verifican `becameActive:false`, menú nativo oculto y salida silenciada.
+- Instalada: `/Users/angelgallegogueto/Applications/Deep Work.app`. Backup: `/Users/angelgallegogueto/Library/Application Support/Deep Work Backups/20261021-191116/Deep Work.app`. Manifiesto: `/Users/angelgallegogueto/Library/Application Support/Deep Work Backups/20261021-191116/installation.json`. Receta `/tmp/deep-work-install-focus-redesign.py` → **0**. Firma `Apple Development: Ángel Gallego (FYT3CY62ZP)`, Team `P8S62G64UF`; codesign estricto y hashes de todos los archivos coinciden entre build, staging e instalada; huellas de fuentes coinciden con el run. Sin abrir, cerrar ni matar la app instalada, sin escribir su estado personal.
+- Medición ejecutada → **0**, intervalo **2026-10-21T16:39:18Z–2026-10-21T17:11:29Z**, etiqueta `deepwork-focus-redesign`, resultado `passed`. JSON: `/Users/angelgallegogueto/.t3/usage-audits/deepwork-focus-redesign.json`. **Límite del medidor:** detecta cero sesiones/generaciones Codex de esta implementación y registros Claude concurrentes/de coordinación; no permite atribuir el consumo de este trabajo ni afirmar ahorro. Solo telemetría local, caché/tokens no equivalen a cuota.
+
+
+## Reloj protagonista — correcciones R2 — 21/10/2026
+
+Inicio UTC: `2026-10-21T17:15:37Z`; etiqueta `deepwork-focus-redesign-r2`. Trabajo sobre el diff anterior, sin commit/merge/push ni delegación; aplicación instalada intacta durante las pruebas. Skills consultadas: angl-development (flujo, calidad, impacto, UI, comprobaciones reales), verification-loop, Impeccable (context, craft-floor, polish, critique, audit), Ponytail. Impeccable context ejecutado una sola vez; dirección ya aprobada, PRODUCT.md ausente sin bloquear un arreglo acotado.
+
+Correcciones 1–11: overrides por identidad sin propagación entre series homónimas; solape también frente al fin de foco; tick con render de controles al cambiar preparación y Cronómetro conservado hasta iniciar bloque; presets/editor disponibles con foco/reunión y duración propia ligada al evento; 🎯 en cualquier posición; título actualizado sin pisar un objetivo editado; chip sin duplicar objetivo, ancho de contenido y elipsis; filas ausentes colapsadas y geometría estable al iniciar/pausar; minutos completos coherentes con margen; Música legible/operable en silencio; matriz con reposo, foco teclado y música reproduciéndose de forma silenciada.
+
+Intentos diagnósticos conservados: `20261021-171809-022661-4c5cc7e5` → 1 (164 checks, 15,31 s), selector de la nueva prueba encontraba `body[data-mode]` en vez del botón: corregido a `button[data-mode]`. `20261021-171907-104118-b97a2193` → 1 (252 checks, 16,48 s), coexistencia foco/reunión detectó separación insuficiente CTA/audio: la fila de estado vacía cede su espacio al aviso adicional. No se instalaron estas versiones.
+
+
+Pasada dirigida previa al acabado final: `zsh scripts/verify.sh calendar --jobs 2` → **0**, `20261021-172027-819509-cef5bfde`, **961 checks**, 187,97 s, `sourcesUnchanged:true`. Incluye 40 capturas y recorridos: foco, reunión, ambos, vacío y música × claro/oscuro × normal/compacto × reposo/teclado. Después se acercó seis píxeles el chip al dial y se añadieron aserciones de elipsis, ausencia de filas vacías, contraste y encuadre final, además del nombre accesible de la duración precargada; requiere la pasada completa final.
+
+⚠️ DEGRADED: single-context (prohibición explícita de delegar). Acabado Impeccable en el hilo; no se declara una revisión independiente. Critique-storage no tiene snapshot vigente para `web/calendar/calendar-view.js` (salida 2). Juicio propio sobre los PNG WKWebView de la dirigida: jerarquía del reloj y CTA clara; chip evita repetir el campo; foco/reunión/presets caben también en compacto; campo largo muestra elipsis; Música legible en reposo y habilitada. Se corrigió la separación CTA/audio encontrada. Heurísticas, alcance local: visibilidad 3, lenguaje 4, control 4, consistencia 4, prevención 3, reconocimiento 4, eficiencia 3, minimalismo 4, recuperación 3, ayuda 3 (**35/40**, juicio del modelo). Preguntas omitidas: dirección y decisiones completas ya aprobadas en el encargo.
+
+Audit de fuentes final: `impeccable detect --json web/index.html web/style.css web/calendar/calendar-view.js web/session/session-view.js` → **0**, `/tmp/deepwork-focus-r2-design-audit.json`. Un warning `nested-cards`, falso positivo contrastado con código y render: `.focus-slot` es un contenedor de alineación transparente, sin superficie o elevación; contiene el chip. Sin detector de píxeles/CDP (WKWebView no lo soporta). Auditoría local: accesibilidad 3/4 (contraste y foco de página automáticos, sin VoiceOver); rendimiento 3/4 (render de controles solo al cambiar preparación; sin perfil FPS); temas 4/4; adaptación 3/4 (dos tamaños macOS, no móvil); integridad 4/4 (**17/20**, juicio con límites). No se interpreta el detector como certificación AA.
+
+
+La primera pasada completa R2 `20261021-172341-083091-896a198b` → **1**, **1889 checks**, 397,81 s. Todos los grupos salvo Calendario verdes; Calendario se detuvo en «Long title fits chip» del compacto: el acercamiento final de −6 px hacía que la caja del chip invadiera 5 px la caja transparente del dial. Se retiró ese margen negativo; se conserva la separación del grid (1 px compacto, 8 px normal). No se instaló la ejecución fallida. Nueva suite completa con fuentes/harness congelados.
+
+## Eficiencia y límites de módulos — 21/10/2026
+
+Encargo: reducir orientación, acoplamiento y coste de comprobación manteniendo comportamiento y cobertura. Trabajo previo sin commit conservado; baseline de contenido `/tmp/deepwork-speed-baseline-20261021.json`, utilizable como `build/speed-task-baseline.json`. Otra ronda de «Conocer Opal» seguía activa sobre el mismo checkout; al detectarla se conservaron sus correcciones (incluido reloj dinámico de preparación) y se reutiliza su verificación conjunta, sin atribuirse sus cambios visuales.
+
+Cambios de este encargo:
+
+- Preparación, descarte y validación de inicio en `calendar/session-preparation.js`; presentación de preparación en `session/preparation-view.js`. Sesión recibe duración normalizada; main conecta, sin comparar planes. Configuración de Calendario conserva su vista. Guarda que impide imports de política de Calendario en reglas/actions/vista del reloj.
+- Reglas específicas de impacto antes del fallback por dominio, explicación de selección y baseline real de tarea (`check --snapshot/--since`) sin modificar Git.
+- Runner con copia coherente de fuentes/harness en `inputs/`, comprobaciones de huellas y lock de ejecución. `passed` corresponde a esa copia; `sourcesUnchanged` conserva la vigencia para entrega/instalación. Sin caché de resultados.
+- Dos bolsas completas de 91 vídeos sobre YouTubeQueue real en native-policy; recorrido nativo representativo con dos bolsas de cinco IDs. Se conservan pausa, errores, cambio de lista y restauración. Descubrimiento automático de todos los `.test.js`: antes la lista manual omitía duration-dial.test.js.
+- Mapa operativo y una sola puerta completa final en AGENTS/TESTING. Instrucciones globales, architecture-designer y guía angl-development existentes reforzadas, sin instalar otra skill. Validación de ambas skills con `quick_validate.py` vía Python 3.11: verde (el Python predeterminado carece de PyYAML; no se instaló nada).
+
+Evidencia dirigida:
+
+- `20261021-173208-777885-13420509`: native-policy 58 checks/7,03 s; youtube-shuffle 26 checks/**45,53 s**, frente a **216,27 s** del run histórico `20261021-102558-755549-465ca915`. Reducción observada del recorrido ~79%; no extrapolar al tiempo de cualquier funcionalidad. Dial 233 checks verde. Apariencia/calendario rojos: el refactor había vuelto asíncrono el inicio libre. Se corrigió conservando su contrato inmediato.
+- `20261021-173351-385379-47d4e56b`: apariencia 472 checks/28,40 s; calendario detectó que el listado de overrides admitía eventos de otro calendario en el fixture. La vista ahora filtra el calendario seleccionado.
+- `20261021-173526-198662-e224c2e6`: calendario 89 checks antes del fallo temporal: el reloj por defecto capturaba Date.now y no seguía el avance simulado. La ronda concurrente corrigió el reloj y añadió una regresión de entrada/expiración sin recargar controles. No se cambiaron umbrales para ocultar los fallos.
+
+Las tres ejecuciones dirigidas conservaron entradas coherentes. No se ha instalado la app desde este encargo ni se ha abierto/cerrado la instalada. El cierre conjunto y sus huellas se registran a continuación cuando termine la puerta final.
+
+
+### Continuación y cierre conjunto de R2
+
+La pasada `20261021-173050-914812-ad45d06f` se detuvo tras fallos de apariencia: durante R2 aparecieron cambios del encargo paralelo de eficiencia en preparación, main, contratos y harness. Se conservaron e integraron por instrucción expresa de Ángel. No se atribuyen a R2 esos cambios de estructura: ahora `session-preparation` posee la política y `preparation-view` la presentación; las sesiones reciben minutos y plan normalizados. El inicio libre sigue siendo síncrono y el reloj por defecto consulta Date.now dinámicamente, con regresión unitaria. El filtro de overrides solo lista el calendario seleccionado. Se inspeccionaron contratos, callbacks, propietarios del estado, guardas y ADR de ARCHITECTURE.md usando architecture-designer. Los cambios coherentes del harness capturan fuentes y pruebas por contenido y bloquean runners simultáneos; prueban 91 IDs en política nativa y dos bolsas representativas a través del puente, además del descubrimiento completo de unitarias.
+
+`zsh scripts/verify.sh unit calendar --jobs 2` → **0**, `20261021-173605-203458-8493f3c5`, **1228 checks** (unit 91, calendario 1137), **189,96 s**, `snapshotUnchanged:true`, `sourcesUnchanged:false`. La diferencia comprobada es solo `verification/inputs.py` y `tests/tooling/test_fast_verify.py`; fuentes de app idénticas. Queda como evidencia dirigida, no cierre final. Se comprobó `ps` antes de lanzar cada nueva pasada; se dejó terminar el runner paralelo observado y se detuvo únicamente el runner propio invalidado. No se instaló ninguna versión intermedia.
+
+Acabado conjunto: inspeccionado `dark-compact-focus-meeting-rest` de la dirigida, con reloj, chip centrado, campo con elipsis, ambas filas y Música legible. Detector repetido sobre los nuevos dueños de presentación tras la extracción (`web/index.html web/style.css web/session/preparation-view.js web/session/session-view.js`) → **0**, `/tmp/deepwork-focus-r2-combined-design-audit.json`; conserva únicamente el falso positivo de contenedor transparente ya explicado. Fuentes y harness congelados para la puerta completa siguiente.
+
+
+Seguimiento de las próximas cinco funcionalidades (se completa al entregar cada una,
+con tiempos observados o «no medido»; no estimaciones retrospectivas):
+
+| Tarea/alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones y causa | Retrabajo posterior |
+|---|---|---|---|---|---|
+
+Este refactor es la intervención inicial, no una muestra comparable de funcionalidad.
+
+
+Cierre de eficiencia — resultado conjunto final:
+
+- `zsh scripts/verify.sh --jobs 2` → **0**, run `20261021-173953-492319-04b17f8c`: **2706 checks / 17 grupos**, **442,99 s**. `passed:true`, `snapshotUnchanged:true`, `sourcesUnchanged:true`. Se contrastaron además los inputHashes con las entradas actuales antes de entregar.
+- Unit: **91** (80 Node + 11 herramientas); native-policy: 58; youtube-shuffle: **26 / 47,30 s**; calendar: **1137 / 186,11 s**. El recorrido shuffle baja ~78% frente al histórico de 216,27 s. La suite completa no es comparable directamente con la histórica de 1722 checks: la ronda visual paralela amplió Calendario a 40 escenarios; no se atribuye una mejora global de velocidad a esta medición.
+- Inspección visual propia de los PNG de la pasada dirigida conjunta: `20261021-173605-203458-8493f3c5/calendar/upcoming-light-normal-focus-rest/upcoming-appearance.png` y `.../upcoming-dark-compact-meeting-rest/upcoming-appearance.png`. Campo, chip/aviso, dial, CTA y música visibles sin solapes observados. La final reejecutó las matrices y sus controles de geometría/foco.
+- Las correcciones se hicieron antes de esta única completa final de este encargo. Los fallos dirigidos anteriores permanecen registrados. La pasada conjunta anterior (`20261021-173605-203458-8493f3c5`) pasó 1228 checks pero quedó obsoleta respecto al árbol actual; no se usa como puerta de entrega.
+- `git diff --check` verde. Skills existentes architecture-designer y angl-development validadas con Python 3.11. No nuevas dependencias, commits ni push desde este encargo. La app instalada no se ha abierto/cerrado ni reemplazado desde este hilo. Google/EventKit reales y VoiceOver siguen fuera de la cobertura simulada.
+
+
+### R2 completada e instalada
+
+- Puerta completa conjunta `zsh scripts/verify.sh --jobs 2` → **0**, run **`20261021-173953-492319-04b17f8c`**, **2706 checks / 17 grupos**, **442.99 s**. `passed:true`, `sourcesUnchanged:true`, `snapshotUnchanged:true`. Se reutilizó la completa conjunta ya activa; un intento propio adicional fue rechazado por el lock («Ya hay una verificación en curso. Espera su resultado antes de iniciar otra.»), sin duplicar ejecución. No se redujeron umbrales para conseguir el verde.
+- Checks: unit 91; calendario 1137; apariencia 472; cronómetro 324; dial 233; core 110; políticas nativas 58; todos los demás grupos verdes. Unitarias cubren identidad de series homónimas, 🎯 intermedio/final, solape y redondeo, contratos de preparación/duración y reloj dinámico. WKWebView real recorre llegada/expiración desde Cronómetro, selector/ARIA/bloqueos, inicio ligado y libre, preset/editor con vínculo, cambio de título y objetivo editado, descarte, ajuste con foco+reunión, cierre/Deshacer y Música. Las 40 variantes comprueban contraste AA calculado, elipsis, ancho/centrado del chip, filas ausentes, encuadre y ausencia de saltos del dial al iniciar/pausar.
+- Índice final de **40 PNG**, rutas absolutas, SHA-256 e informe de cada captura: `verification/runtime/20261021-173953-492319-04b17f8c/focus-redesign-r2-captures.json`. Cinco estados (foco, reunión, foco+reunión, vacío, música habilitada) × Claro/Oscuro × 420×520/560×660 × reposo/foco teclado. Inspección visual propia final: `upcoming-light-normal-meeting-rest`, `upcoming-light-compact-focus-meeting-rest`, `upcoming-dark-normal-music-rest` y `upcoming-dark-compact-focus-keyboard`. Chip ajustado/centrado, objetivo truncado, aviso y presets separados, CTA y audio sin solapes. La inspección propia no se atribuye a los 40 PNG; la matriz automatizada sí cubre los 40. El foco de teclado se emula con las reglas de producción por ser ventanas ocultas.
+- Instalación → **0**, `/Users/angelgallegogueto/Applications/Deep Work.app`. Backup: `/Users/angelgallegogueto/Library/Application Support/Deep Work Backups/20261021-194728/Deep Work.app`; manifiesto `installation.json` junto al backup y copia `verification/runtime/20261021-173953-492319-04b17f8c/r2-installation.json`. Firma estable **Apple Development: Ángel Gallego (FYT3CY62ZP)**, Team **P8S62G64UF**; `codesign --verify --deep --strict` y SHA-256 de todos los archivos coinciden entre `source.app` verificada, build, staging e instalada. Receta `/tmp/deep-work-install-focus-redesign-r2.py`. Sin abrir/cerrar/matar la app, activar apps, entrada global ni escritura del estado personal. `git diff --check` → **0**. Sin commit/merge/push ni delegación.
+- No probado: EventKit/Google/permisos/recurrencias personales reales, YouTube por red, escucha de audio, VoiceOver, háptica o interacción humana global. Audio nativo real se verifica silenciado; Calendario y servicios externos usan dobles. No hay plataforma móvil en el alcance macOS. No se declara certificación AA completa ni revisión independiente de Impeccable.
+
+- Medición final → **0**, intervalo **2026-10-21T17:15:37Z–2026-10-21T17:48:05Z**, etiqueta `deepwork-focus-redesign-r2`, resultado `passed`. JSON `/Users/angelgallegogueto/.t3/usage-audits/deepwork-focus-redesign-r2.json`. El medidor informa cero sesiones/generaciones Codex y registros Claude concurrentes; no permite atribuir el consumo de esta implementación ni inferir ahorro de cuota. Se conservan las limitaciones del JSON.
+- Comprobación posterior a instalación: inventario completo de fuentes y harness idéntico a `inputs/` de la completa conjunta; `git diff --check` → **0**. Los cambios del encargo paralelo se conservaron y quedaron verificados con R2.
+
+
+## Aislamiento de funcionalidades en toda la app — 21/10/2026
+
+Base de esta tarea: `build/app-isolation-baseline-20261021.json`, tomada sobre el
+working tree real con los cambios anteriores sin commit. Se conservan los cambios
+de diseño/Calendario previos. No se delega, instala, hace commit ni push.
+
+Cambios:
+- `state/access.js` entrega lectura profunda a todas las vistas y puertos de
+  preferencias/escritura por dueño. Sonido modifica intención de sesión por callback.
+- Borrado/deshacer/meta y selectores pasan de la vista/main a `progress-actions.js`;
+  Calendario modifica registros mediante `calendar-ledger.js`, separado de transporte.
+- Duración/modo, audio y ajustes de Calendario tienen acciones propias; las vistas
+  emiten callbacks. Preparación entrega la clave del foco sin importar sus reglas
+  desde la vista de Sesión.
+- PlaybackCoordinator posee selección local/YouTube; WebBridge conserva transporte
+  y requestId. Los motores y los presentadores ya encapsulados se conservan.
+- Guardas de imports/ciclos/escrituras/puertos e independencia nativa, sin instalar
+  linter ni dependencias. Mapa vigente en ARCHITECTURE, entradas actualizadas en AGENTS.
+
+Verificación dirigida y revisión:
+- Baseline `node --test tests/unit`: **80/80**. Tras el cambio: **90/90**, incluidas
+  10 nuevas comprobaciones de arquitectura/capacidades, rollback y respuestas tardías.
+  Node completo observado **85,51 ms** en la última ejecución local; no es una
+  estimación del tiempo de implementar funcionalidades.
+- `20261021-185521-750687-b15a8cf1`, `core native-audio --jobs 1`: retorno **1**.
+  Native-audio verde **47 checks / 21,34 s**. Core falla después de 21 aserciones
+  verdes en smoke: no se construye la fila del historial. Causa introducida por
+  esta extracción: variable DOM `actions` ocultaba el puerto de acciones. Se renombra
+  a `controls`; no se cambia el escenario ni se oculta su informe fallido.
+- Revisión posterior detecta que el comando nativo de volumen debe refrescar también
+  el input, además del reloj. `setVolume` emite `settings:true` y composición actualiza
+  los controles. La nueva prueba de sonido fija esta señal. Invalida esa parte del
+  snapshot dirigido; la suite completa final debe probar el árbol definitivo.
+- `python3 -m unittest discover -s tests/tooling`: **11, un skip esperado** porque
+  había un runner usando este checkout; el test de lock sí corre en la copia congelada.
+- Inspección propia de dos PNG dirigidos: `appearance/matrix/dark-compact-history/`
+  y `light-normal-session/` del run siguiente. El historial conserva su scroll
+  (cabecera superior parcialmente fuera del viewport); sesión y controles visibles.
+  No se afirma una revisión visual manual de toda la matriz.
+
+Límites: documento persistido/registro compartido y globals mutables de compatibilidad
+siguen explícitos. Guardas estáticas léxicas y permisos contra errores accidentales;
+no son una frontera de seguridad ni paquetes Swift independientes. Sin pruebas de
+EventKit/YouTube reales, audio audible, VoiceOver o interacción humana. No se ha
+abierto/cerrado/reemplazado la app instalada ni escrito su estado personal.
+
+- Dirigida corregida `20261021-185641-942246-9d2b7fe0`, `core appearance --jobs 2`:
+  retorno **0**, **582 checks / 83,88 s** (core 110/53,07 s; apariencia 472/29,65 s).
+  Ese snapshot no contiene la corrección posterior del refresco de volumen; conserva
+  valor diagnóstico y no sustituye la puerta completa del árbol definitivo.
+
+
+Cierre final del aislamiento:
+- Única completa final `zsh scripts/verify.sh --jobs 2` → **0**,
+  `20261021-185833-574979-7b2fb75a`: **2721 checks / 17 grupos / 433,92 s**.
+  `passed:true`, `snapshotUnchanged:true`, `sourcesUnchanged:true`; inventario de
+  entradas cotejado otra vez con `inputHashes` después de terminar, sin diferencias.
+- Unit **101** (90 Node + 11 herramientas, incluido el lock en copia congelada);
+  core 110, calendario 1137, apariencia 472, native-audio 47 y demás grupos verdes.
+  Unit completo del runner: **0,56 s**. No se atribuye una reducción del tiempo de
+  implementar funcionalidades sin medir tareas comparables posteriores.
+- `git diff --check` → **0**; revisión propia de conexiones, permisos, callbacks,
+  compensaciones y preservación del contrato. Sin revisión independiente delegada.
+- Build de desarrollo actualizada y firmada; no instalada. Los tests usan copias
+  aisladas, ventanas ocultas, estado de prueba y audio silenciado. Permanecen los
+  límites de servicios reales y de compatibilidad descritos arriba.
+
+
+## Funcionalidades medidas con dos subagentes — 21/10/2026
+
+Petición: totales diarios visibles en el gráfico del historial y edición de
+minutos conservando segmentos/cursor del reloj. Usuario eligió explícitamente
+la primera presentación y autorizó dos subagentes, prevaleciendo sobre la regla
+local habitual. Encargos acotados sin enviar el historial por el coordinador;
+ambos consultan por su cuenta el mapa y los contratos persistentes del repositorio.
+Mismo proveedor/modelo/opciones: codex, gpt-6.1-sol, medium, serviceTier default.
+No hay aislamiento de checkout: escrituras separadas por funcionalidad, CSS y
+verificación conjunta coordinadas aquí. No se ejecutaron suites amplias duplicadas.
+
+Tiempos reportados por agentes (UTC):
+| Tarea | Inicio | Fin orientación | Primera prueba | Fin | Duración |
+|---|---|---|---|---|---|
+| Historial diario | 19:10:59 | 19:11:37 | 19:11:46 | 19:13:39 | 2 min 40 s |
+| Editor de reloj | 19:11:01 | 19:11:52 | 19:13:54 | 19:15:14 | 4 min 13 s |
+
+Orientación: 38 s y 51 s. Primera prueba es evidencia del desarrollo reportada
+por el agente, no una prueba visual completa. Tiempo paralelo de ambos desde
+primer inicio hasta último fin: 4 min 15 s; no sumar 2:40 y 4:13 como tiempo de pared.
+Se conservan tiempos del coordinador y IDs/opciones de tareas en
+`build/daily-history-clock-measurement-20261021.json`. Baseline de tarea:
+`build/daily-history-clock-baseline-20261021.json`.
+
+- Historial: reutiliza totales/formato existentes, muestra cero sin ocultar días y
+  fecha completa accesible, sin nuevos Tab en datos estáticos. Total independiente
+  de paginación y actualizado por borrar/deshacer, también ante fallos de guardado.
+- Reloj: el input nativo conserva edición, límites y accesibilidad; renderer pinta
+  borrador/selección/cursor sobre los segmentos, sin nueva fuente/dependencia. Se
+  conserva edición de minutos antes de iniciar, segundos fijos y bloqueo activo.
+- Cambios propios en progress-view, progress.test, verification/progress; session-view,
+  dial-renderer, duration-editor.test, custom-session, premium-dial-appearance;
+  CSS mínimo, AGENTS y DESIGN por el coordinador. Sin modificar acciones/estado,
+  contratos nativos ni Calendario. Trabajo anterior sin commit conservado.
+- Node completo: **94/94**, **246,60 ms** observados. El agente del editor registra
+  un primer fallo por temporizadores pendientes en su doble de DOM; limpieza del
+  fixture corregida, sin alterar producto para pasar esa prueba.
+- Dirigida conjunta `20261021-191540-572605-0e558f2e`, `core custom premium-dial
+  appearance --jobs 2`: **0**, **859 checks / 87,01 s**. Core 118, custom 36,
+  premium-dial 233, appearance 472. Todos pasan al primer intento del runner.
+- Revisión visual propia de capturas de esa dirigida: historial light-normal y
+  dark-compact; editor dark-normal y light-compact. Totales y segmentos visibles,
+  sin invasión de columnas observada. Compacto historial conserva el scroll del
+  fixture; no se atribuye inspección manual a todas las variantes.
+- Después de esa revisión solo cambia el escenario de captura de edición: cursor
+  colapsado entre dígitos, en vez de selección completa, para mostrar la petición
+  exacta. Invalida ese PNG como evidencia del nuevo estado del escenario, no el
+  comportamiento de producto. La completa final ejecutará la captura definitiva.
+- Detector de fuente propio `impeccable detect --json` sobre vistas/renderer → **0**,
+  `[]`; agentes también reportan fuente limpia. WKWebView no expone CDP, no overlay
+  ni detector de píxeles. Crítica visual propia acotada y controles técnicos del
+  harness; no se declara una crítica formal independiente con otros dos agentes.
+
+Conclusión de medición provisional: localización e implementación acotadas con
+contexto persistente, sin reescribir otros dominios. No hay control anterior con
+las mismas tareas/modelo/datos: no permite separar efecto del refactor, paralelismo,
+alcance pequeño y variación del modelo, ni calcular un porcentaje causal de ahorro.
+La suite completa final sigue siendo una puerta de minutos del proceso vigente.
+No se elimina cobertura para producir una cifra favorable.
+
+
+Cierre de las dos funcionalidades:
+- Única completa final `zsh scripts/verify.sh --jobs 2` → **0**, run
+  `20261021-191740-244811-57d43415`: **2735 checks / 17 grupos / 419,18 s**
+  (**6 min 59 s**). `passed:true`, `snapshotUnchanged:true`, `sourcesUnchanged:true`.
+  Inventario actual cotejado con inputHashes al terminar, idéntico.
+- Unit 105 (94 Node + 11 herramientas), core 118, custom 36, dial 233,
+  appearance 472, calendar 1137; todos los grupos verdes. Sin fallos ni reintentos
+  del runner, ni reducción de cobertura. Entrada de producción no cambió entre
+  dirigida y final; la final incluye el escenario definitivo de cursor colapsado.
+- PNG final propio inspeccionado: `premium-dial/dial-matrix/dark-normal-editing/`
+  `premium-dial-appearance.png`: cuatro dígitos y cursor entre ellos en el cristal,
+  segundos secundarios y controles conservados. Los demás PNG revisados arriba
+  son de la dirigida, sobre las mismas entradas de producto.
+- `git diff --check` → **0**. Sin instalar ni abrir/cerrar la app real, tocar sus
+  datos, usar sonido, entrada global, commits o push. No se acreditan servicios
+  EventKit/YouTube reales, escucha física ni VoiceOver.
+
+| Tarea/alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones y causa | Retrabajo posterior |
+|---|---|---|---|---|---|
+| Totales diarios en gráfico (muestra 1) | Agente 38 s | Regla Node a los 47 s; recorrido real conjunto 118 checks core verdes | Dirigida conjunta 87,01 s; completa conjunta 419,18 s (compartidos) | Una dirigida y una final; ningún fallo del runner | No observado aún |
+| Editor de segmentos/cursor (muestra 2) | Agente 51 s | Primera prueba agente a los 173 s; custom conjunto 36 checks verdes | Mismos runners compartidos: no sumar de nuevo | Primer fixture Node requirió limpiar timers; captura cambia de selección a cursor, sin repetir suites amplias | No observado aún |
+
+Las tareas son pequeñas y se ejecutan en paralelo: estos resultados no demuestran
+un porcentaje causal de aceleración del refactor. Sí documentan orientación breve,
+cambios locales y primera entrega sin regresiones detectadas en la suite. La
+validación final amplia sigue siendo el componente mayor del tiempo de pared.
+
+Tiempo de pared instrumentado del coordinador: **869,39 s = 14 min 29 s**, desde
+19:10:28.723 UTC hasta la comprobación de cierre a las 19:24:58.114 UTC. Incluye
+preparación, decisión de presentación, coordinación, revisiones y ambas verificaciones;
+los 419,18 s de la completa están incluidos, no se suman. El mensaje final y la
+redacción posterior al instante de cierre no forman parte de ese intervalo.
+
+
+## Verificación por impacto y composición explícita — 22/10/2026
+
+Autorizado por Ángel: sustituir completa universal por alcance localizado,
+transversal o completo según dependencias, y separar efectos externos en un
+punto compartido. No se delega ni se modifica diseño/producto/datos.
+
+- `check.sh` por defecto selecciona por contenido contra evidencia verde por grupo;
+  conserva versiones de entorno, snapshots y acuses reales de todas las tentativas.
+  Unitarias/arquitectura siempre se ejecutan. Diferencias relevantes (también trabajo
+  previo sin commit, nuevos/borrados), entorno distinto o falta de evidencia impiden
+  reutilizar un grupo. Desconocidos/herramientas/composición/estado/protocolo amplían.
+- Un cambio de progress-view/progress puro requiere core+appearance, no Calendario;
+  progress-actions sigue incluyendo Calendar por compensaciones reales. El render
+  de Calendario sale de progress-view. Coordinación de sonido/historial sale de
+  session-view. Main conserva esas conexiones; guarda unitaria contra reintroducirlas.
+- Modos de diff/grupo quedan como feedback; solo `check` sin esos modos acredita
+  entrega acumulada. Emite delivery.json con hashes, ejecutados y referencias de
+  grupos conservados. Contrasta entradas de selección, ejecución y árbol final.
+- Pruebas nuevas del selector: evidencia separada de grupos, fallos/snapshots
+  inválidos/versiones de entorno, cambios acumulados, adiciones/borrados, regresión
+  compartida y rechazo de evidencia incompleta. Node **95/95** en revisión local.
+- Primera adopción `20261022-000006-524075-7813c232`: **95 Node verdes en TAP**, pero
+  puerta temporal falla: **1,0583 s**, presupuesto **<1 s**. No fallo de aserciones.
+  Los grupos arrancaban al mismo tiempo y el runner seguía tras esa puerta fallida.
+  Se interrumpe el intento; se conservan unit/result.json, unit.tap y logs en el run.
+- Corrección: unit se ejecuta primero sin grupos competidores del propio runner;
+  un fallo marca los demás como no ejecutados y termina. Presupuesto y aserciones
+  intactos. Test de scheduler cubre orden y parada. No se declara demostrada una
+  causa de carga externa; se elimina la competición del propio proceso y el gasto
+  innecesario tras fallar. El cambio de runner invalida las entradas de ese intento.
+
+
+- Segunda adopción `20261022-000249-323308-86a277de`: unit pasa **112 checks /
+  0,72 s**. Core/audio/music/custom fallan al iniciar AVAudioPlayer; el informe core
+  conserva `prepare-result prepared:true`, después `play-result started:false` y
+  «No se pudo iniciar la reproducción.». Síntoma ya registrado como NAT-07, causa
+  del false no demostrada. No se cambia audio, volumen, dispositivo ni permisos.
+  Lectura de system_profiler: salida predeterminada integrada, 96 kHz; este dato
+  no demuestra la causa y no se altera. No reintentos para producir un verde.
+- A partir de ese fallo, se completa el contrato de evidencia por grupo: una pasada
+  con un grupo fallido puede conservar los otros grupos con checks >0 y todas sus
+  tentativas verdes/snapshot íntegro. No se reutiliza el grupo fallido ni se cambia
+  su resultado. Regresión cubierta en tests; entorno distinto sigue rechazándose.
+- Prueba del CLI con runner doble: mismo código/base válida ejecuta solo unit y
+  emite recibo; edición entre selección y ejecución rechaza recibo. Es un test de
+  contrato, no una afirmación de cierre verde de la app. Herramientas **18 tests**,
+  con un skip del lock por haber runner vivo; la pasada final unit comprobará todos.
+- La última modificación de evidence.py cambia entradas del selector compartido;
+  sus consumidores se comprueban por unit y el mapa conservador mantiene pendiente
+  la adopción completa del árbol definitivo. No se afirma deliveryReady actual.
+
+
+Cierre de implementación, con adopción pendiente:
+- Segunda pasada termina **1**, run `20261022-000249-323308-86a277de`: **2497 checks
+  contabilizados verdes / 585,14 s**, pero **passed:false** por core, audio, music,
+  custom y native-audio. Calendar **1137** verde; también presentación/dial/cronómetro,
+  YouTube y políticas nativas. No se presenta como suite verde. `snapshotUnchanged:true`,
+  `sourcesUnchanged:false` por el ajuste posterior del selector y sus pruebas;
+  el código de producto no cambió después de congelar esa pasada.
+- Final acotada de herramientas `zsh scripts/verify.sh unit` → **0**,
+  `20261022-001240-512991-a45a4477`: **113 checks (95 Node + 18 Python), 0,89 s**;
+  grupo unit 0,69 s. Sin skips en copia congelada. `passed:true`,
+  `snapshotUnchanged:true`, `sourcesUnchanged:true`; inventario cotejado al cierre.
+- Regresión del CLI valida cierre unit-only con base compatible y rechazo si cambian
+  entradas. No se afirma haber observado un deliveryReady real del checkout actual:
+  el mapa conserva una adopción amplia pendiente tras cambios del selector compartido
+  y los fallos de audio. No se repite la completa ni esos grupos para buscar un verde.
+- Cambios de render por callbacks se validan con guardas y 2497 comprobaciones verdes
+  de la pasada diagnóstica, incluida captura light-normal-history inspeccionada. Los
+  recorridos fallidos permanecen sin acreditar; no se atribuyen a una causa demostrada.
+- `git diff --check` → **0**. Sin instalación, cambios de salida/volumen/permisos,
+  reparación del motor de audio, apertura/cierre de la app real, commits ni push.
+
+
+## Cierre a main — 22/10/2026 (puerta de entrega aprobada)
+
+- Inicio del cierre: `2026-10-22T09:05:53Z`. Se esperó la completa ya iniciada, sin lanzar otra en paralelo.
+- `zsh scripts/verify.sh --jobs 2` → **0**, run `20261022-090231-765630-406aca8f`: **2743 checks / 17 grupos / 424,72 s**. `passed:true`, `snapshotUnchanged:true`, `sourcesUnchanged:true`. Inventario actual cotejado con `inputHashes`: idéntico.
+- Puerta obligatoria `zsh scripts/check.sh` → **1**, run `20261022-091028-841266-ac4af34e`; log `/tmp/dw-check-close-main.log`. Reutiliza los 17 grupos verdes, sin grupos faltantes, y ejecuta unit. Las **95 aserciones Node pasan, sin skips**, pero la duración Node **1,39652 s** supera el presupuesto **<1 s**. El grupo se detiene antes de Python y no emite recibo de entrega.
+- Diagnóstico: TAP Node completo 1305,10 ms frente a 276,51 ms en la completa; suma de duraciones de tests 1071,19 ms frente a 217,96 ms. Las tres pruebas del editor acumulan 999,49 ms frente a 196,21 ms. La ralentización afecta también a guardas de arquitectura. No se demuestra causa de carga externa ni defecto acotado; no se modifica presupuesto, cobertura ni producto, ni se reintenta para buscar verde. Se conserva el fallo.
+- Continuación autorizada: el padre ejecutó una única nueva puerta `zsh scripts/check.sh` → **0**, run `20261022-091159-310224-842ba783`: **113 checks**, `passed:true`, «Entrega verificada por impacto» y `deliveryReady:true`. Reutiliza la completa verde anterior; entradas de código/harness intactas. El exceso de 1,40 s anterior se trata como fluctuación temporal por instrucción del usuario, sin cambiar presupuesto ni repetir pruebas en este cierre.
+- Inicio UTC de esta continuación: `2026-10-22T09:12:21Z`. Se documenta la evidencia existente y se autoriza commit, fast-forward de main, push e instalación de la build verificada con backup y manifiesto ligado al commit. Sin abrir/cerrar/activar la app, entrada global ni cambios en datos personales. Los límites funcionales de las pruebas anteriores se conservan.

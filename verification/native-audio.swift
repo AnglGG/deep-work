@@ -148,6 +148,25 @@ struct NativeAudioVerification {
             damaged.handle(AudioRequest(["action": "play", "sound": "music", "trackID": "", "volume": 0]))
             try check(playing(damaged.snapshot) && damaged.snapshot["trackID"] as? String == "bundled:A.wav", "Empty requested music ID uses the initial selection")
             damaged.handle(AudioRequest(["action": "stop"]))
+            let player = MemoryYouTubePlayer()
+            let youtube = YouTubeAudioController(playback: player, makePlayback: { MemoryYouTubePlayer() })
+            let playback = PlaybackCoordinator(audio: engine, youtube: youtube)
+            var updates = 0
+            playback.onChange = { updates += 1 }
+            playback.handle(AudioRequest(["action": "play", "sound": "white", "volume": 0]))
+            try check(playing(playback.snapshot), "Coordinator routes local playback to the muted engine")
+            playback.handle(AudioRequest(["action": "play", "sound": "youtube", "volume": 0]))
+            try check(!playing(engine.snapshot) && playback.snapshot["engine"] as? String == "youtube", "YouTube selection pauses local audio and changes the published provider")
+            let youtubeUpdates = updates
+            engine.handle(AudioRequest(["action": "status"]))
+            try check(updates == youtubeUpdates, "Inactive local engine cannot publish over YouTube status")
+            playback.handle(AudioRequest(["action": "status", "sound": "white"]))
+            try check(playback.snapshot["engine"] as? String != "youtube" && player.commands.contains("stop"), "Returning to local playback destroys the YouTube player")
+            let localUpdates = updates
+            playback.poll()
+            try check(updates == localUpdates + 1, "Local polling publishes through the coordinator callback")
+            engine.handle(AudioRequest(["action": "stop"]))
+
         } catch { failure = error.localizedDescription }
         engine.handle(AudioRequest(["action": "stop"]))
         var report: [String: Any] = ["passed": failure == nil, "checks": checks, "root": root.path, "systemVolumeChanged": false, "playbackVolume": 0, "diagnostics": diagnostics]

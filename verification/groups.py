@@ -12,15 +12,16 @@ GROUPS = {
                   [('youtube-appearance', f'youtube-matrix/{theme}-{size}-{surface}', theme)
                    for theme in ('light', 'dark') for size in ('compact', 'normal')
                    for surface in ('playing', 'editing', 'error', 'ordered')],
+    'appearance-choice': [(name, f'choice-{theme}', theme) for theme in ('light', 'dark') for name in ('appearance-choice', 'appearance-choice-restore')],
     'premium-dial': [('premium-dial', 'premium-dial', None), ('premium-dial-restore', 'premium-dial', None)] +
                     [('premium-dial-appearance', f'dial-matrix/{theme}-{size}-{surface}', theme)
                      for theme in ('light', 'dark') for size in ('compact', 'normal')
-                     for surface in ('ready', 'dragging', 'focus')],
+                     for surface in ('ready', 'dragging', 'focus', 'long', 'editing')],
     'stopwatch': [('stopwatch', 'stopwatch', None), ('stopwatch-restore', 'stopwatch', None),
                   ('stopwatch-recover-running', 'stopwatch', None)] +
                  [('stopwatch-appearance', f'stopwatch-matrix/{theme}-{size}-{surface}', theme)
                   for theme in ('light', 'dark') for size in ('compact', 'normal')
-                  for surface in ('ready', 'running', 'hours', 'focus')],
+                  for surface in ('ready', 'running', 'hours', 'focus', 'paused')],
     'audio': [('audio', 'audio', None)],
     'motion': [('motion', 'motion', None)],
     'music': [('music', 'music', None), ('music-restore', 'music', None)],
@@ -30,7 +31,10 @@ GROUPS = {
                 ('youtube-controls', 'youtube-controls', None), ('youtube-controls-restore', 'youtube-controls', None)],
     'youtube-shuffle': [('youtube-shuffle', 'youtube-shuffle', None), ('youtube-shuffle-restore', 'youtube-shuffle', None)],
     'calendar': [('calendar', 'calendar', None), ('calendar-restore', 'calendar', None),
-                 ('calendar-live', 'calendar-live-fake', None)] +
+                 ('calendar-live', 'calendar-live-fake', None),
+                 ('upcoming', 'upcoming', None), ('upcoming-restore', 'upcoming', None)] +
+                [('upcoming-appearance', f'upcoming-{theme}-{size}-{surface}-{interaction}', theme)
+                 for theme in ('light', 'dark') for size in ('normal', 'compact') for surface in ('focus', 'meeting', 'focus-meeting', 'empty', 'music') for interaction in ('rest', 'keyboard')] +
                 [('calendar-appearance', f'calendar-{theme}-{size}', theme)
                  for theme in ('light', 'dark') for size in ('normal', 'compact')],
     'native-audio': [],
@@ -57,11 +61,16 @@ PARALLEL_PRIORITY = {'unit': 0, 'youtube-shuffle': 1, 'appearance': 2,
 
 IMPACT_RULES = [
     ('web/session/duration-dial*', ['stopwatch', 'premium-dial', 'custom', 'custom-ready', 'motion', 'appearance']),
+    ('web/session/dial-renderer.js', ['stopwatch', 'premium-dial', 'custom', 'custom-ready', 'motion', 'appearance']),
+    ('web/session/preparation-view.js', ['calendar', 'core', 'appearance', 'premium-dial', 'custom', 'custom-ready', 'stopwatch']),
     ('web/session/*', ['stopwatch', 'core', 'premium-dial', 'custom', 'custom-ready', 'audio', 'music', 'youtube', 'youtube-shuffle', 'calendar', 'appearance', 'motion']),
+    ('web/progress/progress-view.js', ['core', 'appearance']),
+    ('web/progress/progress.js', ['core', 'appearance']),
     ('web/progress/*', ['core', 'calendar', 'appearance']),
     ('web/sound/*', ['audio', 'music', 'youtube', 'youtube-shuffle', 'appearance']),
     ('web/calendar/*', ['calendar', 'core', 'appearance']),
     ('web/style.css', ['stopwatch', 'appearance', 'premium-dial', 'motion', 'calendar', 'custom-ready']),
+    ('native/Playback/*', ['audio', 'music', 'native-audio', 'youtube', 'youtube-shuffle', 'core', 'custom']),
     ('native/Audio/*', ['audio', 'music', 'native-audio', 'core', 'custom']),
     ('native/YouTube/*', ['youtube', 'youtube-shuffle', 'native-policy', 'appearance']),
     ('native/Web/YouTubePlayer.swift', ['youtube', 'youtube-shuffle', 'appearance']),
@@ -72,12 +81,14 @@ IMPACT_RULES = [
 ]
 
 
-def affected_groups(paths):
-    selected = {'unit'}
+def impact_details(paths):
+    details = []
     for path in paths:
         if path.startswith(('docs/', 'verification/runtime/')) or path in ('AGENTS.md', 'CLAUDE.md', 'README.md', 'DESIGN.md', 'verification/RESULTS.md'):
+            details.append({'path': path, 'rule': 'documentation', 'groups': ['unit']})
             continue
         if path.startswith('tests/'):
+            details.append({'path': path, 'rule': 'unit tests', 'groups': ['unit']})
             continue
         if path.startswith('verification/'):
             matches = [group for group, chain in GROUPS.items()
@@ -85,12 +96,17 @@ def affected_groups(paths):
             if path == 'verification/native-audio.swift': matches = ['native-audio']
             if path == 'verification/native-policy.swift': matches = ['native-policy']
             if matches:
-                selected.update(matches)
+                details.append({'path': path, 'rule': 'verification scenario', 'groups': matches})
                 continue
-        matches = [groups for pattern, groups in IMPACT_RULES if fnmatch(path, pattern)]
-        if matches:
-            selected.update(group for groups in matches for group in groups)
-        else:
-            # Shared protocol/state/composition, harness and unknown files: full suite.
-            selected.update(GROUPS)
+        # Specific rules precede their domain fallback; do not union both.
+        match = next(((pattern, groups) for pattern, groups in IMPACT_RULES if fnmatch(path, pattern)), None)
+        details.append({'path': path, 'rule': match[0] if match else 'shared or unknown: full suite',
+                        'groups': match[1] if match else list(GROUPS)})
+    return details
+
+
+def affected_groups(paths):
+    selected = {'unit'}
+    for detail in impact_details(paths):
+        selected.update(detail['groups'])
     return [group for group in GROUPS if group in selected]

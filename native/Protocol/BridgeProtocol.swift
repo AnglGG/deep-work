@@ -6,6 +6,11 @@ enum BridgeChannel: String, CaseIterable {
     case audio = "audio"
     case calendar = "calendar"
     case haptic = "haptic"
+    case appearance = "appearance"
+}
+
+enum AppearanceMode: String, CaseIterable {
+    case system, light, dark
 }
 
 enum HapticKind: String, CaseIterable {
@@ -44,6 +49,7 @@ enum CalendarAction: String, CaseIterable {
     case save = "save"
     case delete = "delete"
     case exists = "exists"
+    case upcoming = "upcoming"
 }
 
 enum CommandName: String, CaseIterable {
@@ -121,6 +127,7 @@ enum StateKey: String, CaseIterable {
     case active = "active"
     case calendarDeletions = "calendarDeletions"
     case mode = "mode"
+    case appearance = "appearance"
     case minutes = "minutes"
     case pauseSound = "pauseSound"
     case dailyGoalMin = "dailyGoalMin"

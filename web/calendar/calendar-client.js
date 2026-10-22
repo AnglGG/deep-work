@@ -1,7 +1,8 @@
 import { Channels, CalendarActions, StateKeys } from '../shared/protocol.js';
-import { retargetPending, pendingSessions, eventSession } from './calendar.js';
+import { setEventOverride } from './calendar.js';
 export function createCalendarClient({
   state,
+  ledger,
   bridge,
   persist,
   calendarNotice,
@@ -15,6 +16,23 @@ export function createCalendarClient({
     calendarSyncing = false,
     calendarAgain = false,
     calendarCompletion = Promise.resolve();
+  let upcoming = { status: 'off' }, upcomingRevision = 0;
+  async function refreshUpcoming() {
+    const revision = ++upcomingRevision, calendarID = state.settings.calendarID;
+    if (!state.settings.calendarEnabled || !calendarID) {
+      upcoming = { status: 'off' };
+      renderCalendar();
+      return upcoming;
+    }
+    upcoming = { ...upcoming, status: 'loading' };
+    renderCalendar();
+    const result = await calendarRequest(CalendarActions.upcoming, { calendarID });
+    if (revision !== upcomingRevision || calendarID !== state.settings.calendarID || !state.settings.calendarEnabled) return null;
+    upcoming = result.error ? { status: 'error', error: result.error }
+      : { status: 'ready', event: result.event || null, events: result.events || (result.event ? [result.event] : []) };
+    renderCalendar();
+    return upcoming;
+  }
   function calendarRequest(action, extra = {}) {
     const run = () =>
       new Promise((resolve) => {
@@ -44,17 +62,17 @@ export function createCalendarClient({
     });
     if (result.error) {
       calendarNotice('No se pudo guardar en Calendario: ' + result.error);
+      upcoming = { status: 'error', error: result.error };
       renderCalendar();
       return false;
     }
     calendarOptions = result.calendars;
     state.settings.calendarID = result.calendarID;
-    for (const session of state.sessions.filter((session) => session.calendarPending)) {
-      Object.assign(session, retargetPending(session, calendarOptions, result.calendarID));
-    }
+    ledger.retarget(calendarOptions, result.calendarID);
     persist();
     renderCalendar();
     if (result.warning) calendarNotice(result.warning);
+    await refreshUpcoming();
     return true;
   }
 
@@ -70,34 +88,20 @@ export function createCalendarClient({
         if (state.settings.calendarEnabled) await configureCalendar(false);
         do {
           calendarAgain = false;
-          for (const deletion of [...state.calendarDeletions]) {
+          for (const deletion of ledger.deletions()) {
             const result = await calendarRequest(CalendarActions.delete, { session: deletion });
             if (result.error) {
               calendarNotice('No se pudo eliminar de Calendario: ' + result.error);
               continue;
             }
             calendarChanged = true;
-            state.calendarDeletions = state.calendarDeletions.filter(
-              (session) => session !== deletion
-            );
-            const restored = state.sessions.find((session) => session.id === deletion.id);
-            if (restored) {
-              restored.calendarPending = true;
-              restored.calendarRestore = true;
-            }
+            ledger.deleted(deletion);
             persist();
           }
-          for (const session of pendingSessions(
-            [...state.sessions],
-            state.settings.calendarEnabled
-          )) {
-            if (
-              !state.sessions.includes(session) ||
-              state.calendarDeletions.some((deletion) => deletion.id === session.id)
-            )
-              continue;
+          for (const session of ledger.pending(state.settings.calendarEnabled)) {
+            if (!ledger.contains(session) || ledger.isDeleting(session.id)) continue;
             // Preserve the original destination of an attempted save, to find it after a crash.
-            Object.assign(session, eventSession(session, state.settings.calendarID));
+            ledger.prepare(session, state.settings.calendarID);
             persist();
             const result = await calendarRequest(CalendarActions.save, { session });
             if (result.error) {
@@ -105,22 +109,17 @@ export function createCalendarClient({
               continue;
             }
             calendarChanged = true;
-            if (state.sessions.includes(session)) {
-              session.calendarEvent = result.event;
-              session.calendarPending = false;
-              delete session.calendarRestore;
+            if (ledger.contains(session)) {
+              ledger.saved(session, result.event);
               persist();
             }
           }
         } while (calendarAgain);
-        if (
-          calendarChanged &&
-          !state.sessions.some((session) => session.calendarPending) &&
-          !state.calendarDeletions.length
-        )
+        if (calendarChanged && ledger.isClean())
           clearFailureNotice();
       } finally {
         calendarSyncing = false;
+        if (state.settings.calendarEnabled) await refreshUpcoming();
       }
     })();
     return calendarCompletion;
@@ -130,7 +129,8 @@ export function createCalendarClient({
     state.settings.calendarEnabled = enabled;
     persist();
     renderCalendar();
-    if (state.settings.calendarEnabled) {
+    if (!enabled) await refreshUpcoming();
+    if (enabled) {
       await configureCalendar(true);
       await syncCalendar();
     }
@@ -138,20 +138,27 @@ export function createCalendarClient({
 
   async function calendarStartup() {
     if (state.settings.calendarEnabled) await configureCalendar(false);
-    if (
-      state.calendarDeletions.length ||
-      state.settings.calendarEnabled ||
-      state.sessions.some((session) => session.calendarRestore)
-    )
-      await syncCalendar();
+    if (state.settings.calendarEnabled || ledger.needsStartup()) await syncCalendar();
+  }
+  function selectCalendar(id) {
+    state.settings.calendarID = id;
+    persist();
+    void refreshUpcoming();
+  }
+  function overrideEvent(event, kind) {
+    state.settings.calendarOverrides = setEventOverride(state.settings.calendarOverrides, event, kind);
+    persist(); renderCalendar();
   }
   return {
+    selectCalendar, overrideEvent,
     calendarRequest,
     calendarResult,
     configureCalendar,
     syncCalendar,
     enableCalendar,
     calendarStartup,
+    refreshUpcoming,
+    getUpcoming: () => upcoming,
     getOptions: () => calendarOptions
   };
 }

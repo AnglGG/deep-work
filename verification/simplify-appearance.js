@@ -11,7 +11,7 @@ try {
   $('clock').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));const editor=$('clock').querySelector('input');editor.value='37';editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   rects.ready=rect();
   check('Requested viewport',innerWidth===(compact?420:560)&&innerHeight===(compact?520:660));
-  check('Single duration editor and persistent hint',!document.querySelector('[data-minutes]')&&$('dial-label').textContent==='min · editar');
+  check('Single integrated editor with uncluttered ready face',document.querySelectorAll('[data-minutes]').length===3&&$('dial-label').textContent==='');
   check('Secondary history access',!$('progress-tab').hidden&&$('session-tab').hidden&&$('progress-tab').textContent==='Historial');
   check('No horizontal overflow in preparation',document.documentElement.scrollWidth<=innerWidth);
   // Exercise the real shipping focus selectors without activating a native window.

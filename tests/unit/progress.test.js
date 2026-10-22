@@ -55,6 +55,21 @@ test('weeks remain calendar days across DST and month/year boundaries', () => {
   }
 });
 
+test('daily totals sum every saved record before formatting, independently of history pagination', () => {
+  const now = new Date(2026, 9, 21, 12).getTime();
+  const sessions = Array.from({ length: 45 }, (_, index) => ({
+    id: `session-${index}`,
+    endedAt: new Date(2026, 9, index < 25 ? 21 : 20, 10).toISOString(),
+    elapsedMs: 30000
+  }));
+  const before = structuredClone(sessions);
+  const week = progress.totals(sessions, 15000, now);
+  assert.deepEqual(week.amounts, [0, 0, 0, 0, 0, 600000, 765000]);
+  assert.equal(week.total, 1365000);
+  assert.deepEqual(sessions, before);
+  assert.equal(progress.totals([], 0, now).total, 0);
+});
+
 test('recent objectives are unique in history order, capped at eight; exports preserve data', () => {
   const sessions = [
     { objective: '' },

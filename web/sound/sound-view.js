@@ -11,14 +11,13 @@ export function createSoundView({
   changeTrack,
   connect,
   requestAudio,
-  stopSound,
-  persist,
-  changeVolume,
+  setVolume,
+  setPauseSound,
+  setShuffle,
   toggleSound,
-  renderClock,
   wake
 }) {
-  const youtube = createYouTubeView({ state, getPlayback, requestAudio, persist, connect });
+  const youtube = createYouTubeView({ state, getPlayback, requestAudio, setShuffle, connect });
   function renderMusic() {
     const nativePlayback = getPlayback();
     const tracks = nativePlayback.tracks || [],
@@ -55,11 +54,11 @@ export function createSoundView({
     const nativePlayback = getPlayback();
     const playing = isPlaying(),
       silent = state.settings.sound === 'silent';
-    $('sound-toggle').disabled = silent || state.active?.phase === 'review';
+    $('sound-toggle').disabled = state.active?.phase === 'review';
     $('sound-toggle').setAttribute('aria-pressed', String(playing));
-    $('sound-toggle').setAttribute('aria-label', playing ? 'Pausar sonido' : 'Reproducir sonido');
-    $('sound-name').textContent = ['music', 'youtube'].includes(state.settings.sound)
-      ? nativePlayback.trackName || SOUND_NAMES[state.settings.sound]
+    $('sound-toggle').setAttribute('aria-label', silent ? 'Elegir música' : playing ? 'Pausar sonido' : 'Reproducir sonido');
+    $('sound-name').textContent = ['silent', 'music', 'youtube'].includes(state.settings.sound)
+      ? 'Música'
       : SOUND_NAMES[state.settings.sound];
     $('sound-toggle').title = $('sound-name').textContent;
     $('sound-icon').setAttribute(
@@ -118,19 +117,17 @@ export function createSoundView({
       requestAudio(AudioActions.import);
     });
     $('keep-sound').addEventListener('change', () => {
-      state.settings.pauseSound = !$('keep-sound').checked;
-      if (state.active?.phase === 'paused' && state.settings.pauseSound) stopSound();
-      persist();
+      setPauseSound(!$('keep-sound').checked);
     });
     $('volume').addEventListener('input', () => {
-      state.settings.volume = Number($('volume').value);
-      changeVolume();
-      persist();
-      renderClock();
+      setVolume(Number($('volume').value));
     });
-    $('sound-toggle').addEventListener('click', toggleSound);
+    $('sound-toggle').addEventListener('click', () => {
+      if (state.settings.sound === 'silent') { $('sound-menu').open = true; return; }
+      toggleSound();
+    });
     document.addEventListener('click', (event) => {
-      if ($('sound-menu').open && !$('sound-menu').contains(event.target))
+      if ($('sound-menu').open && !event.target.closest('.sound'))
         $('sound-menu').open = false;
     });
   }

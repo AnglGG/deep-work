@@ -147,3 +147,22 @@ test('pausing a stopwatch at its safety boundary completes it instead of leaving
   assert.equal(f.state.active, null); assert.equal(f.state.sessions[0].elapsedMs, 43200000);
   assert.equal(f.state.sessions[0].endedAt, '1970-01-01T12:00:10.000Z');
 });
+
+test('linked focus starts with remaining duration without overwriting free preferences', () => {
+  const f=fixture(); f.at(Date.parse('2026-10-21T16:00:00Z'));
+  f.state.settings.minutes=50;f.state.settings.mode='stopwatch';
+  const plan={eventID:'focus',calendarID:'work',title:'Escribir',start:'2026-10-21T15:45:00Z',end:'2026-10-21T16:40:00Z'};
+  f.actions.start(plan.title,{ plannedEvent: plan, minutes: 40 });
+  assert.equal(f.state.active.targetMs,40*60000);
+  assert.equal(f.state.active.mode,'timer');
+  assert.equal(f.state.settings.minutes,50);assert.equal(f.state.settings.mode,'stopwatch');
+  plan.title='Changed';assert.equal(f.state.active.plannedEvent.title,'Escribir');
+});
+
+ test('custom duration preserves the calendar link and the original plan', () => {
+  const f=fixture(); f.at(Date.parse('2026-10-21T16:00:00Z'));
+  const plan={eventID:'focus',calendarID:'work',title:'Escribir',start:'2026-10-21T15:45:00Z',end:'2026-10-21T16:40:00Z'};
+  f.actions.start(plan.title,{ plannedEvent: plan, minutes: 25 });
+  assert.equal(f.state.active.targetMs,25*60000);
+  assert.deepEqual(f.state.active.plannedEvent,plan);
+ });

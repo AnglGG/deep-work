@@ -6,26 +6,24 @@ import OSLog
 final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private static let logger = Logger(subsystem: "DeepWork", category: "Storage")
     let webView: WKWebView
-    private let audio: LocalAudioController
-    private let youtube: YouTubeAudioController
+    private let playback: PlaybackCoordinator
     private let calendar: any CalendarHandling
     private let stateStore: StateStore
     private let hapticsEnabled: Bool
-    private var usingYouTube = false
     private var audioRequestID = 0
     private var phase = "ready"
     private var clockTimer: Timer?
+    var onAppearance: (AppearanceMode) -> Void = { _ in }
     var onImportRequest: () -> Void = {}
     var onStatus: (NativeStatus) -> Void = { _ in }
     var onLoaded: (() -> Void)?
 
     init(
-        audio: LocalAudioController, youtube: YouTubeAudioController, calendar: any CalendarHandling,
+        playback: PlaybackCoordinator, calendar: any CalendarHandling,
         stateStore: StateStore, stateJSON: String?, hapticsEnabled: Bool = true
     ) {
         self.hapticsEnabled = hapticsEnabled
-        self.audio = audio
-        self.youtube = youtube
+        self.playback = playback
         self.calendar = calendar
         self.stateStore = stateStore
         let controller = WKUserContentController()
@@ -45,14 +43,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         for channel in BridgeChannel.allCases { controller.add(self, name: channel.rawValue) }
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
-        audio.onChange = { [weak self] _ in
-            guard let self, !self.usingYouTube else { return }
-            self.publishAudio()
-        }
-        youtube.onChange = { [weak self] _ in
-            guard let self else { return }
-            if self.usingYouTube { self.publishAudio() }
-        }
+        playback.onChange = { [weak self] in self?.publishAudio() }
 
     }
 
@@ -97,26 +88,13 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         webView.evaluateJavaScript("window.deepWork?.\(method)(...\(json))", completionHandler: nil)
     }
     func publishAudio() {
-        var info = usingYouTube ? youtube.snapshot : audio.snapshot
+        var info = playback.snapshot
         info[StateKey.requestId.rawValue] = audioRequestID
         callWeb("audioStatus", value: info)
     }
-    func handleAudio(_ request: AudioRequest) {
-        if request.sound == "youtube" {
-            if !usingYouTube { audio.handle(AudioRequest(action: .pause)) }
-            usingYouTube = true
-            youtube.handle(request)
-        } else {
-            if usingYouTube {
-                usingYouTube = false
-                youtube.destroy()
-            }
-            audio.handle(request)
-        }
-    }
     func importMusic(_ urls: [URL]) {
         do {
-            let result = try audio.importFiles(urls)
+            let result = try playback.importFiles(urls)
             if let id = result.imported.first {
                 callWeb(
                     "musicImported",
@@ -127,13 +105,18 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
                     ])
             }
         } catch {
-            var info = audio.snapshot
+            var info = playback.localSnapshot
             info[StateKey.error.rawValue] = "No se ha podido añadir la música. Elige archivos MP3, M4A o WAV sin protección."
             callWeb("audioStatus", value: info)
         }
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame else { return }
+        if message.name == BridgeChannel.appearance.rawValue {
+            guard let value = message.body as? String, let mode = AppearanceMode(rawValue: value) else { return }
+            onAppearance(mode)
+            return
+        }
         if message.name == BridgeChannel.haptic.rawValue {
             guard hapticsEnabled, phase != "running", phase != "paused", let request = HapticRequest(message.body) else { return }
             NSHapticFeedbackManager.defaultPerformer.perform(
@@ -151,7 +134,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         if message.name == BridgeChannel.audio.rawValue, let body = message.body as? [String: Any] {
             let request = AudioRequest(body)
             audioRequestID = request.requestId ?? audioRequestID
-            if request.action == .import { onImportRequest() } else { handleAudio(request) }
+            if request.action == .import { onImportRequest() } else { playback.handle(request) }
             return
         }
         if message.name == BridgeChannel.store.rawValue, let text = message.body as? String {
@@ -189,11 +172,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.usingYouTube {
-                    if self.youtube.snapshot[StateKey.connected.rawValue] as? Bool == true { self.youtube.handle(AudioRequest(action: .status)) }
-                } else {
-                    self.publishAudio()
-                }
+                self.playback.poll()
                 guard self.phase == "running" else { return }
                 self.webView.evaluateJavaScript("window.deepWork?.tick()", completionHandler: nil)
             }

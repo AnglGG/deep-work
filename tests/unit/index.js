@@ -1,12 +1,6 @@
-// Node 24 resolves an explicitly supplied directory through its index.
-require('./format.test.js');
-require('./state.test.js');
-require('./progress.test.js');
-require('./session.test.js');
-require('./calendar.test.js');
-require('./sound.test.js');
-require('./architecture.test.js');
-require('./session-actions.test.js');
-require('./protocol.test.js');
-require('./simplify-characterization.test.js');
-require('./youtube-list.test.js');
+// Node resolves an explicitly supplied directory through its index.
+// Discover every test so adding a file cannot silently omit its coverage.
+const fs = require('node:fs');
+for (const file of fs.readdirSync(__dirname).filter(name => name.endsWith('.test.js')).sort()) {
+  require('./' + file);
+}

@@ -1,6 +1,6 @@
-import { StateKeys, AudioActions } from '../shared/protocol.js';
+import { StateKeys, AudioActions, Commands, CommandPrefixes } from '../shared/protocol.js';
 import { selectionPlan, isCurrentStatus, playbackPlaying, audioSettingsPatches } from './sound.js';
-export function createPlaybackIntent({ state, engine, persist, notify, onChange }) {
+export function createPlaybackIntent({ state, engine, persist, notify, onChange, setAudioPaused }) {
   let playAfterConnect = false;
   let audioRequest = 0,
     pendingPlayback = null,
@@ -57,7 +57,7 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
     state.settings.sound = sound;
     requestAudio(AudioActions.status);
     if (plan.selectTrack) requestAudio(AudioActions.select);
-    if (state.active) state.active.audioPaused = false;
+    setAudioPaused(false);
     if (wasPlaying || state.active?.phase === 'running') playSound();
     persist();
     onChange({ full: true });
@@ -102,10 +102,10 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
   function toggleSound() {
     if (state.settings.sound === 'silent' || state.active?.phase === 'review') return;
     if (isPlaying()) {
-      if (state.active) state.active.audioPaused = true;
+      setAudioPaused(true);
       stopSound();
     } else {
-      if (state.active) state.active.audioPaused = false;
+      setAudioPaused(false);
       playSound();
     }
     persist();
@@ -119,7 +119,33 @@ export function createPlaybackIntent({ state, engine, persist, notify, onChange 
     if (engine.reportsPlayback) requestAudio(AudioActions.volume);
     else engine.changeVolume();
   }
+  function setVolume(value) {
+    state.settings.volume = Math.max(0, Math.min(100, Number(value) || 0));
+    changeVolume(); persist(); onChange({ settings: true });
+  }
+  function setPauseSound(value) {
+    state.settings.pauseSound = value;
+    if (state.active?.phase === 'paused' && value) stopSound();
+    persist();
+  }
+  function setShuffle(value) {
+    state.settings.youtubeShuffleEnabled = value;
+    requestAudio(AudioActions.shuffleMode); persist();
+  }
+  function command(name) {
+    if (name.startsWith(CommandPrefixes.musicTrack)) {
+      state.settings.trackID = name.slice(CommandPrefixes.musicTrack.length);
+      chooseSound('music');
+      if (!isPlaying()) requestAudio(AudioActions.select, { trackID: state.settings.trackID });
+    }
+    if (name.startsWith(CommandPrefixes.sound)) chooseSound(name.slice(CommandPrefixes.sound.length));
+    if (name.startsWith(CommandPrefixes.track)) selectTrack(name.slice(CommandPrefixes.track.length));
+    if (name === Commands.next || name === Commands.previous) changeTrack(name);
+    if (name.startsWith(CommandPrefixes.volume)) setVolume(name.slice(CommandPrefixes.volume.length));
+    if (name === Commands.sound) toggleSound();
+  }
   return {
+    command, setVolume, setPauseSound, setShuffle,
     isPlaying, requestAudio, audioStatus, chooseSound, musicImported, selectTrack, changeTrack,
     playSound, stopSound, toggleSound, connect, changeVolume,
     prepareSession: () => engine.prepareSession(),

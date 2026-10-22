@@ -56,7 +56,8 @@ test('a failed deletion does not block unrelated pending restores and requests s
   const requests = [];
   const noop = () => {};
   const client = createCalendarClient({
-    state,
+    state: require('../../web/state/access.js').createStateAccess(state).calendar,
+    ledger: require('../../web/calendar/calendar-ledger.js').createCalendarLedger(state),
     persist: noop,
     calendarNotice: noop,
     renderCalendar: noop,
@@ -84,4 +85,65 @@ test('a failed deletion does not block unrelated pending restores and requests s
   assert.equal(requests[1].session.id, 'other');
   assert.equal(state.calendarDeletions.length, 1);
   assert.equal(state.sessions[0].calendarPending, false);
+});
+
+
+test('planned duration uses the remaining block and never silently clamps a day-long event', () => {
+  const { plannedMinutes } = require('../../web/calendar/calendar.js');
+  const event = { eventID: 'one', calendarID: 'local', start: '2026-10-21T09:00:00.000Z', end: '2026-10-21T10:30:00.000Z' };
+  assert.equal(plannedMinutes(event, Date.parse(event.start)), 90);
+  assert.equal(plannedMinutes({ ...event, end: '2026-10-21T09:00:01.000Z' }, Date.parse(event.start)), 1);
+  for (const bad of [null, {}, { ...event, end: event.start }, { ...event, end: 'invalid' }, { ...event, end: '2026-10-23T09:00:00.000Z' }])
+    assert.equal(plannedMinutes(bad, Date.parse(event.start)), null);
+  assert.equal(retargetPending({ plannedEvent: event, calendarPending: true, calendarTarget: 'gone' }, [], 'new').calendarTarget, 'gone');
+});
+
+const { eventKind, setEventOverride, plannedMinutes, calendarContext, eventKey } = require('../../web/calendar/calendar.js');
+const now = Date.parse('2026-10-21T16:00:00Z');
+const block = { eventID:'one', calendarID:'work', externalID:'series', title:'Escribir', isOwn:true,
+  start:new Date(now-15*60000).toISOString(), end:new Date(now+45*60000).toISOString() };
+test('calendar classification respects precedence, exclusions and video calls', () => {
+  assert.equal(eventKind(block), 'focus');
+  assert.equal(eventKind({...block,isOwn:false}), 'meeting');
+  for (const url of ['https://meet.google.com/abc', 'https://us02.zoom.us/j/1', 'https://teams.microsoft.com/l/meetup'])
+    for (const field of ['location','notes','url']) assert.equal(eventKind({...block,[field]:url}), 'meeting');
+  assert.equal(eventKind({...block,hasOtherAttendees:true}), 'meeting');
+  assert.equal(eventKind({...block,eventType:'focusTime',hasOtherAttendees:true}), 'focus');
+  for (const calendarTitle of ['Foco','Focus',' foco ']) assert.equal(eventKind({...block,calendarTitle,hasOtherAttendees:true}), 'focus');
+  for (const title of ['🎯 Trabajo','Trabajo 🎯 profundo','Trabajo 🎯'])
+    assert.equal(eventKind({...block,title,hasOtherAttendees:true}), 'focus');
+  for (const excluded of [{allDay:true},{status:'cancelled'},{declined:true},{responseStatus:'declined'}])
+    assert.equal(eventKind({...block,...excluded},setEventOverride({},block,'focus')),null);
+});
+test('manual overrides persist within a series and isolate homonymous series', () => {
+  const overrides=JSON.parse(JSON.stringify(setEventOverride({},block,'meeting')));
+  assert.equal(eventKind({...block,eventID:'next',start:'2026-10-22T16:00:00Z'},overrides),'meeting');
+  assert.equal(eventKind({...block,externalID:'other'},overrides),'focus');
+  assert.equal(eventKind({...block,eventID:'other',externalID:undefined},overrides),'focus');
+  const anonymous={title:'Escribir',calendarID:'work',isOwn:true};
+  assert.equal(eventKind(anonymous,setEventOverride({},anonymous,'meeting')),'meeting');
+  assert.equal(eventKind({...block,seriesID:'other'},overrides),'focus');
+  assert.equal(eventKind({...block,title:'Different'},overrides),'meeting');
+  assert.equal(eventKind({...block,calendarID:'other'},overrides),'focus');
+});
+test('remaining duration and focus window use now or future start', () => {
+  assert.equal(plannedMinutes(block,now),45);
+  assert.equal(plannedMinutes({...block,start:new Date(now+5*60000).toISOString()},now),40);
+  assert.equal(plannedMinutes(block,now+45*60000),null);
+  assert.equal(calendarContext([block],{now}).button,'Empezar bloque');
+  const later={...block,start:new Date(now+11*60000).toISOString()};
+  assert.equal(calendarContext([later],{now}).focus,null);
+  assert.equal(calendarContext([block],{now,dismissed:new Set([eventKey(block)])}).button,'Empezar');
+});
+test('meeting warning appears only for overlap and preserves a five minute margin', () => {
+  const meeting={...block,hasOtherAttendees:true,start:new Date(now+45*60000).toISOString(),end:new Date(now+60*60000).toISOString()};
+  assert.equal(calendarContext([meeting],{now,minutes:45}).meeting,null);
+  const result=calendarContext([meeting],{now,minutes:50});
+  assert.equal(result.startsIn,45);assert.equal(result.adjustMinutes,40);assert.equal(result.button,'Empezar');
+  assert.equal(calendarContext([meeting],{now:now+30000,minutes:50}).adjustMinutes,39);
+  assert.equal(calendarContext([meeting,block],{now,minutes:90}).meeting,null); // starts exactly at focus end
+  assert.equal(calendarContext([meeting,{...block,end:new Date(now+60*60000).toISOString()}],{now,minutes:25}).meeting,meeting);
+  assert.equal(calendarContext([meeting],{now:now+30000,minutes:50}).startsIn,44);
+  assert.equal(calendarContext([],{now}).button,'Empezar');
+  assert.equal(calendarContext([{...meeting,start:new Date(now+4*60000).toISOString()}],{now}).adjustMinutes,null);
 });

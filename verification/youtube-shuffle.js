@@ -11,18 +11,22 @@ try{
  await until(()=>deepWork.audio.playing);
  const first=deepWork.audio.videoID,seen=[first];
  check('First session starts from second zero',deepWork.audio.currentTime<1.5);
- inject('player.loadingDelay=0');await wait(100);
+ // Preserve the randomly selected first ID in the representative integration bag.
+ const representative=[first,...Array.from({length:91},(_,i)=>'stubvideo'+String(i).padStart(2,'0')).filter(id=>id!==first).slice(0,4)];
+ inject('player.playlist='+JSON.stringify(representative)+';player.loadingDelay=0');
+ // Full 91-ID permutations run against YouTubeQueue in native-policy.
+ await until(()=>deepWork.audio.shuffle.bag.length===5);
  command('previous');await until(()=>deepWork.audio.playing&&deepWork.audio.currentTime<1);
  check('Previous without session history restarts current',deepWork.audio.videoID===first);
  await finish();$('session-form').requestSubmit();await until(()=>deepWork.audio.playing&&deepWork.audio.videoID!==first);
  seen.push(deepWork.audio.videoID);
  check('New session starts a different video at zero',deepWork.audio.currentTime<1.5);
- for(let i=2;i<91;i++)seen.push(await next());
- check('Entire bag plays 91 unique playlist IDs',new Set(seen).size===91&&deepWork.audio.shuffle.cursor===91);
+ for(let i=2;i<5;i++)seen.push(await next());
+ check('Native bridge consumes each of five playlist IDs once',new Set(seen).size===5&&deepWork.audio.shuffle.cursor===5);
  const last=seen.at(-1),cycle2=[await next()];
  check('Refill never starts with the last played video',cycle2[0]!==last&&deepWork.audio.shuffle.cursor===1);
- for(let i=1;i<91;i++)cycle2.push(await next());
- check('Refilled bag is another complete permutation',new Set(cycle2).size===91&&seen.every(id=>cycle2.includes(id)));
+ for(let i=1;i<5;i++)cycle2.push(await next());
+ check('Native bridge refills a complete five-ID bag',new Set(cycle2).size===5&&seen.every(id=>cycle2.includes(id)));
  const previous=deepWork.audio.videoID,newID=await next();command('previous');await until(()=>deepWork.audio.playing&&deepWork.audio.videoID===previous);
  check('Previous returns to actual session history',deepWork.audio.videoID===previous&&newID!==previous);
  const cursor=deepWork.audio.shuffle.cursor;

@@ -1,6 +1,12 @@
-import { Commands, CommandPrefixes, AudioActions } from './shared/protocol.js';
+import { createStateAccess } from './state/access.js';
+import { createCalendarLedger } from './calendar/calendar-ledger.js';
+import { createProgressActions } from './progress/progress-actions.js';
+import { createSessionPreparation } from './calendar/session-preparation.js';
+import { createPreparationView } from './session/preparation-view.js';
+import { Commands, AudioActions } from './shared/protocol.js';
 import { Channels } from './shared/protocol.js';
 import { createNoticeView } from './shared/notice-view.js';
+import { bindAppearance } from './shared/appearance-view.js';
 import { createNavigationView } from './shared/navigation-view.js';
 import { nativeStatus } from './shared/native-status.js';
 import { createSoundPlayer } from './sound/sound-player.js';
@@ -12,7 +18,6 @@ import { createSessionView } from './session/session-view.js';
 import { createCompletionView } from './session/completion-view.js';
 import { $ } from './shared/dom.js';
 import { createProgressView } from './progress/progress-view.js';
-import * as progress from './progress/progress.js';
 import { createStore } from './state/store.js';
 import { createNativeBridge } from './shared/native-bridge.js';
 import { hm } from './shared/format.js';
@@ -28,6 +33,7 @@ const { state, persist, storageResult } = createStore({
   bridge,
   notify
 });
+const access = createStateAccess(state);
 const nativeAudio = bridge.has(Channels.audio);
 
 window.addEventListener('storage-result', (event) => {
@@ -58,7 +64,7 @@ function sendNative(remaining, today) {
 const navigation = createNavigationView({ render: () => render() });
 const { view } = navigation;
 const soundView = createSoundView({
-  state,
+  state: access.view,
   getPlayback: () => soundPlayer.getPlayback(),
   isPlaying: () => isPlaying(),
   chooseSound: (...args) => chooseSound(...args),
@@ -66,11 +72,10 @@ const soundView = createSoundView({
   changeTrack: (...args) => changeTrack(...args),
   connect: () => soundPlayer.connect(),
   requestAudio: (...args) => requestAudio(...args),
-  stopSound: (...args) => stopSound(...args),
-  persist,
-  changeVolume: () => soundPlayer.changeVolume(),
+  setVolume: value => soundPlayer.setVolume(value),
+  setPauseSound: value => soundPlayer.setPauseSound(value),
+  setShuffle: value => soundPlayer.setShuffle(value),
   toggleSound: () => toggleSound(),
-  renderClock: () => renderClock(),
   wake: () => wake()
 });
 const {
@@ -82,11 +87,13 @@ const {
   showImported
 } = soundView;
 const soundPlayer = createSoundPlayer({
-  state,
+  state: access.sound,
+  setAudioPaused: value => sessionActions.setAudioPaused(value),
   bridge,
   persist,
   notify,
   onChange: (change) => {
+    if (change.settings) soundView.renderSettings();
     if (change.status) showAudioError(change.status);
     if (change.errorHidden !== undefined) setAudioErrorHidden(change.errorHidden);
     if (change.imported) showImported();
@@ -114,14 +121,22 @@ const {
   stopSound,
   toggleSound
 } = soundPlayer;
-const calendarView = createCalendarView({ state, getOptions: () => calendarClient.getOptions() });
+const preparation = createSessionPreparation({ getSettings: () => access.view.settings,
+  getUpcoming: () => calendarClient.getUpcoming(), refreshUpcoming: () => calendarClient.refreshUpcoming(),
+  isActive: () => Boolean(state.active) });
+const preparationView = createPreparationView({ preparation, state: access.view,
+  getUpcoming: () => calendarClient.getUpcoming(), refresh: () => render(),
+  setDuration: minutes => { sessionActions.setMinutes(minutes); sessionActions.setMode('timer'); persist(); } });
+const calendarView = createCalendarView({ state: access.view, getOptions: () => calendarClient.getOptions(),
+  getUpcoming: () => calendarClient.getUpcoming(), refresh: () => render() });
 const { renderCalendar, calendarNotice, clearFailureNotice } = calendarView;
 const calendarClient = createCalendarClient({
-  state,
+  state: access.calendar,
+  ledger: createCalendarLedger(state),
   bridge,
   persist,
   calendarNotice,
-  renderCalendar,
+  renderCalendar: () => { renderCalendar(); render(); },
   clearFailureNotice
 });
 const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calendarStartup } =
@@ -129,25 +144,23 @@ const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calend
 const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
 const completionView = createCompletionView({ offerUndo, onExpire: () => sessionActions.clearCompletion() });
 const sessionView = createSessionView({
-  state,
+  state: access.view,
   totals,
   goalText,
   getSnapshot: () => sessionActions.snapshot(),
+  setMinutes: value => sessionActions.setMinutes(value),
+  setMode: value => sessionActions.setMode(value),
   refresh: () => render(),
-  renderSoundSettings: soundView.renderSettings,
-  recentObjectives: (...args) => recentObjectives(...args),
-  renderMusic,
-  renderYouTube,
-  renderSoundControl,
-  renderProgress: (...args) => renderProgress(...args),
   persist,
   notify,
   start: (...args) => start(...args),
+  getPreparation: () => preparation.durationMinutes(),
+  detachDuration: () => preparation.detachDuration(),
   haptic: kind => bridge.haptic(kind)
 });
 const { animateDial, finishDurationEdit, sleepSoon, wake } = sessionView;
 const sessionActions = createSessionActions({
-  state,
+  state: access.session,
   storage: { save: persist },
   sound: { prepareSession: soundPlayer.prepareSession, play: playSound, pause: stopSound, finish: soundPlayer.finish },
   presentation: {
@@ -160,19 +173,32 @@ const sessionActions = createSessionActions({
     clearObjective: () => { $('objective').value = ''; },
   },
   calendar: { sync: syncCalendar },
+  preparationMinutes: () => preparation.durationMinutes(),
   onChange: (snapshot, clockOnly) => {
-    if (clockOnly) sessionView.renderClock(snapshot);
-    else sessionView.render(snapshot);
+    const preparationChanged = preparationView.render();
+    if (clockOnly && !preparationChanged) sessionView.renderClock(snapshot);
+    else {
+      sessionView.render(snapshot);
+      soundView.renderSettings();
+      recentObjectives();
+      renderMusic(); renderYouTube(); renderSoundControl();
+      if (!$('progress-view').hidden) renderProgress();
+    }
     const week = totals();
     sendNative(snapshot.remaining, `Hoy ${hm(week.amounts[6])}${(!$('progress-view').hidden && $('history-options').open) ? ` de ${goalText()}` : ''}`);
   }
 });
-function start() {
+async function start() {
   if (sessionView.isEditing() && !finishDurationEdit(true)) return;
-  sessionActions.start($('objective').value);
+  let request = preparation.requestStart();
+  if (request?.then) request = await request;
+  if (!request) return;
+  if (request.error) { notify(request.error); render(); return; }
+  sessionActions.start($('objective').value, request);
 }
 const { pause, resume, finish } = sessionActions;
 sessionView.bindDuration();
+preparationView.bind();
 soundView.bind();
 document.addEventListener('keydown', (event) => {
   if (event.target === $('result') || event.repeat) return;
@@ -192,52 +218,45 @@ window.addEventListener('pagehide', () => pause('close'));
 window.nativePause = (reason, at) => pause(reason, at);
 
 function command(name) {
-  if (name.startsWith(CommandPrefixes.musicTrack)) {
-    state.settings.trackID = name.slice(12);
-    chooseSound('music');
-    if (!isPlaying()) requestAudio(AudioActions.select, { trackID: state.settings.trackID });
-  }
-  if (name.startsWith(CommandPrefixes.sound)) chooseSound(name.slice(6));
-  if (name.startsWith(CommandPrefixes.track)) selectTrack(name.slice(6));
-  if (name === Commands.next || name === Commands.previous) changeTrack(name);
-  if (name.startsWith(CommandPrefixes.volume)) {
-    state.settings.volume = Math.max(0, Math.min(100, Number(name.slice(7)) || 0));
-    soundView.renderSettings();
-    requestAudio(AudioActions.volume);
-    persist();
-    renderClock();
-  }
+  soundPlayer.command(name);
   sessionActions.command(name);
-  if (name === Commands.sound) toggleSound();
 }
 
-function totals() {
-  return progress.totals(state.sessions, elapsed(), Date.now());
-}
-function goalText() {
-  return progress.goalText(state.settings);
-}
-function exportText() {
-  return progress.exportText(state.sessions, Date.now());
-}
+const progressActions = createProgressActions({ state: access.progress, persist, render,
+  syncCalendar, offerUndo, notify, elapsed,
+  restoredFocus: () => $('session-tab').focus({ preventScroll: true }) });
+function totals() { return progressActions.totals(); }
+function goalText() { return progressActions.goalText(); }
+function exportText() { return progressActions.exportText(); }
 
 const progressView = createProgressView({
-  state,
+  state: access.view,
   totals,
   goalText,
-  renderCalendar,
-  persist,
   render,
-  syncCalendar,
-  offerUndo,
-  notify
+  actions: progressActions
 });
-const { renderProgress, recentObjectives } = progressView;
+const { recentObjectives } = progressView;
+function renderProgress() {
+  renderCalendar();
+  progressView.renderProgress();
+}
 progressView.bindGoals();
 sessionView.bindActions({ start, command: sessionActions.command, finish });
 completionView.bind();
 navigation.bind();
-calendarView.bind({ enableCalendar, persist });
+bindAppearance({ state: access.view, changeAppearance: value => {
+  access.appearance.settings.appearance = value;
+  bridge.post(Channels.appearance, value); persist();
+} });
+calendarView.bind({ enableCalendar,
+  selectCalendar: calendarClient.selectCalendar, overrideEvent: calendarClient.overrideEvent,
+  connectCalendar: () => calendarClient.enableCalendar(true),
+  refreshUpcoming: () => calendarClient.refreshUpcoming(),
+
+});
+// Refresh without asking for permission; Calendar remains lazy while disconnected.
+setInterval(() => { if (!state.active) void calendarClient.refreshUpcoming(); }, 60000);
 setInterval(tick, 250);
 render();
 void sessionActions.recover();

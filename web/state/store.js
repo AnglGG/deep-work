@@ -7,6 +7,7 @@ const initial = {
   [StateKeys.settings]: {
     [StateKeys.minutes]: 45,
     [StateKeys.mode]: 'timer',
+    [StateKeys.appearance]: 'system',
     [StateKeys.sound]: 'white',
     [StateKeys.trackID]: '',
     [StateKeys.youtubeURL]: DEFAULT_YOUTUBE_URL,
@@ -33,7 +34,9 @@ export function loadState(nativeState, readStored) {
     state.settings.youtubeURL = initial.settings.youtubeURL;
   state.settings.youtubeURL = parseYouTubeList(state.settings.youtubeURL) || DEFAULT_YOUTUBE_URL;
   state.settings.youtubeShuffleEnabled = state.settings.youtubeShuffleEnabled !== false;
+  state.settings.calendarOverrides = Object.fromEntries(Object.entries(state.settings.calendarOverrides || {}).filter(([, value]) => ['focus', 'meeting'].includes(value)));
   delete state.settings.theme;
+  if (!['system', 'light', 'dark'].includes(state.settings.appearance)) state.settings.appearance = 'system';
   if (
     !Number.isInteger(state.settings.minutes) ||
     state.settings.minutes < 1 ||

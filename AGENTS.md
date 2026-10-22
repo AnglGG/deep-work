@@ -10,6 +10,7 @@ App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
   `State/`, `StatusBar/` y `Notch/`.
 - `web/main.js` compone los dominios `session/`, `sound/`, `calendar/`,
   `progress/`, `state/` y `shared/`. Reutiliza sus reglas, clientes y vistas.
+  `state/access.js` entrega vistas de solo lectura y escrituras acotadas por dueño.
 - Protocolo compartido: `web/shared/protocol.js` ↔
   `native/Protocol/BridgeProtocol.swift`. Conserva nombres y payloads.
 - `window.deepWork` es un contrato estable de interacción y verificación.
@@ -19,27 +20,69 @@ App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
 - [Arquitectura](docs/ARCHITECTURE.md), [pruebas](docs/TESTING.md),
   [deuda y límites](docs/TECH-DEBT.md), [diseño](DESIGN.md).
 
+## Cambios habituales y dueño
+
+| Cambio | Entrada y contrato | Comprobación inicial |
+|---|---|---|
+| Foco/reunión, preparación e inicio planificado | `calendar/session-preparation.js` valida el plan y entrega `{minutes, plannedEvent}`; `session/preparation-view.js` solo representa/intenta acciones | `tests/unit/session-preparation.test.js`, grupo `calendar` |
+| Inicio/pausa/cierre/deshacer | `session/session-actions.js` recibe duración normalizada y efectos; no importa política de Calendario | `tests/unit/session-actions.test.js`, `core` + `calendar` si hay sincronización |
+| Dial/teclado/duración | `session/session-view.js` conserva input/teclado y entrega borrador/selección a `dial-renderer.js`; `duration-dial*` conserva gestos | `duration-editor.test.js`, `premium-dial`, `custom`, `stopwatch`, apariencia afectada |
+| Borrado/deshacer/meta | `progress/progress-actions.js`, estado `access.progress`; vista sin escrituras | `state-access.test.js`, `core` + `calendar` |
+| Selección local/YouTube | `native/Playback/PlaybackCoordinator.swift`; motores independientes, puente transporta | `native-audio`, `audio`, `music`, `youtube` |
+| Permutación/reproducción YouTube | `native/YouTube/YouTubeQueue.swift` y controller; WebKit en el adaptador | `native-policy` + recorrido `youtube-shuffle` |
+
+No añadas lógica de preparación en `main.js`: construye y conecta módulos.
+La coordinación de render entre dominios vive allí: ninguna vista renderiza
+Calendario, Sonido o Historial por encargo de otra funcionalidad.
+El cliente de Calendario posee sus ajustes; su vista solo emite acciones.
+La preparación posee plan, descarte y duración separada; Sesión posee el ciclo.
+Historial borra/restaura por ID mediante `progress-actions.js`. El ledger de
+Calendario solo modifica metadatos de sincronización de registros y compensaciones.
+Sonido pide a Sesión modificar `audioPaused`; no escribe su activo directamente.
+Ninguna vista recibe estado mutable. Los dominios no se importan entre sí: conecta
+sus contratos en main. Excepción: migraciones de store usan reglas puras de sonido.
+`native/Playback/` coordina motores; WebBridge solo transporta y correlaciona.
+El documento persistido, los registros y los globals de compatibilidad conservan
+acoplamientos explícitos; véase el mapa vigente al inicio de ARCHITECTURE.
+
 ## Comandos desde la raíz
 
 ```sh
 zsh scripts/build.sh                       # build completa y firma estable
 zsh scripts/build.sh --incremental         # solo si cambian entradas
-zsh scripts/check.sh                       # unitarias + impacto respecto a main
-zsh scripts/check.sh --working-tree        # solo cambios desde HEAD + untracked
+zsh scripts/check.sh                       # puerta de entrega por impacto y evidencia vigente
+zsh scripts/check.sh --working-tree        # feedback desde HEAD; no acredita la entrega completa
+zsh scripts/check.sh --snapshot build/task-baseline.json # una vez al empezar
+zsh scripts/check.sh --since build/task-baseline.json --dry-run # delta de la tarea
 zsh scripts/check.sh --base <ref> --dry-run # inspeccionar selección
 zsh scripts/check.sh --group youtube       # forzar grupo; conserva unitarias
 zsh scripts/verify.sh --list
 zsh scripts/verify.sh youtube-shuffle --repeat 5 --jobs 1
 zsh scripts/verify.sh core calendar         # grupos concretos
-zsh scripts/verify.sh --jobs 2              # suite completa; obligatorio antes de main
+zsh scripts/verify.sh --jobs 2              # completa explícita; fallback transversal/sin evidencia
 ```
 
-`check` compara rama, índice, working tree y archivos nuevos; el mapa mantenible
-está en `verification/groups.py`. Un archivo desconocido o una pieza compartida
-selecciona todo. `--group` puede repetirse. `verify` detecta fuentes distintas
-por contenido y actualiza la build automáticamente. Solo web/música: copia y
-firma sin Swift. Solo `unit`: no necesita build. El ciclo rápido **no sustituye
-la suite completa antes de integrar en main**.
+`check` sin flags es la puerta de entrega: ejecuta unitarias/arquitectura y los
+grupos que carecen de evidencia verde aplicable a las entradas actuales. Compara
+contenido de código, tests, fixtures y herramientas, también cambios anteriores
+sin commit; no se apoya solo en el último diff ni en un baseline sin comprobar.
+Cada grupo conservado cita el summary que lo ejecutó. Un cambio que le afecta,
+un archivo desconocido, o falta de evidencia/entorno compatible impide reutilizarlo.
+
+El mapa está en `verification/groups.py`: reglas específicas antes de fallbacks.
+Presentación de Historial no selecciona Calendario; sus acciones de borrar/deshacer
+sí. Compartidos (estado/persistencia/protocolo/composición), selector y runner
+seleccionan la completa. No conviertas una dependencia real en una excepción para
+reducir tiempo. Actualiza las reglas y sus pruebas cuando cambien responsabilidades.
+
+`--base`, `--working-tree`, `--since` y `--group` son feedback acotado; no generan
+el recibo de entrega. `--snapshot` guarda la base de la tarea para medir su delta.
+Antes de entregar/instalar/integrar, ejecuta `check.sh` sin esos flags. No hace falta
+otra suite completa si genera `delivery.json` con `deliveryReady:true` para las
+entradas actuales. Sin evidencia compatible, `check` ejecuta lo que falte, hasta
+la completa. No borres informes verdes si quieres poder reutilizar su evidencia.
+`verify` sigue disponible para grupos manuales o una completa explícita; solo web/
+música actualiza recursos sin Swift, y `unit` funciona sin build.
 
 `--jobs` vale 2 por defecto; los grupos largos arrancan pronto. Una cadena
 con restauraciones es un único trabajo.
@@ -48,11 +91,28 @@ almacén efímero; no hay puertos. Grupos serie y motivos en `SERIAL_GROUPS`.
 Informes, logs, copias de prueba y resumen en `verification/runtime/<run>/`.
 `--repeat` conserva todos los intentos; no reintenta para esconder fallos.
 
+## Cierre sin repetir trabajo
+
+Termina la revisión del diff, interacciones y PNG afectados antes de la puerta
+de entrega por impacto. Usa grupos dirigidos mientras corriges. El runner captura código,
+fixtures y tests en `<run>/inputs/`; todas las pruebas leen esa misma copia.
+Solo admite una ejecución por repositorio. `passed`/`snapshotUnchanged` acreditan
+esa copia; `sourcesUnchanged` indica si sigue coincidiendo con el árbol actual.
+No instales ni entregues como versión actual una copia con `sourcesUnchanged:false`.
+No edites durante la pasada final. Si cambia el código, explica qué evidencia
+invalida y repite `check.sh` sobre el estado final. No repitas evidencia vigente.
+Durante las próximas cinco funcionalidades anota una fila en el registro de
+RESULTS: alcance, orientación, primer flujo comprobado, tiempo del runner,
+repeticiones/motivo y retrabajo tras entregar. Usa un nombre único para el
+baseline de cada tarea; no sumes fases solapadas ni ejecutes suites solo para
+medir. Después compara tareas de alcance equivalente.
+
 ## Cobertura por grupo
 
 - `unit`: Node `tests/unit/` y Python `tests/tooling/`; reglas y arquitectura.
 - `core`: sesión, persistencia, cierre/suspensión simulados, progreso y revisión.
 - `appearance`: claro/oscuro, tamaños, sesión, historial y controles YouTube.
+- `appearance-choice`: elección de tema de ventana, sesión intacta y restauración.
 - `premium-dial`: gestos sintéticos, teclado, límites, restauración y apariencia.
 - `stopwatch`: selector, conteo, pausa, cierre/Calendario, límite de 12 h, reinicio,
   menú/notch y matriz claro/oscuro de reposo, marcha, horas y foco.

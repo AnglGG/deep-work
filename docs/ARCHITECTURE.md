@@ -1,5 +1,121 @@
 # Arquitectura de Deep Work
 
+## Mapa vigente — aislamiento de funcionalidades, 21/10/2026
+
+App local macOS: AppKit aloja módulos ES en WKWebView, sin servidor, bundler ni
+contenedor de dependencias. `web/main.js` y `native/App/` componen las piezas.
+Esta sección describe el código actual. Las rondas anteriores se conservan debajo
+como historial; sus APIs y valoraciones no describen necesariamente la versión actual.
+
+| Capacidad | Dueño y entrada | Estado que puede modificar | Consumidores y efectos |
+|---|---|---|---|
+| Sesión | `session/session-actions.js`: start, pause, resume, finish, updateNote, checkpoint, setMinutes, setMode, setAudioPaused | Activo, duración/modo, registros al terminar/deshacer/anotar, compensaciones de Calendario | Vistas mediante snapshot; almacenamiento, sonido y sincronización inyectados |
+| Preparación | `calendar/session-preparation.js`: context, objective, durationMinutes, requestStart | Plan descartado/duración separada en memoria; no escribe preferencias | `session/preparation-view.js`; entrega `{minutes, plannedEvent}` a Sesión tras refrescar y validar |
+| Historial y meta | `progress/progress-actions.js`: deleteSession(id), changeGoal, totals, exportText | Registros y compensaciones al borrar/deshacer; meta diaria | `progress-view.js` representa; guardado confirmado y rollback antes de anunciar éxito |
+| Sonido | `sound/playback-intent.js` vía `sound-player.js`: selección, comandos, volumen, pausa, shuffle, respuestas | Solo preferencias de audio e intención en memoria | Engines nativo/WebAudio; pide a Sesión modificar audioPaused mediante callback |
+| Calendario | `calendar/calendar-client.js`: configure, enable, selectCalendar, overrideEvent, sync, refreshUpcoming | Ajustes y estado de solicitudes; no recibe las colecciones de sesiones | `calendar-ledger.js` aplica exclusivamente metadatos de sincronización y compensaciones a registros |
+| Apariencia | Callback de composición consumido por `shared/appearance-view.js` | Solo setting appearance | Publica elección al host y persiste |
+| Persistencia | `state/store.js`: loadState, persist, storageResult | Normalización inicial y documento persistido completo | Acuses FIFO, mismo formato JSON y recuperación existente |
+| Acceso al estado | `state/access.js`: createStateAccess | Define permisos por dueño; no guarda ni ejecuta efectos | Vistas de solo lectura, puertos de escritura acotados para acciones |
+
+### Dependencias que se permiten
+
+- Un módulo web importa su dominio o `shared/`. Solo `main.js` conecta dominios.
+- Excepción explícita: el cargador de estado importa las reglas puras de sonido y
+  URL de YouTube para normalizar preferencias heredadas. No importa engines ni vistas.
+- Las acciones reciben efectos como callbacks; no importan DOM ni implementaciones
+  de almacenamiento/puentes. Las vistas reciben callbacks; no importan clientes/players.
+- Los proxies de lectura rechazan escrituras normales, borrado y mutación de arrays.
+  Los puertos congelados impiden añadir campos y limitan preferencias por dominio.
+  Son controles contra errores de programación, no una barrera de seguridad JavaScript.
+- `calendar-ledger.js` es el adaptador de integración del registro: conserva identidad
+  para respuestas asíncronas, ignora guardados tardíos de registros eliminados y
+  marca restauraciones después de confirmar eliminaciones. No decide inicio/cierre.
+
+### Coordinación entre funcionalidades — 22/10/2026
+
+Las vistas no ordenan renderizar otras funcionalidades. Main conecta la actualización
+de sesión con sonido/historial, y el render de Historial con los ajustes de Calendario.
+Progress-view representa registros/gráfico/meta; los comandos siguen en sus acciones.
+Session-view representa sesión/reloj y emite acciones; no conoce renderizadores de
+sonido ni historial. La guarda unitaria protege también estos callbacks, además de
+imports. Así un cambio de presentación local no equivale a cambiar una integración.
+
+```mermaid
+flowchart TD
+  M[main: composición compartida] --> S[Vista de sesión y reloj]
+  M --> P[Vista de progreso]
+  M --> A[Vistas de sonido]
+  M --> C[Vista de Calendario]
+```
+
+Compartir un componente estable sigue siendo válido: el renderer del reloj sirve
+Temporizador/Cronómetro y estados de preparación. Sus consumidores se comprueban
+cuando cambia ese componente. No se duplica un reloj por modo ni se crean archivos
+compartidos que solo reexporten funciones para ocultar dependencias.
+
+La verificación por impacto y evidencia sustituye la completa universal: véase
+TESTING. Decisión: aprovechar límites comprobados y snapshots verdes por grupo;
+trade-off: exige mantener mapa/guardas y conservar informes. Sin evidencia compatible,
+o ante estado/protocolo/composición/herramientas desconocidas, se amplía hasta completa.
+
+### Mapa nativo
+
+| Carpeta | Responsabilidad y frontera |
+|---|---|
+| `App/` | Composición, ventana, menús y ciclo de vida; conecta contratos, sin evaluar JavaScript |
+| `Web/` | Transporte, esquema local y adaptador IFrame. WebBridge decodifica peticiones, correlaciona requestId y publica resultados |
+| `Playback/` | PlaybackCoordinator selecciona proveedor local/YouTube, pausa el anterior, destruye YouTube al salir y publica solo el proveedor vigente |
+| `Audio/` | Biblioteca, importación y reproducción AVFoundation; estado privado, sin conocer YouTube ni el host |
+| `YouTube/` | Controller de reproducción/restauración y cola; YouTubePlayback permite adaptadores WebKit y memoria, sin conocer Audio ni el host |
+| `Calendar/` | CalendarHandling y políticas del evento; EventKit perezoso, fixture inyectado desde App |
+| `State/` | Lectura, copia y escritura atómica del archivo, directorio recibido |
+| `StatusBar/`, `Notch/` | Presentación nativa de NativeStatus y emisión de Command; estado visual encapsulado |
+| `Protocol/` | Vocabulario, solicitudes y snapshots compartidos con JS |
+| `Verification/` | Adaptadores y runtime aislados; ningún dominio depende de estos tipos |
+
+Los motores, el renderer del dial y el notch ya encapsulaban su estado. Se revisan
+como unidades completas; repartir sus detalles en más archivos no aportaría por sí
+solo aislamiento. Los frameworks AVFoundation/EventKit/AppKit siguen donde se usan.
+
+### Contratos y acoplamientos conservados
+
+`window.deepWork` mantiene state, audio, elapsed, checkpoint, tick, command,
+exportText, audioStatus, musicImported, calendarResult, calendarRequest,
+syncCalendar y configureCalendar. Se conservan nativePause y los globals usados
+por la verificación; el acceso público mutable a state sigue siendo una excepción
+por compatibilidad. Los módulos de producto no consultan esos globals.
+
+Hay un único documento persistido. Sesión e Historial comparten las operaciones
+sobre registros y la cola de compensación; Calendario accede a ella mediante su
+ledger. El guardado de ese agregado y los cambios de protocolo/composición tienen
+consumidores reales amplios. Esta arquitectura reduce escrituras accidentales y
+búsquedas, pero no promete independencia total, pruebas siempre locales ni tiempos
+instantáneos. El render coordinado y las interfaces JSON se conservan.
+
+### Cómo mantener los límites
+
+`tests/unit/architecture.test.js` comprueba imports relativos existentes, ausencia
+de ciclos, dependencias permitidas por dominio, pureza de acciones, vistas sin
+escrituras directas y composición con puertos acotados. En Swift comprueba dirección
+de dependencias, independencia de motores y que el puente delegue selección en
+Playback. Son guardas léxicas, complementadas por comportamiento; no equivalen a
+módulos separados del compilador ni analizan todas las formas posibles de JS/Swift.
+
+`tests/unit/state-access.test.js` prueba permisos reales, reemplazos observables,
+borrado/deshacer con fallo y sincronización tardía. `native-audio` prueba también
+el cambio de proveedor contra el motor silenciado y el adaptador YouTube en memoria.
+No se añaden dependencias, hooks ni procesos permanentes. Las guardas forman parte
+de `unit`, que descubre automáticamente cada `.test.js`.
+
+Para ampliar una capacidad: localizar su dueño en esta tabla, extender su contrato,
+añadir comportamiento significativo y revisar consumidores. Actualizar aquí si
+cambia una responsabilidad y en `verification/groups.py` si cambia el impacto.
+Una dependencia nueva entre funcionalidades debe justificarse y verificarse, no
+silenciar la guarda. Resultados y limitaciones en `verification/RESULTS.md`.
+
+## Historial de decisiones y refactorizaciones anteriores
+
 La web se organiza por dominio, con reglas puras, adaptadores y vistas dentro de cada dominio. `main.js` es la raíz de composición: carga el store, conecta callbacks entre dominios, registra órdenes/atajos, delega el tick y publica el contrato con Swift. No hay bundler, npm, clases de servicio ni contenedor de dependencias.
 
 ## Mapa de dominios y capas
@@ -188,3 +304,40 @@ Esta sección sustituye las descripciones históricas de revisión y entrenamien
 - `settings.minutes`, meta, configuración/colas de Calendario y datos de audio conservan sus valores. Los bloques nuevos no crean interruptions, quality ni campos de récord continuo. Los campos antiguos, result y notas siguen cargándose y exportándose; no se purgan claves ni se sube version 1. La retirada de la línea de distracciones solo afecta a las notas generadas en escrituras futuras de Calendario, no provoca una reescritura masiva de eventos existentes.
 
 Pruebas unitarias fijan tiempo efectivo, pausa/restauración, exportación antigua, cierre único manual/natural, recuperación por ID, fallo visible, espera del acuse y deshacer con nota/compensación. El harness nativo ejercita fallo real del validador sobre su fixture aislado y el backend de Calendario falso. No escribe estado personal ni prueba EventKit real. Evidencias finales y límites en `verification/RESULTS.md`, «Simplificación».
+
+
+## ADR — preparación de sesión y verificación (21/10/2026)
+
+Estado: implementado, conservando el diseño y formato persistido.
+
+La preparación y revalidación del evento pertenecen a
+`web/calendar/session-preparation.js`. Su API entrega contexto de presentación,
+duración y una solicitud `{minutes, plannedEvent}`; posee descarte, duración
+separada y restauración del objetivo libre. Recibe ajustes/eventos/estado activo
+como consultas y reloj explícito, sin DOM ni escritura al calendario.
+
+```mermaid
+flowchart LR
+  V[preparation-view] --> P[session-preparation]
+  P --> C[calendar-client: actualizar/validar]
+  P --> R[Solicitud normalizada]
+  R --> S[session-actions]
+  S --> E[Persistencia y audio]
+  S --> Y[Sincronización al cerrar/deshacer]
+```
+
+`session/preparation-view.js` presenta chip, aviso y acciones con los mismos
+nodos/estilos. `calendar-view.js` conserva ajustes, overrides y avisos de conexión.
+`main.js` conecta estas piezas; no compara eventos ni calcula duración de planes.
+`session-actions.js` y `session-view.js` reciben minutos, sin importar reglas de
+Calendario. La guarda de arquitectura impide reintroducir esos imports. La
+preparación no reemplaza la sincronización/deshacer ya existente.
+
+Se descartó un rediseño completo del store o un bus de eventos: el estado mutable
+persistido sigue compartido, y las integraciones de cierre/deshacer conservan sus
+pruebas. Estas fronteras reducen dependencias de la zona cambiada; no declaran
+independencia total de todos los dominios. Pruebas rápidas del contrato en
+`tests/unit/session-preparation.test.js`; conexiones reales en grupos core/calendar.
+
+Navegación operativa vigente en AGENTS.md. El mapa histórico anterior documenta
+las fases de extracción; esta sección actualiza preparación/foco que se añadió después.

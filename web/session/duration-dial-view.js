@@ -1,11 +1,12 @@
 import { $ } from '../shared/dom.js';
 import { beginDialDrag, moveDialDrag, dialMinutes, pointerAngle, wheelStep,
-  keyboardMinutes, durationHaptic, DIAL_MIN, DIAL_MAX } from './duration-dial.js';
+  keyboardMinutes, durationHaptic, DIAL_MAX, DIAL_END } from './duration-dial.js';
 
-export function createDurationDial({ state, isEditing, edit, render, persist, haptic }) {
+export function createDurationDial({ state, isEditing, edit, render, persist, setMinutes, haptic, presentation, isLocked = () => false }) {
   const dial = $('dial');
+  let lastMinutes = null;
   let drag = null, wheelRemainder = 0, lastWheel = 0, saveTimer, contextTimer;
-  function available() { return !state.active && state.settings.mode !== 'stopwatch' && !isEditing(); }
+  function available() { return !isLocked() && !state.active && state.settings.mode !== 'stopwatch' && !isEditing(); }
   function context(show) {
     clearTimeout(contextTimer);
     dial.classList.toggle('adjusting', show);
@@ -18,7 +19,7 @@ export function createDurationDial({ state, isEditing, edit, render, persist, ha
   function change(minutes, fine = false) {
     const kind = durationHaptic(state.settings.minutes, minutes, fine);
     if (minutes === state.settings.minutes) return false;
-    state.settings.minutes = minutes;
+    if (!setMinutes(minutes)) return false;
     if (kind) haptic(kind);
     return true;
   }
@@ -38,17 +39,19 @@ export function createDurationDial({ state, isEditing, edit, render, persist, ha
   }
   function finishDrag(event) {
     if (!drag || (event && event.pointerId !== drag.id)) return;
-    const id = drag.id;
+    const id = drag.id, from = drag.position;
     drag = null;
+    presentation.grip(false);
     dial.classList.remove('dragging');
     if (dial.hasPointerCapture(id)) dial.releasePointerCapture(id);
     context(false);
     render();
+    presentation.settle(from, state.settings.minutes * 2);
     persist();
   }
   function sync() {
     const active = Boolean(state.active), editing = isEditing(), stopwatch = (state.active || state.settings).mode === 'stopwatch';
-    const locked = active || stopwatch;
+    const locked = active || stopwatch || isLocked();
     if (locked) {
       finishDrag();
       context(false);
@@ -59,15 +62,17 @@ export function createDurationDial({ state, isEditing, edit, render, persist, ha
     if (locked) dial.removeAttribute('aria-describedby');
     else dial.setAttribute('aria-describedby', 'dial-help');
     for (const [key, value] of Object.entries({
-      valuemin: Math.min(DIAL_MIN, state.settings.minutes), valuemax: Math.max(DIAL_MAX, state.settings.minutes),
+      valuemin: 1, valuemax: Math.max(DIAL_MAX, state.settings.minutes),
       valuenow: state.settings.minutes, valuetext: `${state.settings.minutes} minutos`
     })) {
       if (locked || editing) dial.removeAttribute(`aria-${key}`);
       else dial.setAttribute(`aria-${key}`, String(value));
     }
     dial.classList.toggle('editing', editing);
+    if (!drag && lastMinutes !== state.settings.minutes) presentation.rotate(state.settings.minutes * 2);
+    lastMinutes = state.settings.minutes;
     if (stopwatch) return 0;
-    return drag ? drag.position / 360 : Math.min(1, state.settings.minutes / DIAL_MAX);
+    return Math.min(1, drag ? drag.position / 360 : state.settings.minutes / DIAL_END);
   }
   function bind() {
     dial.addEventListener('pointerdown', (event) => {
@@ -75,21 +80,27 @@ export function createDurationDial({ state, isEditing, edit, render, persist, ha
       const bounds = dial.getBoundingClientRect(),
         radius = Math.hypot(event.clientX - bounds.left - bounds.width / 2,
           event.clientY - bounds.top - bounds.height / 2);
-      // 44 px annulus, independent of the thin visual stroke.
-      if (Math.abs(radius - bounds.width * 112 / 240) > 22) return;
+      // A 44px annulus follows the manufactured bezel, independent of its fine grooves.
+      if (Math.abs(radius - bounds.width * .425) > 22) return;
       event.preventDefault();
       clearTimeout(saveTimer);
-      drag = { ...beginDialDrag(angle(event), state.settings.minutes), id: event.pointerId };
-      dial.classList.add('dragging');
+      drag = { ...beginDialDrag(angle(event), state.settings.minutes, presentation.interrupt()), id: event.pointerId };
+      dial.classList.add('dragging', 'pointer-focus');
+      presentation.grip(true);
       dial.focus({ preventScroll: true });
       // Synthetic verification events do not have an active native pointer.
       if (event.isTrusted) dial.setPointerCapture(event.pointerId);
-      paintDrag();
+      context(true);
+      render();
     });
     dial.addEventListener('pointermove', (event) => {
       if (!drag || event.pointerId !== drag.id || !available()) return;
       event.preventDefault();
-      drag = { ...moveDialDrag(drag, angle(event)), id: drag.id };
+      const next = moveDialDrag(drag, angle(event));
+      const moved = next.position !== drag.position;
+      drag = { ...next, id: drag.id };
+      if (!moved) return;
+      presentation.rotate(drag.position);
       paintDrag();
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
@@ -109,6 +120,7 @@ export function createDurationDial({ state, isEditing, edit, render, persist, ha
       }
     }, { passive: false });
     dial.addEventListener('keydown', (event) => {
+      dial.classList.remove('pointer-focus');
       if (!available() || drag || event.metaKey || event.ctrlKey || event.altKey || event.target !== dial) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault(); event.stopPropagation(); edit(); return;
@@ -122,7 +134,9 @@ export function createDurationDial({ state, isEditing, edit, render, persist, ha
         contextTimer = setTimeout(() => context(false), 650);
       }
     });
+    $('clock').addEventListener('click', edit);
     $('clock').addEventListener('dblclick', edit);
+    dial.addEventListener('blur', () => dial.classList.remove('pointer-focus'));
     window.addEventListener('blur', () => finishDrag());
     window.addEventListener('pagehide', () => {
       finishDrag();

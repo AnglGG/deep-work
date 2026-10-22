@@ -129,6 +129,25 @@ struct NativePolicyVerification {
         check(policy.snapshot["connected"] as? Bool == false && policy.snapshot["webViewAlive"] as? Bool == false,
               "A poll from an old generation cannot resurrect a destroyed player")
 
+        // Exhaustive bag rules belong at the real queue interface, without WebKit polling.
+        let fullList = (0..<91).map { "stubvideo" + String(format: "%02d", $0) }
+        var fullQueue = YouTubeQueue()
+        fullQueue.reconcile(fullList)
+        func consume(_ queue: inout YouTubeQueue) -> [String] {
+            (0..<91).compactMap { _ in
+                guard let id = queue.next() else { return nil }
+                queue.select(id); queue.didPlay()
+                return id
+            }
+        }
+        let firstBag = consume(&fullQueue)
+        let secondBag = consume(&fullQueue)
+        check(firstBag.count == 91 && Set(firstBag) == Set(fullList),
+              "A 91-video bag contains every ID exactly once")
+        check(secondBag.count == 91 && Set(secondBag) == Set(fullList) && secondBag.first != firstBag.last,
+              "A second 91-video bag is complete and never repeats across the cycle boundary")
+        check(fullQueue.cursor == 91, "Both complete bags consume their full permutation")
+
         var queue = YouTubeQueue()
         queue.restore(YouTubeShuffle(["playlistID": playlistID, "bag": ["a", "b", "c"], "cursor": 1,
                                       "history": ["a", "c"], "lastPlayedID": "a"]))
@@ -196,6 +215,30 @@ struct NativePolicyVerification {
         let malformedPlayer = YouTubePlayerSnapshot(["ready": true, "volume": "bad", "playlistIndex": "bad"])
         check(malformedPlayer.ready && malformedPlayer.volume == nil && malformedPlayer.playlistIndex == nil,
               "Player adapter decodes malformed optional fields without a force unwrap")
+        let plan: [String: Any] = ["eventID": "planned", "calendarID": "good", "start": "2026-10-21T09:00:00.000Z", "end": "2026-10-21T10:30:00.000Z", "notes": "Original"]
+        let linked: [String: Any] = ["id": "session", "plannedEvent": plan, "startedAt": "2026-10-21T09:12:00.000Z", "endedAt": "2026-10-21T10:20:00.000Z", "elapsedMs": 4080000.0]
+        let recorded = try CalendarSession.plannedWrite(linked, current: plan, restoring: false)
+        check(recorded["start"] == linked["startedAt"] as? String && recorded["notes"]!.contains("Original") && recorded["notes"]!.contains(plan["start"] as! String), "Linked close preserves the original plan in notes")
+        check(!CalendarSession.sameDate("bad", "also bad"), "Invalid calendar dates never compare as the current time")
+        var rounded = recorded
+        rounded["start"] = "2026-10-21T09:12:00.500Z"
+        check(try CalendarSession.plannedWrite(linked, current: rounded, restoring: true)["start"] == plan["start"] as? String,
+              "Linked comparisons tolerate subsecond calendar date normalization")
+        let repeated = try CalendarSession.plannedWrite(linked, current: recorded, restoring: false)
+        check(repeated == recorded, "Linked retry after lost acknowledgement is idempotent")
+        let original = try CalendarSession.plannedWrite(linked, current: recorded, restoring: true)
+        check(original["start"] == plan["start"] as? String && original["notes"] == "Original", "Linked delete restores exact original dates and notes")
+        do {
+            _ = try CalendarSession.plannedWrite(linked, current: ["start": plan["start"]!, "end": plan["end"]!, "notes": "External edit"], restoring: false)
+            check(false, "Linked synchronization refuses external edits")
+        } catch { check(true, "Linked synchronization refuses external edits") }
+        let now = CalendarSession.date("2026-10-21T09:30:00.000Z")
+        var allDay = plan; allDay["allDay"] = true
+        var own = plan; own["url"] = "deepwork://session/own"
+        var other = plan; other["calendarID"] = "other"
+        let upcoming = CalendarSession.upcoming([allDay, own, other, plan], calendarID: "good", now: now)
+        check(upcoming?["eventID"] as? String == "planned", "Upcoming includes the current block and excludes all-day, owned and other-calendar events")
+        check(CalendarSession.upcoming([plan], calendarID: "good", now: now.addingTimeInterval(86400)) == nil, "Upcoming excludes ended events")
         let result: [String: Any] = ["passed": checks.allSatisfy { $0["passed"] as? Bool == true }, "checks": checks]
         try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
             .write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

@@ -28,11 +28,11 @@ Las copias de verificación se firman ad-hoc; no alteran la firma de la build de
 Los grupos independientes más largos arrancan pronto cuando jobs > 1; unit
 sigue primero y jobs=1 conserva el orden solicitado. Los procesos tienen deadline
 de 120 s (300 s para las dos bolsas de 91 vídeos
-de `youtube-shuffle`, cuyo baseline supera 120 s); los deadlines JS de cada
+de `youtube-shuffle`; guardia conservada aunque el recorrido representativo ya sea más corto); los deadlines JS de cada
 aserción se conservan. El log y `result.json` conservan fallos.
 `--repeat N` registra cada intento, sin reintentos automáticos ni ocultar rojos.
 
-**Obligatorio antes de integrar en main:** `zsh scripts/verify.sh --jobs 2`
+**Obligatorio sobre la versión final antes de entregar código, instalar o integrar en main:** `zsh scripts/verify.sh --jobs 2`
 completo con retorno 0. El ciclo rápido solo proporciona feedback durante la
 iteración. Evidencia por grupo en `<run>/<grupo>/`, resumen y tiempos en
 `<run>/summary.json`; los intentos repetidos viven en `repeat-NNN/`.
@@ -45,7 +45,7 @@ Fases 1–5 web, 17/10/2026. Núcleos por dominio en `web/session`, `progress`, 
 
 - Iteración: `scripts/verify.sh <grupo> [<grupo>…]`; `scripts/verify.sh --list` muestra los grupos. Cada grupo ejecuta sus fixtures y restauraciones en orden y comparte estado solo dentro de su cadena. Se validan únicamente los informes seleccionados.
 - Puertas baratas en cada ejecución: `node --check` de todos los módulos web, `plutil` y `codesign` (solo grupos e2e), más ausencia de permiso de Apple Events en el plist. Los grupos desconocidos fallan antes de lanzar procesos de la app.
-- Tras cambios de `native/` o `web/`: `zsh scripts/check.sh` actualiza automáticamente. Al finalizar: `scripts/verify.sh` completo. En esta fase se permite una pasada completa; una repetición exige un fallo o cambio que la justifique.
+- Tras cambios de `native/` o `web/`: `zsh scripts/check.sh` actualiza automáticamente. Al finalizar: una pasada `scripts/verify.sh` completa, después de revisar diff y PNG. Una repetición exige un fallo, cambio o incertidumbre concreta que la justifique.
 - `--verify` sin `--live-notch`: política `.prohibited`, ventana oculta, sin panel del notch, item de barra invisible. Audio nativo con `outputMuted:true` y ganancia real 0; volumen lógico conservado. Los informes prueban invisibilidad, silencio y `becameActive:false`. Música fija además volumen lógico 7 con ganancia 0. El contador sigue conservando texto y tooltip verificables.
 - YouTube usa `youtube-stub.js`, sin red. Calendario usa el backend falso persistido como `calendar-fake.json`: no instancia EventKit real ni pide permisos. `calendar-live.js` dentro del grupo `calendar` se ejecuta con `--verify` sobre ese falso, pese a su nombre.
 - `native-audio.swift` usa AVAudioPlayer real silenciado, WAV de fixtures y biblioteca temporal. La reproducción y su reloj sí avanzan; escuchar altavoces no forma parte de la prueba.
@@ -100,8 +100,93 @@ El diagnóstico aislado de carga ES y estado usa WKWebView, inyección nativa y 
 
 ## CI Gates
 
-No hay CI instalada. La puerta local es build + grupo afectado durante la iteración + suite completa antes de entregar. Un build verde por sí solo no acredita comportamiento. No se instalan hooks, agentes ni programaciones. Evidencia y resultado final en `verification/RESULTS.md` y en el tracker; los huecos anteriores permanecen fuera del alcance de refactors hasta fijarlos.
+No hay CI instalada. La puerta local vigente es `zsh scripts/check.sh`: unitarias y verificación por impacto con evidencia verde de los demás grupos. La completa se selecciona ante cambios compartidos/desconocidos o falta de evidencia compatible. Un build verde por sí solo no acredita comportamiento. No se instalan hooks, agentes ni programaciones. Evidencia y resultado final en `verification/RESULTS.md` y en el tracker; los huecos anteriores permanecen fuera del alcance de refactors hasta fijarlos.
 
 ## Evidencia final de la extracción web
 
 Primera completa: 411 verdes. Segunda sobre HEAD final: timeout de youtube-shuffle-restore; retry puntual del mismo estado, cinco checks verdes. Grupos restantes completados por separado. **412 casos finales comprobados de forma repartida**, incluidos **25 unitarios en 0.072688 s**, sin tercera invocación completa. Puerta cerrada por el coordinador: tercera completa sobre el HEAD final, código 0, **412 checks**, `verification/runtime/20261017-152437-953268/`. Intento fallido anterior: `verification/runtime/20261017-143631-741247/validation-summary.json`. No se oculta ni reemplaza el informe fallido. WEB-04 conserva el síntoma y su causa no aislada. Contrato/origen/estado: siete checks en `verification/runtime/20261017-142922-946899-module-storage/`.
+
+
+## Entradas congeladas y base de tarea (21/10/2026)
+
+`check.sh --snapshot build/task-baseline.json` captura hashes del estado real,
+incluidos archivos ya modificados/sin seguimiento; rechaza sobrescribir una base.
+`check.sh --since build/task-baseline.json --dry-run` muestra el delta posterior
+y la regla que elige cada grupo. Las comparaciones con main/HEAD siguen disponibles
+para alcance acumulado. Las reglas específicas se resuelven antes del fallback
+por dominio; protocolo/composición desconocidos conservan selección completa.
+
+El runner copia native/web/music/scripts/tests/verification (excluye runtime y
+cachés) a `<run>/inputs/`, comprueba coherencia con la build y ejecuta desde esa
+copia tanto Node/Python como Swift y escenarios web. Un cambio del árbol actual
+no mezcla versiones dentro de la prueba: queda reflejado en `sourcesUnchanged`.
+`passed` requiere resultados verdes y `snapshotUnchanged`; entregar/instalar la
+versión actual exige además `sourcesUnchanged:true`. No hay caché de verdes ni
+se reutilizan resultados de otra versión. Un lock rechaza suites concurrentes.
+
+La lista de unitarias se descubre automáticamente por `.test.js`: añadir una
+regresión ya no depende de actualizar una lista manual. Las dos permutaciones
+completas de 91 vídeos se comprueban en `native-policy` contra YouTubeQueue real,
+sin esperar WebKit; `youtube-shuffle` conserva dos bolsas representativas de
+cinco IDs por el puente nativo y los casos de pausa, errores, lista e inicio/restauración.
+No se ha reducido el alcance de Google/EventKit real: sigue sin acreditarse por los stubs.
+
+
+## Aislamiento por capacidades (21/10/2026)
+
+La referencia vigente de responsabilidades está al inicio de ARCHITECTURE.
+`state-access.test.js` ejercita restricciones de escritura, lectura tras reemplazos,
+borrado/deshacer, rollback, bloqueo de operaciones simultáneas y respuestas tardías
+de Calendario. Sonido se prueba con un puerto real restringido y callback de Sesión.
+Las guardas de arquitectura recorren todos los módulos web y comprueban importación,
+ciclos, escrituras en vistas y conexiones de composición. No hay linter adicional
+ni instalación necesaria; estas comprobaciones van dentro de `unit`.
+
+`native-audio` compila también PlaybackCoordinator y el motor YouTube con su
+adaptador en memoria. Comprueba selección de proveedor, pausa local al pasar a
+YouTube, rechazo de emisiones del motor inactivo y destrucción al volver. No prueba
+YouTube real ni produce sonido. La suite web completa verifica consumidores de las
+nuevas acciones sin modificar escenarios para acomodar fallos.
+
+
+## Puerta de entrega por impacto — 22/10/2026 (vigente)
+
+Esta política sustituye la obligación universal de completa de las secciones
+históricas. `check.sh` sin flags inventaría las entradas reales y busca grupos observados
+verdes en los summaries del runner. Reutiliza un grupo solo si se ejecutó con todas sus tentativas
+verdes, snapshot intacto, entorno igual (SO, Python, Node, Swift) y sin diferencias
+de entradas que el mapa de impacto atribuya a ese grupo. No es una caché basada
+en nombre de rama, fecha, mtime o mera declaración de éxito.
+
+Un grupo fallido no invalida los grupos independientes verdes de su misma pasada;
+se exige éxito y checks reales en cada tentativa de cada grupo reutilizado, además
+de integridad del snapshot. Nunca se reutiliza el grupo que falla.
+
+La evidencia puede proceder de distintas ejecuciones: cada grupo conserva su
+propio snapshot observado. Los grupos afectados se ejecutan contra una nueva
+copia congelada; antes de certificar se comprueba que coincide con la selección
+y con el árbol actual. `delivery.json` junto al nuevo summary contiene ejecutados,
+referencias de grupos reutilizados, hashes actuales y `deliveryReady:true`.
+No significa que todos se hayan reejecutado juntos sobre el árbol actual.
+
+Cambiar selector/runner/herramientas desconocidas invalida toda la evidencia por
+impacto, por lo que su adopción necesita una completa. Después, una nueva edición
+local de presentación de Historial requiere unit+core+appearance; cambiar acciones
+incluye Calendario. Datos estáticos del gráfico no introducen efectos de sincronía.
+Las dependencias por callbacks también cuentan: la coordinación externa de vistas
+se ha movido a main para que progress-view no conozca Calendario ni session-view
+renderice otros dominios. Se conservan contratos y efectos reales en composición.
+
+`check --dry-run` explica la selección. Los modos `--base`/`--since`/`--working-tree`/
+`--group` siguen sirviendo al desarrollo; no acreditan por sí solos toda la entrega.
+Si cambian entradas durante la selección o ejecución, se rechaza el cierre y se
+vuelve a seleccionar. Si se borran evidencias o cambia el entorno, se ejecutan de
+nuevo los grupos sin evidencia. Las garantías dependen de mantener el mapa y las
+guardas; ni una regla léxica ni una carpeta prueban aislamiento por sí solas.
+
+
+La puerta de unitarias se ejecuta antes de los trabajos gráficos/audio del runner,
+sin solaparse con ellos. Conserva su presupuesto de un segundo; si falla, los
+otros grupos quedan explícitamente sin ejecutar y no se anuncia entrega. Esto
+corrige la competición creada por el propio scheduler; no garantiza la latencia
+bajo cualquier carga externa del Mac. El informe conserva TAP y el fallo temporal.

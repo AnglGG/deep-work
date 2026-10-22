@@ -2,6 +2,7 @@ import { Commands } from '../shared/protocol.js';
 import * as session from './session.js';
 export function createSessionActions({
   state, storage, sound, presentation, calendar, onChange,
+  preparationMinutes = () => null,
   clock = () => Date.now(), identify = () => crypto.randomUUID()
 }) {
   let lastCheckpoint = clock(), closing = false, completion = null;
@@ -14,7 +15,7 @@ export function createSessionActions({
   function snapshot(now = clock()) {
     return { active: state.active, completion,
       elapsed: session.elapsed(state.active, now),
-      remaining: session.remaining(state.active, state.settings.minutes, now) };
+      remaining: session.remaining(state.active, !state.active ? preparationMinutes(now) ?? state.settings.minutes : state.settings.minutes, now) };
   }
   function refresh(now = clock(), clockOnly = true) {
     const current = snapshot(now);
@@ -41,13 +42,22 @@ export function createSessionActions({
     if (name === Commands.toggle) return state.active?.phase === 'running' ? pause() : resume();
     if (name === Commands.finish) return finish();
   }
-  function start(objective = '') {
+  function start(objective = '', { plannedEvent = null, minutes = null } = {}) {
     if (state.active || closing) return;
+    if (plannedEvent && !minutes) return;
     completion = null;
     presentation.clearCompletion();
     notify('');
     sound.prepareSession();
-    state.active = session.start(state.settings, objective.trim(), identify(), clock());
+    state.active = session.start(
+      plannedEvent ? { ...state.settings, mode: 'timer', minutes } : state.settings,
+      objective.trim(), identify(), clock());
+    if (plannedEvent) Object.assign(state.active, {
+      plannedEvent: structuredClone(plannedEvent),
+      calendarTarget: plannedEvent.calendarID,
+      calendarEvent: { eventID: plannedEvent.eventID, externalID: plannedEvent.externalID,
+        calendarID: plannedEvent.calendarID }
+    });
     persist();
     sound.play();
     render();
@@ -147,6 +157,17 @@ export function createSessionActions({
   }
   function clearCompletion() { completion = null; render(); }
   function recover() { if (state.active?.phase === 'review') return finish(); }
-  return { snapshot, refresh, checkpoint, tick, command, recover, clearCompletion, updateNote,
+  function setMinutes(value) {
+    if (state.active || !session.validDuration(String(value))) return false;
+    state.settings.minutes = Number(value);
+    return true;
+  }
+  function setMode(value) {
+    if (state.active || !['timer', 'stopwatch'].includes(value)) return false;
+    state.settings.mode = value;
+    return true;
+  }
+  function setAudioPaused(paused) { if (state.active) state.active.audioPaused = paused; }
+  return { setMinutes, setMode, setAudioPaused, snapshot, refresh, checkpoint, tick, command, recover, clearCompletion, updateNote,
     elapsed: (at = clock()) => session.elapsed(state.active, at), start, pause, resume, finish };
 }

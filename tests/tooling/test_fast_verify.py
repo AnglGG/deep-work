@@ -1,5 +1,6 @@
 """Behavioral checks for freshness, impact selection and scheduling; no GUI."""
 import importlib.util
+import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -13,6 +14,7 @@ sys.path[:0] = [str(PROJECT / 'verification'), str(PROJECT / 'scripts')]
 from build_state import build_action, fingerprints
 from groups import affected_groups
 from runner import execute_groups, run
+from inputs import capture, inventory
 
 spec = importlib.util.spec_from_file_location('fast_check', PROJECT / 'verification/check.py')
 fast_check = importlib.util.module_from_spec(spec)
@@ -20,6 +22,40 @@ spec.loader.exec_module(fast_check)
 
 
 class FastVerifyTests(unittest.TestCase):
+    def test_specific_dial_rule_does_not_inherit_unrelated_audio_consumers(self):
+        for name in ('duration-dial.js', 'duration-dial-view.js', 'dial-renderer.js'):
+            groups = affected_groups(['web/session/' + name])
+            self.assertIn('premium-dial', groups)
+            self.assertIn('stopwatch', groups)
+            self.assertNotIn('youtube-shuffle', groups)
+            self.assertNotIn('native-audio', groups)
+
+    def test_task_baseline_tracks_dirty_edits_new_deletions_and_restoration(self):
+        before = {'already-dirty.js': 'old', 'removed.js': 'exists', 'unchanged.js': 'same'}
+        after = {'already-dirty.js': 'new', 'new.js': 'new', 'unchanged.js': 'same'}
+        self.assertEqual(fast_check.changes_since(before, after), ['already-dirty.js', 'new.js', 'removed.js'])
+        self.assertEqual(fast_check.changes_since(before, dict(before)), [])
+
+    def test_snapshot_runs_the_captured_script_after_worktree_edits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'project'
+            frozen = Path(directory) / 'snapshot'
+            (root / 'verification').mkdir(parents=True)
+            script = root / 'verification/probe.py'
+            script.write_text('print("captured")')
+            evidence = root / 'verification/RESULTS.md'
+            evidence.write_text('previous run')
+            before = capture(root, frozen)
+            evidence.write_text('current run')
+            self.assertEqual(inventory(root), before)
+            self.assertFalse((frozen / 'verification/RESULTS.md').exists())
+            script.write_text('raise RuntimeError("later edit")')
+            (root / 'verification/new.py').write_text('new input')
+            result = subprocess.check_output([sys.executable, str(frozen / 'verification/probe.py')], text=True)
+            self.assertEqual(result.strip(), 'captured')
+            self.assertEqual(inventory(frozen), before)
+            self.assertNotEqual(inventory(root), before)
+
     def test_content_fingerprints_handle_web_native_deletion_and_same_mtime(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -93,9 +129,39 @@ class FastVerifyTests(unittest.TestCase):
         results = execute_groups(['motion', 'youtube', 'native-audio'], 2, worker)
         self.assertEqual(len(results), 3)
 
+    def test_unit_gate_finishes_before_parallel_jobs_and_stops_on_failure(self):
+        order = []
+        def worker(group):
+            if group != 'unit': self.assertEqual(order[0], 'unit')
+            order.append(group)
+            return {'passed': True, 'checks': 1}
+        result = execute_groups(['motion', 'unit', 'youtube'], 2, worker)
+        self.assertEqual(order[0], 'unit')
+        self.assertTrue(all(item['passed'] for item in result.values()))
+        attempted = []
+        def failure(group):
+            attempted.append(group)
+            return {'passed': False, 'checks': 0}
+        result = execute_groups(['motion', 'unit', 'youtube'], 2, failure)
+        self.assertEqual(attempted, ['unit'])
+        self.assertEqual(result['youtube']['skipped'], 'Unit gate failed')
+
     def test_process_deadline_stops_hung_child(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             run(sys.executable, '-c', 'import time; time.sleep(60)', timeout=0.02)
+
+    def test_running_verification_rejects_another_without_starting_tests(self):
+        (PROJECT / 'build').mkdir(exist_ok=True)
+        with (PROJECT / 'build/.verification-run.lock').open('w') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                self.skipTest('El runner está usando este checkout; la suite congelada comprueba el lock sin competir.')
+            result = subprocess.run([sys.executable, str(PROJECT / 'verification/runner.py'), 'unit'],
+                                    capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('verificación en curso', result.stderr)
+        self.assertNotIn('Evidencias:', result.stdout)
 
     def test_invalid_cli_options_fail_before_running(self):
         for args in [('missing-group',), ('--jobs', '0'), ('--repeat', '0')]:

@@ -11,18 +11,21 @@
 <body>
   <div class="app">
     <header>
-      <nav aria-label="Vista principal"><button id="session-tab" hidden aria-current="page">Volver a sesión</button><button id="progress-tab" aria-current="false">Historial</button></nav>
+      <div class="today"><span id="today-text">Hoy 0 min</span><div class="progress-line small" aria-hidden="true"><span id="today-bar"></span></div></div>
+      <nav aria-label="Vista principal"><button id="session-tab" hidden aria-current="page">Volver a sesión</button><button id="progress-tab" aria-current="false">Historial</button><details id="app-menu"><summary aria-label="Más opciones">⋯</summary><div class="app-menu-panel"><label class="sr-only" for="appearance-choice">Apariencia</label><select id="appearance-choice" title="Apariencia"><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select><button id="upcoming-refresh" type="button">Actualizar calendario</button><div id="event-overrides"></div></div></details></nav>
     </header>
     <main id="session-view">
       <form id="session-form">
         <label class="sr-only" for="objective">Objetivo de la sesión (opcional)</label>
-        <div class="objective-slot"><input id="objective" list="recent-objectives" type="text" maxlength="180" placeholder="Objetivo (opcional)" autocomplete="off"></div>
+        <div class="objective-slot"><input id="objective" list="recent-objectives" type="text" maxlength="180" placeholder="¿En qué vas a trabajar?" autocomplete="off"></div>
         <datalist id="recent-objectives"></datalist>
         <div id="session-mode" class="session-mode" role="group" aria-label="Modo de sesión">
           <button type="button" data-mode="timer" aria-pressed="true">Temporizador</button><span aria-hidden="true">·</span><button type="button" data-mode="stopwatch" aria-pressed="false">Cronómetro</button>
         </div>
+        <div class="focus-slot"><div id="upcoming" class="focus-chip" hidden title="Al terminar actualiza este evento. Deshacer lo restaura."><span id="upcoming-title"></span><span id="upcoming-time"></span><button id="focus-dismiss" type="button" aria-label="Descartar bloque de foco">×</button></div></div>
         <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Duración en minutos" aria-valuemin="5" aria-valuemax="180" aria-valuenow="45" aria-valuetext="45 minutos" aria-describedby="dial-help">
-          <svg viewBox="0 0 240 240" aria-hidden="true">
+          <canvas id="dial-object" aria-hidden="true"></canvas>
+          <svg class="dial-progress" viewBox="0 0 240 240" aria-hidden="true">
             <circle class="track" cx="120" cy="120" r="112"/>
             <path class="stopwatch-arc" pathLength="1" d="M232 120 A112 112 0 1 1 8 120 A112 112 0 1 1 232 120"/>
             <g id="hour-dots" class="hour-dots" transform="rotate(90 120 120)"></g>
@@ -31,7 +34,11 @@
           <div class="arc" id="arc" aria-hidden="true"></div>
           <div class="dial-center"><span class="clock" id="clock">45:00</span><span class="dial-label" id="dial-label"></span></div>
         </div>
-        <span id="dial-help" class="sr-only">Arrastra el anillo o usa las flechas para cambiar 5 minutos; con Mayúsculas, 1 minuto. Inicio y Fin: 5 y 180. Intro o doble clic en la cifra para escribir entre 1 y 1440 minutos.</span>
+        <span id="dial-help" class="sr-only">Arrastra el anillo o usa las flechas para cambiar 5 minutos; con Mayúsculas, 1 minuto. Inicio y Fin: 5 y 180. Intro o clic en la cifra para escribir entre 1 y 1440 minutos.</span>
+        <div class="duration-context">
+        <div id="duration-presets" class="duration-presets" aria-label="Duraciones rápidas"><button type="button" data-minutes="25">25</button><span>·</span><button type="button" data-minutes="50">50</button><span>·</span><button type="button" data-minutes="90">90</button><button id="duration-edit" type="button" aria-label="Editar duración">Editar minutos</button></div>
+        <div id="meeting-warning" class="meeting-warning" hidden><span id="meeting-title"></span><button id="meeting-adjust" type="button"></button></div>
+        </div>
         <button class="primary" id="start" type="submit" title="Empezar (⌘↵)">Empezar <kbd>⌘ ↵</kbd></button>
         <div id="running-controls" class="controls" hidden>
           <button id="pause" type="button" title="Pausar o continuar (⌘↵)">Pausar</button>
@@ -58,7 +65,6 @@
       <button id="history-more" type="button" hidden>Ver anteriores</button>
     </main>
     <footer id="status-bar">
-      <div class="today"><span id="today-text">Hoy 0 min de 3 h</span><div class="progress-line small" aria-hidden="true"><span id="today-bar"></span></div></div>
       <div class="sound">
         <button id="sound-toggle" type="button" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><path id="sound-icon" d="M7 4.5 15 10l-8 5.5Z"/></svg><span id="sound-name">Ruido marrón</span></button>
         <details id="sound-menu">

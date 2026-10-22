@@ -125,3 +125,14 @@ test('legacy modes default to timer and stopwatch recovery retains running and p
     assert.equal(state.settings.mode, 'stopwatch'); assert.deepEqual(state.active, active);
   }
 });
+
+test('appearance preference survives storage and invalid values follow the system', () => {
+  for (const appearance of ['light', 'dark', 'system']) {
+    assert.equal(load(null, JSON.stringify({ settings: { appearance, minutes: 37 } })).settings.appearance, appearance);
+  }
+  for (const appearance of [undefined, null, 'sepia', {}, 1]) {
+    const state = load({ settings: { appearance, minutes: 37 } }, null);
+    assert.equal(state.settings.appearance, 'system');
+    assert.equal(state.settings.minutes, 37);
+  }
+});

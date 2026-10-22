@@ -6,18 +6,13 @@ export function createProgressView({
   state,
   totals,
   goalText,
-  renderCalendar,
-  persist,
   render,
-  syncCalendar,
-  offerUndo,
-  notify
+  actions
 }) {
   const historyPageSize = 20;
-  let historyLimit = historyPageSize, historySaving = false;
+  let historyLimit = historyPageSize;
 
   function renderProgress() {
-    renderCalendar();
     const week = totals(),
       goal = state.settings.dailyGoalMin * 60000,
       max = Math.max($('history-options').open ? goal * 1.25 : 60000, ...week.amounts);
@@ -40,7 +35,12 @@ export function createProgressView({
       bar.style.height = `${Math.max(1.5, (week.amounts[index] / max) * 100)}%`;
       const label = document.createElement('span');
       label.textContent = new Intl.DateTimeFormat('es', { weekday: 'narrow' }).format(date);
-      day.title = `${date.toLocaleDateString('es', { weekday: 'long', day: 'numeric' })}: ${hm(week.amounts[index])}`;
+      const amount = week.amounts[index] ? recordFormat(week.amounts[index]) : '0 min';
+      const total = document.createElement('small');
+      total.className = 'chart-day-total';
+      total.textContent = amount;
+      label.append(total);
+      day.title = `${date.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: ${amount}`;
       day.setAttribute('role', 'img');
       day.setAttribute('aria-label', day.title);
       track.append(bar);
@@ -84,65 +84,22 @@ export function createProgressView({
       }
       duration.className = 'session-time';
       duration.textContent = recordFormat(session.elapsedMs);
-      const actions = document.createElement('div');
-      actions.className = 'history-actions';
+      const controls = document.createElement('div');
+      controls.className = 'history-actions';
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'delete-session';
-      remove.disabled = historySaving;
+      remove.disabled = actions.isSaving();
       remove.textContent = 'Eliminar';
       remove.setAttribute('aria-label', `Eliminar sesión: ${session.objective || 'Deep work'}`);
       remove.addEventListener('click', () => {
-        deleteSession(session);
-        $('undo').focus();
+        void actions.deleteSession(session.id).then(removed => { if (removed) $('undo')?.focus(); });
       });
-      actions.append(duration);
+      controls.append(duration);
       info.append(remove);
-      row.append(info, actions);
+      row.append(info, controls);
       $('history').append(row);
     });
-  }
-
-  async function persistHistory() {
-    try { return (await persist()) !== false; } catch { return false; }
-  }
-  async function deleteSession(session) {
-    if (historySaving) return;
-    const index = state.sessions.indexOf(session);
-    if (index < 0) return;
-    historySaving = true;
-    const deletion = session.calendarEvent || session.calendarPending ? structuredClone(session) : null;
-    if (deletion) state.calendarDeletions.push(deletion);
-    state.sessions.splice(index, 1);
-    if (!await persistHistory()) {
-      state.sessions.splice(Math.min(index, state.sessions.length), 0, session);
-      state.calendarDeletions = state.calendarDeletions.filter(item => item !== deletion);
-      historySaving = false;
-      render();
-      notify('No se ha podido guardar. Mantén la app abierta.');
-      return false;
-    }
-    historySaving = false;
-    render();
-    syncCalendar();
-    offerUndo('Sesión eliminada.', async () => {
-      if (historySaving) return false;
-      historySaving = true;
-      const restored = { ...session, ...(deletion ? { calendarPending: true, calendarRestore: true } : {}) };
-      state.sessions.splice(Math.min(index, state.sessions.length), 0, restored);
-      if (!await persistHistory()) {
-        state.sessions = state.sessions.filter(item => item !== restored);
-        historySaving = false;
-        render();
-        notify('No se ha podido guardar. Mantén la app abierta.');
-        return false;
-      }
-      historySaving = false;
-      $('session-tab').focus({ preventScroll: true });
-      syncCalendar();
-      return true;
-    }, { persists: true });
-    return true;
   }
 
   function recentObjectives() {
@@ -159,17 +116,9 @@ export function createProgressView({
       renderProgress();
       $('history').children[previousCount]?.querySelector('button')?.focus();
     });
-    $('goal-down').addEventListener('click', () => {
-      state.settings.dailyGoalMin = Math.max(30, state.settings.dailyGoalMin - 30);
-      persist();
-      render();
-    });
-    $('goal-up').addEventListener('click', () => {
-      state.settings.dailyGoalMin = Math.min(600, state.settings.dailyGoalMin + 30);
-      persist();
-      render();
-    });
+    $('goal-down').addEventListener('click', () => actions.changeGoal(-30));
+    $('goal-up').addEventListener('click', () => actions.changeGoal(30));
   }
 
-  return { bindGoals, renderProgress, deleteSession, recentObjectives };
+  return { bindGoals, renderProgress, recentObjectives };
 }

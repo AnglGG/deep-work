@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var calendar: (any CalendarHandling)!
     var youtube: YouTubeAudioController!
     var youtubePlayer: YouTubePlayer!
+    var playback: PlaybackCoordinator!
     var notch: NotchController?
     var notchMenuItem: NSMenuItem?
     var sleepObserver: NSObjectProtocol?
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         connectWebBridge(stateJSON: stateJSON)
         window = MainWindow(
             content: webView, configuredAppearance: options.appearance, frameAutosaveName: options.frameAutosaveName)
+        applyAppearance(AppearanceMode(rawValue: stateStore.settings?[StateKey.appearance.rawValue] as? String ?? "system") ?? .system)
         window.delegate = self
         statusBar = StatusBarController(
             visible: options.statusItemVisible, completionFeedbackAllowed: options.completionFeedbackAllowed
@@ -71,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         youtubePlayer = YouTubePlayer(embeddedAPI: options.youtubeStub)
         youtube = YouTubeAudioController(playback: youtubePlayer, makePlayback: { [stub = options.youtubeStub] in YouTubePlayer(embeddedAPI: stub) })
         if let settings = stateStore.settings { youtube.restore(YouTubeRestore(settings)) }
+        playback = PlaybackCoordinator(audio: audio, youtube: youtube)
     }
 
     private func loadStateJSON() -> String? {
@@ -92,7 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func connectWebBridge(stateJSON: String?) {
         bridge = WebBridge(
-            audio: audio, youtube: youtube, calendar: calendar, stateStore: stateStore, stateJSON: stateJSON, hapticsEnabled: !options.outputMuted)
+            playback: playback, calendar: calendar, stateStore: stateStore, stateJSON: stateJSON, hapticsEnabled: !options.outputMuted)
+        bridge.onAppearance = { [weak self] mode in self?.applyAppearance(mode) }
         bridge.onImportRequest = { [weak self] in self?.chooseMusicFiles() }
         bridge.onStatus = { [weak self] info in
             self?.verification?.observeStatus(info)
@@ -106,6 +110,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 calendarBackend: self.options.calendarFixtureURL == nil ? "EventKit" : "fake")
         }
         webView = bridge.webView
+    }
+
+    private func applyAppearance(_ mode: AppearanceMode) {
+        switch mode {
+        case .light: window.appearance = NSAppearance(named: .aqua)
+        case .dark: window.appearance = NSAppearance(named: .darkAqua)
+        case .system: window.appearance = options.appearance
+        }
     }
 
     @objc func showWindow() {

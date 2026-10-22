@@ -23,6 +23,6 @@ try {
   check('Training contract and suggestion are removed',!('suggestion' in deepWork)&&!$('suggestion'));
   check('Chosen duration survives short and completed blocks',deepWork.state.settings.minutes===25);
   const style=getComputedStyle($('start')), dark=matchMedia('(prefers-color-scheme: dark)').matches;
-  check('Primary button follows system appearance',style.backgroundColor===(dark?'rgb(237, 237, 237)':'rgb(22, 22, 22)'));
+  check('Primary button follows system appearance with its tactile gradient',style.backgroundImage.includes(dark?'rgb(250, 250, 250)':'rgb(41, 41, 41)')&&style.color===(dark?'rgb(17, 17, 17)':'rgb(250, 250, 250)'));
   return {passed:checks.every(c=>c.passed),checks};
 }catch(error){return {passed:false,checks,error:String(error)};}

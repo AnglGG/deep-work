@@ -4,12 +4,14 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const click=id=>document.getElementById(id).click();
 const $=id=>document.getElementById(id);
 try {
-  check('Ready dial persistently explains minute editing',$('dial-label').textContent==='min · editar');
+  check('Ready dial exposes editing instructions to assistive technology',$('dial').getAttribute('aria-describedby')==='dial-help'&&$('dial-help').textContent.includes('clic en la cifra')&&$('clock').getAttribute('aria-label').includes('Clic para escribir'));
   if(!matchMedia('(prefers-color-scheme: dark)').matches)
-    check('Light muted text has the specified contrast',getComputedStyle($('today-text')).color==='rgb(107, 107, 107)');
+    check('Light secondary text uses the reviewed contrast token',getComputedStyle($('today-text')).color==='rgb(97, 97, 97)');
   check('Empty history on first launch',deepWork.state.sessions.length===0);
   check('White noise is the requested default sound',deepWork.state.settings.sound==='white'&&$('sound-name').textContent==='Ruido blanco');
-  $('clock').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));$('clock').querySelector('input').value='25';$('clock').querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  $('clock').click();
+  check('Clicking the clock opens a selected minutes field',document.activeElement===$('clock').querySelector('input')&&document.activeElement.selectionEnd===document.activeElement.value.length);
+  $('clock').querySelector('input').value='25';$('clock').querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   check('Duration selection updates clock',$('clock').textContent==='25:00');
   click('sound-toggle');
   const soundDeadline=Date.now()+4000;

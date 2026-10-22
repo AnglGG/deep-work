@@ -35,6 +35,58 @@ enum CalendarSession {
         ]
     }
 
+    static func sameDate(_ value: String?, _ target: String?) -> Bool {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let value, let target, let lhs = formatter.date(from: value), let rhs = formatter.date(from: target) else { return false }
+        return abs(lhs.timeIntervalSince(rhs)) < 1
+    }
+
+    static func timestamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+
+    static func upcoming(_ events: [[String: Any]], calendarID: String, now: Date) -> [String: Any]? {
+        events.filter {
+            ($0["calendarID"] as? String) == calendarID && $0["allDay"] as? Bool != true
+                && !($0["url"] as? String ?? "").hasPrefix("deepwork://session/")
+                && !($0["notes"] as? String ?? "").contains("deepwork-session:")
+                && date($0["end"]) > now && date($0["start"]) < now.addingTimeInterval(7 * 86400)
+        }.sorted {
+            let lhs = date($0["start"]), rhs = date($1["start"])
+            return lhs == rhs ? ($0["eventID"] as? String ?? "") < ($1["eventID"] as? String ?? "") : lhs < rhs
+        }.first
+    }
+
+    static func plannedNotes(_ session: [String: Any], plan: [String: Any]) -> String {
+        let original = plan["notes"] as? String ?? ""
+        return (original.isEmpty ? "" : original + "\n\n")
+            + "Previsto: \(plan["start"] as? String ?? "") – \(plan["end"] as? String ?? "")\n"
+            + notes(session) + "\ndeepwork-session:" + (session["id"] as? String ?? "")
+    }
+
+    // Compare the full fields we change. An external edit stays pending instead of being overwritten.
+    static func plannedWrite(_ session: [String: Any], current: [String: Any], restoring: Bool) throws -> [String: String] {
+        guard let plan = session["plannedEvent"] as? [String: Any] else { throw failure("bloque previsto no válido.") }
+        let reference = session["calendarEvent"] as? [String: String] ?? [:]
+        let original = ["start": plan["start"] as? String ?? "", "end": plan["end"] as? String ?? "", "notes": plan["notes"] as? String ?? ""]
+        let recorded = ["start": session["startedAt"] as? String ?? "", "end": session["endedAt"] as? String ?? "", "notes": plannedNotes(session, plan: plan)]
+        let written = ["start": reference["writtenStart"] ?? "", "end": reference["writtenEnd"] ?? "", "notes": reference["writtenNotes"] ?? ""]
+        let fields = ["start", "end", "notes"]
+        let matches = { (expected: [String: String]) in fields.allSatisfy { key in
+            guard let value = current[key] as? String, let target = expected[key] else { return false }
+            if key == "notes" { return value == target }
+            // EventKit stores calendar dates with second precision on some sources.
+            return sameDate(value, target)
+        } }
+        guard matches(original) || matches(recorded) || matches(written) else {
+            throw failure("el evento cambió en Calendario. No se ha sobrescrito; la sincronización queda pendiente.")
+        }
+        return restoring ? original : recorded
+    }
+
     static func failure(_ message: String) -> NSError {
         NSError(domain: "DeepWork.Calendar", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
