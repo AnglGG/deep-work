@@ -226,3 +226,35 @@ Referencias de esta revisión: dos capturas proporcionadas por Ángel (editor fi
 con subrayado que se sustituye y reloj de segmentos que se conserva), más las
 capturas WKWebView existentes. Totales visibles en el gráfico elegidos explícitamente
 por el usuario. Las evidencias nuevas y límites están en verification/RESULTS.md.
+
+
+## Tiempo por objetivo — 22/10/2026
+
+Modo Operate; ampliación acotada según el brief de Ángel. Historial conserva el
+gráfico semanal y añade «Por objetivo» antes de Sesiones: Hoy, Semana (los últimos
+ siete días incluido hoy) y 30 días. La elección se guarda en los ajustes. Solo
+ cuenta tiempo efectivo guardado, por fecha local de cierre, igual que el gráfico;
+ no se reparte artificialmente una sesión entre días ni se suma la sesión activa.
+ El objetivo es la copia guardada al trabajar, también para bloques de Calendario.
+ Se unifican espacios y mayúsculas, conservando el primer nombre encontrado;
+ el vacío se llama «Sin objetivo». Seis filas por tiempo y «Otros (n)» desplegable
+ con total y porcentaje conjunto; dentro aparecen los objetivos restantes.
+
+Se reutilizan tokens de tema, tipografía del sistema, cifras tabulares, controles
+ segmentados y details nativo. Barras de 2 px secundarias, nombres con elipsis y
+ title completo, duración con unidades y porcentaje del total guardado del periodo.
+ Estado vacío en texto, sin tarjetas ni nuevos colores. La vista de sesión y el
+ reloj conservan su composición. Fuente: brief completo y capturas WKWebView
+ existentes; no hay decisiones visuales abiertas que exijan nuevas alternativas.
+
+
+### Lectura principal del gráfico — ampliación del 22/10/2026
+
+Sustituye los totales diarios estáticos del 21/10: una sola cifra grande muestra
+ el total de siete días. Hover o foco de cada barra cambia esa cifra y la etiqueta
+ al día local; salir restaura la semana (o el día que aún tiene foco). Sin title
+ nativo ni números junto a las iniciales. Barras con botones nativos, Tab,
+ flechas, Inicio/Fin y Escape; aria-live polite y atómico en la lectura principal.
+ La caja ocupa todo el ancho y mantiene altura y cifras tabulares. El cambio de
+ tiempo usa opacidad breve sin desplazamiento, omitida con movimiento reducido.
+ «Por objetivo» permanece debajo, en tipografía secundaria. No se añaden métricas.

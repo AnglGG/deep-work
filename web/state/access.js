@@ -37,7 +37,7 @@ export function createStateAccess(state) {
     view: readonly(state),
     session: port(settings(['minutes', 'mode', 'pauseSound', 'calendarEnabled'], ['minutes', 'mode']),
       ['active', 'sessions', 'calendarDeletions']),
-    progress: port(settings(['dailyGoalMin']), ['sessions', 'calendarDeletions']),
+    progress: port(settings(['dailyGoalMin', 'objectivePeriod']), ['sessions', 'calendarDeletions']),
     sound: port(settings(['sound', 'trackID', 'volume', 'pauseSound', 'youtubeURL',
       'youtubeShuffleEnabled', 'youtubeIndex', 'youtubeTime', 'youtubeShuffle']), [], ['active']),
     calendar: port(settings(['calendarEnabled', 'calendarID', 'calendarOverrides'])),

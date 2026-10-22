@@ -15,6 +15,7 @@ const initial = {
     [StateKeys.volume]: 20,
     [StateKeys.pauseSound]: true,
     [StateKeys.dailyGoalMin]: 180,
+    objectivePeriod: 'week',
     [StateKeys.calendarEnabled]: false,
     [StateKeys.calendarID]: ''
   },
@@ -36,6 +37,7 @@ export function loadState(nativeState, readStored) {
   state.settings.youtubeShuffleEnabled = state.settings.youtubeShuffleEnabled !== false;
   state.settings.calendarOverrides = Object.fromEntries(Object.entries(state.settings.calendarOverrides || {}).filter(([, value]) => ['focus', 'meeting'].includes(value)));
   delete state.settings.theme;
+  if (!['today', 'week', 'month'].includes(state.settings.objectivePeriod)) state.settings.objectivePeriod = 'week';
   if (!['system', 'light', 'dark'].includes(state.settings.appearance)) state.settings.appearance = 'system';
   if (
     !Number.isInteger(state.settings.minutes) ||

@@ -1647,3 +1647,120 @@ Cierre de implementación, con adopción pendiente:
 - Diagnóstico: TAP Node completo 1305,10 ms frente a 276,51 ms en la completa; suma de duraciones de tests 1071,19 ms frente a 217,96 ms. Las tres pruebas del editor acumulan 999,49 ms frente a 196,21 ms. La ralentización afecta también a guardas de arquitectura. No se demuestra causa de carga externa ni defecto acotado; no se modifica presupuesto, cobertura ni producto, ni se reintenta para buscar verde. Se conserva el fallo.
 - Continuación autorizada: el padre ejecutó una única nueva puerta `zsh scripts/check.sh` → **0**, run `20261022-091159-310224-842ba783`: **113 checks**, `passed:true`, «Entrega verificada por impacto» y `deliveryReady:true`. Reutiliza la completa verde anterior; entradas de código/harness intactas. El exceso de 1,40 s anterior se trata como fluctuación temporal por instrucción del usuario, sin cambiar presupuesto ni repetir pruebas en este cierre.
 - Inicio UTC de esta continuación: `2026-10-22T09:12:21Z`. Se documenta la evidencia existente y se autoriza commit, fast-forward de main, push e instalación de la build verificada con backup y manifiesto ligado al commit. Sin abrir/cerrar/activar la app, entrada global ni cambios en datos personales. Los límites funcionales de las pruebas anteriores se conservan.
+
+
+## Deep work por objetivo y lectura principal del gráfico — 22/10/2026
+
+Inicio UTC `2026-10-22T09:17:39Z`; base limpia `main=origin/main=5a31de4`.
+Encargo directo de implementación, sin subagentes. Skills consultadas/aplicadas:
+angl-development (alcance y comprobación por impacto), search-first (patrones locales,
+sin dependencias), Ponytail (cambio acotado), Test Master (regresiones por API pública)
+e Impeccable (context, craft-floor, Operate, crítica visual y auditoría técnica).
+Se conserva la dirección aprobada; no hace falta una nueva propuesta visual.
+
+- `objective-totals.js` suma únicamente sesiones guardadas por objetivo normalizado
+  (trim, espacios y mayúsculas), sin mutarlas. Periodos locales inclusivos de 1/7/30
+  días según la fecha de cierre, igual que el gráfico. Usa el objetivo guardado de
+  Calendario, no el título posterior del evento; los registros borrados desaparecen.
+  La preferencia validada `objectivePeriod` pertenece a Progreso y se persiste con
+  los ajustes existentes. Seis filas, resto desplegable, duración con unidades,
+  porcentaje y barra sutil; vacío explícito y nombres con title completo.
+- Ampliación recibida durante la primera completa: la cifra principal muestra el
+  total semanal y cambia a un día por pointerenter/foco, con regreso por salida/blur.
+  Se retiran números diarios estáticos y titles de barras, conservando etiquetas
+  accesibles completas. Botones nativos, flechas, Inicio/Fin, Escape, aria-live polite
+  atómico, caja estable y cifras tabulares. Se conserva el DOM de las barras para
+  no perder el foco al actualizar datos. Opacidad de 160 ms sin desplazamiento y
+  sin animación si el sistema pide reducir movimiento. La sesión/reloj no cambian.
+- Unitarias propias: cuatro escenarios (normalización/inmutabilidad, medianoche y
+  bordes 1/7/30, borrado/Calendario/vacío/formato cero y preferencias tras recarga).
+  `node --test tests/unit/objective-totals.test.js` → 0, 4/4, 0,040 s en la última
+  pasada dirigida. La guarda de arquitectura incluye el nuevo módulo puro.
+
+### Evidencia dirigida y fallos conservados
+
+1. `verify.sh core appearance --jobs 2`, run `20261022-092047-019079-19a48076`:
+   **0**, 616 checks, 83,33 s. Snapshot intacto; `sourcesUnchanged:false` por el
+   ajuste posterior del texto y nueva comprobación de vacío. No acredita la entrega.
+2. Primera `verify.sh --jobs 2`, run `20261022-092210-432035-beb08607`: **0**,
+   2774 checks, 426,06 s, snapshot intacto. La ampliación del gráfico llegó durante
+   esta pasada; sus cambios invalidan vigencia (`sourcesUnchanged:false`). Se conserva
+   el resultado de su copia; no se instala ni se entrega como versión actual.
+3. Dirigida `20261022-092916-592567-06bc21c3`: **1**, 794 checks observados,
+   87,24 s; appearance 716 verdes, core falla en días vacíos: el formateador decía
+   «menos de 1 s» para cero. Corregido a «0 min» con regresión unitaria.
+4. Dirigida `20261022-093145-115463-27f4d9a6`: **1**, 806 checks observados,
+   88,37 s; appearance 728 verdes. Core ya supera cero/hover/salida pero falla foco:
+   WKWebView oculto actualiza `activeElement` sin emitir focus/blur. Diagnóstico
+   `20261022-objective-focus-diagnostic/progress.json` conserva ambos valores.
+   La prueba ahora verifica el destino real de las flechas y emite FocusEvent sobre
+   ese destino. No modifica la app para acomodar el ensayo. Diagnóstico aislado
+   con fixture, `20261022-objective-focus-diagnostic-seeded/progress.json`: **0**,
+   34 checks. El intento intermedio `…-diagnostic-fixed` carecía de state.json y
+   falló al no encontrar filas; se conserva como fallo de preparación, no evidencia.
+5. `node --check` aplicado por error a escenarios async del runner falló por formato
+   CommonJS. Compilación mediante AsyncFunction, su formato real: **0** ambos scripts.
+
+### Crítica visual y auditoría técnica del ámbito
+
+⚠️ DEGRADED: single-context (AGENTS.md del repo prohíbe delegar).
+Target `web/progress/progress-view.js`, slug `web-progress-progress-view-js`.
+Evaluación visual antes del detector, sin independencia entre evaluadores.
+Capturas WKWebView inspeccionadas en claro/oscuro y 420×520 / 560×660: jerarquía
+principal del total frente al desglose, cifras/unidades legibles, sin salto entre
+reposo/hover, elipsis, foco y resto desplegable. Sin hallazgos bloqueantes visuales.
+Auditoría: regiones con nombre, pressed del periodo, teclado, foco, registros más
+allá de paginación, borrar/deshacer, vacío y ausencia de overflow. Los tokens de
+contraste y movimiento reducido son los existentes. No se acredita VoiceOver ni
+teclado/ratón físicos. La animación se finaliza explícitamente en los snapshots:
+WebKit oculto suspende sus fotogramas, y se comprueba opacidad final 1.
+
+Detector de fuentes Impeccable (tras la ampliación) → **0**, dos warnings:
+`cramped-padding` en objective-period y `nested-cards` en index.html. Inspección
+manual: falsos positivos de la agrupación segmentada con inset de 2 px y selección
+interior, coherente con los controles compactos existentes; no son tarjetas de
+contenido ni texto recortado. No se añade relleno de tarjeta a un selector.
+WKWebView no expone CDP; sin overlay, sin servidor temporal ni navegador visible.
+Sin lista ignore aplicable. Archivos de diagnóstico bajo runtime y receta temporal
+fuera del repo; no se abrió/cerró/activó la app instalada ni se tomó entrada global.
+Questions skipped: el brief y su ampliación especifican las decisiones del ámbito.
+
+Las 12 capturas finales de reposo/hover/objetivos, claro/oscuro y compacto/normal,
+coinciden por SHA-256 con las de la última revisión visual.
+
+### Cierre sobre entradas finales
+
+- `zsh scripts/verify.sh --jobs 2` → **0**, run
+  `20261022-093456-418486-5eb23511`, **3016 checks / 17 grupos / 437,78 s**.
+  `passed:true`, `snapshotUnchanged:true`, `sourcesUnchanged:true`.
+  Sin modificaciones de entradas durante la pasada final.
+- `zsh scripts/check.sh --jobs 2` → **0**, run
+  `20261022-094224-600634-b208743b`, 117 checks unitarios en 0,91 s total.
+  `delivery.json` con `deliveryReady:true`, sin grupos ausentes; reutiliza los 16
+  grupos funcionales observados de la completa final. Repetición de unit obligatoria
+  de la puerta de entrega, sin reejecutar grupos funcionales para buscar verde.
+- Capturas finales: `runtime/20261022-093456-418486-5eb23511/appearance/matrix/`,
+  `{light,dark}-{compact,normal}-{history,history-hover,history-objectives}/simplify-appearance.png`.
+  Las doce coinciden por hash con la revisión visual anterior; revisados reposo,
+  hover y objetivos en claro/oscuro, incluidas elipsis, unidades y foco emulado.
+- `git diff --check` → **0**. Commit/push autorizados en main con el trailer
+  solicitado por Ángel. El hash final queda ligado al recibo de instalación.
+- Instalación posterior al commit/push: receta `/tmp/deep-work-install-per-objective.py`.
+  Recibo de este cierre en `runtime/20261022-093456-418486-5eb23511/installation.json`
+  y junto al backup bajo `~/Library/Application Support/Deep Work Backups/`.
+  La receta exige árbol limpio, delivery vigente, firma estable con equipo P8S62G64UF,
+  codesign estricto y todos los archivos iguales entre source.app/build/staging y
+  destino; conserva rollback. No abre/cierra/mata la app ni modifica su estado.
+  El recibo posterior al commit documenta el resultado observado y su hash.
+- Medición local al cierre: `/Users/angelgallegogueto/.t3/usage-audits/deepwork-per-objective.json`,
+  desde `2026-10-22T09:17:39Z`, etiqueta `deepwork-per-objective`. Es una ventana local,
+  no atribución exclusiva ni conversión de tokens a cuota.
+
+| Alcance | Orientación | Primer flujo comprobado | Runner final | Repeticiones/motivo | Retrabajo tras entregar |
+| --- | --- | --- | --- | --- | --- |
+| Objetivos + lectura semanal/día | Brief aprobado, patrones y capturas existentes | 4 unitarias del agregado; core/appearance dirigido | 437,78 s; puerta 0,91 s separada | Ampliación durante primera completa; cero y foco oculto diagnosticados; sin repetir verdes para ocultar fallos | Ninguno al cierre |
+
+Límites: pruebas de página con eventos y foco programáticos, sin entrada global,
+VoiceOver o interacción física. Calendario/YouTube usan los backends offline del
+repo; no acreditan servicios de cuentas reales. La app instalada permanece sin
+abrir/cerrar; una instancia ya abierta carga el cambio cuando el usuario la reabra.

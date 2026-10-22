@@ -10,6 +10,7 @@ const pure = [
   'session/duration-dial.js',
   'session/session-actions.js',
   'progress/progress.js',
+  'progress/objective-totals.js',
   'progress/progress-actions.js',
   'state/access.js',
   'sound/sound.js',

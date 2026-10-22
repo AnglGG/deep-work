@@ -1,3 +1,4 @@
+import { objectivePeriods } from './objective-totals.js';
 import * as progress from './progress.js';
 
 export function createProgressActions({ state, persist, render, syncCalendar, offerUndo, notify,
@@ -46,11 +47,17 @@ export function createProgressActions({ state, persist, render, syncCalendar, of
     return true;
   }
 
+  function changeObjectivePeriod(period) {
+    if (!objectivePeriods.includes(period)) return;
+    state.settings.objectivePeriod = period;
+    persist(); render();
+  }
+
   function changeGoal(delta) {
     state.settings.dailyGoalMin = Math.max(30, Math.min(600, state.settings.dailyGoalMin + delta));
     persist(); render();
   }
-  return { deleteSession, changeGoal, isSaving: () => historySaving,
+  return { deleteSession, changeGoal, changeObjectivePeriod, isSaving: () => historySaving,
     totals: () => progress.totals(state.sessions, elapsed(), clock()),
     goalText: () => progress.goalText(state.settings),
     exportText: () => progress.exportText(state.sessions, clock()) };

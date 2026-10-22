@@ -8,7 +8,7 @@ GROUPS = {
                    for name in ('appearance', 'paused-appearance')] +
                   [('simplify-appearance', f'matrix/{theme}-{size}-{surface}', theme)
                    for theme in ('light', 'dark') for size in ('compact', 'normal')
-                   for surface in ('ready', 'session', 'close', 'history')] +
+                   for surface in ('ready', 'session', 'close', 'history', 'history-hover', 'history-objectives')] +
                   [('youtube-appearance', f'youtube-matrix/{theme}-{size}-{surface}', theme)
                    for theme in ('light', 'dark') for size in ('compact', 'normal')
                    for surface in ('playing', 'editing', 'error', 'ordered')],

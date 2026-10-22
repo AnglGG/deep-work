@@ -5,7 +5,7 @@ const equal=(a,b)=>Object.keys(a).every(key=>Math.abs(a[key]-b[key])<.5);
 const report=()=>({passed:true,checks,theme:matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light',size:[innerWidth,innerHeight],rects});
 let rects={};
 try {
-  const compact=verificationDirectory.includes('-compact-'),surface=verificationDirectory.split('-').at(-1);
+  const compact=verificationDirectory.includes('-compact-'),surface=verificationDirectory.match(/-(ready|session|close|history(?:-hover|-objectives)?)$/)[1];
   window.webkit.messageHandlers.verifyLifecycle.postMessage(compact?'compact':'normal');await wait(120);
   deepWork.state.settings.sound='silent';
   $('clock').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));const editor=$('clock').querySelector('input');editor.value='37';editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
@@ -41,12 +41,35 @@ try {
   $('progress-tab').click();
   check('History has total, seven days and all records',$('week-total').textContent&&document.querySelectorAll('.chart-day').length===7&&document.querySelectorAll('.history-row').length===2);
   check('Complete history omits redundant pagination text',$('history-count').hidden&&$('history-count').textContent==='');
-  check('Chart and days expose accessible roles and names',$('chart').getAttribute('role')==='group'&&[...document.querySelectorAll('.chart-day')].every(day=>day.getAttribute('role')==='img'&&day.getAttribute('aria-label')));
+  check('Chart and days expose accessible roles and names',$('chart').getAttribute('role')==='group'&&[...document.querySelectorAll('.chart-day')].every(day=>day.tagName==='BUTTON'&&day.getAttribute('aria-label')));
   check('Settings and legacy details are secondary',!$('history-options').open&&!document.querySelector('.history-details').open&&!$('tally')&&!$('goal-days'));
   check('History and long titles do not overflow',document.documentElement.scrollWidth<=innerWidth&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
   check('Old metadata stays out of the primary row',document.querySelector('.history-row small').textContent.indexOf('A ratos')<0&&document.querySelector('.history-details').textContent.includes('A ratos'));
   const remove=document.querySelector('.delete-session');remove.scrollIntoView({block:'nearest'});
   const scrollDeadline=Date.now()+1500;while(remove.getBoundingClientRect().bottom>$('status-bar').getBoundingClientRect().top+.5&&Date.now()<scrollDeadline)await wait(25);
   check('History delete remains visible after scrolling',remove.getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top+.5);
+  deepWork.state.sessions=Array.from({length:9},(_,i)=>({id:`objective-visual-${i}`,objective:i===0?'Una tarea larga que conserva su nombre completo al truncarse en el desglose por objetivo':i===1?'Calendario · Preparar la siguiente entrega':i===2?'':`Proyecto ${i+1}`,elapsedMs:[8100000,4500000,1800000,1500000,1200000,900000,600000,300000,120000][i],endedAt:new Date(Date.now()-(i===0?0:86400000)).toISOString()}));
+  $('session-tab').click();$('progress-tab').click();
+  check('Objective top six and remainder fit',document.querySelectorAll('#objective-rows .objective-row').length===6&&$('objective-others-summary').textContent.includes('Otros (3)')&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
+  const name=document.querySelector('.objective-name');
+  check('Long objective keeps full title with ellipsis',name.title===deepWork.state.sessions[0].objective&&getComputedStyle(name).textOverflow==='ellipsis'&&name.scrollWidth>name.clientWidth);
+  const period=document.querySelector('[data-period=week]');period.focus();period.dataset.verificationFocus='true';
+  check('Period exposes selection and keyboard focus',period.getAttribute('aria-pressed')==='true'&&getComputedStyle(period).outlineStyle==='solid');
+  $('objective-others-summary').click();
+  check('Other objectives are available via native disclosure',$('objective-others').open&&$('objective-other-rows').children.length===3);
+  $('objective-others-summary').click();
+  $('progress-view').scrollTop=0;
+  // Keep the complete breakdown in the snapshot at compact and normal widths.
+  if(surface==='history-objectives')document.querySelector('.objective-breakdown').scrollIntoView({block:'start'});
+  else {
+    delete period.dataset.verificationFocus; period.blur();
+    if(surface==='history-hover')document.querySelectorAll('.chart-day')[6].dispatchEvent(new PointerEvent('pointerenter'));
+    check('Weekly readout follows requested rest or hover state',$('week-label').textContent===(surface==='history-hover'?new Date().toLocaleDateString('es',{weekday:'long',day:'numeric'}).replace(/^./,s=>s.toUpperCase()):'Últimos 7 días')&&$('week-total').textContent===(surface==='history-hover'?'2 h 15 min':'5 h 17 min'));
+  }
+  await wait(180);
+  // Offscreen WebKit suspends animation frames: snapshot the finished readout.
+  $('week-total').getAnimations().forEach(animation=>animation.finish());
+  check('Readout snapshot has full text opacity',Number(getComputedStyle($('week-total')).opacity)===1);
+  check('Objective controls fit the viewport',period.getBoundingClientRect().top>=0&&document.querySelector('.objective-breakdown').getBoundingClientRect().right<=innerWidth);
   return report();
 }catch(error){return {passed:false,checks,error:String(error),rects};}

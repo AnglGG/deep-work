@@ -47,8 +47,8 @@
       </form>
     </main>
     <main id="progress-view" hidden>
-      <section class="week" aria-label="Últimos 7 días">
-        <span class="label">Últimos 7 días</span>
+      <section class="week" aria-label="Tiempo de deep work" aria-live="polite" aria-atomic="true">
+        <span id="week-label" class="label">Últimos 7 días</span>
         <strong id="week-total">0 min</strong>
       </section>
       <div id="chart" class="chart" role="group" aria-label="Tiempo registrado por día"></div><div id="chart-labels" class="chart-labels" aria-hidden="true"></div>
@@ -59,6 +59,16 @@
         <div id="calendar-selection" hidden><label for="calendar-choice">Calendario</label><select id="calendar-choice" aria-label="Calendario para las sesiones"></select></div>
       </div>
       </details>
+      <section class="objective-breakdown" aria-labelledby="objectives-heading">
+        <div class="objective-heading"><h2 id="objectives-heading">Por objetivo</h2>
+          <div id="objective-period" class="objective-period" role="group" aria-label="Periodo por objetivo">
+            <button type="button" data-period="today" aria-pressed="false">Hoy</button><button type="button" data-period="week" aria-pressed="true">Semana</button><button type="button" data-period="month" aria-pressed="false">30 días</button>
+          </div>
+        </div>
+        <p id="objective-total" class="muted" aria-live="polite"></p>
+        <div id="objective-rows"></div>
+        <details id="objective-others" hidden><summary id="objective-others-summary"></summary><div id="objective-other-rows"></div></details>
+      </section>
       <h2>Sesiones</h2>
       <p id="history-count" class="muted"></p>
       <div id="history"></div>

@@ -1,5 +1,6 @@
+import { objectiveTotals, objectiveDuration } from './objective-totals.js';
 import { $ } from '../shared/dom.js';
-import { hm, recordFormat } from '../shared/format.js';
+import { recordFormat } from '../shared/format.js';
 import { recentObjectives as objectiveOptions } from './progress.js';
 
 export function createProgressView({
@@ -12,42 +13,102 @@ export function createProgressView({
   const historyPageSize = 20;
   let historyLimit = historyPageSize;
 
+  function objectiveRow({ name, elapsedMs, percent }) {
+    const row = document.createElement('div');
+    row.className = 'objective-row';
+    const label = document.createElement('span');
+    label.className = 'objective-name';
+    label.textContent = name; label.title = name;
+    const time = document.createElement('span');
+    time.className = 'objective-time'; time.textContent = objectiveDuration(elapsedMs);
+    const share = document.createElement('span');
+    share.className = 'objective-share';
+    share.textContent = `${new Intl.NumberFormat('es', { maximumFractionDigits: 1 }).format(percent)} %`;
+    const track = document.createElement('div'), bar = document.createElement('span');
+    track.className = 'objective-track'; track.setAttribute('aria-hidden', 'true');
+    bar.style.width = `${percent}%`; track.append(bar);
+    row.append(label, time, share, track);
+    return row;
+  }
+
+  function renderObjectives() {
+    const period = state.settings.objectivePeriod;
+    const { total, rows } = objectiveTotals(state.sessions, period, Date.now());
+    for (const button of $('objective-period').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.period === period));
+    }
+    $('objective-total').textContent = total ? `${objectiveDuration(total)} de trabajo · ${rows.length} ${rows.length === 1 ? 'objetivo' : 'objetivos'}` : 'Aún no hay sesiones guardadas en este periodo.';
+    $('objective-rows').replaceChildren(...rows.slice(0, 6).map(objectiveRow));
+    const others = rows.slice(6);
+    $('objective-others').hidden = !others.length;
+    $('objective-other-rows').replaceChildren(...others.map(objectiveRow));
+    $('objective-others-summary').replaceChildren();
+    if (others.length) {
+      const elapsedMs = others.reduce((sum, row) => sum + row.elapsedMs, 0);
+      $('objective-others-summary').append(objectiveRow({ name: `Otros (${others.length})`, elapsedMs, percent: elapsedMs / total * 100 }));
+    }
+  }
+
+  let chartWeek, hoveredDay = null, focusedDay = null;
+  const chartDays = [];
+  function renderChartReadout() {
+    const index = hoveredDay ?? focusedDay;
+    const date = index === null ? null : chartWeek.dates[index];
+    const label = date ? date.toLocaleDateString('es', { weekday: 'long', day: 'numeric' }) : 'Últimos 7 días';
+    const amount = objectiveDuration(index === null ? chartWeek.total : chartWeek.amounts[index]);
+    const caption = label.charAt(0).toUpperCase() + label.slice(1);
+    if ($('week-label').textContent !== caption) $('week-label').textContent = caption;
+    if ($('week-total').textContent !== amount) {
+      $('week-total').textContent = amount;
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        $('week-total').getAnimations().forEach(animation => animation.cancel());
+        $('week-total').animate([{ opacity: .7 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+      }
+    }
+  }
+
   function renderProgress() {
-    const week = totals(),
+    renderObjectives();
+    chartWeek = totals();
+    const week = chartWeek,
       goal = state.settings.dailyGoalMin * 60000,
       max = Math.max($('history-options').open ? goal * 1.25 : 60000, ...week.amounts);
-    $('week-total').textContent = hm(week.total);
+    renderChartReadout();
     $('goal-value').textContent = goalText();
-    $('chart').replaceChildren();
-    $('chart-labels').replaceChildren();
-    const line = document.createElement('div');
-    line.className = 'goal-line';
-    line.textContent = goalText();
-    line.style.bottom = `${(goal / max) * 100}%`;
-    if ($('history-options').open) $('chart').append(line);
+    if (!chartDays.length) {
+      const line = document.createElement('div');
+      line.className = 'goal-line';
+      $('chart').append(line);
+      week.dates.forEach((_, index) => {
+        const day = document.createElement('button');
+        day.type = 'button'; day.className = 'chart-day' + (index === 6 ? ' today' : '');
+        const track = document.createElement('div'), bar = document.createElement('div');
+        track.className = 'bar-track'; bar.className = 'bar';
+        track.setAttribute('aria-hidden', 'true'); track.append(bar); day.append(track);
+        day.addEventListener('pointerenter', () => { hoveredDay = index; renderChartReadout(); });
+        day.addEventListener('pointerleave', () => { hoveredDay = null; renderChartReadout(); });
+        day.addEventListener('focus', () => { hoveredDay = null; focusedDay = index; renderChartReadout(); });
+        day.addEventListener('blur', () => { focusedDay = null; renderChartReadout(); });
+        day.addEventListener('keydown', event => {
+          const next = event.key === 'ArrowRight' ? (index + 1) % 7 : event.key === 'ArrowLeft' ? (index + 6) % 7 : event.key === 'Home' ? 0 : event.key === 'End' ? 6 : null;
+          if (next !== null) { event.preventDefault(); chartDays[next].focus(); }
+          if (event.key === 'Escape') { day.blur(); hoveredDay = null; renderChartReadout(); }
+        });
+        chartDays.push(day); $('chart').append(day);
+        $('chart-labels').append(document.createElement('span'));
+      });
+    }
+    const line = $('chart').querySelector('.goal-line');
+    line.hidden = !$('history-options').open;
+    line.textContent = goalText(); line.style.bottom = `${(goal / max) * 100}%`;
     week.dates.forEach((date, index) => {
-      const day = document.createElement('div');
-      day.className = 'chart-day' + (index === 6 ? ' today' : '');
-      const track = document.createElement('div');
-      track.className = 'bar-track';
-      const bar = document.createElement('div');
+      const day = chartDays[index], bar = day.querySelector('.bar');
       bar.className = 'bar' + (week.amounts[index] ? '' : ' zero');
       bar.style.height = `${Math.max(1.5, (week.amounts[index] / max) * 100)}%`;
-      const label = document.createElement('span');
+      const label = $('chart-labels').children[index];
       label.textContent = new Intl.DateTimeFormat('es', { weekday: 'narrow' }).format(date);
-      const amount = week.amounts[index] ? recordFormat(week.amounts[index]) : '0 min';
-      const total = document.createElement('small');
-      total.className = 'chart-day-total';
-      total.textContent = amount;
-      label.append(total);
-      day.title = `${date.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: ${amount}`;
-      day.setAttribute('role', 'img');
-      day.setAttribute('aria-label', day.title);
-      track.append(bar);
-      day.append(track);
-      $('chart').append(day);
-      if (index === 6) label.className = 'today';
-      $('chart-labels').append(label);
+      label.className = index === 6 ? 'today' : '';
+      day.setAttribute('aria-label', `${date.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}: ${objectiveDuration(week.amounts[index])}`);
     });
     $('history').replaceChildren();
     if (!state.sessions.length) {
@@ -110,6 +171,9 @@ export function createProgressView({
   }
   function bindGoals() {
     $('history-options').addEventListener('toggle', render);
+    for (const button of $('objective-period').querySelectorAll('button')) {
+      button.addEventListener('click', () => actions.changeObjectivePeriod(button.dataset.period));
+    }
     $('history-more').addEventListener('click', () => {
       const previousCount = Math.min(historyLimit, state.sessions.length);
       historyLimit += historyPageSize;
