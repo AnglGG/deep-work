@@ -19,8 +19,11 @@
         <label class="sr-only" for="objective">Objetivo de la sesión (opcional)</label>
         <div class="objective-slot"><input id="objective" list="recent-objectives" type="text" maxlength="180" placeholder="¿En qué vas a trabajar?" autocomplete="off"></div>
         <datalist id="recent-objectives"></datalist>
+        <div class="session-options">
         <div id="session-mode" class="session-mode" role="group" aria-label="Modo de sesión">
           <button type="button" data-mode="timer" aria-pressed="true">Temporizador</button><span aria-hidden="true">·</span><button type="button" data-mode="stopwatch" aria-pressed="false">Cronómetro</button>
+        </div>
+        <div id="work-kind" class="work-kind" role="group" aria-label="Tipo de trabajo"></div>
         </div>
         <div class="focus-slot"><div id="upcoming" class="focus-chip" hidden title="Al terminar actualiza este evento. Deshacer lo restaura."><span id="upcoming-title"></span><span id="upcoming-time"></span><button id="focus-dismiss" type="button" aria-label="Descartar bloque de foco">×</button></div></div>
         <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Duración en minutos" aria-valuemin="5" aria-valuemax="180" aria-valuenow="45" aria-valuetext="45 minutos" aria-describedby="dial-help">
@@ -47,13 +50,14 @@
       </form>
     </main>
     <main id="progress-view" hidden>
-      <section class="week" aria-label="Tiempo de deep work" aria-live="polite" aria-atomic="true">
+      <section class="week" aria-label="Tiempo de trabajo" aria-live="polite" aria-atomic="true">
         <span id="week-label" class="label">Últimos 7 días</span>
         <strong id="week-total">0 min</strong>
+        <span id="week-breakdown" class="kind-breakdown"></span>
       </section>
       <div id="chart" class="chart" role="group" aria-label="Tiempo registrado por día"></div><div id="chart-labels" class="chart-labels" aria-hidden="true"></div>
       <details id="history-options"><summary>Opciones de historial</summary>
-      <div class="goal-setting"><span>Meta diaria</span><div class="stepper"><button id="goal-down" type="button" aria-label="Reducir meta">−</button><strong id="goal-value">3 h</strong><button id="goal-up" type="button" aria-label="Aumentar meta">+</button></div></div>
+      <div class="goal-setting"><span>Meta diaria · profundo</span><div class="stepper"><button id="goal-down" type="button" aria-label="Reducir meta">−</button><strong id="goal-value">3 h</strong><button id="goal-up" type="button" aria-label="Aumentar meta">+</button></div></div>
       <div class="calendar-setting">
         <label class="calendar-toggle" for="calendar-enabled"><span>Guardar en Calendario</span><input id="calendar-enabled" type="checkbox" role="switch"></label>
         <div id="calendar-selection" hidden><label for="calendar-choice">Calendario</label><select id="calendar-choice" aria-label="Calendario para las sesiones"></select></div>
@@ -113,6 +117,7 @@
     </footer>
     <p class="storage-status" id="storage-status" role="status" aria-live="polite"></p>
     <form id="note-form" hidden>
+      <div id="completion-kind"></div>
       <label class="sr-only" for="result">Nota de la sesión</label>
       <textarea id="result" rows="2" maxlength="500" placeholder="¿Qué has conseguido? (opcional)"></textarea>
       <button type="submit">Guardar nota</button><button id="cancel-note" type="button">Cerrar</button>

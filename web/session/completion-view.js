@@ -1,6 +1,7 @@
+import { kindSelect } from '../shared/work-kind-view.js';
 import { $ } from '../shared/dom.js';
 import { recordFormat } from '../shared/format.js';
-export function createCompletionView({ offerUndo, onExpire }) {
+export function createCompletionView({ offerUndo, onExpire, changeKind }) {
   let timer, saveNote;
   function clear() {
     clearTimeout(timer);
@@ -11,9 +12,11 @@ export function createCompletionView({ offerUndo, onExpire }) {
     clear();
     offerUndo(`Guardado · ${recordFormat(record.elapsedMs)}`, undo, { persists: true });
     const add = document.createElement('button');
-    add.id = 'add-note'; add.type = 'button'; add.textContent = record.result ? 'Editar nota' : 'Añadir nota';
+    add.id = 'add-note'; add.type = 'button'; add.textContent = 'Editar sesión';
     add.addEventListener('click', () => {
       saveNote = updateNote;
+      $('completion-kind').replaceChildren(kindSelect(record.kind, 'Tipo de la sesión guardada', kind => changeKind(record.id, kind)));
+
       $('result').value = record.result || '';
       $('note-form').hidden = false;
     });
@@ -31,7 +34,7 @@ export function createCompletionView({ offerUndo, onExpire }) {
       if (saveNote && await saveNote($('result').value)) {
         closeNote();
         const add = $('add-note');
-        if (add) add.textContent = 'Editar nota';
+        if (add) add.textContent = 'Editar sesión';
       }
     });
     $('cancel-note').addEventListener('click', closeNote);

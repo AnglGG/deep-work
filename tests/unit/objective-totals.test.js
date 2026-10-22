@@ -24,7 +24,7 @@ test('midnight uses end date, full elapsed duration and local inclusive calendar
 test('deleted records disappear, calendar sessions retain recorded objective, empty is safe', () => {
   const sessions = [{ ...saved('Título al trabajar', 8100000), plannedEvent: { title: 'Título anterior' } }, saved('Borrada', 120000)];
   assert.equal(objectiveTotals(sessions, 'week', now).total, 8220000);
-  assert.deepEqual(objectiveTotals(sessions.slice(0, 1), 'week', now).rows, [{ name: 'Título al trabajar', elapsedMs: 8100000, percent: 100 }]);
+  assert.deepEqual(objectiveTotals(sessions.slice(0, 1), 'week', now).rows, [{ name: 'Título al trabajar', elapsedMs: 8100000, byKind: { deep: 8100000, shallow: 0 }, percent: 100 }]);
   assert.deepEqual(objectiveTotals([], 'week', now), { total: 0, rows: [] });
   assert.deepEqual(objectiveTotals([saved('Vieja', 60000, 1), saved('Mal', -1), { endedAt: 'invalid', elapsedMs: 1000 }], 'today', now), { total: 0, rows: [] });
   assert.equal(objectiveDuration(0), '0 min');

@@ -1,3 +1,4 @@
+import { validKind } from '../shared/work-kinds.js';
 import { objectivePeriods } from './objective-totals.js';
 import * as progress from './progress.js';
 
@@ -47,6 +48,22 @@ export function createProgressActions({ state, persist, render, syncCalendar, of
     return true;
   }
 
+  async function changeKind(id, kind) {
+    const record = state.sessions.find(item => item.id === id);
+    if (!record || historySaving || !validKind(kind)) return false;
+    const previous = record.kind;
+    historySaving = true;
+    record.kind = kind;
+    const saved = await persistHistory();
+    if (!saved) {
+      if (previous === undefined) delete record.kind; else record.kind = previous;
+      notify('No se ha podido guardar. Mantén la app abierta.');
+    }
+    historySaving = false;
+    render();
+    return saved;
+  }
+
   function changeObjectivePeriod(period) {
     if (!objectivePeriods.includes(period)) return;
     state.settings.objectivePeriod = period;
@@ -57,8 +74,8 @@ export function createProgressActions({ state, persist, render, syncCalendar, of
     state.settings.dailyGoalMin = Math.max(30, Math.min(600, state.settings.dailyGoalMin + delta));
     persist(); render();
   }
-  return { deleteSession, changeGoal, changeObjectivePeriod, isSaving: () => historySaving,
-    totals: () => progress.totals(state.sessions, elapsed(), clock()),
+  return { deleteSession, changeKind, changeGoal, changeObjectivePeriod, isSaving: () => historySaving,
+    totals: () => progress.totals(state.sessions, elapsed(), clock(), state.active?.kind),
     goalText: () => progress.goalText(state.settings),
     exportText: () => progress.exportText(state.sessions, clock()) };
 }

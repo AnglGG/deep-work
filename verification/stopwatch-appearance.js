@@ -23,7 +23,7 @@ try {
       check('At exactly one hour the same path resets and one centered point appears', path && $('dial').querySelectorAll('path').length === 1 && parseFloat(getComputedStyle(path).strokeDashoffset) === 1 && $('hour-dots').childElementCount === 1 && $('hour-dots').firstElementChild.getAttribute('cx') === '120');
       deepWork.state.active.elapsedMs = 8243000; deepWork.tick();
     }
-    if(surface==='paused'){$('pause').click();check('Pause preserves readable time and progress',$('dial-label').textContent==='en pausa'&&$('clock').textContent==='2:05');}
+    if(surface==='paused'){$('pause').click();check('Pause preserves readable time and progress',$('dial-label').textContent==='en pausa · profundo'&&$('clock').textContent==='2:05');}
   } else {
     check('Ready stopwatch is empty and has no draggable head', $('clock').textContent === '0:00' && $('dial-label').textContent === 'sin límite' && getComputedStyle($('head')).opacity === '0');
   }

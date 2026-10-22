@@ -1,3 +1,4 @@
+import { emptyKindAmounts, workKind } from '../shared/work-kinds.js';
 export const objectivePeriods = ['today', 'week', 'month'];
 
 // Saved work belongs to its local end date, matching the seven-day chart.
@@ -13,8 +14,9 @@ export function objectiveTotals(sessions, period, now) {
         !Number.isFinite(session.elapsedMs) || session.elapsedMs <= 0) continue;
     const name = (session.objective || '').trim().replace(/\s+/gu, ' ');
     const key = name.toLocaleLowerCase('es');
-    const group = groups.get(key) || { name: name || 'Sin objetivo', elapsedMs: 0 };
+    const group = groups.get(key) || { name: name || 'Sin objetivo', elapsedMs: 0, byKind: emptyKindAmounts() };
     group.elapsedMs += session.elapsedMs;
+    group.byKind[workKind(session.kind).id] += session.elapsedMs;
     groups.set(key, group);
   }
   const rows = [...groups.values()].sort((a, b) => b.elapsedMs - a.elapsedMs || a.name.localeCompare(b.name, 'es'));

@@ -61,7 +61,7 @@ try {
   check('Redundant goal score and tally are removed',!$('goal-days')&&!$('tally')&&$('goal-value').textContent==='3 h');
   check('Chart goal is a labelled solid edge marker',document.querySelector('.goal-line').textContent==='3 h'&&getComputedStyle(document.querySelector('.goal-line')).borderTopStyle==='none');
   click('goal-up');
-  check('Daily goal can be raised',deepWork.state.settings.dailyGoalMin===210&&$('goal-value').textContent==='3 h 30'&&$('today-text').textContent.endsWith('de 3 h 30'));
+  check('Daily goal can be raised',deepWork.state.settings.dailyGoalMin===210&&$('goal-value').textContent==='3 h 30'&&$('today-text').textContent.includes('profundo')&&$('today-text').textContent.endsWith('total'));
   {const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}
   $('sound-menu').open=true;document.querySelector('[data-sound="pink"]').click();
   check('Sound colour can change',deepWork.state.settings.sound==='pink'&&$('sound-name').textContent==='Ruido rosa');

@@ -55,7 +55,7 @@ function fixture(t) {
   const state = { settings: { minutes: 45, mode: 'timer', dailyGoalMin: 240 }, active: null };
   let saves = 0, starts = 0, notice = '';
   const noop = () => {};
-  const view = createSessionView({ state, totals: () => ({ amounts: Array(7).fill(0) }), goalText: () => '',
+  const view = createSessionView({ state, totals: () => ({ amounts: Array(7).fill(0), byKind: { deep: { amounts: Array(7).fill(0) } } }), goalText: () => '',
     getSnapshot: () => ({ elapsed: 0, remaining: state.settings.minutes * 60000 }),
     refresh: () => view.renderClock(), recentObjectives: noop, renderMusic: noop, renderYouTube: noop,
     renderSoundControl: noop, renderProgress: noop, renderSoundSettings: noop,

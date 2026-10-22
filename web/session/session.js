@@ -1,3 +1,4 @@
+import { workKind } from '../shared/work-kinds.js';
 export const STOPWATCH_LIMIT_MS = 12 * 60 * 60 * 1000;
 export const isStopwatch = value => value?.mode === 'stopwatch';
 
@@ -24,6 +25,7 @@ export function start(settings, objective, id, now) {
   return {
     id,
     objective,
+    kind: workKind(settings.kind).id,
     mode: isStopwatch(settings) ? 'stopwatch' : 'timer',
     targetMs: isStopwatch(settings) ? STOPWATCH_LIMIT_MS : settings.minutes * 60000,
     elapsedMs: 0,
@@ -65,6 +67,7 @@ export function complete(active, calendarEnabled, now) {
     ? Math.max(0, active.elapsedMs + Math.max(0, now - active.since) - STOPWATCH_LIMIT_MS) : 0;
   return {
     ...stopped,
+    kind: workKind(stopped.kind).id,
     phase: 'finished',
     since: null,
     endedAt: active.endedAt || new Date(now - overrun).toISOString(),

@@ -1764,3 +1764,180 @@ Límites: pruebas de página con eventos y foco programáticos, sin entrada glob
 VoiceOver o interacción física. Calendario/YouTube usan los backends offline del
 repo; no acreditan servicios de cuentas reales. La app instalada permanece sin
 abrir/cerrar; una instancia ya abierta carga el cambio cuando el usuario la reabra.
+
+## Tipos de trabajo — implementación para revisión Astra (22/10/2026)
+
+Inicio UTC medido: `2026-10-22T14:16:56Z`. Base `12df769`, árbol inicialmente limpio.
+Catálogo compartido `deep`/`shallow` con etiquetas y tokens; faltante/desconocido
+se interpreta como deep sin reescribir registros. Documento versión 1 y puente
+Swift preservados. Sesión posee preferencia e inicio; Progreso posee corrección
+confirmada con rollback y lee el activo por puerto readonly. No hay filtro nuevo,
+dependencias, commit, push ni instalación.
+
+- `node --test --test-reporter=tap tests/unit`: 104/104 verdes, 0,270 s en la
+  comprobación sin runner gráfico activo. La ejecución anterior fue verde pero
+  tardó 4,394 s; no acredita el presupuesto del runner. Pruebas nuevas: fallback
+  legado sin escritura, preferencia/serialización, tipo al iniciar/cerrar,
+  medianoche local, agregados diarios/objetivo y corrección/rollback. Guardas de
+  arquitectura y permisos del puerto actualizadas para el nuevo contrato.
+- Pasada dirigida `core appearance`, run `20261022-142137-790264-fe913be6`:
+  falló por aserciones del copy anterior de meta en cabecera y etiqueta de pausa.
+  Se actualizaron a la especificación aprobada; no se redujeron casos.
+- Segunda dirigida `20261022-142229-975720-0b2a833a`: core verde (134 checks),
+  appearance detectó desplazamiento del dial compacto por la nueva confirmación.
+  Corrección: tipo dentro de «Editar sesión», compartiendo el formulario existente.
+- Tercera dirigida `20261022-142348-668702-bd5cc74f`: core+appearance verdes,
+  962 checks. Última appearance dirigida `20261022-142612-747284-992ab1dc`:
+  828 checks, 40,19 s de grupo / 41,57 s total. Incluye selección superficial,
+  etiqueta en marcha, corrección tras cierre y matrices mixtas de tipos.
+- Tras esa revisión se afinó captura/restauración del foco de la corrección al
+  sustituir filas; la completa final comprobará esa entrada y el caso de foco.
+- `check.sh --working-tree --dry-run`: selección completa por estado, shared y
+  composición, acorde con dependencias reales. `git diff --check`: verde.
+
+Revisión visual individual con Impeccable (modo Operate), degradada a un contexto
+por la prohibición expresa de delegación del repo. No se ejecutó la crítica con
+dos agentes. Inspeccionadas capturas WKWebView existentes y nuevas, claro/oscuro,
+420×520 y 560×660: reposo, sesión superficial, cierre, historial y hover. Jerarquía
+conservada, esfera estable, dos líneas compactas para Hoy y apilado distinguible.
+Audit del ámbito: botones con aria-pressed/disabled, selects etiquetados, foco y
+flechas del gráfico, listas largas y desbordamiento mediante escenarios reales.
+El detector Impeccable devuelve tres avisos del sistema existente: tiny-text,
+cramped-padding en objective-period y nested-cards. Se conserva la escala compacta
+aprobada y la familia de controles; no se atribuye a una auditoría AA completa.
+Questions skipped: brief aprobado, sin decisiones visuales abiertas.
+
+Límites: foco y eventos programáticos en WKWebView oculto; sin VoiceOver ni entrada
+física. Calendario y YouTube usan fixtures offline. No se abrió ni alteró la app
+instalada o su estado. Medición y completa final se anotan al terminar.
+
+### Primera candidata completa: fallo diagnosticado
+
+`zsh scripts/verify.sh --jobs 2`, run `20261022-142741-736968-dd76eca4`,
+retorno **1**, 3089 checks acreditados, 442,95 s. Los otros 16 grupos pasaron;
+custom se detuvo en su caso 28: esperaba el título genérico antiguo «Deep work»
+en el historial sin objetivo, que ahora muestra «Profundo». Se conservó la pasada
+completa hasta terminar, sin editar sus entradas (`sourcesUnchanged:true`,
+`snapshotUnchanged:true`). La corrección cambia solo esa expectativa y añade la
+comprobación del select `deep`; no cambia la implementación ni elimina cobertura.
+La nueva entrada del escenario invalida custom. Se comprueba dirigido antes de
+la completa final explícita pedida por Ángel; no es un reintento del mismo fallo.
+
+Inspeccionadas las ocho capturas finales de historial reposo/hover y las cuatro
+de preparación, ambos temas y tamaños, de esa primera completa. Registro en
+`runtime/20261022-142741-736968-dd76eca4/work-types-visual-review.json`; detector
+conservado en `work-types-impeccable-detect.json`. Sin Pillow disponible para una
+hoja de contacto: inspección directa de cada PNG, sin instalar dependencias.
+
+### Puerta temporal: fallo conservado y diagnóstico
+
+Completa `20261022-143537-171448-d0471f9b`: retorno **1**, se detuvo antes de
+los grupos funcionales. TAP: 104/104 verdes; presupuesto de Node **3,888 s > 1 s**.
+No se modifica ni relaja la puerta. Los tres casos del editor consumieron
+1,012/1,045/0,764 s (renderer real con GL simulado), frente al total 0,282 s de la
+primera completa. Consulta inmediata del host: procesos ajenos de almacenamiento,
+Chromium y otro proyecto con carga alta; no se modificaron ni detuvieron.
+Diagnóstico instrumentado `/usr/bin/time -l node --test --test-reporter=tap tests/unit`:
+104/104, **0,30 real / 0,30 user / 0,05 sys**, Node 0,277 s, sin cambiar fuentes;
+host de 10 CPU lógicas, load average 25,41. La carga coincide con el fallo pero
+no demuestra por sí sola su causa exacta: **intermitencia temporal abierta**.
+Se conserva este límite aunque la siguiente completa resulte verde; no se
+sustituye el informe ni se afirma que una repetición resuelva su causa.
+
+Archivos de la implementación (incluye documentación y escenarios):
+
+- `DESIGN.md`
+- `docs/ARCHITECTURE.md`
+- `tests/unit/architecture.test.js`
+- `tests/unit/duration-editor.test.js`
+- `tests/unit/objective-totals.test.js`
+- `tests/unit/session-actions.test.js`
+- `tests/unit/state-access.test.js`
+- `tests/unit/work-kinds.test.js`
+- `verification/RESULTS.md`
+- `verification/custom-session.js`
+- `verification/paused-appearance.js`
+- `verification/progress.js`
+- `verification/simplify-appearance.js`
+- `verification/smoke.js`
+- `verification/stopwatch-appearance.js`
+- `web/index.html`
+- `web/main.js`
+- `web/progress/objective-totals.js`
+- `web/progress/progress-actions.js`
+- `web/progress/progress-view.js`
+- `web/progress/progress.js`
+- `web/session/completion-view.js`
+- `web/session/session-actions.js`
+- `web/session/session-view.js`
+- `web/session/session.js`
+- `web/shared/work-kind-view.js`
+- `web/shared/work-kinds.js`
+- `web/state/access.js`
+- `web/state/store.js`
+- `web/style.css`
+
+### Cierre final para revisión (sin commit/push/instalación)
+
+- `zsh scripts/verify.sh custom --jobs 2`: **0**, run
+  `20261022-143512-364871-e8798a73`, 36 checks, 4,56 s total.
+- Completa final `zsh scripts/verify.sh --jobs 2`: **0**, run
+  `20261022-143806-468926-884e61de`, **3125 checks / 17 grupos / 539,22 s**.
+  `passed:true`, `snapshotUnchanged:true`, `sourcesUnchanged:true`.
+  Unit: 122 checks (104 Node más tooling), 0,71 s de grupo.
+- Puerta por impacto `zsh scripts/check.sh --jobs 2`: **0**, run
+  `20261022-144712-897631-fce62206`, 122 checks, 0,95 s total;
+  `deliveryReady:true`, sin grupos ausentes. Reutiliza los 16 grupos funcionales
+  de la completa final y ejecuta unit como exige la puerta.
+- `git diff --check`: **0**. HEAD permanece `12df769`; 30 archivos nuevos o
+  modificados, sin commit, push o instalación. Swift no necesita modificaciones.
+- Capturas clave finales bajo `runtime/20261022-143806-468926-884e61de/appearance/matrix/`:
+  `light-compact-ready/simplify-appearance.png`,
+  `light-compact-history/simplify-appearance.png`,
+  `dark-normal-history-hover/simplify-appearance.png`,
+  `light-compact-history-objectives/simplify-appearance.png`.
+  Las 12 capturas de preparación/reposo/hover, ambos temas/tamaños, son idénticas
+  por SHA-256 a la revisión visual directa. Comparación registrada en
+  `work-types-visual-comparison.json`. Inspeccionadas además objetivos claro compacto
+  y oscuro normal del run final. La corrección del tipo conserva foco (core).
+- Ventana de medición: `2026-10-22T14:16:56Z` → `2026-10-22T14:47:21Z`,
+  30 min 25 s. Salida: `/Users/angelgallegogueto/.t3/usage-audits/deepwork-work-types.json`.
+  El CLI rechazó `--result ok` (retorno 2): admite `passed/failed/incomplete/unknown`.
+  Se usa `--result passed` como equivalente de ok, sin modificar el medidor.
+
+| Alcance | Orientación | Primer flujo comprobado | Runner final | Repeticiones/motivo | Retrabajo tras entregar |
+| --- | --- | --- | --- | --- | --- |
+| Tipos de trabajo | Brief aprobado; catálogo compartido y controles existentes | Unitarias de migración/agregados/corrección; core+appearance | 539,22 s; puerta 0,95 s | Copy antiguo y desplazamiento compacto corregidos; primera completa detectó expectativa custom; segunda paró por presupuesto temporal, conservado abierto; completa final verde | Pendiente de revisión Astra |
+
+Permanece abierta la intermitencia del presupuesto temporal de Node descrita
+arriba, aunque las comprobaciones funcionales y la puerta final son verdes.
+Sin filtro opcional por tipo, VoiceOver o servicios de cuentas reales.
+
+Medidor: retorno **0** con `passed`; el JSON no encontró sesiones/generaciones
+locales de Codex o Claude en esa ventana. No acredita consumo cero ni coste de
+esta tarea. La cuota Codex aparece stale; no se atribuye ahorro de cuota.
+
+### Revisión independiente Astra — 22/10/2026
+
+Inicio UTC `2026-10-22T14:49:32Z`. Veredicto: aprobado sin bloqueantes.
+Revisados diff y nuevos archivos, contratos de estado, migración en lectura,
+agregados y medianoche, preferencia manual/foco, corrección con rollback y
+transporte/persistencia Swift sin filtrado de campos. Catálogo y select compartidos
+reutilizan responsabilidades existentes sin dependencias nuevas.
+
+- 153 hashes del recibo `20261022-144712-897631-fce62206/delivery.json` coinciden
+  con el árbol; completa 3125 checks confirmada en summary y evidencia concreta
+  core/progress.json (corrección, rollback, foco, hover/teclado). No se repite completa.
+- `node --test tests/unit/work-kinds.test.js tests/unit/session-actions.test.js tests/unit/objective-totals.test.js tests/unit/state-access.test.js`: 31/31, retorno 0, 45,84 ms.
+- `git diff --check`: 0. Inspección directa de light-compact-ready,
+  dark-normal-history-hover, dark-compact-session y light-compact-history finales.
+  Reloj protagonista y apilado legible; menor: etiqueta superficial próxima al bisel
+  en compacto (`session-view.js:78`), sin recorte ni impedimento de uso observado.
+- Impeccable: revisión degradada a un contexto por prohibición de delegar; detector
+  sobre web/index.html confirma tres avisos de escala/padding/tarjetas existentes.
+  Questions skipped: revisión del brief aprobado, sin decisiones abiertas.
+- Sigue abierta intermitencia del presupuesto Node 1 s. Sin pruebas físicas,
+  VoiceOver ni servicios reales; no se abren/cierran apps ni se toma entrada global.
+- Instalación autorizada después de commit/push: recibo en
+  `runtime/20261022-143806-468926-884e61de/installation.json`. Medición de revisión:
+  `/Users/angelgallegogueto/.t3/usage-audits/deepwork-work-types-review.json`.

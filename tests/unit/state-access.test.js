@@ -32,7 +32,8 @@ test('feature ports expose only their write capabilities and read-only foreign s
   // Reflect.set also catches accidental additions from non-strict CommonJS callers.
   assert.equal(Reflect.set(access.calendar, 'sessions', []), false);
   assert.equal(Reflect.set(access.progress.settings, 'sound', 'silent'), false);
-  assert.equal(access.progress.active, undefined);
+  assert.equal(access.progress.active.id, 'active');
+  assert.throws(() => { access.progress.active.phase = 'paused'; }, TypeError);
 });
 
 test('history delete and undo preserve calendar compensation through scoped state', async () => {

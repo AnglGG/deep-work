@@ -142,7 +142,7 @@ const calendarClient = createCalendarClient({
 const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calendarStartup } =
   calendarClient;
 const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
-const completionView = createCompletionView({ offerUndo, onExpire: () => sessionActions.clearCompletion() });
+const completionView = createCompletionView({ offerUndo, onExpire: () => sessionActions.clearCompletion(), changeKind: (id, kind) => progressActions.changeKind(id, kind) });
 const sessionView = createSessionView({
   state: access.view,
   totals,
@@ -150,6 +150,7 @@ const sessionView = createSessionView({
   getSnapshot: () => sessionActions.snapshot(),
   setMinutes: value => sessionActions.setMinutes(value),
   setMode: value => sessionActions.setMode(value),
+  setKind: value => sessionActions.setKind(value),
   refresh: () => render(),
   persist,
   notify,
@@ -185,7 +186,7 @@ const sessionActions = createSessionActions({
       if (!$('progress-view').hidden) renderProgress();
     }
     const week = totals();
-    sendNative(snapshot.remaining, `Hoy ${hm(week.amounts[6])}${(!$('progress-view').hidden && $('history-options').open) ? ` de ${goalText()}` : ''}`);
+    sendNative(snapshot.remaining, `Hoy ${hm(week.byKind.deep.amounts[6])} profundo · ${hm(week.amounts[6])} total`);
   }
 });
 async function start() {

@@ -1,3 +1,4 @@
+import { workKinds, workKind } from '../shared/work-kinds.js';
 import { Commands } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
 import { clockText, stopwatchText, hm } from '../shared/format.js';
@@ -13,12 +14,14 @@ export function createSessionView({
   persist,
   setMinutes,
   setMode,
+  setKind,
   notify,
   start,
   haptic,
   getPreparation = () => null,
   detachDuration = () => {}
 }) {
+  const todayDuration = ms => hm(ms) + (ms >= 3600000 && Math.floor(ms / 60000) % 60 ? ' min' : '');
   let lastProgress = 0,
     idleTimer,
     durationEditor = null,
@@ -72,16 +75,17 @@ export function createSessionView({
     $('head').style.transform = `rotate(${progress * 360}deg)`;
     $('dial-label').textContent = !activeSession ? (stopwatch ? 'sin límite' : '')
       : activeSession.phase === 'paused' ? 'en pausa' : stopwatch ? 'transcurrido' : 'quedan';
+    if (activeSession) $('dial-label').textContent += ` · ${workKind(activeSession.kind).label.toLowerCase()}`;
     $('dial-label').classList.toggle('editable', (!activeSession && !stopwatch) || Boolean(durationEditor));
     const week = totals(),
       goal = state.settings.dailyGoalMin * 60000;
     $('today-text').replaceChildren(
       'Hoy ',
-      Object.assign(document.createElement('strong'), { textContent: hm(week.amounts[6]) + (week.amounts[6] >= 3600000 && Math.floor(week.amounts[6] / 60000) % 60 ? ' min' : '') }),
-      (!$('progress-view').hidden && $('history-options').open) ? ` de ${goalText()}` : ''
+      Object.assign(document.createElement('strong'), { textContent: todayDuration(week.byKind.deep.amounts[6]) + ' profundo' }),
+      Object.assign(document.createElement('span'), { className: 'today-total', textContent: `${todayDuration(week.amounts[6])} total` })
     );
     $('today-bar').parentElement.hidden = $('progress-view').hidden || !$('history-options').open;
-    $('today-bar').style.width = `${Math.min(100, (week.amounts[6] / goal) * 100)}%`;
+    $('today-bar').style.width = `${Math.min(100, (week.byKind.deep.amounts[6] / goal) * 100)}%`;
   }
 
   function render(snapshot = getSnapshot()) {
@@ -92,6 +96,10 @@ export function createSessionView({
     for (const button of document.querySelectorAll('button[data-mode]')) {
       button.setAttribute('aria-pressed', String(button.dataset.mode === document.body.dataset.mode));
       button.disabled = active;
+    }
+    for (const button of $('work-kind').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.kind === workKind(getPreparation() ? 'deep' : state.settings.kind).id));
+      button.disabled = active || Boolean(getPreparation());
     }
     document.body.dataset.active = String(active);
     document.body.dataset.phase = activeSession?.phase || 'ready';
@@ -220,6 +228,12 @@ export function createSessionView({
     sleepSoon();
   }
   function bindDuration() {
+    $('work-kind').replaceChildren(...workKinds.map(kind => {
+      const button = document.createElement('button');
+      button.type = 'button'; button.dataset.kind = kind.id; button.textContent = kind.label;
+      button.addEventListener('click', () => { if (setKind(kind.id)) { persist(); refresh(); } });
+      return button;
+    }));
     $('duration-edit').addEventListener('click', editDuration);
     for (const button of document.querySelectorAll('[data-minutes]')) button.addEventListener('click', () => {
       if (state.active) return;

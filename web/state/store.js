@@ -1,3 +1,4 @@
+import { workKind } from '../shared/work-kinds.js';
 import { StateKeys } from '../shared/protocol.js';
 import { Channels } from '../shared/protocol.js';
 import { DEFAULT_YOUTUBE_URL, parseYouTubeList } from '../sound/youtube-list.js';
@@ -7,6 +8,7 @@ const initial = {
   [StateKeys.settings]: {
     [StateKeys.minutes]: 45,
     [StateKeys.mode]: 'timer',
+    kind: 'deep',
     [StateKeys.appearance]: 'system',
     [StateKeys.sound]: 'white',
     [StateKeys.trackID]: '',
@@ -46,6 +48,7 @@ export function loadState(nativeState, readStored) {
   )
     state.settings.minutes = 45;
   if (!validSound(state.settings.sound)) state.settings.sound = 'white';
+  state.settings.kind = workKind(state.settings.kind).id;
   state.settings.mode = state.settings.mode === 'stopwatch' ? 'stopwatch' : 'timer';
   state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
   // Legacy timers retain paused recovery. Stopwatch timestamps recover the running block.

@@ -258,3 +258,23 @@ Sustituye los totales diarios estáticos del 21/10: una sola cifra grande muestr
  La caja ocupa todo el ancho y mantiene altura y cifras tabulares. El cambio de
  tiempo usa opacidad breve sin desplazamiento, omitida con movimiento reducido.
  «Por objetivo» permanece debajo, en tipografía secundaria. No se añaden métricas.
+
+## Tipos de trabajo — 22/10/2026
+
+Modo Operate; ampliación según el brief aprobado del coordinador. Profundo y
+Superficial comparten un catálogo de ID, etiqueta y token de color. El selector
+discreto ocupa la misma fila que Temporizador/Cronómetro, sin añadir altura al
+reloj. Recuerda la elección; los bloques de foco del calendario inician Profundo
+sin modificar la clasificación foco/reunión ni la preferencia manual. En marcha,
+la etiqueta del dial incluye el tipo; «Editar sesión» en la confirmación permite
+corregirlo junto a la nota. El historial ofrece la misma corrección con select
+nativo, guardado confirmado y rollback ante error.
+
+Hoy prioriza tiempo profundo y presenta el total en una segunda línea secundaria
+para conservar el ancho compacto. La meta sigue contando solo profundo. Historial
+mantiene una sola cifra principal: total de siete días, o del día en hover/foco,
+con desglose por tipo debajo y barras apiladas (profundo sólido, superficial
+atenuado). Por objetivo conserva la agrupación y añade desglose por tipo a cada
+fila. Se reutilizan controles, tokens, disclosures y navegación existentes.
+Los registros sin tipo se interpretan como Profundo sin reescribirlos. Se conserva
+la fecha local de cierre como día de imputación y todo el activo pertenece a hoy.

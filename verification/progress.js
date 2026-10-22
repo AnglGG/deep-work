@@ -22,10 +22,21 @@ try {
   {const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}
   check('History starts with twenty of the total',document.querySelectorAll('.history-row').length===20&&$('history-count').textContent==='Últimas 20 de 45'&&!$('history-more').hidden);
   const chartDays=Array.from(document.querySelectorAll('.chart-day'));
-  const dayTotals=()=>chartDays.map(day=>day.getAttribute('aria-label').split(': ').at(-1));
+  const dayTotals=()=>chartDays.map(day=>day.getAttribute('aria-label').split(': ').at(-1).split('; ')[0]);
   check('Weekly readout counts all saved sessions beyond history pagination',$('week-label').textContent==='Últimos 7 días'&&$('week-total').textContent==='1 h 30 min');
   check('Bars do not duplicate the principal readout',!document.querySelector('.chart-day-total')&&chartDays.every(day=>!day.title));
   check('Every chart day exposes its full total independently of history pagination',JSON.stringify(dayTotals())===JSON.stringify(['0 min','0 min','0 min','0 min','0 min','40 min','50 min']));
+  const correction=document.querySelector('.history-row .kind-correction');
+  correction.focus();
+  correction.value='shallow';correction.dispatchEvent(new Event('change'));await wait(150);
+  check('Changing a saved kind updates record and chart breakdown',state.sessions[0].kind==='shallow'&&$('week-breakdown').textContent==='Profundo 1 h 28 min · Superficial 2 min');
+  check('Type correction preserves keyboard focus',document.activeElement===document.querySelector('.history-row .kind-correction'));
+  check('Shallow bar has a distinct stacked segment',document.querySelectorAll('.chart-day')[6].querySelector('[data-kind=shallow]').style.height==='4%');
+  state.version=2;
+  const failedCorrection=document.querySelector('.history-row .kind-correction');failedCorrection.value='deep';failedCorrection.dispatchEvent(new Event('change'));await wait(150);
+  check('Failed type correction retains the saved kind',state.sessions[0].kind==='shallow'&&document.querySelector('.history-row .kind-correction').value==='shallow');
+  state.version=1;
+  const restoreKind=document.querySelector('.history-row .kind-correction');restoreKind.value='deep';restoreKind.dispatchEvent(new Event('change'));await wait(150);
   const before=$('week-total').getBoundingClientRect();
   chartDays[5].dispatchEvent(new PointerEvent('pointerenter'));
   check('Hover selects the daily readout',$('week-total').textContent==='40 min'&&$('week-label').textContent===yesterday.toLocaleDateString('es',{weekday:'long',day:'numeric'}).replace(/^./,s=>s.toUpperCase()));
@@ -45,7 +56,7 @@ try {
   check('Readout has stable width and height and returns on blur',before.width===after.width&&before.height===after.height&&$('week-total').textContent==='1 h 30 min');
   check('Daily chart controls expose full dates and durations',chartDays.length===7&&chartDays.every((node,index)=>{
     const date=new Date(today);date.setDate(date.getDate()-6+index);
-    return node.tagName==='BUTTON'&&node.getAttribute('aria-label')===`${date.toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}: ${dayTotals()[index]}`;
+    return node.tagName==='BUTTON'&&node.getAttribute('aria-label').startsWith(`${date.toLocaleDateString('es',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}: ${dayTotals()[index]}; Profundo`);
   }));
   check('Objective breakdown counts all saved sessions beyond history pagination',document.querySelectorAll('#objective-rows .objective-row').length===6&&$('objective-others-summary').textContent.includes('Otros (39)')&&$('objective-total').textContent.startsWith('1 h 30 min'));
   $('objective-others').querySelector('summary').click();

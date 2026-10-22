@@ -20,11 +20,15 @@ try {
   document.adoptedStyleSheets=[sheet];$('dial').dataset.verificationFocus='true';
   check('Duration keeps a visible focus mark',getComputedStyle($('dial').querySelector('.track')).stroke!==restingTrack);
   delete $('dial').dataset.verificationFocus;
+  const kindButtons=[...$('work-kind').querySelectorAll('button')];
+  check('Quiet kind selector fits beside the mode',kindButtons.length===2&&kindButtons[1].getBoundingClientRect().right<=innerWidth&&$('work-kind').getBoundingClientRect().height<=35);
+  kindButtons[1].click();check('Shallow selection is remembered',deepWork.state.settings.kind==='shallow'&&kindButtons[1].getAttribute('aria-pressed')==='true');
   if(surface==='ready')return report();
   $('start').click();await wait(120);rects.running=rect();
   check('Sphere size and centre stay fixed when starting without objective',equal(rects.ready,rects.running));
   check('Only pause and finish accompany the timer',!$('running-controls').hidden&&$('running-controls').querySelectorAll('button').length===2);
   check('Session and footer fit',document.documentElement.scrollWidth<=innerWidth&&$('finish').getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top);
+  check('Running session retains shallow kind in the dial',deepWork.state.active.kind==='shallow'&&$('dial-label').textContent.includes('superficial'));
   if(surface==='session')return report();
   $('pause').click();rects.paused=rect();
   check('Sphere stays fixed on pause',equal(rects.ready,rects.paused));
@@ -35,6 +39,12 @@ try {
   check('Close is inline and does not focus the note',!document.querySelector('dialog')&&Boolean($('add-note'))&&$('note-form').hidden&&document.activeElement!==$('result'));
   check('Short confirmation has honest duration and no trailing punctuation',$('storage-status').firstChild.textContent==='Guardado · menos de 1 s ');
   check('Confirmation fits', $('storage-status').getBoundingClientRect().bottom<=innerHeight&&document.documentElement.scrollWidth<=innerWidth);
+  $('add-note').click();
+  const correction=$('completion-kind').querySelector('.kind-correction');
+  check('Saved session type remains editable in confirmation',correction&&correction.value==='shallow');
+  correction.value='deep';correction.dispatchEvent(new Event('change'));await wait(150);
+  check('Confirmation type correction is saved',deepWork.state.sessions[0].kind==='deep');
+  $('cancel-note').click();
   if(surface==='close')return report();
   // Seed history as data, then traverse the visible navigation and disclosure controls.
   deepWork.state.sessions.unshift({id:'legacy-visual',objective:'Una tarea larga que mantiene todo su texto disponible en el historial de sesiones',elapsedMs:2220000,endedAt:new Date().toISOString(),quality:2,interruptions:3,result:'Nota antigua conservada para consultar después.'});
@@ -48,7 +58,7 @@ try {
   const remove=document.querySelector('.delete-session');remove.scrollIntoView({block:'nearest'});
   const scrollDeadline=Date.now()+1500;while(remove.getBoundingClientRect().bottom>$('status-bar').getBoundingClientRect().top+.5&&Date.now()<scrollDeadline)await wait(25);
   check('History delete remains visible after scrolling',remove.getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top+.5);
-  deepWork.state.sessions=Array.from({length:9},(_,i)=>({id:`objective-visual-${i}`,objective:i===0?'Una tarea larga que conserva su nombre completo al truncarse en el desglose por objetivo':i===1?'Calendario · Preparar la siguiente entrega':i===2?'':`Proyecto ${i+1}`,elapsedMs:[8100000,4500000,1800000,1500000,1200000,900000,600000,300000,120000][i],endedAt:new Date(Date.now()-(i===0?0:86400000)).toISOString()}));
+  deepWork.state.sessions=Array.from({length:9},(_,i)=>({id:`objective-visual-${i}`,kind:i%2?'shallow':'deep',objective:i===0?'Una tarea larga que conserva su nombre completo al truncarse en el desglose por objetivo':i===1?'Calendario · Preparar la siguiente entrega':i===2?'':`Proyecto ${i+1}`,elapsedMs:[8100000,4500000,1800000,1500000,1200000,900000,600000,300000,120000][i],endedAt:new Date(Date.now()-(i===0?0:86400000)).toISOString()}));
   $('session-tab').click();$('progress-tab').click();
   check('Objective top six and remainder fit',document.querySelectorAll('#objective-rows .objective-row').length===6&&$('objective-others-summary').textContent.includes('Otros (3)')&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
   const name=document.querySelector('.objective-name');

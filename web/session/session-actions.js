@@ -1,3 +1,4 @@
+import { validKind } from '../shared/work-kinds.js';
 import { Commands } from '../shared/protocol.js';
 import * as session from './session.js';
 export function createSessionActions({
@@ -50,7 +51,7 @@ export function createSessionActions({
     notify('');
     sound.prepareSession();
     state.active = session.start(
-      plannedEvent ? { ...state.settings, mode: 'timer', minutes } : state.settings,
+      plannedEvent ? { ...state.settings, mode: 'timer', kind: 'deep', minutes } : state.settings,
       objective.trim(), identify(), clock());
     if (plannedEvent) Object.assign(state.active, {
       plannedEvent: structuredClone(plannedEvent),
@@ -162,12 +163,17 @@ export function createSessionActions({
     state.settings.minutes = Number(value);
     return true;
   }
+  function setKind(value) {
+    if (state.active || !validKind(value)) return false;
+    state.settings.kind = value;
+    return true;
+  }
   function setMode(value) {
     if (state.active || !['timer', 'stopwatch'].includes(value)) return false;
     state.settings.mode = value;
     return true;
   }
   function setAudioPaused(paused) { if (state.active) state.active.audioPaused = paused; }
-  return { setMinutes, setMode, setAudioPaused, snapshot, refresh, checkpoint, tick, command, recover, clearCompletion, updateNote,
+  return { setMinutes, setMode, setKind, setAudioPaused, snapshot, refresh, checkpoint, tick, command, recover, clearCompletion, updateNote,
     elapsed: (at = clock()) => session.elapsed(state.active, at), start, pause, resume, finish };
 }

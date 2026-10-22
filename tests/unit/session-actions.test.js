@@ -166,3 +166,17 @@ test('linked focus starts with remaining duration without overwriting free prefe
   assert.equal(f.state.active.targetMs,25*60000);
   assert.deepEqual(f.state.active.plannedEvent,plan);
  });
+
+test('kind preference drives new work, stays locked while active and calendar focus starts deep', async () => {
+  const f = fixture();
+  assert.equal(f.actions.setKind('shallow'), true);
+  assert.equal(f.actions.setKind('unknown'), false);
+  f.actions.start('Correo');
+  assert.equal(f.state.active.kind, 'shallow');
+  assert.equal(f.actions.setKind('deep'), false);
+  f.at(12000); await f.actions.finish();
+  assert.equal(f.state.sessions[0].kind, 'shallow');
+  f.actions.start('Foco', { plannedEvent: { eventID: 'event', calendarID: 'calendar' }, minutes: 25 });
+  assert.equal(f.state.active.kind, 'deep');
+  assert.equal(f.state.settings.kind, 'shallow');
+});

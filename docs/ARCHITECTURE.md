@@ -341,3 +341,14 @@ independencia total de todos los dominios. Pruebas rápidas del contrato en
 
 Navegación operativa vigente en AGENTS.md. El mapa histórico anterior documenta
 las fases de extracción; esta sección actualiza preparación/foco que se añadió después.
+
+### Tipos de trabajo (22/10/2026)
+
+`shared/work-kinds.js` posee IDs persistidos, etiquetas y tokens; las reglas de
+Sesión y Progreso lo consumen sin DOM. Sesión posee `settings.kind` y fija el tipo
+al iniciar (foco planificado: deep). Progreso lee el activo por puerto de solo
+lectura para sumar cada tipo y corrige el tipo de registros guardados con escritura
+confirmada/rollback. `shared/work-kind-view.js` reutiliza la corrección nativa en
+cierre e historial. El documento JSON permanece versión 1; Swift conserva campos
+adicionales y no necesita cambios de protocolo. La lectura usa deep para registros
+sin kind o con valor desconocido, sin normalizar/regrabar el historial completo.

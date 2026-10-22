@@ -41,7 +41,7 @@ try {
   await closed();check('Anonymous close saves without a rating',!deepWork.state.active&&!('quality' in deepWork.state.sessions[0]));
   check('Saving preserves custom duration for the next session',deepWork.state.settings.minutes===37&&!('suggestion' in deepWork));
   {const target=$('progress-tab');if(target.hidden)$('session-tab').click();target.click();}
-  check('Anonymous history and export preserve the actual session',document.querySelector('.history-row strong').textContent==='Deep work'&&JSON.parse(deepWork.exportText()).sessions[0].objective===''&&JSON.parse(deepWork.exportText()).sessions[0].targetMs===37*60000);
+  check('Anonymous history and export preserve the actual session',document.querySelector('.history-row strong').textContent==='Profundo'&&document.querySelector('.history-row .kind-correction').value==='deep'&&JSON.parse(deepWork.exportText()).sessions[0].objective===''&&JSON.parse(deepWork.exportText()).sessions[0].targetMs===37*60000);
   check('Anonymous sessions do not become objective suggestions',$('recent-objectives').options.length===0);
   {const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}$('clock').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));$('clock').querySelector('input').value='25';$('clock').querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   check('Duration editor commits and persists 25 minutes',deepWork.state.settings.minutes===25&&$('clock').textContent==='25:00');

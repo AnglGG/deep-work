@@ -5,6 +5,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../../web');
 const pure = [
   'shared/format.js',
+  'shared/work-kinds.js',
   'shared/protocol.js',
   'session/session.js',
   'session/duration-dial.js',
