@@ -86,6 +86,51 @@ class VerifiedImpactTests(unittest.TestCase):
             self.assertEqual(result[0][2], {'core'})
             self.assertEqual(list(green_reports(root, {'node': 'another version'})), [])
 
+    def test_cli_closes_partial_failure_without_repeating_green_groups(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scenario = root / 'verification/custom-session.js'
+            scenario.parent.mkdir(parents=True)
+            scenario.write_text('old expectation')
+            before = inventory(root)
+            runtime = root / 'verification/runtime'
+            seed = runtime / '001-partial'; seed.mkdir(parents=True)
+            environment = {'test': 'isolated'}
+            failed = {'passed': False, 'snapshotUnchanged': True, 'sourcesUnchanged': True,
+                      'environment': environment, 'inputHashes': before, 'groups': list(GROUPS),
+                      'attempts': [{group: {'passed': group != 'custom',
+                                            'checks': 0 if group == 'custom' else 1}
+                                    for group in GROUPS}]}
+            original = json.dumps(failed)
+            (seed / 'summary.json').write_text(original)
+            scenario.write_text('corrected expectation')
+            recorded = []
+
+            def runner(command, **kwargs):
+                selected = command[command.index('--result-file') + 2:]
+                recorded.extend(selected)
+                output = runtime / '002-corrected'; output.mkdir()
+                report = {**failed, 'passed': True, 'inputHashes': inventory(root),
+                          'groups': selected,
+                          'attempts': [{group: {'passed': True, 'checks': 1} for group in selected}]}
+                summary = output / 'summary.json'; summary.write_text(json.dumps(report))
+                Path(command[command.index('--result-file') + 1]).write_text(json.dumps({'summary': str(summary)}))
+
+            with patch.object(delivery_check, 'PROJECT', root), \
+                 patch.object(delivery_check, 'environment_signature', return_value=environment), \
+                 patch.object(delivery_check.subprocess, 'run', side_effect=runner), \
+                 patch.object(sys, 'argv', ['check']), contextlib.redirect_stdout(io.StringIO()):
+                delivery_check.main()
+            self.assertEqual(recorded, ['unit', 'custom'])
+            receipt = json.loads((runtime / '002-corrected/delivery.json').read_text())
+            self.assertTrue(receipt['deliveryReady'])
+            self.assertEqual(receipt['executedGroups'], ['unit', 'custom'])
+            self.assertEqual(set(receipt['reusedGroups']), set(GROUPS) - {'unit'})
+            self.assertEqual(receipt['reusedGroups']['core'], str(seed / 'summary.json'))
+            self.assertEqual((seed / 'summary.json').read_text(), original)
+            # Once custom passed on these inputs, only the mandatory unit gate remains.
+            self.assertEqual(coverage_plan(inventory(root), green_reports(runtime, environment))['groups'], ['unit'])
+
     def test_cli_certifies_only_matching_inputs_and_never_hides_a_selection_race(self):
         for edit_during_selection in [False, True]:
             with self.subTest(edit_during_selection=edit_during_selection), tempfile.TemporaryDirectory() as directory:

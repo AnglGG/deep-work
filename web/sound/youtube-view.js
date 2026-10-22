@@ -1,100 +1,99 @@
 import { AudioActions } from '../shared/protocol.js';
 import { $ } from '../shared/dom.js';
-import { DEFAULT_YOUTUBE_URL, parseYouTubeList } from './youtube-list.js';
 
-export function createYouTubeView({ state, getPlayback, requestAudio, setShuffle, connect }) {
-  let editing = false, submitted = false, targetURL = '', localError = '', dismissedError = '';
-  function feedback(text) {
-    const node = $('youtube-feedback');
-    node.hidden = !text;
-    if (node.textContent !== text) node.textContent = text;
-  }
-  function closeEditor() {
-    editing = submitted = false;
-    localError = '';
-    render();
-    $('youtube-change').focus();
-  }
+export function createYouTubeView({ state, getPlayback, requestAudio, setShuffle, connect, library }) {
+  let message = '', signature = '', renaming = '';
   function render() {
     const info = getPlayback(), yt = info.engine === 'youtube';
-    const loading = yt && info.playlistLoading;
-    const remoteError = info.playlistError === dismissedError ? '' : info.playlistError;
     $('youtube-panel').hidden = state.settings.sound !== 'youtube';
-    if (submitted && !loading) {
-      if (info.playlistURL === targetURL) { closeEditor(); return; }
-      if (info.playlistError) submitted = false;
+    $('youtube-library').setAttribute('aria-busy', String(Boolean(info.playlistLoading)));
+    const items = state.settings.youtubeLibrary;
+    const nextSignature = JSON.stringify([items, state.settings.youtubeURL, info.playing, info.playlistLoading]);
+    if (signature !== nextSignature && !renaming) {
+      signature = nextSignature;
+      const focused = document.activeElement?.dataset;
+      $('youtube-library').replaceChildren(...items.map(item => {
+        const row = document.createElement('li');
+        const active = item.url === state.settings.youtubeURL;
+        row.className = 'youtube-item';
+        row.dataset.active = String(active);
+        const select = document.createElement('button');
+        select.type = 'button'; select.className = 'youtube-select'; select.dataset.select = item.id;
+        select.setAttribute('aria-pressed', String(active));
+        const title = document.createElement('span'); title.textContent = item.title; title.title = item.title;
+        const detail = document.createElement('small');
+        detail.textContent = [item.type === 'list' ? 'Lista' : 'Vídeo', active ? info.playing ? 'Reproduciendo' : 'En pausa' : ''].filter(Boolean).join(' · ');
+        select.append(title, detail);
+        select.addEventListener('click', () => library.select(item.id));
+        const rename = document.createElement('button'); rename.type = 'button'; rename.textContent = 'Renombrar';
+        rename.dataset.rename = item.id; rename.setAttribute('aria-label', 'Renombrar ' + item.title);
+        rename.addEventListener('click', () => edit(row, item));
+        const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = 'Eliminar';
+        remove.dataset.remove = item.id; remove.setAttribute('aria-label', 'Eliminar ' + item.title);
+        remove.addEventListener('click', () => { library.remove(item.id); $('youtube-url').focus(); });
+        const actions = document.createElement('details'); actions.className = 'youtube-item-actions';
+        const summary = document.createElement('summary'); summary.textContent = 'Más';
+        summary.setAttribute('aria-label', 'Opciones de ' + item.title); summary.dataset.options = item.id;
+        const options = document.createElement('div'); options.append(rename, remove);
+        actions.append(summary, options);
+        row.append(select, actions); return row;
+      }));
+      if (focused) for (const kind of ['select', 'options', 'rename', 'remove']) {
+        if (focused[kind]) [...$('youtube-library').querySelectorAll('button,summary')].find(node => node.dataset[kind === 'rename' || kind === 'remove' ? 'options' : kind] === focused[kind])?.focus({ preventScroll: true });
+      }
     }
-    $('youtube-heading').hidden = editing;
-    $('youtube-editor').hidden = !editing;
-    $('youtube-editor').setAttribute('aria-busy', String(Boolean(loading)));
-    $('youtube-url').disabled = $('youtube-save').disabled = Boolean(loading);
-    $('youtube-url').setAttribute('aria-invalid', String(Boolean(localError || (editing && remoteError))));
-    const list = yt && info.playlistTitle || 'Lista de YouTube';
-    const track = yt && info.trackName || 'Sin pista en reproducción';
-    for (const [id, text] of [['youtube-list-name', list], ['youtube-track', track]]) {
-      $(id).textContent = text;
-      $(id).title = text;
-      $(id).setAttribute('aria-label', text);
-    }
+    $('youtube-empty').hidden = items.length > 0;
+    const track = yt && info.trackName || 'Elige un elemento y reproduce el sonido.';
+    $('youtube-track').textContent = track; $('youtube-track').title = track;
+    $('youtube-track').setAttribute('aria-label', track);
     $('youtube-shuffle').checked = state.settings.youtubeShuffleEnabled !== false;
-    $('youtube-previous').disabled = $('youtube-next').disabled = !yt || !info.connected;
-    $('youtube-default').hidden = editing || state.settings.youtubeURL === DEFAULT_YOUTUBE_URL;
-    $('youtube-default').disabled = Boolean(loading);
-    const progress = info.playing ? 'Comprobando la lista… La actual continúa.' : 'Comprobando la lista…';
-    feedback(localError || (loading ? progress : remoteError || ''));
-    const status = yt && info.error || (!info.connected ? 'Reproduce el sonido para escuchar la lista.' : '');
-    if ($('youtube-status').textContent !== status) $('youtube-status').textContent = status;
-    $('youtube-status').hidden = !status;
-    $('connect-youtube').hidden = !yt || !info.error || info.error === 'Conectando con YouTube…' || (!info.webViewAlive && !info.loadAttempts);
+    const single = items.find(item => item.url === state.settings.youtubeURL)?.type === 'video';
+    $('youtube-previous').disabled = $('youtube-next').disabled = !yt || !info.connected || single;
+    $('youtube-shuffle').disabled = single;
+    const showPlayback = items.length > 0 || Boolean(yt && info.trackName);
+    $('youtube-track').hidden = !showPlayback;
+    $('youtube-controls').hidden = !showPlayback;
+    $('youtube-shuffle').closest('label').hidden = !showPlayback;
+    const feedback = info.playlistLoading ? 'Comprobando… La selección actual continúa.' : info.playlistError || message;
+    if ($('youtube-feedback').textContent !== feedback) $('youtube-feedback').textContent = feedback;
+    $('youtube-feedback').hidden = !feedback;
+    const error = yt && info.error || '';
+    if ($('youtube-status').textContent !== error) $('youtube-status').textContent = error;
+    $('youtube-status').hidden = !error;
+    $('youtube-cancel').hidden = !info.playlistLoading;
+    $('connect-youtube').hidden = !yt || !error || error === 'Conectando con YouTube…';
   }
-  function edit() {
-    editing = true;
-    localError = '';
-    requestAudio(AudioActions.cancelPlaylist);
-    $('youtube-url').value = state.settings.youtubeURL;
-    render();
-    $('youtube-url').focus();
-    $('youtube-url').select();
-  }
-  function save(value = $('youtube-url').value) {
-    const url = parseYouTubeList(value);
-    if (!url) {
-      localError = 'Pega un enlace de YouTube que incluya una lista.';
-      render();
-      $('youtube-url').focus();
-      return;
+  function edit(row, item) {
+    renaming = item.id;
+    $('youtube-library').querySelectorAll('button').forEach(button => { button.disabled = true; });
+    const input = document.createElement('input'); input.value = item.title; input.maxLength = 500;
+    input.setAttribute('aria-label', 'Nombre del elemento'); input.required = true;
+    const save = document.createElement('button'); save.type = 'button'; save.textContent = 'Guardar';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancelar';
+    function finish(commit) {
+      if (commit && !library.rename(item.id, input.value)) { input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
+      renaming = ''; signature = ''; render();
+      [...$('youtube-library').querySelectorAll('[data-options]')].find(node => node.dataset.options === item.id)?.focus();
     }
-    localError = dismissedError = '';
-    // The native reply owns completion, including the same-list no-op.
-    targetURL = url;
-    submitted = true;
-    requestAudio(AudioActions.changePlaylist, { playlistURL: url });
-    feedback(getPlayback().playing ? 'Comprobando la lista… La actual continúa.' : 'Comprobando la lista…');
-    $('youtube-save').disabled = $('youtube-url').disabled = true;
-    if (editing) $('youtube-cancel').focus();
+    save.addEventListener('click', () => finish(true)); cancel.addEventListener('click', () => finish(false));
+    row.replaceChildren(input, save, cancel);
+    row.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' && !(event.key === 'Enter' && event.target === input)) return;
+      event.preventDefault(); event.stopPropagation(); finish(event.key === 'Enter');
+    });
+    input.focus(); input.select();
   }
-  function cancel() {
-    requestAudio(AudioActions.cancelPlaylist);
-    closeEditor();
+  function add() {
+    message = library.add($('youtube-url').value);
+    $('youtube-url').value = ''; render(); $('youtube-url').focus();
   }
   function bind() {
-    $('youtube-change').addEventListener('click', edit);
-    $('youtube-save').addEventListener('click', () => save());
-    $('youtube-cancel').addEventListener('click', cancel);
-    $('youtube-url').addEventListener('input', () => {
-      localError = '';
-      dismissedError = getPlayback().playlistError || '';
-      feedback('');
-      $('youtube-url').setAttribute('aria-invalid', 'false');
+    $('youtube-save').addEventListener('click', add);
+    $('youtube-url').addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.stopPropagation(); add(); }
     });
-    $('youtube-editor').addEventListener('keydown', event => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
-      if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); if (!$('youtube-save').disabled) save(); }
-    });
-    $('youtube-default').addEventListener('click', () => save(DEFAULT_YOUTUBE_URL));
-    $('youtube-shuffle').addEventListener('change', () => {
-      setShuffle($('youtube-shuffle').checked);
-    });
+    $('youtube-cancel').addEventListener('click', () => requestAudio(AudioActions.cancelPlaylist));
+    $('youtube-shuffle').addEventListener('change', () => setShuffle($('youtube-shuffle').checked));
     $('connect-youtube').addEventListener('click', connect);
   }
   return { render, bind };

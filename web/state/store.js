@@ -1,7 +1,7 @@
 import { workKind } from '../shared/work-kinds.js';
 import { StateKeys } from '../shared/protocol.js';
 import { Channels } from '../shared/protocol.js';
-import { DEFAULT_YOUTUBE_URL, parseYouTubeList } from '../sound/youtube-list.js';
+import { DEFAULT_YOUTUBE_URL, parseYouTubeSource, restoreYouTubeLibrary } from '../sound/youtube-list.js';
 import { validSound } from '../sound/sound.js';
 const initial = {
   [StateKeys.version]: 1,
@@ -35,7 +35,8 @@ export function loadState(nativeState, readStored) {
   state.settings = { ...initial.settings, ...state.settings };
   if (state.settings.youtubeURL === 'https://www.youtube.com/playlist?list=PLXEg1KA5o1XlTxYy2_rX72MiQcsJzqdHi')
     state.settings.youtubeURL = initial.settings.youtubeURL;
-  state.settings.youtubeURL = parseYouTubeList(state.settings.youtubeURL) || DEFAULT_YOUTUBE_URL;
+  state.settings.youtubeURL = parseYouTubeSource(state.settings.youtubeURL)?.url || DEFAULT_YOUTUBE_URL;
+  state.settings.youtubeLibrary = restoreYouTubeLibrary(state.settings.youtubeLibrary, state.settings.youtubeURL);
   state.settings.youtubeShuffleEnabled = state.settings.youtubeShuffleEnabled !== false;
   state.settings.calendarOverrides = Object.fromEntries(Object.entries(state.settings.calendarOverrides || {}).filter(([, value]) => ['focus', 'meeting'].includes(value)));
   delete state.settings.theme;

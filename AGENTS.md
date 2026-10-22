@@ -101,6 +101,15 @@ esa copia; `sourcesUnchanged` indica si sigue coincidiendo con el árbol actual.
 No instales ni entregues como versión actual una copia con `sourcesUnchanged:false`.
 No edites durante la pasada final. Si cambia el código, explica qué evidencia
 invalida y repite `check.sh` sobre el estado final. No repitas evidencia vigente.
+Al delegar o preparar un traspaso, pide «cierre con `check.sh` sin flags de feedback
+y `deliveryReady:true`», sin añadir una completa final por rutina. Una completa
+adicional requiere una petición explícita del usuario o una incertidumbre concreta
+que el mapa no cubra; explica cuál. Una instrucción de completa escrita por el
+coordinador no debe confundirse con un requisito del usuario.
+Si una completa falla en un grupo, conserva el informe, diagnostica y corrige;
+usa `check.sh` para cerrar reutilizando los grupos aún válidos. Por ejemplo, si
+solo cambia `verification/custom-session.js`, requiere `unit` + `custom`, no otra
+completa. Si ese custom ya pasó dirigido con las mismas entradas, solo falta unit.
 Durante las próximas cinco funcionalidades anota una fila en el registro de
 RESULTS: alcance, orientación, primer flujo comprobado, tiempo del runner,
 repeticiones/motivo y retrabajo tras entregar. Usa un nombre único para el

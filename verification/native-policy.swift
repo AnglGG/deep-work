@@ -204,6 +204,27 @@ struct NativePolicyVerification {
         check(YouTubeList.id("https://youtube.com.evil/playlist?list=PL1234567890") == nil
               && YouTubeList.id("https://youtube.com/playlist?list=PL1234567890&list=PL9999999999") == nil,
               "Native playlist boundary rejects hosts and ambiguous IDs")
+        check(YouTubeList.id("https://music.youtube.com/watch?v=dQw4w9WgXcQ") == "video:dQw4w9WgXcQ"
+              && YouTubeList.url("video:dQw4w9WgXcQ") == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+              && YouTubeList.id("https://youtu.be/dQw4w9WgXcQ?list=PL1234567890") == "PL1234567890"
+              && YouTubeList.id("https://youtu.be/short") == nil
+              && YouTubeList.id("https://youtube.com/playlist?v=dQw4w9WgXcQ") == nil,
+              "Video and Music URLs retain source identity; list takes precedence")
+        for host in ["youtube.com", "www.youtube.com", "m.youtube.com"] {
+            for query in ["", "?si=xyz"] {
+                let source = "https://\(host)/shorts/dQw4w9WgXcQ\(query)"
+                check(YouTubeList.id(source) == "video:dQw4w9WgXcQ"
+                      && YouTubeList.url(YouTubeList.id(source)!) == "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                      "Shorts share the canonical video selection with web: \(source)")
+            }
+        }
+        check(YouTubeList.id("https://youtube.com/shorts/dQw4w9WgXcQ/extra") == nil
+              && YouTubeList.id("https://youtube.com/shorts/dQw4w9WgXcQ?list=PL1234567890") == nil,
+              "Native Shorts boundary rejects extra path segments and ambiguous lists")
+        custom.restore(YouTubeRestore(["youtubeURL": "https://youtube.com/shorts/dQw4w9WgXcQ?si=xyz", "youtubeTime": 42]))
+        check(custom.snapshot["playlistURL"] as? String == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+              && custom.snapshot["resumeTime"] as? Double == 42,
+              "Last single-video selection and position survive native restore")
         check(YouTubeList.title(in: #"{"playlistMetadataRenderer":{"title":"Study \"night\" \u0026 focus"}}"#) == "Study \"night\" & focus",
               "Playlist metadata decodes escaped quotes and entities from the actual playlist renderer")
         check(YouTubeList.title(in: #"{"videoDetails":{"title":"Not a playlist title"}}"#) == nil,

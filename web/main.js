@@ -10,6 +10,7 @@ import { bindAppearance } from './shared/appearance-view.js';
 import { createNavigationView } from './shared/navigation-view.js';
 import { nativeStatus } from './shared/native-status.js';
 import { createSoundPlayer } from './sound/sound-player.js';
+import { createYouTubeLibrary } from './sound/youtube-library.js';
 import { createSoundView } from './sound/sound-view.js';
 import { createCalendarClient } from './calendar/calendar-client.js';
 import { createCalendarView } from './calendar/calendar-view.js';
@@ -63,7 +64,10 @@ function sendNative(remaining, today) {
 
 const navigation = createNavigationView({ render: () => render() });
 const { view } = navigation;
+const youtubeLibrary = createYouTubeLibrary({ state: access.sound, persist, offerUndo,
+  requestAudio: (...args) => requestAudio(...args), refresh: () => renderYouTube() });
 const soundView = createSoundView({
+  library: youtubeLibrary,
   state: access.view,
   getPlayback: () => soundPlayer.getPlayback(),
   isPlaying: () => isPlaying(),
@@ -94,7 +98,7 @@ const soundPlayer = createSoundPlayer({
   notify,
   onChange: (change) => {
     if (change.settings) soundView.renderSettings();
-    if (change.status) showAudioError(change.status);
+    if (change.status) { showAudioError(change.status); youtubeLibrary.metadata(change.status); }
     if (change.errorHidden !== undefined) setAudioErrorHidden(change.errorHidden);
     if (change.imported) showImported();
     if (change.scope === 'import' || change.scope === 'error') return;

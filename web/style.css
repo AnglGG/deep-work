@@ -168,25 +168,19 @@ html.verify *,html.verify *::before,html.verify *::after{transition:none!importa
 input,textarea{caret-color:var(--fg)}
 .app:has(#note-form:not([hidden])) :is(#start,#status-bar){visibility:hidden}
 
-.youtube-heading{display:flex;align-items:center;gap:8px;min-width:0}
-.youtube-heading strong{flex:1;min-width:0;font-size:12px;font-weight:500;line-height:1.5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #youtube-panel button{min-height:var(--compact-control-height);font-size:11px}
-#youtube-change{padding:0 6px;margin-right:-6px;color:var(--muted);flex-shrink:0}
 #youtube-panel button:hover:not(:disabled){background:var(--bg);color:var(--fg)}
 .youtube-track{margin:0;color:var(--muted);font-size:11px;line-height:1.5;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #youtube-editor label{display:block;font-size:11px;margin-bottom:8px;color:var(--fg)}
 #youtube-url{display:block;width:100%;min-width:0;height:34px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--bg);padding:0 8px;font-size:11px;user-select:text;-webkit-user-select:text}
 #youtube-url::placeholder{color:var(--muted);opacity:1}
 #youtube-url[aria-invalid=true]{border-color:var(--fg)}
-#youtube-url:disabled{opacity:.6}
 .youtube-edit-actions{display:flex;gap:4px;margin-top:6px}
 #youtube-panel #youtube-save{background:var(--fg);color:var(--bg)}
 #youtube-panel #youtube-save:hover:not(:disabled){background:var(--fg);color:var(--bg);opacity:.8}
-#youtube-cancel{color:var(--muted)}
 #youtube-feedback{padding:2px 0;line-height:1.5}
 #youtube-panel .music-actions{justify-content:flex-start;gap:8px;margin-left:-6px}
 .youtube-shuffle{border-top:1px solid var(--line);padding-top:8px;min-height:36px;font-size:11px}
-#youtube-default{color:var(--muted);padding:0;text-align:left;text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:3px}
 #youtube-panel .youtube-connect{align-self:flex-start;padding:0 8px}
 @media(prefers-reduced-motion:reduce){#youtube-panel button{transition:none}}
 
@@ -399,3 +393,28 @@ header .today{white-space:normal;min-width:0;line-height:1.5}
 .history-row .kind-correction{margin:5px 8px 0 0}
 .storage-status .kind-correction{margin:0 4px}
 @media(max-width:440px){.session-options{gap:6px}.session-options .session-mode{width:182px}.session-options .session-mode button{padding:0 6px}}
+
+/* Saved sources share the sound panel's tokens and compact controls. */
+#youtube-url{height:auto;min-height:44px;padding:8px;resize:none;max-height:90px;line-height:1.4;color:var(--fg);font-family:inherit}
+#youtube-library{list-style:none;padding:0;margin:0;max-height:156px;overflow-y:auto;scrollbar-color:var(--faint) transparent}
+.youtube-item{padding:4px 0;border-bottom:1px solid var(--line);min-width:0;display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:4px;align-items:center;position:relative}
+#youtube-panel .youtube-select{display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;padding:6px 8px;border-radius:var(--control-radius);background:transparent;box-shadow:none}
+.youtube-select span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.youtube-select small{font-size:10px;color:var(--muted);margin-top:3px}
+#youtube-panel .youtube-item[data-active=true] .youtube-select{background:var(--bg);font-weight:600;box-shadow:inset 1px 0 var(--fg)}
+#youtube-panel .youtube-item-actions button{padding:0 6px;background:transparent;box-shadow:none;color:var(--muted)}
+.youtube-item input{width:100%;min-width:0;padding:6px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--control-radius);font:inherit;user-select:text;-webkit-user-select:text}
+@media(max-height:560px){#youtube-library{max-height:100px}.sound-panel{max-height:calc(100vh - 100px)}}
+
+#youtube-editor{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center}
+#youtube-editor label{grid-column:1/-1;margin:0}
+#youtube-editor .youtube-edit-actions{margin:0;flex-direction:column}
+#youtube-panel{gap:6px}
+
+.youtube-item:has(.youtube-item-actions[open]){padding-bottom:32px}
+#youtube-panel .youtube-item-actions{display:block;position:static}
+#sound-menu .youtube-item-actions summary{width:34px;height:28px;min-height:28px;line-height:28px;font-size:11px;color:var(--muted)}
+.youtube-item-actions>div{display:flex;gap:8px;position:absolute;right:0;bottom:2px;background:var(--soft);z-index:1}
+.youtube-item:has(>input){display:block}
+
+#youtube-controls .youtube-shuffle{border:0;padding:0;min-height:28px;margin-left:auto;gap:6px;font-size:11px}

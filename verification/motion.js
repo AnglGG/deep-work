@@ -47,7 +47,7 @@ try {
   check('Reduced motion removes button compression even while held',getComputedStyle(start).transform==='none'&&getComputedStyle(start).transitionDuration==='0s');
   check('Reduced motion makes mode selection immediate',getComputedStyle(document.getElementById('session-mode'),'::before').transitionDuration==='0s');
   delete start.dataset.verificationPress;
-  check('YouTube buttons respect reduced motion',getComputedStyle(document.getElementById('youtube-change')).transitionDuration==='0s');
+  check('YouTube buttons respect reduced motion',getComputedStyle(document.getElementById('youtube-save')).transitionDuration==='0s');
   check('YouTube switch respects reduced motion',getComputedStyle(document.getElementById('youtube-shuffle'),'::before').transitionDuration==='0s');
   media.forEach((r,i)=>r.media.mediaText=original[i]);
   document.documentElement.classList.add('verify');

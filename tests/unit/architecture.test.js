@@ -16,6 +16,7 @@ const pure = [
   'state/access.js',
   'sound/sound.js',
   'sound/youtube-list.js',
+  'sound/youtube-library.js',
   'sound/playback-intent.js',
   'calendar/calendar.js',
   'calendar/calendar-ledger.js',

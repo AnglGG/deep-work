@@ -2,10 +2,13 @@
 
 ## Ciclo rápido y paralelismo
 
-`zsh scripts/check.sh` ejecuta Node + las pruebas Python de herramientas y los
-grupos afectados por `git diff main` (rama, índice, working tree y untracked).
-`--working-tree` compara con HEAD; `--base <ref>` cambia la base; `--dry-run`
-explica archivos/grupos. `--group <nombre>` fuerza selección y mantiene unitarias.
+`zsh scripts/check.sh` es la puerta de entrega: ejecuta Node + las pruebas Python
+de herramientas y los grupos sin evidencia verde vigente para las entradas actuales.
+Reutiliza resultados por contenido y entorno, incluidos grupos verdes de una pasada
+que falló en otro grupo. No añade una completa final si la cobertura ya está acreditada.
+`--working-tree` compara con HEAD; `--base <ref>` compara con esa referencia;
+ambos son feedback, no certifican la entrega. `--dry-run` explica la selección.
+`--group <nombre>` fuerza selección de feedback y mantiene unitarias.
 El mapa conservador se mantiene en `verification/groups.py`: contratos,
 composición y archivos desconocidos amplían a toda la suite.
 
@@ -32,9 +35,11 @@ de `youtube-shuffle`; guardia conservada aunque el recorrido representativo ya s
 aserción se conservan. El log y `result.json` conservan fallos.
 `--repeat N` registra cada intento, sin reintentos automáticos ni ocultar rojos.
 
-**Obligatorio sobre la versión final antes de entregar código, instalar o integrar en main:** `zsh scripts/verify.sh --jobs 2`
-completo con retorno 0. El ciclo rápido solo proporciona feedback durante la
-iteración. Evidencia por grupo en `<run>/<grupo>/`, resumen y tiempos en
+**Obligatorio sobre la versión final antes de entregar código, instalar o integrar en main:**
+`zsh scripts/check.sh` sin flags de feedback, con retorno 0 y
+`delivery.json` con `deliveryReady:true`. No ejecutes después una completa por rutina.
+Si falta evidencia compatible, la puerta ejecuta los grupos necesarios, hasta toda
+la suite. Evidencia por grupo en `<run>/<grupo>/`, resumen y tiempos en
 `<run>/summary.json`; los intentos repetidos viven en `repeat-NNN/`.
 
 ## Test Strategy
@@ -45,7 +50,7 @@ Fases 1–5 web, 17/10/2026. Núcleos por dominio en `web/session`, `progress`, 
 
 - Iteración: `scripts/verify.sh <grupo> [<grupo>…]`; `scripts/verify.sh --list` muestra los grupos. Cada grupo ejecuta sus fixtures y restauraciones en orden y comparte estado solo dentro de su cadena. Se validan únicamente los informes seleccionados.
 - Puertas baratas en cada ejecución: `node --check` de todos los módulos web, `plutil` y `codesign` (solo grupos e2e), más ausencia de permiso de Apple Events en el plist. Los grupos desconocidos fallan antes de lanzar procesos de la app.
-- Tras cambios de `native/` o `web/`: `zsh scripts/check.sh` actualiza automáticamente. Al finalizar: una pasada `scripts/verify.sh` completa, después de revisar diff y PNG. Una repetición exige un fallo, cambio o incertidumbre concreta que la justifique.
+- Tras cambios de `native/` o `web/`: `zsh scripts/check.sh` actualiza automáticamente. Al finalizar: `check.sh` sin flags de feedback, después de revisar diff y PNG. Un fallo exige diagnóstico y repetir los grupos cuya evidencia falta o se invalida; no invalida automáticamente los demás.
 - `--verify` sin `--live-notch`: política `.prohibited`, ventana oculta, sin panel del notch, item de barra invisible. Audio nativo con `outputMuted:true` y ganancia real 0; volumen lógico conservado. Los informes prueban invisibilidad, silencio y `becameActive:false`. Música fija además volumen lógico 7 con ganancia 0. El contador sigue conservando texto y tooltip verificables.
 - YouTube usa `youtube-stub.js`, sin red. Calendario usa el backend falso persistido como `calendar-fake.json`: no instancia EventKit real ni pide permisos. `calendar-live.js` dentro del grupo `calendar` se ejecuta con `--verify` sobre ese falso, pese a su nombre.
 - `native-audio.swift` usa AVAudioPlayer real silenciado, WAV de fixtures y biblioteca temporal. La reproducción y su reloj sí avanzan; escuchar altavoces no forma parte de la prueba.
@@ -151,8 +156,7 @@ nuevas acciones sin modificar escenarios para acomodar fallos.
 
 ## Puerta de entrega por impacto — 22/10/2026 (vigente)
 
-Esta política sustituye la obligación universal de completa de las secciones
-históricas. `check.sh` sin flags inventaría las entradas reales y busca grupos observados
+`check.sh` sin flags inventaría las entradas reales y busca grupos observados
 verdes en los summaries del runner. Reutiliza un grupo solo si se ejecutó con todas sus tentativas
 verdes, snapshot intacto, entorno igual (SO, Python, Node, Swift) y sin diferencias
 de entradas que el mapa de impacto atribuya a ese grupo. No es una caché basada
@@ -161,6 +165,11 @@ en nombre de rama, fecha, mtime o mera declaración de éxito.
 Un grupo fallido no invalida los grupos independientes verdes de su misma pasada;
 se exige éxito y checks reales en cada tentativa de cada grupo reutilizado, además
 de integridad del snapshot. Nunca se reutiliza el grupo que falla.
+
+Ejemplo: una completa falla solo en `custom`; se corrige únicamente
+`verification/custom-session.js`. El cierre con `check.sh` ejecuta `unit` y
+`custom`, conservando los otros grupos verdes. Si `custom` ya pasó dirigido sobre
+esas mismas entradas, el cierre solo ejecuta `unit`. Conserva el fallo original.
 
 La evidencia puede proceder de distintas ejecuciones: cada grupo conserva su
 propio snapshot observado. Los grupos afectados se ejecutan contra una nueva

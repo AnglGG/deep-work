@@ -4,6 +4,7 @@ import { createYouTubeView } from './youtube-view.js';
 import { SOUND_NAMES } from './sound.js';
 export function createSoundView({
   state,
+  library,
   getPlayback,
   isPlaying,
   chooseSound,
@@ -17,7 +18,7 @@ export function createSoundView({
   toggleSound,
   wake
 }) {
-  const youtube = createYouTubeView({ state, getPlayback, requestAudio, setShuffle, connect });
+  const youtube = createYouTubeView({ state, getPlayback, requestAudio, setShuffle, connect, library });
   function renderMusic() {
     const nativePlayback = getPlayback();
     const tracks = nativePlayback.tracks || [],
@@ -127,7 +128,7 @@ export function createSoundView({
       toggleSound();
     });
     document.addEventListener('click', (event) => {
-      if ($('sound-menu').open && !event.target.closest('.sound'))
+      if ($('sound-menu').open && !event.composedPath().some(node => node.classList?.contains('sound')))
         $('sound-menu').open = false;
     });
   }

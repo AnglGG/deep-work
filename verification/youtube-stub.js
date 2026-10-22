@@ -1,6 +1,7 @@
 // Offline IFrame API double. Time advances from Date.now, never a hidden JS timer.
 var YT={Player:function(id,options){
  this.playlist=Array.from({length:91},(_,i)=>'stubvideo'+String(i).padStart(2,'0'));
+ if(options.videoId)this.playlist=[options.videoId];
  const list=options.playerVars.list;
  if(['PLprivate0000','PLempty00000'].includes(list))this.playlist=[];
  this.loadingDelay=650;

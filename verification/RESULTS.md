@@ -1765,6 +1765,39 @@ VoiceOver o interacción física. Calendario/YouTube usan los backends offline d
 repo; no acreditan servicios de cuentas reales. La app instalada permanece sin
 abrir/cerrar; una instancia ya abierta carga el cambio cuando el usuario la reabra.
 
+## Cierre por impacto sin completa redundante — 22/10/2026
+
+Revisión de la entrega de tipos de trabajo: entre la primera completa fallida
+`20261022-142741-736968-dd76eca4` y custom verde
+`20261022-143512-364871-e8798a73` solo cambió `verification/custom-session.js`.
+Entre custom verde y la completa final no cambió ninguna entrada. Entorno igual
+y snapshots intactos. Reconstrucción con `coverage_plan` y únicamente evidencia
+anterior a la completa final: antes de custom requiere unit+custom; después solo
+unit. La completa final de 539,22 s era redundante; la primera completa sí cubría
+cambios compartidos reales. No se suman tiempos solapados como ahorro de entrega.
+
+Se eliminaron las instrucciones antiguas contradictorias en TESTING y se añadió
+en AGENTS el contrato de cierre para delegaciones: check sin flags de feedback,
+deliveryReady verdadero, sin imponer otra completa por rutina. No cambian selector,
+runner, mapa de impacto ni umbral temporal. Una prueba de CLI aislada reproduce
+completa parcialmente verde, corrección exclusiva de custom, ejecución unit+custom,
+recibo válido y conservación del informe fallido; después solo requiere unit.
+El runner de esa prueba es simulado; no acredita comportamiento de la aplicación.
+
+Comprobaciones:
+- `python3 -m unittest discover -s tests/tooling -p test_verified_impact.py -v`:
+  retorno 0, 7 pruebas, 0,011 s.
+- `git diff --check`: retorno 0.
+- `zsh scripts/check.sh --dry-run`: solo unit, reutiliza 16 grupos funcionales.
+- `zsh scripts/check.sh`: retorno 0, run `20261022-151002-689006-76b18e01`,
+  123 checks, unit 0,80 s / runner 1,01 s; entrega por impacto acreditada.
+  `deliveryReady:true`, sin grupos ausentes, 16 grupos reutilizados,
+  `passed/sourcesUnchanged/snapshotUnchanged:true`.
+
+Sin completa nueva, cambios de producto, build de app, instalación, commit o push.
+La intermitencia histórica del presupuesto Node sigue abierta. Este cambio evita
+instrucciones redundantes; no garantiza que cualquier agente siga las guías.
+
 ## Tipos de trabajo — implementación para revisión Astra (22/10/2026)
 
 Inicio UTC medido: `2026-10-22T14:16:56Z`. Base `12df769`, árbol inicialmente limpio.
@@ -1941,3 +1974,171 @@ reutilizan responsabilidades existentes sin dependencias nuevas.
 - Instalación autorizada después de commit/push: recibo en
   `runtime/20261022-143806-468926-884e61de/installation.json`. Medición de revisión:
   `/Users/angelgallegogueto/.t3/usage-audits/deepwork-work-types-review.json`.
+
+## Biblioteca de música — 22/10/2026 (implementación para revisión de Astra)
+
+- Inicio UTC: `2026-10-22T18:24:02Z`. Base real HEAD `74240ac`;
+  ya había cambios ajenos en AGENTS.md, docs/TESTING.md,
+  tests/tooling/test_verified_impact.py y este registro; conservados.
+- Dueño: `sound/youtube-library.js` mediante el puerto de Sonido. Parser/migración
+  en `youtube-list.js`; `store.js` migra la URL anterior sin perder música local,
+  preferencias ni una biblioteca explícitamente vacía. `youtubeURL` conserva la
+  última selección confirmada. Native `YouTubeList` y el adaptador IFrame admiten
+  vídeos como cola de un elemento; se reutilizan controller, PlaybackCoordinator,
+  validación silenciosa, cancelación, orden y restauración existentes.
+- Campo único para lotes; deduplicación canónica, recuentos, título del reproductor
+  sin sobrescribir nombres manuales, borrar/deshacer de ocho segundos. Lista
+  acotada y desplazable; selección con tipo/estado, acciones en Más, renombrado
+  inline con Intro/Escape. Se conserva el reloj y la familia de controles.
+- Nuevas unitarias: parseo YouTube/Music/youtu.be, prioridad de list, entradas
+  inválidas, lotes/duplicados, migración, persistencia real de store y puerto de
+  estado, metadata, nombre manual y Deshacer sin perder altas posteriores.
+  Inicial dirigido: 19/19 (state/state-access/youtube-library), 39,8 ms, retorno 0;
+  parser/arquitectura: 16/16, 65,4 ms, retorno 0.
+- Primer feedback `20261022-182732-132975-d7f24344`: unit 127, native-policy 58
+  verdes; youtube falló al devolver foco tras renombrar. Causa: clic exterior
+  consultaba closest de un botón ya retirado del DOM. Corregido con composedPath;
+  el fallo original se conserva. Runner 73,70 s.
+- Segundo feedback `20261022-182913-689097-70ee13a2`: youtube 55 checks verde
+  (79,21 s); appearance falló por una respuesta de shuffle del fixture que
+  sustituía su selección sintética. Se espera esa respuesta antes de sembrar
+  la presentación; ninguna cobertura se ha omitido. Runner total 81,86 s.
+- Tercer feedback `20261022-183131-008959-efd6801a`: appearance 900 checks verde
+  (46,11 s), unit 127 verde. Check rechazó acreditar el árbol al detectar cambios
+  durante la iteración (sourcesUnchanged:false); evidencia de su snapshot
+  conservada. Inspección de capturas motivó compactar campo y acciones por fila;
+  estas entradas requieren nueva comprobación antes de entregar.
+- Impeccable: ⚠️ DEGRADED: single-context (AGENTS prohíbe delegar y encargo de
+  subagente). Revisión de jerarquía y técnica en contexto único, con capturas
+  WKWebView aisladas. Questions skipped: brief completo de implementación.
+  Detector de fuente inicial en `build/music-impeccable.json`: tres avisos
+  (escala de 11 px, padding de objective-period y nested-cards); escala compacta
+  existente y selección de lista, sin introducir un sistema de tarjetas. No hay
+  CDP en WKWebView: no se atribuye scan de píxeles al detector. Las comprobaciones
+  de geometría, contraste, foco, acciones y estado se ejecutan en WKWebView.
+- Cierre: inspección final y `check.sh` sin flags, acreditados más abajo.
+  La ampliación transversal se justifica por migración/persistencia, acceso al
+  estado y composición compartida; se deja al verificador seleccionar y reutilizar
+  evidencia válida. No se ordena una completa adicional por rutina.
+- Cuarto feedback `20261022-183259-789742-9ba976cf`: appearance 900 verde,
+  youtube falló al devolver el foco al botón Renombrar oculto en Más. Corregido
+  para volver al summary visible; conservados informe y captura del fallo.
+- Quinto feedback `20261022-183507-842124-c32d5c73`: 1082 checks,
+  unit 127 (0,77 s), appearance 900 (47,21 s), youtube 55 (80,06 s), retorno 0;
+  runner total 82,66 s, snapshot/árbol vigentes en esa pasada.
+  Inspeccionadas capturas finales claro compacto reproduciendo, oscuro normal
+  edición y oscuro compacto vacío; también capturas anteriores claro normal
+  vacío y oscuro compacto reproduciendo. Controles completos dentro de viewport;
+  lista con scroll propio y sin desbordamiento horizontal. Último ajuste tras
+  esa evidencia: bloqueo de otras acciones de la biblioteca mientras se renombra
+  y aria-invalid para nombre vacío, con dos checks funcionales adicionales.
+  Esto invalida grupos consumidores de la vista; puerta final sobre nuevas entradas.
+- Detector repetido porque cambiaron los targets durante el refinamiento:
+  `build/music-impeccable-final.json`; su cuarto aviso de escala se detectó y corrigió antes del cierre (detalle abajo).
+  `git diff --check`: retorno 0. No se han cambiado límites de pruebas ni el runner.
+- Puerta final seleccionada con `check.sh --dry-run`: `delivery-impact`, todos los
+  grupos sin evidencia aplicable por persistencia/composición. No hay suites
+  simultáneas. Código/fixtures/tests congelados antes de ejecutar `check.sh`.
+- Pasada transversal de entrega `20261022-183713-863090-622f707f`: retorno 0,
+  passed/snapshotUnchanged/sourcesUnchanged true, deliveryReady true para esa
+  copia; runner 455,67 s. Incluye youtube 57, appearance 900, native-policy 60,
+  core 135, stopwatch 324 y calendar 1137, además del resto de grupos.
+- Revisión del detector antes de dar por finalizada esa copia: había un cuarto
+  aviso real, Aleatorio a 10 px. Se corrige a 11 px (también Más), y se consolidan
+  declaraciones redundantes creadas durante la iteración sin cambiar su efecto.
+  La lectura inicial de «mismos tres avisos» era incompleta; corregida antes de
+  entregar. Detector repetido por el cambio: ahora sí quedan solo los tres avisos
+  preexistentes/justificados. Esta corrección invalida exclusivamente consumidores
+  de CSS según el mapa; no invalida política nativa, persistencia ni flujo YouTube.
+- Plan de cierre tras el ajuste, `build/music-delivery-plan-final.json`: ejecutar
+  unit, appearance, premium-dial, stopwatch, motion, custom-ready y calendar;
+  conservar con trazabilidad core, appearance-choice, audio, music, custom,
+  youtube, youtube-shuffle, native-audio, native-policy y notch-snapshots.
+  Se ejecuta de nuevo `check.sh` sin flags, sin otra completa por rutina.
+- **Cierre definitivo** `20261022-184525-952348-75045952`: `zsh scripts/check.sh`,
+  retorno 0, 2750 checks ejecutados, 255,71 s. `delivery.json` acredita
+  `deliveryReady:true`; summary `passed:true`, `snapshotUnchanged:true` y
+  `sourcesUnchanged:true`. Se ejecutan siete grupos (incluido unit obligatorio)
+  y se conservan los otros diez desde la pasada transversal de 3202 checks.
+  Las referencias por grupo y sus hashes están en el recibo; no se ha repetido
+  una completa después del ajuste de CSS. Sin cambios de entradas tras el cierre.
+- Capturas finales inspeccionadas: `appearance/youtube-matrix/` del run final:
+  `light-compact-playing`, `dark-compact-playing`, `light-normal-empty` y
+  `dark-normal-editing`, además de vacíos/edición/pausa/varios revisados durante
+  el refinamiento. La matriz automatizada final cubre 20 combinaciones (claro y
+  oscuro, normal 560×660 y compacto 420×520, vacío/reproduciendo/edición/error/orden).
+  Fuente del inspector y geometría real: WKWebView aislado; no captura de navegador
+  sustituto. Se han comprobado también contraste, nombres accesibles, foco,
+  validación y controles de la biblioteca, sin VoiceOver ni entrada global física.
+- Límites: YouTube se verifica con el doble offline del IFrame; no acredita
+  disponibilidad, títulos de listas o reproducción reales del servicio. El motor
+  de audio nativo se ejecuta realmente silenciado. No se han instalado apps,
+  abierto/cerrado la app de usuario ni modificado su estado. Sin commit ni push.
+- Medición solicitada ejecutada: desde `2026-10-22T18:24:02Z` hasta
+  `2026-10-22T18:49:47Z`, resultado `passed`, etiqueta `deepwork-music-library`,
+  `/Users/angelgallegogueto/.t3/usage-audits/deepwork-music-library.json`.
+  Intervalo total 25 min 45 s; no se suman tiempos solapados de grupos/feedback
+  ni se atribuye ahorro de cuota. La orientación no se cronometró por separado.
+
+| Alcance | Orientación | Primer flujo comprobado | Runner final | Repeticiones/motivo | Retrabajo tras entregar |
+| --- | --- | --- | --- | --- | --- |
+| Biblioteca YouTube: lotes, migración, persistencia, acciones y panel | Mapa de Sonido/estado/PlaybackCoordinator y diseño existente; tiempo separado no medido | Parser/store 19 unitarias; flujo WKWebView completo 55 checks en `20261022-182913-689097-70ee13a2` | Transversal 455,67 s; cierre por CSS 255,71 s (duraciones separadas) | Foco tras retirar DOM, carrera del fixture de shuffle, compactación/Más, foco oculto y escala 10→11 px; fallos conservados y cobertura vigente reutilizada | Pendiente revisión de Astra; sin entregar/instalar |
+- Límite del medidor: el comando terminó con retorno 0 y creó el JSON, pero
+  encontró **0 sesiones Codex** y una sesión Claude (12 generaciones). No permite
+  atribuir esos tokens a esta implementación Codex ni acreditar su consumo real.
+  Las cuotas son metadatos locales (Codex stale); no se usan para inferir ahorro.
+
+## Biblioteca de música — bloqueantes de Astra, 22/10/2026
+
+- Inicio UTC `2026-10-22T18:53:19Z`; revisión del resto aprobada por el usuario.
+  Se corrigen exclusivamente Intro sobre Cancelar y enlaces Shorts.
+- Reproducción antes de corregir: `build/music-fix-red-unit.log`, nueva unitaria
+  de Shorts roja (`null` frente al vídeo canónico); repro WKWebView aislado
+  `runtime/music-fix-red-keyboard/`, retorno 1: Intro sobre Cancelar impedía la
+  activación nativa y guardaba el borrador. Sin app instalada ni entrada global.
+- Corrección: la fila solo guarda con Intro si target es el input; Escape sigue
+  descartando y los botones conservan su keydown y click nativos. Regresión en
+  youtube-controls comprueba no-preventDefault/no guardado y posterior click
+  Cancelar que descarta y devuelve foco. Los KeyboardEvent sintéticos no se
+  presentan como entrada física confiable: se comprueban las dos fases por separado.
+- Shorts en web y Swift: youtube.com, www. y m., con/sin query, comparten ID/URL
+  canónicos watch; deduplicación dentro del lote y contra biblioteca existente.
+  Se rechazan IDs cortos, segmentos extra, hosts/schemes inválidos y listas
+  ambiguas. La restauración nativa prueba Shorts con posición guardada.
+- `node --test tests/unit/youtube-library.test.js tests/unit/youtube-list.test.js`:
+  8/8, retorno 0, 41,28 ms. Diff revisado y `git diff --check` verde.
+- Puerta seleccionada en `build/music-fix-plan.json`: unit, appearance, audio,
+  music, youtube, youtube-shuffle, native-policy; los otros diez grupos se
+  conservan por hashes. No se reabre diseño, persistencia ni revisión aprobada.
+  Entradas congeladas antes de `check.sh` sin flags.
+- Integración autorizada tras verde: biblioteca completa aprobada, correcciones
+  y ajustes previos de guías/tooling de conservación de evidencia presentes en el
+  árbol. Se conserva el procedimiento de backup/firma/hashes de instalaciones
+  anteriores, adaptado al recibo por impacto vigente, sin exigir otra completa.
+- Cierre `20261022-185614-557032-54339343`: `zsh scripts/check.sh` sin flags,
+  retorno 0; 1225 checks en 193,12 s; `deliveryReady:true`, `passed:true`,
+  `snapshotUnchanged:true`, `sourcesUnchanged:true`. Hashes del árbol contrastados
+  de nuevo con el recibo. Ejecutados unit 128, appearance 900, audio 19, music 25,
+  youtube 60, youtube-shuffle 26 y native-policy 67; conservados los otros diez
+  grupos. Sin ampliar a completa ni invalidar la revisión de estado/diseño.
+- La regresión confirma que Intro sobre Cancelar no se previene ni guarda;
+  activar Cancelar descarta y devuelve foco. Shorts se deduplican en el recorrido
+  WKWebView además de las unitarias; Swift conserva URL canónica y posición.
+- Integración autorizada en main con el trailer solicitado por Ángel:
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (instrucción explícita
+  para este commit, sustituye el trailer general del repositorio).
+- Instalación posterior al push mediante `/tmp/deep-work-install-music-library.py`,
+  adaptado del procedimiento anterior de work-types: comprueba recibo por impacto,
+  inventario, fingerprints, árbol limpio y HEAD=origin/main; firma estable,
+  igualdad de todos los archivos de build/source.app/staging/instalada, backup
+  fuera del bundle y rollback ante error. Recibo de instalación al cerrar:
+  `runtime/20261022-185614-557032-54339343/installation.json`.
+  No abre/cierra/mata la app ni escribe el estado personal.
+- Medición final solicitada, emitida después de integrar/instalar:
+  `/Users/angelgallegogueto/.t3/usage-audits/deepwork-music-library-fix.json`;
+  inicio `2026-10-22T18:53:19Z`, etiqueta `deepwork-music-library-fix`.
+  Sus límites de detección local se comunican junto a la entrega.
+
+| Alcance | Orientación | Primer flujo comprobado | Runner final | Repeticiones/motivo | Retrabajo tras entregar |
+| --- | --- | --- | --- | --- | --- |
+| Bloqueantes Astra: Cancelar con Intro y Shorts web/Swift | Causas localizadas en manejador de fila y parser; sin rediseño | Repro rojo WKWebView y unitaria roja; después 8 unitarias verdes | 193,12 s, siete grupos y diez conservados | Ninguna repetición de la puerta final; reproducción roja deliberada antes del fix | Dos bloqueantes de revisión corregidos y protegidos |

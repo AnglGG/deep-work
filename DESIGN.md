@@ -278,3 +278,28 @@ atenuado). Por objetivo conserva la agrupación y añade desglose por tipo a cad
 fila. Se reutilizan controles, tokens, disclosures y navegación existentes.
 Los registros sin tipo se interpretan como Profundo sin reescribirlos. Se conserva
 la fecha local de cierre como día de imputación y todo el activo pertenece a hoy.
+
+
+## Biblioteca de música — 22/10/2026
+
+Modo Operate; ampliación del panel existente según la especificación de Ángel.
+Se conservan fuentes, volumen, pausa y controles del reproductor. YouTube presenta
+un único campo multilínea para pegar vídeos o listas; Añadir e Intro guardan sin
+cambiar la reproducción. Los enlaces repetidos/no reconocidos reciben un recuento
+breve. La lista guardada tiene scroll interno (156 px, 100 px en compacto), título
+truncado con texto completo en title, tipo y estado activo Reproduciendo/En pausa.
+Seleccionar conserva la pausa y valida antes de reemplazar; errores de carga dejan
+la fuente actual. Renombrar es inline con Intro/Escape y foco devuelto; Eliminar
+reutiliza Deshacer de ocho segundos. El vacío explica cómo empezar.
+
+Se reutilizan tokens claro/oscuro, controles compactos, foco y radiogroup de fuentes.
+No hay dependencias nuevas ni expansión de playlists. El título procede del
+reproductor cuando está disponible; el nombre manual tiene prioridad. El panel
+completo sigue acotado al viewport. Fuente visual: DESIGN vigente, captura aislada
+previa del panel y brief completo; no se abren decisiones de identidad visual.
+
+Acabado de la biblioteca: acciones por fila dentro de Más (details nativo),
+regreso del foco a ese summary tras editar, y reproducción/aleatorio en una fila.
+Sin biblioteca ni reproducción se ocultan esos controles; el vacío queda breve.
+Durante un renombrado se bloquean otras acciones de la lista para conservar un
+único borrador; un nombre vacío conserva el editor y anuncia invalidez nativa.

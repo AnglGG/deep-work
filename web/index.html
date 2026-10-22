@@ -95,17 +95,17 @@
               <div class="music-actions"><button id="previous-track" type="button" aria-label="Pista anterior">Anterior</button><button id="next-track" type="button" aria-label="Pista siguiente">Siguiente</button><button id="import-music" type="button">Añadir archivos…</button></div>
             </div>
             <div id="youtube-panel" class="music-library" hidden>
-              <div id="youtube-heading" class="youtube-heading"><strong id="youtube-list-name">Lista de YouTube</strong><button id="youtube-change" type="button">Cambiar</button></div>
-              <div id="youtube-editor" hidden>
-                <label for="youtube-url">Enlace de la lista</label>
-                <input id="youtube-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="youtube.com/playlist?list=…" aria-describedby="youtube-feedback">
-                <div class="youtube-edit-actions"><button id="youtube-save" type="button">Guardar</button><button id="youtube-cancel" type="button">Cancelar</button></div>
+              <div id="youtube-editor">
+                <label for="youtube-url">Guardar canciones o listas</label>
+                <textarea id="youtube-url" rows="2" autocomplete="off" spellcheck="false" placeholder="Pega enlaces de YouTube, uno por línea" aria-describedby="youtube-feedback youtube-empty"></textarea>
+                <div class="youtube-edit-actions"><button id="youtube-save" type="button">Añadir</button><button id="youtube-cancel" type="button" hidden>Cancelar carga</button></div>
               </div>
+              <p id="youtube-empty" class="music-credit">Tu biblioteca empieza aquí. Pega una canción o una lista para guardarla.</p>
+              <ul id="youtube-library" aria-label="Biblioteca de YouTube"></ul>
               <p id="youtube-feedback" class="music-credit" role="status" aria-live="polite" hidden></p>
               <p id="youtube-track" class="youtube-track">Sin pista en reproducción</p>
-              <div class="music-actions"><button id="youtube-previous" type="button" aria-label="Pista anterior de YouTube">Anterior</button><button id="youtube-next" type="button" aria-label="Pista siguiente de YouTube">Siguiente</button></div>
-              <label class="calendar-toggle youtube-shuffle" for="youtube-shuffle"><span>Aleatorio</span><input id="youtube-shuffle" type="checkbox" role="switch" checked></label>
-              <button id="youtube-default" type="button" hidden>Usar la lista por defecto</button>
+              <div id="youtube-controls" class="music-actions"><button id="youtube-previous" type="button" aria-label="Pista anterior de YouTube">Anterior</button><button id="youtube-next" type="button" aria-label="Pista siguiente de YouTube">Siguiente</button>
+              <label class="calendar-toggle youtube-shuffle" for="youtube-shuffle"><span>Aleatorio</span><input id="youtube-shuffle" type="checkbox" role="switch" checked></label></div>
               <p id="youtube-status" class="music-credit" role="status" aria-live="polite"></p>
               <button id="connect-youtube" type="button" class="youtube-connect" hidden>Reintentar YouTube</button>
             </div>

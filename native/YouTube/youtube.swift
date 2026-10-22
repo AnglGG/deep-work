@@ -134,7 +134,7 @@ final class YouTubeAudioController {
     private func changePlaylist(_ url: String?) {
         cancelPlaylist()
         guard let url, let id = YouTubeList.id(url) else {
-            playlistError = "Pega un enlace de YouTube que incluya una lista."
+            playlistError = "Pega un enlace de vídeo o lista de YouTube."
             emit()
             return
         }
@@ -360,7 +360,7 @@ final class YouTubeAudioController {
         state.visibility = info.visibility
         state.muted = info.muted
         if let id = info.videoID, !id.isEmpty {
-            state.videoURL = "https://www.youtube.com/watch?v=\(id)&list=\(playlistID)"
+            state.videoURL = playlistID.hasPrefix("video:") ? YouTubeList.url(playlistID) : "https://www.youtube.com/watch?v=\(id)&list=\(playlistID)"
         }
         state.playing = playing && desiredPlaying
         if !desiredPlaying && playing { playback.pause(completion: afterCommand()) }

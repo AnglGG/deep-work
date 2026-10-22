@@ -11,7 +11,7 @@ GROUPS = {
                    for surface in ('ready', 'session', 'close', 'history', 'history-hover', 'history-objectives')] +
                   [('youtube-appearance', f'youtube-matrix/{theme}-{size}-{surface}', theme)
                    for theme in ('light', 'dark') for size in ('compact', 'normal')
-                   for surface in ('playing', 'editing', 'error', 'ordered')],
+                   for surface in ('empty', 'playing', 'editing', 'error', 'ordered')],
     'appearance-choice': [(name, f'choice-{theme}', theme) for theme in ('light', 'dark') for name in ('appearance-choice', 'appearance-choice-restore')],
     'premium-dial': [('premium-dial', 'premium-dial', None), ('premium-dial-restore', 'premium-dial', None)] +
                     [('premium-dial-appearance', f'dial-matrix/{theme}-{size}-{surface}', theme)
