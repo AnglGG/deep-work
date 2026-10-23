@@ -50,7 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             importMusic: { [weak self] in self?.bridge.importMusic($0) },
             notchAction: { [weak self] value in
                 if let command = Command(wireValue: value) { self?.notchAction(command) }
-            }, showWindow: { [weak self] in self?.showWindow() })
+            }, showWindow: { [weak self] in self?.showWindow() },
+            undoEdit: { [weak self] in self?.undoCalendarOrText() })
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in

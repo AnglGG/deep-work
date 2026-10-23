@@ -12,7 +12,7 @@ try {
   rects.ready=rect();
   check('Requested viewport',innerWidth===(compact?420:560)&&innerHeight===(compact?520:660));
   check('Single integrated editor with uncluttered ready face',document.querySelectorAll('[data-minutes]').length===3&&$('dial-label').textContent==='');
-  check('Secondary history access',!$('progress-tab').hidden&&$('session-tab').hidden&&$('progress-tab').textContent==='Historial');
+  check('Secondary history access',!$('progress-tab').hidden&&!$('session-tab').hidden&&!$('calendar-tab').hidden&&$('session-tab').getAttribute('aria-current')==='page'&&$('progress-tab').textContent==='Historial');
   check('No horizontal overflow in preparation',document.documentElement.scrollWidth<=innerWidth);
   // Exercise the real shipping focus selectors without activating a native window.
   const sheet=new CSSStyleSheet();sheet.replaceSync(verificationStylesheet.replaceAll(':focus-visible','[data-verification-focus]'));

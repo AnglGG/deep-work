@@ -35,6 +35,7 @@ GROUPS = {
                  ('calendar-restore', 'calendar', None), ('calendar-live', 'calendar-live-fake', None)],
     'calendar-planning': [('upcoming', 'upcoming', None), ('upcoming-restore', 'upcoming', None)],
     'calendar-appearance':
+                [('schedule-appearance', f'schedule-{theme}-{surface}', theme) for theme,surface in [('light','day'),('dark','week'),('light','editor'),('light','readonly'),('dark','active'),('light','conflict')]] +
                 [('agenda-appearance', f'agenda-{theme}-{size}', theme)
                  for theme in ('light', 'dark') for size in ('normal', 'compact')] +
                 [('upcoming-appearance', f'upcoming-{theme}-{size}-{surface}-{interaction}', theme)
@@ -44,7 +45,7 @@ GROUPS = {
     'session-ui': [('session-ui', '.', None)],
     'progress-ui': [('progress-ui', '.', None)],
     'sound-ui': [('sound-ui', '.', None)],
-    'calendar-ui': [('calendar-ui', '.', None)],
+    'calendar-ui': [('calendar-ui', '.', None), ('schedule-ui', 'schedule-ui', None)],
     'native-audio': [],
     'native-policy': [],
     'notch-snapshots': [],

@@ -35,7 +35,7 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
     func attach(
         to content: WKUserContentController, window: NSWindow, audio: LocalAudioController, youtube: YouTubeAudioController, player: YouTubePlayer,
         importMusic: @escaping ([URL]) -> Void, notchAction: @escaping (String) -> Void,
-        showWindow: @escaping () -> Void
+        showWindow: @escaping () -> Void, undoEdit: @escaping () -> Void
     ) {
         audio.onDiagnostic = { [weak self] in self?.record("audio", $0) }
         youtube.onDiagnostic = { [weak self] in self?.record("youtube-policy", $0) }
@@ -65,7 +65,9 @@ final class VerificationController: NSObject, WKScriptMessageHandler {
             if reason == "sleep" {
                 NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.willSleepNotification, object: nil)
             }
+            if reason == "undoEdit" { undoEdit() }
             if reason == "normal" { window.setContentSize(NSSize(width: 560, height: 660)) }
+            if reason == "wide" { window.setContentSize(NSSize(width: 980, height: 760)) }
             if reason == "compact" { window.setContentSize(NSSize(width: 420, height: 520)) }
             if reason == "hide" { NSApp.hide(nil) }
         }

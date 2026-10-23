@@ -59,6 +59,12 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         webView.evaluateJavaScript("window.deepWork?.tick()", completionHandler: nil)
     }
 
+    func undoCalendarOrText() {
+        webView.evaluateJavaScript("window.deepWork?.undoCalendarEdit() ?? false") { handled, _ in
+            if handled as? Bool != true { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
+        }
+    }
+
     func exportText(completion: @escaping (String) -> Void) {
         webView.evaluateJavaScript("window.deepWork?.exportText()") { result, _ in
             guard let text = result as? String else { return }

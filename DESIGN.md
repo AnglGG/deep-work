@@ -362,3 +362,45 @@ Sustituye las afirmaciones anteriores de reescritura incondicional: solo se
 reescribe el plan propio sin invitados; en otro caso se crea un tramo separado.
 La consulta F3 y su revisión pertenecen a Calendario, independientes de la
 preparación. La pestaña día/semana y resolución explícita de conflictos son F4.
+
+
+## Calendario F4 — 23/10/2026 (vigente)
+
+Modo Operate dentro de la identidad existente, según las decisiones confirmadas
+por Ángel. Sesión · Historial · Calendario forman un selector permanente con
+⌘1/⌘2/⌘3. El reloj conserva su composición; fuera de Sesión, un mini-reloj siempre
+visible muestra el activo y vuelve a Pausar. La ventana nunca cambia de tamaño
+por navegación. Día se presenta a cualquier ancho; Semana se ofrece únicamente
+con 720 px disponibles en la pestaña. El marco aprovecha el ancho existente.
+
+La rejilla plana tiene horas tabulares, scroll interno y listas semánticas por día.
+Profundo se rellena y Superficial usa contorno; Oculto aparece atenuado con borde
+discontinuo. Los invitados/ajenos conservan botón informativo y explicación de
+solo lectura, sin asas. El cristal suave se limita al selector y los controles,
+reutilizando los tokens claros/oscuros. Los eventos solapados comparten columnas.
+La agenda de ⌘J pasa a flujo con scroll: no flota sobre el dial. Se unifican las
+reglas duplicadas de sus filas conservando las dos líneas de F3.
+
+Anterior/Hoy/Siguiente, Nuevo bloque y Deshacer están en la cabecera. Doble clic
+o arrastre en hueco prepara un bloque; arrastrar mueve y las asas ajustan los
+extremos con pasos de cinco minutos; en Semana también se mueve entre días. ⌥↑/↓ mueve quince minutos; ⇧⌥↑/↓ ajusta el
+final. Intro abre el popover y Supr pide confirmación. El editor usa campos nativos,
+Escape/cierre ligero y retorno de foco; los resultados se anuncian con aria-live.
+Una recurrencia siempre abre el editor antes de escribir, con Solo este por defecto
+y Este y los siguientes como alternativa explícita. ⌘Z y Edición → Deshacer
+revierten la última edición sin interceptar el deshacer de texto dentro de un campo.
+El recibo de Deshacer dura hasta la siguiente edición o cierre de la app.
+
+Calendarios visibles y clasificación de series se trasladan al popover Calendarios
+de la pestaña; el destino configurado sigue siendo el de los eventos nuevos.
+El popover del evento también clasifica la serie e inicia el bloque mediante la
+revalidación de F3. La barra de sincronización/permiso y el conflicto están fuera
+de los popovers. Resolver exige Mantener lo del Calendario o Aplicar lo de Deep Work;
+esta última acción relee la versión antes de aplicar la intención conservada.
+
+Los tramos abiertos no se editan. Editar un tramo cerrado es una intención sobre
+su Sesión; renombrar modifica el objetivo de esa sesión. Ampliar su intervalo no
+suma tiempo efectivo, acortarlo solo lo limita. Borrar conserva el índice del
+marcador como tombstone y Deshacer recupera el tramo. Nunca se envían estos cambios
+por el CRUD genérico de eventos. Las sesiones antiguas sin tramos conservan su
+historial y no se expanden artificialmente para ofrecer edición.

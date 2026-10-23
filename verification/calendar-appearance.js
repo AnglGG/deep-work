@@ -21,6 +21,7 @@ try{
   document.adoptedStyleSheets=[sheet];$('calendar-choice').dataset.verificationFocus='true';
   const focused=getComputedStyle($('calendar-choice'));
   check('Shipping focus rule draws an outline (hidden-window emulation)',focused.outlineStyle==='solid'&&parseFloat(focused.outlineWidth)>=1&&parseFloat(focused.outlineOffset)<0);
+  $('calendar-tab').click();$('schedule-calendars').open=true;await wait(100);
   $('app-menu').open=true;
   const menu=$('app-menu').querySelector('.app-menu-panel'), visible=$('calendar-visible-choices');
   check('Visible calendars are labelled native controls',visible.querySelectorAll('input[type="checkbox"]').length===2&&[...visible.querySelectorAll('input')].every(input=>input.labels.length===1));

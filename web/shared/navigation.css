@@ -1,0 +1,9 @@
+body:not([data-view=session])[data-idle=true] header{opacity:1}
+.view-selector{display:flex;gap:2px;padding:2px;background:var(--soft);border-radius:999px}
+nav .view-selector button{padding:0 10px;min-height:28px;background:transparent;box-shadow:none}
+nav .view-selector button[aria-current=page]{color:var(--fg);background:linear-gradient(155deg,var(--control-top),var(--control-bottom));box-shadow:inset 0 1px 0 var(--control-shine),0 1px 3px var(--control-shadow)}
+#session-mini{display:flex;align-items:center;gap:10px;flex-shrink:0;width:100%;min-height:38px;margin-bottom:8px;border:1px solid var(--line);text-align:left}
+#session-mini-time{font-variant-numeric:tabular-nums;font-size:19px;font-weight:300}
+#session-mini-title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#session-mini>span:last-child{font-size:11px;color:var(--muted)}
+@media(max-width:480px){nav{gap:4px}nav .view-selector button{padding:0 7px;font-size:11px}#session-mini>span:last-child{display:none}}

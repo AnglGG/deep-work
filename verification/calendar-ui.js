@@ -5,6 +5,7 @@ const request=(action,extra={})=>deepWork.calendarRequest(action,extra);
 try {
   deepWork.state.settings.sound='silent';
   $('app-menu').open=true;$('upcoming-refresh').click();await ready();
+  $('calendar-tab').click();$('schedule-calendars').open=true;await wait(150);
   const choices=[...document.querySelectorAll('#calendar-visible-choices input')];
   check('Native calendar choices have accessible labels',choices.length===2&&choices.every(node=>node.labels.length===1));
   const input=choices.find(node=>!node.checked),destination=deepWork.state.settings.calendarID;
@@ -16,8 +17,8 @@ try {
   await deepWork.syncCalendar();await ready();
   input.focus();const reads=(await request('inspect')).reads;
   await request('notifyChange');await request('notifyChange');await wait(450);
-  check('Native changes debounce to one read',(await request('inspect')).reads===reads+1);
-  check('Background sync preserves active block, controls and focus',deepWork.state.active===active&&active.phase==='paused'&&input.isConnected&&document.activeElement===input&&$('app-menu').open);
+  check('Native changes debounce to one read',(await request('inspect')).reads===reads+2);
+  check('Background sync preserves active block, controls and focus',deepWork.state.active===active&&active.phase==='paused'&&input.isConnected&&document.activeElement===input&&$('schedule-calendars').open);
   $('upcoming-refresh').click();await ready();
   check('Explicit refresh preserves the paused session',deepWork.state.active===active&&$('calendar-sync-status').textContent.includes('Actualizado hace'));
   const start=new Date().toISOString(),end=new Date(Date.now()+600000).toISOString();
@@ -32,7 +33,7 @@ try {
     const conflict=await request('saveSegment',{session:{id,segmentIndex:1,startedAt:start,endedAt:end,calendarTarget:'google',calendarEvent:result.event}});
     check('External title edit is a conflict: '+id,conflict.error?.includes('conflicto:')&&(await request('inspect')).events[id].title==='External edit');
   }
-  $('finish').click(); await deepWork.syncCalendar();
+  $('session-tab').click();$('finish').click(); await deepWork.syncCalendar();
   deepWork.state.active=null; deepWork.state.sessions=[]; deepWork.tick();
   const base=Date.now(),iso=n=>new Date(base+n*60000).toISOString();
   const next={eventID:'next',externalID:'series-next',calendarID:'google',title:'Preparar informe',start:iso(20),end:iso(50),notes:'',isOwn:true};

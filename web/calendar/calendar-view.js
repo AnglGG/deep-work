@@ -13,6 +13,10 @@ export function createCalendarView({ state, getOptions, getUpcoming, refresh }) 
       })));
     }
     select.value = state.settings.calendarID || '';
+    let destination = $('schedule-destination');
+    if (!destination) { destination = document.createElement('p'); destination.id = 'schedule-destination'; $('calendar-visible').before(destination); }
+    destination.hidden = !state.settings.calendarEnabled;
+    destination.textContent = 'Eventos nuevos → ' + (writable.find(calendar => calendar.id === state.settings.calendarID)?.title || 'Destino no disponible');
     select.disabled = !state.settings.calendarEnabled || !writable.length;
     $('calendar-selection').hidden = !state.settings.calendarEnabled;
     const upcoming = getUpcoming();

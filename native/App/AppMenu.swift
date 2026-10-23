@@ -28,13 +28,15 @@ extension AppDelegate {
         let edit = NSMenu(title: "Edición")
         editItem.submenu = edit
         for (title, action, key) in [
-            ("Deshacer", "undo:", "z"), ("Cortar", "cut:", "x"), ("Copiar", "copy:", "c"), ("Pegar", "paste:", "v"),
+            ("Deshacer", "undoCalendarOrText:", "z"), ("Cortar", "cut:", "x"), ("Copiar", "copy:", "c"), ("Pegar", "paste:", "v"),
             ("Seleccionar todo", "selectAll:", "a"),
         ] {
             edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
         }
         NSApp.mainMenu = bar
     }
+    @objc func undoCalendarOrText() { bridge.undoCalendarOrText() }
+
     func chooseMusicFiles() {
         guard options.filePanelsAllowed else { return }
         showWindow()

@@ -9,13 +9,16 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="sound/youtube-library.css">
   <link rel="stylesheet" href="calendar/agenda.css">
+  <link rel="stylesheet" href="shared/navigation.css">
+  <link rel="stylesheet" href="calendar/schedule.css">
 </head>
 <body>
   <div class="app">
     <header>
       <div class="today"><span id="today-text">Hoy 0 min</span><div class="progress-line small" aria-hidden="true"><span id="today-bar"></span></div></div>
-      <nav aria-label="Vista principal"><button id="session-tab" hidden aria-current="page">Volver a sesión</button><button id="progress-tab" aria-current="false">Historial</button><details id="app-menu"><summary aria-label="Más opciones">⋯</summary><div class="app-menu-panel"><label class="sr-only" for="appearance-choice">Apariencia</label><select id="appearance-choice" title="Apariencia"><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select><button id="upcoming-refresh" type="button">Actualizar calendario</button><span id="calendar-sync-status" role="status"></span><fieldset id="calendar-visible"><legend>Calendarios visibles</legend><div id="calendar-visible-choices"></div></fieldset><div id="event-overrides"></div></div></details></nav>
+      <nav aria-label="Vista principal"><div class="view-selector"><button id="session-tab" aria-current="page" title="Sesión (⌘1)">Sesión</button><button id="progress-tab" aria-current="false" title="Historial (⌘2)">Historial</button><button id="calendar-tab" aria-current="false" title="Calendario (⌘3)">Calendario</button></div><details id="app-menu"><summary aria-label="Más opciones">⋯</summary><div class="app-menu-panel"><label class="sr-only" for="appearance-choice">Apariencia</label><select id="appearance-choice" title="Apariencia"><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select><button id="upcoming-refresh" type="button">Actualizar calendario</button><span id="calendar-sync-status" role="status"></span></div></details></nav>
     </header>
+    <button id="session-mini" type="button" hidden aria-label="Volver a la sesión activa"><span id="session-mini-time"></span><span id="session-mini-title"></span><span>Volver a Sesión</span></button>
     <main id="session-view">
       <form id="session-form">
         <label class="sr-only" for="objective">Objetivo de la sesión (opcional)</label>
@@ -84,6 +87,17 @@
       <div id="history"></div>
       <button id="history-more" type="button" hidden>Ver anteriores</button>
     </main>
+    <main id="calendar-view" hidden aria-label="Calendario">
+      <div class="schedule-toolbar"><h1 id="schedule-title"></h1><div class="schedule-navigation"><button id="schedule-prev" type="button" aria-label="Periodo anterior">‹</button><button id="schedule-today" type="button">Hoy</button><button id="schedule-next" type="button" aria-label="Periodo siguiente">›</button></div></div>
+      <div class="schedule-tools"><div id="schedule-modes" role="group" aria-label="Vista de calendario" hidden><button type="button" data-mode="day" aria-pressed="true">Día</button><button type="button" data-mode="week" aria-pressed="false">Semana</button></div><button id="schedule-new" type="button">Nuevo bloque</button><button id="schedule-undo" type="button" title="Deshacer (⌘Z)" disabled>Deshacer</button><details id="schedule-calendars"><summary>Calendarios</summary><div class="schedule-calendars-panel"><fieldset id="calendar-visible"><legend>Calendarios visibles</legend><div id="calendar-visible-choices"></div></fieldset><div id="event-overrides"></div></div></details><button id="schedule-refresh" type="button" aria-label="Actualizar calendario">Actualizar</button></div>
+      <p id="schedule-status" role="status" aria-live="polite"></p>
+      <section id="schedule-conflict" hidden aria-label="Conflicto de calendario"><p id="schedule-conflict-message"></p><div><button id="conflict-calendar" type="button">Mantener lo del Calendario</button><button id="conflict-deepwork" type="button">Aplicar lo de Deep Work</button></div></section>
+      <p id="schedule-empty" hidden>No hay bloques en este periodo. Crea uno con Nuevo bloque o arrastra en una hora libre.</p>
+      <div id="schedule-scroll"><div class="schedule-timeline"><div class="schedule-hours" aria-hidden="true"><span>00:00</span><span>01:00</span><span>02:00</span><span>03:00</span><span>04:00</span><span>05:00</span><span>06:00</span><span>07:00</span><span>08:00</span><span>09:00</span><span>10:00</span><span>11:00</span><span>12:00</span><span>13:00</span><span>14:00</span><span>15:00</span><span>16:00</span><span>17:00</span><span>18:00</span><span>19:00</span><span>20:00</span><span>21:00</span><span>22:00</span><span>23:00</span></div><div id="schedule-days"></div></div></div>
+      <p id="schedule-drag-preview" role="status" hidden></p>
+      <p id="schedule-announcement" class="sr-only" aria-live="polite" aria-atomic="true"></p>
+    </main>
+    <div id="event-editor" popover="auto" role="dialog" aria-labelledby="event-heading" aria-describedby="event-reason"><form id="event-form"><div class="event-heading"><h2 id="event-heading">Editar bloque</h2><button id="event-close" type="button" aria-label="Cerrar edición">Cerrar</button></div><p id="event-reason"></p><label for="event-title">Título</label><input id="event-title" required maxlength="180" autocomplete="off"><label for="event-start">Inicio</label><input id="event-start" type="datetime-local" required><label for="event-end">Final</label><input id="event-end" type="datetime-local" required><label id="event-scope-label" for="event-scope">Repetición<select id="event-scope"><option value="thisEvent">Solo este</option><option value="futureEvents">Este y los siguientes</option></select></label><label id="event-kind-label" for="event-kind">Clasificar la serie<select id="event-kind"><option value="deep">Profundo</option><option value="shallow">Superficial</option><option value="hidden">Ocultar en Deep Work</option></select></label><p id="event-feedback" role="status" aria-live="polite"></p><div class="event-actions"><button id="event-save" type="submit">Guardar</button><button id="event-delete" type="button">Eliminar…</button></div><div id="event-delete-confirm" hidden><p>¿Eliminar este bloque? Puedes deshacer con ⌘Z.</p><button id="event-delete-yes" type="button">Eliminar bloque</button><button id="event-delete-cancel" type="button">Cancelar</button></div><button id="event-start-block" type="button">Empezar este bloque</button></form></div>
     <footer id="status-bar">
       <div class="sound">
         <button id="sound-toggle" type="button" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><path id="sound-icon" d="M7 4.5 15 10l-8 5.5Z"/></svg><span id="sound-name">Ruido marrón</span></button>

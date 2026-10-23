@@ -296,3 +296,25 @@ Foundation de escritura y movimiento a permisos/invitados y versiones obsoletas.
 emulado, sin eliminar escenarios F1/F2. Query y preparación se aíslan también en
 Node. Solo fixtures: no invitados reales, recurrencias de proveedor o entrega a
 Google; VoiceOver y teclado global no ejercitados por la ventana oculta.
+
+
+### Calendario F4
+
+`tests/unit/schedule.test.js` cubre rango local/DST, combinación sin duplicados,
+permisos de lectura, tiempos efectivos al ampliar/recortar, índices al borrar,
+Deshacer, rechazo de tramos abiertos/obsoletos/solapados y rollback de persistencia.
+`calendar-sync.test.js` añade aislamiento de las tres consultas ante notificaciones.
+`native-policy` usa CalendarOccurrence real para versiones, invitados y marcadores.
+`calendar-ui` conserva F3 y añade schedule-ui: CRUD/teclado/confirmación/Deshacer,
+menú Edición vía adaptador nativo, arrastre sintético de hueco, recurrencia futura,
+conflicto con las dos elecciones y mini-reloj activo en Historial/Calendario.
+La matriz calendar-appearance añade día estrecho claro, semana ancha oscura,
+popover, invitados de solo lectura, activo y conflicto. El único cambio de tamaño
+lo solicita el fixture `verifyLifecycle`, nunca la navegación de producto.
+
+Toda interacción se ejecuta en WKWebView real oculto, con estado/calendario aislados,
+sonido silenciado y sin entrada global. PointerEvents y KeyboardEvents son sintéticos;
+no acreditan un arrastre físico ni VoiceOver. EventKit/Google, permisos reales,
+excepciones complejas de recurrencia y reinicio entre edición y Deshacer quedan
+fuera de estos fixtures. La restauración de borrado recurrente recrea los campos
+propios y las reglas futuras, no garantiza conservar IDs externos del proveedor.

@@ -1,3 +1,6 @@
+import { createScheduleController } from './calendar/schedule-controller.js';
+import { createScheduleView } from './calendar/schedule-view.js';
+import { createSegmentActions } from './session/segment-actions.js';
 import { createStateAccess } from './state/access.js';
 import { createCalendarLedger } from './calendar/calendar-ledger.js';
 import { createProgressActions } from './progress/progress-actions.js';
@@ -64,7 +67,7 @@ function sendNative(remaining, today) {
   );
 }
 
-const navigation = createNavigationView({ render: () => render() });
+const navigation = createNavigationView({ render: () => render(), onCalendar: () => { void scheduleController.refresh(); } });
 const { view } = navigation;
 const youtubeLibrary = createYouTubeLibrary({ state: access.sound, persist, offerUndo,
   requestAudio: (...args) => requestAudio(...args), refresh: () => renderYouTube() });
@@ -130,6 +133,7 @@ const {
 const preparation = createSessionPreparation({ getSettings: () => access.view.settings,
   getUpcoming: () => calendarClient.getUpcoming(), refreshUpcoming: () => calendarClient.refreshUpcoming(),
   getAgenda: () => calendarClient.getAgenda(), refreshAgenda: () => calendarClient.readRange(),
+  getSchedule: () => calendarClient.getSchedule(), refreshSchedule: () => calendarClient.readSchedule(),
   isActive: () => Boolean(state.active) });
 const preparationView = createPreparationView({ preparation, state: access.view,
   getUpcoming: () => calendarClient.getUpcoming(), refresh: () => render(),
@@ -143,7 +147,7 @@ const calendarClient = createCalendarClient({
   bridge,
   persist,
   calendarNotice,
-  renderCalendar: () => { renderCalendar(); agendaView.render(); overlapView.render(); if (!state.active) render(); },
+  renderCalendar: () => { renderCalendar(); agendaView.render(); overlapView.render(); scheduleView.render(); if (!state.active) render(); },
   clearFailureNotice
 });
 const agendaView = createAgendaView({ state: access.view,
@@ -154,6 +158,21 @@ const agendaView = createAgendaView({ state: access.view,
     if (!request) return;
     if (request.error) { notify(request.error); return; }
     sessionActions.start(event.title, request); $('agenda').open = false; $('pause').focus({preventScroll:true});
+  } });
+const segmentActions = createSegmentActions({ state: access.session, persist,
+  sync: () => calendarClient.syncCalendar(), changed: () => render() });
+const scheduleController = createScheduleController({ client: calendarClient,
+  editSegment: segmentActions.edit, undoSegment: segmentActions.undo,
+  changed: () => scheduleView.render() });
+const scheduleView = createScheduleView({ state: access.view, controller: scheduleController,
+  getQuery: calendarClient.getSchedule, getSyncStatus: calendarClient.getSyncStatus,
+  getConflicts: calendarClient.getConflicts, resolveSyncConflict: calendarClient.resolveSyncConflict,
+  overrideEvent: calendarClient.overrideEvent, notify,
+  startEvent: async event => {
+    const request = await preparation.startRangeEvent(event);
+    if (!request) return;
+    if (request.error) { notify(request.error); return; }
+    view('session'); sessionActions.start(event.title, request); $('pause').focus({preventScroll:true});
   } });
 const overlapView = createOverlapView({ state: access.view, getContext: () => preparation.context(),
   moveOccurrence: (...args) => calendarClient.moveOccurrence(...args), refresh: () => render() });
@@ -195,7 +214,7 @@ const sessionActions = createSessionActions({
   preparationMinutes: () => preparation.durationMinutes(),
   onChange: (snapshot, clockOnly) => {
     const preparationChanged = preparationView.render();
-    agendaView.render(); overlapView.render();
+    agendaView.render(); overlapView.render(); scheduleView.render(); navigation.updateSession(snapshot);
     if (clockOnly && !preparationChanged) sessionView.renderClock(snapshot);
     else {
       sessionView.render(snapshot);
@@ -219,7 +238,7 @@ async function start() {
 const { pause, resume, finish } = sessionActions;
 sessionView.bindDuration();
 preparationView.bind();
-agendaView.bind(); overlapView.bind();
+agendaView.bind(); overlapView.bind(); scheduleView.bind();
 soundView.bind();
 document.addEventListener('keydown', (event) => {
   if (event.target === $('result') || event.repeat) return;
@@ -301,7 +320,9 @@ window.deepWork = {
   calendarChanged: calendarClient.calendarChanged,
   calendarRequest,
   syncCalendar,
-  configureCalendar
+  configureCalendar,
+  undoCalendarEdit: scheduleView.undoFromMenu,
+  schedule: scheduleController
 };
 calendarStartup();
 if (nativeAudio)

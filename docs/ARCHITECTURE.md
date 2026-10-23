@@ -19,6 +19,48 @@ como historial; sus APIs y valoraciones no describen necesariamente la versión 
 | Persistencia | `state/store.js`: loadState, persist, storageResult | Normalización inicial y documento persistido completo | Acuses FIFO, mismo formato JSON y recuperación existente |
 | Acceso al estado | `state/access.js`: createStateAccess | Define permisos por dueño; no guarda ni ejecuta efectos | Vistas de solo lectura, puertos de escritura acotados para acciones |
 
+### Calendario F4 — mapa vigente de edición, 23/10/2026
+
+- `calendar/schedule.js`: reglas puras de rango local (semana desde lunes),
+  combinación de tramos/eventos, lectura de permisos y movimientos. Elimina
+  duplicados por referencia/marcador sin convertir el calendario en dueño de tramos.
+- `calendar/schedule-controller.js`: fecha/modo/ancho, intención de edición,
+  conflicto y último recibo de Deshacer en memoria. Consume puertos inyectados;
+  no importa Sesión. `schedule-view.js` representa listas por día y emite intenciones,
+  conserva editor/foco y traduce gestos a fechas. `schedule.css` contiene su superficie.
+- `calendar-client.js` conserva tres consultas/revisiones independientes:
+  upcoming/preparación, agenda hoy/mañana y schedule/rango visible. Las notificaciones
+  del almacén releen las tres solo si fueron solicitadas; las dos primeras nunca
+  reciben la semana de la pestaña. No retiene objetos EventKit entre solicitudes.
+- `session/segment-actions.js`: dueño de edición de intervalos cerrados, objetivo,
+  tiempo efectivo y tombstones `removed`. Persiste con rollback antes de sincronizar;
+  su Deshacer conserva las referencias escritas más recientes. No importa Calendario.
+  Los índices permanecen estables: no se renumeran marcadores al borrar un tramo.
+- `calendar-ledger.js`: sigue limitado a metadatos pending/attempt/ref/conflict y
+  compensaciones. Expone conflictos de registros y borrados y acepta la versión
+  externa elegida explícitamente. Mantener Calendario reconoce esa versión y deja
+  el intervalo local de Sesión intacto; Aplicar Deep Work reintenta por el ledger.
+- `CalendarOccurrence.swift`: política Foundation compartida por EventKit/fixture,
+  campos validados, guarda de propiedad/sin invitados, rechazo de marcadores de
+  Sesión y comparación estricta de `occurrenceKey`/`expectedVersion`.
+  `occurrenceKey = eventID + @ + originalStart`; originalStart procede de la fecha
+  de ocurrencia de EventKit (o inicio), no del texto del título. Version incluye
+  campos escritos, modificación y permiso. Las lecturas exponen recurrencia,
+  última modificación, editable y ownedWithoutGuests.
+- CRUD `createOccurrence`/`updateOccurrence`/`deleteOccurrence` usa `fields`,
+  `expectedVersion` y `scope:thisEvent|futureEvents`; crea en calendarID destino.
+  Swift resuelve la ocurrencia de nuevo y aplica la guarda en cada escritura,
+  también en borrados de sincronización. `undoOccurrence` consume un token efímero:
+  inverso con nueva comparación; al restaurar un borrado no sobrescribe un evento
+  reaparecido. Solo conserva copias de campos/reglas, no un EKEvent obsoleto.
+- `shared/navigation-view.js` posee navegación y mini-reloj. Main compone puertos
+  y `window.deepWork.schedule`/`undoCalendarEdit`. Edición → Deshacer usa WebBridge
+  y vuelve a la cadena estándar de texto cuando el calendario no consume la acción.
+
+Invalidación y grupos se consumen de verification/contracts.py. Las guardas
+registran los nuevos módulos puros y conservan las 168 instancias históricas,
+las adiciones F2/F3 y las nuevas seis variantes visuales más schedule-ui.
+
 ### Calendario F1 — 23/10/2026
 
 `calendarID` conserva el destino de escritura, ledger y contratos anteriores.
@@ -486,5 +528,5 @@ acepta kind como dato sin importar Calendario. main compone estos puertos.
 emite `moveOccurrence`. El puente JS/Swift transporta evento esperado e inicio/fin;
 nativo resuelve identidad+ocurrencia, compara fechas/título/notas, comprueba
 organizador/invitados/permiso actuales y escribe `.thisEvent`, conservando duración.
-Los tramos Deep Work no pasan por este comando. F4 reutilizará readRange, con su
-estado independiente; las ediciones de tramos deberán ir por Sesión/ledger.
+Los tramos Deep Work no pasan por este comando. F4 reutiliza el transporte de lectura con `readSchedule` y estado independiente;
+las ediciones de tramos pasan por Sesión/ledger.

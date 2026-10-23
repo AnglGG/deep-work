@@ -25,6 +25,7 @@ App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
 | Cambio | Entrada y contrato | Comprobación inicial |
 |---|---|---|
 | Foco/reunión, preparación e inicio planificado | `calendar/session-preparation.js` valida el plan y entrega `{minutes, plannedEvent}`; `session/preparation-view.js` solo representa/intenta acciones | `tests/unit/session-preparation.test.js`, grupos `calendar-ui` + `calendar-planning` |
+| Pestaña Calendario y edición | `calendar/schedule-controller.js` posee rango, conflicto y recibo de deshacer; `schedule-view.js` solo emite intenciones; `session/segment-actions.js` posee cambios de tramos cerrados; `shared/navigation*` selector y mini-reloj | `schedule.test.js`, `calendar-ui`, `calendar-appearance`; contratos en `verification/contracts.py` |
 | Inicio/pausa/cierre/deshacer | `session/session-actions.js` recibe duración normalizada y efectos; no importa política de Calendario | `tests/unit/session-actions.test.js`, `core` + `calendar` si hay sincronización |
 | Dial/teclado/duración | `session/session-view.js` conserva input/teclado y entrega borrador/selección a `dial-renderer.js`; `duration-dial*` conserva gestos | `duration-editor.test.js`, `premium-dial`, `custom`, `stopwatch`, apariencia afectada |
 | Borrado/deshacer/meta | `progress/progress-actions.js`, estado `access.progress`; vista sin escrituras | `state-access.test.js`, `core` + `calendar` |
@@ -35,7 +36,7 @@ App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
 No añadas lógica de preparación en `main.js`: construye y conecta módulos.
 La coordinación de render entre dominios vive allí: ninguna vista renderiza
 Calendario, Sonido o Historial por encargo de otra funcionalidad.
-El cliente de Calendario posee sus ajustes, visibilidad y estados independientes de preparación y agenda (`readRange`); su vista solo emite acciones.
+El cliente de Calendario posee sus ajustes, visibilidad y estados independientes de preparación, agenda (`readRange`) y pestaña (`readSchedule`); su vista solo emite acciones.
 `calendarID` sigue siendo el destino de escritura; `calendarVisibleIDs` selecciona
 lecturas y preparación (todos los visibles, también de solo lectura). La ausencia
 de lista migra al destino, una lista vacía es intencional. `CalendarHandling.onChange`
