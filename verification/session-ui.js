@@ -21,7 +21,33 @@ try {
   const paused=deepWork.state.active;$('objective').focus();deepWork.tick();
   check('A paused render keeps the same active block',deepWork.state.active===paused);
   $('pause').click();check('Resume returns to running',deepWork.state.active.phase==='running');
-  // This isolated smoke leaves a paused session; persistence/recovery stay in core.
   $('pause').click();deepWork.state.settings.minutes=original;
+  // Calendar preparation must accept the same visible kind selector before Start.
+  $('finish').click();
+  for(let i=0;i<150&&!$('add-note');i++)await new Promise(resolve=>setTimeout(resolve,20));
+  check('The free session is saved before preparing a plan',Boolean($('add-note')));
+  const now=Date.now(),iso=minutes=>new Date(now+minutes*60000).toISOString();
+  const plan={eventID:'kind-plan',externalID:'kind-series',calendarID:'google',title:'Bloque de prueba',isOwn:true,notes:'',start:iso(0),end:iso(45)};
+  await deepWork.calendarRequest('fixture',{values:{plannedEvents:{'kind-plan':plan}}});
+  $('upcoming-refresh').click();
+  for(let i=0;i<150&&($('upcoming').hidden||$('upcoming-refresh').disabled);i++)await new Promise(resolve=>setTimeout(resolve,20));
+  check('Session shows a prepared calendar block before Start',!$('upcoming').hidden&&!deepWork.state.active);
+  const superficial=document.querySelector('#work-kind [data-kind=shallow]'),preference=deepWork.state.settings.kind;
+  const rect=superficial.getBoundingClientRect(),x=rect.x+rect.width/2,y=rect.y+rect.height/2;
+  const hit=document.elementFromPoint(x,y);
+  check('Superficial is the pointer target and is enabled before Start',hit===superficial&&!superficial.disabled);
+  hit.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1,button:0,clientX:x,clientY:y}));hit.click();
+  check('Prepared click selects Superficial without changing the free preference',superficial.getAttribute('aria-pressed')==='true'&&deepWork.state.settings.kind===preference);
+  document.querySelector('#work-kind [data-kind=deep]').click();
+  check('Prepared selection can return to Profundo',document.querySelector('#work-kind [data-kind=deep]').getAttribute('aria-pressed')==='true');
+  superficial.click();$('upcoming-refresh').click();
+  for(let i=0;i<150&&$('upcoming-refresh').disabled;i++)await new Promise(resolve=>setTimeout(resolve,20));
+  check('Calendar refresh preserves Superficial',superficial.getAttribute('aria-pressed')==='true'&&!superficial.disabled);
+  document.querySelector('[data-minutes="25"]').click();
+  check('Custom duration keeps the planned kind and selection enabled',superficial.getAttribute('aria-pressed')==='true'&&!superficial.disabled);
+  $('start').click();for(let i=0;i<150&&!deepWork.state.active;i++)await new Promise(resolve=>setTimeout(resolve,20));
+  check('Start uses the selected superficial kind and preserves the calendar link',deepWork.state.active?.kind==='shallow'&&deepWork.state.active.plannedEvent?.eventID===plan.eventID);
+  check('Running still locks the kind selector',[...$('work-kind').children].every(button=>button.disabled));
+  $('pause').click();
   return {passed:true,checks};
 }catch(error){return {passed:false,checks,error:String(error)};}

@@ -134,6 +134,8 @@ const preparation = createSessionPreparation({ getSettings: () => access.view.se
   getUpcoming: () => calendarClient.getUpcoming(), refreshUpcoming: () => calendarClient.refreshUpcoming(),
   getAgenda: () => calendarClient.getAgenda(), refreshAgenda: () => calendarClient.readRange(),
   getSchedule: () => calendarClient.getSchedule(), refreshSchedule: () => calendarClient.readSchedule(),
+  setFreeKind: value => sessionActions.setKind(value),
+  overrideEvent: (...args) => calendarClient.overrideEvent(...args),
   isActive: () => Boolean(state.active) });
 const preparationView = createPreparationView({ preparation, state: access.view,
   getUpcoming: () => calendarClient.getUpcoming(), refresh: () => render(),
@@ -187,12 +189,13 @@ const sessionView = createSessionView({
   getSnapshot: () => sessionActions.snapshot(),
   setMinutes: value => sessionActions.setMinutes(value),
   setMode: value => sessionActions.setMode(value),
-  setKind: value => sessionActions.setKind(value),
+  setKind: preparation.setKind,
   refresh: () => render(),
   persist,
   notify,
   start: (...args) => start(...args),
   getPreparation: () => preparation.durationMinutes(),
+  getPreparedKind: preparation.kind,
   detachDuration: () => preparation.detachDuration(),
   haptic: kind => bridge.haptic(kind)
 });

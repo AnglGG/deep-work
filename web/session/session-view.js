@@ -19,6 +19,7 @@ export function createSessionView({
   start,
   haptic,
   getPreparation = () => null,
+  getPreparedKind = () => null,
   detachDuration = () => {}
 }) {
   const todayDuration = ms => hm(ms) + (ms >= 3600000 && Math.floor(ms / 60000) % 60 ? ' min' : '');
@@ -97,9 +98,11 @@ export function createSessionView({
       button.setAttribute('aria-pressed', String(button.dataset.mode === document.body.dataset.mode));
       button.disabled = active;
     }
+    const preparedKind = getPreparedKind();
+    $('work-kind').title = preparedKind ? 'Clasificar la serie del bloque del calendario' : '';
     for (const button of $('work-kind').querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.kind === workKind(getPreparation() ? 'deep' : state.settings.kind).id));
-      button.disabled = active || Boolean(getPreparation());
+      button.setAttribute('aria-pressed', String(button.dataset.kind === workKind(activeSession?.kind ?? preparedKind ?? state.settings.kind).id));
+      button.disabled = active;
     }
     document.body.dataset.active = String(active);
     document.body.dataset.phase = activeSession?.phase || 'ready';

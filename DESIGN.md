@@ -404,3 +404,13 @@ suma tiempo efectivo, acortarlo solo lo limita. Borrar conserva el índice del
 marcador como tombstone y Deshacer recupera el tramo. Nunca se envían estos cambios
 por el CRUD genérico de eventos. Las sesiones antiguas sin tramos conservan su
 historial y no se expanden artificialmente para ofrecer edición.
+
+
+## Selección de tipo antes de empezar — 23/10/2026
+
+Corrección local en modo Operate: Profundo/Superficial permanece seleccionable
+antes de empezar, también con un bloque de calendario preparado y con duración
+personalizada o Cronómetro. En ese contexto representa y clasifica la serie del
+bloque, igual que Agenda/Calendario; el tooltip lo explica. Iniciar conserva el
+vínculo y usa la clasificación seleccionada. Sin plan, conserva la preferencia
+libre. En marcha sigue bloqueado. Sin cambios de geometría, estilos ni tokens.

@@ -2957,3 +2957,116 @@ Medidor de cierre: /Users/angelgallegogueto/.t3/usage-audits/deepwork-f4-release
 Ventana compartida, sin atribución individual ni suma de fases solapadas. Passed
 solo certificará preparación de bundle firmado; instalación pendiente de revisión
 del padre, sin nueva aprobación humana. No push ni instalación en este encargo.
+
+## Selección Superficial en Sesión antes de empezar — 23/10/2026
+
+Inicio UTC 2026-10-23T17:26:17Z. Responsable GPT-6.1 Sol, sin subdelegación.
+Reporte aclarado: pantalla Sesión antes de empezar. En release 0bf41f6, el clic
+hit-tested en WKWebView oculto funciona en reposo libre, pero getPreparation()
+deshabilita ambos botones con plan/duración preparado; aria-pressed fuerza deep.
+Cambiar solo disabled sería insuficiente: start revalida y usa el tipo del evento.
+Descartada superposición: elementFromPoint devuelve el propio botón. No se accedió
+a la app instalada, estado real, TCC/EventKit ni entrada global.
+
+Contrato: Preparación posee kind/setKind y enruta a los puertos ya existentes de
+clasificación de serie o preferencia libre; Calendario conserva calendarOverrides,
+Sesión conserva settings.kind. La vista recibe valores/callbacks. Plan, duración
+y clasificación permanecen independientes; activo conserva bloqueo. Main solo
+conecta. Tooltip indica clasificación de serie. Mapa actualizado en ARCHITECTURE.
+
+Primer bucle: diagnóstico build/shallow-diagnostic/selection.js en la exportación
+0bf41f6. Reposo libre verde; preparado rojo exacto. Matriz exploratoria final:
+build/shallow-diagnostic/matrix-settled/matrix.json, 27 checks verdes; también
+confirmó clasificación de evento recurrente e Historial. Tres intentos previos
+corrigieron setup del diagnóstico (abrir Editar sesión y esperar acuses), no
+producto. Selects nativos se ejercitaron por change; no se acredita su popup.
+
+Baseline único afectado: check.sh --base HEAD --group session-ui, run
+20261023-172739-763066-e2ace8e9, 191 checks, 5,47 s, verde. Dos intentos de CLI
+anteriores no ejecutaron grupos (--group/--quick incompatibles; exportación sin
+rama main); no se cuentan como evidencia. Snapshot build/shallow-selection-baseline.json.
+Regresión de interacción integrada en session-ui: verify.sh session-ui rojo en
+20261023-173131-588970-3492ce68 (botón no habilitado); mismo recorrido con fix verde
+en 20261023-173216-274684-cfcab536, 16 checks, 3,06 s total/1,44 s grupo.
+Unitarias preparación: 9/9 verdes. Variantes posteriores cubren vuelta a profundo,
+refresh y duración personalizada; unitarias cubren cronómetro, descarte y activo.
+Clics DOM con hit test y PointerEvent en WKWebView real, sin eventos globales;
+no equivale a ratón humano trusted ni prueba EventKit real.
+
+Impeccable context, craft-floor y polish consultados/aplicados al ajuste Operate;
+composición y tokens existentes conservados; detector [] sobre session-view.js.
+Cierre, revisión de renders, recibo y medidor: pendientes en la exportación propia.
+La composición main.js exige ampliar por el mapa existente; no se relaja el selector.
+Ventana de consumo compartida sin atribución individual. Medidor al cierre:
+/Users/angelgallegogueto/.t3/usage-audits/deepwork-shallow-selection.json.
+
+## CPU nativa — notch sin arco, 23/10/2026
+
+Bloque propio CPU sobre 0bf41f6, base de tarea conservada en
+build/cpu-20261023-task-baseline.json. Ángel autorizó priorizar mínimo consumo y
+retirar el arco; no instalación ni reinicio. Guardas previas revisadas como SHIP
+por deepwork-cpu-review-20261023-1. Archivos propios: Notch/StatusBar,
+verification/notch-updates.*, integración mínima en runner.py y esta sección/DESIGN.
+
+Ensayo nuevo: no se repitieron .95/.12. Comparación intercalada (A/B, B/A, A/B),
+colapsado y expandido por separado, producción Swift real,480 renders/40 estados
+en8s con plazos absolutos y warmup2s. Medianas CPU de proceso: sin interpolación
+2,281s→sin arco0,428s recogido; 8,024s→1,902s expandido. La variante sin arco
+además conserva progress como dato no publicado: evita invalidaciones5Hz cuando
+el valor no tiene representación visual. Fuente final coincide SHA256 con la
+candidata medida; todas las muestras/jitter en no-arc/results.json. No extrapolar
+al consumo total instalado. El benchmark offscreen no acredita presentación
+animada, WindowServer ni YouTube real; el intento previo de vídeo congelaba
+frames con interpolación y no se usa como evidencia visual.
+
+Implementación: elimina Dial/código de dibujo e interpolación, retira ala izquierda
+recogida manteniendo anclaje físico y clock/controles expandidos. Conserva los
+observadores y timer80ms necesario para hover/click-through; se detiene oculto.
+El reloj nativo y YouTube no se modifican. La regresión específica pasa31/31,
+incluidos no publicar progreso, pausa/reanudación y anclaje normal/largo/sin notch.
+Las transformaciones de prueba exigen exactamente una coincidencia, incluida la
+supresión de preferencias; una mutación manual confirma rechazo previo a compilar.
+La regresión se incorpora a notch-snapshots, sin benchmark ni reacquirir el lock
+del runner, exclusivamente desde su snapshot inmutable. No se rebaja selector,
+cobertura ni presupuesto unitario.
+
+Cierre, renders y tiempos: se completan en la misma sección tras la pasada final.
+Evidencia detallada en build/cpu-20261023/no-arc/; fallo anterior de firma por nombre
+Unicode conservado en cpu-20261023/build-force.log. Identidad posterior por huella
+E4695073F775690454F0783D09B5590069349060 (Apple Development Ángel Gallego).
+
+
+Cierre observado: quick afectado exportado contra main=0bf41f6 en run
+20261023-173428-768881-c61e7b22, 424 checks verdes, 16,85 s (session-ui 19).
+Matrices de Calendario: 20261023-173457-616953-fdf46882, 1156 checks verdes,
+190,83 s total/188,52 s grupo. Cuatro capturas adicionales de clic preparado,
+claro/oscuro × normal/compacto, 7 checks cada una, en diagnosis/final-* del
+artefacto. Revisión propia de renders: tipo visible, seleccionado y habilitado;
+reloj, CTA y composición existentes conservados. No es una auditoría visual global.
+
+Revisión registrada en build/reviews/shallow-selection.json. Primer intento sin
+--base no encontró cambios porque el código ya estaba committed; la captura fue
+rechazada por no pertenecer al alcance vacío, sin iniciar grupos costosos. Se
+corrigió --base main al registrar revisión; no se repitieron las matrices.
+Puerta final check.sh SIN flags: 20261023-173845-757917-4eeba893, 2186 checks,
+269,70 s, passed/snapshotUnchanged/sourcesUnchanged true; deliveryReady true.
+Ejecutó 21 grupos y conservó siete de quick/visual por hashes compatibles.
+La ampliación se debe a main.js compartido; no se añadió una completa manual.
+Los tiempos se informan por pasada, sin sumar fases concurrentes ni atribuir ahorro.
+
+Exportación propia git archive en
+/Users/angelgallegogueto/.t3/release-artifacts/deepwork-shallow-selection-20261023/.
+release.json enlaza recibo, commit final, hashes de fuente/bundle, firma e instalador.
+No instalado: pendiente de revisión del padre, con autorización de instalación ya
+existente. Script instalable preparado y comprobado sintácticamente, no ejecutado.
+App instalada/proceso/estado real intactos. Se restauró la exportación de prueba
+0bf41f6 tras el diagnóstico y se comprobaron todos sus hashes de bundle originales.
+Ajeno conservado: Notch/StatusBar, notch-updates.py/.swift y un cambio posterior
+sin commit en verification/runner.py; ninguno se exporta en esta release.
+
+Medidor local ejecutado una vez, retorno 0, result passed, ventana
+2026-10-23T17:26:17Z → 2026-10-23T17:43:36Z. JSON:
+/Users/angelgallegogueto/.t3/usage-audits/deepwork-shallow-selection.json.
+Ventana compartida (tres sesiones Codex); cifras sin atribución individual.
+Resultado: corrección preparada y verificada; no acredita clic trusted humano,
+EventKit/Google/TCC ni popup nativo. Retrabajo tras entrega pendiente del padre.

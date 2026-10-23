@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createSessionPreparation } = require('../../web/calendar/session-preparation.js');
+const { setEventOverride } = require('../../web/calendar/calendar.js');
 
 function fixture() {
   const settings = { calendarID: 'work', minutes: 50, mode: 'timer' };
@@ -105,4 +106,38 @@ test('agenda can start a later visible meeting with its series kind after revali
   const request = await f.preparation.startEvent(later);
   assert.equal(request.plannedEvent.eventID, 'later'); assert.equal(request.kind, 'shallow'); assert.equal(request.minutes, 30);
   f.active(true); assert.equal(f.preparation.startEvent(later), null);
+});
+
+
+test('prepared kind selection classifies the plan independently of duration and free preference', async () => {
+  const settings = { calendarID: 'work', minutes: 50, mode: 'timer', kind: 'deep', calendarOverrides: {} };
+  const event = { eventID: 'plan', calendarID: 'work', isOwn: true, title: 'Plan',
+    start: '2026-10-21T15:45:00Z', end: '2026-10-21T16:40:00Z' };
+  let active = false;
+  const preparation = createSessionPreparation({ getSettings: () => settings,
+    getUpcoming: () => ({status:'ready',events:[event]}), refreshUpcoming: async () => {},
+    isActive: () => active, clock: () => Date.parse('2026-10-21T16:00:00Z'),
+    overrideEvent: (plan, kind) => { settings.calendarOverrides = setEventOverride(settings.calendarOverrides, plan, kind); },
+    setFreeKind: kind => { settings.kind = kind; return true; } });
+  assert.equal(preparation.kind(), 'deep');
+  assert.equal(preparation.setKind('shallow'), true);
+  assert.equal(preparation.kind(), 'shallow');
+  assert.equal(settings.kind, 'deep');
+  assert.equal((await preparation.requestStart()).kind, 'shallow');
+  preparation.detachDuration();
+  assert.equal(preparation.durationMinutes(), null);
+  assert.equal(preparation.kind(), 'shallow');
+  assert.equal(preparation.setKind('deep'), true);
+  settings.mode = 'stopwatch';
+  assert.equal(preparation.setKind('shallow'), true);
+  assert.equal((await preparation.requestStart()).kind, 'shallow');
+  active = true;
+  assert.equal(preparation.setKind('deep'), false);
+  assert.equal(preparation.setKind('hidden'), false);
+  assert.equal(preparation.kind(), 'shallow');
+  active = false;
+  preparation.dismiss();
+  assert.equal(preparation.kind(), null);
+  assert.equal(preparation.setKind('shallow'), true);
+  assert.equal(settings.kind, 'shallow');
 });
