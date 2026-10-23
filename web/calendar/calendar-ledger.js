@@ -18,7 +18,8 @@ export function createCalendarLedger(state) {
     return value;
   }
   const signature = value => JSON.stringify([value.startedAt, value.endedAt, value.segmentOpen,
-    value.sessionSummary, value.result, value.quality]);
+    value.sessionSummary, value.result, value.quality, value.objective, value.elapsedMs,
+    value.sessionSummary ? value.sessionElapsedMs : null, value.segmentIndex, value.plannedEvent]);
   function expand(record, deleting = false) {
     if (!record.segments?.length) return [record]; // Legacy sessions are never backfilled.
     return record.segments.flatMap((segment, index) => {
@@ -98,8 +99,9 @@ export function createCalendarLedger(state) {
       const segment = record?.segments?.[entry.index] || record;
       if (!segment?.calendarConflict) return false;
       const reference = { ...(segment.calendarEvent || record.calendarEvent), eventID: event.eventID, externalID: event.externalID, calendarID: event.calendarID,
+        occurrenceKey: event.occurrenceKey, originalStart: event.originalStart,
         writtenStart: event.start, writtenEnd: event.end, writtenTitle: event.title, writtenNotes: event.notes || '' };
-      segment.calendarEvent = reference; delete segment.calendarAttempt; delete segment.calendarConflict;
+      segment.calendarEvent = reference; segment.calendarAccepted = keepCalendar; delete segment.calendarAttempt; delete segment.calendarConflict;
       if (keepCalendar) {
         // Keep the external version acknowledged. Session intervals remain owned by Session.
         segment.calendarPending = false;
@@ -131,7 +133,7 @@ export function createCalendarLedger(state) {
       const current = records().find(item => item.id === record.id);
       const segment = current?.segments?.[index];
       if (!segment) return;
-      segment.calendarEvent = event;
+      segment.calendarEvent = event; delete segment.calendarAccepted;
       segment.calendarPending = signature(payload(current, segment, index)) !== operation.signature;
       if (index === 0) current.calendarEvent = event; // legacy consumers/read models
       updatePending(current);

@@ -71,6 +71,31 @@ try {
  $('event-title').value='Serie revisada';$('event-scope').value='futureEvents';$('event-save').click();await until(()=>Boolean(button('Serie revisada')));
  check('Future scope edits later occurrences',(await request('inspect')).plannedEvents.later.title==='Serie revisada');
  $('schedule-undo').click();await until(()=>Boolean(button('Mi intención')));check('Undo restores future scope',(await request('inspect')).plannedEvents.later.title==='Mi intención');
+ // A finite five-occurrence fixture exposes an exact three-occurrence tail receipt.
+ // This exercises the fixture receipt, not EventKit's recurrence-rule reconstruction.
+ const beforeLimited=(await request('inspect')).plannedEvents;
+ const limited=Object.fromEntries(Array.from({length:5},(_,index)=>['limited-'+index,{...one,eventID:'limited',externalID:'limited-series',seriesID:'limited-series',
+  recurrent:true,recurrenceCount:5,title:'Serie limitada',start:iso((index-2)*1440),end:iso((index-2)*1440+60)}]));
+ await request('fixture',{values:{plannedEvents:{...beforeLimited,...limited}}});
+ const limitedEvents=(await request('upcoming',{calendarID:'google',calendarVisibleIDs:['google'],start:iso(-2880),end:iso(4320)})).events;
+ const selected=limitedEvents.find(event=>event.eventID==='limited'&&event.start===iso(0));
+ const removedTail=await request('deleteOccurrence',{event:selected,expectedVersion:selected.version,scope:'futureEvents'});
+ let finite=(await request('inspect')).plannedEvents;
+ check('Finite series delete removes exactly the selected three-occurrence tail',!removedTail.error&&Object.keys(limited).filter(key=>finite[key]).length===2&&finite['limited-0']&&finite['limited-1']);
+ check('Finite deletion receipt restores without adding occurrences',!(await request('undoOccurrence',{undoToken:removedTail.undoToken})).error&&Object.keys((await request('inspect')).plannedEvents).filter(key=>key.startsWith('limited-')).length===5);
+ const updateTail=await request('updateOccurrence',{event:selected,expectedVersion:selected.version,scope:'futureEvents',fields:{title:'Cola editada',start:iso(15),end:iso(75)}});
+ finite=(await request('inspect')).plannedEvents;
+ check('Finite update changes only the three-occurrence tail',!updateTail.error&&finite['limited-1'].title==='Serie limitada'&&finite['limited-4'].title==='Cola editada'&&finite['limited-4'].start===iso(2895));
+ const afterLimitedUpdate=(await request('inspect')).plannedEvents;
+ const concurrentLimited=structuredClone(afterLimitedUpdate);concurrentLimited['limited-4'].title='Cambio externo posterior';
+ await request('fixture',{values:{plannedEvents:concurrentLimited}});
+ check('Fixture tail receipt rejects an external edit on a later occurrence',Boolean((await request('undoOccurrence',{undoToken:updateTail.undoToken})).error));
+ check('Rejected tail undo preserves the later external edit',(await request('inspect')).plannedEvents['limited-4'].title==='Cambio externo posterior');
+ await request('fixture',{values:{plannedEvents:afterLimitedUpdate}});
+ check('Finite update receipt is accepted',!(await request('undoOccurrence',{undoToken:updateTail.undoToken})).error);
+ finite=(await request('inspect')).plannedEvents;
+ check('Restored finite tail matches all five original occurrences',Object.entries(limited).every(([key,event])=>['start','end','title'].every(field=>finite[key][field]===event[field])));
+ await request('fixture',{values:{plannedEvents:beforeLimited}});
  // Week dragging can cross days without resizing the window on navigation.
  window.webkit.messageHandlers.verifyLifecycle.postMessage('wide');await wait(160);await deepWork.schedule.setMode('week');
  const draftBefore=Object.values((await request('inspect')).plannedEvents).find(e=>e.title==='Bloque nuevo');
@@ -105,6 +130,11 @@ try {
  check('Segment synchronization conflict is visible',!$('schedule-conflict').hidden&&segment.calendarConflict);
  phase='keep external segment';$('conflict-calendar').click();await until(()=>!segment.calendarConflict);
  check('Keep Calendar acknowledges external segment version',(await request('inspect')).events[key].title==='Edición externa del tramo'&&!segment.calendarPending);
+ await deepWork.schedule.refresh();
+ check('Keep Calendar shows external title and interval while Session retains effective time',ownedButton().textContent.includes('Edición externa del tramo')&&segment.elapsedMs===effective);
+ ownedButton().click();
+ check('Accepted external interval is visible in the editor',Math.floor(Date.parse($('event-start').value)/60000)===Math.floor(Date.parse(native[key].start)/60000)&&Math.floor(Date.parse($('event-end').value)/60000)===Math.floor(Date.parse(native[key].end)/60000));
+ $('event-close').click();
  native=(await request('inspect')).events;native[key].title='Otra edición del tramo';await request('fixture',{values:{events:native}});
  ownedButton().dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true,cancelable:true}));await wait(250);await sync();
  phase='apply session segment';$('conflict-deepwork').click();await until(()=>!segment.calendarConflict);await sync();

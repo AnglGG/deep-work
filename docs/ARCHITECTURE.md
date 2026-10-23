@@ -23,7 +23,9 @@ como historial; sus APIs y valoraciones no describen necesariamente la versión 
 
 - `calendar/schedule.js`: reglas puras de rango local (semana desde lunes),
   combinación de tramos/eventos, lectura de permisos y movimientos. Elimina
-  duplicados por referencia/marcador sin convertir el calendario en dueño de tramos.
+  duplicados por ocurrencia/calendario/fecha mediante `conflictOccurrence` y por
+  marcador sin convertir el calendario en dueño de tramos. Las referencias antiguas
+  usan writtenStart; una fecha distinta nunca se enlaza solo por compartir ID.
 - `calendar/schedule-controller.js`: fecha/modo/ancho, intención de edición,
   conflicto y último recibo de Deshacer en memoria. Consume puertos inyectados;
   no importa Sesión. `schedule-view.js` representa listas por día y emite intenciones,
@@ -39,7 +41,12 @@ como historial; sus APIs y valoraciones no describen necesariamente la versión 
 - `calendar-ledger.js`: sigue limitado a metadatos pending/attempt/ref/conflict y
   compensaciones. Expone conflictos de registros y borrados y acepta la versión
   externa elegida explícitamente. Mantener Calendario reconoce esa versión y deja
-  el intervalo local de Sesión intacto; Aplicar Deep Work reintenta por el ledger.
+  el intervalo local de Sesión intacto; `calendarAccepted` es metadata de Calendario
+  que representa writtenTitle/Start/End reconocidos hasta una nueva intención local
+  confirmada. No añade valores no textuales a calendarEvent (Swift lo lee como
+  `[String:String]`). Aplicar Deep Work reintenta por el ledger. El acuse compara
+  título/objetivo, tiempos efectivos y resumen además del intervalo, sin incluir
+  referencias/attempt generados por el propio guardado.
 - `CalendarOccurrence.swift`: política Foundation compartida por EventKit/fixture,
   campos validados, guarda de propiedad/sin invitados, rechazo de marcadores de
   Sesión y comparación estricta de `occurrenceKey`/`expectedVersion`.

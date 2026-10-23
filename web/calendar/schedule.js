@@ -1,4 +1,5 @@
 import { eventWorkKind } from './calendar.js';
+import { conflictOccurrence } from './calendar-selection.js';
 
 export function scheduleRange(date, mode = 'day') {
   const start = new Date(date); start.setHours(0, 0, 0, 0);
@@ -12,20 +13,28 @@ export function shiftRange(date, count, mode) {
 export function segmentEvents(state) {
   return [...state.sessions, ...(state.active ? [state.active] : [])].flatMap(record => (record.segments || []).flatMap((segment, index) => segment.removed ? [] : [{
     occurrenceKey: `session:${record.id}:${index}`, eventID: `session:${record.id}:${index}`, sessionID: record.id, segmentIndex: index,
-    calendarID: segment.calendarTarget || record.calendarTarget || state.settings.calendarID,
+    calendarID: segment.calendarEvent?.calendarID || segment.calendarTarget || record.calendarTarget || state.settings.calendarID,
     title: record.objective || 'Deep work', start: segment.start, end: segment.end || segment.provisionalEnd,
     kind: record.kind || 'deep', segment: true, open: !segment.end, version: JSON.stringify([segment.start, segment.end, segment.elapsedMs, record.objective]),
-    editable: Boolean(segment.end), ownedWithoutGuests: true, calendarEvent: segment.calendarEvent
+    calendarPending: segment.calendarPending, calendarAccepted: segment.calendarAccepted, editable: Boolean(segment.end), ownedWithoutGuests: true, calendarEvent: segment.calendarEvent
   }]));
 }
 export function scheduleEvents(query, state) {
+  const represented = new Set();
   const own = segmentEvents(state).map(segment => {
-    const linked = (query.events || []).find(event => event.eventID === segment.calendarEvent?.eventID
-      || event.externalID && event.externalID === segment.calendarEvent?.externalID);
-    return linked ? { ...segment, ownedWithoutGuests: linked.ownedWithoutGuests, hasOtherAttendees: linked.hasOtherAttendees, calendarTitle: linked.calendarTitle } : segment;
-  }), references = new Set(own.flatMap(event => [event.calendarEvent?.eventID, event.calendarEvent?.externalID]).filter(Boolean));
+    const reference = segment.calendarEvent || {};
+    const linked = conflictOccurrence(query.events || [], { reference, calendarID: segment.calendarID,
+      occurrenceKey: reference.occurrenceKey, start: segment.start });
+    if (linked) represented.add(linked);
+    // Calendar's accepted display is independent of Session's effective time and edit version.
+    const accepted = segment.calendarAccepted && !segment.calendarPending && !segment.open;
+    const display = accepted ? { title: reference.writtenTitle ?? linked?.title ?? segment.title,
+      start: reference.writtenStart ?? linked?.start ?? segment.start, end: reference.writtenEnd ?? linked?.end ?? segment.end } : {};
+    return { ...segment, ...display, ...(linked ? { ownedWithoutGuests: linked.ownedWithoutGuests,
+      hasOtherAttendees: linked.hasOtherAttendees, calendarTitle: linked.calendarTitle } : {}) };
+  });
   const visible = new Set(state.settings.calendarVisibleIDs || [state.settings.calendarID]);
-  const events = (query.events || []).filter(event => !references.has(event.eventID) && !references.has(event.externalID)
+  const events = (query.events || []).filter(event => !represented.has(event)
     && !String(event.url || '').startsWith('deepwork://session/') && !String(event.notes || '').includes('deepwork-session:'));
   return [...events, ...own].filter(event => visible.has(event.calendarID)).map(event => ({ ...event,
     kind: event.kind || eventWorkKind(event, state.settings.calendarOverrides) })).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));

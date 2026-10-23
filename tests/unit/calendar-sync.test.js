@@ -88,3 +88,39 @@ test('tab range never replaces agenda or preparation, including after store chan
   assert.equal(f.client.getAgenda().events[0].eventID,require('../../web/calendar/calendar.js').agendaRange().start);
   assert.equal(f.client.getSchedule().events[0].eventID,'2026-10-19T00:00:00Z');
 });
+
+test('in-flight segment write retains rename and effective-time changes, then persists the second intention',async()=>{
+ const {createCalendarLedger}=require('../../web/calendar/calendar-ledger.js');
+ const {createSegmentActions}=require('../../web/session/segment-actions.js');
+ const {segmentEvents}=require('../../web/calendar/schedule.js');
+ for(const change of ['rename','trim','effective-time','summary-time']){
+  const start='2026-10-23T08:00:00.000Z',end='2026-10-23T09:00:00.000Z';
+  const segment={start,end,elapsedMs:1800000,calendarPending:true};
+  const record={id:'flight',objective:'Before',kind:'deep',phase:'finished',startedAt:start,endedAt:end,elapsedMs:1800000,segments:[segment]};
+  const state={settings:{calendarEnabled:true,calendarID:'write'},sessions:[record],active:null,calendarDeletions:[]};
+  const ledger=createCalendarLedger(state),writes=[];let release,first;
+  const arrived=new Promise(resolve=>first=resolve);
+  const client=createCalendarClient({state:createStateAccess(state).calendar,ledger,persist:()=>true,calendarNotice:()=>{},renderCalendar:()=>{},clearFailureNotice:()=>{},bridge:{has:()=>true,post(channel,request){
+   const reply=result=>client.calendarResult({requestId:request.requestId,...result});
+   if(request.action==='saveSegment'){
+    writes.push(structuredClone(request.session));
+    const result={event:{eventID:'saved',calendarID:'write',writtenStart:start,writtenEnd:end}};
+    if(writes.length===1){release=()=>reply(result);first();}else queueMicrotask(()=>reply(result));
+   }else queueMicrotask(()=>reply(request.action==='configure'?{calendars:[{id:'write'}],calendarID:'write'}:{events:[]}));
+  }}});
+  const syncing=client.syncCalendar();await arrived;
+  if(change==='rename'||change==='trim'){
+   const actions=createSegmentActions({state,persist:()=>true,sync:()=>{void client.syncCalendar()},changed:()=>{}});
+   assert.equal((await actions.edit(segmentEvents(state)[0],{title:change==='rename'?'After':'Before',start,end:change==='trim'?'2026-10-23T08:10:00.000Z':end})).error,undefined);
+  }else{
+   if(change==='effective-time'){segment.elapsedMs=600000;record.elapsedMs=600000;}
+   else record.elapsedMs=2400000;
+   segment.calendarPending=true;client.syncCalendar();
+  }
+  release();await syncing;
+  assert.equal(writes.length,2,change);
+  assert.equal(writes[1].objective,record.objective);assert.equal(writes[1].elapsedMs,segment.elapsedMs);
+  assert.equal(writes[1].sessionElapsedMs,record.elapsedMs);assert.equal(segment.calendarPending,false);
+  assert.equal(ledger.pending(true).length,0);
+ }
+});

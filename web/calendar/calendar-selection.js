@@ -17,9 +17,14 @@ export function calendarSyncText(upcoming, now = Date.now()) {
 
 // A recurring series can share identifiers. Never select another occurrence merely by ID.
 export function conflictOccurrence(events, entry) {
-  const candidates = events.filter(event => event.eventID === entry.reference.eventID
-    || event.externalID && event.externalID === entry.reference.externalID);
+  const calendarID = entry.reference.calendarID || entry.calendarID;
+  const candidates = events.filter(event => (!calendarID || event.calendarID === calendarID)
+    && (event.eventID && event.eventID === entry.reference.eventID
+      || event.externalID && event.externalID === entry.reference.externalID));
   if (entry.occurrenceKey) return candidates.find(event => event.occurrenceKey === entry.occurrenceKey);
-  return candidates.find(event => Math.abs(Date.parse(event.start) - Date.parse(entry.reference.writtenStart || entry.start)) < 1000)
-    || (candidates.length === 1 ? candidates[0] : undefined);
+  const original = entry.reference.originalStart;
+  const start = original || entry.reference.writtenStart || entry.start;
+  return candidates.find(event => Math.abs(Date.parse(original ? event.originalStart || event.start : event.start) - Date.parse(start)) < 1000)
+    // Legacy references without dates remain usable only when there is no dated ambiguity.
+    || (candidates.length === 1 && (!start || !candidates[0].start) ? candidates[0] : undefined);
 }

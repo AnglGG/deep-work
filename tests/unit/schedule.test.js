@@ -92,3 +92,41 @@ test('conflict resolution identifies the occurrence in a recurring series and re
  assert.equal(conflictOccurrence(events,{reference:{eventID:'shared',writtenStart:iso(1440)}}),events[1]);
  assert.equal(conflictOccurrence(events,{reference:{eventID:'shared',writtenStart:iso(2880)}}),undefined);
 });
+
+test('linked recurrence hides only its occurrence and inherits only its calendar permissions',()=>{
+ const f=fixture();f.state.settings.calendarVisibleIDs=['write','other'];
+ const first={eventID:'series',externalID:'shared',calendarID:'write',occurrenceKey:'first',start:iso(0),end:iso(40),ownedWithoutGuests:true};
+ const second={...first,occurrenceKey:'second',start:iso(1440),end:iso(1480),ownedWithoutGuests:false,hasOtherAttendees:true};
+ const other={...first,calendarID:'other',ownedWithoutGuests:false};
+ f.segment.calendarEvent={eventID:'series',externalID:'shared',calendarID:'write',writtenStart:first.start,occurrenceKey:'first'};
+ let events=scheduleEvents({events:[second,other,first]},f.state);
+ assert.equal(events.length,3);
+ assert.equal(events.filter(e=>!e.segment).length,2);
+ assert.equal(events.find(e=>e.segment).ownedWithoutGuests,true);
+ assert.ok(events.find(e=>e.occurrenceKey==='second'));
+ assert.ok(events.find(e=>e.calendarID==='other'));
+ delete f.segment.calendarEvent.occurrenceKey;
+ events=scheduleEvents({events:[second,other,first]},f.state);
+ assert.equal(events.length,3);assert.equal(events.find(e=>e.segment).ownedWithoutGuests,true);
+ // Even a unique remaining sibling is not evidence that it represents the linked date.
+ events=scheduleEvents({events:[second]},f.state);
+ assert.equal(events.length,2);assert.equal(events.find(e=>e.segment).ownedWithoutGuests,true);
+});
+
+test('keep Calendar displays the accepted external interval/title without changing Session time',()=>{
+ const f=fixture(),before=structuredClone(f.record),ledger=createCalendarLedger(f.state);
+ f.segment.calendarConflict='conflicto: external';
+ const external={eventID:'own',calendarID:'write',occurrenceKey:'own@original',originalStart:iso(0),title:'External accepted',start:iso(60),end:iso(120),ownedWithoutGuests:true};
+ ledger.resolveConflict(ledger.conflictEntries()[0],external,true);
+ for(const query of [{events:[external]},{events:[{...external,title:'Stale read',start:iso(0),end:iso(40)}]},{events:[]}]){
+  const event=scheduleEvents(query,f.state).find(e=>e.segment);
+  assert.equal(event.title,external.title);assert.equal(event.start,external.start);assert.equal(event.end,external.end);
+ }
+ assert.equal(f.segment.start,before.segments[0].start);assert.equal(f.segment.end,before.segments[0].end);
+ assert.equal(f.record.objective,before.objective);assert.equal(f.record.elapsedMs,before.elapsedMs);
+ assert.equal(f.segment.elapsedMs,before.segments[0].elapsedMs);
+ f.segment.calendarPending=true;
+ assert.equal(scheduleEvents({events:[external]},f.state).find(e=>e.segment).start,f.segment.start);
+ const value=ledger.pending(true)[0];ledger.saved(value,{eventID:'own',calendarID:'write',writtenTitle:'Deep work · Essay',writtenStart:f.segment.start,writtenEnd:f.segment.end});
+ assert.equal(scheduleEvents({events:[external]},f.state).find(e=>e.segment).title,f.record.objective);
+});
