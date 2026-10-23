@@ -75,8 +75,22 @@ final class CalendarFixture: CalendarHandling {
                 let events = Array((fake["plannedEvents"] as? [String: [String: Any]] ?? [:]).values).filter {
                     ids.contains($0["calendarID"] as? String ?? "") && availableIDs.contains($0["calendarID"] as? String ?? "") && CalendarSession.date($0["start"]) < range.end && CalendarSession.date($0["end"]) > range.start
                 }
-                reply(["warning": warning, "calendars": calendars, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: Date()) as Any? ?? NSNull()])
+                let exposed = events.map { event -> [String: Any] in
+                    var result = event; result["ownedWithoutGuests"] = CalendarSession.ownedWithoutGuests(event); return result
+                }
+                reply(["warning": warning, "calendars": calendars, "events": exposed, "event": CalendarSession.upcoming(events, calendarID: id, now: Date()) as Any? ?? NSNull()])
                 return
+            }
+            if action == CalendarAction.moveOccurrence.rawValue {
+                guard let expected = request["event"] as? [String: Any], let key = expected["eventID"] as? String,
+                      var events = fake["plannedEvents"] as? [String: [String: Any]], let event = events[key] else {
+                    throw CalendarSession.failure("El evento ya no está disponible.")
+                }
+                let fields = try CalendarSession.moveFields(request, current: event)
+                var moved = event; moved["start"] = fields["start"]; moved["end"] = fields["end"]
+                events[key] = moved; fake["plannedEvents"] = events
+                fake["moves"] = (fake["moves"] as? Int ?? 0) + 1; saveFake()
+                reply(["event": moved]); return
             }
             guard let session = request["session"] as? [String: Any], let sessionID = session["id"] as? String else {
                 throw CalendarSession.failure("sesión no válida.")
@@ -89,7 +103,7 @@ final class CalendarFixture: CalendarHandling {
                 if action == CalendarAction.exists.rawValue { reply(["exists": events[key] != nil]); return }
                 guard var event = events[key], event["calendarID"] as? String == plan["calendarID"] as? String,
                     (fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == plan["calendarID"] as? String })
-                else { throw CalendarSession.failure("el evento previsto ya no existe o no permite cambios; no se creará un duplicado.") }
+                else { throw CalendarSession.failure("conflicto: el evento previsto ya no existe o no permite cambios; no se creará un duplicado.") }
                 if fake["failSave"] as? Bool == true { throw CalendarSession.failure("falló el guardado de prueba.") }
                 if !CalendarSession.ownedWithoutGuests(event) {
                     var separate = session; separate.removeValue(forKey: "plannedEvent")

@@ -23,14 +23,14 @@ try{
   $('upcoming-refresh').click();await until(()=>$('upcoming').hidden===false);
   check('Connect is explicit and prefers the existing Google destination',(await inspect()).requests===1&&deepWork.state.settings.calendarID==='google');
   check('Nearest timed event is real text, not HTML',$('upcoming').title.includes(event.title)&&!$('upcoming-title').children.length);
-  check('Completion behavior is available in tooltip',$('start').title.includes('actualiza este evento en directo'));
+  check('Completion behavior is available in tooltip',$('start').title.includes('evento propio sin invitados'));
   $('app-menu').open=true;
   const override=[...document.querySelectorAll('#event-overrides select')].find(select=>select.getAttribute('aria-label').includes(event.title));
-  override.value='meeting';override.dispatchEvent(new Event('change'));
-  check('Manual meeting override removes focus chip',$('upcoming').hidden);
+  override.value='hidden';override.dispatchEvent(new Event('change'));
+  check('Hidden series is not offered for focus',$('upcoming').hidden);
   const restoreOverride=[...document.querySelectorAll('#event-overrides select')].find(select=>select.getAttribute('aria-label').includes(event.title));
-  restoreOverride.value='focus';restoreOverride.dispatchEvent(new Event('change'));
-  check('Manual focus override restores focus chip',!$('upcoming').hidden);
+  restoreOverride.value='deep';restoreOverride.dispatchEvent(new Event('change'));
+  check('Restoring deep series offers its derived focus again',!$('upcoming').hidden);
   $('app-menu').open=false;
   const preferences={minutes:deepWork.state.settings.minutes,mode:deepWork.state.settings.mode};
   const before=await inspect();
@@ -79,7 +79,7 @@ try{
   await fixture({plannedEvents:{'plan-1':event},failSave:true});await idle();
   check('Failed update preserves local history',deepWork.state.sessions[0].id===linked.id&&deepWork.state.sessions[0].calendarPending);
   await fixture({failSave:false});await idle();
-  check('Retry updates original without duplication',!deepWork.state.sessions[0].calendarPending&&(await inspect()).creates===2);
+  check('Conflict does not retry even after external data returns',deepWork.state.sessions[0].calendarPending&&deepWork.state.sessions[0].segments.some(segment=>segment.calendarConflict)&&(await inspect()).creates===2);
   $('undo').click();await idle();
   check('Linked session can remain paused across restart',deepWork.state.active?.plannedEvent.eventID==='plan-1'&&deepWork.state.active.phase==='paused');
   // F1: separate read selection, bounded range and the real native debounce seam while active.

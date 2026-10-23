@@ -56,6 +56,7 @@ enum CalendarAction: String, CaseIterable {
     case save = "save"
     case delete = "delete"
     case exists = "exists"
+    case moveOccurrence = "moveOccurrence"
     case upcoming = "upcoming"
 }
 

@@ -22,3 +22,14 @@ implementación existente. No introduce una nueva dirección ni sustituye acuerd
 
 La verificación automatizada usa estado aislado, audio silenciado y doble offline
 para YouTube. No acredita VoiceOver, sonido audible o el servicio real.
+
+Calendario complementa la sesión: el usuario elige calendarios visibles separados
+del destino de escritura. La agenda de hoy y mañana permite iniciar cualquier
+bloque con su duración y clasificación por serie (Profundo, Superficial, Ocultar
+en Deep Work). Ocultar solo retira la oferta de inicio. Las sesiones se escriben
+en directo por tramos; los planes ajenos o con invitados quedan intactos y generan
+un evento separado. Ediciones externas producen conflicto sin sobrescribirlas.
+Ajustar recorta la sesión ante solapes; mover el siguiente solo admite eventos
+propios sin invitados, esa ocurrencia, con confirmación y Deshacer durante 8 s.
+El estado de sincronización permanece visible. No hay aún pestaña día/semana.
+Verificación de Calendario con fixtures aislados; no acredita EventKit/Google real.

@@ -331,3 +331,34 @@ sola sesión y sus controles. Esta decisión sustituye el borrado compensatorio
 de Undo finish y la recuperación en marcha del cronómetro: con tramos se recupera
 pausado en el último checkpoint. Borrar desde Historial sí restaura el plan y
 elimina los tramos creados; su Undo los recrea.
+
+## Agenda F3 — 23/10/2026 (vigente)
+
+Modo Operate; conserva monocromo, cristal suave y reloj protagonista. Agenda es
+un disclosure secundario bajo los controles, con resumen a una línea y ⌘J. Al
+abrir, un panel anclado sobre esa línea muestra hoy/mañana, máximo 340 px con
+scroll, agrupación por día, horas tabulares, título truncado, select nativo de
+serie y «Empezar este bloque». Escape cierra y devuelve foco al resumen. La
+consulta independiente usa todos los calendarios visibles; no usa `upcoming.event`
+nativo. Durante sesión los inicios se deshabilitan con explicación visible.
+
+Sustituye los dos ejes históricos: un único ajuste de serie Profundo (defecto),
+Superficial u Ocultar en Deep Work. Ocultar no borra del calendario; puede revertirse
+en las opciones existentes, donde siguen apareciendo los eventos ocultos. Valores
+antiguos `focus` y `meeting` se leen como profundo y superficial respectivamente,
+conservando claves/valores hasta una elección explícita. Foco/reunión se deriva
+del evento; iniciar respeta el tipo de la serie sin cambiar la preferencia libre.
+
+El solape reutiliza «Ajustar» con cinco minutos de margen y considera el siguiente
+evento visible, también un bloque propio. «Mover el siguiente…» es secundaria,
+solo para evento propio editable sin invitados. Confirmación inline indica horario
+y «Solo esta ocurrencia», con foco en confirmar, Cancelar y Escape. Deshacer dura
+ocho segundos y vuelve a comparar la versión movida antes de restaurarla. Avisos
+polite, controles nativos y foco visible conservan teclado sin activar ventanas.
+El estado de sincronización está siempre junto al resumen, fuera de ⋯; conflictos
+y falta de permiso se muestran sin colores de alarma ni avisos repetidos.
+
+Sustituye las afirmaciones anteriores de reescritura incondicional: solo se
+reescribe el plan propio sin invitados; en otro caso se crea un tramo separado.
+La consulta F3 y su revisión pertenecen a Calendario, independientes de la
+preparación. La pestaña día/semana y resolución explícita de conflictos son F4.

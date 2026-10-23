@@ -38,7 +38,7 @@ export function loadState(nativeState, readStored) {
   state.settings.youtubeURL = parseYouTubeSource(state.settings.youtubeURL)?.url || DEFAULT_YOUTUBE_URL;
   state.settings.youtubeLibrary = restoreYouTubeLibrary(state.settings.youtubeLibrary, state.settings.youtubeURL);
   state.settings.youtubeShuffleEnabled = state.settings.youtubeShuffleEnabled !== false;
-  state.settings.calendarOverrides = Object.fromEntries(Object.entries(state.settings.calendarOverrides || {}).filter(([, value]) => ['focus', 'meeting'].includes(value)));
+  state.settings.calendarOverrides = Object.fromEntries(Object.entries(state.settings.calendarOverrides || {}).filter(([, value]) => ['focus', 'meeting', 'deep', 'shallow', 'hidden'].includes(value)));
   delete state.settings.theme;
   if (!['today', 'week', 'month'].includes(state.settings.objectivePeriod)) state.settings.objectivePeriod = 'week';
   if (!['system', 'light', 'dark'].includes(state.settings.appearance)) state.settings.appearance = 'system';

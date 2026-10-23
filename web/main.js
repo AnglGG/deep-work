@@ -13,6 +13,8 @@ import { createSoundPlayer } from './sound/sound-player.js';
 import { createYouTubeLibrary } from './sound/youtube-library.js';
 import { createSoundView } from './sound/sound-view.js';
 import { createCalendarClient } from './calendar/calendar-client.js';
+import { createAgendaView } from './calendar/agenda-view.js';
+import { createOverlapView } from './calendar/overlap-view.js';
 import { createCalendarView } from './calendar/calendar-view.js';
 import { createSessionActions } from './session/session-actions.js';
 import { createSessionView } from './session/session-view.js';
@@ -127,6 +129,7 @@ const {
 } = soundPlayer;
 const preparation = createSessionPreparation({ getSettings: () => access.view.settings,
   getUpcoming: () => calendarClient.getUpcoming(), refreshUpcoming: () => calendarClient.refreshUpcoming(),
+  getAgenda: () => calendarClient.getAgenda(), refreshAgenda: () => calendarClient.readRange(),
   isActive: () => Boolean(state.active) });
 const preparationView = createPreparationView({ preparation, state: access.view,
   getUpcoming: () => calendarClient.getUpcoming(), refresh: () => render(),
@@ -140,9 +143,20 @@ const calendarClient = createCalendarClient({
   bridge,
   persist,
   calendarNotice,
-  renderCalendar: () => { renderCalendar(); if (!state.active) render(); },
+  renderCalendar: () => { renderCalendar(); agendaView.render(); overlapView.render(); if (!state.active) render(); },
   clearFailureNotice
 });
+const agendaView = createAgendaView({ state: access.view,
+  getAgenda: () => calendarClient.getAgenda(), getSyncStatus: () => calendarClient.getSyncStatus(),
+  readRange: () => calendarClient.readRange(), overrideEvent: calendarClient.overrideEvent,
+  startEvent: async event => {
+    const request = await preparation.startEvent(event);
+    if (!request) return;
+    if (request.error) { notify(request.error); return; }
+    sessionActions.start(event.title, request); $('agenda').open = false; $('pause').focus({preventScroll:true});
+  } });
+const overlapView = createOverlapView({ state: access.view, getContext: () => preparation.context(),
+  moveOccurrence: (...args) => calendarClient.moveOccurrence(...args), refresh: () => render() });
 const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calendarStartup } =
   calendarClient;
 const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
@@ -181,6 +195,7 @@ const sessionActions = createSessionActions({
   preparationMinutes: () => preparation.durationMinutes(),
   onChange: (snapshot, clockOnly) => {
     const preparationChanged = preparationView.render();
+    agendaView.render(); overlapView.render();
     if (clockOnly && !preparationChanged) sessionView.renderClock(snapshot);
     else {
       sessionView.render(snapshot);
@@ -204,6 +219,7 @@ async function start() {
 const { pause, resume, finish } = sessionActions;
 sessionView.bindDuration();
 preparationView.bind();
+agendaView.bind(); overlapView.bind();
 soundView.bind();
 document.addEventListener('keydown', (event) => {
   if (event.target === $('result') || event.repeat) return;

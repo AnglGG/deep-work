@@ -1,6 +1,6 @@
 import { $ } from '../shared/dom.js';
 import { visibleCalendarIDs, visibleEvents, calendarSyncText } from './calendar-selection.js';
-import { eventKind } from './calendar.js';
+import { eventWorkKind } from './calendar.js';
 export function createCalendarView({ state, getOptions, getUpcoming, refresh }) {
   function renderCalendar() {
     $('calendar-enabled').checked = Boolean(state.settings.calendarEnabled);
@@ -35,7 +35,7 @@ export function createCalendarView({ state, getOptions, getUpcoming, refresh }) 
     }
     // Toggling visibility updates controls in place, preserving keyboard focus.
     for (const input of choices.querySelectorAll('input')) input.checked = visible.includes(input.value);
-    const entries = visibleEvents(upcoming.events || [], state.settings).filter(event => eventKind(event, state.settings.calendarOverrides));
+    const entries = visibleEvents(upcoming.events || [], state.settings).filter(event => !event.allDay && !event.cancelled && !event.declined);
     const overrides = $('event-overrides'), overrideSignature = JSON.stringify([entries, state.settings.calendarOverrides]);
     if (overrides.dataset.events === overrideSignature) return;
     overrides.dataset.events = overrideSignature;
@@ -43,10 +43,10 @@ export function createCalendarView({ state, getOptions, getUpcoming, refresh }) 
       const row = document.createElement('label'), select = document.createElement('select'), title = document.createElement('span');
       title.textContent = event.title; title.title = event.title;
       select.setAttribute('aria-label', 'Tratar ' + event.title + ' como');
-      for (const [value, text] of [['focus', 'Tratar como foco'], ['meeting', 'Tratar como reunión']]) {
+      for (const [value, text] of [['deep', 'Profundo'], ['shallow', 'Superficial'], ['hidden', 'Ocultar en Deep Work']]) {
         select.append(Object.assign(document.createElement('option'), { value, textContent: text }));
       }
-      select.value = eventKind(event, state.settings.calendarOverrides);
+      select.value = eventWorkKind(event, state.settings.calendarOverrides);
       select.addEventListener('change', () => {
         bindings.overrideEvent(event, select.value);
       });

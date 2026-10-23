@@ -17,7 +17,7 @@ function fixture() {
 test('preparation normalizes plan duration and preserves a detached free duration', async () => {
   const f = fixture();
   assert.equal(f.preparation.durationMinutes(), 40);
-  assert.deepEqual(await f.preparation.requestStart(), { plannedEvent: f.event, minutes: 40 });
+  assert.deepEqual(await f.preparation.requestStart(), { plannedEvent: f.event, minutes: 40, kind: 'deep' });
   f.preparation.detachDuration();
   assert.equal(f.preparation.durationMinutes(), null);
   assert.equal((await f.preparation.requestStart()).minutes, 50);
@@ -94,4 +94,15 @@ test('live writes removing the planned occurrence preserve preparation layout th
   f.active(true); f.events({ status: 'ready', events: [] });
   assert.equal(f.preparation.context(), context);
   f.active(false); assert.equal(f.preparation.context().focus, null);
+});
+
+test('agenda can start a later visible meeting with its series kind after revalidation', async () => {
+  const f = fixture();
+  const later = { ...f.event, eventID: 'later', externalID: 'series', isOwn: false,
+    start: '2026-10-22T08:00:00Z', end: '2026-10-22T08:30:00Z' };
+  f.settings.calendarOverrides = { 'work:series:series': 'shallow' };
+  f.events({status:'ready',events:[f.event,later]});
+  const request = await f.preparation.startEvent(later);
+  assert.equal(request.plannedEvent.eventID, 'later'); assert.equal(request.kind, 'shallow'); assert.equal(request.minutes, 30);
+  f.active(true); assert.equal(f.preparation.startEvent(later), null);
 });

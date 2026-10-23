@@ -14,11 +14,11 @@ export function createPreparationView({ preparation, state, getUpcoming, setDura
     $('objective').value = preparation.objective($('objective').value);
     const time = focus ? new Intl.DateTimeFormat('es', { hour: '2-digit', minute: '2-digit' }).format(new Date(focus.end)) : '';
     $('upcoming-title').textContent = focus ? `🎯 ${$('objective').value === focus.title ? 'Bloque del calendario' : focus.title.replace(/🎯\s*/g, '').trim()}` : '';
-    $('upcoming').title = focus ? `${focus.title}. El primer tramo actualiza este evento en directo; Deshacer el cierre conserva los tramos.${preparation.durationMinutes() === null ? ' Duración personalizada; conserva el vínculo con el evento.' : ''}` : '';
+    $('upcoming').title = focus ? `${focus.title}. El primer tramo actualiza el evento propio sin invitados o crea uno separado; Deshacer el cierre conserva los tramos.${preparation.durationMinutes() === null ? ' Duración personalizada; conserva el vínculo con el evento.' : ''}` : '';
     $('upcoming-title').title = $('upcoming-title').textContent;
     $('upcoming-time').textContent = focus ? `· hasta ${time}` : '';
     $('start').firstChild.textContent = current.button + ' ';
-    $('start').title = focus ? 'Empezar bloque (⌘↵). El primer tramo actualiza este evento en directo; Deshacer el cierre conserva los tramos.' : 'Empezar (⌘↵)';
+    $('start').title = focus ? 'Empezar bloque (⌘↵). El primer tramo actualiza el evento propio sin invitados o crea uno separado; Deshacer el cierre conserva los tramos.' : 'Empezar (⌘↵)';
     $('meeting-warning').hidden = !current.meeting;
     $('meeting-warning').style.visibility = state.active ? 'hidden' : '';
     $('meeting-warning').inert = Boolean(state.active);

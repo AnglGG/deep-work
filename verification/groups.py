@@ -35,6 +35,8 @@ GROUPS = {
                  ('calendar-restore', 'calendar', None), ('calendar-live', 'calendar-live-fake', None)],
     'calendar-planning': [('upcoming', 'upcoming', None), ('upcoming-restore', 'upcoming', None)],
     'calendar-appearance':
+                [('agenda-appearance', f'agenda-{theme}-{size}', theme)
+                 for theme in ('light', 'dark') for size in ('normal', 'compact')] +
                 [('upcoming-appearance', f'upcoming-{theme}-{size}-{surface}-{interaction}', theme)
                  for theme in ('light', 'dark') for size in ('normal', 'compact') for surface in ('focus', 'meeting', 'focus-meeting', 'empty', 'music') for interaction in ('rest', 'keyboard')] +
                 [('calendar-appearance', f'calendar-{theme}-{size}', theme)

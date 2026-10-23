@@ -111,6 +111,23 @@ enum CalendarSession {
         return restoring ? original : recorded
     }
 
+    static func moveFields(_ request: [String: Any], current: [String: Any]) throws -> [String: String] {
+        guard ownedWithoutGuests(current), let expected = request["event"] as? [String: Any],
+              ["start", "end"].allSatisfy({ sameDate(current[$0] as? String, expected[$0] as? String) }),
+              (current["title"] as? String ?? "") == (expected["title"] as? String ?? ""),
+              (current["notes"] as? String ?? "") == (expected["notes"] as? String ?? ""),
+              !(current["url"] as? String ?? "").hasPrefix("deepwork://session/"),
+              !(current["notes"] as? String ?? "").contains("deepwork-session:") else {
+            throw failure("El evento cambió o tiene invitados; no se ha movido.")
+        }
+        let range = try readRange(request)
+        let duration = date(current["end"]).timeIntervalSince(date(current["start"]))
+        guard abs(range.end.timeIntervalSince(range.start) - duration) < 1 else {
+            throw failure("Mover debe conservar la duración del evento.")
+        }
+        return ["start": timestamp(range.start), "end": timestamp(range.end)]
+    }
+
     static func ownedWithoutGuests(_ event: [String: Any]) -> Bool {
         event["isOwn"] as? Bool == true && event["hasOtherAttendees"] as? Bool != true
             && event["editable"] as? Bool != false && event["cancelled"] as? Bool != true

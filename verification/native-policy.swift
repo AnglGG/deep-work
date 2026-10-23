@@ -304,6 +304,14 @@ struct NativePolicyVerification {
             do { try CalendarSession.validateSegmentWrite(segment, current: edited); check(false, "External segment edit refuses overwrite: \(key)") }
             catch { check(true, "External segment edit refuses overwrite: \(key)") }
         }
+        var moveEvent = plan; moveEvent["isOwn"] = true
+        let moveRequest: [String: Any] = ["event": moveEvent, "start": "2026-10-21T11:00:00.000Z", "end": "2026-10-21T12:30:00.000Z"]
+        check(try CalendarSession.moveFields(moveRequest, current: moveEvent)["start"] == "2026-10-21T11:00:00.000Z", "Move preserves duration of a private own occurrence")
+        for change: [String: Any] in [["hasOtherAttendees": true], ["isOwn": false], ["editable": false], ["notes": "External edit"], ["start": "2026-10-21T08:00:00.000Z"]] {
+            var changed = moveEvent; changed.merge(change) { _, new in new }
+            do { _ = try CalendarSession.moveFields(moveRequest, current: changed); check(false, "Move refuses unsafe or stale event") }
+            catch { check(true, "Move refuses unsafe or stale event") }
+        }
         let now = CalendarSession.date("2026-10-21T09:30:00.000Z")
         var allDay = plan; allDay["allDay"] = true
         var own = plan; own["url"] = "deepwork://session/own"

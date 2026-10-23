@@ -473,3 +473,18 @@ tramos nuevos devuelven firma escrita de inicio/fin/título/notas. El ledger con
 `calendarConflict`, pendiente pero excluido del retry automático. Las lecturas no
 resetean EventKit ni silencian avisos; escrituras y cambios externos se agrupan por
 debounce sin ventana ciega y sin relectura que emita otro reset.
+
+### Agenda F3 y movimiento de ocurrencias
+`calendar-client.readRange({start,end})` posee agenda, estado/revisión y datos
+propios; nunca reemplaza `getUpcoming`, que sigue alimentando la preparación.
+`agenda-view` solo representa esos datos y emite inicio/override. `calendar.js`
+posee agrupación temporal, clasificación por serie y cálculo compartido de fin
+para el aviso y movimiento. `session-preparation.startEvent` relee y valida la
+ocurrencia elegida entre visibles; entrega plan, minutos y kind. `session-actions`
+acepta kind como dato sin importar Calendario. main compone estos puertos.
+`overlap-view` posee únicamente confirmación y compensación temporal (8 s), y
+emite `moveOccurrence`. El puente JS/Swift transporta evento esperado e inicio/fin;
+nativo resuelve identidad+ocurrencia, compara fechas/título/notas, comprueba
+organizador/invitados/permiso actuales y escribe `.thisEvent`, conservando duración.
+Los tramos Deep Work no pasan por este comando. F4 reutilizará readRange, con su
+estado independiente; las ediciones de tramos deberán ir por Sesión/ledger.

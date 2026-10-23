@@ -2570,3 +2570,89 @@ Quick final A: 20261023-144536-945344-24e0fcb4, retorno 0: unit 160,
 session-ui 10, calendar-ui 16 y native-policy 87 (273, 24.28 s de runner).
 Revisión de diff sin errores de espacios; título planificado también protegido.
 La puerta acumulada sin flags se ejecutará sobre A+B al terminar F3.
+
+## Calendario F3 — agenda e inicio arbitrario, 23/10/2026
+
+Responsable GPT-6.1 Sol; inicio de A+B 2026-10-23T14:40:30Z. Sin subagentes,
+instalación, push, apps visibles, entrada global, TCC ni datos personales.
+Commit A e8d4a41. F3 mantiene agenda web de visibles con readRange/revisión propia,
+inicio revalidado de cualquier bloque, tipo por serie deep/shallow/hidden y lectura
+compatible de focus/meeting (se conservan claves y valores antiguos). Se amplía el
+filtro de restauración para que no descarte las nuevas opciones. Destino de sesión
+se lee por el puerto de estado sin permiso de escritura desde Sesión.
+
+Movimiento usa confirmación inline, .thisEvent, duración conservada, comparación
+optimista y guarda nativa de propiedad/invitados/permiso. Deshacer durante 8 s hace
+la misma comparación. Profundo/superficial no concede permiso para reescribir.
+Conflicto duradero detiene reintentos, también si el plan desapareció; se conserva
+el original y la sesión local. Errores se deduplican por mensaje hasta sync limpia.
+El aviso/estado de permiso y conflicto queda visible fuera de ⋯.
+
+Orientación: patrones existentes de preparación, ajuste de cinco minutos, ledger,
+puertos de estado y fixtures; sin dependencias. Primer recorrido F3 observado:
+calendar-ui 28 checks + native-policy 93 en 20261023-145353-567446-7cc13da7;
+unit 163 y otras UI verdes, 324 totales, 13.15 s. Quick posterior añadió permiso
+visible/deduplicación: calendar-ui 30 en 20261023-145853-427836-4c870097.
+
+Fallos/retrabajo conservados: tooling 145231 contó las 4 capturas nuevas dentro
+de las 168 históricas. Guarda corregida conservando digest exacto de las 168 y
+exigiendo 4 adiciones. Prepare 145426 pasó otros visuales pero falló la primera
+agenda vacía: apertura durante configuración. Se consulta directamente al pulsar
+summary y se relee tras configurar; se endurece la espera del fixture. Quick 145808
+falló por MutationObserver sobre un aviso aún ausente (test); se observa después
+de provocar el fallo. La revisión de consumidores detectó filtro de restauración
+anticuado y acceso al destino: esos cambios compartidos invalidaron los visuales
+anteriores, motivo de la nueva preparación. También se adaptan las expectativas
+históricas de retry a conflicto terminal y de avisos propios a un debounce sin loop.
+
+Impeccable: context y craft-floor antes de UI; audit/polish aplicados con recorrido
+WKWebView y renders ocultos. Detector una vez, salida /tmp/deepwork-impeccable.json:
+3 warnings (11 px metadatos, padding del selector de periodo preexistente y tarjetas
+anidadas sin ubicación precisa). Se conserva la escala compacta aprobada; agenda
+usa lista con divisores y un único panel de disclosure. Juicio del modelo, no
+certificación AA: a11y 3/4, rendimiento 4/4, temas 4/4, tamaño 3/4, integridad 3/4.
+Se observaron claro/normal y oscuro/compacto; polish compacta eventos a dos líneas
+y recupera el espacio vacío de avisos para separar cabecera/objetivo sin reducir
+dial. Añadida aserción geométrica explícita. Revisión independiente omitida por
+prohibición expresa de subagentes; no se atribuye a otra persona/modelo.
+
+Límites: fixtures Foundation/EventKit falso, WKWebView real en segundo plano.
+No EventKit, invitados/recurrencias de CalDAV ni Google reales; tampoco VoiceOver,
+teclado global, sonido audible o expiración de 8 s con interacción física.
+F4 deberá ofrecer resolución de conflictos y conservar la edición de tramos en
+Sesión/ledger. `readRange` aísla preparación, pero una futura semana simultánea con
+agenda requerirá una instancia/consumidor de consulta separado; no usar upcoming.event
+nativo, ni convertir un movimiento de evento externo en edición de tramo.
+La revisión semántica final conserva los eventos ocultos para prevenir solapes:
+«Ocultar» solo retira ofertas de inicio, no convierte su horario en disponible.
+Regresión unitaria específica. Esta corrección pura invalida Calendario y su matriz,
+no justifica repetir los otros visuales que el selector pueda conservar.
+
+Cierre visual/feedback actual: quick 20261023-150743-103951-8d760db6,
+328 checks/12.84 s, verde. Matriz de Calendario acotada
+20261023-150759-679997-48ffcfca: unit 165 y calendar-appearance 1104, verde.
+Vistas las cuatro agenda-{light,dark}-{normal,compact}/agenda-appearance.png
+de ese runtime, con separación cabecera/objetivo, dos líneas por bloque, foco
+y estado visible. Revisión propia registrada en
+build/reviews/calendar-f2fix-f3-20261023-1511.json tras contrastar diff y renders.
+Prepare 150332 conserva sus grupos verdes por entradas congeladas; su retorno 1
+se debe al cambio semántico de ocultos durante la pasada, no a una prueba fallida.
+La puerta final conserva evidencia independiente válida y repite los contratos
+compartidos aún sin cobertura actual; no se fuerza una suite completa.
+
+Puerta final sin flags: 20261023-151115-945316-abe93587, retorno 0,
+1347 checks/245.92 s, passed=True, sourcesUnchanged=true, deliveryReady=true.
+Recibo: verification/runtime/20261023-151115-945316-abe93587/delivery.json.
+Ejecutados: unit, core, appearance, premium-dial, stopwatch, audio, music, custom, custom-ready, youtube, youtube-shuffle, calendar, calendar-planning, native-audio.
+Reutilizados con trazabilidad: core, appearance, youtube-appearance, appearance-choice, premium-dial, dial-appearance, stopwatch, stopwatch-appearance, audio, motion, music, custom, custom-ready, youtube-library, youtube, youtube-shuffle, calendar, calendar-planning, calendar-appearance, session-ui, progress-ui, sound-ui, calendar-ui, native-audio, native-policy, notch-snapshots.
+Sin grupos pendientes. Sin push ni instalación. Medición local prevista al cierre:
+/Users/angelgallegogueto/.t3/usage-audits/deepwork-calendar-f2fix-f3.json.
+Ventana acumulada A+B; los tiempos de runner no equivalen a implementación
+y no se suman con otras actividades solapadas ni acreditan ahorro.
+
+Medidor ejecutado con result=passed, hasta 2026-10-23T15:15:49Z; JSON anterior.
+Detecta 1 sesión Codex y 2 Claude en la ventana: consumo agregado local,
+no atribuible individualmente a este encargo; cuotas Claude marcadas stale.
+Solo registros locales, caché/tokens no equivalen a cuota. Commit B atribuido
+a GPT-6.1 Sol; árbol limpio tras commit. No se repiten pruebas por esta nota
+excluida de las entradas verificables.

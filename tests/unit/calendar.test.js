@@ -98,7 +98,7 @@ test('planned duration uses the remaining block and never silently clamps a day-
   assert.equal(retargetPending({ plannedEvent: event, calendarPending: true, calendarTarget: 'gone' }, [], 'new').calendarTarget, 'gone');
 });
 
-const { eventKind, setEventOverride, plannedMinutes, calendarContext, eventKey } = require('../../web/calendar/calendar.js');
+const { eventKind, eventWorkKind, setEventOverride, plannedMinutes, calendarContext, eventKey } = require('../../web/calendar/calendar.js');
 const now = Date.parse('2026-10-21T16:00:00Z');
 const block = { eventID:'one', calendarID:'work', externalID:'series', title:'Escribir', isOwn:true,
   start:new Date(now-15*60000).toISOString(), end:new Date(now+45*60000).toISOString() };
@@ -116,15 +116,15 @@ test('calendar classification respects precedence, exclusions and video calls', 
     assert.equal(eventKind({...block,...excluded},setEventOverride({},block,'focus')),null);
 });
 test('manual overrides persist within a series and isolate homonymous series', () => {
-  const overrides=JSON.parse(JSON.stringify(setEventOverride({},block,'meeting')));
-  assert.equal(eventKind({...block,eventID:'next',start:'2026-10-22T16:00:00Z'},overrides),'meeting');
-  assert.equal(eventKind({...block,externalID:'other'},overrides),'focus');
-  assert.equal(eventKind({...block,eventID:'other',externalID:undefined},overrides),'focus');
+  const overrides=JSON.parse(JSON.stringify(setEventOverride({},block,'shallow')));
+  assert.equal(eventWorkKind({...block,eventID:'next',start:'2026-10-22T16:00:00Z'},overrides),'shallow');
+  assert.equal(eventWorkKind({...block,externalID:'other'},overrides),'deep');
+  assert.equal(eventWorkKind({...block,eventID:'other',externalID:undefined},overrides),'deep');
   const anonymous={title:'Escribir',calendarID:'work',isOwn:true};
-  assert.equal(eventKind(anonymous,setEventOverride({},anonymous,'meeting')),'meeting');
-  assert.equal(eventKind({...block,seriesID:'other'},overrides),'focus');
-  assert.equal(eventKind({...block,title:'Different'},overrides),'meeting');
-  assert.equal(eventKind({...block,calendarID:'other'},overrides),'focus');
+  assert.equal(eventWorkKind(anonymous,setEventOverride({},anonymous,'shallow')),'shallow');
+  assert.equal(eventWorkKind({...block,seriesID:'other'},overrides),'deep');
+  assert.equal(eventWorkKind({...block,title:'Different'},overrides),'shallow');
+  assert.equal(eventWorkKind({...block,calendarID:'other'},overrides),'deep');
 });
 test('remaining duration and focus window use now or future start', () => {
   assert.equal(plannedMinutes(block,now),45);
@@ -146,4 +146,17 @@ test('meeting warning appears only for overlap and preserves a five minute margi
   assert.equal(calendarContext([meeting],{now:now+30000,minutes:50}).startsIn,44);
   assert.equal(calendarContext([],{now}).button,'Empezar');
   assert.equal(calendarContext([{...meeting,start:new Date(now+4*60000).toISOString()}],{now}).adjustMinutes,null);
+});
+
+test('series classification is independent of derived focus and supports hiding without deletion', () => {
+  const overrides = setEventOverride({}, block, 'shallow');
+  assert.equal(eventKind(block, overrides), 'focus');
+  assert.equal(eventWorkKind({...block,isOwn:false}, overrides), 'shallow');
+  assert.equal(eventKind(block, setEventOverride(overrides, block, 'hidden')), null);
+});
+
+test('hiding a series removes its start offer but still protects its occupied time', () => {
+  const next = {...block, eventID:'next', externalID:'next', start:new Date(now+20*60000).toISOString(), end:new Date(now+40*60000).toISOString()};
+  const result = calendarContext([next], {now, minutes:50, overrides:setEventOverride({},next,'hidden')});
+  assert.equal(result.focus, null); assert.equal(result.meeting, next); assert.equal(result.adjustMinutes, 15);
 });

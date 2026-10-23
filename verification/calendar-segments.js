@@ -30,7 +30,9 @@ try {
   check('Finish closes last segment and keeps one history record',deepWork.state.sessions.length===1&&!deepWork.state.active&&!record.calendarPending&&fake.events[id+'/2'].end===record.segments[1].end);
   check('Only final segment has session summary',!fake.events[id].notes.includes('Sesión:')&&fake.events[id+'/2'].notes.includes('Sesión:'));
   const beforeReads=fake.reads;await wait(1300);
-  check('Own writes and reads do not cause notification storms',(await inspect()).reads===beforeReads);
+  const afterOwn=(await inspect()).reads;
+  check('Own writes coalesce to at most one read without a reset loop',afterOwn>=beforeReads&&afterOwn<=beforeReads+1);
+  await wait(600);check('Read does not trigger another notification',(await inspect()).reads===afterOwn);
   $('undo').click();await idle();
   check('Undo finish keeps all existing events',deepWork.state.active.phase==='paused'&&Object.keys((await inspect()).events).length===2);
   $('pause').click();await idle();now+=1000;$('finish').click();await idle();

@@ -136,3 +136,9 @@ test('appearance preference survives storage and invalid values follow the syste
     assert.equal(state.settings.minutes, 37);
   }
 });
+
+test('calendar series choices survive restart alongside legacy keys without data loss', () => {
+  const overrides = { oldFocus:'focus', oldMeeting:'meeting', a:'deep', b:'shallow', c:'hidden', invalid:'unknown' };
+  const restored = loadState({settings:{calendarOverrides:overrides}});
+  assert.deepEqual(restored.settings.calendarOverrides, {oldFocus:'focus',oldMeeting:'meeting',a:'deep',b:'shallow',c:'hidden'});
+});

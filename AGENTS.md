@@ -35,13 +35,13 @@ App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
 No añadas lógica de preparación en `main.js`: construye y conecta módulos.
 La coordinación de render entre dominios vive allí: ninguna vista renderiza
 Calendario, Sonido o Historial por encargo de otra funcionalidad.
-El cliente de Calendario posee sus ajustes, visibilidad y estado de lectura; su vista solo emite acciones.
+El cliente de Calendario posee sus ajustes, visibilidad y estados independientes de preparación y agenda (`readRange`); su vista solo emite acciones.
 `calendarID` sigue siendo el destino de escritura; `calendarVisibleIDs` selecciona
 lecturas y preparación (todos los visibles, también de solo lectura). La ausencia
 de lista migra al destino, una lista vacía es intencional. `CalendarHandling.onChange`
 transporta avisos tipados del almacén mediante WebBridge; App compone el aviso de
 primer plano. `calendar-selection.js` posee selección y texto de sincronización puros.
-La preparación posee plan, descarte y duración separada; Sesión posee el ciclo.
+La preparación posee plan, descarte, inicio arbitrario revalidado y duración separada; Sesión posee el ciclo. Agenda solo emite intenciones; overlap-view conserva confirmación/Deshacer y nativo valida moveOccurrence de una ocurrencia propia sin invitados.
 Sesión posee `segments` (start/end/elapsedMs, fusión <60 s, checkpoint y cierre);
 Calendario posee exclusivamente calendarPending/Event/Target/Attempt por tramo.
 El ledger expande activo e historial a saveSegment/deleteSegment; el primer tramo

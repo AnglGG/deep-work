@@ -285,3 +285,14 @@ No se instancia EventKit en estos escenarios: quedan pendientes el permiso real,
 la política de refresh del sistema, latencia de CalDAV/Google, recepción de
 EKEventStoreChanged del servicio y validación de reset sobre datos reales. La
 simulación de primer plano comprueba su aviso por puente sin activar ninguna app.
+
+### Calendario F2 correcciones + F3
+`calendar-ui` prueba el cambio externo inmediato tras una lectura/escritura,
+planes ajenos/con invitados intactos, firmas y rechazo de ediciones externas,
+agenda hoy/mañana, inicio arbitrario con tipo de serie, confirmación/escape/mover/
+deshacer y bloqueo durante sesión. `native-policy` aplica las mismas políticas
+Foundation de escritura y movimiento a permisos/invitados y versiones obsoletas.
+`calendar-appearance` añade agenda normal/compacta, claro/oscuro con foco nativo
+emulado, sin eliminar escenarios F1/F2. Query y preparación se aíslan también en
+Node. Solo fixtures: no invitados reales, recurrencias de proveedor o entrega a
+Google; VoiceOver y teclado global no ejercitados por la ventana oculta.

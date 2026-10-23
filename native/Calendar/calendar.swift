@@ -79,7 +79,6 @@ final class CalendarController: CalendarHandling {
                 let ids = Array(Set(request["calendarVisibleIDs"] as? [String] ?? [id]))
                 let range = try CalendarSession.readRange(request)
                 // No EKObject is retained across calls and every write commits immediately.
-                // Reset safely invalidates fetched objects without discarding pending writes.
                 // Fetch without reset: reset itself emits EKEventStoreChanged.
                 let calendars = ids.compactMap { eventStore.calendar(withIdentifier: $0) }
                 let warning = calendars.count == Set(ids).count ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
@@ -100,6 +99,29 @@ final class CalendarController: CalendarHandling {
                 }
                 reply(["warning": warning, "calendars": calendarOptions, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: now) as Any? ?? NSNull()])
                 return
+            }
+            if action == CalendarAction.moveOccurrence.rawValue {
+                guard let expected = request["event"] as? [String: Any],
+                      let calendarID = expected["calendarID"] as? String,
+                      let calendar = eventStore.calendar(withIdentifier: calendarID) else {
+                    throw CalendarSession.failure("El calendario ya no está disponible.")
+                }
+                let start = CalendarSession.date(expected["start"])
+                let predicate = eventStore.predicateForEvents(withStart: start.addingTimeInterval(-1), end: start.addingTimeInterval(1), calendars: [calendar])
+                guard let event = eventStore.events(matching: predicate).first(where: {
+                    CalendarSession.sameDate(CalendarSession.timestamp($0.startDate), expected["start"] as? String)
+                        && ($0.eventIdentifier == expected["eventID"] as? String
+                            || ($0.calendarItemExternalIdentifier != nil && $0.calendarItemExternalIdentifier == expected["externalID"] as? String))
+                }) else { throw CalendarSession.failure("El evento ya no está disponible.") }
+                let current: [String: Any] = ["start": CalendarSession.timestamp(event.startDate), "end": CalendarSession.timestamp(event.endDate),
+                    "title": event.title ?? "", "notes": event.notes ?? "", "url": event.url?.absoluteString ?? "",
+                    "isOwn": ownedWithoutGuests(event), "editable": event.calendar.allowsContentModifications]
+                let fields = try CalendarSession.moveFields(request, current: current)
+                event.startDate = CalendarSession.date(fields["start"]); event.endDate = CalendarSession.date(fields["end"])
+                try eventStore.save(event, span: .thisEvent, commit: true)
+                var moved = expected; moved["start"] = fields["start"]; moved["end"] = fields["end"]
+                moved["eventID"] = event.eventIdentifier ?? ""; moved["externalID"] = event.calendarItemExternalIdentifier ?? ""
+                reply(["event": moved]); return
             }
             guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else {
                 throw CalendarSession.failure("sesión no válida.")
@@ -126,7 +148,7 @@ final class CalendarController: CalendarHandling {
                 }
                 if action == CalendarAction.exists.rawValue { reply(["exists": event != nil]); return }
                 guard let event else {
-                    throw CalendarSession.failure("el evento previsto ya no existe o no permite cambios; no se creará un duplicado.")
+                    throw CalendarSession.failure("conflicto: el evento previsto ya no existe o no permite cambios; no se creará un duplicado.")
                 }
                 if !ownedWithoutGuests(event) {
                     var separate = session

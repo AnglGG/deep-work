@@ -53,7 +53,7 @@ export function createSessionActions({
     if (name === Commands.toggle) return state.active?.phase === 'running' ? pause() : resume();
     if (name === Commands.finish) return finish();
   }
-  function start(objective = '', { plannedEvent = null, minutes = null } = {}) {
+  function start(objective = '', { plannedEvent = null, minutes = null, kind = 'deep' } = {}) {
     if (state.active || closing) return;
     if (plannedEvent && !minutes) return;
     completion = null;
@@ -61,7 +61,7 @@ export function createSessionActions({
     notify('');
     sound.prepareSession();
     state.active = session.start(
-      plannedEvent ? { ...state.settings, mode: 'timer', kind: 'deep', minutes } : state.settings,
+      plannedEvent ? { ...state.settings, mode: 'timer', kind, minutes } : state.settings,
       objective.trim(), identify(), clock());
     if (plannedEvent) Object.assign(state.active, {
       plannedEvent: structuredClone(plannedEvent),

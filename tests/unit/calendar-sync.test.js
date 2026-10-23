@@ -67,3 +67,13 @@ test('range is transported unchanged and loading retains events; errors keep the
   assert.match(calendarSyncText(f.client.getUpcoming()), /offline/);
   assert.equal(calendarSyncText({status: 'ready', updatedAt: 0}, 120000), 'Actualizado hace 2 min');
 });
+
+test('range query has independent events, status and revision from upcoming preparation', async () => {
+  const f = fixture({}, request => ({events:[{eventID: request.start ? 'agenda' : 'preparation'}]}));
+  await f.client.refreshUpcoming();
+  await f.client.readRange({start:'2026-10-23T00:00:00Z',end:'2026-10-25T00:00:00Z'});
+  assert.equal(f.client.getUpcoming().events[0].eventID, 'preparation');
+  assert.equal(f.client.getAgenda().events[0].eventID, 'agenda');
+  await f.client.refreshUpcoming();
+  assert.equal(f.client.getAgenda().events[0].eventID, 'agenda');
+});

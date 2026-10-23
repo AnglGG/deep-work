@@ -1,0 +1,31 @@
+/* Calendar disclosure remains secondary to the session clock. */
+#agenda{position:relative;text-align:left;width:100%;margin:8px auto 0;font-size:12px}
+#agenda>summary{cursor:pointer;min-height:28px;line-height:28px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);padding:0 8px;border-radius:var(--control-radius)}
+#agenda>summary:hover{background:var(--soft);color:var(--fg)}
+#agenda .agenda-panel{position:absolute;bottom:34px;left:0;right:0;z-index:6;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:var(--control-radius);box-shadow:0 9px 28px var(--control-shadow);max-height:min(340px,65vh);overflow:auto}
+#agenda .agenda-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#agenda button,#agenda select{min-height:28px;font:inherit;border-radius:var(--control-radius)}
+#agenda select{background:var(--soft);color:var(--fg);border:0;max-width:100%;padding:4px}
+#agenda ul{list-style:none;margin:0;padding:0}
+#agenda h3{font-size:12px;font-weight:500;margin:16px 0 6px}
+#agenda p{color:var(--muted);margin:8px 0}
+#agenda li{display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+#agenda .agenda-time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:11px}
+#agenda .agenda-title{grid-column:1/-1;grid-row:2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#agenda li select{grid-column:2;grid-row:1}
+#agenda li button{grid-column:1/-1;justify-self:start;padding:0 6px;margin-left:-6px;color:var(--fg)}
+#agenda-sync{font-size:11px;color:var(--muted);margin:2px 0 0;line-height:16px;overflow-wrap:anywhere}
+#agenda-sync:empty{display:none}
+#move-confirmation{font-size:12px;background:var(--soft);padding:8px;border-radius:var(--control-radius);margin-top:8px}
+#move-confirmation p{margin:0 0 4px}
+.calendar-feedback{font-size:11px;color:var(--muted)}
+.calendar-feedback:has(#move-status:empty){display:none}
+#meeting-warning{flex-wrap:wrap}
+#meeting-move{font-size:11px;color:var(--muted);min-height:28px;padding:0 6px}
+/* Two lines per event keep the disclosure compact without shrinking the clock. */
+#agenda li{grid-template-columns:minmax(0,1fr) 100px auto;gap:4px 8px}
+#agenda .agenda-title{grid-column:1/-1;grid-row:1}
+#agenda .agenda-time{grid-column:1;grid-row:2;white-space:nowrap}
+#agenda li select{grid-column:2;grid-row:2;width:100px;min-width:0}
+#agenda li button{grid-column:3;grid-row:2;justify-self:end;margin:0;padding:0 4px}
+.app:has(#agenda:not([hidden])) .storage-status:empty{min-height:0}
