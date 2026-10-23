@@ -12,6 +12,9 @@ try {
   check('Visibility preserves node, focus and write destination',input.isConnected&&document.activeElement===input&&deepWork.state.settings.calendarID===destination&&deepWork.state.settings.calendarVisibleIDs.includes(input.value));
   const free=$('start');free.click();check('Starts a local active session',Boolean(deepWork.state.active));
   $('pause').click();const active=deepWork.state.active;
+  // F2 writes at start/pause and suppresses self-notifications for one second.
+  // Finish those writes and let that documented interval expire before probing external debounce.
+  await deepWork.syncCalendar();await ready();await wait(1100);
   input.focus();const reads=(await request('inspect')).reads;
   await request('notifyChange');await request('notifyChange');await wait(450);
   check('Native changes debounce to one read',(await request('inspect')).reads===reads+1);

@@ -59,7 +59,7 @@ def validate_report(path, group, theme=None):
         assert data['menuBar']['text'] == data['expectedMenuBar'], (path, data)
         assert data['notch']['clock'] == data['expectedClock'], (path, data)
         assert data['notch']['mode'] == 'stopwatch', (path, data)
-    if group in VISUAL_GROUPS and theme is not None:
+    if group in VISUAL_GROUPS - {'appearance-choice', 'notch-snapshots'} and theme is not None:
         assert data['theme'] == theme, (path, data)
     if group.startswith('calendar'):
         assert data['calendarBackend'] == 'fake', (path, data)

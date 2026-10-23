@@ -1,5 +1,6 @@
 """Behavioral checks for freshness, impact selection and scheduling; no GUI."""
 import importlib.util
+import json
 import fcntl
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(PROJECT / 'verification'), str(PROJECT / 'scripts')]
 from build_state import build_action, fingerprints
 from groups import affected_groups
-from runner import execute_groups, run
+from runner import execute_groups, run, validate_report
 from inputs import capture, inventory
 
 spec = importlib.util.spec_from_file_location('fast_check', PROJECT / 'verification/check.py')
@@ -22,6 +23,19 @@ spec.loader.exec_module(fast_check)
 
 
 class FastVerifyTests(unittest.TestCase):
+    def test_fixed_theme_reports_are_checked_but_theme_switching_has_no_fixed_theme(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'appearance-choice.json'
+            report = {'passed': True, 'checks': [{'name': 'switch preserves session', 'passed': True}],
+                      'verification': {'becameActive': False}, 'menuBar': {'isVisible': False},
+                      'nativeAudio': {'outputMuted': True, 'outputGain': 0}}
+            path.write_text(json.dumps(report))
+            self.assertEqual(validate_report(path, 'appearance-choice', 'light'), 1)
+            report['theme'] = 'dark'; path.write_text(json.dumps(report))
+            with self.assertRaises(AssertionError):
+                validate_report(path, 'youtube-appearance', 'light')
+            self.assertEqual(validate_report(path, 'youtube-appearance', 'dark'), 1)
+
     def test_specific_dial_rule_does_not_inherit_unrelated_audio_consumers(self):
         for name in ('duration-dial.js', 'duration-dial-view.js', 'dial-renderer.js'):
             groups = affected_groups(['web/session/' + name])

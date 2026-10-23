@@ -2448,3 +2448,108 @@ atribuye su consumo individual a F2. Tokens/caché no equivalen a cuota; solo
 registros locales e inferencias activas potencialmente incompletas. El corte es
 anterior al cierre administrativo y commit. No hubo retrabajo tras entregar;
 las correcciones descritas ocurrieron durante implementación/revisión.
+
+## Contratos generales de verificación — 23/10/2026
+
+Encargo de Ángel: generalizar a todos los módulos la verificación rápida, las
+fronteras de integración y la revisión antes de puertas costosas. Sin cambios de
+producto/UI. Implementación aislada en rama chore/verification-contracts desde
+6c6fe92 para no invalidar F2. Tras el commit F2 eb7ba56 y acuerdo de coordinación,
+rebase e integración local 0efb7fb. Se conserva calendar-segments y la cadena F2;
+no se lanza F3 mientras se adopta el nuevo verificador. Sin push/instalación:
+se respeta el plan del hilo Calendario de integrar esas fases al cerrar F4.
+
+- contracts.py registra dueño/estado/API/consumidores y grupos quick/integration/
+  visual para Sesión, Historial, Calendario, Sonido, State, composición, motores
+  nativos y verificación. groups consume esa fuente; nuevos archivos de producción
+  necesitan dueño y referencias a grupos válidos. No demuestra aislamiento por
+  carpetas: conserva guardas existentes de imports/escrituras, consumidores reales
+  y fallback completo ante estado/protocolo/composición/tooling/desconocidos.
+- Se preservan las 168 instancias de escenarios F1 por digest, directorios/temas,
+  más calendar-segments F2. Core y cadenas de restauración no se fragmentan.
+  Se separan matrices youtube/dial/stopwatch y calendar-planning/appearance;
+  calendar-appearance sigue en serie porque también reproduce música real.
+- Recorridos independientes nuevos session-ui, progress-ui, sound-ui, calendar-ui
+  en WKWebView oculto, sin servicios reales, junto al youtube-library existente.
+  State/reglas usan Node y políticas Foundation usan native-policy. Son feedback,
+  no acreditan toda integración ni teclado físico/VoiceOver.
+- check --quick / --prepare usan contratos; este último añade visuales pertinentes,
+  sin entregar un recibo de cobertura. record-review vincula diff atestado por el
+  agente, hashes de entradas/entorno, feedback verde y PNG de grupos vigentes si
+  cambia UI. Check rechaza iniciar trabajo costoso si falta esa revisión. No es
+  permiso humano ni prueba de que un modelo haya entendido un diff. Una edición,
+  entorno distinto, reporte inválido o captura cambiada invalida la revisión.
+- Actualizados AGENTS, TESTING, ARCHITECTURE y guías/perfiles globales Codex/Claude;
+  respaldo global en .agents/backups/module-contracts-20261023T141847Z. Fuera de
+  Deep Work se exige adaptar contratos/selector del stack, no copiar comandos que
+  no existen ni declarar instalados estos mecanismos en todos los repositorios.
+
+Comprobaciones y fallos conservados:
+- Tooling inicial pasó tras corregir resolución /var vs /private de capturas.
+  Las nuevas pruebas cubren reportes/capturas obsoletos o ausentes, entorno,
+  cambios de entradas, bloqueo antes del runner y conservación de escenarios.
+- Primer smoke aislado 140626: session/progress/sound verdes; calendar se adelantaba
+  al configure asíncrono. Se corrigió espera por estado real ready y controles.
+  calendar-ui 141008: 11 checks, 2,23 s de grupo / 3,95 s de runner.
+- Quick aislado 141651: 184 checks, 7,06 s, passed/snapshot/sourcesUnchanged true.
+- Integrado F2, quick 142101 detectó que el aviso se enviaba dentro de la ventana
+  de supresión de notificaciones propias tras escribir al empezar/pausar. El test
+  espera ahora syncCalendar, ready y el intervalo documentado de 1 s antes de
+  medir debounce externo; mantiene la aserción de una relectura. No se considera
+  resuelto el riesgo F2 de perder avisos externos en esa ventana (otro hilo).
+- Quick 142231: 196 checks, 7,92 s; session 2,19, progress 2,29, sound 1,26,
+  calendar 3,05 s. CLI real check sin revisión rechazado antes de lanzar runner,
+  retorno 1 en ~0,2 s; preflight registrado después, no autoaprobado.
+- Primera adopción 142315 detenida deliberadamente con SIGTERM del runner propio:
+  el validador nuevo exigía theme a appearance-choice, que cambia de tema y no
+  devuelve ese campo. Repro con su JSON conservado: KeyError('theme'). No hay
+  summary/delivery acreditado de esa pasada; permanecen informes/resultados/logs.
+  Se comprobó que no quedaran procesos de ese run antes de reiniciar. Nunca se
+  abrió/cerró/mató la app instalada.
+- Regresión del formato añadida: tema fijo valida el valor; appearance-choice no
+  inventa uno. El mismo informe real antes rechazado pasa 18 checks con el fix.
+- Node integrado: 126/126. Tooling corregido: 33/33, 0,396 s. Quick final
+  20261023-142551-481782-b508e654: 197 checks, 7,46 s, verde; session 1,47,
+  progress 1,69, sound 1,18, calendar 2,92 s. Se registra revisión v2 tras el cambio
+  de runner/tests; la v1 deja de servir por sus hashes, sin sobrescribirla.
+
+Adopción corregida en curso; resultado definitivo se añade al terminar. Entradas
+congeladas; solo este registro/docs excluidos de inventario pueden actualizarse.
+No se han relajado asserts, límites temporales, silencio, aislamiento ni fallback.
+
+Adopción 20261023-142633-597912-7a35d4a1: retorno 1, 273,83 s,
+snapshot/sourcesUnchanged true. Único grupo fallido calendar-appearance: su
+upcoming-appearance heredado no devolvía theme. El resto pasó, incluidas matrices
+YouTube/dial/stopwatch, integración y el caso appearance-choice corregido.
+Se añade exclusivamente el metadato de tema observado con matchMedia al resultado
+de upcoming-appearance; no cambia ninguna aserción ni producto.
+Plan real posterior guardado en build/contracts-final-selection.json:
+unit + calendar-appearance, 25 grupos conservados. El mismo código de selector
+conserva verdes de una pasada globalmente fallida; no se reconstruye su summary
+ni se usa evidencia de la ejecución interrumpida. Revisión v3 registrada, ligada
+al nuevo inventario y a los reportes rápidos todavía vigentes por alcance.
+Puerta acotada en curso; resultado final debajo al completar.
+
+El intento acotado 20261023-143246-917241-4c87880a falló en 4,79 s porque
+upcoming-appearance tenía un retorno temprano rest además de keyboard. Se
+unificaron AMBAS salidas de éxito en report(), con el mismo campo theme; no se
+modificaron casos/asserts. Se conserva ese informe y se registra revisión v4.
+No se repite evidencia de otros grupos por esta corrección exclusiva de escenario.
+
+Cierre: `zsh scripts/check.sh` retorno 0, run
+`20261023-143516-820109-c2652083`, 1227 checks ejecutados en 182,25 s,
+unit + calendar-appearance; 25 grupos anteriores conservados. Cobertura conjunta
+acreditada por evidenceByGroup: **3361 checks en 27 grupos**. `deliveryReady:true`,
+sin grupos ausentes, passed/snapshotUnchanged/sourcesUnchanged true. Inventario
+actual contrastado contra inputHashes al terminar: idéntico. Revisión v4 vigente.
+La matriz de Calendario ejecutó 1068 checks; integración de escrituras, separada,
+pasó 72 checks en 11,28 s en la adopción 142633; planificación 47 checks.
+
+La nueva separación y el guard no garantizan ausencia de errores: esta adopción
+necesitó corregir compatibilidad de informes, y queda explícito el coste de ese
+retrabajo. No se ejecuta otra completa después de este cierre verde. Los tiempos
+rápidos medidos son feedback, no tiempos de implementación de cualquier función.
+Sin cambios de lógica de producto, UI, permisos, calendario real ni estado de la
+app instalada. No se atribuye revisión visual humana o VoiceOver. El push y la
+instalación de F1/F2 siguen reservados al cierre de las fases acordadas del otro
+hilo; esta infraestructura se integra localmente para que puedan usarla ya.

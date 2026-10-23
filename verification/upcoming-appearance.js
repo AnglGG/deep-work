@@ -1,5 +1,6 @@
 const checks=[], $=id=>document.getElementById(id),wait=ms=>new Promise(r=>setTimeout(r,ms));
 function check(name,value){checks.push({name,passed:Boolean(value)});if(!value)throw Error(name);}
+function report(){return {passed:true,checks,theme:matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'};}
 async function until(test){for(let i=0;i<100;i++){if(test())return;await wait(25);}throw Error('Timeout '+test);}
 try{
   const compact=verificationDirectory.includes('compact');
@@ -116,11 +117,11 @@ try{
   check('Music, context and presets meet AA text contrast',contrast(values[0],values[2])>=4.5&&contrast(values[0],values[3])>=4.5&&contrast(values[1],values[4])>=4.5&&contrast(values[1],values[5])>=4.5);
   window.scrollTo(0,0);
   check('Final capture keeps header and controls in view',box('today-text').top>=0&&box('sound-toggle').bottom<=innerHeight&&document.documentElement.scrollHeight<=innerHeight);
-  if(!verificationDirectory.includes('-keyboard')){document.activeElement?.blur();return {passed:true,checks};}
+  if(!verificationDirectory.includes('-keyboard')){document.activeElement?.blur();return report();}
   $('start').focus();
   check('Primary accepts page keyboard focus',document.activeElement===$('start'));
   const sheet=new CSSStyleSheet();sheet.replaceSync(verificationStylesheet.replaceAll(':focus-visible','[data-verification-focus]'));
   document.adoptedStyleSheets=[sheet];$('start').dataset.verificationFocus='true';
   check('Keyboard focus has a visible outline',getComputedStyle($('start')).outlineStyle==='solid');
-  return {passed:true,checks};
+  return report();
 }catch(error){return {passed:false,checks,error:String(error)};}
