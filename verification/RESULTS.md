@@ -2327,3 +2327,124 @@ Detecta 1 sesión Codex y 2 Claude en la ventana: no atribuye individualmente lo
 trabajos simultáneos, ni acredita ahorro de cuota por tokens o caché. Solo
 registros locales; pueden faltar inferencias en curso. El corte precede al commit
 administrativo de cierre.
+
+## Calendario F2 — tramos y escritura en directo, 23/10/2026
+
+Inicio UTC: 2026-10-23T13:54:52Z. Responsable: Sol (implementación, revisión,
+verificación y medidor local), sin delegación. Base main 6c6fe92, árbol inicial
+limpio. Baseline: `build/calendar-f2-baseline.json` (check --snapshot, retorno 0).
+
+Alcance: ciclo de tramos en Sesión, ledger para activo e historial, escritura por
+tramo, recuperación al checkpoint y compensaciones por tramo. Protocolo JS/Swift
+saveSegment/deleteSegment; EventKit y fixture reutilizan las políticas existentes.
+No cambia el formato global de versión ni se migran sesiones/eventos históricos.
+Undo finish conserva eventos y fuerza otro tramo; el primer planificado conserva
+campos ajenos y su plan, y borrar Historial restaura ese plan. La reanudación de
+Undo retira el resumen anterior; editar resultado solo ensucia el último tramo.
+
+Implementación/revisión: reutilizadas las fronteras actuales (sin importaciones
+entre dominios). Sesión controla límites y tiempo; ledger solo sync/compensaciones.
+Persistencia recupera tramos en el último checkpoint, incluso cronómetro. El
+marcador antiguo se conserva para el tramo implícito de sesiones antiguas deshechas.
+La copia de intento persistida permite corregir una escritura planificada cuyo
+acuse se perdió. Respuestas tardías comparan firma y resuelven dueño actual, sin
+limpiar una actualización pendiente posterior. Con Calendario desactivado, un
+tramo ya enlazado conserva su cierre pendiente para cuando vuelva a activarse.
+
+F1: se suprimen avisos propios durante 1 s tras reset/escritura; notifier probado
+con debounce real y fixture capaz de emitir avisos propios. Visibles desaparecidos
+se omiten con aviso. El aviso no oculta un error de escritura pendiente. No se
+retienen EKObjects entre peticiones; IDs/ocurrencias/marcadores se resuelven de nuevo.
+
+Primera orientación: leer dueños, cliente/ledger, sesión, persistencia, protocolo
+y escenarios existentes. Primer flujo comprobado: unitarias de tramos y ledger;
+el recorrido aislado `calendar-segments` confirmó apertura/cierre/reanudación,
+fusión corta, cierre nativo de ventana, Undo finish y borrar/restaurar todos.
+
+Iteraciones dirigidas (se conservan los informes; no son recibo de entrega):
+- `node --test tests/unit`: inicialmente 113/115; una expectativa del antiguo Undo
+  y una referencia incorrecta en rollback; corregidas. Última pasada previa a
+  puerta final: 126/126. Añadidas regresiones de límites, modos, checkpoint/crash,
+  eventos antiguos, acuses tardíos, borrado parcial/restauración, nota y close/sleep.
+- `verify.sh native-policy calendar`, run `20261023-135753-918194-d354b874`:
+  build fallido por redeclaración de id en fixture; corregido a sessionID.
+- Misma selección, run `20261023-135952-309069-2d56ca1d`: native-policy 78 OK;
+  calendar falló al ocultar el error de escritura con el nuevo warning de lectura.
+  Runner 28.11 s; se corrigió la prioridad del mensaje.
+- `verify.sh calendar stopwatch native-policy`, run
+  `20261023-140111-997916-ad38b565`: native-policy 78 OK, calendar/stopwatch fallaron
+  en expectativas antiguas (contador updates inexistente y evento único).
+  175 checks, 39.41 s. Se adaptaron también entradas sintéticas para mantener
+  elapsedMs y tramos coherentes.
+- Misma selección, run `20261023-140256-755845-f72503c5`: native-policy 79 OK,
+  stopwatch 324 OK; calendar falló en restauración con un plan reiniciado por el
+  fixture. 515 checks, 59.70 s. Se aseguró reescribir el antiguo último tramo al
+  reanudar Undo para retirar su resumen; entonces reaplica también su plan real.
+- `verify.sh calendar`, run `20261023-140507-212243-b955fc71`: 119 checks,
+  21.38 s, falló la geometría del dial al pausar. La lectura en directo excluía el
+  evento propio y retiraba la fila de preparación. Se congela su contexto mientras
+  hay activo; regresión unitaria y comprobación de geometría existente.
+
+Skills consultadas/aplicadas: angl-development (fronteras/impacto), verification-loop
+(evidencia funcional) e Impeccable (context/clarify/craft-floor para tooltip y
+conservación de composición). Detector manual de preparation-view: `[]`, retorno 0.
+No se añade contador visual de pausas: opcional, se conserva la presentación.
+ARCHITECTURE/AGENTS/DESIGN documentan la nueva recuperación/Undo y sus dueños.
+`verification/groups.py` añade calendar-segments a Calendar; se mantienen reglas
+conservadoras de persistencia/protocolo que seleccionan alcance transversal.
+
+Las iteraciones afectaron distintas entradas; los tiempos de runner no se suman
+con implementación ni se usan para prometer ahorro. Algunas ejecuciones dirigidas
+coincidieron con revisión/cambios posteriores: sus snapshots acreditan su copia,
+no el árbol final. La puerta final se ejecuta sin editar código durante la pasada.
+
+Límites: solo fixture offline y WKWebView aislado; sin EventKit/TCC/Google reales,
+recurrencias remotas, normalización de IDs por CalDAV ni propagación a servidor.
+No se abre/toca la app instalada, el state.json personal ni permisos. La supresión
+puede posponer un cambio externo que coincida con ese segundo hasta la lectura
+periódica/manual. F3/F4 deben usar tramos para sync y tiempo efectivo (los extremos
+incluyen pausas fusionadas), no asumir evento único, y separar consultas de agenda
+de la preparación. Agenda/Empezar/override profundo-superficial/editor siguen fuera
+ de F2. Puerta final y medición se registran debajo.
+
+Última dirigida de Calendario: `zsh scripts/verify.sh calendar`, retorno 0,
+run `20261023-140644-055847-248887f7`, 1187 checks, 200.43 s de runner.
+Matriz completa 40 variantes + escenarios/menú. PNG inspeccionados: claro compacto
+foco/teclado y oscuro normal reunión/teclado, sin desbordamientos visibles;
+geometría del dial comprobada por escenarios. Durante esta dirigida hubo ajustes
+posteriores de compatibilidad/pendientes/fixture: no acredita por sí sola el árbol
+final. La puerta siguiente invalida la evidencia afectada y valida el estado final.
+
+Puerta final `zsh scripts/check.sh`: retorno 0. Run
+`20261023-141017-209410-688e115d`, 3310 checks en 18 grupos,
+473.19 s de runner. `summary.json`: passed/snapshotUnchanged/sourcesUnchanged true.
+`delivery.json`: deliveryReady:true, missingGroups vacío. No se reutilizaron grupos:
+los contratos de persistencia/protocolo y el delta final invalidaban la evidencia
+previa. El código quedó sin editar durante la pasada. `git diff --check`: retorno 0.
+
+Archivos por dominio:
+- Sesión/persistencia: session.js, session-actions.js, preparation-view.js y
+  state/store.js; Historial: progress-actions.js.
+- Calendario web: calendar-ledger.js, calendar-client.js, session-preparation.js.
+- Nativo: CalendarSession.swift, calendar.swift, BridgeProtocol.swift y
+  CalendarFixture.swift; vocabulario web shared/protocol.js.
+- Pruebas: segments.test.js (nuevo), session-actions/session-preparation tests;
+  calendar-segments.js (nuevo), calendar.js, upcoming/upcoming-restore/
+  upcoming-appearance, stopwatch/stopwatch-restore/stopwatch-recover-running y
+  native-policy.swift. groups.py conserva su puerta e incluye el escenario nuevo.
+- Documentación: AGENTS.md, ARCHITECTURE.md, DESIGN.md y RESULTS.md.
+
+Punto de integración comunicado: otro coordinador trabaja en checkout separado
+`deep-work-verification-contracts`, rama chore/verification-contracts desde 6c6fe92.
+F2 mantiene la puerta vigente; ese tooling debe integrarse sobre su commit estable
+antes de F3. Al reconciliar groups.py debe conservarse `calendar-segments` y la
+cobertura nueva; no se integró ni revisó ese trabajo dentro de esta entrega.
+
+Medición local: comando solicitado retorno 0, resultado passed, intervalo
+2026-10-23T13:54:52Z → 2026-10-23T14:18:39Z. JSON:
+`/Users/angelgallegogueto/.t3/usage-audits/deepwork-calendar-f2.json`.
+La ventana contiene 1 sesión Codex y 3 Claude: incluye trabajos simultáneos y no
+atribuye su consumo individual a F2. Tokens/caché no equivalen a cuota; solo
+registros locales e inferencias activas potencialmente incompletas. El corte es
+anterior al cierre administrativo y commit. No hubo retrabajo tras entregar;
+las correcciones descritas ocurrieron durante implementación/revisión.

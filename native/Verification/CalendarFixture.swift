@@ -25,7 +25,9 @@ final class CalendarFixture: CalendarHandling {
     }
 
     func handle(_ request: [String: Any], reply: @escaping ([String: Any]) -> Void) {
-        let action = request["action"] as? String ?? ""
+        let requestedAction = request["action"] as? String ?? ""
+        let action = requestedAction == CalendarAction.saveSegment.rawValue ? CalendarAction.save.rawValue
+            : requestedAction == CalendarAction.deleteSegment.rawValue ? CalendarAction.delete.rawValue : requestedAction
         if action == "fixture" {
             for (key, value) in request["values"] as? [String: Any] ?? [:] { fake[key] = value }
             saveFake()
@@ -60,28 +62,28 @@ final class CalendarFixture: CalendarHandling {
             }
             if action == CalendarAction.upcoming.rawValue {
                 let id = request["calendarID"] as? String ?? ""
-                guard (fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == id }) else {
-                    throw CalendarSession.failure("el calendario elegido ya no está disponible.")
-                }
                 let ids = request["calendarVisibleIDs"] as? [String] ?? [id]
                 let calendars = fake["calendars"] as? [[String: String]] ?? []
-                guard ids.allSatisfy({ id in calendars.contains { $0["id"] == id } }) else {
-                    throw CalendarSession.failure("un calendario visible ya no está disponible. Revisa la selección.")
-                }
+                let warning = ids.allSatisfy({ id in calendars.contains { $0["id"] == id } }) ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
+                changes.suppressOwnChanges()
+                if fake["notifyOwnChanges"] as? Bool == true { changes.changed() }
                 let range = try CalendarSession.readRange(request)
                 fake["reads"] = (fake["reads"] as? Int ?? 0) + 1
                 if request["refreshSources"] as? Bool == true { fake["refreshes"] = (fake["refreshes"] as? Int ?? 0) + 1 }
                 fake["lastRead"] = request
                 saveFake()
+                let availableIDs = Set(calendars.compactMap { $0["id"] })
                 let events = Array((fake["plannedEvents"] as? [String: [String: Any]] ?? [:]).values).filter {
-                    ids.contains($0["calendarID"] as? String ?? "") && CalendarSession.date($0["start"]) < range.end && CalendarSession.date($0["end"]) > range.start
+                    ids.contains($0["calendarID"] as? String ?? "") && availableIDs.contains($0["calendarID"] as? String ?? "") && CalendarSession.date($0["start"]) < range.end && CalendarSession.date($0["end"]) > range.start
                 }
-                reply(["calendars": calendars, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: Date()) as Any? ?? NSNull()])
+                reply(["warning": warning, "calendars": calendars, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: Date()) as Any? ?? NSNull()])
                 return
             }
-            guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else {
+            guard let session = request["session"] as? [String: Any], let sessionID = session["id"] as? String else {
                 throw CalendarSession.failure("sesión no válida.")
             }
+            changes.suppressOwnChanges()
+            if fake["notifyOwnChanges"] as? Bool == true { changes.changed() }
             if let plan = session["plannedEvent"] as? [String: Any] {
                 let key = plan["eventID"] as? String ?? ""
                 var events = fake["plannedEvents"] as? [String: [String: Any]] ?? [:]
@@ -101,6 +103,8 @@ final class CalendarFixture: CalendarHandling {
                     "calendarID": plan["calendarID"] as? String ?? "", "writtenStart": fields["start"] ?? "", "writtenEnd": fields["end"] ?? "", "writtenNotes": fields["notes"] ?? ""]])
                 return
             }
+            let index = session["segmentIndex"] as? Int ?? 1
+            let id = index == 1 ? sessionID : sessionID + "/" + String(index)
             let reference = session["calendarEvent"] as? [String: String] ?? [:]
             let calendarID =
                 action == CalendarAction.save.rawValue
@@ -131,7 +135,7 @@ final class CalendarFixture: CalendarHandling {
             events[id] = [
                 "title": CalendarSession.title(session), "start": session["startedAt"] ?? "",
                 "end": session["endedAt"] ?? "", "notes": CalendarSession.notes(session), "alarms": [],
-                "calendarID": calendarID,
+                "calendarID": calendarID, "url": "deepwork://session/" + (session["id"] as? String ?? "") + (session["legacyMarker"] as? Bool == true ? "" : (session["segmentIndex"] as? Int).map { "/\($0)" } ?? ""),
             ]
             fake["events"] = events
             saveFake()

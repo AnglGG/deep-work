@@ -320,3 +320,14 @@ El menú muestra estado secundario: Actualizando, última relectura o error; el
 botón de actualizar se deshabilita durante la lectura. Se conservan controles,
 fuentes, tokens y scroll del menú, sin una ventana nueva. Actualizaciones sin
 cambios conservan nodos/foco y no renderizan Sesión durante una sesión activa.
+
+## Tramos de Calendario F2 — 23/10/2026
+
+Se conserva la composición y geometría aprobada. Preparación congela el contexto
+al trabajar para que la exclusión del evento propio escrito en directo no mueva
+el dial al pausar. El tooltip explica que el primer tramo actualiza el evento
+en directo y que Deshacer el cierre conserva los tramos. Historial mantiene una
+sola sesión y sus controles. Esta decisión sustituye el borrado compensatorio
+de Undo finish y la recuperación en marcha del cronómetro: con tramos se recupera
+pausado en el último checkpoint. Borrar desde Historial sí restaura el plan y
+elimina los tramos creados; su Undo los recrea.

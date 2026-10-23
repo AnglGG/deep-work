@@ -63,6 +63,54 @@ una agenda distinta de preparación necesitarán estados de consulta separados
 para no reemplazar la ventana que usa la sugerencia actual. No se ha añadido
 ningún tramo, agenda o editor en F1.
 
+### Calendario F2 — 23/10/2026
+
+Sesión posee `segments`, cada uno con `start`, `end` nullable y `elapsedMs` efectivo.
+Los checkpoints acumulan tiempo efectivo en el tramo abierto; la suma coincide con
+el elapsedMs de la sesión. Una pausa menor de `SHORT_PAUSE_MERGE_MS` (60 s) reabre
+el mismo tramo: su intervalo incluye esa pausa pero sus minutos efectivos la
+excluyen. Al suspender/cerrar se cierra igual que al pausar. Tras caída, las sesiones
+con tramos recuperan pausadas en checkpointAt (cada 15 s), también el cronómetro;
+los documentos antiguos conservan la recuperación previa y no se reescriben.
+
+Calendario solo añade metadatos de sincronización a los tramos. El ledger expande
+activo/historial en operaciones `saveSegment`/`deleteSegment` con snapshots de wire;
+main conserva su composición existente. Cada apertura/cierre solicita sync sin
+esperarlo; checkpoints reintentan pendientes, y el cronómetro amplía el provisional
+cada cinco minutos. Temporizador usa el restante efectivo. Los acuses tardíos
+resuelven el dueño actual por ID/índice y comparan su firma para no limpiar una
+versión posterior pendiente. El intento se persiste antes de escribir; plannedWrite
+puede reconocerlo tras un crash sin aceptar campos modificados externamente.
+
+El primer tramo planificado es una actualización de la ocurrencia original;
+conserva campos ajenos y el plan completo, y el borrado restaura ese plan. Los demás
+tramos se crean en el destino de escritura. Marcadores URL por sesión/índice;
+las sesiones antiguas y su tramo implícito conservan el marcador anterior. La
+expansión implícita solo ocurre si el usuario reanuda una sesión antigua deshecha,
+nunca por cargar el historial. Notas de abiertos: En curso; cerrados: tiempo
+efectivo/número; solo el último terminado recibe valoración/resultado y total.
+
+Undo finish no elimina eventos: devuelve el activo pausado y fuerza un nuevo tramo
+al reanudar. Esa reanudación retira el resumen del tramo anterior. Historial borra
+cada tramo con confirmaciones independientes; su Undo recrea los tramos y reaplica
+la ocurrencia planificada. Editar resultado ensucia solo el último tramo.
+
+El notifier suprime durante un segundo avisos tras reset/escrituras propias y
+cancela el debounce pendiente, evitando realimentación. Un cambio externo dentro
+de esa ventana puede verse en la siguiente lectura periódica/manual. Calendarios
+visibles desaparecidos se omiten con warning sin invalidar los restantes; un error
+de escritura pendiente mantiene prioridad sobre ese aviso. EventKit se resuelve
+por IDs/ocurrencias/marcadores después de reset, sin conservar EKObjects.
+
+F3/F4 mantienen pendientes agenda/Empezar, overrides profundo/superficial y editor.
+No deben inferir tiempo efectivo restando extremos de eventos con pausas fusionadas,
+ni tratar `calendarEvent` de sesión (compatibilidad del primer tramo) como lista de
+eventos. Sus consultas de agenda siguen necesitando estado separado de preparación.
+Preparación congela su contexto durante el activo para conservar el espacio del
+chip aunque el evento propio desaparezca de las lecturas en directo. El tooltip
+explica las nuevas escrituras y Undo. No se ha cambiado la presentación de
+Historial ni añadido contador de pausas.
+
 ### Dependencias que se permiten
 
 - Un módulo web importa su dominio o `shared/`. Solo `main.js` conecta dominios.

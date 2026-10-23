@@ -22,6 +22,15 @@ struct NativePolicyVerification {
         notifier.changed()
         try await Task.sleep(nanoseconds: 60_000_000)
         check(calendarChanges.count == 2, "Calendar debounce accepts subsequent source arrivals")
+        notifier.changed()
+        notifier.suppressOwnChanges(for: 0.08)
+        for _ in 0..<5 { notifier.changed() }
+        try await Task.sleep(nanoseconds: 60_000_000)
+        check(calendarChanges.count == 2, "Own reset and writes cancel pending notices and suppress notification storms")
+        try await Task.sleep(nanoseconds: 40_000_000)
+        notifier.changed()
+        try await Task.sleep(nanoseconds: 60_000_000)
+        check(calendarChanges.count == 3, "External changes resume after own-write suppression")
         let rangeNow = Date(timeIntervalSince1970: 1_800_000_000)
         let defaultRange = try CalendarSession.readRange([:], now: rangeNow)
         check(defaultRange.start == rangeNow && defaultRange.end.timeIntervalSince(rangeNow) == 7 * 86400, "Default read range retains seven days")
@@ -265,6 +274,16 @@ struct NativePolicyVerification {
         rounded["start"] = "2026-10-21T09:12:00.500Z"
         check(try CalendarSession.plannedWrite(linked, current: rounded, restoring: true)["start"] == plan["start"] as? String,
               "Linked comparisons tolerate subsecond calendar date normalization")
+        var opening = linked
+        opening["segmentIndex"] = 1
+        opening["segmentOpen"] = true
+        opening["endedAt"] = "2026-10-21T10:30:00.000Z"
+        let live = try CalendarSession.plannedWrite(opening, current: plan, restoring: false)
+        var recovered = linked
+        recovered["calendarAttempt"] = opening
+        let corrected = try CalendarSession.plannedWrite(recovered, current: live, restoring: false)
+        check(live["notes"]!.contains("En curso") && corrected["end"] == linked["endedAt"] as? String,
+              "Checkpoint recovery corrects an open planned write after a lost acknowledgement")
         let repeated = try CalendarSession.plannedWrite(linked, current: recorded, restoring: false)
         check(repeated == recorded, "Linked retry after lost acknowledgement is idempotent")
         let original = try CalendarSession.plannedWrite(linked, current: recorded, restoring: true)

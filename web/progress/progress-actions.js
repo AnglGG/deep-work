@@ -14,7 +14,7 @@ export function createProgressActions({ state, persist, render, syncCalendar, of
     const index = state.sessions.indexOf(session);
     if (index < 0) return;
     historySaving = true;
-    const deletion = session.calendarEvent || session.calendarPending ? structuredClone(session) : null;
+    const deletion = session.calendarEvent || session.calendarPending || session.segments?.some(s => s.calendarEvent || s.calendarPending) ? structuredClone(session) : null;
     if (deletion) state.calendarDeletions.push(deletion);
     state.sessions.splice(index, 1);
     if (!await persistHistory()) {
@@ -31,7 +31,8 @@ export function createProgressActions({ state, persist, render, syncCalendar, of
     offerUndo('Sesión eliminada.', async () => {
       if (historySaving) return false;
       historySaving = true;
-      const restored = { ...session, ...(deletion ? { calendarPending: true, calendarRestore: true } : {}) };
+      const restored = { ...structuredClone(session), ...(deletion ? { calendarPending: true, calendarRestore: true } : {}) };
+      if (deletion && restored.segments) for (const segment of restored.segments) segment.calendarPending = true;
       state.sessions.splice(Math.min(index, state.sessions.length), 0, restored);
       if (!await persistHistory()) {
         state.sessions = state.sessions.filter(item => item !== restored);

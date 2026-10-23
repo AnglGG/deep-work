@@ -31,7 +31,7 @@ GROUPS = {
     'youtube': [('youtube', 'youtube', None), ('youtube-restore', 'youtube', None),
                 ('youtube-controls', 'youtube-controls', None), ('youtube-controls-restore', 'youtube-controls', None)],
     'youtube-shuffle': [('youtube-shuffle', 'youtube-shuffle', None), ('youtube-shuffle-restore', 'youtube-shuffle', None)],
-    'calendar': [('calendar', 'calendar', None), ('calendar-restore', 'calendar', None),
+    'calendar': [('calendar-segments', 'calendar-segments', None), ('calendar', 'calendar', None), ('calendar-restore', 'calendar', None),
                  ('calendar-live', 'calendar-live-fake', None),
                  ('upcoming', 'upcoming', None), ('upcoming-restore', 'upcoming', None)] +
                 [('upcoming-appearance', f'upcoming-{theme}-{size}-{surface}-{interaction}', theme)

@@ -88,3 +88,10 @@ test('default preparation clock follows temporal transitions without reloading c
   settings.calendarVisibleIDs = [];
   assert.equal(preparation.context().focus, null);
 });
+
+test('live writes removing the planned occurrence preserve preparation layout throughout the active session', () => {
+  const f = fixture(); const context = f.preparation.context();
+  f.active(true); f.events({ status: 'ready', events: [] });
+  assert.equal(f.preparation.context(), context);
+  f.active(false); assert.equal(f.preparation.context().focus, null);
+});

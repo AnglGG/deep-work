@@ -6,6 +6,8 @@ async function fixture(values){return await deepWork.calendarRequest('fixture',{
 function save(goal='Escribir capítulo') {
   $('objective').value=goal;$('start').click();
   deepWork.state.active.startedAt='2026-10-17T09:00:00.000Z';
+  deepWork.state.active.segments[0].start=deepWork.state.active.startedAt;
+  deepWork.state.active.segments[0].elapsedMs=12*60000;
   deepWork.state.active.elapsedMs=12*60000;
   deepWork.state.active.reviewDraft='Borrador terminado';
   $('finish').click();
@@ -76,11 +78,11 @@ try{
   {const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}save('Deshacer cierre');await idle();
   const closed=deepWork.state.sessions[0], createsBeforeUndo=(await inspect()).creates;
   $('undo').click();await idle();
-  check('Undo close compensates the linked Calendar event',deepWork.state.active?.phase==='paused'&&deepWork.state.active.id===closed.id&&deepWork.state.active.reviewDraft==='Borrador terminado'&&!(await inspect()).events[closed.id]&&deepWork.state.calendarDeletions.length===0);
+  check('Undo close retains the linked Calendar event',deepWork.state.active?.phase==='paused'&&deepWork.state.active.id===closed.id&&deepWork.state.active.reviewDraft==='Borrador terminado'&&Boolean((await inspect()).events[closed.id])&&deepWork.state.calendarDeletions.length===0);
   $('pause').click();await wait(80);$('finish').click();await idle();
   check('Refinishing restores one event with the same session ID',Boolean((await inspect()).events[closed.id])&&(await inspect()).creates===createsBeforeUndo+1&&deepWork.state.sessions.filter(s=>s.id===closed.id).length===1);
   const refinished=deepWork.state.sessions.find(record=>record.id===closed.id);
-  check('Refinished event uses the new close date after resuming',new Date(refinished.endedAt)>new Date(closed.endedAt)&&(await inspect()).events[closed.id].end===refinished.endedAt);
+  check('Refinished event uses the new close date after resuming',new Date(refinished.endedAt)>new Date(closed.endedAt)&&(await inspect()).events[closed.id+'/2'].end===refinished.segments.at(-1).end);
   // Leave a pending save to exercise launch retry in the next process.
   await fixture({allowed:false});{const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}save('Pendiente al reiniciar');await idle();await fixture({allowed:true});
   deepWork.checkpoint();

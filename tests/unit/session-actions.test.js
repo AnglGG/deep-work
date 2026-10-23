@@ -68,7 +68,7 @@ test('recover old review once by ID, preserving legacy metadata and draft', asyn
     assert.equal(f.state.sessions[0].result, alreadySaved ? 'guardada' : 'Nota antigua');
   }
 });
-test('Undo restores paused time and note and queues the linked calendar event for compensation', async () => {
+test('Undo restores paused time and note without deleting calendar segments', async () => {
   const f = fixture(); f.state.settings.calendarEnabled = true;
   f.actions.start('Write'); f.at(12000); await f.actions.finish();
   await f.note('Mi nota'); const saved = f.state.sessions[0];
@@ -76,8 +76,8 @@ test('Undo restores paused time and note and queues the linked calendar event fo
   assert.equal(await f.undo(), true);
   assert.equal(f.state.active.id, saved.id); assert.equal(f.state.active.phase, 'paused');
   assert.equal(f.state.active.elapsedMs, 2000); assert.equal(f.state.active.reviewDraft, 'Mi nota');
-  assert.equal(f.state.sessions.length, 0); assert.equal(f.state.calendarDeletions.length, 1);
-  assert.equal(f.state.calendarDeletions[0].calendarEvent.eventID, 'event');
+  assert.equal(f.state.sessions.length, 0); assert.equal(f.state.calendarDeletions.length, 0);
+  assert.equal(f.state.active.calendarEvent.eventID, 'event');
   f.at(20000); f.actions.resume(); f.at(25000);
   await f.actions.finish(); assert.equal(f.state.sessions.length, 1); assert.equal(f.state.sessions[0].id, saved.id);
   assert.equal(f.state.sessions[0].elapsedMs, 7000);
@@ -179,4 +179,35 @@ test('kind preference drives new work, stays locked while active and calendar fo
   f.actions.start('Foco', { plannedEvent: { eventID: 'event', calendarID: 'calendar' }, minutes: 25 });
   assert.equal(f.state.active.kind, 'deep');
   assert.equal(f.state.settings.kind, 'shallow');
+});
+
+test('live writes follow opening, sleep/close and resume without blocking time; note marks only last segment', async () => {
+  const f = fixture(); f.state.settings.calendarEnabled = true;
+  f.actions.start('Tramos'); assert.ok(f.calls.includes('calendar'));
+  assert.equal(f.state.active.segments[0].calendarPending, true);
+  f.at(12000); f.actions.pause('sleep');
+  assert.equal(f.state.active.segments[0].end, '1970-01-01T00:00:12.000Z');
+  f.at(80000); f.actions.resume(); f.at(85000); f.actions.pause('close');
+  assert.equal(f.state.active.segments.length, 2);
+  assert.equal(f.state.active.segments.reduce((sum, seg) => sum + seg.elapsedMs, 0), 7000);
+  await f.actions.finish();
+  const record = f.state.sessions[0];
+  record.segments.forEach((seg, i) => { seg.calendarEvent = { eventID: String(i) }; seg.calendarPending = false; });
+  record.calendarPending = false;
+  await f.note('Resultado');
+  assert.deepEqual(record.segments.map(seg => seg.calendarPending), [false, true]);
+  await f.undo(); f.actions.resume();
+  assert.equal(f.state.active.segments.length, 3);
+  assert.equal(f.state.calendarDeletions.length, 0);
+});
+
+test('disabling calendar during work retains a pending real close for reenabling', async () => {
+  const f = fixture(); f.state.settings.calendarEnabled = true; f.actions.start('');
+  f.state.active.segments[0].calendarEvent = { eventID: 'live' };
+  f.state.active.segments[0].calendarPending = false; f.state.active.calendarPending = false;
+  f.state.settings.calendarEnabled = false; f.calls.length = 0; f.at(14000); f.actions.pause();
+  assert.equal(f.state.active.segments[0].calendarPending, true);
+  assert.ok(!f.calls.includes('calendar'));
+  await f.actions.finish();
+  assert.equal(f.state.sessions[0].calendarPending, true);
 });

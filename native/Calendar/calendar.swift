@@ -28,7 +28,9 @@ final class CalendarController: CalendarHandling {
     }
     private var allowed: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
     func handle(_ request: [String: Any], reply: @escaping ([String: Any]) -> Void) {
-        let action = request["action"] as? String ?? ""
+        let requestedAction = request["action"] as? String ?? ""
+        let action = requestedAction == CalendarAction.saveSegment.rawValue ? CalendarAction.save.rawValue
+            : requestedAction == CalendarAction.deleteSegment.rawValue ? CalendarAction.delete.rawValue : requestedAction
         if action == CalendarAction.configure.rawValue, request["ask"] as? Bool == true {
             if EKEventStore.authorizationStatus(for: .event) == .notDetermined {
                 eventStore.requestFullAccessToEvents { _, _ in
@@ -72,11 +74,10 @@ final class CalendarController: CalendarHandling {
                 let range = try CalendarSession.readRange(request)
                 // No EKObject is retained across calls and every write commits immediately.
                 // Reset safely invalidates fetched objects without discarding pending writes.
+                changes.suppressOwnChanges()
                 eventStore.reset()
                 let calendars = ids.compactMap { eventStore.calendar(withIdentifier: $0) }
-                guard calendars.count == Set(ids).count else {
-                    throw CalendarSession.failure("un calendario visible ya no está disponible. Revisa la selección.")
-                }
+                let warning = calendars.count == Set(ids).count ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
                 let now = Date()
                 let predicate = eventStore.predicateForEvents(withStart: range.start, end: range.end, calendars: calendars)
                 let events = (calendars.isEmpty ? [] : eventStore.events(matching: predicate)).map { event -> [String: Any] in
@@ -90,12 +91,13 @@ final class CalendarController: CalendarHandling {
                      "cancelled": event.status == .canceled,
                      "declined": event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false]
                 }
-                reply(["calendars": calendarOptions, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: now) as Any? ?? NSNull()])
+                reply(["warning": warning, "calendars": calendarOptions, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: now) as Any? ?? NSNull()])
                 return
             }
             guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else {
                 throw CalendarSession.failure("sesión no válida.")
             }
+            changes.suppressOwnChanges()
             if let plan = session["plannedEvent"] as? [String: Any] {
                 let calendarID = plan["calendarID"] as? String ?? ""
                 let externalID = plan["externalID"] as? String ?? ""
@@ -136,7 +138,8 @@ final class CalendarController: CalendarHandling {
                 action == CalendarAction.save.rawValue
                 ? (session["calendarTarget"] as? String ?? reference["calendarID"] ?? "")
                 : (reference["calendarID"] ?? session["calendarTarget"] as? String ?? "")
-            let marker = URL(string: "deepwork://session/\(id)")!
+            let suffix = session["legacyMarker"] as? Bool == true ? "" : (session["segmentIndex"] as? Int).map { "/\($0)" } ?? ""
+            let marker = URL(string: "deepwork://session/\(id)\(suffix)")!
             // Restrict external identifiers to their calendar; they can have multiple matches.
             var found: EKEvent?
             if let external = reference["externalID"], !external.isEmpty {
@@ -173,16 +176,14 @@ final class CalendarController: CalendarHandling {
             guard let calendar = eventStore.calendar(withIdentifier: calendarID), calendar.allowsContentModifications
             else { throw CalendarSession.failure("el calendario no existe o no permite cambios.") }
             let event = found ?? EKEvent(eventStore: eventStore)
-            if found == nil {
-                event.calendar = calendar
-                event.title = CalendarSession.title(session)
-                event.startDate = start
-                event.endDate = max(end, start)
-                event.notes = CalendarSession.notes(session)
-                event.url = marker
-                event.alarms = []
-                try eventStore.save(event, span: .thisEvent, commit: true)
-            }
+            if found == nil { event.calendar = calendar }
+            event.title = CalendarSession.title(session)
+            event.startDate = start
+            event.endDate = max(end, start)
+            event.notes = CalendarSession.notes(session)
+            event.url = marker
+            event.alarms = []
+            try eventStore.save(event, span: .thisEvent, commit: true)
             reply([
                 "event": [
                     "externalID": event.calendarItemExternalIdentifier ?? "", "eventID": event.eventIdentifier ?? "",

@@ -100,7 +100,9 @@ enum CalendarSession {
             // EventKit stores calendar dates with second precision on some sources.
             return sameDate(value, target)
         } }
-        guard matches(original) || matches(recorded) || matches(written) else {
+        let attempt = session["calendarAttempt"] as? [String: Any] ?? [:]
+        let attempted = ["start": attempt["startedAt"] as? String ?? "", "end": attempt["endedAt"] as? String ?? "", "notes": plannedNotes(attempt, plan: plan)]
+        guard matches(original) || matches(recorded) || matches(written) || matches(attempted) else {
             throw failure("el evento cambió en Calendario. No se ha sobrescrito; la sincronización queda pendiente.")
         }
         return restoring ? original : recorded
@@ -119,12 +121,17 @@ enum CalendarSession {
         return goal.isEmpty ? "Deep work" : "Deep work · " + goal
     }
     static func notes(_ session: [String: Any]) -> String {
+        if session["segmentOpen"] as? Bool == true { return "En curso" }
         let minutes = (session["elapsedMs"] as? Double ?? 0) / 60000
         let quality = [1: "Dispersa", 2: "A ratos", 3: "Profunda"][session["quality"] as? Int ?? 0] ?? ""
         var lines = [
             "Minutos efectivos: \(String(format: "%.1f", locale: Locale(identifier: "es_ES"), minutes))",
         ]
+        if let index = session["segmentIndex"] as? Int { lines.append("Tramo: \(index)") }
         if !quality.isEmpty { lines.append("Valoración: " + quality) }
+        if session["sessionSummary"] as? Bool == true, let total = session["sessionElapsedMs"] as? Double {
+            lines.append("Sesión: \(String(format: "%.1f", locale: Locale(identifier: "es_ES"), total / 60000)) min efectivos")
+        }
         if let result = session["result"] as? String, !result.isEmpty { lines.append("Resultado: " + result) }
         return lines.joined(separator: "\n")
     }
@@ -137,7 +144,13 @@ final class CalendarChangeNotifier {
     private var pending: Task<Void, Never>?
     private let delay: UInt64
     init(delay: UInt64 = 300_000_000) { self.delay = delay }
+    private var suppressedUntil = Date.distantPast
+    func suppressOwnChanges(for seconds: TimeInterval = 1) {
+        suppressedUntil = Date().addingTimeInterval(seconds)
+        pending?.cancel()
+    }
     func changed() {
+        guard Date() >= suppressedUntil else { return }
         pending?.cancel()
         pending = Task { [weak self, delay] in
             do { try await Task.sleep(nanoseconds: delay) } catch { return }

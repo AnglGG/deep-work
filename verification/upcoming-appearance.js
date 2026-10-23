@@ -78,7 +78,7 @@ try{
     check('Single CTA starts the linked block',deepWork.state.active.plannedEvent.eventID==='second'&&deepWork.state.active.targetMs<=90*60000);
     $('finish').click();await until(()=>!deepWork.state.active);await deepWork.syncCalendar();
     $('undo').click();await until(()=>deepWork.state.active?.phase==='paused');await deepWork.syncCalendar();
-    check('Undo restores the original event',(await deepWork.calendarRequest('inspect')).plannedEvents.second.start===event.start);
+    check('Undo finish retains the actual event',(await deepWork.calendarRequest('inspect')).plannedEvents.second.start===deepWork.state.active.segments[0].start);
     // Return to preparation with a fresh occurrence for the final capture.
     deepWork.state.active=null;deepWork.state.sessions=[];
     await deepWork.calendarRequest('fixture',{values:{plannedEvents:{capture:{...event,eventID:'capture'},...(surface==='focus-meeting'?{meeting:{...event,eventID:'meeting',externalID:'meeting',title:'Daily — Cutmax',hasOtherAttendees:true,start:iso(45)}}:{})}}});

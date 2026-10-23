@@ -34,14 +34,14 @@ try {
   check('Resume adds only the new running block', deepWork.elapsed() === paused + 5000);
   Date.now = originalNow;
   // Known effective duration exercises normal finish, totals, history and the real native Calendar fixture.
-  deepWork.command('toggle'); deepWork.state.active.elapsedMs = 125000; deepWork.tick();
+  deepWork.command('toggle'); deepWork.state.active.elapsedMs = 125000; deepWork.state.active.segments.forEach((seg, i, all) => seg.elapsedMs = i === all.length - 1 ? 125000 : 0); deepWork.tick();
   deepWork.state.settings.calendarEnabled = true; deepWork.state.settings.calendarID = 'google';
   $('finish').click(); await settled();
   const record = deepWork.state.sessions[0];
   check('Finish saves actual work with the standard record shape', !deepWork.state.active && record.elapsedMs === 125000 && record.mode === 'stopwatch' && !('quality' in record));
   check('Finishing restores the selector and its actions', getComputedStyle($('session-mode')).visibility === 'visible' && !mode('timer').disabled && !mode('stopwatch').disabled);
   const calendar = await deepWork.calendarRequest('inspect'), event = calendar.events[record.id];
-  check('Calendar records actual effective minutes and no alarms', event && event.notes.includes('Minutos efectivos: 2,1') && event.alarms.length === 0 && event.start === record.startedAt && event.end === record.endedAt);
+  check('Calendar records actual effective minutes and no alarms', Object.values(calendar.events).some(e=>e.notes.includes('Sesión: 2,1')&&e.alarms.length===0&&e.end===record.segments.at(-1).end));
   $('progress-tab').click();
   check('Today, history, progress and export include stopwatch work', $('today-text').textContent.includes('2 min') && $('week-total').textContent.includes('2 min') && document.querySelector('.history-row') && JSON.parse(deepWork.exportText()).sessions[0].mode === 'stopwatch');
   $('session-tab').click(); $('undo').click(); await settled();

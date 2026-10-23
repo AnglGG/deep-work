@@ -11,7 +11,9 @@ try {
   check('Window close preserves effective time paused', deepWork.state.active.phase === 'paused' && !deepWork.audio.playing);
   $('pause').click();
   deepWork.state.active.elapsedMs = 7200000; deepWork.state.active.since = Date.now() - 61000;
-  // Persist a running timestamp without checkpoint folding it: simulate an unexpected process exit.
+  deepWork.state.active.segments.forEach((segment, i, all) => segment.elapsedMs = i === all.length - 1 ? 7200000 : 0);
+  // Persist one acknowledged checkpoint, then leave the process running.
+  await deepWork.checkpoint();
   $('volume').dispatchEvent(new Event('input')); await wait(180);
   return {passed:true,checks};
 } catch (error) { return {passed:false,checks,error:String(error)}; }

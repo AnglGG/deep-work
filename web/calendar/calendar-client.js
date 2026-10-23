@@ -33,6 +33,7 @@ export function createCalendarClient({
     if (!result.error && result.calendars) calendarOptions = result.calendars;
     upcoming = result.error ? { ...upcoming, status: 'error', error: result.error }
       : { status: 'ready', updatedAt: Date.now(), event: result.event || null, events: result.events || (result.event ? [result.event] : []) };
+    if (result.warning && ledger.isClean?.() !== false) calendarNotice(result.warning);
     renderCalendar();
     return upcoming;
   }
@@ -99,7 +100,7 @@ export function createCalendarClient({
         do {
           calendarAgain = false;
           for (const deletion of ledger.deletions()) {
-            const result = await calendarRequest(CalendarActions.delete, { session: deletion });
+            const result = await calendarRequest(deletion.segmentIndex ? CalendarActions.deleteSegment : CalendarActions.delete, { session: deletion });
             if (result.error) {
               calendarNotice('No se pudo eliminar de Calendario: ' + result.error);
               continue;
@@ -113,7 +114,7 @@ export function createCalendarClient({
             // Preserve the original destination of an attempted save, to find it after a crash.
             ledger.prepare(session, state.settings.calendarID);
             persist();
-            const result = await calendarRequest(CalendarActions.save, { session });
+            const result = await calendarRequest(session.segmentIndex ? CalendarActions.saveSegment : CalendarActions.save, { session });
             if (result.error) {
               calendarNotice('No se pudo guardar en Calendario: ' + result.error);
               continue;

@@ -42,6 +42,11 @@ de lista migra al destino, una lista vacía es intencional. `CalendarHandling.on
 transporta avisos tipados del almacén mediante WebBridge; App compone el aviso de
 primer plano. `calendar-selection.js` posee selección y texto de sincronización puros.
 La preparación posee plan, descarte y duración separada; Sesión posee el ciclo.
+Sesión posee `segments` (start/end/elapsedMs, fusión <60 s, checkpoint y cierre);
+Calendario posee exclusivamente calendarPending/Event/Target/Attempt por tramo.
+El ledger expande activo e historial a saveSegment/deleteSegment; el primer tramo
+planificado conserva el evento original y los posteriores tienen marcador propio.
+Deshacer terminar conserva eventos y fuerza un tramo nuevo al reanudar.
 Historial borra/restaura por ID mediante `progress-actions.js`. El ledger de
 Calendario solo modifica metadatos de sincronización de registros y compensaciones.
 Sonido pide a Sesión modificar `audioPaused`; no escribe su activo directamente.

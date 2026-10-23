@@ -52,6 +52,16 @@ export function loadState(nativeState, readStored) {
   state.settings.kind = workKind(state.settings.kind).id;
   state.settings.mode = state.settings.mode === 'stopwatch' ? 'stopwatch' : 'timer';
   state.sessions = Array.isArray(state.sessions) ? state.sessions : [];
+  // New segmented sessions recover only acknowledged checkpoint time, never crash downtime.
+  if (state.active?.phase === 'running' && Array.isArray(state.active.segments)) {
+    const segment = state.active.segments.at(-1);
+    if (segment?.end === null) {
+      segment.end = state.active.checkpointAt || new Date(state.active.since).toISOString();
+      segment.calendarPending = Boolean(state.settings.calendarEnabled || segment.calendarEvent || segment.calendarPending || segment.calendarAttempt);
+      state.active.calendarPending = segment.calendarPending;
+    }
+    state.active.phase = 'paused'; state.active.since = null;
+  }
   // Legacy timers retain paused recovery. Stopwatch timestamps recover the running block.
   if (state.active?.phase === 'running' && state.active.mode !== 'stopwatch') {
     state.active.phase = 'paused';

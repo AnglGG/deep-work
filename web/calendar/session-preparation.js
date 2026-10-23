@@ -5,13 +5,17 @@ import { calendarContext, eventKey, plannedMinutes } from './calendar.js';
 export function createSessionPreparation({ getSettings, getUpcoming, refreshUpcoming, isActive, clock = () => Date.now() }) {
   const dismissed = new Set();
   let detachedKey = null, preparedKey = null, preparedTitle = '', previousObjective = '';
+  let lastContext = null;
   function context() {
+    // Live writes remove our planned occurrence from upcoming; reserve the starting layout.
+    if (isActive() && lastContext) return lastContext;
     const settings = getSettings();
     const result = calendarContext(visibleEvents(getUpcoming().events || [], settings), {
       now: clock(), minutes: settings.minutes, mode: settings.mode,
       overrides: settings.calendarOverrides, dismissed, durationKey: detachedKey
     });
-    return { ...result, focusKey: result.focus ? eventKey(result.focus) : null };
+    lastContext = { ...result, focusKey: result.focus ? eventKey(result.focus) : null };
+    return lastContext;
   }
   function durationMinutes() {
     const focus = context().focus;

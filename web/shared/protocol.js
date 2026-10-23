@@ -30,6 +30,8 @@ export const AudioActions = Object.freeze({
 });
 export const CalendarChangeReasons = Object.freeze({ storeChanged: 'storeChanged', foreground: 'foreground' });
 export const CalendarActions = Object.freeze({
+  saveSegment: 'saveSegment',
+  deleteSegment: 'deleteSegment',
   configure: 'configure',
   save: 'save',
   delete: 'delete',

@@ -23,7 +23,7 @@ try{
   $('upcoming-refresh').click();await until(()=>$('upcoming').hidden===false);
   check('Connect is explicit and prefers the existing Google destination',(await inspect()).requests===1&&deepWork.state.settings.calendarID==='google');
   check('Nearest timed event is real text, not HTML',$('upcoming').title.includes(event.title)&&!$('upcoming-title').children.length);
-  check('Completion behavior is available in tooltip',$('start').title.includes('actualiza este evento'));
+  check('Completion behavior is available in tooltip',$('start').title.includes('actualiza este evento en directo'));
   $('app-menu').open=true;
   const override=[...document.querySelectorAll('#event-overrides select')].find(select=>select.getAttribute('aria-label').includes(event.title));
   override.value='meeting';override.dispatchEvent(new Event('change'));
@@ -39,26 +39,28 @@ try{
   check('Start uses the entire planned block and title',active.objective===event.title&&active.targetMs===90*60000&&active.mode==='timer');
   check('Start preserves free-session preferences',deepWork.state.settings.minutes===preferences.minutes&&deepWork.state.settings.mode===preferences.mode);
   check('Start keeps immutable plan and original reference',active.plannedEvent.start===event.start&&active.calendarTarget==='google'&&active.calendarEvent.eventID===event.eventID);
-  check('Start writes nothing to Calendar',(await inspect()).updates===before.updates&&(await inspect()).creates===0);
+  await idle();
+  check('Start updates the planned event live without creating another',(await inspect()).updates>(before.updates||0)&&(await inspect()).creates===0&&(await inspect()).plannedEvents['plan-1'].notes.includes('En curso'));
+  await wait(1100);
   check('Active session hides upcoming and prevents a second start',$('upcoming').inert&&getComputedStyle($('upcoming')).visibility==='hidden'&&deepWork.state.active===active);
   const runningReads=(await inspect()).reads, runningObjective=$('objective').value;
   await request('notifyChange');await request('notifyChange');await wait(450);
   check('Store changes reread while the session is running',(await inspect()).reads===runningReads+1);
   check('Running sync preserves the session and objective',deepWork.state.active===active&&active.phase==='running'&&$('objective').value===runningObjective);
-  active.elapsedMs=12*60000;$('finish').click();await idle();
+  active.elapsedMs=12*60000;active.segments[0].elapsedMs=12*60000;$('finish').click();await idle();
   let record=deepWork.state.sessions[0], saved=(await inspect()).plannedEvents['plan-1'];
   check('Finish updates one existing event without a new event',(await inspect()).creates===0&&saved.start===record.startedAt&&saved.end===record.endedAt&&!record.calendarPending);
   check('Finish preserves unrelated event fields and planned notes',saved.title===event.title&&saved.url===event.url&&saved.alarms[0]==='original'&&saved.notes.includes('Notas originales')&&saved.notes.includes(event.start)&&saved.notes.includes('Minutos efectivos: 12,0'));
   $('undo').click();await idle();
   saved=(await inspect()).plannedEvents['plan-1'];
-  check('Undo close restores original plan and paused session',saved.start===event.start&&saved.end===event.end&&saved.notes===event.notes&&deepWork.state.active?.phase==='paused');
+  check('Undo close retains actual first segment and paused session',saved.start===record.segments[0].start&&saved.end===record.segments[0].end&&deepWork.state.active?.phase==='paused');
   $('pause').click();$('finish').click();await idle();
   record=deepWork.state.sessions[0];
-  check('Refinish reuses the same event',(await inspect()).creates===0&&!record.calendarPending&&(await inspect()).plannedEvents['plan-1'].start===record.startedAt);
+  check('Refinish reuses the same event',(await inspect()).creates===1&&!record.calendarPending&&(await inspect()).plannedEvents['plan-1'].start===record.startedAt);
   $('progress-tab').click();document.querySelector('.delete-session').click();await idle();
-  check('Deleting history restores plan rather than deleting the owner event',(await inspect()).plannedEvents['plan-1'].start===event.start&&(await inspect()).deletes===0);
+  check('Deleting history restores plan rather than deleting the owner event',(await inspect()).plannedEvents['plan-1'].start===event.start&&(await inspect()).deletes===1);
   $('undo').click();await idle();
-  check('Undo history deletion reapplies real times once',(await inspect()).plannedEvents['plan-1'].start===record.startedAt&&(await inspect()).creates===0);
+  check('Undo history deletion reapplies real times once',(await inspect()).plannedEvents['plan-1'].start===record.startedAt&&(await inspect()).creates===2);
   $('session-tab').click();
   // A changed event must be re-read before starting; a disappeared event never starts from stale UI.
   await fixture({plannedEvents:{'plan-1':event}});await refresh();
@@ -71,13 +73,13 @@ try{
   const linked=deepWork.state.active;
   await fixture({plannedEvents:{'plan-1':{...event,notes:'Cambio externo'}}});
   $('finish').click();await idle();
-  check('External edits are preserved and stay pending',deepWork.state.sessions[0].calendarPending&&(await inspect()).plannedEvents['plan-1'].notes==='Cambio externo'&&(await inspect()).creates===0);
+  check('External edits are preserved and stay pending',deepWork.state.sessions[0].calendarPending&&(await inspect()).plannedEvents['plan-1'].notes==='Cambio externo'&&(await inspect()).creates===2);
   await fixture({plannedEvents:{}});await idle();
-  check('Missing linked event stays pending and is never recreated',deepWork.state.sessions[0].calendarPending&&(await inspect()).creates===0);
+  check('Missing linked event stays pending and is never recreated',deepWork.state.sessions[0].calendarPending&&(await inspect()).creates===2);
   await fixture({plannedEvents:{'plan-1':event},failSave:true});await idle();
   check('Failed update preserves local history',deepWork.state.sessions[0].id===linked.id&&deepWork.state.sessions[0].calendarPending);
   await fixture({failSave:false});await idle();
-  check('Retry updates original without duplication',!deepWork.state.sessions[0].calendarPending&&(await inspect()).creates===0);
+  check('Retry updates original without duplication',!deepWork.state.sessions[0].calendarPending&&(await inspect()).creates===2);
   $('undo').click();await idle();
   check('Linked session can remain paused across restart',deepWork.state.active?.plannedEvent.eventID==='plan-1'&&deepWork.state.active.phase==='paused');
   // F1: separate read selection, bounded range and the real native debounce seam while active.
@@ -92,6 +94,7 @@ try{
   check('Overrides include all visible calendars',[...document.querySelectorAll('#event-overrides select')].some(select=>select.getAttribute('aria-label').includes(localEvent.title)));
   const selectedInput=document.querySelector('#calendar-visible-choices input');selectedInput.focus();
   const paused=deepWork.state.active, readBefore=(await inspect()).reads, refreshBefore=(await inspect()).refreshes;
+  await wait(1100);
   await request('notifyChange');await request('notifyChange');await request('notifyChange');
   await wait(450);
   const notified=await inspect();
@@ -99,6 +102,8 @@ try{
   check('Automatic read preserves active session and focused menu control',deepWork.state.active===paused&&paused.phase==='paused'&&document.activeElement===selectedInput&&$('app-menu').open);
   const range=await request('upcoming',{calendarID:'google',calendarVisibleIDs:['local'],start:iso(-1),end:iso(91)});
   check('Explicit range returns only selected calendar',range.events.length===1&&range.events[0].calendarID==='local');
+  const missing=await request('upcoming',{calendarID:'google',calendarVisibleIDs:['local','missing'],start:iso(-1),end:iso(91)});
+  check('Missing visible calendar is omitted with warning',!missing.error&&missing.events.length===1&&Boolean(missing.warning));
   const empty=await request('upcoming',{calendarID:'google',calendarVisibleIDs:[],start:iso(-1),end:iso(91)});
   check('Empty visible list never reads every calendar',empty.events.length===0);
   check('Invalid range fails safely',Boolean((await request('upcoming',{calendarID:'google',start:'bad'})).error));

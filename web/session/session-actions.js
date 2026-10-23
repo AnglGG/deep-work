@@ -28,16 +28,26 @@ export function createSessionActions({
   function checkpoint(now = clock()) {
     if (closing) return;
     if (state.active?.phase === 'running') {
-      state.active.elapsedMs = session.elapsed(state.active, now);
-      state.active.since = now;
+      Object.assign(state.active, session.checkpoint(state.active, now));
     }
     lastCheckpoint = now;
+    if (state.settings.calendarEnabled && state.active?.calendarPending) calendar.sync();
     return persist();
   }
   function tick(now = clock()) {
     if (closing) return;
     refresh(now);
+    if (session.extendSegment(state.active, now)) syncSegments();
     if (state.active?.phase === 'running' && now - lastCheckpoint > 15000) checkpoint(now);
+  }
+  function syncSegments() {
+    if (!state.active) return;
+    const segment = state.active.segments?.at(-1);
+    if (!state.settings.calendarEnabled && !(segment?.calendarEvent || segment?.calendarPending || segment?.calendarAttempt)) return;
+    if (segment) segment.calendarPending = true;
+    state.active.calendarPending = true;
+    persist();
+    if (state.settings.calendarEnabled) calendar.sync();
   }
   function command(name) {
     if (name === Commands.toggle) return state.active?.phase === 'running' ? pause() : resume();
@@ -59,6 +69,7 @@ export function createSessionActions({
       calendarEvent: { eventID: plannedEvent.eventID, externalID: plannedEvent.externalID,
         calendarID: plannedEvent.calendarID }
     });
+    syncSegments();
     persist();
     sound.play();
     render();
@@ -74,6 +85,7 @@ export function createSessionActions({
       return finishAt(at);
     Object.assign(activeSession, session.pause(activeSession, at));
     if (state.settings.pauseSound || forced) sound.pause(forced);
+    syncSegments();
     persist(); render();
     if (reason === 'sleep') notify('Sesión pausada al suspender el Mac.');
     if (reason === 'close') notify('Sesión pausada al cerrar la ventana.');
@@ -81,7 +93,11 @@ export function createSessionActions({
   function resume() {
     const activeSession = state.active;
     if (!activeSession || activeSession.phase !== 'paused' || closing) return;
+    // Once an undone finish continues, its previous last segment loses the session summary.
+    if (activeSession.segmentBoundary && state.settings.calendarEnabled && activeSession.segments?.length)
+      activeSession.segments.at(-1).calendarPending = true;
     Object.assign(activeSession, session.resume(activeSession, clock()));
+    syncSegments();
     notify(''); persist();
     if (!activeSession.audioPaused) sound.play();
     render(); presentation.resumed();
@@ -93,6 +109,10 @@ export function createSessionActions({
     closing = true;
     const existing = state.sessions.find(record => record.id === active.id);
     const record = existing || session.complete(active, state.settings.calendarEnabled, now);
+    const lastSegment = record.segments?.at(-1);
+    if (lastSegment && (state.settings.calendarEnabled || lastSegment.calendarEvent || lastSegment.calendarPending || lastSegment.calendarAttempt)) {
+      lastSegment.calendarPending = true; record.calendarPending = true;
+    }
     sound.finish();
     if (!existing) state.sessions.unshift(record);
     state.active = null;
@@ -101,7 +121,7 @@ export function createSessionActions({
     closing = false;
     if (!saved) {
       if (!existing) state.sessions = state.sessions.filter(item => item !== record);
-      state.active = { ...active, elapsedMs: record.elapsedMs, phase: 'paused', since: null };
+      state.active = { ...active, segments: record.segments, elapsedMs: record.elapsedMs, phase: 'paused', since: null };
       render();
       notify('No se ha podido guardar. Mantén la app abierta.');
       return false;
@@ -118,9 +138,8 @@ export function createSessionActions({
     closing = true;
     const index = state.sessions.indexOf(record);
     const deletions = [...state.calendarDeletions];
-    if (record.calendarEvent || record.calendarPending) state.calendarDeletions.push(structuredClone(record));
     state.sessions.splice(index, 1);
-    state.active = { ...record, reviewDraft: record.result || '', phase: 'paused', since: null };
+    state.active = { ...record, segments: session.segmentsOf(record), segmentBoundary: true, reviewDraft: record.result || '', phase: 'paused', since: null };
     // A resumed block ends again later; retain endedAt only on the saved/tombstone record.
     delete state.active.endedAt;
     if (!await persistConfirmed()) {
@@ -141,12 +160,15 @@ export function createSessionActions({
     const record = state.sessions.find(item => item.id === id);
     if (!record || closing) return false;
     closing = true;
-    const previous = { ...record };
+    const previous = structuredClone(record);
     record.result = result.trim();
-    if (record.calendarEvent || record.calendarPending) record.calendarPending = true;
+    if (record.calendarEvent || record.calendarPending || record.segments?.some(s => s.calendarEvent || s.calendarPending)) {
+      record.calendarPending = true;
+      if (record.segments?.length) record.segments.at(-1).calendarPending = true;
+    }
     if (!await persistConfirmed()) {
       closing = false;
-      for (const key of ['result', 'calendarPending']) {
+      for (const key of ['result', 'calendarPending', 'segments']) {
         if (Object.hasOwn(previous, key)) record[key] = previous[key];
         else delete record[key];
       }

@@ -50,6 +50,8 @@ enum CalendarChangeReason: String, CaseIterable {
 }
 
 enum CalendarAction: String, CaseIterable {
+    case saveSegment = "saveSegment"
+    case deleteSegment = "deleteSegment"
     case configure = "configure"
     case save = "save"
     case delete = "delete"
