@@ -2656,3 +2656,157 @@ no atribuible individualmente a este encargo; cuotas Claude marcadas stale.
 Solo registros locales, caché/tokens no equivalen a cuota. Commit B atribuido
 a GPT-6.1 Sol; árbol limpio tras commit. No se repiten pruebas por esta nota
 excluida de las entradas verificables.
+
+
+## Calendario F4 — 23/10/2026
+
+Responsable: GPT-6.1 Sol, implementación directa sin subagentes. Inicio proporcionado:
+2026-10-23T15:16:50Z. Base `fc516e6`, rama `main`. Baseline único:
+`build/f4-baseline.json`; contratos consultados con `scripts/check.sh --contracts`.
+No instalación, push, activación de ventanas, entrada global, EventKit/Google real,
+TCC ni escritura del estado de la app instalada.
+
+### Alcance y decisiones
+
+Selector Sesión/Historial/Calendario y ⌘1/2/3, mini-reloj del activo, Día a 420 px y
+Semana desde 720 px disponibles, sin redimensionar por navegación. Se reutilizan
+los tokens y la preparación F3. Agenda ⌘J queda en flujo desplazable bajo el dial;
+sus reglas duplicadas se unifican. La pestaña tiene consulta/revisión propias.
+CRUD nativo con occurrenceKey, versión esperada, alcance y guarda de propiedad;
+editor, arrastre de creación/movimiento/ambos extremos/entre días, alternativas de
+teclado, confirmación de borrado, deshacer y resolución explícita de conflictos.
+Los tramos cerrados pasan por `session/segment-actions.js` y ledger; los abiertos
+son inmutables. Se conservan índices como tombstones y no se inventan minutos.
+Los módulos nuevos figuran en la guarda de arquitectura y contratos; se actualizan
+AGENTS, PRODUCT, DESIGN, arquitectura y pruebas.
+
+Decisiones de implementación: semana de lunes a domingo; apertura del scroll a
+las 08:00; arrastre de 5 minutos, teclado de 15; solapes en columnas; renombrar un
+tramo renombra el objetivo de su sesión. Deshacer es un único recibo efímero.
+Mantener Calendario acepta su versión sin reescribir los intervalos de Sesión.
+Las sesiones antiguas sin segmentos no se expanden para ofrecer edición.
+El selector indica el destino nuevo y mantiene visibilidad independiente de él.
+
+### Diseño y verificación aplicada
+
+Impeccable `context` ejecutado una vez; shape interno con decisiones del encargo,
+craft-floor antes de editar, audit y polish sobre fuente y renders WKWebView.
+Consultadas accessibility y apple-hig-design-review. Verificados listas por día,
+campos etiquetados, foco/retorno, aria-live, alternativas al arrastre, tokens
+claro/oscuro y separación del dial. Juicio del agente, no certificación WCAG:
+accesibilidad 3/4, rendimiento 3/4 (sin perfilado), tema 4/4, adaptación 3/4,
+integridad 4/4; 17/20. No hay P0/P1 reproducibles abiertos en los fixtures.
+
+Detector de fuente, una pasada: `build/f4-impeccable.json` (salida 2, nueve avisos).
+Se corrigen navegación y etiquetas horarias nuevas a 11 px. Padding del contenedor segmentado, líneas
+horarias, borde del scroll y supuestas tarjetas anidadas son avisos contextuales:
+los controles tienen área propia y la superficie es una lista temporal plana.
+No hubo detector con CDP (WKWebView no lo expone); no se presenta ese análisis de
+fuente como prueba de píxeles ni de VoiceOver. Los PNG se inspeccionaron directamente.
+Polish corrige apertura del scroll oculta, permisos heredados de los eventos de
+tramos y distinción de ocurrencias al resolver conflictos.
+
+### Iteraciones y causas
+
+Feedback dirigido, conservando grupos verdes que acredita el selector:
+- `20261023-152614-542213-2bad7a24`: 38,50 s, fallo de sintaxis JS corregido.
+- `153006` / `153039`: 2,06 / 2,15 s; expectativa local de fecha y guarda histórica
+  de escenarios adaptadas, conservando el digest de los 168 existentes.
+- `153116` / `153156`: 11,55 / 29,45 s; nombre de fixture Swift, navegación de F3
+  y destino Document de evento sintético corregidos.
+- `20261023-153303-874246-002c96dd`: 336 checks verdes, 11,15 s.
+- `20261023-153403-470811-0f27693a`: prepare, 74,37 s, assertions antiguas de dos
+  pestañas/primer botón y agenda flotante; se actualizan a la navegación de tres
+  vistas y se verifica que la agenda no cubra el dial. Capturas revelan el bug
+  real de scroll inicial; se corrige antes de repetir las vistas afectadas.
+- `20261023-153604-020723-fb843fa6`: quick verde, 377 checks, 13,97 s.
+- `20261023-153719-820849-66f80ec2`: repetición de visuales afectadas verde,
+  2237 checks, 221,85 s.
+- `154200`: 15,56 s; la prueba nueva buscaba un eventID almacenado que el fixture
+  sintetiza al leer. `154240`: timeout 125,65 s al intentar resolver conflicto de
+  tramo; el fixture no devolvía eventos gestionados en las lecturas. Se alinea
+  esa simulación con el almacén real y se acotan esperas nuevas de sincronización.
+- `20261023-154505-395213-d74053ec`: quick verde, 387 checks, 34,48 s.
+- `154615`: 250 checks, 9,94 s, arrastre entre días verde. `154705`: 8,55 s,
+  fallo nuevo al resolver conflicto del tramo separado de un evento con invitados:
+  se perdía `separate`. Se conserva ese contrato y su plan fuente; regresión añadida.
+- `20261023-154747-360454-cbee29e5`: 253 checks verdes, 8,41 s, incluido empezar
+  desde el popover, tramos y ambas resoluciones.
+- `20261023-154804-625566-13e47dc3`: prepare verde, 2985 checks, 279,53 s.
+- `20261023-155307-186275-afb9e03b`: quick final tras guardas de permisos y
+  recurrencia, 393 checks, 26,04 s; unit 177, calendar-ui 78, native-policy 98,
+  session-ui 10, progress-ui 9, sound-ui 7 y youtube-library 14.
+
+Los tiempos son de cada runner, sin sumar fases solapadas ni atribuir ahorros.
+La última repetición visual se debe a cambios reales en Calendario; la puerta
+final seleccionará solo evidencia ausente o invalidada. No se ha lanzado una
+suite completa por rutina. Retrabajo posterior a entrega: no evaluado.
+
+### Límites
+
+Interacción sintética en WKWebView real oculto, con CalendarFixture y estado
+propio. No acredita ratón físico, VoiceOver, TCC persistente, calendarios reales,
+cambios de identidad del proveedor ni semántica real de recurrencias/Deshacer
+tras divisiones de serie (en especial series con final por número de ocurrencias).
+EventKit compila y las políticas puras se ejecutan; las escrituras reales no se
+han ejercitado por la restricción del encargo. Sin cambios en la app instalada.
+
+
+Revisión final de renders: seis PNG de `20261023-155913-221904-f2c669a2`, día
+estrecho claro, semana ancha oscura, editor, invitados, mini-reloj y conflicto,
+inspeccionados directamente. Sin desbordamiento horizontal; popovers completos;
+rejilla plana; Profundo relleno y Superficial con contorno. El recibo de revisión
+se registra tras terminar el grupo y enlaza esos mismos PNG.
+
+`20261023-155342-811165-717af218`: unit 177 y appearance 620 verdes;
+calendar-appearance falla con 48 checks (261,90 s del runner). La captura de Agenda
+muestra filas retenidas y controles aún deshabilitados por carga: el escenario
+esperaba cantidad de filas, no el final de la consulta. Se sustituye el arranque
+por configureCalendar esperado y la espera exige agenda-refresh habilitado.
+No se elimina la comprobación de estado visible. Solo se repite calendar-appearance
+más su feedback, conservando appearance verde. La misma pasada sube las horas de
+la rejilla a 11 px; esa modificación invalida la evidencia visual de Calendario.
+
+`20261023-155913-221904-f2c669a2`: revisión visual final verde, 1411 checks,
+210,15 s: unit 177, calendar-ui 78, calendar-appearance 1156. Incluye los seis
+PNG inspeccionados directamente y la espera corregida de Agenda. Revisión congelada:
+`build/reviews/f4-20261023-1603.json`.
+
+Los cierres `20261023-160316-014302-14a0ff75` y
+`20261023-160608-819654-700cbe40` se detuvieron en el umbral unitario de 1 s:
+144/144 JS pasan, pero 1,97/1,85 s. Hay carga externa de CPU observada; no se
+modifican ni el umbral ni otros procesos. Un diagnóstico serial también pasa
+144/144 pero tarda 10,52 s, por lo que no se adopta. Se conserva la evidencia
+verde independiente. No se cuenta este diagnóstico como puerta de entrega.
+
+Decisiones adicionales de implementación: los títulos se limitan a 180 caracteres
+y las nuevas duraciones genéricas a siete días; una sesión conserva un solo
+objetivo al renombrar sus tramos. El recibo de Deshacer vive durante la ejecución.
+
+### Cierre F4
+
+`20261023-160716-861431-f4219b66`: tercer intento de cierre detenido en el
+mismo umbral (144/144 JS, 5,84 s). Tras terminar la carga externa observada,
+`20261023-160814-647774-0e9e4569` supera unit (177 checks, 0,86 s) y todos
+los grupos restantes salvo calendar-planning; 692 checks, 228,76 s. El escenario
+upcoming intentaba enfocar un selector ahora situado en la pestaña Calendario.
+Se adapta la navegación y cuenta una lectura por cada uno de los dos rangos
+independientes. Se conserva la exigencia de mantener nodo y foco.
+`20261023-161227-710235-aaec6f66`: unit 177 y calendar-planning 47 verdes,
+224 checks, 10,43 s. No se cambian fuentes de producto ni renders.
+
+Recibo final `scripts/check.sh` sin flags:
+`verification/runtime/20261023-161302-705857-499ac2ef/delivery.json`,
+`deliveryReady:true`, fuentes y snapshot sin cambios. Ejecutado unit (177 checks);
+26 grupos reutilizados con hashes/entorno compatibles: todos los demás del
+manifiesto. Revisión vigente `build/reviews/f4-20261023-1613.json`. Los grupos
+funcionales restantes proceden de la pasada 160814 y calendar-planning de 161227;
+las evidencias visuales mantienen sus recibos verdes anteriores.
+
+Commits de implementación: `1176914` (puente/modelo/tramos) y `a9f9e8c`
+(interfaz, navegación, contratos de uso y documentación). El tercer commit
+registra el escenario de preparación adaptado y este cierre. Sin push.
+Medición local solicitada: `/Users/angelgallegogueto/.t3/usage-audits/deepwork-calendar-f4.json`.
+La ventana contiene actividad simultánea de otros trabajos y no permite atribuir
+consumo individual a F4; los tiempos anteriores son de runner, no medición
+separada de implementación ni de retrabajo.

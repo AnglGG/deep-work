@@ -85,7 +85,7 @@ try{
   // F1: separate read selection, bounded range and the real native debounce seam while active.
   const localEvent={...event,eventID:'visible-local',calendarID:'local',title:'Reunión visible',isOwn:false,hasOtherAttendees:true};
   await fixture({plannedEvents:{'plan-1':event,'visible-local':localEvent}});
-  $('app-menu').open=true;
+  $('calendar-tab').click();await deepWork.schedule.refresh();$('schedule-calendars').open=true;
   const choices=[...document.querySelectorAll('#calendar-visible-choices input')];
   check('Visible selection defaults to write calendar',choices.length===2&&choices.filter(input=>input.checked).length===1&&deepWork.state.settings.calendarVisibleIDs[0]==='google');
   choices[0].focus();choices[0].click();await wait(100);
@@ -98,8 +98,8 @@ try{
   await request('notifyChange');await request('notifyChange');await request('notifyChange');
   await wait(450);
   const notified=await inspect();
-  check('Native store changes debounce to one automatic read',notified.reads===readBefore+1&&notified.refreshes===refreshBefore);
-  check('Automatic read preserves active session and focused menu control',deepWork.state.active===paused&&paused.phase==='paused'&&document.activeElement===selectedInput&&$('app-menu').open);
+  check('Native store changes debounce to one automatic read',notified.reads===readBefore+2&&notified.refreshes===refreshBefore);
+  check('Automatic read preserves active session and focused menu control',deepWork.state.active===paused&&paused.phase==='paused'&&document.activeElement===selectedInput&&$('schedule-calendars').open);
   const range=await request('upcoming',{calendarID:'google',calendarVisibleIDs:['local'],start:iso(-1),end:iso(91)});
   check('Explicit range returns only selected calendar',range.events.length===1&&range.events[0].calendarID==='local');
   const missing=await request('upcoming',{calendarID:'google',calendarVisibleIDs:['local','missing'],start:iso(-1),end:iso(91)});
@@ -109,6 +109,7 @@ try{
   check('Invalid range fails safely',Boolean((await request('upcoming',{calendarID:'google',start:'bad'})).error));
   deepWork.calendarChanged({reason:'foreground'});await wait(100);
   check('Foreground requests real source refresh',(await inspect()).refreshes===refreshBefore+1);
+  $('session-tab').click();
   const forcedBefore=(await inspect()).refreshes;await refresh();
   check('Refresh button requests sources and exposes status',(await inspect()).refreshes===forcedBefore+1&&$('calendar-sync-status').textContent.includes('Actualizado hace'));
   $('app-menu').open=false;
