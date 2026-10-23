@@ -1,5 +1,5 @@
 import { $ } from '../shared/dom.js';
-import { scheduleEvents, readOnlyReason, movedFields } from './schedule.js';
+import { scheduleEvents, readOnlyReason, movedFields, mutationReason } from './schedule.js';
 
 const localValue = value => { const date = new Date(value); return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0,16); };
 const isoValue = value => new Date(value).toISOString();
@@ -19,16 +19,17 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     selected = event; returnKey = event?.occurrenceKey || null; pendingDelete = false;
     const reason = event ? readOnlyReason(event) : '', readOnly = Boolean(reason);
     $('event-heading').textContent = event ? 'Editar bloque' : 'Nuevo bloque';
-    $('event-reason').textContent = reason || (event?.segment ? 'Este tramo pertenece a la sesión. Al ampliar no se añaden minutos efectivos.' : 'Solo se editará el evento propio, sin invitados.');
+    $('event-reason').textContent = reason || (event?.segment ? 'Este tramo pertenece a la sesión. Al ampliar no se añaden minutos efectivos.' : event?.recurrent ? 'Edita solo esta ocurrencia. Los cambios de serie y el borrado se hacen en Calendario de macOS.' : 'Solo se editará el evento propio, sin invitados.');
     $('event-title').value = fields?.title || '';
     $('event-start').value = localValue(fields?.start || new Date());
     $('event-end').value = localValue(fields?.end || new Date(Date.now()+3600000));
     for (const id of ['event-title','event-start','event-end','event-save']) $(id).disabled = readOnly;
-    $('event-delete').hidden = !event || readOnly;
+    $('event-delete').hidden = !event || readOnly || Boolean(mutationReason(event, { deleting:true }));
     $('event-delete-confirm').hidden = true;
     $('event-save').hidden = readOnly;
     $('event-scope-label').hidden = !event?.recurrent;
     $('event-scope').value = 'thisEvent';
+    $('event-scope').disabled = true;
     $('event-kind-label').hidden = !event || event.segment;
     $('event-kind').value = event?.kind || 'deep';
     $('event-start-block').hidden = !event || event.segment;
@@ -38,7 +39,7 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     (readOnly ? $('event-close') : $('event-title')).focus({ preventScroll:true });
   }
   function editOrAsk(event, fields) {
-    if (event.recurrent) { openEditor(event, fields); announce('Elige el alcance de la edición recurrente. Solo este es la opción inicial.'); }
+    if (event.recurrent) { openEditor(event, fields); announce('Solo se editará esta ocurrencia.'); }
     else void resultOf(controller.mutate(event, fields));
   }
   function render() {
@@ -143,8 +144,12 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     dragging.node.classList.remove('is-dragging'); $('schedule-drag-preview').hidden = true;
     dragging = null;
   }
-  function requestDelete() { pendingDelete = true; $('event-delete-confirm').hidden = false; $('event-delete-confirm').querySelector('button').focus(); }
+  function requestDelete() {
+    const reason = mutationReason(selected, { deleting:true });
+    if (reason) { announce(reason); $('event-feedback').textContent = reason; return; }
+    pendingDelete = true; $('event-delete-confirm').hidden = false; $('event-delete-confirm').querySelector('button').focus(); }
   function bind() {
+    $('event-scope').querySelector('[value="futureEvents"]')?.remove();
     new ResizeObserver(entries => controller.setWidth(entries[0].contentRect.width >= 720)).observe($('calendar-view'));
     $('schedule-prev').addEventListener('click', () => void controller.navigate(-1));
     $('schedule-next').addEventListener('click', () => void controller.navigate(1));

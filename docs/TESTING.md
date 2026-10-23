@@ -306,7 +306,7 @@ Deshacer, rechazo de tramos abiertos/obsoletos/solapados y rollback de persisten
 `calendar-sync.test.js` añade aislamiento de las tres consultas ante notificaciones.
 `native-policy` usa CalendarOccurrence real para versiones, invitados y marcadores.
 `calendar-ui` conserva F3 y añade schedule-ui: CRUD/teclado/confirmación/Deshacer,
-menú Edición vía adaptador nativo, arrastre sintético de hueco, recurrencia futura,
+menú Edición vía adaptador nativo, arrastre sintético de hueco, rechazo de recurrencia futura sin escrituras,
 conflicto con las dos elecciones y mini-reloj activo en Historial/Calendario.
 La matriz calendar-appearance añade día estrecho claro, semana ancha oscura,
 popover, invitados de solo lectura, activo y conflicto. El único cambio de tamaño
@@ -316,5 +316,6 @@ Toda interacción se ejecuta en WKWebView real oculto, con estado/calendario ais
 sonido silenciado y sin entrada global. PointerEvents y KeyboardEvents son sintéticos;
 no acreditan un arrastre físico ni VoiceOver. EventKit/Google, permisos reales,
 excepciones complejas de recurrencia y reinicio entre edición y Deshacer quedan
-fuera de estos fixtures. La restauración de borrado recurrente recrea los campos
-propios y las reglas futuras, no garantiza conservar IDs externos del proveedor.
+fuera de estos fixtures. Los cambios futureEvents y el borrado recurrente se rechazan antes de escribir,
+sin token de Deshacer. La edición de una ocurrencia y el ajuste/restauración
+del plan por Sesión siguen disponibles.

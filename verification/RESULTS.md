@@ -2911,3 +2911,49 @@ Medidor ejecutado una vez, retorno 0; fin UTC 2026-10-23T16:33:01Z. JSON
 generado en la ruta anterior, result incomplete, tres sesiones Codex en la ventana
 compartida; sus cifras no se atribuyen a este encargo. Entradas actuales comparadas
 con inputHashes del recibo final: idénticas tras los commits documentales.
+
+
+## F4 límite de recurrencias y preparación de release — 23/10/2026
+
+Inicio UTC: 2026-10-23T16:48:20Z. Responsable: GPT-6.1 Sol, implementación
+sin subdelegación. Decisión autorizada: futureEvents y borrado recurrente quedan
+en Calendario de macOS. Sustituye el estado incompleto y la capacidad descritos
+en el cierre anterior; no se implementa una inversa general de series.
+
+Contrato: CalendarOccurrence rechaza futureEvents (también payload manipulado)
+antes de save/remove; borrado consulta recurrencia nativa, incluida ocurrencia
+separada. CalendarController y CalendarFixture aplican la misma política. No hay
+token ni éxito simulado al rechazar. UI permite título/horario de una ocurrencia,
+inicio y clasificación; retira la alternativa operable y el borrado recurrente,
+incluido Supr/confirmación programática. No abre Calendar.app.
+
+Auditoría acotada: moveOccurrence solo guarda thisEvent; se conserva. En un plan
+recurrente, saveSegment ajusta campos de esa ocurrencia y deleteSegment restaura
+los campos originales mediante save(thisEvent); no elimina la ocurrencia ni su
+vínculo. Se conservan pausa/tramos y esos contratos aprobados. El remove real en
+la otra rama de deleteSegment exige ahora no recurrente, también en fixture.
+
+Primer recorrido: rechazo en frontera compartida; native-policy inicial verde
+98 checks, 27,26 s (build/f4-boundary.log). Después UI y variantes: quick verde
+181 unit + 89 UI + 100 native-policy, 11,10 s, run 165129-197401-65f61b81.
+Se amplió únicamente schedule-ui con los consumidores move/plan/tramo indicados:
+prepare 165206-916392-98b527b5, primeras comprobaciones 181/93/100 verdes.
+Regresiones: cero llamadas de bridge en Node; rechazo nativo de política antes
+del adaptador de escritura; fixture intacto/sin token para scopes manipulados,
+borrado recurrente y remove de tramo; controles CRUD/undo normal e individual.
+Impeccable context/craft floor/polish aplicados en ajuste Operate sin rediseño;
+detector manual [] en build/f4-design-detect.json. Sin acceso EventKit/Google real,
+TCC, state.json real, audio ni entrada global. Modelo no acredita CAS de EventKit.
+
+Trazabilidad: Notch/StatusBar y verification/notch-updates.* son ajenos y quedan
+fuera del commit. El runner captura el árbol íntegro; por ello la fuente de
+release será git archive del commit propio, exportada fuera del checkout (sin
+worktree nuevo). La firma y cierre de entrega se ejecutarán allí, sin usar la
+build compartida como release ni acreditar ese árbol con evidencia de otro árbol.
+Los recibos finales/rutas exactas se entregan en el manifiesto externo de release,
+y se mantienen los reportes de desarrollo originales como feedback, no entrega.
+
+Medidor de cierre: /Users/angelgallegogueto/.t3/usage-audits/deepwork-f4-release-prep.json.
+Ventana compartida, sin atribución individual ni suma de fases solapadas. Passed
+solo certificará preparación de bundle firmado; instalación pendiente de revisión
+del padre, sin nueva aprobación humana. No push ni instalación en este encargo.

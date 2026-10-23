@@ -53,6 +53,7 @@ final class CalendarFixture: CalendarHandling {
             return
         }
         do {
+            _ = try CalendarOccurrence.scope(request)
             if action == CalendarAction.configure.rawValue {
                 let calendars = fake["calendars"] as? [[String: String]] ?? []
                 let defaultID = fake["defaultID"] as? String ?? ""
@@ -102,16 +103,14 @@ final class CalendarFixture: CalendarHandling {
                 let creating = action == CalendarAction.createOccurrence.rawValue, deleting = action == CalendarAction.deleteOccurrence.rawValue
                 let expected = request["event"] as? [String: Any] ?? [:]
                 let key = creating ? UUID().uuidString : events.keys.first { CalendarOccurrence.expose(events[$0]!)["occurrenceKey"] as? String == expected["occurrenceKey"] as? String } ?? ""
-                let scope = try CalendarOccurrence.scope(request)
                 var before: [String: [String: Any]] = [:], after: [String: [String: Any]] = [:]
                 let current = events[key] ?? [:]
                 if !creating { try CalendarOccurrence.validate(request, current: current) }
+                if deleting { try CalendarOccurrence.validateDeletion(current) }
                 let calendarID = creating ? request["calendarID"] as? String ?? "" : current["calendarID"] as? String ?? ""
                 guard (fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == calendarID && $0["writable"] != "false" }) else { throw CalendarSession.failure("El calendario destino no permite cambios.") }
                 let fields = deleting ? [:] : try CalendarOccurrence.fields(request)
-                let keys = scope == "futureEvents" && current["recurrent"] as? Bool == true ? events.keys.filter {
-                    events[$0]?["seriesID"] as? String == current["seriesID"] as? String && events[$0]?["calendarID"] as? String == calendarID && CalendarSession.date(events[$0]?["start"]) >= CalendarSession.date(current["start"])
-                } : [key]
+                let keys = [key]
                 for id in keys {
                     if let event = events[id] {
                         guard CalendarSession.ownedWithoutGuests(event) else { throw CalendarSession.failure("Solo lectura: evento ajeno o con invitados.") }
@@ -198,6 +197,7 @@ final class CalendarFixture: CalendarHandling {
                 if let current = events[id] {
                     guard CalendarSession.ownedWithoutGuests(current) else { throw CalendarSession.failure("Solo lectura: evento ajeno o con invitados.") }
                     try CalendarSession.validateSegmentWrite(session, current: current)
+                    try CalendarOccurrence.validateDeletion(current)
                 }
                 if events.removeValue(forKey: id) != nil { fake["deletes"] = (fake["deletes"] as? Int ?? 0) + 1 }
                 fake["events"] = events

@@ -130,3 +130,17 @@ test('keep Calendar displays the accepted external interval/title without changi
  const value=ledger.pending(true)[0];ledger.saved(value,{eventID:'own',calendarID:'write',writtenTitle:'Deep work · Essay',writtenStart:f.segment.start,writtenEnd:f.segment.end});
  assert.equal(scheduleEvents({events:[external]},f.state).find(e=>e.segment).title,f.record.objective);
 });
+
+test('unsupported recurrence writes never reach the bridge; individual and normal CRUD remain available',async()=>{
+ const requests=[];
+ const client={readSchedule:async()=>{},refreshUpcoming:async()=>{},getDestination:()=> 'write',calendarRequest:async(action,payload)=>{requests.push({action,payload});return {undoToken:'receipt'};}};
+ const controller=createScheduleController({client,changed:()=>{}}), event={ownedWithoutGuests:true,recurrent:true};
+ for(const options of [{scope:'futureEvents'},{deleting:true},{deleting:true,scope:'futureEvents'}]) {
+  assert.match((await controller.mutate(event,{},options)).error,/Calendario de macOS/);
+ }
+ assert.equal(requests.length,0);assert.equal(controller.snapshot().canUndo,false);
+ await controller.mutate(event,{title:'Only this'});
+ await controller.mutate({...event,recurrent:false},null,{deleting:true});
+ await controller.mutate(null,{title:'New'});await controller.undoLast();
+ assert.deepEqual(requests.map(r=>r.action),['updateOccurrence','deleteOccurrence','createOccurrence','undoOccurrence']);
+});

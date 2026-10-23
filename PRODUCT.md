@@ -32,9 +32,12 @@ un evento separado. Ediciones externas producen conflicto sin sobrescribirlas.
 Ajustar recorta la sesión ante solapes; mover el siguiente solo admite eventos
 propios sin invitados, esa ocurrencia, con confirmación y Deshacer durante 8 s.
 El estado de sincronización permanece visible. La pestaña Calendario ofrece Día y, cuando cabe, Semana sin redimensionar la
-ventana. Permite crear/editar/borrar eventos propios sin invitados, elegir alcance
-de recurrencia, deshacer y resolver conflictos explícitamente. Los tramos cerrados
+ventana. Permite crear/editar/borrar eventos propios sin invitados, editar una ocurrencia recurrente, deshacer y resolver conflictos explícitamente. Los tramos cerrados
 se editan a través de su Sesión sin inventar minutos efectivos. Los ocultos siguen
 visibles atenuados; invitados y eventos ajenos son de solo lectura. Sesión, Historial
 y Calendario tienen atajos ⌘1/⌘2/⌘3 y mini-reloj activo fuera de Sesión.
 Verificación de Calendario con fixtures aislados; no acredita EventKit/Google real.
+
+Los cambios «Este y los siguientes» y el borrado de eventos recurrentes se hacen
+en Calendario de macOS; Deep Work no abre esa app automáticamente. Se conserva
+el inicio y la clasificación de series y el ajuste/restauración de planes por Sesión.

@@ -1,5 +1,5 @@
 import { CalendarActions } from '../shared/protocol.js';
-import { scheduleRange, shiftRange, readOnlyReason } from './schedule.js';
+import { scheduleRange, shiftRange, readOnlyReason, mutationReason } from './schedule.js';
 
 // Owns range, optimistic-version intents, pending conflict and one undo receipt.
 export function createScheduleController({ client, editSegment, undoSegment, startEvent, changed, clock = () => Date.now() }) {
@@ -16,6 +16,8 @@ export function createScheduleController({ client, editSegment, undoSegment, sta
   async function setMode(value) { if (!['day','week'].includes(value) || value === 'week' && !wide) return; mode = value; await refresh(); }
   async function mutate(event, fields, { deleting = false, scope = 'thisEvent' } = {}) {
     if (busy || event && readOnlyReason(event)) return { error: event ? readOnlyReason(event) : 'Espera a la edición anterior.' };
+    const unsupported = mutationReason(event, { deleting, scope });
+    if (unsupported) return { error: unsupported };
     busy = true; changed();
     const result = event?.segment ? await editSegment(event, fields, deleting)
       : await client.calendarRequest(deleting ? CalendarActions.deleteOccurrence : event ? CalendarActions.updateOccurrence : CalendarActions.createOccurrence,

@@ -48,3 +48,9 @@ export function movedFields(event, minutes, stretch = false) {
   return { title: event.title, start: new Date(Date.parse(event.start) + (stretch ? 0 : minutes * 60000)).toISOString(),
     end: new Date(Date.parse(event.end) + minutes * 60000).toISOString() };
 }
+
+export function mutationReason(event, { deleting = false, scope = 'thisEvent' } = {}) {
+  if (scope !== 'thisEvent') return 'Los cambios de serie se hacen en Calendario de macOS.';
+  if (deleting && event?.recurrent && !event.segment) return 'Los eventos recurrentes se eliminan en Calendario de macOS.';
+  return '';
+}

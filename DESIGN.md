@@ -386,8 +386,8 @@ o arrastre en hueco prepara un bloque; arrastrar mueve y las asas ajustan los
 extremos con pasos de cinco minutos; en Semana también se mueve entre días. ⌥↑/↓ mueve quince minutos; ⇧⌥↑/↓ ajusta el
 final. Intro abre el popover y Supr pide confirmación. El editor usa campos nativos,
 Escape/cierre ligero y retorno de foco; los resultados se anuncian con aria-live.
-Una recurrencia siempre abre el editor antes de escribir, con Solo este por defecto
-y Este y los siguientes como alternativa explícita. ⌘Z y Edición → Deshacer
+Una recurrencia siempre abre el editor antes de escribir, con Solo este como único alcance. Los cambios de serie y el borrado recurrente
+se indican brevemente como tareas de Calendario de macOS, sin abrirlo. ⌘Z y Edición → Deshacer
 revierten la última edición sin interceptar el deshacer de texto dentro de un campo.
 El recibo de Deshacer dura hasta la siguiente edición o cierre de la app.
 

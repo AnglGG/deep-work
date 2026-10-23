@@ -67,35 +67,42 @@ try {
  check('Apply Deep Work explicitly accepts and writes new baseline',(await request('inspect')).plannedEvents.one.title==='Mi intención');
  stored=(await request('inspect')).plannedEvents;stored.one.recurrent=true;stored.one.seriesID='repeat';stored.later={...stored.one,eventID:'later',start:iso(1440),end:iso(1500)};
  await request('fixture',{values:{plannedEvents:stored}});await deepWork.schedule.refresh();button('Mi intención').click();
- check('Recurrence defaults to only this',$('event-scope').value==='thisEvent'&&!$('event-scope-label').hidden);
- $('event-title').value='Serie revisada';$('event-scope').value='futureEvents';$('event-save').click();await until(()=>Boolean(button('Serie revisada')));
- check('Future scope edits later occurrences',(await request('inspect')).plannedEvents.later.title==='Serie revisada');
- $('schedule-undo').click();await until(()=>Boolean(button('Mi intención')));check('Undo restores future scope',(await request('inspect')).plannedEvents.later.title==='Mi intención');
- // A finite five-occurrence fixture exposes an exact three-occurrence tail receipt.
- // This exercises the fixture receipt, not EventKit's recurrence-rule reconstruction.
- const beforeLimited=(await request('inspect')).plannedEvents;
- const limited=Object.fromEntries(Array.from({length:5},(_,index)=>['limited-'+index,{...one,eventID:'limited',externalID:'limited-series',seriesID:'limited-series',
-  recurrent:true,recurrenceCount:5,title:'Serie limitada',start:iso((index-2)*1440),end:iso((index-2)*1440+60)}]));
- await request('fixture',{values:{plannedEvents:{...beforeLimited,...limited}}});
- const limitedEvents=(await request('upcoming',{calendarID:'google',calendarVisibleIDs:['google'],start:iso(-2880),end:iso(4320)})).events;
- const selected=limitedEvents.find(event=>event.eventID==='limited'&&event.start===iso(0));
- const removedTail=await request('deleteOccurrence',{event:selected,expectedVersion:selected.version,scope:'futureEvents'});
- let finite=(await request('inspect')).plannedEvents;
- check('Finite series delete removes exactly the selected three-occurrence tail',!removedTail.error&&Object.keys(limited).filter(key=>finite[key]).length===2&&finite['limited-0']&&finite['limited-1']);
- check('Finite deletion receipt restores without adding occurrences',!(await request('undoOccurrence',{undoToken:removedTail.undoToken})).error&&Object.keys((await request('inspect')).plannedEvents).filter(key=>key.startsWith('limited-')).length===5);
- const updateTail=await request('updateOccurrence',{event:selected,expectedVersion:selected.version,scope:'futureEvents',fields:{title:'Cola editada',start:iso(15),end:iso(75)}});
- finite=(await request('inspect')).plannedEvents;
- check('Finite update changes only the three-occurrence tail',!updateTail.error&&finite['limited-1'].title==='Serie limitada'&&finite['limited-4'].title==='Cola editada'&&finite['limited-4'].start===iso(2895));
- const afterLimitedUpdate=(await request('inspect')).plannedEvents;
- const concurrentLimited=structuredClone(afterLimitedUpdate);concurrentLimited['limited-4'].title='Cambio externo posterior';
- await request('fixture',{values:{plannedEvents:concurrentLimited}});
- check('Fixture tail receipt rejects an external edit on a later occurrence',Boolean((await request('undoOccurrence',{undoToken:updateTail.undoToken})).error));
- check('Rejected tail undo preserves the later external edit',(await request('inspect')).plannedEvents['limited-4'].title==='Cambio externo posterior');
- await request('fixture',{values:{plannedEvents:afterLimitedUpdate}});
- check('Finite update receipt is accepted',!(await request('undoOccurrence',{undoToken:updateTail.undoToken})).error);
- finite=(await request('inspect')).plannedEvents;
- check('Restored finite tail matches all five original occurrences',Object.entries(limited).every(([key,event])=>['start','end','title'].every(field=>finite[key][field]===event[field])));
- await request('fixture',{values:{plannedEvents:beforeLimited}});
+ check('Recurrence offers only this and explains macOS Calendar',$('event-scope').value==='thisEvent'&&$('event-scope').options.length===1&&$('event-scope').disabled&&$('event-reason').textContent.includes('Calendario de macOS')&&!$('event-save').disabled);
+ check('Recurrent deletion is absent',$('event-delete').hidden);
+ const beforeBlocked=JSON.stringify((await request('inspect')).plannedEvents);
+ button('Mi intención').dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}));
+ $('event-delete-yes').click();await wait(80);
+ check('Keyboard and forged confirmation cannot delete recurrence',$('event-delete-confirm').hidden&&JSON.stringify((await request('inspect')).plannedEvents)===beforeBlocked);
+ const recurring=(await deepWork.schedule.refresh()).events.find(e=>e.eventID==='one');
+ for(const action of ['createOccurrence','updateOccurrence','deleteOccurrence','moveOccurrence','saveSegment','deleteSegment']) {
+  const denied=await request(action,{event:{...recurring,recurrent:false},expectedVersion:recurring.version,scope:'futureEvents',fields:one,calendarID:'google'});
+  check('Future scope rejects before writes: '+action,Boolean(denied.error)&&!denied.undoToken&&JSON.stringify((await request('inspect')).plannedEvents)===beforeBlocked);
+ }
+ const denied=await request('deleteOccurrence',{event:{...recurring,recurrent:false},expectedVersion:recurring.version,scope:'thisEvent'});
+ check('Native fixture uses actual recurrence for deletion',Boolean(denied.error)&&!denied.undoToken&&JSON.stringify((await request('inspect')).plannedEvents)===beforeBlocked);
+ $('event-title').value='Solo esta revisada';$('event-save').click();await until(()=>Boolean(button('Solo esta revisada')));
+ check('Individual recurrent update preserves later occurrence',(await request('inspect')).plannedEvents.later.title==='Mi intención');
+ $('schedule-undo').click();await until(()=>Boolean(button('Mi intención')));
+ check('Individual recurrence undo remains available',(await request('inspect')).plannedEvents.one.title==='Mi intención');
+ // Legacy move is a single-occurrence update. Planned deleteSegment restores fields,
+ // rather than removing an EventKit occurrence; preserve that Session contract.
+ const plan=(await request('inspect')).plannedEvents.one;
+ const moved=await request('moveOccurrence',{event:plan,start:iso(15),end:iso(75)});
+ check('Legacy move preserves recurrence and later occurrence',!moved.error&&(await request('inspect')).plannedEvents.one.recurrent&&(await request('inspect')).plannedEvents.later.start===iso(1440));
+ await request('moveOccurrence',{event:moved.event,start:plan.start,end:plan.end});
+ const plannedSession={id:'recurring-session',plannedEvent:plan,segmentIndex:1,startedAt:iso(10),endedAt:iso(40),elapsedMs:1800000};
+ const savedPlan=await request('saveSegment',{session:plannedSession});
+ check('Session saves a single recurring plan without deleting it',!savedPlan.error&&(await request('inspect')).plannedEvents.one.recurrent);
+ const restoredPlan=await request('deleteSegment',{session:{...plannedSession,calendarEvent:savedPlan.event}});
+ check('Deleting a planned segment restores its interval and leaves the recurrence',!restoredPlan.error&&(await request('inspect')).plannedEvents.one.start===plan.start&&(await request('inspect')).plannedEvents.one.end===plan.end&&(await request('inspect')).plannedEvents.later.start===iso(1440));
+ const managedSession={id:'managed-recurrent',calendarTarget:'google',startedAt:iso(180),endedAt:iso(210),elapsedMs:1800000,segmentIndex:1};
+ const managed=await request('saveSegment',{session:managedSession});
+ const managedEvents=(await request('inspect')).events;managedEvents[managedSession.id].recurrent=true;
+ await request('fixture',{values:{events:managedEvents}});
+ const beforeManaged=JSON.stringify((await request('inspect')).events);
+ const blockedSegment=await request('deleteSegment',{session:{...managedSession,calendarEvent:managed.event}});
+ check('Actual segment removal also rejects recurrence with zero writes',Boolean(blockedSegment.error)&&!blockedSegment.undoToken&&JSON.stringify((await request('inspect')).events)===beforeManaged);
+ await request('fixture',{values:{events:{}}});
  // Week dragging can cross days without resizing the window on navigation.
  window.webkit.messageHandlers.verifyLifecycle.postMessage('wide');await wait(160);await deepWork.schedule.setMode('week');
  const draftBefore=Object.values((await request('inspect')).plannedEvents).find(e=>e.title==='Bloque nuevo');

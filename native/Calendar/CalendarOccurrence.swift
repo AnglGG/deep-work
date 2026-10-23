@@ -33,8 +33,14 @@ enum CalendarOccurrence {
     }
     static func scope(_ request: [String: Any]) throws -> String {
         let scope = request["scope"] as? String ?? "thisEvent"
-        guard ["thisEvent", "futureEvents"].contains(scope) else { throw CalendarSession.failure("Alcance de recurrencia no válido.") }
+        guard scope != "futureEvents" else { throw CalendarSession.failure("Los cambios de serie se hacen en Calendario de macOS.") }
+        guard scope == "thisEvent" else { throw CalendarSession.failure("Alcance de recurrencia no válido.") }
         return scope
+    }
+    static func validateDeletion(_ current: [String: Any]) throws {
+        guard current["recurrent"] as? Bool != true else {
+            throw CalendarSession.failure("Los eventos recurrentes se eliminan en Calendario de macOS.")
+        }
     }
     static func fields(_ request: [String: Any]) throws -> [String: Any] {
         guard let fields = request["fields"] as? [String: Any],

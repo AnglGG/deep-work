@@ -54,6 +54,7 @@ final class CalendarController: CalendarHandling {
             return
         }
         do {
+            _ = try CalendarOccurrence.scope(request)
             if action == CalendarAction.configure.rawValue {
                 let calendars = calendarOptions
                 let defaultID = eventStore.defaultCalendarForNewEvents?.calendarIdentifier ?? ""
@@ -212,6 +213,7 @@ final class CalendarController: CalendarHandling {
                 if let event = found {
                     guard ownedWithoutGuests(event) else { throw CalendarSession.failure("Solo lectura: evento ajeno o con invitados.") }
                     try CalendarSession.validateSegmentWrite(session, current: snapshot(event))
+                    try CalendarOccurrence.validateDeletion(snapshot(event))
                     try eventStore.remove(event, span: .thisEvent, commit: true)
                 }
                 reply([:])
@@ -250,7 +252,7 @@ final class CalendarController: CalendarHandling {
             "calendarID": event.calendar.calendarIdentifier, "calendarTitle": event.calendar.title,
             "title": event.title ?? "Sin título", "start": CalendarSession.timestamp(event.startDate),
             "end": CalendarSession.timestamp(event.endDate), "notes": event.notes ?? "", "url": event.url?.absoluteString ?? "",
-            "location": event.location ?? "", "allDay": event.isAllDay, "recurrent": event.hasRecurrenceRules || event.occurrenceDate != nil,
+            "location": event.location ?? "", "allDay": event.isAllDay, "recurrent": event.hasRecurrenceRules || event.isDetached || event.occurrenceDate != nil,
             "lastModified": event.lastModifiedDate.map(CalendarSession.timestamp) ?? "",
             "editable": event.calendar.allowsContentModifications,
             "isOwn": event.organizer == nil || event.organizer?.isCurrentUser == true,
@@ -273,7 +275,7 @@ final class CalendarController: CalendarHandling {
         let creating = action == CalendarAction.createOccurrence.rawValue
         let deleting = action == CalendarAction.deleteOccurrence.rawValue
         let scope = try CalendarOccurrence.scope(request)
-        let span: EKSpan = scope == "futureEvents" ? .futureEvents : .thisEvent
+        let span: EKSpan = .thisEvent
         let event: EKEvent
         if creating {
             guard let id = request["calendarID"] as? String,
@@ -286,9 +288,10 @@ final class CalendarController: CalendarHandling {
             event = try occurrence(expected)
             try CalendarOccurrence.validate(request, current: snapshot(event))
         }
+        if deleting { try CalendarOccurrence.validateDeletion(snapshot(event)) }
         let before = creating ? [:] : snapshot(event)
         // Copy the owner's optional fields for a deletion undo; no stale EKEvent is retained.
-        let rules = event.recurrenceRules, alarms = event.alarms, location = event.location, url = event.url, allDay = event.isAllDay
+        let alarms = event.alarms, location = event.location, url = event.url, allDay = event.isAllDay
         if deleting { try eventStore.remove(event, span: span, commit: true) }
         else {
             let fields = try CalendarOccurrence.fields(request)
@@ -309,7 +312,6 @@ final class CalendarController: CalendarHandling {
                 restored.title = before["title"] as? String; restored.notes = before["notes"] as? String
                 restored.startDate = CalendarSession.date(before["start"]); restored.endDate = CalendarSession.date(before["end"])
                 restored.location = location; restored.url = url; restored.isAllDay = allDay; restored.alarms = alarms
-                if scope == "futureEvents" { restored.recurrenceRules = rules }
                 try self.eventStore.save(restored, span: .thisEvent, commit: true)
                 return ["event": self.snapshot(restored)]
             }

@@ -270,6 +270,14 @@ struct NativePolicyVerification {
         let edit: [String: Any] = ["event": exposed, "expectedVersion": exposed["version"]!, "scope": "thisEvent"]
         try CalendarOccurrence.validate(edit, current: occurrence)
         check((exposed["occurrenceKey"] as? String)?.contains("@2026") == true, "Occurrences carry original start and a version")
+        var writes = 0
+        for request in [["scope": "futureEvents"], ["scope": "invalid"]] {
+            do { _ = try CalendarOccurrence.scope(request); writes += 1 } catch {}
+        }
+        do { try CalendarOccurrence.validateDeletion(occurrence); writes += 1 } catch {}
+        check(writes == 0, "Unsupported scopes and recurrent deletion reject before the write adapter")
+        try CalendarOccurrence.validateDeletion(["recurrent": false])
+        check(try CalendarOccurrence.scope([:]) == "thisEvent", "Normal deletion and single-occurrence writes remain supported")
         var changedOccurrence = occurrence; changedOccurrence["title"] = "Changed"
         check((try? CalendarOccurrence.validate(edit, current: changedOccurrence)) == nil, "Optimistic writes reject concurrent title changes")
         changedOccurrence = occurrence; changedOccurrence["hasOtherAttendees"] = true
