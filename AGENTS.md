@@ -24,7 +24,7 @@ App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
 
 | Cambio | Entrada y contrato | Comprobación inicial |
 |---|---|---|
-| Foco/reunión, preparación e inicio planificado | `calendar/session-preparation.js` valida el plan y entrega `{minutes, plannedEvent}`; `session/preparation-view.js` solo representa/intenta acciones | `tests/unit/session-preparation.test.js`, grupo `calendar` |
+| Foco/reunión, preparación e inicio planificado | `calendar/session-preparation.js` valida el plan y entrega `{minutes, plannedEvent}`; `session/preparation-view.js` solo representa/intenta acciones | `tests/unit/session-preparation.test.js`, grupos `calendar-ui` + `calendar-planning` |
 | Inicio/pausa/cierre/deshacer | `session/session-actions.js` recibe duración normalizada y efectos; no importa política de Calendario | `tests/unit/session-actions.test.js`, `core` + `calendar` si hay sincronización |
 | Dial/teclado/duración | `session/session-view.js` conserva input/teclado y entrega borrador/selección a `dial-renderer.js`; `duration-dial*` conserva gestos | `duration-editor.test.js`, `premium-dial`, `custom`, `stopwatch`, apariencia afectada |
 | Borrado/deshacer/meta | `progress/progress-actions.js`, estado `access.progress`; vista sin escrituras | `state-access.test.js`, `core` + `calendar` |
@@ -61,7 +61,10 @@ acoplamientos explícitos; véase el mapa vigente al inicio de ARCHITECTURE.
 ```sh
 zsh scripts/build.sh                       # build completa y firma estable
 zsh scripts/build.sh --incremental         # solo si cambian entradas
-zsh scripts/check.sh                       # puerta de entrega por impacto y evidencia vigente
+zsh scripts/check.sh --contracts           # dueños, estado, API, consumidores y pruebas
+zsh scripts/check.sh --quick               # feedback de los módulos cambiados frente a HEAD
+zsh scripts/check.sh --prepare             # feedback + matrices visuales afectadas
+zsh scripts/check.sh                       # entrega por impacto, con revisión previa si falta evidencia costosa
 zsh scripts/check.sh --working-tree        # feedback desde HEAD; no acredita la entrega completa
 zsh scripts/check.sh --snapshot build/task-baseline.json # una vez al empezar
 zsh scripts/check.sh --since build/task-baseline.json --dry-run # delta de la tarea
@@ -80,7 +83,11 @@ sin commit; no se apoya solo en el último diff ni en un baseline sin comprobar.
 Cada grupo conservado cita el summary que lo ejecutó. Un cambio que le afecta,
 un archivo desconocido, o falta de evidencia/entorno compatible impide reutilizarlo.
 
-El mapa está en `verification/groups.py`: reglas específicas antes de fallbacks.
+Los contratos están en `verification/contracts.py`: dueño, estado, API,
+consumidores y grupos quick/integration/visual. `groups.py` define cadenas y consume
+esos contratos; no mantengas otro mapa de selección en documentación. `check
+--contracts` muestra el registro. Las guardas exigen dueño para todo archivo de
+producción, grupos existentes y conservación de escenarios/cadenas de reinicio.
 Presentación de Historial no selecciona Calendario; sus acciones de borrar/deshacer
 sí. Compartidos (estado/persistencia/protocolo/composición), selector y runner
 seleccionan la completa. No conviertas una dependencia real en una excepción para
@@ -88,7 +95,15 @@ reducir tiempo. Actualiza las reglas y sus pruebas cuando cambien responsabilida
 
 `--base`, `--working-tree`, `--since` y `--group` son feedback acotado; no generan
 el recibo de entrega. `--snapshot` guarda la base de la tarea para medir su delta.
-Antes de entregar/instalar/integrar, ejecuta `check.sh` sin esos flags. No hace falta
+Antes de entregar/instalar/integrar, ejecuta `check.sh` sin flags de feedback.
+Si necesita grupos costosos, exige una revisión registrada de las entradas vigentes:
+primero `--quick` (o `--since <baseline> --quick`), revisa diff y renders afectados,
+y registra `--record-review build/reviews/<tarea>.json --note "qué revisaste"`.
+Para UI incluye `--visual-evidence <png>` de un grupo verde vigente. `--prepare`
+ejecuta feedback y visuales para obtener esos artefactos, sin certificar entrega.
+El registro es una atestación del agente, no una aprobación humana ni una prueba
+automática de calidad visual. No pidas a Ángel una segunda aprobación por este paso.
+Cambiar entradas, entorno, reportes de feedback o capturas invalida la revisión. No hace falta
 otra suite completa si genera `delivery.json` con `deliveryReady:true` para las
 entradas actuales. Sin evidencia compatible, `check` ejecuta lo que falte, hasta
 la completa. No borres informes verdes si quieres poder reutilizar su evidencia.
@@ -142,7 +157,15 @@ medir. Después compara tareas de alcance equivalente.
 - `youtube`, `youtube-shuffle`: controles, listas, orden y restauración con stub.
 - `youtube-library`: pegado, edición, foco y estabilidad del DOM en WKWebView real,
   sin reproducción ni recorridos de red; no sustituye integración `youtube`.
-- `calendar`: permisos/escrituras simulados, reinicio y apariencia, sin EventKit.
+- `calendar`: permisos/escrituras simulados y reinicio, sin EventKit.
+- `calendar-planning`: inicio planificado y su restauración, conserva su cadena.
+- `calendar-appearance`: matrices de Calendario; sigue en serie porque sus
+  escenarios existentes arrancan sesiones y música.
+- `youtube-appearance`, `dial-appearance`, `stopwatch-appearance`: matrices
+  independientes separadas de las cadenas de integración, sin eliminar escenarios.
+- `session-ui`, `progress-ui`, `sound-ui`, `calendar-ui`: recorridos rápidos en
+  WKWebView real, estado propio y sonido silencioso; no sustituyen integración.
+  State/contratos puros usan Node; políticas nativas rápidas usan native-policy.
 - `motion`: reglas de movimiento; `notch-snapshots`: renders fuera de pantalla.
 - `native-policy`: políticas Foundation con adaptadores en memoria.
 

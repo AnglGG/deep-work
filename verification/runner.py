@@ -19,7 +19,7 @@ import wave
 PROJECT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT / 'scripts'))
 from build_state import APP, digest, ensure_build, fingerprints
-from groups import GROUPS, SERIAL_GROUPS, PARALLEL_PRIORITY
+from groups import GROUPS, SERIAL_GROUPS, PARALLEL_PRIORITY, VISUAL_GROUPS
 from evidence import environment_signature
 from inputs import capture, inventory
 
@@ -59,9 +59,9 @@ def validate_report(path, group, theme=None):
         assert data['menuBar']['text'] == data['expectedMenuBar'], (path, data)
         assert data['notch']['clock'] == data['expectedClock'], (path, data)
         assert data['notch']['mode'] == 'stopwatch', (path, data)
-    if group == 'appearance':
+    if group in VISUAL_GROUPS and theme is not None:
         assert data['theme'] == theme, (path, data)
-    if group == 'calendar':
+    if group.startswith('calendar'):
         assert data['calendarBackend'] == 'fake', (path, data)
     if group == 'music' and path.stem == 'music':
         probe = data['silenceAtSeven']

@@ -445,3 +445,22 @@ confirmada/rollback. `shared/work-kind-view.js` reutiliza la corrección nativa 
 cierre e historial. El documento JSON permanece versión 1; Swift conserva campos
 adicionales y no necesita cambios de protocolo. La lectura usa deep para registros
 sin kind o con valor desconocido, sin normalizar/regrabar el historial completo.
+
+
+## Decisión: contratos de verificación por módulo — 23/10/2026
+
+Problema: un cambio de foco/local podía repetir matrices y reinicios ajenos;
+la revisión posterior a una puerta costosa volvía a invalidar su evidencia.
+`verification/contracts.py` reúne dueños, estado/API, consumidores y grupos de
+feedback, integración y visuales. groups.py consume esa fuente, mantiene las
+cadenas y el fallback conservador. check prepara feedback/visual según contrato
+y exige evidencia trazable de revisión antes de iniciar trabajo costoso.
+
+Se conserva el runner stdlib y WKWebView aislado. No se introduce framework de
+monorepo, análisis AST que ignore callbacks ni una caché basada en Git. La revisión
+registrada atesta decisiones del agente y enlaza feedback/PNG; no demuestra por
+sí sola calidad ni aprobación humana. La vigencia se comprueba por contenido y
+entorno. La ventaja es adelantar fallos y conservar evidencia válida; el coste
+es mantener contratos cuando cambian responsabilidades. Las guardas impiden
+referencias desconocidas y eliminaciones accidentales de cobertura; las cadenas
+de persistencia y restore siguen juntas. No se afirma independencia por carpetas.

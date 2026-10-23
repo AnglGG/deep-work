@@ -27,7 +27,7 @@ class VerifiedImpactTests(unittest.TestCase):
 
     def test_history_presentation_does_not_execute_calendar_or_audio(self):
         plan = self.plan({'web/progress/progress-view.js': 'old'}, {'web/progress/progress-view.js': 'new'})
-        self.assertEqual(plan['groups'], ['unit', 'core', 'appearance'])
+        self.assertEqual(plan['groups'], ['unit', 'core', 'appearance', 'progress-ui'])
         self.assertIn('calendar', plan['reusedGroups'])
         self.assertIn('native-audio', plan['reusedGroups'])
         # Persistence/compensation remains an actual integration, not a view concern.
@@ -35,15 +35,15 @@ class VerifiedImpactTests(unittest.TestCase):
 
     def test_library_presentation_reuses_unrelated_groups_but_shared_css_does_not(self):
         for path, required in [
-            ('web/sound/youtube-library.css', ['unit', 'appearance', 'motion', 'youtube-library', 'youtube']),
-            ('web/sound/youtube-library-view.js', ['unit', 'appearance', 'youtube-library', 'youtube']),
+            ('web/sound/youtube-library.css', ['unit', 'youtube-appearance', 'motion', 'youtube-library', 'youtube']),
+            ('web/sound/youtube-library-view.js', ['unit', 'youtube-appearance', 'youtube-library', 'youtube']),
         ]:
             with self.subTest(path=path):
                 plan = self.plan({path: 'old'}, {path: 'new'})
                 self.assertEqual(set(plan['groups']), set(required))
                 for group in ['calendar', 'premium-dial', 'stopwatch', 'native-audio']:
                     self.assertIn(group, plan['reusedGroups'])
-        self.assertIn('calendar', affected_groups(['web/style.css']))
+        self.assertIn('calendar-appearance', affected_groups(['web/style.css']))
         self.assertIn('youtube-library', affected_groups(['web/sound/youtube-library.js']))
 
     def test_dirty_files_additions_deletions_and_unknowns_are_not_hidden_by_git(self):
@@ -61,7 +61,7 @@ class VerifiedImpactTests(unittest.TestCase):
     def test_separate_observed_groups_can_cover_a_delivery_without_a_full_repeat(self):
         old = {'web/progress/progress-view.js': 'old', 'web/sound/sound.js': 'same'}
         current = {**old, 'web/progress/progress-view.js': 'new'}
-        reports = [(Path('scoped/summary.json'), current, {'unit', 'core', 'appearance'}),
+        reports = [(Path('scoped/summary.json'), current, {'unit', 'core', 'appearance', 'progress-ui'}),
                    (Path('full/summary.json'), old, set(GROUPS))]
         self.assertEqual(coverage_plan(current, reports)['missingGroups'], [])
         self.assertEqual(coverage_plan(current, reports)['groups'], ['unit'])
@@ -117,6 +117,13 @@ class VerifiedImpactTests(unittest.TestCase):
             original = json.dumps(failed)
             (seed / 'summary.json').write_text(original)
             scenario.write_text('corrected expectation')
+            unit = runtime / '001-unit'; unit.mkdir()
+            unit_report = {**failed, 'passed': True, 'inputHashes': inventory(root), 'groups': ['unit'],
+                           'attempts': [{'unit': {'passed': True, 'checks': 1}}]}
+            (unit / 'summary.json').write_text(json.dumps(unit_report))
+            from preflight import record_review
+            record_review(root, root / 'build/reviews/custom.json', ['verification/custom-session.js'],
+                          'Reviewed the corrected custom expectation', [], environment)
             recorded = []
 
             def runner(command, **kwargs):

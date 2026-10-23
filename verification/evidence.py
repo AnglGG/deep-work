@@ -57,6 +57,7 @@ def coverage_plan(current, reports):
     missing = [group for group in GROUPS if group not in evidence]
     return {
         'mode': 'delivery-impact',
+        'evidenceByGroup': {group: evidence[group] for group in GROUPS if group in evidence},
         'groups': [group for group in GROUPS if group == 'unit' or group in missing],
         'reusedGroups': {group: evidence[group] for group in GROUPS if group != 'unit' and group in evidence},
         'reasons': {group: reasons.get(group, ['no compatible green evidence']) for group in missing},

@@ -1,5 +1,66 @@
 # Testing
 
+
+## Contratos de módulo y preparación de entrega — 23/10/2026
+
+Fuente ejecutable: `verification/contracts.py`; `check.sh --contracts` muestra
+responsabilidades, estado, API, consumidores y niveles quick/integration/visual.
+Las reglas específicas preceden fallbacks; desconocidos, persistencia, composición,
+protocolo y verificador siguen ampliando. Las guardas comprueban que todos los
+archivos de producción tengan dueño y que los grupos declarados existan. El
+registro es un mapa mantenido, no una demostración automática de aislamiento.
+Las guardas de arquitectura existentes siguen protegiendo imports y escrituras.
+
+Flujo de una tarea (los nombres de archivos de salida deben ser únicos):
+
+```sh
+zsh scripts/check.sh --snapshot build/tarea-base.json
+# Implementar/iterar; el baseline incluye el trabajo previo sin commit.
+zsh scripts/check.sh --since build/tarea-base.json --quick
+# Si cambia interfaz, obtener y revisar los estados renderizados pertinentes:
+zsh scripts/check.sh --since build/tarea-base.json --prepare
+# Tras revisar diff y resultados; añade --visual-evidence <PNG_REAL> si cambió UI:
+zsh scripts/check.sh --since build/tarea-base.json --record-review build/reviews/tarea.json --note 'Decisiones y casos revisados'
+zsh scripts/check.sh
+```
+
+`--quick` ejecuta solamente feedback pertinente; `--prepare` añade visuales, sin
+arrancar integraciones lentas por rutina. Ambos conservan fallos y no certifican
+entrega. Un grupo rápido fallido se diagnostica antes de cerrar. Para una prueba
+manual puntual sigue disponible `verify.sh <grupo>`; una completa manual no es
+un requisito adicional de entrega.
+
+Antes de iniciar grupos costosos, `check` exige una revisión trazable con feedback
+verde pertinente. Comprueba hashes de código/tests/fixtures/herramientas, entorno,
+reportes y PNG referenciados. Una captura debe pertenecer a un grupo verde vigente
+aplicable al cambio. El campo note declara lo que el agente revisó; el programa no
+puede demostrar comprensión del diff ni decidir si un diseño es bueno. No es una
+solicitud de permiso al usuario. Una edición posterior invalida esa revisión y
+solo se repite evidencia afectada. Si ya hay toda la cobertura y solo falta unit,
+no se exige otra revisión/captura ni una suite completa.
+
+Los módulos UI tienen recorridos cortos independientes: session-ui (editor,
+modo, inicio/pausa), progress-ui (foco de días, totales, paginación, borrar/Undo),
+sound-ui (fuentes por teclado, volumen y preferencia), calendar-ui (visibilidad,
+foco, refresh y aviso con sesión activa), youtube-library (edición y lista).
+Usan WKWebView real oculto y fixtures; no acreditan teclado físico, VoiceOver,
+servicios reales ni recuperación tras cerrar el proceso. Las reglas puras de
+cada dominio/State se comprueban con Node; native-policy cubre políticas Foundation.
+
+Los grupos existentes se han descompuesto conservando las 168 instancias de
+escenario de F1 y el nuevo calendar-segments de F2 y sus directorios/temas; una regresión fija esa cobertura previa. No se
+han separado cadenas que compartan estado: core conserva ocho escenarios;
+calendar conserva escrituras/restauración; calendar-planning conserva
+upcoming/restore. Las matrices viven en calendar-appearance, youtube-appearance,
+dial-appearance y stopwatch-appearance. Las visuales de Calendario siguen en
+serie: también ejecutan casos de sesión y reproducción de música local.
+
+Cambiar calendar-view requiere calendar-ui, integración calendar/planning y
+calendar-appearance; no arrastra core ni toda appearance por el solo nombre del
+módulo. Cambiar el cliente/ledger conserva sus consumidores más amplios. Cambiar
+CSS local de YouTube requiere sus recorridos y youtube-appearance; el CSS global
+conserva todas las matrices consumidoras. No se reducen assertions ni umbrales.
+
 ## Ciclo rápido y paralelismo
 
 Biblioteca YouTube: `zsh scripts/verify.sh youtube-library` comprueba pegado,
@@ -17,7 +78,7 @@ que falló en otro grupo. No añade una completa final si la cobertura ya está 
 `--working-tree` compara con HEAD; `--base <ref>` compara con esa referencia;
 ambos son feedback, no certifican la entrega. `--dry-run` explica la selección.
 `--group <nombre>` fuerza selección de feedback y mantiene unitarias.
-El mapa conservador se mantiene en `verification/groups.py`: contratos,
+El mapa conservador se mantiene en `verification/contracts.py` (cadenas en groups.py): contratos,
 composición y archivos desconocidos amplían a toda la suite.
 
 `verify` actualiza automáticamente una build obsoleta mediante huellas de
@@ -188,7 +249,7 @@ No significa que todos se hayan reejecutado juntos sobre el árbol actual.
 
 Cambiar selector/runner/herramientas desconocidas invalida toda la evidencia por
 impacto, por lo que su adopción necesita una completa. Después, una nueva edición
-local de presentación de Historial requiere unit+core+appearance; cambiar acciones
+local de presentación de Historial requiere unit+progress-ui+core+appearance; cambiar acciones
 incluye Calendario. Datos estáticos del gráfico no introducen efectos de sincronía.
 Las dependencias por callbacks también cuentan: la coordinación externa de vistas
 se ha movido a main para que progress-view no conozca Calendario ni session-view
