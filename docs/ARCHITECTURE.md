@@ -464,3 +464,12 @@ entorno. La ventaja es adelantar fallos y conservar evidencia válida; el coste
 es mantener contratos cuando cambian responsabilidades. Las guardas impiden
 referencias desconocidas y eliminaciones accidentales de cobertura; las cadenas
 de persistencia y restore siguen juntas. No se afirma independencia por carpetas.
+
+### Guardas F2 (23/10/2026)
+Nativo decide `ownedWithoutGuests` desde organizador, invitados, permiso de escritura
+y estado del evento. Un plan ajeno/compartido crea un tramo separado en el destino;
+la referencia `separate` conserva esa decisión al reintentar y borrar. Todos los
+tramos nuevos devuelven firma escrita de inicio/fin/título/notas. El ledger conserva
+`calendarConflict`, pendiente pero excluido del retry automático. Las lecturas no
+resetean EventKit ni silencian avisos; escrituras y cambios externos se agrupan por
+debounce sin ventana ciega y sin relectura que emita otro reset.

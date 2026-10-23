@@ -22,7 +22,7 @@ export function createCalendarLedger(state) {
   function expand(record, deleting = false) {
     if (!record.segments?.length) return [record]; // Legacy sessions are never backfilled.
     return record.segments.flatMap((segment, index) => {
-      if (deleting ? segment.calendarDeleted || !(segment.calendarEvent || segment.calendarPending) : !segment.calendarPending) return [];
+      if (deleting ? segment.calendarDeleted || !(segment.calendarEvent || segment.calendarPending) : (!segment.calendarPending || segment.calendarConflict)) return [];
       const value = payload(record, segment, index);
       operations.set(value, { record, segment, index, signature: signature(value) });
       return [value];
@@ -82,6 +82,11 @@ export function createCalendarLedger(state) {
       if (!record.segments || record.segments.every(s => s.calendarDeleted || !(s.calendarEvent || s.calendarPending)))
         state.calendarDeletions = state.calendarDeletions.filter(item => item !== record);
     },
+    conflicted(value, message) {
+      const operation = operations.get(value);
+      (operation?.segment || value).calendarConflict = message;
+    },
+    conflicts: () => records().flatMap(record => record.segments || [record]).filter(segment => segment.calendarConflict),
     saved(value, event) {
       const operation = operations.get(value);
       if (!operation) {
@@ -103,7 +108,7 @@ export function createCalendarLedger(state) {
         if (deletion.segments?.[index]) deletion.segments[index].calendarEvent = event;
       }
     },
-    isClean: () => !pending(true).length && !state.calendarDeletions.length,
+    isClean: () => !records().some(record => record.calendarPending || record.segments?.some(segment => segment.calendarConflict)) && !pending(true).length && !state.calendarDeletions.length,
     needsStartup: () => Boolean(state.active?.calendarPending || state.calendarDeletions.length || state.sessions.some(record => record.calendarRestore))
   };
 }

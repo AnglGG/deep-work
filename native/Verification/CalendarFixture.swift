@@ -65,8 +65,7 @@ final class CalendarFixture: CalendarHandling {
                 let ids = request["calendarVisibleIDs"] as? [String] ?? [id]
                 let calendars = fake["calendars"] as? [[String: String]] ?? []
                 let warning = ids.allSatisfy({ id in calendars.contains { $0["id"] == id } }) ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
-                changes.suppressOwnChanges()
-                if fake["notifyOwnChanges"] as? Bool == true { changes.changed() }
+                // Reads do not emit store notifications.
                 let range = try CalendarSession.readRange(request)
                 fake["reads"] = (fake["reads"] as? Int ?? 0) + 1
                 if request["refreshSources"] as? Bool == true { fake["refreshes"] = (fake["refreshes"] as? Int ?? 0) + 1 }
@@ -82,9 +81,9 @@ final class CalendarFixture: CalendarHandling {
             guard let session = request["session"] as? [String: Any], let sessionID = session["id"] as? String else {
                 throw CalendarSession.failure("sesión no válida.")
             }
-            changes.suppressOwnChanges()
             if fake["notifyOwnChanges"] as? Bool == true { changes.changed() }
-            if let plan = session["plannedEvent"] as? [String: Any] {
+            if let plan = session["plannedEvent"] as? [String: Any],
+                (session["calendarEvent"] as? [String: String])?["separate"] != "true" {
                 let key = plan["eventID"] as? String ?? ""
                 var events = fake["plannedEvents"] as? [String: [String: Any]] ?? [:]
                 if action == CalendarAction.exists.rawValue { reply(["exists": events[key] != nil]); return }
@@ -92,6 +91,17 @@ final class CalendarFixture: CalendarHandling {
                     (fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == plan["calendarID"] as? String })
                 else { throw CalendarSession.failure("el evento previsto ya no existe o no permite cambios; no se creará un duplicado.") }
                 if fake["failSave"] as? Bool == true { throw CalendarSession.failure("falló el guardado de prueba.") }
+                if !CalendarSession.ownedWithoutGuests(event) {
+                    var separate = session; separate.removeValue(forKey: "plannedEvent")
+                    separate["calendarEvent"] = ["separate": "true"]
+                    var next = request; next["session"] = separate
+                    handle(next) { result in
+                        var result = result
+                        if var reference = result["event"] as? [String: String] { reference["separate"] = "true"; result["event"] = reference }
+                        reply(result)
+                    }
+                    return
+                }
                 let restoring = action == CalendarAction.delete.rawValue
                 let fields = try CalendarSession.plannedWrite(session, current: event, restoring: restoring)
                 for (key, value) in fields { event[key] = value }
@@ -100,7 +110,7 @@ final class CalendarFixture: CalendarHandling {
                 fake["updates"] = (fake["updates"] as? Int ?? 0) + 1
                 saveFake()
                 reply(restoring ? [:] : ["event": ["eventID": key, "externalID": plan["externalID"] as? String ?? "",
-                    "calendarID": plan["calendarID"] as? String ?? "", "writtenStart": fields["start"] ?? "", "writtenEnd": fields["end"] ?? "", "writtenNotes": fields["notes"] ?? ""]])
+                    "calendarID": plan["calendarID"] as? String ?? "", "writtenTitle": event["title"] as? String ?? "", "writtenStart": fields["start"] ?? "", "writtenEnd": fields["end"] ?? "", "writtenNotes": fields["notes"] ?? ""]])
                 return
             }
             let index = session["segmentIndex"] as? Int ?? 1
@@ -131,6 +141,7 @@ final class CalendarFixture: CalendarHandling {
                 throw CalendarSession.failure("el calendario no existe.")
             }
             if fake["failSave"] as? Bool == true { throw CalendarSession.failure("falló el guardado de prueba.") }
+            if let current = events[id] { try CalendarSession.validateSegmentWrite(session, current: current) }
             if events[id] == nil { fake["creates"] = (fake["creates"] as? Int ?? 0) + 1 }
             events[id] = [
                 "title": CalendarSession.title(session), "start": session["startedAt"] ?? "",
@@ -139,7 +150,7 @@ final class CalendarFixture: CalendarHandling {
             ]
             fake["events"] = events
             saveFake()
-            reply(["event": ["externalID": "external-" + id, "eventID": "local-" + id, "calendarID": calendarID]])
+            reply(["event": ["externalID": "external-" + id, "eventID": "local-" + id, "calendarID": calendarID, "separate": reference["separate"] ?? "false"].merging(CalendarSession.writtenReference(CalendarSession.segmentFields(session))) { _, new in new }])
             return
 
         } catch { reply(["error": error.localizedDescription]) }

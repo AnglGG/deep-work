@@ -116,6 +116,7 @@ export function createCalendarClient({
             persist();
             const result = await calendarRequest(session.segmentIndex ? CalendarActions.saveSegment : CalendarActions.save, { session });
             if (result.error) {
+              if (result.error.includes('conflicto:')) { ledger.conflicted(session, result.error); persist(); }
               calendarNotice('No se pudo guardar en Calendario: ' + result.error);
               continue;
             }

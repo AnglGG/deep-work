@@ -2553,3 +2553,20 @@ Sin cambios de lógica de producto, UI, permisos, calendario real ni estado de l
 app instalada. No se atribuye revisión visual humana o VoiceOver. El push y la
 instalación de F1/F2 siguen reservados al cierre de las fases acordadas del otro
 hilo; esta infraestructura se integra localmente para que puedan usarla ya.
+
+## Calendario F2 correcciones A — 23/10/2026
+Inicio del bloque 2026-10-23T14:40:30Z. Responsable GPT-6.1 Sol, sin delegación.
+Base d054202, baseline único build/calendar-f2fix-f3-baseline.json.
+Contrastados A1/A2/M2: los tres seguían presentes. Guarda nativa de propiedad y
+cero invitados, fallback separado; firmas de tramos y conflicto duradero sin retry;
+lecturas sin reset y debounce sin silenciamiento. Regresiones en native-policy,
+segments.test y calendar-ui (cambio inmediato tras lectura, invitado/ajeno intacto,
+edición externa de título preservada). Primera quick 20261023-144257-833291-7909e6af:
+unit/session-ui verdes; calendar-ui y native-policy detectaron expectativas ligadas
+a la ventana antigua. Se conservan los fallos; se corrige eliminando supresión en
+escrituras (ya no hay reset que realimente), y verificando el aviso diferido en policy.
+EventKit real, organizadores e invitados reales no ejercitados; solo fixtures.
+Quick final A: 20261023-144536-945344-24e0fcb4, retorno 0: unit 160,
+session-ui 10, calendar-ui 16 y native-policy 87 (273, 24.28 s de runner).
+Revisión de diff sin errores de espacios; título planificado también protegido.
+La puerta acumulada sin flags se ejecutará sobre A+B al terminar F3.

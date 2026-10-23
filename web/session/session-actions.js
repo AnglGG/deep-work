@@ -65,7 +65,7 @@ export function createSessionActions({
       objective.trim(), identify(), clock());
     if (plannedEvent) Object.assign(state.active, {
       plannedEvent: structuredClone(plannedEvent),
-      calendarTarget: plannedEvent.calendarID,
+      calendarTarget: state.settings.calendarID,
       calendarEvent: { eventID: plannedEvent.eventID, externalID: plannedEvent.externalID,
         calendarID: plannedEvent.calendarID }
     });

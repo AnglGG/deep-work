@@ -26,6 +26,12 @@ final class CalendarController: CalendarHandling {
              "writable": $0.allowsContentModifications ? "true" : "false"]
         }
     }
+    private func ownedWithoutGuests(_ event: EKEvent) -> Bool {
+        CalendarSession.ownedWithoutGuests(["isOwn": event.organizer == nil || event.organizer?.isCurrentUser == true,
+            "hasOtherAttendees": event.attendees?.contains { !$0.isCurrentUser } ?? false,
+            "editable": event.calendar.allowsContentModifications, "cancelled": event.status == .canceled,
+            "declined": event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false])
+    }
     private var allowed: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
     func handle(_ request: [String: Any], reply: @escaping ([String: Any]) -> Void) {
         let requestedAction = request["action"] as? String ?? ""
@@ -74,8 +80,7 @@ final class CalendarController: CalendarHandling {
                 let range = try CalendarSession.readRange(request)
                 // No EKObject is retained across calls and every write commits immediately.
                 // Reset safely invalidates fetched objects without discarding pending writes.
-                changes.suppressOwnChanges()
-                eventStore.reset()
+                // Fetch without reset: reset itself emits EKEventStoreChanged.
                 let calendars = ids.compactMap { eventStore.calendar(withIdentifier: $0) }
                 let warning = calendars.count == Set(ids).count ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
                 let now = Date()
@@ -86,6 +91,8 @@ final class CalendarController: CalendarHandling {
                      "end": CalendarSession.timestamp(event.endDate), "notes": event.notes ?? "",
                      "url": event.url?.absoluteString ?? "", "allDay": event.isAllDay,
                      "calendarTitle": event.calendar.title, "location": event.location ?? "",
+                     "editable": event.calendar.allowsContentModifications,
+                     "ownedWithoutGuests": ownedWithoutGuests(event),
                      "isOwn": event.organizer == nil || event.organizer?.isCurrentUser == true,
                      "hasOtherAttendees": event.attendees?.contains { !$0.isCurrentUser } ?? false,
                      "cancelled": event.status == .canceled,
@@ -97,8 +104,8 @@ final class CalendarController: CalendarHandling {
             guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else {
                 throw CalendarSession.failure("sesión no válida.")
             }
-            changes.suppressOwnChanges()
-            if let plan = session["plannedEvent"] as? [String: Any] {
+            if let plan = session["plannedEvent"] as? [String: Any],
+                (session["calendarEvent"] as? [String: String])?["separate"] != "true" {
                 let calendarID = plan["calendarID"] as? String ?? ""
                 let externalID = plan["externalID"] as? String ?? ""
                 let reference = session["calendarEvent"] as? [String: String] ?? [:]
@@ -118,10 +125,24 @@ final class CalendarController: CalendarHandling {
                             || (!externalID.isEmpty && event.calendarItemExternalIdentifier == externalID))
                 }
                 if action == CalendarAction.exists.rawValue { reply(["exists": event != nil]); return }
-                guard let event, event.calendar.allowsContentModifications else {
+                guard let event else {
                     throw CalendarSession.failure("el evento previsto ya no existe o no permite cambios; no se creará un duplicado.")
                 }
-                let current: [String: Any] = ["start": CalendarSession.timestamp(event.startDate), "end": CalendarSession.timestamp(event.endDate), "notes": event.notes ?? ""]
+                if !ownedWithoutGuests(event) {
+                    var separate = session
+                    separate.removeValue(forKey: "plannedEvent")
+                    separate["calendarEvent"] = ["separate": "true"]
+                    var next = request; next["session"] = separate
+                    handle(next) { result in
+                        var result = result
+                        if var reference = result["event"] as? [String: String] {
+                            reference["separate"] = "true"; result["event"] = reference
+                        }
+                        reply(result)
+                    }
+                    return
+                }
+                let current: [String: Any] = ["title": event.title ?? "", "start": CalendarSession.timestamp(event.startDate), "end": CalendarSession.timestamp(event.endDate), "notes": event.notes ?? ""]
                 let restoring = action == CalendarAction.delete.rawValue
                 let fields = try CalendarSession.plannedWrite(session, current: current, restoring: restoring)
                 event.startDate = CalendarSession.date(fields["start"])
@@ -130,7 +151,7 @@ final class CalendarController: CalendarHandling {
                 // Preserve title, URL, attendees, location and alarms of the owner's event.
                 try eventStore.save(event, span: .thisEvent, commit: true)
                 reply(restoring ? [:] : ["event": ["eventID": event.eventIdentifier ?? "", "externalID": event.calendarItemExternalIdentifier ?? "",
-                    "calendarID": calendarID, "writtenStart": fields["start"] ?? "", "writtenEnd": fields["end"] ?? "", "writtenNotes": fields["notes"] ?? ""]])
+                    "calendarID": calendarID, "writtenTitle": event.title ?? "", "writtenStart": fields["start"] ?? "", "writtenEnd": fields["end"] ?? "", "writtenNotes": fields["notes"] ?? ""]])
                 return
             }
             let reference = session["calendarEvent"] as? [String: String] ?? [:]
@@ -177,6 +198,9 @@ final class CalendarController: CalendarHandling {
             else { throw CalendarSession.failure("el calendario no existe o no permite cambios.") }
             let event = found ?? EKEvent(eventStore: eventStore)
             if found == nil { event.calendar = calendar }
+            if let found {
+                try CalendarSession.validateSegmentWrite(session, current: ["start": CalendarSession.timestamp(found.startDate), "end": CalendarSession.timestamp(found.endDate), "title": found.title ?? "", "notes": found.notes ?? ""])
+            }
             event.title = CalendarSession.title(session)
             event.startDate = start
             event.endDate = max(end, start)
@@ -188,7 +212,8 @@ final class CalendarController: CalendarHandling {
                 "event": [
                     "externalID": event.calendarItemExternalIdentifier ?? "", "eventID": event.eventIdentifier ?? "",
                     "calendarID": event.calendar.calendarIdentifier,
-                ]
+                    "separate": reference["separate"] ?? "false",
+                ].merging(CalendarSession.writtenReference(CalendarSession.segmentFields(session))) { _, new in new }
             ])
         } catch { reply(["error": error.localizedDescription]) }
     }

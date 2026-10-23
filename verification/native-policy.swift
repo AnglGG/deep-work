@@ -28,9 +28,8 @@ struct NativePolicyVerification {
         try await Task.sleep(nanoseconds: 60_000_000)
         check(calendarChanges.count == 2, "Own reset and writes cancel pending notices and suppress notification storms")
         try await Task.sleep(nanoseconds: 40_000_000)
-        notifier.changed()
         try await Task.sleep(nanoseconds: 60_000_000)
-        check(calendarChanges.count == 3, "External changes resume after own-write suppression")
+        check(calendarChanges.count == 3, "Changes inside own-write window are deferred, never lost")
         let rangeNow = Date(timeIntervalSince1970: 1_800_000_000)
         let defaultRange = try CalendarSession.readRange([:], now: rangeNow)
         check(defaultRange.start == rangeNow && defaultRange.end.timeIntervalSince(rangeNow) == 7 * 86400, "Default read range retains seven days")
@@ -292,6 +291,19 @@ struct NativePolicyVerification {
             _ = try CalendarSession.plannedWrite(linked, current: ["start": plan["start"]!, "end": plan["end"]!, "notes": "External edit"], restoring: false)
             check(false, "Linked synchronization refuses external edits")
         } catch { check(true, "Linked synchronization refuses external edits") }
+        check(CalendarSession.ownedWithoutGuests(["isOwn": true]), "Own private editable event can be rewritten")
+        for event: [String: Any] in [["isOwn": false], ["isOwn": true, "hasOtherAttendees": true], ["isOwn": true, "editable": false]] {
+            check(!CalendarSession.ownedWithoutGuests(event), "Foreign, invited or read-only event stays intact")
+        }
+        var segment = linked; segment.removeValue(forKey: "plannedEvent")
+        let fields = CalendarSession.segmentFields(segment)
+        segment["calendarEvent"] = CalendarSession.writtenReference(fields)
+        try CalendarSession.validateSegmentWrite(segment, current: fields)
+        for key in ["title", "notes", "start", "end"] {
+            var edited = fields; edited[key] = "External edit"
+            do { try CalendarSession.validateSegmentWrite(segment, current: edited); check(false, "External segment edit refuses overwrite: \(key)") }
+            catch { check(true, "External segment edit refuses overwrite: \(key)") }
+        }
         let now = CalendarSession.date("2026-10-21T09:30:00.000Z")
         var allDay = plan; allDay["allDay"] = true
         var own = plan; own["url"] = "deepwork://session/own"

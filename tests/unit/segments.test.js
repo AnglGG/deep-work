@@ -98,3 +98,15 @@ test('legacy Undo retains original marker and event reference without rewriting 
   assert.ok(!legacy.segments);
   assert.equal(s.segmentsOf(legacy)[0].end, iso(8000));
 });
+
+test('ledger retains conflicts durably without retrying or claiming clean sync', () => {
+  const f = fixture(); f.state.active.segments[0].calendarPending = true;
+  const value = f.ledger.pending(true)[0];
+  f.ledger.conflicted(value, 'conflicto: edición externa');
+  assert.equal(f.ledger.pending(true).length, 0);
+  assert.equal(f.ledger.conflicts().length, 1);
+  assert.equal(f.ledger.isClean(), false);
+  const restored = createCalendarLedger(JSON.parse(JSON.stringify(f.state)));
+  assert.equal(restored.pending(true).length, 0);
+  assert.equal(restored.conflicts().length, 1);
+});

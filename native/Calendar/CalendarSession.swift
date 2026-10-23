@@ -90,6 +90,9 @@ enum CalendarSession {
     static func plannedWrite(_ session: [String: Any], current: [String: Any], restoring: Bool) throws -> [String: String] {
         guard let plan = session["plannedEvent"] as? [String: Any] else { throw failure("bloque previsto no válido.") }
         let reference = session["calendarEvent"] as? [String: String] ?? [:]
+        if let title = plan["title"] as? String, let currentTitle = current["title"] as? String, title != currentTitle {
+            throw failure("conflicto: el título cambió en Calendario; no se ha sobrescrito.")
+        }
         let original = ["start": plan["start"] as? String ?? "", "end": plan["end"] as? String ?? "", "notes": plan["notes"] as? String ?? ""]
         let recorded = ["start": session["startedAt"] as? String ?? "", "end": session["endedAt"] as? String ?? "", "notes": plannedNotes(session, plan: plan)]
         let written = ["start": reference["writtenStart"] ?? "", "end": reference["writtenEnd"] ?? "", "notes": reference["writtenNotes"] ?? ""]
@@ -103,9 +106,33 @@ enum CalendarSession {
         let attempt = session["calendarAttempt"] as? [String: Any] ?? [:]
         let attempted = ["start": attempt["startedAt"] as? String ?? "", "end": attempt["endedAt"] as? String ?? "", "notes": plannedNotes(attempt, plan: plan)]
         guard matches(original) || matches(recorded) || matches(written) || matches(attempted) else {
-            throw failure("el evento cambió en Calendario. No se ha sobrescrito; la sincronización queda pendiente.")
+            throw failure("conflicto: el evento cambió en Calendario. No se ha sobrescrito; la sincronización queda pendiente.")
         }
         return restoring ? original : recorded
+    }
+
+    static func ownedWithoutGuests(_ event: [String: Any]) -> Bool {
+        event["isOwn"] as? Bool == true && event["hasOtherAttendees"] as? Bool != true
+            && event["editable"] as? Bool != false && event["cancelled"] as? Bool != true
+            && event["declined"] as? Bool != true
+    }
+
+    static func segmentFields(_ session: [String: Any]) -> [String: String] {
+        ["start": session["startedAt"] as? String ?? "", "end": session["endedAt"] as? String ?? "",
+         "title": title(session), "notes": notes(session)]
+    }
+    static func writtenReference(_ fields: [String: String]) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: fields.map { ("written" + $0.key.prefix(1).uppercased() + $0.key.dropFirst(), $0.value) })
+    }
+    static func validateSegmentWrite(_ session: [String: Any], current: [String: Any]) throws {
+        let reference = session["calendarEvent"] as? [String: String] ?? [:]
+        let written = Dictionary(uniqueKeysWithValues: ["start", "end", "title", "notes"].map {
+            ($0, reference["written" + $0.prefix(1).uppercased() + $0.dropFirst()] ?? "")
+        })
+        let candidates = [written, segmentFields(session)] + ((session["calendarAttempt"] as? [String: Any]).map { [segmentFields($0)] } ?? [])
+        guard candidates.contains(where: { fields in fields.allSatisfy { key, value in
+            key == "start" || key == "end" ? sameDate(current[key] as? String, value) : current[key] as? String == value
+        } }) else { throw failure("conflicto: el evento cambió en Calendario; no se ha sobrescrito.") }
     }
 
     static func failure(_ message: String) -> NSError {
@@ -150,10 +177,11 @@ final class CalendarChangeNotifier {
         pending?.cancel()
     }
     func changed() {
-        guard Date() >= suppressedUntil else { return }
+        let remaining = max(0, suppressedUntil.timeIntervalSinceNow)
+        let wait = max(delay, UInt64(remaining * 1_000_000_000))
         pending?.cancel()
-        pending = Task { [weak self, delay] in
-            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+        pending = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: wait) } catch { return }
             self?.onChange(.storeChanged)
         }
     }
