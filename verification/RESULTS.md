@@ -2810,3 +2810,104 @@ Medición local solicitada: `/Users/angelgallegogueto/.t3/usage-audits/deepwork-
 La ventana contiene actividad simultánea de otros trabajos y no permite atribuir
 consumo individual a F4; los tiempos anteriores son de runner, no medición
 separada de implementación ni de retrabajo.
+
+
+## Correcciones de revisión F4 — cierre parcial, 23/10/2026
+
+Inicio solicitado: 2026-10-23T16:14:11Z. Responsable de implementación y medición:
+GPT-6.1 Sol. Ventana compartida; no atribuye consumo individual. Base única:
+`build/f4-review-fixes-baseline.json`, HEAD inicial `359b684` limpio.
+
+- Identidad: dos ocurrencias comparten eventID/externalID y hay otra copia en otro
+  calendario. Antes desaparecían las hermanas y se heredaba el permiso del primer
+  resultado. schedule reutiliza conflictOccurrence: calendario + occurrenceKey o
+  fecha original/escrita, sin fallback a una hermana con fecha distinta. Mantiene
+  referencias persistidas sin clave de ocurrencia. No cambia el protocolo nativo.
+- Escritura en vuelo: antes renombrar perdía la segunda intención al llegar saved.
+  La firma incluye los campos de título, notas y resumen que escribe CalendarSession,
+  especialmente objective, elapsedMs y sessionElapsedMs. Regresión con cliente/ledger
+  reales y puente controlado: rename, recorte, tiempo efectivo y total del resumen;
+  llegan dos escrituras y la cola queda limpia, sin bucle.
+- Mantener Calendario: metadata calendarAccepted conserva la representación elegida
+  incluso con consulta obsoleta/sin evento; muestra título e intervalo externos.
+  Sesión conserva intervalos, objetivo y minutos efectivos. Una nueva intención
+  local muestra sus propios campos y un acuse nuevo retira la aceptación anterior.
+  Se amplía schedule-ui con título/editor externo visible y tiempo local conservado.
+- Punto nativo 3 SIN RESOLVER; se devuelve al coordinador antes de retirar ninguna
+  capacidad o afirmar una inversión exacta. Defecto lógico confirmado en
+  native/Calendar/calendar.swift:291,312: guarda la regla original completa y crea
+  un evento que empieza en la ocurrencia borrada. DAILY COUNT=5, fechas 21–25 oct,
+  borrado futureEvents desde 23 oct: desaparecen 23/24/25; restaurar COUNT=5 desde
+  23 genera 23–27 (dos extra). La regla sola no codifica el prefijo consumido,
+  excepciones ni cancelaciones. La inversa de update (líneas 316–318) valida solo
+  la ocurrencia seleccionada y aplica futureEvents sin recibo/versiones de la cola;
+  un cambio externo posterior en otra ocurrencia no queda protegido por esa guarda.
+  CalendarFixture sí guarda before/after de cada elemento, por eso no acredita esa
+  implementación EventKit. Se añade fixture finito de cinco ocurrencias: borrado
+  desde la tercera conserva dos, deshacer restaura cinco; actualización y su inversa
+  restituyen fechas/títulos y rechazan cambios externos en la quinta. Este contraste
+  es evidencia del límite del adaptador nativo, NO prueba de su corrección. No se
+  ha modificado calendar.swift ni se ha usado EventKit, TCC o calendarios reales.
+
+Regresión roja sobre fuentes originales `359b684`: 3 fallos esperados en 20 tests,
+`build/f4-review-fixes-red.log`. Regresión corregida Node: 20/20,
+`build/f4-review-unit.log`. Primer intento de nueva prueba bloqueado por un await
+circular del doble de prueba; se corrigió el doble y se pasó sin timeout (~44 ms).
+Dos intentos quick y un tercero rechazados por el lock de verificación de un
+benchmark ajeno (`build/cpu-20261023/run-benchmark.py`); sin grupos ejecutados.
+Se conservó su proceso y se esperó el lock antes del feedback. Durante la ventana
+aparecieron cambios ajenos en Notch/StatusBar y sus pruebas; no pertenecen a este
+commit. El cierre por impacto necesariamente considera el árbol compartido.
+
+Impeccable context, polish y craft floor consultados; corrección local Operate,
+sin CSS/markup ni cambio cosmético. Detector de schedule.js: [] (sin hallazgos).
+Inspeccionadas las capturas previas vigentes light-day y dark-week de 155913.
+Inicio/orientación y primer flujo: reglas puras y cliente/ledger antes de ampliar
+al recorrido WKWebView; no se atribuyen tiempos solapados a implementación/pruebas.
+
+
+`20261023-162228-572397-933e6f06`: feedback inicial, unit verde (180 checks,
+0,84 s), calendar-ui falla al comprobar el editor aceptado (30 checks del primer
+escenario; schedule-ui alcanza todos los casos finitos y el título visible).
+Causa: la nueva aserción comparaba milisegundos del tramo con campos datetime-local
+representados a precisión de minutos. Se compara el minuto, sin retirar título,
+intervalos ni propiedad del tiempo efectivo. Runner 24,53 s. Solo se invalida
+schedule-ui; no se cambia producto por ese fallo. Preparación visual necesaria por
+cambio de representación y firmas de Calendario; no se repite una completa manual.
+
+
+### Recibo técnico del cierre parcial
+
+Implementación propia: `06c6851`, con atribución Sol; no incluye Notch/StatusBar
+ni sus dos scripts nuevos. Árbol compartido conservado, sin push.
+`20261023-162349-078187-293efe7b`: prepare verde, 2043 checks, 235,05 s;
+unit 180 (0,86 s), calendar-ui 87 (6,25 s), appearance 620 (29,56 s),
+calendar-appearance 1156 (187,32 s). schedule-ui tiene 57 checks verdes y confirma
+lista/editor externos y cola limitada. Inspección directa nueva de light-day y
+dark-week del mismo run: composición/tokens/anchos conservados, sin overflow visible.
+Revisión congelada: `build/reviews/f4-review-fixes.json`.
+
+`20261023-162809-120287-4d1df1b4`: `scripts/check.sh` sin flags, retorno 0,
+1702 checks, 256,07 s; 24 grupos ejecutados y tres conservados (appearance,
+calendar-appearance, calendar-ui) con hashes compatibles. La ampliación vino de
+los archivos verification/notch-updates.* ajenos sin regla de selección específica;
+no se alteró el selector ni se ejecutó otra completa manual. Recibo:
+`verification/runtime/20261023-162809-120287-4d1df1b4/delivery.json`,
+`deliveryReady:true`, snapshot/sources sin cambios. Esto acredita la puerta técnica
+del árbol compartido; NO cierra el defecto lógico de futureEvents señalado arriba.
+
+Resultado del encargo: INCOMPLETO, pendiente de decisión/implementación de recibo
+nativo exacto por el coordinador. No se retira soporte ni se finge que el fixture
+prueba EventKit. Faltan terminación restante, excepciones y comparación de cada
+ocurrencia afectada para invertir una cola sin sobrescribir cambios externos.
+Medición final solicitada: `/Users/angelgallegogueto/.t3/usage-audits/deepwork-f4-review-fixes.json`,
+con result incomplete, inicio 16:14:11Z y ventana compartida (sin atribución individual).
+No se suman tiempos de runner con implementación ni con el benchmark simultáneo.
+Retrabajo previo: doble async corregido y precisión de minutos en aserción nueva;
+ningún cambio de producto posterior al feedback verde. Retrabajo tras el traspaso:
+pendiente de revisión del padre. Sin acceso al calendario real ni a la app instalada.
+
+Medidor ejecutado una vez, retorno 0; fin UTC 2026-10-23T16:33:01Z. JSON
+generado en la ruta anterior, result incomplete, tres sesiones Codex en la ventana
+compartida; sus cifras no se atribuyen a este encargo. Entradas actuales comparadas
+con inputHashes del recibo final: idénticas tras los commits documentales.
