@@ -9,7 +9,7 @@ export function createCalendarLedger(state) {
       elapsedMs: segment.elapsedMs, sessionElapsedMs: record.elapsedMs, calendarAttempt: segment.calendarAttempt, calendarEvent: segment.calendarEvent,
       calendarTarget: segment.calendarTarget || (index === 0 ? record.calendarTarget : undefined),
       segmentIndex: index + 1, legacyMarker: segment.legacyMarker === true, segmentOpen: segment.end === null,
-      sessionSummary: record.phase === 'finished' && index === record.segments.length - 1 };
+      sessionSummary: record.phase === 'finished' && index === record.segments.findLastIndex(segment => !segment.removed) };
     delete value.segments;
     if (index !== 0) delete value.plannedEvent;
     if (!value.sessionSummary) { delete value.result; delete value.quality; }
@@ -22,9 +22,9 @@ export function createCalendarLedger(state) {
   function expand(record, deleting = false) {
     if (!record.segments?.length) return [record]; // Legacy sessions are never backfilled.
     return record.segments.flatMap((segment, index) => {
-      if (segment.calendarConflict || (deleting ? segment.calendarDeleted || !(segment.calendarEvent || segment.calendarPending) : !segment.calendarPending)) return [];
+      if ((!deleting && segment.removed) || segment.calendarConflict || (deleting ? segment.calendarDeleted || !(segment.calendarEvent || segment.calendarPending) : !segment.calendarPending)) return [];
       const value = payload(record, segment, index);
-      operations.set(value, { record, segment, index, signature: signature(value) });
+      operations.set(value, { record, segment, index, deleting, signature: signature(value) });
       return [value];
     });
   }
@@ -72,7 +72,7 @@ export function createCalendarLedger(state) {
       const operation = operations.get(value), record = operation?.record || value;
       if (operation) operation.segment.calendarDeleted = true;
       const restored = records().find(item => item.id === record.id);
-      if (restored) {
+      if (restored && !restored.segments?.[operation?.index]?.removed) {
         restored.calendarPending = true; restored.calendarRestore = true;
         if (operation && restored.segments?.[operation.index]) {
           restored.segments[operation.index].calendarPending = true;
@@ -84,8 +84,39 @@ export function createCalendarLedger(state) {
     },
     conflicted(value, message) {
       const operation = operations.get(value);
-      const current = operation ? [...records(), ...state.calendarDeletions].find(record => record.id === value.id)?.segments?.[operation.index] : value;
+      const current = operation ? (operation.deleting ? state.calendarDeletions : records()).find(record => record.id === value.id)?.segments?.[operation.index] : value;
       if (current) current.calendarConflict = message;
+    },
+    conflictEntries: () => [...records(), ...state.calendarDeletions].flatMap(record => (record.segments || [record]).flatMap((segment, index) => segment.calendarConflict ? [{
+      occurrenceKey: segment.calendarEvent?.occurrenceKey || (index === 0 && segment.calendarEvent?.separate !== 'true' ? record.plannedEvent?.occurrenceKey : undefined),
+      sessionID: record.id, deleting: state.calendarDeletions.includes(record), index, message: segment.calendarConflict, title: record.objective || 'Deep work',
+      start: segment.start || record.startedAt, end: segment.end || segment.provisionalEnd || record.endedAt,
+      reference: { ...(segment.calendarEvent || record.calendarEvent) }, calendarID: segment.calendarTarget || record.calendarTarget || segment.calendarEvent?.calendarID
+    }] : [])),
+    resolveConflict(entry, event, keepCalendar) {
+      const record = (entry.deleting ? state.calendarDeletions : records()).find(record => record.id === entry.sessionID);
+      const segment = record?.segments?.[entry.index] || record;
+      if (!segment?.calendarConflict) return false;
+      const reference = { ...(segment.calendarEvent || record.calendarEvent), eventID: event.eventID, externalID: event.externalID, calendarID: event.calendarID,
+        writtenStart: event.start, writtenEnd: event.end, writtenTitle: event.title, writtenNotes: event.notes || '' };
+      segment.calendarEvent = reference; delete segment.calendarAttempt; delete segment.calendarConflict;
+      if (keepCalendar) {
+        // Keep the external version acknowledged. Session intervals remain owned by Session.
+        segment.calendarPending = false;
+        if (state.calendarDeletions.includes(record)) {
+          segment.calendarDeleted = true;
+          if (!record.segments || record.segments.every(item => item.calendarDeleted || !(item.calendarEvent || item.calendarPending)))
+            state.calendarDeletions = state.calendarDeletions.filter(item => item !== record);
+        }
+      } else {
+        if (entry.index === 0 && record.plannedEvent && reference.separate !== 'true') {
+          // The explicit choice accepts the current calendar version as the new write baseline.
+          record.plannedEvent = { ...record.plannedEvent, title: event.title, start: event.start, end: event.end, notes: event.notes || '' };
+        }
+        segment.calendarPending = true;
+      }
+      if (record.segments) updatePending(record);
+      return true;
     },
     conflicts: () => records().flatMap(record => record.segments || [record]).filter(segment => segment.calendarConflict),
     saved(value, event) {

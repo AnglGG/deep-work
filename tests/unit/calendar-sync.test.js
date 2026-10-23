@@ -77,3 +77,14 @@ test('range query has independent events, status and revision from upcoming prep
   await f.client.refreshUpcoming();
   assert.equal(f.client.getAgenda().events[0].eventID, 'agenda');
 });
+
+test('tab range never replaces agenda or preparation, including after store change', async () => {
+  const f = fixture({}, request => ({events:[{eventID: request.start || 'preparation'}]}));
+  await f.client.refreshUpcoming();
+  await f.client.readRange({start:'2026-10-23T00:00:00Z',end:'2026-10-25T00:00:00Z'});
+  await f.client.readSchedule({start:'2026-10-19T00:00:00Z',end:'2026-10-26T00:00:00Z'});
+  f.client.calendarChanged({reason:'storeChanged'}); await settle();
+  assert.equal(f.client.getUpcoming().events[0].eventID,'preparation');
+  assert.equal(f.client.getAgenda().events[0].eventID,require('../../web/calendar/calendar.js').agendaRange().start);
+  assert.equal(f.client.getSchedule().events[0].eventID,'2026-10-19T00:00:00Z');
+});

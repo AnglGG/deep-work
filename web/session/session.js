@@ -79,7 +79,7 @@ function openSegment(active, now) {
   const segments = segmentsOf(active).map(s => ({ ...s }));
   const previous = segments.at(-1);
   // Undo finish deliberately starts another segment, even when resumed immediately.
-  const merge = !active.segmentBoundary && previous && now >= Date.parse(previous.end) && now - Date.parse(previous.end) < SHORT_PAUSE_MERGE_MS;
+  const merge = !active.segmentBoundary && previous && !previous.removed && now >= Date.parse(previous.end) && now - Date.parse(previous.end) < SHORT_PAUSE_MERGE_MS;
   const segment = merge ? previous : { start: new Date(now).toISOString(), elapsedMs: 0 };
   segment.end = null;
   segment.provisionalEnd = new Date(now + (isStopwatch(active) ? STOPWATCH_EXTENSION_MS : active.targetMs - active.elapsedMs)).toISOString();

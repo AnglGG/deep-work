@@ -1,5 +1,5 @@
 import { Channels, CalendarActions, CalendarChangeReasons, StateKeys } from '../shared/protocol.js';
-import { visibleCalendarIDs, calendarSyncText } from './calendar-selection.js';
+import { visibleCalendarIDs, calendarSyncText, conflictOccurrence } from './calendar-selection.js';
 import { setEventOverride, agendaRange } from './calendar.js';
 export function createCalendarClient({
   state,
@@ -32,10 +32,23 @@ export function createCalendarClient({
       : { status: 'ready', updatedAt: Date.now(), events: result.events || [], range };
     renderCalendar(); return agenda;
   }
+  let schedule = { status: 'off' }, scheduleRevision = 0, scheduleRange = null;
+  async function readSchedule(range = scheduleRange) {
+    if (!range) return schedule;
+    scheduleRange = range;
+    const revision = ++scheduleRevision;
+    if (!state.settings.calendarEnabled) { schedule = { status: 'off', events: [] }; renderCalendar(); return schedule; }
+    schedule = { ...schedule, status: 'loading' }; renderCalendar();
+    const result = await calendarRequest(CalendarActions.upcoming, { ...range, calendarID: state.settings.calendarID, calendarVisibleIDs: visibleCalendarIDs(state.settings) });
+    if (revision !== scheduleRevision) return null;
+    schedule = result.error ? { ...schedule, status: 'error', error: result.error } : { status: 'ready', events: result.events || [], range, updatedAt: Date.now() };
+    renderCalendar(); return schedule;
+  }
   async function moveOccurrence(event, start, end) {
     const result = await calendarRequest(CalendarActions.moveOccurrence, { event, start, end });
     if (result.error) report(result.error);
-    else { await refreshUpcoming(); if (agendaRequested) await readRange(); }
+    else { await refreshUpcoming(); if (agendaRequested) await readRange();
+    if (scheduleRange) await readSchedule(); }
     return result;
   }
   let upcoming = { status: 'off' }, upcomingRevision = 0;
@@ -106,6 +119,7 @@ export function createCalendarClient({
     if (result.warning) calendarNotice(result.warning);
     await refreshUpcoming({ refreshSources });
     if (agendaRequested) await readRange();
+    if (scheduleRange) await readSchedule();
     return true;
   }
 
@@ -188,6 +202,7 @@ export function createCalendarClient({
     persist();
     void refreshUpcoming();
     if (agendaRequested) void readRange();
+    if (scheduleRange) void readSchedule();
   }
   function calendarChanged(info) {
     if (!Object.values(CalendarChangeReasons).includes(info?.reason)) return;
@@ -195,12 +210,29 @@ export function createCalendarClient({
     // Store notifications only refetch; refreshing sources here could cause a notification loop.
     void refreshUpcoming({ refreshSources: info.reason === CalendarChangeReasons.foreground });
     if (agendaRequested) void readRange();
+    if (scheduleRange) void readSchedule();
+  }
+  async function resolveSyncConflict(entry, keepCalendar) {
+    const start = entry.reference.writtenStart || entry.start;
+    const end = entry.reference.writtenEnd || entry.end;
+    const result = await calendarRequest(CalendarActions.upcoming, { start: new Date(Date.parse(start) - 86400000).toISOString(), end: new Date(Date.parse(end) + 86400000).toISOString(), calendarID: entry.calendarID, calendarVisibleIDs: [entry.calendarID] });
+    if (result.error) return result;
+    const event = conflictOccurrence(result.events || [], entry);
+    if (!event) return { error: 'El evento ya no está disponible; no se ha cambiado la sesión.' };
+    if (!keepCalendar && !event.ownedWithoutGuests) return { error: 'Solo lectura: no se puede aplicar Deep Work a un evento ajeno o con invitados.' };
+    const resolved = ledger.resolveConflict(entry, event, keepCalendar);
+    if (resolved === false) return { error: 'El conflicto cambió. Actualiza la vista.' };
+    if (keepCalendar && ledger.isClean()) { syncError = ''; reportedErrors.clear(); clearFailureNotice(); }
+    persist(); renderCalendar(); if (!keepCalendar) await syncCalendar();
+    return {};
   }
   function overrideEvent(event, kind) {
     state.settings.calendarOverrides = setEventOverride(state.settings.calendarOverrides, event, kind);
     persist(); renderCalendar();
   }
   return {
+    readSchedule, getSchedule: () => schedule, getDestination: () => state.settings.calendarID,
+    getConflicts: () => ledger.conflictEntries?.() || [], resolveSyncConflict,
     readRange, moveOccurrence, getAgenda: () => agenda,
     getSyncStatus: () => ledger.conflicts?.().length ? 'Conflicto en Calendario. Se conserva la edición externa.' : syncError || calendarSyncText(agenda.status === 'error' ? agenda : upcoming),
     selectCalendar, selectVisibleCalendar, calendarChanged, overrideEvent,

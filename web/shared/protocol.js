@@ -37,7 +37,11 @@ export const CalendarActions = Object.freeze({
   delete: 'delete',
   exists: 'exists',
   upcoming: 'upcoming',
-  moveOccurrence: 'moveOccurrence'
+  moveOccurrence: 'moveOccurrence',
+  createOccurrence: 'createOccurrence',
+  updateOccurrence: 'updateOccurrence',
+  deleteOccurrence: 'deleteOccurrence',
+  undoOccurrence: 'undoOccurrence'
 });
 export const Commands = Object.freeze({
   open: 'open',

@@ -84,21 +84,18 @@ final class CalendarController: CalendarHandling {
                 let warning = calendars.count == Set(ids).count ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
                 let now = Date()
                 let predicate = eventStore.predicateForEvents(withStart: range.start, end: range.end, calendars: calendars)
-                let events = (calendars.isEmpty ? [] : eventStore.events(matching: predicate)).map { event -> [String: Any] in
-                    ["eventID": event.eventIdentifier ?? "", "externalID": event.calendarItemExternalIdentifier ?? "",
-                     "calendarID": event.calendar.calendarIdentifier, "title": event.title ?? "Sin título", "start": CalendarSession.timestamp(event.startDate),
-                     "end": CalendarSession.timestamp(event.endDate), "notes": event.notes ?? "",
-                     "url": event.url?.absoluteString ?? "", "allDay": event.isAllDay,
-                     "calendarTitle": event.calendar.title, "location": event.location ?? "",
-                     "editable": event.calendar.allowsContentModifications,
-                     "ownedWithoutGuests": ownedWithoutGuests(event),
-                     "isOwn": event.organizer == nil || event.organizer?.isCurrentUser == true,
-                     "hasOtherAttendees": event.attendees?.contains { !$0.isCurrentUser } ?? false,
-                     "cancelled": event.status == .canceled,
-                     "declined": event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false]
-                }
+                let events = (calendars.isEmpty ? [] : eventStore.events(matching: predicate)).map { snapshot($0) }
                 reply(["warning": warning, "calendars": calendarOptions, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: now) as Any? ?? NSNull()])
                 return
+            }
+            if [CalendarAction.createOccurrence.rawValue, CalendarAction.updateOccurrence.rawValue, CalendarAction.deleteOccurrence.rawValue].contains(action) {
+                reply(try editOccurrence(request, action: action)); return
+            }
+            if action == CalendarAction.undoOccurrence.rawValue {
+                guard let token = request["undoToken"] as? String, let undo = lastUndo, token == undo.token else {
+                    throw CalendarSession.failure("No hay una edición que deshacer.")
+                }
+                let result = try undo.apply(); lastUndo = nil; reply(result); return
             }
             if action == CalendarAction.moveOccurrence.rawValue {
                 guard let expected = request["event"] as? [String: Any],
@@ -212,7 +209,11 @@ final class CalendarController: CalendarHandling {
                 if found == nil && !calendarID.isEmpty && eventStore.calendar(withIdentifier: calendarID) == nil {
                     throw CalendarSession.failure("el calendario no existe; el borrado queda pendiente.")
                 }
-                if let event = found { try eventStore.remove(event, span: .thisEvent, commit: true) }
+                if let event = found {
+                    guard ownedWithoutGuests(event) else { throw CalendarSession.failure("Solo lectura: evento ajeno o con invitados.") }
+                    try CalendarSession.validateSegmentWrite(session, current: snapshot(event))
+                    try eventStore.remove(event, span: .thisEvent, commit: true)
+                }
                 reply([:])
                 return
             }
@@ -221,6 +222,7 @@ final class CalendarController: CalendarHandling {
             let event = found ?? EKEvent(eventStore: eventStore)
             if found == nil { event.calendar = calendar }
             if let found {
+                guard ownedWithoutGuests(found) else { throw CalendarSession.failure("Solo lectura: evento ajeno o con invitados.") }
                 try CalendarSession.validateSegmentWrite(session, current: ["start": CalendarSession.timestamp(found.startDate), "end": CalendarSession.timestamp(found.endDate), "title": found.title ?? "", "notes": found.notes ?? ""])
             }
             event.title = CalendarSession.title(session)
@@ -239,4 +241,83 @@ final class CalendarController: CalendarHandling {
             ])
         } catch { reply(["error": error.localizedDescription]) }
     }
+    private var lastUndo: (token: String, apply: () throws -> [String: Any])?
+    private func snapshot(_ event: EKEvent) -> [String: Any] {
+        CalendarOccurrence.expose([
+            "eventID": event.eventIdentifier ?? "", "externalID": event.calendarItemExternalIdentifier ?? "",
+            "seriesID": event.calendarItemExternalIdentifier ?? event.eventIdentifier ?? "",
+            "originalStart": CalendarSession.timestamp(event.occurrenceDate ?? event.startDate),
+            "calendarID": event.calendar.calendarIdentifier, "calendarTitle": event.calendar.title,
+            "title": event.title ?? "Sin título", "start": CalendarSession.timestamp(event.startDate),
+            "end": CalendarSession.timestamp(event.endDate), "notes": event.notes ?? "", "url": event.url?.absoluteString ?? "",
+            "location": event.location ?? "", "allDay": event.isAllDay, "recurrent": event.hasRecurrenceRules || event.occurrenceDate != nil,
+            "lastModified": event.lastModifiedDate.map(CalendarSession.timestamp) ?? "",
+            "editable": event.calendar.allowsContentModifications,
+            "isOwn": event.organizer == nil || event.organizer?.isCurrentUser == true,
+            "hasOtherAttendees": event.attendees?.contains { !$0.isCurrentUser } ?? false,
+            "cancelled": event.status == .canceled,
+            "declined": event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false])
+    }
+    private func occurrence(_ expected: [String: Any]) throws -> EKEvent {
+        guard let id = expected["calendarID"] as? String, let calendar = eventStore.calendar(withIdentifier: id) else {
+            throw CalendarSession.failure("El calendario ya no está disponible.")
+        }
+        let date = CalendarSession.date(expected["start"])
+        let predicate = eventStore.predicateForEvents(withStart: date.addingTimeInterval(-1), end: date.addingTimeInterval(1), calendars: [calendar])
+        guard let event = eventStore.events(matching: predicate).first(where: {
+            snapshot($0)["occurrenceKey"] as? String == expected["occurrenceKey"] as? String
+        }) else { throw CalendarSession.failure("conflicto: la ocurrencia ya no está disponible.") }
+        return event
+    }
+    private func editOccurrence(_ request: [String: Any], action: String) throws -> [String: Any] {
+        let creating = action == CalendarAction.createOccurrence.rawValue
+        let deleting = action == CalendarAction.deleteOccurrence.rawValue
+        let scope = try CalendarOccurrence.scope(request)
+        let span: EKSpan = scope == "futureEvents" ? .futureEvents : .thisEvent
+        let event: EKEvent
+        if creating {
+            guard let id = request["calendarID"] as? String,
+                  let calendar = eventStore.calendar(withIdentifier: id), calendar.allowsContentModifications else {
+                throw CalendarSession.failure("El calendario destino no permite crear eventos.")
+            }
+            event = EKEvent(eventStore: eventStore); event.calendar = calendar
+        } else {
+            guard let expected = request["event"] as? [String: Any] else { throw CalendarSession.failure("Evento no válido.") }
+            event = try occurrence(expected)
+            try CalendarOccurrence.validate(request, current: snapshot(event))
+        }
+        let before = creating ? [:] : snapshot(event)
+        // Copy the owner's optional fields for a deletion undo; no stale EKEvent is retained.
+        let rules = event.recurrenceRules, alarms = event.alarms, location = event.location, url = event.url, allDay = event.isAllDay
+        if deleting { try eventStore.remove(event, span: span, commit: true) }
+        else {
+            let fields = try CalendarOccurrence.fields(request)
+            event.title = fields["title"] as? String; event.startDate = CalendarSession.date(fields["start"])
+            event.endDate = CalendarSession.date(fields["end"])
+            try eventStore.save(event, span: span, commit: true)
+        }
+        let after = deleting ? [:] : snapshot(event), token = UUID().uuidString
+        lastUndo = (token, { [weak self] in
+            guard let self else { throw CalendarSession.failure("La edición ya no está disponible.") }
+            if deleting {
+                // A matching restored occurrence means an external actor already restored it.
+                if (try? self.occurrence(before)) != nil { throw CalendarSession.failure("conflicto: el evento reapareció en Calendario.") }
+                guard let calendar = self.eventStore.calendar(withIdentifier: before["calendarID"] as? String ?? ""), calendar.allowsContentModifications else {
+                    throw CalendarSession.failure("El calendario ya no permite restaurar.")
+                }
+                let restored = EKEvent(eventStore: self.eventStore); restored.calendar = calendar
+                restored.title = before["title"] as? String; restored.notes = before["notes"] as? String
+                restored.startDate = CalendarSession.date(before["start"]); restored.endDate = CalendarSession.date(before["end"])
+                restored.location = location; restored.url = url; restored.isAllDay = allDay; restored.alarms = alarms
+                if scope == "futureEvents" { restored.recurrenceRules = rules }
+                try self.eventStore.save(restored, span: .thisEvent, commit: true)
+                return ["event": self.snapshot(restored)]
+            }
+            var inverse: [String: Any] = ["event": after, "expectedVersion": after["version"] ?? "", "scope": scope]
+            if !creating { inverse["fields"] = before }
+            return try self.editOccurrence(inverse, action: creating ? CalendarAction.deleteOccurrence.rawValue : CalendarAction.updateOccurrence.rawValue)
+        })
+        return ["event": deleting ? NSNull() : after as Any, "undoToken": token]
+    }
+
 }

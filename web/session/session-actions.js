@@ -109,7 +109,7 @@ export function createSessionActions({
     closing = true;
     const existing = state.sessions.find(record => record.id === active.id);
     const record = existing || session.complete(active, state.settings.calendarEnabled, now);
-    const lastSegment = record.segments?.at(-1);
+    const lastSegment = record.segments?.findLast(segment => !segment.removed);
     if (lastSegment && (state.settings.calendarEnabled || lastSegment.calendarEvent || lastSegment.calendarPending || lastSegment.calendarAttempt)) {
       lastSegment.calendarPending = true; record.calendarPending = true;
     }

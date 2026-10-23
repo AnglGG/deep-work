@@ -4,15 +4,15 @@ from fnmatch import fnmatch
 # Owns/state/public/consumers describe actual boundaries; the selector consumes
 # quick/integration/visual below instead of maintaining another impact map.
 MODULES = {
-    'session': {'owns': 'web/session/', 'state': 'active session and preparation inputs',
-                'public': 'session actions and session/preparation views', 'consumers': ['composition', 'progress', 'calendar', 'sound'],
+    'session': {'owns': 'web/session/', 'state': 'active session, owned closed segment edits/removal/undo and preparation inputs',
+                'public': 'session/segment actions (edit, undo) and session/preparation views', 'consumers': ['composition', 'progress', 'calendar', 'sound'],
                 'quick': ['unit', 'session-ui'], 'integration': ['core', 'custom', 'custom-ready', 'premium-dial', 'stopwatch'],
                 'visual': ['appearance', 'dial-appearance', 'stopwatch-appearance', 'motion']},
     'progress': {'owns': 'web/progress/', 'state': 'saved records, deletion and correction intents',
                  'public': 'progress rules/actions/view', 'consumers': ['composition', 'calendar'],
                  'quick': ['unit', 'progress-ui'], 'integration': ['core'], 'visual': ['appearance']},
-    'calendar': {'owns': 'web/calendar/ and native/Calendar/', 'state': 'read selection, sync status and external-event ledger',
-                 'public': 'CalendarHandling and calendar client/preparation contracts', 'consumers': ['composition', 'session', 'progress'],
+    'calendar': {'owns': 'web/calendar/ and native/Calendar/', 'state': 'read selection, independent upcoming/agenda/schedule ranges, versioned edit/undo intents, sync status and external-event ledger',
+                 'public': 'CalendarHandling, occurrence CRUD/version/scope, calendar client/preparation and schedule controller/view contracts', 'consumers': ['composition', 'session', 'progress'],
                  'quick': ['unit', 'calendar-ui', 'native-policy'], 'integration': ['calendar', 'calendar-planning', 'core'],
                  'visual': ['calendar-appearance', 'appearance']},
     'sound': {'owns': 'web/sound/', 'state': 'sound preferences, playback intent and saved source library',
@@ -45,6 +45,8 @@ MODULES = {
 # Specific surfaces precede module fallbacks. Integration/visual groups are real
 # consumers, not a heuristic based on file count. Unknown paths stay conservative.
 SURFACES = [
+    ('web/calendar/schedule*', 'calendar', ['unit', 'calendar-ui'], ['calendar', 'calendar-planning', 'core'], ['calendar-appearance']),
+    ('web/session/segment-actions.js', 'session', ['unit', 'calendar-ui', 'session-ui'], ['calendar', 'core', 'calendar-planning'], ['calendar-appearance']),
     ('web/sound/youtube-library.css', 'sound', ['unit', 'youtube-library'], ['youtube'], ['youtube-appearance', 'motion']),
     ('web/sound/youtube-library-view.js', 'sound', ['unit', 'youtube-library'], ['youtube'], ['youtube-appearance']),
     ('web/sound/youtube-view.js', 'sound', ['unit', 'youtube-library'], ['youtube', 'youtube-shuffle'], ['youtube-appearance']),

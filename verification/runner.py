@@ -132,7 +132,7 @@ def verify_group(group, root, source):
             elif group == 'native-policy':
                 binary = root / 'verify-native-policy'
                 execute('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',
-                        PROJECT / 'native/Protocol/BridgeProtocol.swift', PROJECT / 'native/Calendar/CalendarSession.swift',
+                        PROJECT / 'native/Protocol/BridgeProtocol.swift', PROJECT / 'native/Calendar/CalendarSession.swift', PROJECT / 'native/Calendar/CalendarOccurrence.swift',
                         *sorted((PROJECT / 'native/YouTube').glob('*.swift')),
                         PROJECT / 'native/Verification/MemoryYouTubePlayer.swift', PROJECT / 'verification/native-policy.swift', '-o', binary)
                 execute(binary, root / 'native-policy.json')

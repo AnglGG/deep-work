@@ -264,6 +264,20 @@ struct NativePolicyVerification {
         let malformedPlayer = YouTubePlayerSnapshot(["ready": true, "volume": "bad", "playlistIndex": "bad"])
         check(malformedPlayer.ready && malformedPlayer.volume == nil && malformedPlayer.playlistIndex == nil,
               "Player adapter decodes malformed optional fields without a force unwrap")
+        let occurrence: [String: Any] = ["eventID": "recurring", "calendarID": "good", "title": "Work", "isOwn": true,
+            "start": "2026-10-21T09:00:00.000Z", "end": "2026-10-21T10:00:00.000Z", "recurrent": true]
+        let exposed = CalendarOccurrence.expose(occurrence)
+        let edit: [String: Any] = ["event": exposed, "expectedVersion": exposed["version"]!, "scope": "thisEvent"]
+        try CalendarOccurrence.validate(edit, current: occurrence)
+        check((exposed["occurrenceKey"] as? String)?.contains("@2026") == true, "Occurrences carry original start and a version")
+        var changedOccurrence = occurrence; changedOccurrence["title"] = "Changed"
+        check((try? CalendarOccurrence.validate(edit, current: changedOccurrence)) == nil, "Optimistic writes reject concurrent title changes")
+        changedOccurrence = occurrence; changedOccurrence["hasOtherAttendees"] = true
+        check((try? CalendarOccurrence.validate(edit, current: changedOccurrence)) == nil, "Native edit boundary rejects guests even with a forged web ownership flag")
+        changedOccurrence = occurrence; changedOccurrence["url"] = "deepwork://session/a/1"
+        check((try? CalendarOccurrence.validate(edit, current: changedOccurrence)) == nil, "Generic mutations cannot bypass session ownership")
+        check((try? CalendarOccurrence.fields(["fields": ["title": "", "start": "bad", "end": "bad"]])) == nil,
+              "Occurrence fields reject empty titles and malformed dates")
         let plan: [String: Any] = ["eventID": "planned", "calendarID": "good", "start": "2026-10-21T09:00:00.000Z", "end": "2026-10-21T10:30:00.000Z", "notes": "Original"]
         let linked: [String: Any] = ["id": "session", "plannedEvent": plan, "startedAt": "2026-10-21T09:12:00.000Z", "endedAt": "2026-10-21T10:20:00.000Z", "elapsedMs": 4080000.0]
         let recorded = try CalendarSession.plannedWrite(linked, current: plan, restoring: false)

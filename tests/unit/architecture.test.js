@@ -33,7 +33,10 @@ const pure = [
   'calendar/calendar.js',
   'calendar/calendar-selection.js',
   'calendar/calendar-ledger.js',
-  'calendar/session-preparation.js'
+  'calendar/session-preparation.js',
+  'calendar/schedule.js',
+  'calendar/schedule-controller.js',
+  'session/segment-actions.js'
 ];
 
 test('pure domain modules do not depend on DOM native bridges or adapters', () => {

@@ -5,6 +5,7 @@ final class CalendarFixture: CalendarHandling {
     var onChange: (CalendarChangeReason) -> Void = { _ in }
     private let changes = CalendarChangeNotifier()
     private let url: URL
+    private var lastUndo: (token: String, before: [String: [String: Any]], after: [String: [String: Any]])?
     private var fake: [String: Any] = [:]
     init(url: URL) {
         self.url = url
@@ -72,14 +73,63 @@ final class CalendarFixture: CalendarHandling {
                 fake["lastRead"] = request
                 saveFake()
                 let availableIDs = Set(calendars.compactMap { $0["id"] })
-                let events = Array((fake["plannedEvents"] as? [String: [String: Any]] ?? [:]).values).filter {
+                let managed = (fake["events"] as? [String: [String: Any]] ?? [:]).map { key, value -> [String: Any] in
+                    var value = value
+                    value["eventID"] = "local-" + key; value["externalID"] = "external-" + key
+                    return value
+                }
+                let events = (Array((fake["plannedEvents"] as? [String: [String: Any]] ?? [:]).values) + managed).filter {
                     ids.contains($0["calendarID"] as? String ?? "") && availableIDs.contains($0["calendarID"] as? String ?? "") && CalendarSession.date($0["start"]) < range.end && CalendarSession.date($0["end"]) > range.start
                 }
-                let exposed = events.map { event -> [String: Any] in
-                    var result = event; result["ownedWithoutGuests"] = CalendarSession.ownedWithoutGuests(event); return result
-                }
+                let exposed = events.map { CalendarOccurrence.expose($0) }
                 reply(["warning": warning, "calendars": calendars, "events": exposed, "event": CalendarSession.upcoming(events, calendarID: id, now: Date()) as Any? ?? NSNull()])
                 return
+            }
+            if action == CalendarAction.undoOccurrence.rawValue {
+                guard let undo = lastUndo, request["undoToken"] as? String == undo.token else { throw CalendarSession.failure("No hay una edición que deshacer.") }
+                var events = fake["plannedEvents"] as? [String: [String: Any]] ?? [:]
+                for key in Set(undo.before.keys).union(undo.after.keys) {
+                    let current = events[key].map(CalendarOccurrence.expose)
+                    let expected = undo.after[key].map(CalendarOccurrence.expose)
+                    guard current?["version"] as? String == expected?["version"] as? String else { throw CalendarSession.failure("conflicto: el evento cambió antes de Deshacer.") }
+                    if let current { guard CalendarSession.ownedWithoutGuests(current) else { throw CalendarSession.failure("Solo lectura: evento con invitados.") } }
+                }
+                for key in Set(undo.before.keys).union(undo.after.keys) { events[key] = undo.before[key] }
+                fake["plannedEvents"] = events; lastUndo = nil; saveFake(); reply([:]); return
+            }
+            if [CalendarAction.createOccurrence.rawValue, CalendarAction.updateOccurrence.rawValue, CalendarAction.deleteOccurrence.rawValue].contains(action) {
+                var events = fake["plannedEvents"] as? [String: [String: Any]] ?? [:]
+                let creating = action == CalendarAction.createOccurrence.rawValue, deleting = action == CalendarAction.deleteOccurrence.rawValue
+                let expected = request["event"] as? [String: Any] ?? [:]
+                let key = creating ? UUID().uuidString : events.keys.first { CalendarOccurrence.expose(events[$0]!)["occurrenceKey"] as? String == expected["occurrenceKey"] as? String } ?? ""
+                let scope = try CalendarOccurrence.scope(request)
+                var before: [String: [String: Any]] = [:], after: [String: [String: Any]] = [:]
+                let current = events[key] ?? [:]
+                if !creating { try CalendarOccurrence.validate(request, current: current) }
+                let calendarID = creating ? request["calendarID"] as? String ?? "" : current["calendarID"] as? String ?? ""
+                guard (fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == calendarID && $0["writable"] != "false" }) else { throw CalendarSession.failure("El calendario destino no permite cambios.") }
+                let fields = deleting ? [:] : try CalendarOccurrence.fields(request)
+                let keys = scope == "futureEvents" && current["recurrent"] as? Bool == true ? events.keys.filter {
+                    events[$0]?["seriesID"] as? String == current["seriesID"] as? String && events[$0]?["calendarID"] as? String == calendarID && CalendarSession.date(events[$0]?["start"]) >= CalendarSession.date(current["start"])
+                } : [key]
+                for id in keys {
+                    if let event = events[id] {
+                        guard CalendarSession.ownedWithoutGuests(event) else { throw CalendarSession.failure("Solo lectura: evento ajeno o con invitados.") }
+                        before[id] = event
+                    }
+                    if deleting { events.removeValue(forKey: id); continue }
+                    var edited = events[id] ?? ["eventID": id, "calendarID": calendarID, "isOwn": true, "editable": true, "notes": ""]
+                    edited["originalStart"] = edited["originalStart"] ?? edited["start"] ?? fields["start"]
+                    edited["title"] = fields["title"]
+                    let offset = creating ? 0 : CalendarSession.date(edited["start"]).timeIntervalSince(CalendarSession.date(current["start"]))
+                    edited["start"] = CalendarSession.timestamp(CalendarSession.date(fields["start"]).addingTimeInterval(offset))
+                    edited["end"] = CalendarSession.timestamp(CalendarSession.date(fields["end"]).addingTimeInterval(offset))
+                    edited["lastModified"] = UUID().uuidString
+                    events[id] = edited; after[id] = edited
+                }
+                fake["plannedEvents"] = events
+                let token = UUID().uuidString; lastUndo = (token, before, after); saveFake()
+                reply(["event": events[key].map(CalendarOccurrence.expose) as Any? ?? NSNull(), "undoToken": token]); return
             }
             if action == CalendarAction.moveOccurrence.rawValue {
                 guard let expected = request["event"] as? [String: Any], let key = expected["eventID"] as? String,
@@ -145,6 +195,10 @@ final class CalendarFixture: CalendarHandling {
                 {
                     throw CalendarSession.failure("el calendario no existe; el borrado queda pendiente.")
                 }
+                if let current = events[id] {
+                    guard CalendarSession.ownedWithoutGuests(current) else { throw CalendarSession.failure("Solo lectura: evento ajeno o con invitados.") }
+                    try CalendarSession.validateSegmentWrite(session, current: current)
+                }
                 if events.removeValue(forKey: id) != nil { fake["deletes"] = (fake["deletes"] as? Int ?? 0) + 1 }
                 fake["events"] = events
                 saveFake()
@@ -155,9 +209,13 @@ final class CalendarFixture: CalendarHandling {
                 throw CalendarSession.failure("el calendario no existe.")
             }
             if fake["failSave"] as? Bool == true { throw CalendarSession.failure("falló el guardado de prueba.") }
-            if let current = events[id] { try CalendarSession.validateSegmentWrite(session, current: current) }
+            if let current = events[id] {
+                guard CalendarSession.ownedWithoutGuests(current) else { throw CalendarSession.failure("Solo lectura: evento ajeno o con invitados.") }
+                try CalendarSession.validateSegmentWrite(session, current: current)
+            }
             if events[id] == nil { fake["creates"] = (fake["creates"] as? Int ?? 0) + 1 }
             events[id] = [
+                "isOwn": true, "editable": true,
                 "title": CalendarSession.title(session), "start": session["startedAt"] ?? "",
                 "end": session["endedAt"] ?? "", "notes": CalendarSession.notes(session), "alarms": [],
                 "calendarID": calendarID, "url": "deepwork://session/" + (session["id"] as? String ?? "") + (session["legacyMarker"] as? Bool == true ? "" : (session["segmentIndex"] as? Int).map { "/\($0)" } ?? ""),
