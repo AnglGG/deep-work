@@ -1,17 +1,44 @@
 import { $ } from '../shared/dom.js';
+import { visibleCalendarIDs, visibleEvents, calendarSyncText } from './calendar-selection.js';
 import { eventKind } from './calendar.js';
 export function createCalendarView({ state, getOptions, getUpcoming, refresh }) {
   function renderCalendar() {
     $('calendar-enabled').checked = Boolean(state.settings.calendarEnabled);
     const select = $('calendar-choice');
-    select.replaceChildren(...getOptions().map(calendar => Object.assign(document.createElement('option'), {
-      value: calendar.id, textContent: `${calendar.title} · ${calendar.source}`
-    })));
+    const writable = getOptions().filter(calendar => calendar.writable !== 'false');
+    if (select.dataset.options !== JSON.stringify(writable)) {
+      select.dataset.options = JSON.stringify(writable);
+      select.replaceChildren(...writable.map(calendar => Object.assign(document.createElement('option'), {
+        value: calendar.id, textContent: `${calendar.title} · ${calendar.source}`
+      })));
+    }
     select.value = state.settings.calendarID || '';
-    select.disabled = !state.settings.calendarEnabled || !getOptions().length;
+    select.disabled = !state.settings.calendarEnabled || !writable.length;
     $('calendar-selection').hidden = !state.settings.calendarEnabled;
-    const entries = (getUpcoming().events || []).filter(event =>
-      event.calendarID === state.settings.calendarID && eventKind(event, state.settings.calendarOverrides));
+    const upcoming = getUpcoming();
+    $('calendar-sync-status').textContent = calendarSyncText(upcoming);
+    $('upcoming-refresh').disabled = upcoming.status === 'loading';
+    $('calendar-visible').hidden = !state.settings.calendarEnabled;
+    const visible = visibleCalendarIDs(state.settings), choices = $('calendar-visible-choices');
+    const options = [...getOptions(), ...visible.filter(id => !getOptions().some(calendar => calendar.id === id))
+      .map(id => ({id, title: 'No disponible', source: id}))];
+    const signature = JSON.stringify(options);
+    if (choices.dataset.options !== signature) {
+      choices.dataset.options = signature;
+      choices.replaceChildren(...options.map(calendar => {
+        const label = document.createElement('label'), input = document.createElement('input'), title = document.createElement('span');
+        input.type = 'checkbox'; input.value = calendar.id; input.checked = visible.includes(calendar.id);
+        input.addEventListener('change', () => bindings.selectVisibleCalendar(calendar.id, input.checked));
+        title.textContent = `${calendar.title} · ${calendar.source}`;
+        label.append(input, title); return label;
+      }));
+    }
+    // Toggling visibility updates controls in place, preserving keyboard focus.
+    for (const input of choices.querySelectorAll('input')) input.checked = visible.includes(input.value);
+    const entries = visibleEvents(upcoming.events || [], state.settings).filter(event => eventKind(event, state.settings.calendarOverrides));
+    const overrides = $('event-overrides'), overrideSignature = JSON.stringify([entries, state.settings.calendarOverrides]);
+    if (overrides.dataset.events === overrideSignature) return;
+    overrides.dataset.events = overrideSignature;
     $('event-overrides').replaceChildren(...entries.map(event => {
       const row = document.createElement('label'), select = document.createElement('select'), title = document.createElement('span');
       title.textContent = event.title; title.title = event.title;
@@ -40,7 +67,7 @@ export function createCalendarView({ state, getOptions, getUpcoming, refresh }) 
     $('upcoming-refresh').addEventListener('click', async () => {
       await (getUpcoming().status === 'off' ? options.connectCalendar() : options.refreshUpcoming());
       if (getUpcoming().status === 'error') calendarNotice('No se pudo consultar Calendario: ' + getUpcoming().error);
-      refresh();
+      if (!state.active) refresh();
     });
     $('calendar-enabled').addEventListener('change', options.enableCalendar);
     $('calendar-choice').addEventListener('change', () => {

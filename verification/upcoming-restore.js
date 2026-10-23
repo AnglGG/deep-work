@@ -2,6 +2,7 @@ const checks=[], $=id=>document.getElementById(id),wait=ms=>new Promise(r=>setTi
 function check(name,value){checks.push({name,passed:Boolean(value)});if(!value)throw Error(name);}
 try{
   const active=deepWork.state.active;
+  check('Visible calendars survive restart independently of destination',deepWork.state.settings.calendarVisibleIDs.includes('local')&&deepWork.state.settings.calendarVisibleIDs.includes('google')&&deepWork.state.settings.calendarID==='google');
   check('Manual classification survives restart',Object.values(deepWork.state.settings.calendarOverrides).includes('focus'));
   check('Restored linked plan retains original dates and reference',active?.phase==='paused'&&active.plannedEvent.eventID==='plan-1'&&active.calendarEvent.calendarID==='google'&&active.plannedEvent.notes==='Notas originales');
   check('Upcoming remains hidden while a session is restored',$('upcoming').hidden||$('upcoming').inert);

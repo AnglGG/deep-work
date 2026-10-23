@@ -308,3 +308,15 @@ Las actualizaciones de reproducción o metadatos conservan las filas, el menú
 abierto y el foco. El borrador y su selección de texto no se sustituyen durante
 una actualización; guardar o cancelar devuelve foco al mismo control Más.
 La separación de estilos de biblioteca conserva la composición y tokens vigentes.
+
+
+## Sincronización de Calendario F1 — 23/10/2026
+
+Modo Operate, ampliación mínima del menú existente. «Calendarios visibles» usa
+checkboxes nativos etiquetados con calendario y fuente; «Guardar sesiones en»
+conserva el selector de destino del historial. Los calendarios de solo lectura
+solo se ofrecen como visibles. La lista vacía es una elección válida.
+El menú muestra estado secundario: Actualizando, última relectura o error; el
+botón de actualizar se deshabilita durante la lectura. Se conservan controles,
+fuentes, tokens y scroll del menú, sin una ventana nueva. Actualizaciones sin
+cambios conservan nodos/foco y no renderizan Sesión durante una sesión activa.

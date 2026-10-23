@@ -1,4 +1,5 @@
-import { Channels, CalendarActions, StateKeys } from '../shared/protocol.js';
+import { Channels, CalendarActions, CalendarChangeReasons, StateKeys } from '../shared/protocol.js';
+import { visibleCalendarIDs } from './calendar-selection.js';
 import { setEventOverride } from './calendar.js';
 export function createCalendarClient({
   state,
@@ -17,8 +18,9 @@ export function createCalendarClient({
     calendarAgain = false,
     calendarCompletion = Promise.resolve();
   let upcoming = { status: 'off' }, upcomingRevision = 0;
-  async function refreshUpcoming() {
+  async function refreshUpcoming({ refreshSources = false, start, end } = {}) {
     const revision = ++upcomingRevision, calendarID = state.settings.calendarID;
+    const calendarVisibleIDs = visibleCalendarIDs(state.settings);
     if (!state.settings.calendarEnabled || !calendarID) {
       upcoming = { status: 'off' };
       renderCalendar();
@@ -26,10 +28,11 @@ export function createCalendarClient({
     }
     upcoming = { ...upcoming, status: 'loading' };
     renderCalendar();
-    const result = await calendarRequest(CalendarActions.upcoming, { calendarID });
+    const result = await calendarRequest(CalendarActions.upcoming, { calendarID, calendarVisibleIDs, refreshSources, ...(start === undefined ? {} : { start }), ...(end === undefined ? {} : { end }) });
     if (revision !== upcomingRevision || calendarID !== state.settings.calendarID || !state.settings.calendarEnabled) return null;
-    upcoming = result.error ? { status: 'error', error: result.error }
-      : { status: 'ready', event: result.event || null, events: result.events || (result.event ? [result.event] : []) };
+    if (!result.error && result.calendars) calendarOptions = result.calendars;
+    upcoming = result.error ? { ...upcoming, status: 'error', error: result.error }
+      : { status: 'ready', updatedAt: Date.now(), event: result.event || null, events: result.events || (result.event ? [result.event] : []) };
     renderCalendar();
     return upcoming;
   }
@@ -55,7 +58,7 @@ export function createCalendarClient({
     resolve?.(info);
   }
 
-  async function configureCalendar(ask = false) {
+  async function configureCalendar(ask = false, { refreshSources = true } = {}) {
     const result = await calendarRequest(CalendarActions.configure, {
       ask,
       calendarID: state.settings.calendarID || ''
@@ -67,12 +70,19 @@ export function createCalendarClient({
       return false;
     }
     calendarOptions = result.calendars;
+    const previousID = state.settings.calendarID;
+    const legacyVisibility = !Array.isArray(state.settings.calendarVisibleIDs);
     state.settings.calendarID = result.calendarID;
-    ledger.retarget(calendarOptions, result.calendarID);
+    // Preserve explicit visibility (including unavailable IDs for returning sources).
+    // A legacy destination falling back follows that fallback only when it was the sole visible ID.
+    const ids = visibleCalendarIDs(state.settings);
+    state.settings.calendarVisibleIDs = legacyVisibility || (ids.length === 1 && ids[0] === previousID && previousID !== result.calendarID)
+      ? [result.calendarID] : ids;
+    ledger.retarget(calendarOptions.filter(calendar => calendar.writable !== 'false'), result.calendarID);
     persist();
     renderCalendar();
     if (result.warning) calendarNotice(result.warning);
-    await refreshUpcoming();
+    await refreshUpcoming({ refreshSources });
     return true;
   }
 
@@ -85,7 +95,7 @@ export function createCalendarClient({
     calendarCompletion = (async () => {
       let calendarChanged = false;
       try {
-        if (state.settings.calendarEnabled) await configureCalendar(false);
+        if (state.settings.calendarEnabled) await configureCalendar(false, { refreshSources: false });
         do {
           calendarAgain = false;
           for (const deletion of ledger.deletions()) {
@@ -141,16 +151,30 @@ export function createCalendarClient({
     if (state.settings.calendarEnabled || ledger.needsStartup()) await syncCalendar();
   }
   function selectCalendar(id) {
+    if (!calendarOptions.some(calendar => calendar.id === id && calendar.writable !== 'false')) return;
     state.settings.calendarID = id;
     persist();
     void refreshUpcoming();
+  }
+  function selectVisibleCalendar(id, visible) {
+    if (!calendarOptions.some(calendar => calendar.id === id) && (visible || !visibleCalendarIDs(state.settings).includes(id))) return;
+    const ids = visibleCalendarIDs(state.settings);
+    state.settings.calendarVisibleIDs = visible ? [...new Set([...ids, id])] : ids.filter(value => value !== id);
+    persist();
+    void refreshUpcoming();
+  }
+  function calendarChanged(info) {
+    if (!Object.values(CalendarChangeReasons).includes(info?.reason)) return;
+    if (!state.settings.calendarEnabled) return;
+    // Store notifications only refetch; refreshing sources here could cause a notification loop.
+    void refreshUpcoming({ refreshSources: info.reason === CalendarChangeReasons.foreground });
   }
   function overrideEvent(event, kind) {
     state.settings.calendarOverrides = setEventOverride(state.settings.calendarOverrides, event, kind);
     persist(); renderCalendar();
   }
   return {
-    selectCalendar, overrideEvent,
+    selectCalendar, selectVisibleCalendar, calendarChanged, overrideEvent,
     calendarRequest,
     calendarResult,
     configureCalendar,

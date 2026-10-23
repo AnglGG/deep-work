@@ -140,7 +140,7 @@ const calendarClient = createCalendarClient({
   bridge,
   persist,
   calendarNotice,
-  renderCalendar: () => { renderCalendar(); render(); },
+  renderCalendar: () => { renderCalendar(); if (!state.active) render(); },
   clearFailureNotice
 });
 const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calendarStartup } =
@@ -255,13 +255,14 @@ bindAppearance({ state: access.view, changeAppearance: value => {
   bridge.post(Channels.appearance, value); persist();
 } });
 calendarView.bind({ enableCalendar,
+  selectVisibleCalendar: calendarClient.selectVisibleCalendar,
   selectCalendar: calendarClient.selectCalendar, overrideEvent: calendarClient.overrideEvent,
   connectCalendar: () => calendarClient.enableCalendar(true),
-  refreshUpcoming: () => calendarClient.refreshUpcoming(),
+  refreshUpcoming: () => calendarClient.refreshUpcoming({ refreshSources: true }),
 
 });
 // Refresh without asking for permission; Calendar remains lazy while disconnected.
-setInterval(() => { if (!state.active) void calendarClient.refreshUpcoming(); }, 60000);
+setInterval(() => { void calendarClient.refreshUpcoming(); }, 60000);
 setInterval(tick, 250);
 render();
 void sessionActions.recover();
@@ -281,6 +282,7 @@ window.deepWork = {
   audioStatus,
   musicImported,
   calendarResult,
+  calendarChanged: calendarClient.calendarChanged,
   calendarRequest,
   syncCalendar,
   configureCalendar

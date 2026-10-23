@@ -151,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         verification?.becameActive = true
         bridge?.tick()
+        bridge?.callWeb("calendarChanged", value: ["reason": CalendarChangeReason.foreground.rawValue])
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard bridge != nil else { return .terminateNow }

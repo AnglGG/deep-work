@@ -28,6 +28,7 @@ export const AudioActions = Object.freeze({
   connect: 'connect',
   import: 'import'
 });
+export const CalendarChangeReasons = Object.freeze({ storeChanged: 'storeChanged', foreground: 'foreground' });
 export const CalendarActions = Object.freeze({
   configure: 'configure',
   save: 'save',
@@ -114,6 +115,7 @@ export const StateKeys = Object.freeze({
   dailyGoalMin: 'dailyGoalMin',
   calendarEnabled: 'calendarEnabled',
   calendarID: 'calendarID',
+  calendarVisibleIDs: 'calendarVisibleIDs',
   numberOfLoops: 'numberOfLoops',
   outputMuted: 'outputMuted',
   outputGain: 'outputGain',

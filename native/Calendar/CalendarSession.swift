@@ -20,7 +20,7 @@ enum CalendarSession {
         defaultID: String,
         previous: String
     ) throws -> [String: Any] {
-        let choices = calendars.compactMap(CalendarChoice.init)
+        let choices = calendars.filter { $0["writable"] != "false" }.compactMap(CalendarChoice.init)
         let google = choices.first {
             let source = $0.source.lowercased()
             return source.contains("google") || source.contains("gmail")
@@ -33,6 +33,25 @@ enum CalendarSession {
             "warning": !previous.isEmpty && previous != selected.id
                 ? "El calendario elegido ya no está disponible. Se usará \(selected.title)." : "",
         ]
+    }
+
+    // Strict range parsing at the native boundary; EventKit predicates are limited to four years.
+    static func readRange(_ request: [String: Any], now: Date = Date()) throws -> (start: Date, end: Date) {
+        func parse(_ key: String, fallback: Date) throws -> Date {
+            guard let value = request[key] else { return fallback }
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            guard let text = value as? String,
+                  let date = formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+            else { throw failure("rango de calendario no válido.") }
+            return date
+        }
+        let start = try parse("start", fallback: now)
+        let end = try parse("end", fallback: start.addingTimeInterval(7 * 86400))
+        guard end > start, end.timeIntervalSince(start) <= 4 * 365 * 86400 else {
+            throw failure("rango de calendario no válido (máximo cuatro años).")
+        }
+        return (start, end)
     }
 
     static func sameDate(_ value: String?, _ target: String?) -> Bool {
@@ -108,5 +127,21 @@ enum CalendarSession {
         if !quality.isEmpty { lines.append("Valoración: " + quality) }
         if let result = session["result"] as? String, !result.isEmpty { lines.append("Resultado: " + result) }
         return lines.joined(separator: "\n")
+    }
+}
+
+// Shared by EventKit and the isolated fixture so the actual debounce is exercised offline.
+@MainActor
+final class CalendarChangeNotifier {
+    var onChange: (CalendarChangeReason) -> Void = { _ in }
+    private var pending: Task<Void, Never>?
+    private let delay: UInt64
+    init(delay: UInt64 = 300_000_000) { self.delay = delay }
+    func changed() {
+        pending?.cancel()
+        pending = Task { [weak self, delay] in
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            self?.onChange(.storeChanged)
+        }
     }
 }

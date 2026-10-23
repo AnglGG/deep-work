@@ -44,6 +44,11 @@ enum AudioAction: String, CaseIterable {
     case `import` = "import"
 }
 
+enum CalendarChangeReason: String, CaseIterable {
+    case storeChanged = "storeChanged"
+    case foreground = "foreground"
+}
+
 enum CalendarAction: String, CaseIterable {
     case configure = "configure"
     case save = "save"
@@ -133,6 +138,7 @@ enum StateKey: String, CaseIterable {
     case dailyGoalMin = "dailyGoalMin"
     case calendarEnabled = "calendarEnabled"
     case calendarID = "calendarID"
+    case calendarVisibleIDs = "calendarVisibleIDs"
     case numberOfLoops = "numberOfLoops"
     case outputMuted = "outputMuted"
     case outputGain = "outputGain"

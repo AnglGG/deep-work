@@ -77,3 +77,14 @@ test('default preparation clock follows temporal transitions without reloading c
     assert.equal(preparation.context().focus, null);
   } finally { Date.now = originalNow; }
 });
+
+ test('preparation considers all visible calendars while respecting explicit exclusions', () => {
+  const now = Date.now(), settings = { calendarID: 'write', calendarVisibleIDs: ['read'], minutes: 50 };
+  const event = {calendarID: 'read', eventID: 'one', title: 'Visible', isOwn: true,
+    start: new Date(now - 60000).toISOString(), end: new Date(now + 600000).toISOString()};
+  const preparation = createSessionPreparation({getSettings: () => settings,
+    getUpcoming: () => ({events: [event]}), isActive: () => false, clock: () => now});
+  assert.equal(preparation.context().focus, event);
+  settings.calendarVisibleIDs = [];
+  assert.equal(preparation.context().focus, null);
+});

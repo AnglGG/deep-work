@@ -41,6 +41,10 @@ try{
   check('Start keeps immutable plan and original reference',active.plannedEvent.start===event.start&&active.calendarTarget==='google'&&active.calendarEvent.eventID===event.eventID);
   check('Start writes nothing to Calendar',(await inspect()).updates===before.updates&&(await inspect()).creates===0);
   check('Active session hides upcoming and prevents a second start',$('upcoming').inert&&getComputedStyle($('upcoming')).visibility==='hidden'&&deepWork.state.active===active);
+  const runningReads=(await inspect()).reads, runningObjective=$('objective').value;
+  await request('notifyChange');await request('notifyChange');await wait(450);
+  check('Store changes reread while the session is running',(await inspect()).reads===runningReads+1);
+  check('Running sync preserves the session and objective',deepWork.state.active===active&&active.phase==='running'&&$('objective').value===runningObjective);
   active.elapsedMs=12*60000;$('finish').click();await idle();
   let record=deepWork.state.sessions[0], saved=(await inspect()).plannedEvents['plan-1'];
   check('Finish updates one existing event without a new event',(await inspect()).creates===0&&saved.start===record.startedAt&&saved.end===record.endedAt&&!record.calendarPending);
@@ -76,6 +80,33 @@ try{
   check('Retry updates original without duplication',!deepWork.state.sessions[0].calendarPending&&(await inspect()).creates===0);
   $('undo').click();await idle();
   check('Linked session can remain paused across restart',deepWork.state.active?.plannedEvent.eventID==='plan-1'&&deepWork.state.active.phase==='paused');
+  // F1: separate read selection, bounded range and the real native debounce seam while active.
+  const localEvent={...event,eventID:'visible-local',calendarID:'local',title:'Reunión visible',isOwn:false,hasOtherAttendees:true};
+  await fixture({plannedEvents:{'plan-1':event,'visible-local':localEvent}});
+  $('app-menu').open=true;
+  const choices=[...document.querySelectorAll('#calendar-visible-choices input')];
+  check('Visible selection defaults to write calendar',choices.length===2&&choices.filter(input=>input.checked).length===1&&deepWork.state.settings.calendarVisibleIDs[0]==='google');
+  choices[0].focus();choices[0].click();await wait(100);
+  check('Changing visibility preserves the checkbox and its keyboard focus',choices[0].isConnected&&document.activeElement===choices[0]);
+  check('Read selection leaves write destination intact',deepWork.state.settings.calendarID==='google'&&deepWork.state.settings.calendarVisibleIDs.includes('local'));
+  check('Overrides include all visible calendars',[...document.querySelectorAll('#event-overrides select')].some(select=>select.getAttribute('aria-label').includes(localEvent.title)));
+  const selectedInput=document.querySelector('#calendar-visible-choices input');selectedInput.focus();
+  const paused=deepWork.state.active, readBefore=(await inspect()).reads, refreshBefore=(await inspect()).refreshes;
+  await request('notifyChange');await request('notifyChange');await request('notifyChange');
+  await wait(450);
+  const notified=await inspect();
+  check('Native store changes debounce to one automatic read',notified.reads===readBefore+1&&notified.refreshes===refreshBefore);
+  check('Automatic read preserves active session and focused menu control',deepWork.state.active===paused&&paused.phase==='paused'&&document.activeElement===selectedInput&&$('app-menu').open);
+  const range=await request('upcoming',{calendarID:'google',calendarVisibleIDs:['local'],start:iso(-1),end:iso(91)});
+  check('Explicit range returns only selected calendar',range.events.length===1&&range.events[0].calendarID==='local');
+  const empty=await request('upcoming',{calendarID:'google',calendarVisibleIDs:[],start:iso(-1),end:iso(91)});
+  check('Empty visible list never reads every calendar',empty.events.length===0);
+  check('Invalid range fails safely',Boolean((await request('upcoming',{calendarID:'google',start:'bad'})).error));
+  deepWork.calendarChanged({reason:'foreground'});await wait(100);
+  check('Foreground requests real source refresh',(await inspect()).refreshes===refreshBefore+1);
+  const forcedBefore=(await inspect()).refreshes;await refresh();
+  check('Refresh button requests sources and exposes status',(await inspect()).refreshes===forcedBefore+1&&$('calendar-sync-status').textContent.includes('Actualizado hace'));
+  $('app-menu').open=false;
   await deepWork.checkpoint();
   return {passed:true,checks};
 }catch(error){return {passed:false,checks,error:String(error)};}

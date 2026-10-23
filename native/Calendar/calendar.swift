@@ -3,11 +3,28 @@ import Foundation
 
 @MainActor
 final class CalendarController: CalendarHandling {
+    var onChange: (CalendarChangeReason) -> Void = { _ in }
+    private let changes = CalendarChangeNotifier()
+    private var observer: NSObjectProtocol?
     private var store: EKEventStore?
     // Keep EventKit construction lazy so TCC access follows explicit configuration.
     private var eventStore: EKEventStore {
-        if store == nil { store = EKEventStore() }
+        if store == nil {
+            let created = EKEventStore()
+            store = created
+            changes.onChange = { [weak self] reason in self?.onChange(reason) }
+            observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: created, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.changes.changed() }
+            }
+        }
         return store!
+    }
+    deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    private var calendarOptions: [[String: String]] {
+        eventStore.calendars(for: .event).map {
+            ["id": $0.calendarIdentifier, "title": $0.title, "source": $0.source.title,
+             "writable": $0.allowsContentModifications ? "true" : "false"]
+        }
     }
     private var allowed: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
     func handle(_ request: [String: Any], reply: @escaping ([String: Any]) -> Void) {
@@ -30,9 +47,7 @@ final class CalendarController: CalendarHandling {
         }
         do {
             if action == CalendarAction.configure.rawValue {
-                let calendars = eventStore.calendars(for: .event).filter { $0.allowsContentModifications }.map {
-                    ["id": $0.calendarIdentifier, "title": $0.title, "source": $0.source.title]
-                }
+                let calendars = calendarOptions
                 let defaultID = eventStore.defaultCalendarForNewEvents?.calendarIdentifier ?? ""
                 reply(
                     try CalendarSession.configuration(
@@ -40,23 +55,42 @@ final class CalendarController: CalendarHandling {
                 return
             }
             if action == CalendarAction.upcoming.rawValue {
-                guard let id = request["calendarID"] as? String,
-                      let calendar = eventStore.calendar(withIdentifier: id), calendar.allowsContentModifications
-                else { throw CalendarSession.failure("el calendario elegido ya no está disponible.") }
+                if request["refreshSources"] as? Bool == true {
+                    eventStore.refreshSourcesIfNecessary()
+                    // EventKit has no completion callback. Yield to the UI, then refetch objects;
+                    // later source arrivals also trigger EKEventStoreChanged.
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 700_000_000)
+                        var next = request
+                        next["refreshSources"] = false
+                        self.handle(next, reply: reply)
+                    }
+                    return
+                }
+                let id = request["calendarID"] as? String ?? ""
+                let ids = Array(Set(request["calendarVisibleIDs"] as? [String] ?? [id]))
+                let range = try CalendarSession.readRange(request)
+                // No EKObject is retained across calls and every write commits immediately.
+                // Reset safely invalidates fetched objects without discarding pending writes.
+                eventStore.reset()
+                let calendars = ids.compactMap { eventStore.calendar(withIdentifier: $0) }
+                guard calendars.count == Set(ids).count else {
+                    throw CalendarSession.failure("un calendario visible ya no está disponible. Revisa la selección.")
+                }
                 let now = Date()
-                let predicate = eventStore.predicateForEvents(withStart: now, end: now.addingTimeInterval(7 * 86400), calendars: [calendar])
-                let events = eventStore.events(matching: predicate).map { event -> [String: Any] in
+                let predicate = eventStore.predicateForEvents(withStart: range.start, end: range.end, calendars: calendars)
+                let events = (calendars.isEmpty ? [] : eventStore.events(matching: predicate)).map { event -> [String: Any] in
                     ["eventID": event.eventIdentifier ?? "", "externalID": event.calendarItemExternalIdentifier ?? "",
-                     "calendarID": id, "title": event.title ?? "Sin título", "start": CalendarSession.timestamp(event.startDate),
+                     "calendarID": event.calendar.calendarIdentifier, "title": event.title ?? "Sin título", "start": CalendarSession.timestamp(event.startDate),
                      "end": CalendarSession.timestamp(event.endDate), "notes": event.notes ?? "",
                      "url": event.url?.absoluteString ?? "", "allDay": event.isAllDay,
-                     "calendarTitle": calendar.title, "location": event.location ?? "",
+                     "calendarTitle": event.calendar.title, "location": event.location ?? "",
                      "isOwn": event.organizer == nil || event.organizer?.isCurrentUser == true,
                      "hasOtherAttendees": event.attendees?.contains { !$0.isCurrentUser } ?? false,
                      "cancelled": event.status == .canceled,
                      "declined": event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false]
                 }
-                reply(["events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: now) as Any? ?? NSNull()])
+                reply(["calendars": calendarOptions, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: now) as Any? ?? NSNull()])
                 return
             }
             guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else {

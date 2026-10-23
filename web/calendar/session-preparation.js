@@ -1,3 +1,4 @@
+import { visibleEvents } from './calendar-selection.js';
 import { calendarContext, eventKey, plannedMinutes } from './calendar.js';
 
 // Owns calendar preparation; callers receive values, never mutable planning state.
@@ -6,7 +7,7 @@ export function createSessionPreparation({ getSettings, getUpcoming, refreshUpco
   let detachedKey = null, preparedKey = null, preparedTitle = '', previousObjective = '';
   function context() {
     const settings = getSettings();
-    const result = calendarContext((getUpcoming().events || []).filter(event => event.calendarID === settings.calendarID), {
+    const result = calendarContext(visibleEvents(getUpcoming().events || [], settings), {
       now: clock(), minutes: settings.minutes, mode: settings.mode,
       overrides: settings.calendarOverrides, dismissed, durationKey: detachedKey
     });

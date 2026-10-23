@@ -21,5 +21,15 @@ try{
   document.adoptedStyleSheets=[sheet];$('calendar-choice').dataset.verificationFocus='true';
   const focused=getComputedStyle($('calendar-choice'));
   check('Shipping focus rule draws an outline (hidden-window emulation)',focused.outlineStyle==='solid'&&parseFloat(focused.outlineWidth)>=1&&parseFloat(focused.outlineOffset)<0);
+  $('app-menu').open=true;
+  const menu=$('app-menu').querySelector('.app-menu-panel'), visible=$('calendar-visible-choices');
+  check('Visible calendars are labelled native controls',visible.querySelectorAll('input[type="checkbox"]').length===2&&[...visible.querySelectorAll('input')].every(input=>input.labels.length===1));
+  check('Calendar menu fits the viewport',menu.getBoundingClientRect().left>=0&&menu.getBoundingClientRect().right<=innerWidth&&menu.scrollWidth<=menu.clientWidth);
+  check('Sync state is discreet and available',$('calendar-sync-status').textContent.includes('Actualizado hace')&&$('calendar-sync-status').getAttribute('role')==='status');
+  delete $('calendar-choice').dataset.verificationFocus;
+  visible.querySelector('input').focus();
+  visible.querySelector('input').dataset.verificationFocus='true';
+  check('Visible calendars support keyboard focus',document.activeElement===visible.querySelector('input'));
+  check('Shipping focus rule outlines visible-calendar controls',getComputedStyle(visible.querySelector('input')).outlineStyle==='solid');
   return {passed:true,checks,size:[innerWidth,innerHeight],theme:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'};
 }catch(error){return {passed:false,checks,error:String(error)};}

@@ -207,3 +207,20 @@ sin solaparse con ellos. Conserva su presupuesto de un segundo; si falla, los
 otros grupos quedan explícitamente sin ejecutar y no se anuncia entrega. Esto
 corrige la competición creada por el propio scheduler; no garantiza la latencia
 bajo cualquier carga externa del Mac. El informe conserva TAP y el fallo temporal.
+
+
+## Calendario F1 — 23/10/2026
+
+`calendar-sync.test.js` prueba migración al configurar, lista vacía, selección
+independiente/solo lectura, avisos tipados, rango transportado y estado de carga/error.
+`session-preparation.test.js` cubre preparación desde todos los visibles.
+`native-policy.swift` ejecuta el debounce real con reloj asíncrono y valida rangos,
+valores ISO, límites y selección editable. `upcoming.js` usa CalendarFixture y el
+mismo notifier nativo para verificar avisos por puente con sesión pausada, foco
+estable, rango, lista vacía, refresh explícito/primer plano y persistencia al reiniciar.
+Las matrices de apariencia conservan los tamaños/temas existentes.
+
+No se instancia EventKit en estos escenarios: quedan pendientes el permiso real,
+la política de refresh del sistema, latencia de CalDAV/Google, recepción de
+EKEventStoreChanged del servicio y validación de reset sobre datos reales. La
+simulación de primer plano comprueba su aviso por puente sin activar ninguna app.

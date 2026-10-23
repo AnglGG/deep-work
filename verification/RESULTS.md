@@ -2230,3 +2230,100 @@ El procedimiento existente de instalación verifica firma estable y hashes de
 build/source/staging/instalada, conserva backup y rollback; no abre/cierra la app.
 El resultado efectivo y hash integrado se guardarán en
 `runtime/20261022-191215-506896-721383d6/installation.json` y su copia junto al backup.
+
+## Calendario F1 — 23/10/2026, deepwork-calendar-f1
+
+Implementador: GPT-6.1 Sol, sin delegación. Inicio UTC del bloque proporcionado:
+2026-10-23T13:27:03Z. Base main e29274c, árbol inicialmente limpio. Solo F1;
+sin push, instalación, acceso al estado instalado, TCC ni servicios reales.
+
+Alcance: refresh de fuentes al arrancar/actualizar/primer plano, espera asíncrona
+700 ms y reset seguro antes de leer, avisos EKEventStoreChanged con debounce
+300 ms y puente tipado, calendarios visibles independientes del destino,
+lecturas con rango ISO, estado discreto y conservación de controles/activo.
+Todos los visibles cuentan en preparación y overrides. Los calendarios de solo
+lectura no son destinos; un plan sin permiso conserva el error de escritura sin
+duplicarlo. Default de lectura conserva siete días. No se cambia ledger ni ciclo
+de sesión; tramos, agenda y editor quedan en F2–F4.
+
+Orientación y pruebas:
+- Primera tanda Node dirigida: 33/34, falló la guarda de módulos puros al añadir
+  calendar-selection; se añadió el nuevo módulo puro al inventario de la guarda.
+- `zsh scripts/verify.sh unit native-policy`: retorno 0, 211 checks (135 unit,
+  76 native-policy), 23.68 s de runner. Run `20261023-133205-629938-3f220a35`.
+- Node dirigido tras las correcciones: 24/24 (calendar-sync, architecture,
+  session-preparation), retorno 0. Selección de escritura rechaza solo lectura;
+  la visibilidad sigue independiente, incluso vacía.
+- `zsh scripts/verify.sh calendar`: retorno 0, 1148 checks, 204.30 s de runner,
+  188.70 s de grupo. Run `20261023-133329-900097-45323a6a`. Escenarios nuevos
+  pasaron: rango, empty selection, aviso nativo real del fixture con debounce,
+  sesión pausada/foco conservados, refresh de fuentes explícito y foreground,
+  reinicio. Se amplió después calendar-appearance y el escenario en marcha:
+  esa edición invalida únicamente la evidencia de calendar, y se cierra por check.
+- Dos ejecuciones de calendar-appearance actualizado con el binario aislado del
+  run anterior: retorno 0, 16 checks cada una; informes/capturas en
+  `runtime/20261023-f1-menu-light-compact` y `runtime/20261023-f1-menu-dark-normal`.
+  PNG inspeccionados: menú legible, sin desbordamiento; la guarda final añade
+  emulación del foco de checkbox en ventana oculta (sin activar el escritorio).
+- `git diff --check` y `check.sh --working-tree --dry-run`: retorno 0. El selector
+  conserva el alcance completo por cambios de protocolo/composición/acceso al
+  estado. No se ha alterado groups.py para reducirlo.
+- Impeccable context consultó PRODUCT/DESIGN; detector manual retornó 2 por tres
+  advertencias existentes (texto de 11px, padding de objective-period y tarjeta
+  anidada). La nueva lista usa 12px y los tokens existentes; no se rediseña el
+  resto. PRODUCT legacy puede actualizarse con init en otra tarea.
+
+El runner final se registra debajo. No se suman tiempos solapados ni se atribuye
+ahorro. La implementación/revisión ocurrió entre ejecuciones; tiempos por grupo
+son del runner, no una medida separada del trabajo humano/modelo.
+
+Límites: fixture no acredita refresh/red ni EKEventStoreChanged de EventKit real,
+permisos del sistema o llegada al servidor Google. Se simula foreground por el
+puente sin activar apps. Reset no conserva EKObjects y las escrituras actuales
+confirman inmediatamente; F2 debe mantener esa invariancia al escribir en directo.
+F3/F4 necesitarán estado de consulta independiente si agenda y preparación usan
+rangos distintos. «Actualizado» significa relectura local, no confirmación remota.
+
+Primera puerta `zsh scripts/check.sh`: retorno 0, 3279 checks, 462.17 s de runner,
+18 grupos verdes; run `20261023-133809-691355-f805911c`, deliveryReady:true.
+La revisión de código detectó después que cambiar una casilla reconstruía la
+lista por incluir la selección en su firma DOM: se separó catálogo de selección,
+y las casillas existentes actualizan checked sin perder foco. Nueva aserción en
+upcoming comprueba identidad del nodo, conexión y foco tras cambiar visibilidad.
+Es retrabajo previo a entregar, no un fallo observado por la batería anterior.
+La segunda puerta selecciona unit+core+appearance+calendar y reutiliza 14 grupos
+verdes trazables del run 133809; la edición solo afecta vista y escenario de
+Calendario. No se repite la completa. Resultado final y medición debajo.
+
+Puerta final `zsh scripts/check.sh`: retorno 0, 2341 checks ejecutados
+(unit 135, core 135, appearance 900, calendar 1171), 298.16 s de runner.
+Run `20261023-134703-571725-8614e00d`; `delivery.json` acredita
+`deliveryReady:true`, missingGroups vacío, con evidencia de los otros 14 grupos
+del run 133809. Summary: passed/snapshotUnchanged/sourcesUnchanged:true.
+Inventario actual contrastado con inputHashes del recibo: idéntico.
+PNG final claro compacto inspeccionado: foco de checkbox visible usando la regla
+CSS de producción remapeada a data-verification-focus, sin activar la ventana.
+La cobertura conjunta vigente es de 3280 checks en los 18 grupos, con snapshots
+trazables; no se afirma que todos corrieran juntos tras el último ajuste de vista.
+
+Archivos por dominio:
+- Nativo: App/AppDelegate.swift; Calendar/CalendarHandling.swift,
+  CalendarSession.swift, calendar.swift; Protocol/BridgeProtocol.swift;
+  Web/WebBridge.swift; Verification/CalendarFixture.swift.
+- Web: calendar/calendar-client.js, calendar-selection.js (nuevo),
+  calendar-view.js, session-preparation.js; main.js; shared/protocol.js;
+  state/access.js; index.html y style.css.
+- Pruebas: tests/unit/calendar-sync.test.js (nuevo), architecture.test.js,
+  protocol.test.js, session-preparation.test.js; verification/native-policy.swift,
+  upcoming.js, upcoming-restore.js y calendar-appearance.js.
+- Documentación: AGENTS.md, DESIGN.md, docs/ARCHITECTURE.md, docs/TESTING.md
+  y este RESULTS.md. No fue necesario modificar verification/groups.py: los
+  patrones vigentes cubren los módulos nuevos y los contratos compartidos.
+
+Medición ejecutada una sola vez, retorno 0, resultado passed, intervalo
+2026-10-23T13:27:03Z → 2026-10-23T13:52:33Z, JSON:
+`/Users/angelgallegogueto/.t3/usage-audits/deepwork-calendar-f1.json`.
+Detecta 1 sesión Codex y 2 Claude en la ventana: no atribuye individualmente los
+trabajos simultáneos, ni acredita ahorro de cuota por tokens o caché. Solo
+registros locales; pueden faltar inferencias en curso. El corte precede al commit
+administrativo de cierre.

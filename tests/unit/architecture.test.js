@@ -31,6 +31,7 @@ const pure = [
   'sound/youtube-library.js',
   'sound/playback-intent.js',
   'calendar/calendar.js',
+  'calendar/calendar-selection.js',
   'calendar/calendar-ledger.js',
   'calendar/session-preparation.js'
 ];

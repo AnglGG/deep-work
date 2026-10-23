@@ -3,7 +3,7 @@ import Foundation
 @main
 struct NativePolicyVerification {
     @MainActor
-    static func main() throws {
+    static func main() async throws {
         var checks: [[String: Any]] = []
         func check(_ passed: Bool, _ name: String) {
             checks.append(["name": name, "passed": passed])
@@ -13,6 +13,26 @@ struct NativePolicyVerification {
         for invalid: Any in [[:], ["kind": "other"], ["kind": 2], ["kind": "step", "extra": "x"], "step", ["step"]] {
             check(HapticRequest(invalid) == nil, "Malformed haptic payload is rejected: \(invalid)")
         }
+        let notifier = CalendarChangeNotifier(delay: 20_000_000)
+        var calendarChanges: [CalendarChangeReason] = []
+        notifier.onChange = { calendarChanges.append($0) }
+        for _ in 0..<5 { notifier.changed() }
+        try await Task.sleep(nanoseconds: 60_000_000)
+        check(calendarChanges == [.storeChanged], "Calendar store changes debounce to one typed notice")
+        notifier.changed()
+        try await Task.sleep(nanoseconds: 60_000_000)
+        check(calendarChanges.count == 2, "Calendar debounce accepts subsequent source arrivals")
+        let rangeNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let defaultRange = try CalendarSession.readRange([:], now: rangeNow)
+        check(defaultRange.start == rangeNow && defaultRange.end.timeIntervalSince(rangeNow) == 7 * 86400, "Default read range retains seven days")
+        let explicitRange = try CalendarSession.readRange(["start": "2026-10-23T00:00:00Z", "end": "2026-10-25T00:00:00.000Z"])
+        check(explicitRange.end.timeIntervalSince(explicitRange.start) == 2 * 86400, "Read range supports explicit ISO timestamps")
+        for invalid: [String: Any] in [["start": "invalid"], ["end": 3], ["start": "2026-10-25T00:00:00Z", "end": "2026-10-23T00:00:00Z"], ["start": "2020-01-01T00:00:00Z", "end": "2030-01-01T00:00:00Z"]] {
+            do { _ = try CalendarSession.readRange(invalid); check(false, "Invalid range rejected") }
+            catch { check(true, "Invalid range rejected") }
+        }
+        let readable = try CalendarSession.configuration(calendars: [["id": "read", "title": "Read only", "writable": "false"], ["id": "write", "title": "Write"]], defaultID: "read", previous: "read")
+        check(readable["calendarID"] as? String == "write" && (readable["calendars"] as? [[String: String]])?.count == 2, "Read-only calendars are visible choices but never write destinations")
         let calendars = [["id": "good", "title": "Trabajo", "source": "Google"], ["title": "Sin ID"], ["id": "no-title"]]
         let configured = try CalendarSession.configuration(calendars: calendars, defaultID: "no-title", previous: "missing")
         check(configured["calendarID"] as? String == "good"

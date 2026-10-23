@@ -2,10 +2,13 @@ import Foundation
 
 @MainActor
 final class CalendarFixture: CalendarHandling {
+    var onChange: (CalendarChangeReason) -> Void = { _ in }
+    private let changes = CalendarChangeNotifier()
     private let url: URL
     private var fake: [String: Any] = [:]
     init(url: URL) {
         self.url = url
+        changes.onChange = { [weak self] reason in self?.onChange(reason) }
         fake =
             (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [
                 "allowed": true, "requests": 0, "creates": 0, "deletes": 0, "events": [:],
@@ -27,6 +30,11 @@ final class CalendarFixture: CalendarHandling {
             for (key, value) in request["values"] as? [String: Any] ?? [:] { fake[key] = value }
             saveFake()
             reply(fake)
+            return
+        }
+        if action == "notifyChange" {
+            changes.changed()
+            reply([:])
             return
         }
         if action == "inspect" {
@@ -55,8 +63,20 @@ final class CalendarFixture: CalendarHandling {
                 guard (fake["calendars"] as? [[String: String]] ?? []).contains(where: { $0["id"] == id }) else {
                     throw CalendarSession.failure("el calendario elegido ya no está disponible.")
                 }
-                let events = Array((fake["plannedEvents"] as? [String: [String: Any]] ?? [:]).values)
-                reply(["events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: Date()) as Any? ?? NSNull()])
+                let ids = request["calendarVisibleIDs"] as? [String] ?? [id]
+                let calendars = fake["calendars"] as? [[String: String]] ?? []
+                guard ids.allSatisfy({ id in calendars.contains { $0["id"] == id } }) else {
+                    throw CalendarSession.failure("un calendario visible ya no está disponible. Revisa la selección.")
+                }
+                let range = try CalendarSession.readRange(request)
+                fake["reads"] = (fake["reads"] as? Int ?? 0) + 1
+                if request["refreshSources"] as? Bool == true { fake["refreshes"] = (fake["refreshes"] as? Int ?? 0) + 1 }
+                fake["lastRead"] = request
+                saveFake()
+                let events = Array((fake["plannedEvents"] as? [String: [String: Any]] ?? [:]).values).filter {
+                    ids.contains($0["calendarID"] as? String ?? "") && CalendarSession.date($0["start"]) < range.end && CalendarSession.date($0["end"]) > range.start
+                }
+                reply(["calendars": calendars, "events": events, "event": CalendarSession.upcoming(events, calendarID: id, now: Date()) as Any? ?? NSNull()])
                 return
             }
             guard let session = request["session"] as? [String: Any], let id = session["id"] as? String else {

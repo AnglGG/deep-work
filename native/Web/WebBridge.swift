@@ -43,6 +43,9 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         for channel in BridgeChannel.allCases { controller.add(self, name: channel.rawValue) }
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
+        calendar.onChange = { [weak self] reason in
+            self?.callWeb("calendarChanged", value: ["reason": reason.rawValue])
+        }
         playback.onChange = { [weak self] in self?.publishAudio() }
 
     }

@@ -13,7 +13,7 @@
   <div class="app">
     <header>
       <div class="today"><span id="today-text">Hoy 0 min</span><div class="progress-line small" aria-hidden="true"><span id="today-bar"></span></div></div>
-      <nav aria-label="Vista principal"><button id="session-tab" hidden aria-current="page">Volver a sesión</button><button id="progress-tab" aria-current="false">Historial</button><details id="app-menu"><summary aria-label="Más opciones">⋯</summary><div class="app-menu-panel"><label class="sr-only" for="appearance-choice">Apariencia</label><select id="appearance-choice" title="Apariencia"><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select><button id="upcoming-refresh" type="button">Actualizar calendario</button><div id="event-overrides"></div></div></details></nav>
+      <nav aria-label="Vista principal"><button id="session-tab" hidden aria-current="page">Volver a sesión</button><button id="progress-tab" aria-current="false">Historial</button><details id="app-menu"><summary aria-label="Más opciones">⋯</summary><div class="app-menu-panel"><label class="sr-only" for="appearance-choice">Apariencia</label><select id="appearance-choice" title="Apariencia"><option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select><button id="upcoming-refresh" type="button">Actualizar calendario</button><span id="calendar-sync-status" role="status"></span><fieldset id="calendar-visible"><legend>Calendarios visibles</legend><div id="calendar-visible-choices"></div></fieldset><div id="event-overrides"></div></div></details></nav>
     </header>
     <main id="session-view">
       <form id="session-form">
@@ -61,7 +61,7 @@
       <div class="goal-setting"><span>Meta diaria · profundo</span><div class="stepper"><button id="goal-down" type="button" aria-label="Reducir meta">−</button><strong id="goal-value">3 h</strong><button id="goal-up" type="button" aria-label="Aumentar meta">+</button></div></div>
       <div class="calendar-setting">
         <label class="calendar-toggle" for="calendar-enabled"><span>Guardar en Calendario</span><input id="calendar-enabled" type="checkbox" role="switch"></label>
-        <div id="calendar-selection" hidden><label for="calendar-choice">Calendario</label><select id="calendar-choice" aria-label="Calendario para las sesiones"></select></div>
+        <div id="calendar-selection" hidden><label for="calendar-choice">Guardar sesiones en</label><select id="calendar-choice" aria-label="Calendario para las sesiones"></select></div>
       </div>
       </details>
       <section class="objective-breakdown" aria-labelledby="objectives-heading">

@@ -14,10 +14,54 @@ como historial; sus APIs y valoraciones no describen necesariamente la versión 
 | Historial y meta | `progress/progress-actions.js`: deleteSession(id), changeGoal, changeObjectivePeriod, totals, exportText | Registros y compensaciones al borrar/deshacer; meta diaria y periodo por objetivo | `objective-totals.js` agrega tiempo guardado por objetivo/fecha local sin efectos; `progress-view.js` representa; guardado confirmado y rollback antes de anunciar éxito |
 | Sonido | `sound/playback-intent.js` vía `sound-player.js`: selección, comandos, volumen, pausa, shuffle, respuestas | Solo preferencias de audio e intención en memoria | Engines nativo/WebAudio; pide a Sesión modificar audioPaused mediante callback |
 | Biblioteca YouTube | `sound/youtube-library.js`: añadir, seleccionar, renombrar, borrar/deshacer, metadata; `youtube-list.js`: parseo y migración puros | `settings.youtubeLibrary`; selección confirmada conserva `youtubeURL` como último elemento | `youtube-library-view.js` posee filas estables por ID y un borrador; `youtube-view.js` representa el reproductor. Persistencia/comandos inyectados. CSS local en `youtube-library.css`, sin selectores fuera del panel; el límite del panel Sonido sigue compartido. Grupo rápido `youtube-library`; integración `youtube` |
-| Calendario | `calendar/calendar-client.js`: configure, enable, selectCalendar, overrideEvent, sync, refreshUpcoming | Ajustes y estado de solicitudes; no recibe las colecciones de sesiones | `calendar-ledger.js` aplica exclusivamente metadatos de sincronización y compensaciones a registros |
+| Calendario | `calendar/calendar-client.js`: configure, enable, selectCalendar, selectVisibleCalendar, calendarChanged, overrideEvent, sync, refreshUpcoming | Ajustes y estado de solicitudes; no recibe las colecciones de sesiones | `calendar-ledger.js` aplica exclusivamente metadatos de sincronización y compensaciones a registros |
 | Apariencia | Callback de composición consumido por `shared/appearance-view.js` | Solo setting appearance | Publica elección al host y persiste |
 | Persistencia | `state/store.js`: loadState, persist, storageResult | Normalización inicial y documento persistido completo | Acuses FIFO, mismo formato JSON y recuperación existente |
 | Acceso al estado | `state/access.js`: createStateAccess | Define permisos por dueño; no guarda ni ejecuta efectos | Vistas de solo lectura, puertos de escritura acotados para acciones |
+
+### Calendario F1 — 23/10/2026
+
+`calendarID` conserva el destino de escritura, ledger y contratos anteriores.
+`calendarVisibleIDs` es una lista independiente: al configurar un estado antiguo
+se inicializa con el destino resuelto; vacío significa no leer eventos. Los IDs
+no disponibles se conservan para fuentes que regresen y pueden desmarcarse en el
+menú. El fallback existente del destino arrastra la visibilidad si solo estaba
+seleccionado ese destino desaparecido. Todos los visibles cuentan para foco,
+reuniones y overrides; el inicio planificado mantiene su calendario original.
+Los calendarios de solo lectura aparecen como visibles, nunca como destinos de
+escritura; actualizar un bloque sin permiso sigue fallando sin crear duplicados.
+
+El cliente posee solicitudes, ajustes y última lectura. `calendar-selection.js`
+concentra reglas puras de selección/estado. La vista conserva nodos de controles
+si no cambian sus datos. Main evita renderizar Sesión durante una lectura con
+sesión activa; solo actualiza Calendario. El refresco periódico también lee con
+sesión activa. Las notificaciones no alteran activo ni ledger.
+
+`upcoming` admite `calendarVisibleIDs`, `start`/`end` ISO y `refreshSources`.
+Sin rango conserva ahora→siete días; con solo start, end es start+7 días.
+El límite nativo es cuatro años (1460 días), con rechazo de rangos inválidos.
+`events` incluye identidad/título del calendario de cada evento; el campo legado
+`event` mantiene su selección sobre el destino de escritura por compatibilidad.
+Preparación usa `events`, filtrados por todos los visibles.
+
+Al arrancar, al actualizar y al volver a primer plano se solicita
+`refreshSourcesIfNecessary()`. EventKit decide si sincroniza, sin callback de
+finalización: se cede 700 ms antes de releer y los cambios tardíos provocan otra
+lectura. `reset()` inmediatamente antes de consultar invalida objetos cacheados;
+no se retienen EKObjects entre peticiones y toda escritura usa commit inmediato.
+El controlador observa su almacén lazily y aplica debounce de 300 ms con
+`CalendarChangeNotifier`. `CalendarHandling.onChange(CalendarChangeReason)` y
+el vocabulario JS/Swift transportan `calendarChanged({reason})`; `storeChanged`
+solo relee y `foreground` también refresca fuentes, evitando bucles de sync.
+Las respuestas incluyen opciones actualizadas, incluidas fuentes de solo lectura.
+El texto «Actualizado hace…» indica la última relectura local satisfactoria,
+no certifica que el servidor remoto haya terminado su sincronización.
+
+F2 debe añadir tramos/escrituras en directo sin cambiar esta separación. F3/F4
+pueden usar el rango mediante `calendarRequest` o `refreshUpcoming`; si muestran
+una agenda distinta de preparación necesitarán estados de consulta separados
+para no reemplazar la ventana que usa la sugerencia actual. No se ha añadido
+ningún tramo, agenda o editor en F1.
 
 ### Dependencias que se permiten
 
