@@ -3030,7 +3030,33 @@ La regresión se incorpora a notch-snapshots, sin benchmark ni reacquirir el loc
 del runner, exclusivamente desde su snapshot inmutable. No se rebaja selector,
 cobertura ni presupuesto unitario.
 
-Cierre, renders y tiempos: se completan en la misma sección tras la pasada final.
+Cierre completado: quick20261023-173808-684782-bacdf164,424checks/14,584s;
+notch-snapshots20261023-173838-390048-43af8610,32checks/9,897s;
+check.sh sin flags20261023-174128-753172-2727dce9,3341checks/450,515s,
+retorno0 y deliveryReady:true. Reutiliza7 grupos actuales (incluido notch), ejecuta
+20 por cambio conservador de runner/fixtures; no suite completa extra ni repetición.
+Node149checks/0,352s +tooling33 =unit182; presupuesto<1s intacto.
+Recibo canónico: verification/runtime/20261023-174128-753172-2727dce9/delivery.json.
+Los tres summaries acreditan passed/snapshotUnchanged/sourcesUnchanged:true.
+
+Las once capturas revisadas con Impeccable critique/audit NATIVO proporcional;
+sin detector web ni subagentes. Recogido, expandido, pausa, largo, música/YouTube,
+sin notch y fin legibles. Región del reloj en4PNG idéntica por píxel al baseline.
+Revisión: build/reviews/cpu-noarc-20261023.json y no-arc/native-review.md.
+
+Bundle preparado/firma verificada sin instalar: build/cpu-20261023/no-arc/Deep Work.app.
+SHA256 binario30a568419d269e015118dbfed3aa1bcedf09fa2cba5856a03d53f261f64b66be;
+notch335996020fa4942caebdf66ddc8540be81eedc745e33c9dc3ead87b0941b7d28,
+idéntico a candidata medida. Recibo, hashes, grupos conservados y rutas en
+no-arc/manifest.json. No commits. Reporte actual: no-arc/REPORT.md.
+
+Tiempos separados: ensayo12ventanas8s (+warmup2s por proceso); quick14,584s,
+renders9,897s, cierre450,515s. Implementación/revisión y compilación no tuvieron
+cronómetro exclusivo: no se inventa cifra ni se suman intervalos solapados.
+Sin fallos ni repeticiones en este bloque; las muestras tardías no se eliminaron.
+Límite real: todavía no acredita ahorro instalado, VoiceOver, hover físico,
+full-screen/Spaces o cambio de monitor. Medición recomendada tras instalación y
+reinicio MANUAL autorizados en no-arc/REPORT.md; no se reinició la app personal.
 Evidencia detallada en build/cpu-20261023/no-arc/; fallo anterior de firma por nombre
 Unicode conservado en cpu-20261023/build-force.log. Identidad posterior por huella
 E4695073F775690454F0783D09B5590069349060 (Apple Development Ángel Gallego).
@@ -3070,3 +3096,40 @@ Medidor local ejecutado una vez, retorno 0, result passed, ventana
 Ventana compartida (tres sesiones Codex); cifras sin atribución individual.
 Resultado: corrección preparada y verificada; no acredita clic trusted humano,
 EventKit/Google/TCC ni popup nativo. Retrabajo tras entrega pendiente del padre.
+
+### Instalación autorizada y consumo real — CPU, 23/10/2026
+
+Ángel autorizó explícitamente instalar y salir/abrir Deep Work normalmente para
+medir, con breve interrupción de música; sustituye la restricción habitual de
+AGENTS para este bloque. Se verificaron bundle exacto, firma y hashes antes de
+copiar; sin rebuild ni suites nuevas. Backup restaurable completo en
+build/cpu-20261023/installation-backup/Deep Work.app, firmado y contrastado.
+Salida normal menú terminate:, no kill. Instalación fuente exacta no-arc/Deep Work.app.
+PID previo64094; nuevo67300, ruta ~/Applications/Deep Work.app/Contents/MacOS/DeepWork.
+SHA256 instalado30a568419d269e015118dbfed3aa1bcedf09fa2cba5856a03d53f261f64b66be,
+igual al verificado; codesign --verify --deep --strict verde tras copiar.
+
+Recuperó la sesión existente pausada31:54 y quedó en marcha, con reloj avanzando,
+YouTube seleccionado y volumen54. Sin sesión sintética, Terminar, edición de listas,
+lectura/escritura directa de state.json, --verify sobre datos personales ni permisos
+nuevos. Un ciclo normal pausar/reproducir sonido de la misma selección; no cambio
+de fuente/pista/volumen. Ángel confirmó explícitamente que vuelve a escuchar música
+y aportó captura del notch expandido sin arco, con reloj y controles. No pidió
+restaurar el giro. Se deja esa sesión/música en marcha.
+
+CPU pasiva instalada: dos ventanas20s, top11 lecturas cada2s, descartada primera
+lectura de inicialización. Antes mediana15,2% (13,6–16,8); después con música
+confirmada9,75% (7,0–14,4). Una ventana posterior inicial4,15% sin confirmación
+se conserva aparte y NO se usa como activa comparable. Tras reapertura/restauración
+hubo >30s de estabilización. Sin sample/verificadores simultáneos a top.
+Comparación observacional: pista/tiempo/expansión del notch y carga no fijados;
+no porcentaje causal ni promesa de mínimo universal. Valores del host DeepWork,
+no suma de WebKit/WindowServer ni estimación de helpers por intuición.
+
+Sample5s separado para carga residual: main649 muestras,622 en espera de eventos;
+no NSHostingView.layout/AnimatorState dominantes anteriores. Actividad puntual
+WebKit IPC/capas y YouTubePlayer.poll. Cuentas de sample no son %CPU. No se
+identificó otro bucle nativo continuo que justifique parche inmediato. Estado y
+funciones conservados; no nuevas suites, commits o push. Detalles, hashes,
+backup, top crudos y perfil en build/cpu-20261023/installed-measurement/REPORT.md
+y installation.json. El manifiesto de no-arc queda actualizado a installed:true.

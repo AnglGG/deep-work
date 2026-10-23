@@ -156,6 +156,11 @@ def verify_group(group, root, source):
                     assert report['passed'] and report['verification']['becameActive'] is False, report
                     assert all((root / name).is_file() for name in report['files']), report
                     result['checks'] = len(report['checks'])
+                    execute(sys.executable, PROJECT / 'verification/notch-updates.py',
+                            '--output', root / 'updates', '--runner-snapshot')
+                    updates = json.loads((root / 'updates/result.json').read_text())
+                    assert updates['checks'] and all(updates['checks'].values()), updates
+                    result['checks'] += len(updates['checks'])
                 else:
                     if group == 'music': music_fixture(root / 'music')
                     for name, directory, theme in GROUPS[group]:

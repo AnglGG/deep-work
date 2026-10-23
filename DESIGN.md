@@ -414,3 +414,20 @@ personalizada o Cronómetro. En ese contexto representa y clasifica la serie del
 bloque, igual que Agenda/Calendario; el tooltip lo explica. Iniciar conserva el
 vínculo y usa la clasificación seleccionada. Sin plan, conserva la preferencia
 libre. En marcha sigue bloqueado. Sin cambios de geometría, estilos ni tokens.
+
+## Notch sin arco — CPU, 23/10/2026
+
+Elección explícita de Ángel: priorizar el mínimo consumo aunque desaparezca el
+arco. Se retira Dial y su interpolación, conservando reloj, modos, pausa/reanudación,
+fuente, pista, volumen y controles de sesión/música. En recogido solo se extiende
+el reloj a la derecha del notch físico; se elimina el ala izquierda que alojaba
+el dial, manteniendo exactamente el anclaje del reloj. Sin notch físico, el reloj
+queda centrado. En expandido se conserva la posición del tiempo y de los controles,
+sin añadir decoración ni una nueva composición. Check de fin, hover, expansión y
+reducir movimiento mantienen su comportamiento. El progreso sigue en el espejo
+para los consumidores de verificación, sin invalidar la vista a cada entrega.
+
+Fuente: decisión del usuario y comparación de código nativo offscreen con igual
+carga; no nuevas referencias externas. Las medidas y sus límites están en
+build/cpu-20261023/no-arc/ y verification/RESULTS.md. No equivalen a ahorro medido
+en la app instalada ni acreditan la animación real de una ventana visible.

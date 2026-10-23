@@ -26,8 +26,8 @@ final class StatusBarController: NSObject {
     }
 
     func update(_ info: NativeStatus) {
-        item.button?.title = info.text
-        item.button?.toolTip = info.tooltip
+        if item.button?.title != info.text { item.button?.title = info.text }
+        if item.button?.toolTip != info.tooltip { item.button?.toolTip = info.tooltip }
         let running = info.running
         let phase = info.phase
         if lastPhase == "running" && phase == "finished" && info.mode != "stopwatch" && completionFeedbackAllowed {

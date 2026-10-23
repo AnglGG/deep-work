@@ -11,7 +11,8 @@ final class NotchModel: ObservableObject {
     @Published var phase = "ready"
     @Published var mode = "timer"
     @Published var remaining = "00:00"
-    @Published var progress: Double = 0
+    // Kept in the status mirror for verification consumers; no view renders progress.
+    var progress: Double = 0
     @Published var objective = ""
     @Published var worked = ""
     @Published var audio = false
@@ -28,51 +29,17 @@ final class NotchModel: ObservableObject {
     var notchHeight: CGFloat = 32
 
     var hasNotch: Bool { notchWidth > 0 }
+    var clockWidth: CGFloat { CGFloat(phase == "finished" ? 66 : 56) + CGFloat(max(0, remaining.count - 5)) * 8 }
     var collapsedSize: CGSize {
-        let core = hasNotch ? notchWidth : 0
-        let clockExtra = CGFloat(max(0, remaining.count - 5)) * 8
-        return CGSize(width: core + (phase == "finished" ? 2 * 66 : 2 * 56) + clockExtra * 2, height: notchHeight)
+        CGSize(width: notchWidth + clockWidth * (phase == "finished" ? 2 : 1), height: notchHeight)
     }
+    // The hardware notch stays centered; only the clock extends to its right.
+    var collapsedOffset: CGFloat { hasNotch && phase != "finished" ? clockWidth / 2 : 0 }
+    var capsuleOffset: CGFloat { shown && !isOpen ? collapsedOffset : 0 }
     var expandedSize: CGSize { CGSize(width: max(collapsedSize.width + 60, 420), height: notchHeight + 154) }
     var hiddenSize: CGSize { CGSize(width: hasNotch ? notchWidth : 60, height: notchHeight) }
     var isOpen: Bool { expanded && phase != "finished" }
     var size: CGSize { !shown ? hiddenSize : (isOpen ? expandedSize : collapsedSize) }
-}
-
-/// Monochrome progress dial: a comet-like arc that brightens towards a glowing head.
-struct Dial: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    var progress: Double
-    var lineWidth: CGFloat
-    var dimmed: Bool
-    var body: some View {
-        GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
-            let p = max(0.0001, min(1, progress))
-            ZStack {
-                Circle().stroke(Color.white.opacity(0.13), lineWidth: lineWidth)
-                Circle().trim(from: 0, to: p)
-                    .stroke(
-                        AngularGradient(
-                            gradient: Gradient(colors: [Color.white.opacity(0.25), .white]), center: .center,
-                            startAngle: .degrees(0), endAngle: .degrees(360 * p)),
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                Circle().fill(Color.white)
-                    .frame(width: lineWidth * 1.7, height: lineWidth * 1.7)
-                    .shadow(color: .white.opacity(0.9), radius: lineWidth * 1.2)
-                    .shadow(color: .white.opacity(0.5), radius: lineWidth * 3)
-                    .offset(y: -side / 2)
-                    .rotationEffect(.degrees(360 * p))
-                    .opacity(progress > 0.002 ? 1 : 0)
-            }
-            .frame(width: side, height: side)
-            .opacity(dimmed ? 0.4 : 1)
-            .animation(reduceMotion ? nil : .linear(duration: 0.95), value: progress)
-            .animation(.easeOut(duration: 0.3), value: dimmed)
-        }
-    }
 }
 
 struct RoundButton: View {
@@ -140,6 +107,7 @@ struct NotchView: View {
             .clipShape(
                 UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
             )
+            .offset(x: model.capsuleOffset)
             .contentShape(Rectangle())
             .onTapGesture { if model.phase == "finished" { act(.named(.open)) } }
             Spacer(minLength: 0)
@@ -155,16 +123,10 @@ struct NotchView: View {
 
     private var collapsed: some View {
         HStack(spacing: 0) {
-            ZStack {
-                if model.phase == "finished" {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                } else {
-                    Dial(progress: model.progress, lineWidth: 2.2, dimmed: paused)
-                        .matchedGeometryEffect(id: "dial", in: space)
-                        .frame(width: 17, height: 17)
-                }
+            if model.phase == "finished" {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: model.clockWidth, height: model.notchHeight)
             }
-            .frame(width: (model.collapsedSize.width - model.notchWidth) / 2, height: model.notchHeight)
             Color.clear.frame(width: model.notchWidth)
             Group {
                 if model.phase == "finished" {
@@ -183,7 +145,7 @@ struct NotchView: View {
                 }
             }
             .foregroundStyle(.white).lineLimit(1).fixedSize()
-            .frame(width: (model.collapsedSize.width - model.notchWidth) / 2)
+            .frame(width: model.clockWidth)
         }
         .frame(height: model.notchHeight)
     }
@@ -192,18 +154,14 @@ struct NotchView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: model.notchHeight)
             HStack(spacing: 18) {
-                ZStack {
-                    Dial(progress: model.progress, lineWidth: 3.4, dimmed: paused)
-                        .matchedGeometryEffect(id: "dial", in: space)
-                    VStack(spacing: 1) {
-                        Text(model.remaining).font(.system(size: 17, weight: .medium).monospacedDigit())
-                            .contentTransition(.numericText(countsDown: true))
-                            .matchedGeometryEffect(id: "time", in: space)
-                        Text(paused ? "en pausa" : model.mode == "stopwatch" ? "llevas" : "quedan").font(.system(size: 8.5, weight: .medium)).foregroundStyle(
-                            NotchStyle.secondaryText)
-                    }
-                    .foregroundStyle(.white)
+                VStack(spacing: 1) {
+                    Text(model.remaining).font(.system(size: 17, weight: .medium).monospacedDigit())
+                        .contentTransition(.numericText(countsDown: true))
+                        .matchedGeometryEffect(id: "time", in: space)
+                    Text(paused ? "en pausa" : model.mode == "stopwatch" ? "llevas" : "quedan").font(.system(size: 8.5, weight: .medium)).foregroundStyle(
+                        NotchStyle.secondaryText)
                 }
+                .foregroundStyle(.white)
                 .frame(width: 78, height: 78)
                 VStack(alignment: .leading, spacing: 7) {
                     Text(model.objective).font(.system(size: 13, weight: .medium)).foregroundStyle(.white).lineLimit(1)
@@ -325,28 +283,33 @@ final class NotchController {
         if screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea,
             let right = screen.auxiliaryTopRightArea
         {
-            model.notchWidth = screen.frame.width - left.width - right.width
-            model.notchHeight = screen.safeAreaInsets.top
+            let width = screen.frame.width - left.width - right.width
+            let height = screen.safeAreaInsets.top
+            if model.notchWidth != width || model.notchHeight != height { model.objectWillChange.send() }
+            model.notchWidth = width
+            model.notchHeight = height
         } else {
+            let height = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
+            if model.notchWidth != 0 || model.notchHeight != height { model.objectWillChange.send() }
             model.notchWidth = 0
-            model.notchHeight = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
+            model.notchHeight = height
         }
     }
 
     func update(_ info: NativeStatus) {
         let phase = info.phase
-        model.mode = info.mode
-        model.remaining = info.remaining ?? model.remaining
-        model.progress = info.progress
-        model.objective = info.objective
-        model.worked = info.worked
-        model.audio = info.audio
-        model.sound = info.sound
-        model.volume = info.volume
-        model.trackName = info.trackName
-        model.trackID = info.trackID
-        model.tracks = info.tracks
-        model.audioError = info.audioError
+        if model.mode != info.mode { model.mode = info.mode }
+        if let remaining = info.remaining, model.remaining != remaining { model.remaining = remaining }
+        if model.progress != info.progress { model.progress = info.progress }
+        if model.objective != info.objective { model.objective = info.objective }
+        if model.worked != info.worked { model.worked = info.worked }
+        if model.audio != info.audio { model.audio = info.audio }
+        if model.sound != info.sound { model.sound = info.sound }
+        if model.volume != info.volume { model.volume = info.volume }
+        if model.trackName != info.trackName { model.trackName = info.trackName }
+        if model.trackID != info.trackID { model.trackID = info.trackID }
+        if model.tracks != info.tracks { model.tracks = info.tracks }
+        if model.audioError != info.audioError { model.audioError = info.audioError }
         if model.phase != phase {
             model.phase = phase
             if phase == "finished" { model.expanded = false }
@@ -358,16 +321,26 @@ final class NotchController {
         let wanted = enabled && model.phase != "ready"
         if wanted {
             hideWork?.cancel()
+            hideWork = nil
             if panel == nil { makePanel() }
             layout()
-            panel?.orderFrontRegardless()
-            if !model.shown { DispatchQueue.main.async { self.model.shown = true } }
+            if panel?.isVisible == false { panel?.orderFrontRegardless() }
+            if !model.shown {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.enabled, self.model.phase != "ready", !self.model.shown else { return }
+                    self.model.shown = true
+                }
+            }
             startMouseTracking()
-        } else if model.shown || panel?.isVisible == true {
-            model.expanded = false
-            model.shown = false
+        } else if hideWork == nil && (model.shown || panel?.isVisible == true) {
+            if model.expanded { model.expanded = false }
+            if model.shown { model.shown = false }
             stopMouseTracking()
-            let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, !self.enabled || self.model.phase == "ready" else { return }
+                self.panel?.orderOut(nil)
+                self.hideWork = nil
+            }
             hideWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
         }
@@ -397,10 +370,10 @@ final class NotchController {
         guard let panel, let screen = Self.targetScreen() else { return }
         Self.measure(model, on: screen)
         let size = CGSize(width: model.expandedSize.width + 40, height: model.expandedSize.height + 12)
-        panel.setFrame(
-            NSRect(
-                x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width,
-                height: size.height), display: true)
+        let frame = NSRect(
+            x: screen.frame.midX - size.width / 2, y: screen.frame.maxY - size.height, width: size.width,
+            height: size.height)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
     // Polling keeps the collapsed capsule click-through without global event monitoring permissions.
@@ -424,7 +397,7 @@ final class NotchController {
         let current = model.expanded ? model.expandedSize : model.collapsedSize
         let margin: CGFloat = model.expanded ? 14 : 2
         let rect = NSRect(
-            x: screen.frame.midX - current.width / 2 - margin, y: screen.frame.maxY - current.height - margin,
+            x: screen.frame.midX + (model.expanded ? 0 : model.collapsedOffset) - current.width / 2 - margin, y: screen.frame.maxY - current.height - margin,
             width: current.width + 2 * margin, height: current.height + margin)
         let inside = rect.contains(mouse)
         if model.phase == "finished" {
