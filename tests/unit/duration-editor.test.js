@@ -13,6 +13,7 @@ function fixture(t) {
   globalThis.setTimeout = (...args) => { const timer = schedule(...args); timers.push(timer); return timer; };
   t.after(() => { timers.forEach(clearTimeout); globalThis.setTimeout = schedule; });
   const painting = [];
+  const mutations = [];
   const ctx = new Proxy({}, { get: (target, key) => target[key] ?? ((...args) => painting.push([key, ...args])) });
   const gl = new Proxy({}, { get: (_, key) => () => key === 'getShaderParameter' || key === 'getProgramParameter' ? true : 0 });
   class Element extends EventTarget {
@@ -22,10 +23,10 @@ function fixture(t) {
       this.classList = { add() {}, remove() {}, toggle() {} };
       this.style = { setProperty: (key, value) => { this.style[key] = value; }, removeProperty: key => { delete this.style[key]; } };
     }
-    set textContent(value) { this.text = value; this.children = []; }
-    get textContent() { return this.children.length ? this.children.map(child => child.textContent).join('') : this.text ?? ''; }
+    set textContent(value) { mutations.push([this, 'text']); this.text = value; this.children = []; }
+    get textContent() { return this.children.length ? this.children.map(child => typeof child === 'string' ? child : child.textContent).join('') : this.text ?? ''; }
     append(...children) { this.children.push(...children); }
-    replaceChildren(...children) { this.children = children; }
+    replaceChildren(...children) { mutations.push([this, 'children']); this.children = children; }
     setAttribute(key, value) { this.attributes[key] = value; }
     removeAttribute(key) { delete this.attributes[key]; }
     getAttribute(key) { return this.attributes[key]; }
@@ -55,7 +56,8 @@ function fixture(t) {
   const state = { settings: { minutes: 45, mode: 'timer', dailyGoalMin: 240 }, active: null };
   let saves = 0, starts = 0, notice = '';
   const noop = () => {};
-  const view = createSessionView({ state, totals: () => ({ amounts: Array(7).fill(0), byKind: { deep: { amounts: Array(7).fill(0) } } }), goalText: () => '',
+  const week = { amounts: Array(7).fill(0), byKind: { deep: { amounts: Array(7).fill(0) } } };
+  const view = createSessionView({ state, totals: () => week, goalText: () => '',
     getSnapshot: () => ({ elapsed: 0, remaining: state.settings.minutes * 60000 }),
     refresh: () => view.renderClock(), recentObjectives: noop, renderMusic: noop, renderYouTube: noop,
     renderSoundControl: noop, renderProgress: noop, renderSoundSettings: noop,
@@ -69,7 +71,7 @@ function fixture(t) {
     Object.assign(event, { key, ...options }); target.dispatchEvent(event);
   }
   function open() { $('clock').dispatchEvent(new Event('click')); return $('clock').querySelector('input'); }
-  return { $, state, view, painting, key, open, get saves() { return saves; }, get starts() { return starts; }, get notice() { return notice; } };
+  return { $, state, view, week, painting, mutations, key, open, get saves() { return saves; }, get starts() { return starts; }, get notice() { return notice; } };
 }
 
 test('direct editor repaints segments and cursor without changing settings before confirmation', t => {
@@ -118,4 +120,29 @@ test('editor stays unavailable during running, paused sessions and stopwatch pre
   }
   f.state.active = null; f.state.settings.mode = 'stopwatch';
   f.view.editDuration(); assert.equal(f.view.isEditing(), false); assert.equal(f.saves, 0);
+});
+
+
+test('unchanged paused clock preserves text and daily summary nodes across repeated refreshes', t => {
+  const f = fixture(t);
+  f.state.active = { phase: 'paused', mode: 'timer', kind: 'deep', targetMs: 2700000 };
+  f.view.renderClock();
+  const targets = ['clock', 'dial-label', 'today-text'].map(f.$);
+  const summary = [...f.$('today-text').children];
+  f.mutations.length = 0;
+  for (let i = 0; i < 120; i++) f.view.renderClock();
+  const counts = targets.map(node => f.mutations.filter(([target]) => target === node).length);
+  console.log('front3: 120 paused refreshes, clock/label/today mutations:', counts);
+  assert.deepEqual(counts, [0, 0, 0]);
+  assert.deepEqual(f.$('today-text').children, summary);
+  f.view.renderClock({ elapsed: 61000, remaining: 2639000 });
+  assert.equal(f.$('clock').textContent, '43:59', 'fresh snapshot is reflected immediately');
+  f.state.active.phase = 'running';
+  f.state.active.kind = 'shallow';
+  f.view.renderClock({ elapsed: 61000, remaining: 2639000 });
+  assert.equal(f.$('dial-label').textContent, 'quedan · superficial');
+  f.week.amounts[6] = 120000; f.week.byKind.deep.amounts[6] = 60000;
+  f.view.renderClock({ elapsed: 61000, remaining: 2639000 });
+  assert.equal(f.$('today-text').textContent, 'Hoy 1 min profundo2 min total');
+  assert.notEqual(f.$('today-text').children[1], summary[1]);
 });

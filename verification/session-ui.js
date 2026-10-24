@@ -20,6 +20,11 @@ try {
   check('Pause exposes the real resume action',deepWork.state.active.phase==='paused'&&$('pause').textContent==='Continuar');
   const paused=deepWork.state.active;$('objective').focus();deepWork.tick();
   check('A paused render keeps the same active block',deepWork.state.active===paused);
+  const mutations = [], observer = new MutationObserver(records => mutations.push(...records));
+  for (const id of ['clock', 'dial-label', 'today-text']) observer.observe($(id), {childList:true,characterData:true,subtree:true});
+  for (let i=0;i<120;i++) deepWork.tick();
+  mutations.push(...observer.takeRecords()); observer.disconnect();
+  check('120 paused clock refreshes preserve clock, label and daily summary DOM',mutations.length===0);
   $('pause').click();check('Resume returns to running',deepWork.state.active.phase==='running');
   $('pause').click();deepWork.state.settings.minutes=original;
   // Calendar preparation must accept the same visible kind selector before Start.

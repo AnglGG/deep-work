@@ -36,7 +36,8 @@ export function createSessionView({
       remaining = snapshot.remaining,
       stopwatch = isStopwatch(activeSession || dialState.settings);
     if (!durationEditor) {
-      $('clock').textContent = stopwatch ? stopwatchText(snapshot.elapsed) : clockText(remaining);
+      const text = stopwatch ? stopwatchText(snapshot.elapsed) : clockText(remaining);
+      if ($('clock').textContent !== text) $('clock').textContent = text;
       $('clock').classList.toggle('long-clock', $('clock').textContent.length > 5);
       $('clock').setAttribute(
         'aria-label',
@@ -74,16 +75,19 @@ export function createSessionView({
     lastProgress = progress;
     $('dial').style.setProperty('--p', String(progress));
     $('head').style.transform = `rotate(${progress * 360}deg)`;
-    $('dial-label').textContent = !activeSession ? (stopwatch ? 'sin límite' : '')
+    let label = !activeSession ? (stopwatch ? 'sin límite' : '')
       : activeSession.phase === 'paused' ? 'en pausa' : stopwatch ? 'transcurrido' : 'quedan';
-    if (activeSession) $('dial-label').textContent += ` · ${workKind(activeSession.kind).label.toLowerCase()}`;
+    if (activeSession) label += ` · ${workKind(activeSession.kind).label.toLowerCase()}`;
+    if ($('dial-label').textContent !== label) $('dial-label').textContent = label;
     $('dial-label').classList.toggle('editable', (!activeSession && !stopwatch) || Boolean(durationEditor));
     const week = totals(),
-      goal = state.settings.dailyGoalMin * 60000;
-    $('today-text').replaceChildren(
+      goal = state.settings.dailyGoalMin * 60000,
+      deepToday = todayDuration(week.byKind.deep.amounts[6]) + ' profundo',
+      totalToday = `${todayDuration(week.amounts[6])} total`;
+    if ($('today-text').textContent !== `Hoy ${deepToday}${totalToday}`) $('today-text').replaceChildren(
       'Hoy ',
-      Object.assign(document.createElement('strong'), { textContent: todayDuration(week.byKind.deep.amounts[6]) + ' profundo' }),
-      Object.assign(document.createElement('span'), { className: 'today-total', textContent: `${todayDuration(week.amounts[6])} total` })
+      Object.assign(document.createElement('strong'), { textContent: deepToday }),
+      Object.assign(document.createElement('span'), { className: 'today-total', textContent: totalToday })
     );
     $('today-bar').parentElement.hidden = $('progress-view').hidden || !$('history-options').open;
     $('today-bar').style.width = `${Math.min(100, (week.byKind.deep.amounts[6] / goal) * 100)}%`;
