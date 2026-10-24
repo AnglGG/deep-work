@@ -9,13 +9,17 @@ extension ActiveSessions {
         guard let durable = storage as? any SessionHistoryStorage else {
             throw HistoryPersistenceFailure.durableStorageRequired
         }
+        let current = active?.id == recordID ? active : saved.first { $0.id == recordID }
+        guard current == before else { throw HistoryPersistenceFailure.staleRecord }
+        let persisted = try storage.load()
+        let expected = persisted.active?.id == recordID ? persisted.active : persisted.records.first { $0.id == recordID }
         let previous = archive()
         do {
             try change()
-            let after = saved.first { $0.id == recordID }
+            let after = active?.id == recordID ? active : saved.first { $0.id == recordID }
             let mutation = SessionHistoryMutation(id: id, operation: operation, before: before,
                                                  after: after, segmentIndex: segmentIndex)
-            try durable.commitHistory(archive(), mutation: mutation)
+            try durable.commitHistory(archive(), mutation: mutation, expectedBefore: expected)
             return mutation
         } catch {
             configuration = previous.configuration

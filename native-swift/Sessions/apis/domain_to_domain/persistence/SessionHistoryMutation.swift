@@ -21,7 +21,14 @@ public enum HistoryPersistenceFailure: Error {
     case durableStorageRequired, invalidMutation, conflictingMutationID, staleRecord, outOfOrderAcknowledgement
 }
 public protocol SessionHistoryStorage: SessionStorage {
-    func commitHistory(_ archive: SessionsArchive, mutation: SessionHistoryMutation) throws
+    // expectedBefore is the persisted precondition, distinct from a recovered logical snapshot.
+    func commitHistory(_ archive: SessionsArchive, mutation: SessionHistoryMutation,
+                       expectedBefore: SessionRecord?) throws
+}
+public extension SessionHistoryStorage {
+    func commitHistory(_ archive: SessionsArchive, mutation: SessionHistoryMutation) throws {
+        try commitHistory(archive, mutation: mutation, expectedBefore: mutation.before)
+    }
 }
 // Only composition/Calendar receives this port; history commands cannot acknowledge effects.
 public protocol SessionHistoryJournal {

@@ -3,7 +3,7 @@ import Foundation
 enum SessionJSON {
     static let recordKeys: Set<String> = ["id", "objective", "kind", "mode", "targetMs", "elapsedMs",
         "checkpointAt", "segments", "since", "startedAt", "phase", "audioPaused", "endedAt", "result",
-        "quality", "interruptions", "segmentBoundary"]
+        "quality", "interruptions", "segmentBoundary", "reviewDraft"]
     static let segmentKeys: Set<String> = ["start", "end", "elapsedMs", "provisionalEnd", "removed"]
     static func prepare(_ original: [String: Any], keys: Set<String>) throws -> [String: Any] {
         var data = original
@@ -38,7 +38,7 @@ enum SessionJSON {
             try JSONSerialization.jsonObject(with: $0) as? [String: Any] ?? [:]
         } ?? [:]
         var value = previous.filter { !keys.contains($0.key) && !CalendarSyncFields.keys.contains($0.key) }
-        value.merge(extras) { _, new in new }
+        value.merge(extras.filter { !keys.contains($0.key) && !CalendarSyncFields.keys.contains($0.key) }) { _, new in new }
         if let metadata = known.removeValue(forKey: "calendarSync") as? [String: Any],
            let fields = metadata["values"] as? [String: Any] {
             value.merge(fields) { _, new in new }

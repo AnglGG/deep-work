@@ -10,8 +10,8 @@ func compatibilityChecks(_ directory: URL) throws {
     let original = sessions.records()[0]
     let originalJSON = try exported(original, store)
     let extras = try original.compatibilityPayload.map(json) ?? [:]
-    try expect(extras["legacyMarker"] as? String == "legacy-review" && extras["reviewDraft"] != nil,
-               "Sessions consumer reads legacyMarker/reviewDraft without Infrastructure decoding")
+    try expect(extras["legacyMarker"] as? String == "legacy-review" && extras["reviewDraft"] == nil && original.reviewDraft == "draft",
+               "Sessions reads typed reviewDraft and opaque legacyMarker without Infrastructure")
     try expect(original.compatibilityPayload != nil, "legacy record carries value payload")
     try sessions.historyTransaction(id: "edit", operation: .edit, recordID: original.id, before: original) {
         sessions.saved[0].objective = "edited"
@@ -23,7 +23,7 @@ func compatibilityChecks(_ directory: URL) throws {
     }
     let edited = sessions.records()[0]
     let value = try exported(edited, store)
-    for key in ["legacyMarker", "reviewDraft", "scalar", "nullExtra", "listExtra"] {
+    for key in ["legacyMarker", "unknownObject", "scalar", "nullExtra", "listExtra"] {
         try expect(NSDictionary(dictionary: [key: value[key]!]).isEqual(to: [key: originalJSON[key]!]),
                    "export preserves record extra \(key)")
     }

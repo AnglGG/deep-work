@@ -27,6 +27,7 @@ public struct SessionRecord: Codable, Equatable, Sendable {
     public internal(set) var phase: String
     public internal(set) var audioPaused: Bool
     public internal(set) var endedAt: String?
+    public internal(set) var reviewDraft: String? = nil
     public internal(set) var result: String?
     public internal(set) var quality: Int?
     public internal(set) var interruptions: Int?

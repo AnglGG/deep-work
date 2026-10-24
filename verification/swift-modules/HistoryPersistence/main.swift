@@ -13,6 +13,10 @@ do {
         try failureChecks(directory.appendingPathComponent("failure"))
         try capabilityChecks(directory.appendingPathComponent("capability"))
         try segmentChecks(directory.appendingPathComponent("segments"))
+        try activeChecks(directory.appendingPathComponent("active"))
+        try draftChecks(directory.appendingPathComponent("draft"))
+        try recoveryChecks(directory.appendingPathComponent("recovery"))
+        try concurrencyChecks(directory.appendingPathComponent("concurrency"))
         let crash = Process()
         crash.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
         crash.arguments = [directory.appendingPathComponent("crash").path, "--crash-after-commit"]

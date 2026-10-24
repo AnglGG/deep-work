@@ -18,7 +18,7 @@ func envelope(_ directory: URL) throws -> [String: Any] {
 func seed(_ directory: URL) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let record: [String: Any] = ["id": "legacy", "elapsedMs": 90000, "quality": 3,
-        "interruptions": 4, "result": "old", "reviewDraft": ["note": "draft", "list": [1, NSNull(), true]],
+        "interruptions": 4, "result": "old", "reviewDraft": "draft", "unknownObject": ["note": "draft", "list": [1, NSNull(), true]],
         "legacyMarker": "legacy-review", "scalar": 42, "nullExtra": NSNull(), "listExtra": ["x", "y"],
         "segments": [["start": "2026-10-24T10:00:00.000Z", "end": "2026-10-24T10:01:30.000Z",
             "elapsedMs": 90000, "provisionalEnd": "old", "removed": true,

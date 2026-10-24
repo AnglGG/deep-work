@@ -10,7 +10,8 @@ extension CompatibleSessionStore: SessionHistoryStorage, SessionRecordExporting 
         return try NSDictionary(dictionary: SessionJSON.encode(left, previous: [:]))
             .isEqual(to: SessionJSON.encode(right, previous: [:]))
     }
-    public func commitHistory(_ archive: SessionsArchive, mutation: SessionHistoryMutation) throws {
+    public func commitHistory(_ archive: SessionsArchive, mutation: SessionHistoryMutation,
+                              expectedBefore: SessionRecord?) throws {
         try document.transaction { next in
             var pending = try HistoryJournal.read(next)
             if let existing = pending.first(where: { $0.id == mutation.id }) {
@@ -20,10 +21,15 @@ extension CompatibleSessionStore: SessionHistoryStorage, SessionRecordExporting 
             guard !mutation.id.isEmpty, let recordID = mutation.before?.id ?? mutation.after?.id,
                   mutation.before?.id == nil || mutation.after?.id == nil || mutation.before?.id == mutation.after?.id
             else { throw HistoryPersistenceFailure.invalidMutation }
-            let raw = next["sessions"] as? [[String: Any]] ?? []
+            let candidates = archive.records + (archive.active.map { [$0] } ?? [])
+            guard Set(candidates.map(\.id)).count == candidates.count else {
+                throw HistoryPersistenceFailure.invalidMutation
+            }
+            let raw = (next["sessions"] as? [[String: Any]] ?? []) +
+                ((next["active"] as? [String: Any]).map { [$0] } ?? [])
             let current = try raw.first { $0["id"] as? String == recordID }.map(SessionJSON.decode)
-            guard try Self.matches(current, mutation.before) else { throw HistoryPersistenceFailure.staleRecord }
-            guard archive.records.first(where: { $0.id == recordID }) == mutation.after,
+            guard try Self.matches(current, expectedBefore) else { throw HistoryPersistenceFailure.staleRecord }
+            guard candidates.first(where: { $0.id == recordID }) == mutation.after,
                   mutation.before != mutation.after else { throw HistoryPersistenceFailure.invalidMutation }
             try Self.write(archive, into: &next)
             pending.append(mutation)

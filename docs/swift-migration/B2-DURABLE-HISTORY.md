@@ -11,7 +11,8 @@ Sessions publica en `apis/domain_to_domain/persistence/SessionHistoryMutation.sw
 - `SessionHistoryMutation(id:operation:before:after:segmentIndex:)`, Codable/Equatable/Sendable.
   Operation: edit, delete, undo, editSegment, deleteSegment. Before/after son registros completos
   opcionales; borrar tiene after nil y restaurar tiene before nil. ID UUID estable por intento.
-- `SessionHistoryStorage: SessionStorage`, `commitHistory(_:mutation:) throws`.
+- `SessionHistoryStorage: SessionStorage`, requisito `commitHistory(_:mutation:expectedBefore:) throws`.
+  Extensión pública `commitHistory(_:mutation:)` usa mutation.before como precondición por defecto.
 - `SessionHistoryJournal.pendingHistoryMutations() throws -> [SessionHistoryMutation]`.
 - `SessionHistoryJournal.acknowledgeHistoryMutation(id:) throws`.
 - `SessionRecordExporting.exportSessionRecords(_:) throws -> Data` (array JSON legacy fiel).
@@ -22,14 +23,15 @@ Historial, dentro de Sessions, reemplaza su transacción ordinaria por:
 let change = try historyTransaction(operation: .delete, recordID: record.id, before: record) {
     saved.remove(at: index)
 }
-changed(change) // AFTER commit. Callback adapta HistoryChange si conserva ese tipo.
+changed(change) // AFTER commit. Callback adapta HistoryChange si conserva ese tipo; B3 usa callback como wake de la cola durable.
 ```
 
 Firma interna completa: `historyTransaction(id: String = UUID().uuidString,
 operation: SessionHistoryMutation.Operation, recordID: String, before: SessionRecord?,
 segmentIndex: Int? = nil, change: () throws -> Void) throws -> SessionHistoryMutation`.
 Para undo: before nil, recordID del recibo y el closure inserta el registro completo.
-La extensión nueva no edita ActiveSessions.swift. Revierte configuración/activo/historial
+La extensión nueva resuelve before/after en saved O active; también soporta saved→active y rechaza IDs duplicados.
+No edita ActiveSessions.swift. Revierte configuración/activo/historial
 ante fallo, incluido fallo real de disco. Falta de SessionHistoryStorage produce
 `durableStorageRequired`, sin fallback a save. Fixtures de Historial deben implementar el puerto.
 
@@ -60,8 +62,16 @@ Archive + append se serializan en la MISMA transaction y el MISMO StateStore at�
 ID ya pendiente con idéntico payload no reaplica archive; conflicto de payload falla.
 Después del ACK el consumidor no vuelve a hacer commit del intento: reintenta reconciliación,
 no una edición de UI. No hay tombstones permanentes ni segunda copia autoritativa del historial.
-Before se compara contra el registro actual: una petición obsoleta falla explícitamente.
+El before suministrado se compara contra el snapshot lógico ACTUAL del dueño (incluida metadata).
+El puerto compara expectedBefore contra el registro persistido dentro del lock: una petición
+obsoleta falla explícitamente. Separar precondición persistida de before lógico cubre B1:
+al abrir, ActiveSessions pausa/repara el activo en memoria antes del siguiente guardado.
+La extensión carga esa precondición ANTES del closure y el puerto la revalida dentro del commit;
+no introduce reglas de recuperación en Infrastructure. Fixtures durables implementan el requisito
+con expectedBefore (no basta implementar sólo la sobrecarga de dos argumentos).
 
+reviewDraft es ahora `String? = nil`, público lectura/set interno en SessionRecord: Sessions posee su semántica.
+SessionJSON lo conserva por nombre y filtra conocidos de previous Y payload para que nil no resucite.
 Cada registro/tramo lleva `compatibilityPayload: Data?` por valor (nil = vacío en nuevos).
 Es opaco, de sólo lectura pública y sin referencias mutables. SessionJSON separa campos
 conocidos/calendario de extras; encode mezcla previous desconocido → payload → campos
@@ -77,8 +87,45 @@ let extras = try record.compatibilityPayload.map {
     try JSONSerialization.jsonObject(with: $0) as! [String: Any]
 } ?? [:]
 let marker = extras["legacyMarker"]
-let draft = extras["reviewDraft"]
+let draft = record.reviewDraft // conocido/tipado; no extra opaco
 ```
 
-`legacyMarker`, `reviewDraft` y extras genéricos se mantienen en el fixture, incluidos
+`legacyMarker` opaco, `reviewDraft` tipado y extras genéricos se mantienen en el fixture, incluidos
 los datos del registro que ya no existe en el raw tras borrar; undo usa el valor completo.
+
+## Guía de conexión de las tres transacciones de Historial
+
+La firma interna historyTransaction no cambia. Mantener el closure de mutación actual.
+
+- HistoryCommands.commit: before es owner.active si index == -1, o owner.saved[index].
+  operation .edit/.delete para registros; con segment usar .deleteSegment si el after
+  marca removed, si no .editSegment. Pasar recordID: before.id y segmentIndex: segment.
+- HistoryCommands.undo: operation .undo; before = owner.saved.first por ID (nil para
+  reinsertar un borrado). NO usar receipt.change.after si quedó obsoleto por metadatos.
+  El closure conserva las reglas existentes de índice/restauración/metadatos.
+- HistoryCommands.undoActive: operation .undo, before: current real ya validado,
+  recordID: current.id y segmentIndex del recibo. Closure owner.active = restored.
+
+Después del retorno exitoso, callback actual puede mantenerse como aviso de cambios:
+B3 drena pendingHistoryMutations en serie; evita reconciliar callback y replay por rutas
+separadas sin ID estable. HistoryChange.restore se corresponde con mutation.operation.undo.
+
+## Evidencia dirigida y alcance
+
+- Build explícito HistoryPersistence + fixture: pasó con módulos reales y StateStore.
+- Reproducción añadida de recuperación B1: falló realmente con staleRecord antes
+  de separar expectedBefore; pasó después, conservando el before lógico en journal.
+- Run `20261024-222319-474509-d6b0a2ef`: unit 221, swift-session 104,
+  HistoryPersistence 63, passed/snapshotUnchanged/sourcesUnchanged true; 68.41 s runner.
+- Añadida sólo prueba de concurrencia; run `20261024-222450-442868-962a23bd`:
+  unit 221 + HistoryPersistence 70, verde, 23.19 s runner. B1 anterior sigue aplicable.
+  El doble intercepta el borde storage y realiza una escritura REAL tras capturar
+  expectedBefore: rechazo bajo lock, rollback memoria, archivo confirmado conservado,
+  journal vacío. Ajustes ajenos intercalados se mezclan sin perderse.
+- Gate antiguo `20261024-221624-317579-62fb8409` interrumpido con SIGINT antes de
+  modificar entradas por active/typed reviewDraft. No acredita versión actual:
+  SessionRecord/SessionJSON/HistoryJournal compartidos invalidan su cobertura.
+- Los fixtures no construyen AppKit, ventanas, motores de audio ni servicios Calendar.
+  Sus flags de ausencia de UI/audio describen ese ejecutable Foundation; no prueban
+  interacción humana ni compensación EventKit. B3 aún debe conectar y demostrar
+  reconciliación durable Calendar→ACK y crashes entre esos pasos.
