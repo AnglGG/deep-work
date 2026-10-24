@@ -4,6 +4,15 @@ const request=(action,extra={})=>deepWork.calendarRequest(action,extra);
 let phase='initial';
 const sync=()=>Promise.race([deepWork.syncCalendar(),wait(8000).then(()=>{throw Error('Sync timeout: '+phase)})]);
 async function until(fn){for(let i=0;i<150&&!fn();i++)await wait(20);check('Operation completes',fn());}
+function adjacentWeekDrag(node,start){
+ const column=node.closest('.schedule-day'),columns=[...column.parentElement.children];
+ const index=columns.indexOf(column),direction=index<columns.length-1?1:-1;
+ const neighbor=columns[index+direction];
+ if(index<0||!neighbor)throw Error('Week drag needs a visible adjacent day');
+ const source=column.getBoundingClientRect(),target=neighbor.getBoundingClientRect();
+ const expectedStart=new Date(start);expectedStart.setDate(expectedStart.getDate()+direction);
+ return {dx:target.left-source.left,expectedStart};
+}
 try {
  deepWork.state.settings.sound='silent';deepWork.state.settings.calendarEnabled=true;
  await deepWork.configureCalendar();
@@ -143,12 +152,14 @@ try {
  // Week dragging can cross days without resizing the window on navigation.
  window.webkit.messageHandlers.verifyLifecycle.postMessage('wide');await wait(160);await deepWork.schedule.setMode('week');
  const draftBefore=Object.values((await request('inspect')).plannedEvents).find(e=>e.title==='Bloque nuevo');
- const column=button('Bloque nuevo').closest('.schedule-day').getBoundingClientRect();
- await dragNode(button('Bloque nuevo'),0,63,column.width);
+ const weekDrag=adjacentWeekDrag(button('Bloque nuevo'),draftBefore.start);
+ await dragNode(button('Bloque nuevo'),0,63,weekDrag.dx);
  const draftAfter=Object.values((await request('inspect')).plannedEvents).find(e=>e.title==='Bloque nuevo');
- const nextDay=new Date(draftBefore.start);nextDay.setDate(nextDay.getDate()+1);
- check('Week pointer move crosses to the adjacent day',Date.parse(draftAfter.start)===+nextDay);
- $('schedule-undo').click();await wait(150);await deepWork.schedule.setMode('day');window.webkit.messageHandlers.verifyLifecycle.postMessage('compact');await wait(160);
+ check('Week pointer move crosses to the adjacent day',Date.parse(draftAfter.start)===+weekDrag.expectedStart&&Date.parse(draftAfter.end)-Date.parse(draftAfter.start)===Date.parse(draftBefore.end)-Date.parse(draftBefore.start));
+ $('schedule-undo').click();await wait(150);
+ const draftRestored=Object.values((await request('inspect')).plannedEvents).find(e=>e.title==='Bloque nuevo');
+ check('Week pointer undo restores the exact original interval',draftRestored.start===draftBefore.start&&draftRestored.end===draftBefore.end);
+ await deepWork.schedule.setMode('day');window.webkit.messageHandlers.verifyLifecycle.postMessage('compact');await wait(160);
  // An active session remains visible from Calendar and History; open interval cannot be edited.
  stored=(await request('inspect')).plannedEvents;
  stored.startBlock={...guests,eventID:'startBlock',seriesID:'startBlock',title:'Bloque para empezar',start:new Date(Date.now()+60000).toISOString(),end:new Date(Date.now()+2760000).toISOString()};
