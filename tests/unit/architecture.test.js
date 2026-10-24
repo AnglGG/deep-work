@@ -207,6 +207,8 @@ test('App owns recurring pulses in poll/tick order and restarts before each load
   assert.doesNotMatch(bridge, /Timer|startClock|clockTimer/);
   assert.match(app, /runtimeClock = RuntimeClock \{ \[weak self\][\s\S]*?self\.playback\.poll\(\)\s+self\.bridge\.tickIfRunning\(\)/);
   assert.match(app, /bridge\.onLoaded = \{[\s\S]*?self\.runtimeClock\.start\(\)\s+self\.verification\?\.run\(/);
+  assert.match(app, /bridge\.onStatus = \{ \[weak self\] info in\s+self\?\.runtimeClock\?\.updateActivity\(running: info\.phase == "running", audioPlaying: info\.audio\)/);
+  assert.match(app, /func finishTermination\(\) \{\s+runtimeClock\.stop\(\)\s+youtube\.destroy\(\)/);
   assert.match(bridge, /didFinish navigation: WKNavigation!\) \{\s+onLoaded\?\(\)\s+\}/);
   assert.match(bridge, /func tickIfRunning\(\) \{\s+guard phase == "running" else \{ return \}\s+tick\(\)\s+\}/);
   assert.match(bridge, /func tick\(\) \{\s+webView\.evaluateJavaScript\("window\.deepWork\?\.tick\(\)"/);

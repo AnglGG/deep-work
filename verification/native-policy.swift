@@ -19,6 +19,52 @@ struct NativePolicyVerification {
         RunLoop.main.run(until: Date().addingTimeInterval(1.15))
         check(pulses == 2, "Stopped clock restarts with one timer")
         clock.stop()
+
+        var running = false, polls = 0, ticks = 0
+        var order: [String] = []
+        let activityClock = RuntimeClock {
+            polls += 1
+            order.append("poll")
+            if running { ticks += 1; order.append("tick") }
+        }
+        activityClock.updateActivity(running: false, audioPlaying: false)
+        activityClock.start()
+        for (name, sessionRunning, audioPlaying) in [
+            ("idle", false, false),
+            ("paused-pauseSound-true", false, false),
+            ("paused-pauseSound-false", false, true),
+            ("running-without-audio", true, false),
+            ("hidden-running", true, true),
+            ("minimized-running", true, true),
+            ("forced-pause", false, false)
+        ] {
+            running = sessionRunning
+            let previousPolls = polls, previousTicks = ticks
+            order = []
+            // Repeated status reports must neither duplicate nor postpone the timer.
+            for _ in 0..<5 {
+                activityClock.updateActivity(running: running, audioPlaying: audioPlaying)
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(1.15))
+            let expectedPolls = running || audioPlaying ? 1 : 0
+            let expectedTicks = running ? 1 : 0
+            check(polls - previousPolls == expectedPolls && ticks - previousTicks == expectedTicks,
+                  "Runtime activity \(name): polls=\(polls - previousPolls), ticks=\(ticks - previousTicks)")
+            check(order == (running ? ["poll", "tick"] : audioPlaying ? ["poll"] : []),
+                  "Runtime activity \(name) preserves poll before effective session tick")
+        }
+        let pausedPolls = polls
+        activityClock.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.15))
+        check(polls == pausedPolls, "Reload while idle does not recreate an unnecessary pulse")
+        running = true
+        activityClock.updateActivity(running: true, audioPlaying: false)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.15))
+        check(polls == pausedPolls + 1, "Session resume restarts the clock without another page load")
+        activityClock.stop()
+        activityClock.updateActivity(running: true, audioPlaying: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(1.15))
+        check(polls == pausedPolls + 1, "Late status cannot restart a stopped lifecycle clock")
     }
 
     @MainActor

@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         bridge.onAppearance = { [weak self] mode in self?.applyAppearance(mode) }
         bridge.onImportRequest = { [weak self] in self?.chooseMusicFiles() }
         bridge.onStatus = { [weak self] info in
+            self?.runtimeClock?.updateActivity(running: info.phase == "running", audioPlaying: info.audio)
             self?.verification?.observeStatus(info)
             self?.statusBar.update(info)
             self?.notch?.update(info)
@@ -169,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return .terminateLater
     }
     func finishTermination() {
+        runtimeClock.stop()
         youtube.destroy()
         NSApp.reply(toApplicationShouldTerminate: true)
     }
