@@ -47,7 +47,7 @@ try{
   check('External changes preserve the original comparison and local outcome',button()&&Object.values(deepWork.state.settings.calendarPlans)[0].outcome==='complete'&&(await inspect()).plannedEvents.priority.title==='Cambio externo');
   check('Result buttons remain above music with no horizontal overflow',$('planning-outcomes').getBoundingClientRect().bottom<$('status-bar').getBoundingClientRect().top&&document.documentElement.scrollWidth<=innerWidth);
   window.webkit.messageHandlers.verifyLifecycle.postMessage('wide');await wait(120);await deepWork.schedule.setMode('week');
-  const weekRows=[...document.querySelectorAll('#schedule-days li')];
+  const weekRows=[...document.querySelectorAll('#schedule-days li[data-actual]')];
   check('Week never treats earlier actual work as overlapping a later nonoverlapping plan',deepWork.schedule.snapshot().mode==='week'&&weekRows.length===2&&weekRows.every(row=>row.style.width.includes('100%')));
   await deepWork.schedule.setMode('day');window.webkit.messageHandlers.verifyLifecycle.postMessage('normal');await wait(80);
   await deepWork.checkpoint();return {passed:true,checks};

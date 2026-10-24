@@ -479,3 +479,21 @@ https://support.google.com/calendar/answer/72143?hl=en&co=GENIE.Platform%3DDeskt
 guardadas en build/calendar-drag-reference/ para la relación visual entre bloque
 y editor. El navegador no permitió abrir una sesión de Google Calendar; las
 capturas históricas no acreditan su interfaz actual en vivo.
+
+
+### Orientación por hora actual, 24/10/2026
+
+Petición de Ángel: localizar la hora actual dentro de Calendario. Se reutiliza
+la geometría de 64 px/h y el primer plano semántico: línea de un píxel, punto
+y etiqueta «Ahora · HH:mm» sobre el día local actual, cruzando ambas columnas
+en Día y solo el día correspondiente en Semana. No usa lima de cumplimiento,
+no captura puntero ni modifica eventos. Cerca de medianoche la etiqueta se
+coloca bajo la línea para respetar el encabezado.
+
+Hoy abre cerca de la hora actual (una hora de contexto previo, limitada por el
+scroll disponible); el botón Hoy vuelve a esa posición. Navegar a otro día
+conserva el inicio habitual a las 08:00. Las actualizaciones del reloj no
+reposicionan el scroll manual. La marca se actualiza por minuto dentro del
+render existente, sin añadir temporizadores ni persistencia. Se conserva el
+editor, rejilla, componentes y paleta aprobados. Referencia: patrón de orientación
+temporal solicitado y calendario existente; no una nueva dirección visual.

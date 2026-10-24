@@ -10,7 +10,7 @@ const time = value => new Date(value).toLocaleTimeString('es', { hour:'2-digit',
 const dayLabel = date => new Date(date).toLocaleDateString('es', { weekday:'short', day:'numeric', month:'short' });
 export function createScheduleView({ state, controller, getQuery, getSyncStatus, getConflicts, resolveSyncConflict, overrideEvent, startEvent, notify, getPlans, onSelectEvent }) {
   let signature = '', selected = null, returnKey = null, dragging = null, scrollRange = '', pendingDelete = false;
-  let draft = null, editingDraft = null;
+  let draft = null, editingDraft = null, nowMarker = null, nowMinute = '';
   const announce = text => { $('schedule-announcement').textContent = text; };
   function closeEditor() { if ($('event-editor').matches(':popover-open')) $('event-editor').hidePopover(); }
   async function resultOf(promise, success = 'Edición guardada. Puedes deshacer con ⌘Z.') {
@@ -51,6 +51,7 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
   }
   function render() {
     if ($('calendar-view').hidden) { cancelDrag(); clearDraft(); return; }
+    updateNow();
     const snapshot = controller.snapshot(), query = getQuery();
     $('schedule-title').textContent = snapshot.mode === 'week'
       ? `${dayLabel(snapshot.range.start)} – ${dayLabel(new Date(Date.parse(snapshot.range.end)-1))}` : dayLabel(snapshot.range.start);
@@ -166,12 +167,29 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
       section.append(list); days.append(section);
     }
     $('schedule-empty').hidden = query.status !== 'ready' || events.some(event => Date.parse(event.end) > Date.parse(snapshot.range.start) && Date.parse(event.start) < rangeEnd);
+    updateNow();
     if (!$('calendar-view').hidden && (scrollRange !== snapshot.range.start || !scrollRange)) {
       scrollRange = snapshot.range.start;
-      $('schedule-scroll').scrollTop = 64*8;
+      const now = new Date(), today = [...days.children].some(day => new Date(day.dataset.date).toDateString() === now.toDateString());
+      $('schedule-scroll').scrollTop = today ? Math.max(0, (now.getHours()+now.getMinutes()/60-1)*64) : 64*8;
     }
     if (focusKey) [...days.querySelectorAll('button')].find(node => node.dataset.occurrenceKey === focusKey)?.focus({preventScroll:true});
     if (editingDraft && $('event-editor').matches(':popover-open')) showDraft(editingDraft);
+  }
+  function updateNow() {
+    const now = new Date(), minute = `${now.toDateString()}:${now.getHours()}:${now.getMinutes()}`;
+    if (minute === nowMinute && nowMarker?.isConnected) return;
+    nowMinute = minute;
+    const day = [...$('schedule-days').children].find(day => new Date(day.dataset.date).toDateString() === now.toDateString());
+    if (!day) { nowMarker?.remove(); nowMarker = null; return; }
+    if (!nowMarker) {
+      nowMarker = document.createElement('li'); nowMarker.className = 'schedule-now';
+      nowMarker.append(document.createElement('span'));
+    }
+    const list = day.querySelector('ul'); if (nowMarker.parentElement !== list) list.append(nowMarker);
+    nowMarker.dataset.nearStart = String(now.getHours() === 0 && now.getMinutes() < 25);
+    nowMarker.style.top = `${(now.getHours()+now.getMinutes()/60)*64}px`;
+    nowMarker.firstElementChild.textContent = `Ahora · ${time(now)}`;
   }
   function creationArea(list, x) { return controller.snapshot().mode !== 'day' || x < list.getBoundingClientRect().left + list.getBoundingClientRect().width / 2; }
   function pointMinute(list, y) { return (y - list.getBoundingClientRect().top) / 64 * 60; }
@@ -236,7 +254,7 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     new ResizeObserver(entries => controller.setWidth(entries[0].contentRect.width >= 720)).observe($('calendar-view'));
     $('schedule-prev').addEventListener('click', () => void controller.navigate(-1));
     $('schedule-next').addEventListener('click', () => void controller.navigate(1));
-    $('schedule-today').addEventListener('click', () => void controller.navigate(0));
+    $('schedule-today').addEventListener('click', () => { scrollRange = ''; void controller.navigate(0); });
     $('schedule-modes').addEventListener('click', event => { if (event.target.dataset.mode) void controller.setMode(event.target.dataset.mode); });
     $('schedule-refresh').addEventListener('click', () => void controller.refresh());
     $('schedule-new').addEventListener('click', () => { const start = new Date(controller.snapshot().range.start); start.setHours(9); openEditor(null, { start:start.toISOString(), end:new Date(+start+3600000).toISOString() }); });

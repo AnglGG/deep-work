@@ -11,7 +11,8 @@ try{
  if(wide){await wait(100);await deepWork.schedule.setMode('week');}
  const button=title=>[...document.querySelectorAll('#schedule-days li>button')].find(node=>node.textContent.includes(title));
  check('No horizontal overflow',document.documentElement.scrollWidth<=innerWidth&&$('calendar-view').scrollWidth<=$('calendar-view').clientWidth);
- check('Timeline opens at working hours',$('schedule-scroll').scrollTop>=400);
+ check('Timeline opens near the current hour',Math.abs($('schedule-scroll').scrollTop-Math.min($('schedule-scroll').scrollHeight-$('schedule-scroll').clientHeight,Math.max(0,(new Date().getHours()+new Date().getMinutes()/60-1)*64)))<3);
+ check('Today has a visible current-time reference',Boolean(document.querySelector('.schedule-now')));
  check('Navigation exposes all three views',[...document.querySelectorAll('.view-selector button')].length===3);
  check('Correct adaptive range',document.querySelectorAll('#schedule-days ul').length===(wide?7:1)&&$('schedule-modes').hidden===!wide);
  if(surface==='editor'||surface==='readonly'){button(surface==='readonly'?events.review.title:events.essay.title).click();await wait(80);

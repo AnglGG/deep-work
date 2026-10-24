@@ -3267,3 +3267,59 @@ y snapshotUnchanged:true, sin entradas modificadas durante ejecución. Una únic
 puerta costosa tras congelar; sin mediciones ni EventKit real. La app instalada
 permanece intacta y no se ha interrumpido la sesión de Ángel. Revisión visual
 previa registrada en build/reviews/calendar-drag-20261024.json.
+
+
+## Hora actual en Calendario — 24/10/2026
+
+Base: 5080310, snapshot build/calendar-now-20261024-baseline.json. Dueño: vista
+de Calendario, estado efímero de marca/minuto y scroll, sin cambios de eventos,
+contratos del puente ni persistencia. Reutiliza render de reloj y geometría de
+64 px/h. Día: ambas columnas; Semana: solo día local actual. Hoy orienta a hora
+actual, actualización de minuto respeta desplazamiento manual.
+
+Reserva del Mac confirmada con procesos globales terminados antes de las apps.
+Se incorporó únicamente el parche autorizado 9eeffd075 como fb8c367: runner.py
+fija LSBackgroundOnly antes de firmar la copia aislada y su test comprueba orden
+y conservación del plist de origen. Sin abb47aa ni RuntimeClock. La evidencia
+de diagnóstico de foco real inicial está en RESULTS del worktree t3-8da69e80
+(desde línea 3227); los informes anteriores se conservan, no se reescriben como
+prueba de ausencia de foco. 14 tests Python dirigidos verdes; 31 tests Node de
+schedule/arquitectura verdes. Cambio de runner transversal: selector invalida
+los grupos afectados, sin reducir cobertura ni reutilizar evidencia antigua
+a través de la nueva frontera de arranque.
+
+Feedback inicial 20261024-161700-583634-dbbe2f83: unit verde192, calendar-ui
+falló tras 30 checks (222 total, 7,22 s). Diagnóstico aislado
+build/calendar-now-diagnose/ reproduce y añade evidencia connected:false: test
+guardaba un nodo antiguo mientras un refresco reemplazaba el DOM. Los gestos
+secuenciales obtienen ahora su nodo/rect actual; conserva la aserción de que un
+refresco DURANTE arrastre no lo reemplaza. Sin debilitar el gesto ni su resultado.
+Segunda pasada 20261024-161829-722847-fccf9ade: unit192 verde, calendar-ui
+falló tras107 checks (299 total,10,26 s): planning-ui contaba todos los li,
+incluida marca horaria. Se acota el selector a filas de evento [data-actual],
+conservando cantidad y comprobación de anchura/no solapamiento.
+
+Feedback final 20261024-161921-321730-bbb4e27f: unit192 + calendar-ui129 verdes,
+321 checks en11,08 s. Capturas dirigidas build/calendar-now-{day,week}-...
+verifican marca visible, sin captura de puntero, actualización por minuto
+simulada y nodo reutilizado, sin overflow, sin activación y outputGain0. Se
+revisaron claro/oscuro en normal/compacto y semana ancha. Primera preparación
+de capturas semanales aún mostraba Día: corregida espera de ResizeObserver y
+añadida aserción explícita del modo; regeneradas ambas. Límites: capturas
+aisladas WKWebView, no instalación, no lector de pantalla real, sin medición.
+
+Impeccable: crítica/audit local sin delegación por AGENTS en
+build/reviews/calendar-now-critique.md; detector fuente conserva seis señales
+preexistentes, no se modifica el resto del sistema. Revisión registrada
+build/reviews/calendar-now-20261024.json. Una única puerta amplia por cambio
+del runner, después de congelar fuentes y corregir los recorridos afectados.
+
+Cierre definitivo: 20261024-162115-932791-f8cae6c3, 3576 checks ejecutados
+en 507,67 s, 26 grupos renovados y calendar-ui conservado desde quick final.
+deliveryReady:true, missingGroups vacío, passed/sourcesUnchanged/
+snapshotUnchanged:true. 187 informes con campo de activación contrastados
+con becameActive:false. Firma estricta y todos los recursos web del bundle
+contrastados con fuentes actuales. Sin entradas editadas durante la puerta,
+sin repetirla. Instalada intacta; sesión personal no interrumpida. Los tiempos
+son del runner y no acreditan rendimiento ni ahorro. Retrabajo: dos selectores
+de tests antiguos y preparación de capturas, sin cambio de persistencia.

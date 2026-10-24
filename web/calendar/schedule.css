@@ -67,3 +67,8 @@ body[data-view=calendar] .app{max-width:none}
 #event-feedback:empty{display:none}
 #event-editor ::selection{background:var(--fg);color:var(--bg)}
 @media(max-width:480px){#calendar-view{padding-top:8px;gap:8px}#calendar-view h1{font-size:15px}#calendar-view .schedule-tools{gap:4px}#calendar-view .schedule-tools>button{padding:0 8px}}
+
+#calendar-view .schedule-events .schedule-now{left:0;right:0;min-height:0;height:1px;border:0;border-radius:0;background:var(--fg);color:var(--fg);overflow:visible;pointer-events:none;z-index:3}
+#calendar-view .schedule-now::before{content:'';position:absolute;left:-3px;top:-3px;width:7px;height:7px;border-radius:50%;background:var(--fg)}
+#calendar-view .schedule-now>span{position:absolute;right:4px;bottom:4px;padding:2px 5px;font-size:12px;line-height:1.4;font-weight:500;font-variant-numeric:tabular-nums;background:var(--bg);color:var(--fg);white-space:nowrap}
+#calendar-view .schedule-now[data-near-start=true]>span{bottom:auto;top:4px}
