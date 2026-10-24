@@ -20,18 +20,28 @@ como historial; sus APIs y valoraciones no describen necesariamente la versión 
 | Persistencia | `state/store.js`: loadState, persist, storageResult | Normalización inicial y documento persistido completo | Acuses FIFO, mismo formato JSON y recuperación existente |
 | Acceso al estado | `state/access.js`: createStateAccess | Define permisos por dueño; no guarda ni ejecuta efectos | Vistas de solo lectura, puertos de escritura acotados para acciones |
 
-### Reloj nativo — extracción preparatoria, 24/10/2026
+### Reloj nativo — actividad y pulsos, 24/10/2026
 
-`native/App/RuntimeClock.swift` posee exclusivamente `Timer?` y el pulso inyectado.
+`native/App/RuntimeClock.swift` posee `Timer?`, la actividad y el pulso inyectado.
 `start()` sustituye el temporizador anterior (también al recargar); `stop()` invalida
 y libera, incluso repetido. Conserva 1 s en `RunLoop.main.common` para ventanas
 ocultas. AppDelegate conecta `playback.poll()` seguido de `bridge.tickIfRunning()`
-y arranca en cada `onLoaded`, antes de la verificación. El poll continúa en pausa.
+y arranca en cada `onLoaded`, antes de la verificación. `NativeStatus` actualiza
+la actividad: RuntimeClock invalida su Timer cuando no hay sesión en marcha ni
+audio, y lo reinicia al volver cualquiera de ellos. La pausa con audio conserva
+el pulso; sin audio lo suspende. Hasta el primer status conserva el pulso inicial.
 WebBridge conserva phase y transporte: `tickIfRunning()` exige running; `tick()`
 manual permanece incondicional. No cambian suspensión, cierre, checkpoint, fin,
 protocolo ni estado persistido. Composición conserva invalidación transversal.
 Contrato: temporizador real en `native-policy`, guarda de cableado/orden en
 `architecture.test.js`, ticks ocultos/pausa/manual en `stopwatch` y ciclo en `core`.
+
+### Presentación de Sesión — 24/10/2026
+
+`session/session-view.js` compara el texto antes de escribir clock, dial-label y
+today-text. Conserva los nodos y la estructura del resumen diario si no cambia;
+no cambia el cálculo del tiempo, frecuencia de ticks ni acciones de Sesión.
+`session-ui` comprueba las mutaciones DOM durante ticks en pausa.
 
 ### Calendario F4 — mapa vigente de edición, 23/10/2026
 
@@ -62,6 +72,10 @@ No se recalculan vistas de calendario ocultas ni se anima en reposo.
   upcoming/preparación, agenda hoy/mañana y schedule/rango visible. Las notificaciones
   del almacén releen las tres solo si fueron solicitadas; las dos primeras nunca
   reciben la semana de la pestaña. No retiene objetos EventKit entre solicitudes.
+  Un sync limpio reutiliza la lectura satisfactoria de preparación hecha por
+  configuración. Los intentos de guardar/borrar y las lecturas fallidas conservan
+  el refresco final original. No cambia el orden de configuración, agenda/schedule,
+  la revalidación de inicio, el refresco periódico ni las notificaciones nativas.
 - `session/segment-actions.js`: dueño de edición de intervalos cerrados, objetivo,
   tiempo efectivo y tombstones `removed`. Persiste con rollback antes de sincronizar;
   su Deshacer conserva las referencias escritas más recientes. No importa Calendario.
@@ -243,6 +257,16 @@ o ante estado/protocolo/composición/herramientas desconocidas, se amplía hasta
 | `StatusBar/`, `Notch/` | Presentación nativa de NativeStatus y emisión de Command; estado visual encapsulado |
 | `Protocol/` | Vocabulario, solicitudes y snapshots compartidos con JS |
 | `Verification/` | Adaptadores y runtime aislados; ningún dominio depende de estos tipos |
+
+`YouTubePlayer` conserva el contrato de snapshot: para vídeo individual omite
+getPlaylist/getPlaylistIndex porque la selección nativa suministra lista e índice;
+las listas mantienen lectura en vivo. No cambia frecuencia de sondeo ni
+configuración audiovisual. El controller deduplica snapshots periódicos; una
+petición pendiente garantiza la siguiente publicación incluso sin cambios, también
+si comparte un sondeo en curso. `sound.js` persiste el parche de índice, tiempo y
+shuffle solo cuando algún valor cambia, conservando las fronteras de guardado.
+Estos cambios reducen operaciones redundantes comprobadas; CPU/energía y batería
+siguen sin medir.
 
 Los motores, el renderer del dial y el notch ya encapsulaban su estado. Se revisan
 como unidades completas; repartir sus detalles en más archivos no aportaría por sí

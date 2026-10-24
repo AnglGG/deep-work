@@ -3748,3 +3748,72 @@ Fallos originales íntegros (run 20261024-163257-272188-8d1e78f3):
   "elapsedSeconds": 121.58844929200131
 }
 ```
+
+
+### CPU/energía — integración documental de frentes 1–5, 24/10/2026
+
+Base conjunta `bdd95e4`: frentes integrados `db03163` (1), `9f10910` +
+`e33d521` (2), `a51d71e` (3), `bdd95e4` (4) y `d3b8ed7` (5).
+Cierre documental por Sol, sin delegación. Fuente: TEXTOS-DOCS.md,
+[informe-front1.md](/Users/angelgallegogueto/Developer/deepwork-energy-coord/informe-front1.md)
+y [front4/INFORME.md](/Users/angelgallegogueto/Developer/deepwork-energy-coord/front4/INFORME.md).
+Los commits originales de cada worktree pueden diferir del cherry-pick en main:
+front4 `78b3798` corresponde a `bdd95e4`. El mapa vigente de ARCHITECTURE sustituye
+la descripción preparatoria del reloj siempre activo por su política actual.
+Los textos propuestos coinciden con el código integrado; se explicita que pausa
+con audio conserva pulsos y que el reloj arranca antes del primer status.
+
+| Alcance | Evidencia determinista y primer recorrido | Verificación de origen / tiempo runner | Repeticiones y límites |
+|---|---|---|---|
+| 1 · Getters IFrame | 120 sondeos de vídeo individual en reproducción y pausa: 960→720 getters, consultas descartadas 240→0; snapshots normalizados iguales. Lista 960→960 | Quick 301 checks/32,11 s; YouTube/shuffle/apariencia 566/82,25 s; entrega 3246/541,84 s | Sin reintentos funcionales; JS literal con doble IFrame, no servicio real |
+| 2 · Publicaciones y persistencia YouTube | front2-r2 reproduce la confirmación perdida y pasa de 0→1 acuses; pausa estable, 12 sondeos: 0 publicaciones y 0 escrituras | Preparación 56,16 s; entrega 443,56 s | La corrección conserva el acuse incluso al compartir un poll periódico; deduplicar no permite perder respuestas |
+| 3 · Texto de Sesión | 120 ticks en pausa: 0 mutaciones DOM, observadas con MutationObserver en session-ui.js | Regresión WKWebView en session-ui | No cambia cálculo/frecuencia del reloj; no mide GPU |
+| 4 · Sync limpio de Calendario | Fixtures reales de cliente/ledger/Sesión: preparación 2→1 consultas, callbacks 5→3, persistencias 1→1; guardar/reintentar intactos. Cinco minutos de reposo: 5 polls + 1 aviso externo, sin cambio | 18 dirigidas verdes; preparación 2146/222,50 s; entrega 456/75,52 s | Alternativa que retiraba lectura previa a escrituras rechazada por inicio con status loading, reproducido A/B y retirada; final conserva el orden original |
+| 5 · RuntimeClock | Reposo y pausa sin audio: 1→0 pulsos/s; pausa con audio: 1→1. Sesión activa conserva poll y tick | Política determinista nativa y recorridos aislados | Conserva pulsos ocultos y tick manual; no demuestra ahorro energético |
+
+Frente 1: entrega de origen
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-41fb611f/verification/runtime/20261024-165744-917748-7329a067/delivery.json`.
+Frente 4: preparación
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-590976a8/verification/runtime/20261024-174415-514228-dc8c9c90/summary.json`
+y entrega `20261024-174845-229135-282fa606/delivery.json` del mismo runtime.
+Ambas entregas de origen tienen deliveryReady:true, missingGroups:[] y summary
+passed/snapshotUnchanged/sourcesUnchanged:true. Son evidencia de sus entradas,
+no acreditan por sí solas la combinación final. Tiempos del runner; los grupos
+pueden solaparse y no se suman. Implementación, espera y retrabajo no tienen
+cronómetros independientes; retrabajo posterior a entregar no evaluado.
+
+Contrato preservado: YouTubePlayer posee el adaptador; controller/cola poseen
+reproducción/restauración y publicación; Sonido conserva preferencias. SessionView
+representa y RuntimeClock posee el Timer conectado por AppDelegate. CalendarClient
+conserva tres consultas/revisiones independientes y ledger conserva metadatos de
+sincronización. Sin cambios de API, formato persistido, diseño ni permisos.
+
+La puerta conjunta es `zsh scripts/check.sh` sin flags, bajo reserva exclusiva
+`/tmp/deepwork-heavy.lock`; su recibo y desglose se entregan en el informe de cierre.
+El selector valida hashes/entorno y conserva únicamente grupos verdes aplicables.
+La intermitencia histórica del timeout de notch-snapshots sigue abierta: una
+repetición verde no demostraría su causa. Sin CPU/energía medidos ni afirmación
+de ahorro de batería. Los stubs no acreditan YouTube/EventKit reales. Sin push,
+instalación, apertura de app instalada, datos personales ni cambios de permisos.
+Ventana compartida de consumo desde 2026-10-24T16:52:29Z, no atribuible a este
+cierre individual; responsable del medidor: Sol, salida acordada
+`/Users/angelgallegogueto/Developer/deepwork-energy-coord/usage-cierre.json`.
+
+Preparación de la combinación final: retorno 0, run
+`20261024-175437-125830-3b523bcd`, 3091 checks, 281,97 s de runner.
+Selección explícita de los grupos rápidos/visuales pendientes según el plan de
+cobertura: unit, appearance, youtube-appearance, dial-appearance,
+stopwatch-appearance, custom-ready, youtube-library, calendar-appearance,
+session-ui, sound-ui, calendar-ui y native-policy. Conservadas 17 fuentes de
+informes con snapshots íntegros y entorno compatible mediante enlaces de solo
+lectura; procedencia y hashes en `build/energy-close/reused-evidence.json`.
+El selector solo aceptó inicialmente appearance-choice, progress-ui, native-audio
+y notch-snapshots para la combinación. No se forzó suite completa.
+Revisión del diff y cinco PNG afectados sin recortes/superposiciones nuevas
+observados; atestación `build/reviews/energy-close-20261024.json`.
+La primera orden de reserva fue rechazada antes de ejecutarse por usar rm -f;
+se sustituyó por unlink(owner)/rmdir en finally, sin tocar la política de pruebas.
+Log de preparación: `build/energy-close/prepare.log`; log de la puerta posterior:
+`build/energy-close/delivery.log`. No hubo correcciones de producción ni reintentos
+en preparación. Los dos archivos documentales quedan fuera del inventario de
+verificación; registrar este cierre no invalida los grupos verdes anteriores.
