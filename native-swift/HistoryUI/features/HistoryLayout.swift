@@ -36,11 +36,21 @@ extension HistoryScreen {
             content.addSubview(row); y += row.rowHeight
         }
         if records.count > limit {
-            button("Ver anteriores", id: "history-more", y: y) { [weak self] in self?.limit += 20; self?.refresh() }; y += 36
+            button("Ver anteriores", id: "history-more", y: y) { [weak self] in guard let self else { return }
+                let previous = self.limit; self.limit += 20; self.refresh()
+                if records.indices.contains(previous),
+                   let control = self.findControl(NSUserInterfaceItemIdentifier("delete-" + records[previous].id), in: self.content) {
+                    control.scrollToVisible(control.bounds); self.window?.makeFirstResponder(control)
+                } }; y += 36
         }
         if !message.isEmpty { label(message, y: y, height: 36); y += 40 }
         if receipt != nil { button("Deshacer", id: "history-undo", y: y) { [weak self] in self?.undo() }; y += 36 }
         content.frame.size.height = max(bounds.height, y + 20)
+    }
+    func findControl(_ id: NSUserInterfaceItemIdentifier, in view: NSView) -> NSView? {
+        if view.identifier == id { return view }
+        for child in view.subviews { if let found = findControl(id, in: child) { return found } }
+        return nil
     }
     func buildError() {
         label(message, y: 28, height: 44)

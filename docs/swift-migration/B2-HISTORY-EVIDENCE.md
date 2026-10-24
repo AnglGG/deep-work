@@ -146,6 +146,16 @@ tooling y calendario, sin modificar sus informes.
   La métrica de diferencia no acredita paridad por sí sola; chrome de Shell queda
   fuera del host, con pequeñas diferencias propias de rasterización/control nativo.
 
+- `verification/runtime/20261024-223201-514736-09d28a0c`: swift-session B1,
+  104 checks verdes (55.93 s), por dependencia del proveedor Sessions modificado.
+- Revisión de teclado detectó pérdida de foco al repintar popup/periodo/meta.
+  Se restaura por identificador tras éxito/fallo; Ver anteriores desplaza y enfoca
+  el primer control nuevo. `20261024-223310-782447-dc3b69bd`: unit 224 + Historial
+  107 verdes (55.94 s). La matriz de objetivos añadió el mismo foco real de Semana
+  presente en legacy; `20261024-223456-506735-c0f8134c`: unit 224 + Historial 111
+  verdes (65.60 s). Solo estos cambios invalidaron su grupo; sin repetir verdes
+  independientes. Revisadas las capturas finales, incluido foco claro/oscuro.
+
 ## Límites de integración
 
 Queda a B3 conectar wake + replay serial del journal al ledger de Calendario y

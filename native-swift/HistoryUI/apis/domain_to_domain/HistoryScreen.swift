@@ -47,10 +47,14 @@ public final class HistoryScreen: NSView {
         needsDisplay = true
     }
     @discardableResult func perform(_ action: () throws -> Void) -> Bool {
-        do { try action(); message = ""; changed(); refresh(); return true }
+        let focused = (window?.firstResponder as? NSView)?.identifier
+        func restoreFocus() {
+            if let focused, let control = findControl(focused, in: content) { window?.makeFirstResponder(control) }
+        }
+        do { try action(); message = ""; changed(); refresh(); restoreFocus(); return true }
         catch {
             message = "No se ha podido guardar. Mantén la app abierta."
-            notice(message, nil); refresh(); return false
+            notice(message, nil); refresh(); restoreFocus(); return false
         }
     }
     public override func layout() {

@@ -34,6 +34,8 @@ func referenceChecks(_ root: URL, _ checks: Checks) throws {
                 }
                 if state == "history-objectives", let scroll = screen.subviews.first as? NSScrollView,
                    let heading = scroll.documentView?.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == "Por objetivo" }) {
+                    window.makeFirstResponder(find(screen, "period-week"))
+                    try checks.expect(name + " reference objective state includes actual keyboard focus", window.firstResponder === find(screen, "period-week"))
                     scroll.contentView.scroll(to: NSPoint(x: 0, y: heading.frame.minY - 7))
                 }
                 let png = root.appendingPathComponent(name + "-reference-" + state + ".png")
