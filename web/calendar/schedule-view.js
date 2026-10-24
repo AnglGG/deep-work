@@ -1,5 +1,5 @@
 import { $ } from '../shared/dom.js';
-import { scheduleEvents, readOnlyReason, movedFields, mutationReason } from './schedule.js';
+import { scheduleEvents, readOnlyReason, movedFields, mutationReason, selectedInterval } from './schedule.js';
 import { outcomeLabels, planKey } from './planning.js';
 import { eventWorkKind } from './calendar.js';
 import { recordFormat } from '../shared/format.js';
@@ -10,6 +10,7 @@ const time = value => new Date(value).toLocaleTimeString('es', { hour:'2-digit',
 const dayLabel = date => new Date(date).toLocaleDateString('es', { weekday:'short', day:'numeric', month:'short' });
 export function createScheduleView({ state, controller, getQuery, getSyncStatus, getConflicts, resolveSyncConflict, overrideEvent, startEvent, notify, getPlans, onSelectEvent }) {
   let signature = '', selected = null, returnKey = null, dragging = null, scrollRange = '', pendingDelete = false;
+  let draft = null, editingDraft = null;
   const announce = text => { $('schedule-announcement').textContent = text; };
   function closeEditor() { if ($('event-editor').matches(':popover-open')) $('event-editor').hidePopover(); }
   async function resultOf(promise, success = 'Edición guardada. Puedes deshacer con ⌘Z.') {
@@ -39,6 +40,8 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     $('event-start-block').disabled = Boolean(state.active) || event?.kind === 'hidden' || event?.localPlan || getQuery().status !== 'ready';
     $('event-feedback').textContent = state.active && !event?.segment ? 'Termina la sesión actual para empezar otro bloque.' : '';
     onSelectEvent(event || { segment: true });
+    if (event) clearDraft();
+    editorRange();
     $('event-editor').showPopover();
     (readOnly ? $('event-close') : $('event-title')).focus({ preventScroll:true });
   }
@@ -47,7 +50,7 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     else void resultOf(controller.mutate(event, fields));
   }
   function render() {
-    if ($('calendar-view').hidden) return;
+    if ($('calendar-view').hidden) { cancelDrag(); clearDraft(); return; }
     const snapshot = controller.snapshot(), query = getQuery();
     $('schedule-title').textContent = snapshot.mode === 'week'
       ? `${dayLabel(snapshot.range.start)} – ${dayLabel(new Date(Date.parse(snapshot.range.end)-1))}` : dayLabel(snapshot.range.start);
@@ -70,6 +73,8 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
       ...actual.map(event => ({ ...event, outcome: plans.find(plan => plan.records.some(record => record.id === event.sessionID))?.outcome }))]
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
     const next = JSON.stringify([events, snapshot.range, snapshot.mode, query.status]);
+    if (dragging && dragging.range !== snapshot.range.start) cancelDrag();
+    if (dragging) return; // Keep the pointer's list stable during a source refresh.
     if (next === signature) return;
     signature = next;
     const focusKey = document.activeElement?.dataset.occurrenceKey;
@@ -148,8 +153,10 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
         }
         list.append(row);
       }
-      list.addEventListener('dblclick', pointer => { if (pointer.target !== list) return; openEditor(null, newFields(list, pointer.clientY)); });
       list.addEventListener('pointerdown', pointer => { if (pointer.target === list) beginDrag(pointer, null, list, list, 'create'); });
+      list.addEventListener('pointermove', pointer => {
+        if (pointer.target === list && !dragging) list.style.cursor = creationArea(list, pointer.clientX) ? 'crosshair' : 'default';
+      });
       section.append(heading);
       if (snapshot.mode === 'day') {
         const labels = document.createElement('div'); labels.className = 'schedule-column-labels';
@@ -164,27 +171,67 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
       $('schedule-scroll').scrollTop = 64*8;
     }
     if (focusKey) [...days.querySelectorAll('button')].find(node => node.dataset.occurrenceKey === focusKey)?.focus({preventScroll:true});
+    if (editingDraft && $('event-editor').matches(':popover-open')) showDraft(editingDraft);
   }
+  function creationArea(list, x) { return controller.snapshot().mode !== 'day' || x < list.getBoundingClientRect().left + list.getBoundingClientRect().width / 2; }
+  function pointMinute(list, y) { return (y - list.getBoundingClientRect().top) / 64 * 60; }
   function newFields(list, y) {
-    const date = new Date(list.parentElement.dataset.date), minute = Math.max(0, Math.min(1410, Math.round((y-list.getBoundingClientRect().top)/64*60/5)*5));
-    date.setMinutes(minute); return { title:'', start:date.toISOString(), end:new Date(+date+1800000).toISOString() };
+    return selectedInterval(list.parentElement.dataset.date, pointMinute(list, y));
+  }
+  function clearDraft() { draft?.remove(); draft = null; editingDraft = null; }
+  function showDraft(fields, event = null) {
+    const start = new Date(fields.start), end = new Date(fields.end);
+    const day = [...$('schedule-days').children].find(node => {
+      const from = new Date(node.dataset.date), to = new Date(from); to.setDate(to.getDate()+1);
+      return +start >= +from && +start < +to;
+    });
+    if (!day || !(+end > +start)) { draft?.remove(); draft = null; return; }
+    const list = day.querySelector('ul'), midnight = new Date(day.dataset.date), next = new Date(midnight); next.setDate(next.getDate()+1);
+    if (!draft) {
+      draft = document.createElement('li'); draft.className = 'schedule-selection'; draft.setAttribute('aria-hidden','true');
+      const label = document.createElement('span'); label.className = 'schedule-selection-label'; draft.append(label);
+    }
+    if (draft.parentElement !== list) list.append(draft);
+    const height = (+new Date(Math.min(+end,+next)) - +start) / 3600000 * 64;
+    draft.style.top = `${(start.getHours()*60 + start.getMinutes())/60*64}px`; draft.style.height = `${height}px`;
+    const comparison = controller.snapshot().mode === 'day';
+    draft.style.left = comparison && event?.segment ? 'calc(50% + 2px)' : '2px';
+    draft.style.width = comparison ? 'calc(50% - 4px)' : 'calc(100% - 4px)';
+    draft.dataset.short = String(height < 45);
+    draft.firstElementChild.textContent = `${time(fields.start)}–${time(fields.end)} · ${recordFormat(+end - +start)}`;
+  }
+  function editorRange() {
+    const start = Date.parse($('event-start').value), end = Date.parse($('event-end').value);
+    if (!Number.isFinite(start) || !(end > start)) {
+      $('event-range').textContent = 'Elige un inicio y un final posterior.';
+      if (!selected) clearDraft();
+      return;
+    }
+    const fields = { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
+    $('event-range').textContent = `${dayLabel(start)} · ${time(start)}–${time(end)} · ${recordFormat(end-start)}`;
+    if (!selected) { editingDraft = fields; showDraft(fields); }
   }
   function beginDrag(pointer, event, list, node, edge) {
     if (pointer.button !== 0 || controller.snapshot().busy || getQuery().status !== 'ready' || event && readOnlyReason(event)) return;
+    if (!event && !creationArea(list, pointer.clientX)) return;
     if (pointer.target.closest('.event-handle')) pointer.stopPropagation();
-    dragging = { id:pointer.pointerId, event, list, node, edge, x:pointer.clientX, y:pointer.clientY, fields:event || newFields(list,pointer.clientY), moved:false };
+    dragging = { id:pointer.pointerId, event, list, node, edge, x:pointer.clientX, y:pointer.clientY, fields:event || newFields(list,pointer.clientY), moved:false, range:controller.snapshot().range.start };
+    if (!event) showDraft(dragging.fields);
     if (pointer.isTrusted) node.setPointerCapture(pointer.pointerId);
   }
   function cancelDrag() {
     if (!dragging) return;
-    dragging.node.classList.remove('is-dragging'); $('schedule-drag-preview').hidden = true;
-    dragging = null;
+    const previous = dragging; dragging = null;
+    previous.node.classList.remove('is-dragging'); clearDraft();
+    if (previous.node.hasPointerCapture(previous.id)) previous.node.releasePointerCapture(previous.id);
   }
   function requestDelete() {
     const reason = mutationReason(selected, { deleting:true });
     if (reason) { announce(reason); $('event-feedback').textContent = reason; return; }
     pendingDelete = true; $('event-delete-confirm').hidden = false; $('event-delete-confirm').querySelector('button').focus(); }
   function bind() {
+    const range = document.createElement('p'); range.id = 'event-range'; range.setAttribute('role','status'); $('event-reason').before(range);
+    for (const id of ['event-start','event-end']) $(id).addEventListener('input', editorRange);
     $('event-scope').querySelector('[value="futureEvents"]')?.remove();
     new ResizeObserver(entries => controller.setWidth(entries[0].contentRect.width >= 720)).observe($('calendar-view'));
     $('schedule-prev').addEventListener('click', () => void controller.navigate(-1));
@@ -196,6 +243,7 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     $('schedule-undo').addEventListener('click', () => void resultOf(controller.undoLast(), 'Edición deshecha.'));
     $('event-close').addEventListener('click', closeEditor);
     $('event-editor').addEventListener('toggle', event => { if (event.newState === 'closed') {
+      if (!$('event-editor').matches(':popover-open') && !dragging) clearDraft();
       const target = [...$('schedule-days').querySelectorAll('button')].find(node => node.dataset.occurrenceKey === returnKey);
       (target || $('schedule-new')).focus({preventScroll:true});
     } });
@@ -218,9 +266,12 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     });
     document.addEventListener('pointermove', pointer => {
       const drag = dragging; if (!drag || drag.id !== pointer.pointerId || Math.hypot(pointer.clientX-drag.x,pointer.clientY-drag.y)<5 && !drag.moved) return;
-      drag.moved = true; drag.node.classList.add('is-dragging');
+      drag.moved = true; if (drag.event) drag.node.classList.add('is-dragging');
       const delta = Math.round((pointer.clientY-drag.y)/64*60/5)*5;
-      if (drag.edge === 'create') { const end = newFields(drag.list,pointer.clientY).start; drag.next = { ...drag.fields, start:Date.parse(end)<Date.parse(drag.fields.start)?end:drag.fields.start, end:Date.parse(end)>Date.parse(drag.fields.start)?end:drag.fields.end }; }
+      if (drag.edge === 'create') {
+        const anchor = new Date(drag.fields.start);
+        drag.next = selectedInterval(drag.list.parentElement.dataset.date, anchor.getHours()*60+anchor.getMinutes(), pointMinute(drag.list,pointer.clientY));
+      }
       else {
         drag.next = movedFields(drag.event,delta,drag.edge === 'end');
         if (drag.edge === 'start') drag.next.end = drag.event.end;
@@ -232,7 +283,7 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
           }
         }
       }
-      $('schedule-drag-preview').hidden = false; $('schedule-drag-preview').textContent = `${time(drag.next.start)}–${time(drag.next.end)}`;
+      showDraft(drag.next, drag.event);
       pointer.preventDefault();
     });
     document.addEventListener('pointerup', pointer => {
@@ -240,7 +291,8 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
       const moved = drag.moved, next = drag.next;
       if (moved) { drag.node.dataset.dragged = 'true'; setTimeout(() => delete drag.node.dataset.dragged, 0); }
       cancelDrag();
-      if (!moved || !next) return;
+      if (!moved) { if (!drag.event) openEditor(null, drag.fields); return; }
+      if (!next) return;
       if (Date.parse(next.end) <= Date.parse(next.start)) { announce('El final debe ser posterior al inicio.'); return; }
       if (!drag.event) openEditor(null,next); else editOrAsk(drag.event,next);
     });

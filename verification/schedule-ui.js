@@ -37,6 +37,32 @@ try {
  check('Deleting and undo preserve invited occurrence',(await request('inspect')).plannedEvents.guests.title===guests.title);
  // Create by dragging a gap; dispatches DOM PointerEvents without taking host input.
  const list=document.querySelector('#schedule-days ul'),box=list.getBoundingClientRect(),y=box.top+64*14;
+ const plansBeforeDraft=JSON.stringify((await request('inspect')).plannedEvents);
+ function pointer(type,id,x,y){return new PointerEvent(type,{pointerId:id,button:0,clientX:x,clientY:y,bubbles:true});}
+ list.dispatchEvent(pointer('pointerdown',41,box.left+20,y));
+ check('A click immediately paints its prospective interval',Boolean(document.querySelector('.schedule-selection')));
+ document.dispatchEvent(pointer('pointerup',41,box.left+20,y));await wait(30);
+ check('Single click opens the title and a visible thirty-minute draft',$('event-editor').matches(':popover-open')&&document.querySelector('.schedule-selection')&&Date.parse($('event-end').value)-Date.parse($('event-start').value)===1800000);
+ $('event-close').click();await wait(30);
+ check('Cancel removes the draft without creating an event',!document.querySelector('.schedule-selection')&&JSON.stringify((await request('inspect')).plannedEvents)===plansBeforeDraft);
+ list.dispatchEvent(pointer('pointerdown',42,box.left+20,y));
+ document.dispatchEvent(pointer('pointermove',42,box.left+20,y+96));
+ const ghost=document.querySelector('.schedule-selection');
+ check('Dragging draws the exact visible start and end on the grid',ghost&&Math.abs(parseFloat(ghost.style.top)-14*64)<1&&Math.abs(parseFloat(ghost.style.height)-96)<1&&ghost.textContent.includes('1 h 30'));
+ await deepWork.schedule.refresh();
+ check('A source refresh cannot replace the captured list while dragging',list.isConnected&&document.querySelector('.schedule-selection')===ghost);
+ document.dispatchEvent(pointer('pointerup',42,box.left+20,y+96));await wait(30);
+ check('The selected interval stays visible after release',Boolean(document.querySelector('.schedule-selection'))&&$('event-range').textContent.includes('1 h 30'));
+ const initialEnd=$('event-end').value;$('event-end').value=initialEnd.slice(0,11)+'16:00';$('event-end').dispatchEvent(new Event('input'));
+ check('Editing time updates the visual range without saving',Math.abs(parseFloat(document.querySelector('.schedule-selection').style.height)-128)<1&&JSON.stringify((await request('inspect')).plannedEvents)===plansBeforeDraft);
+ $('event-close').click();await wait(30);
+ list.dispatchEvent(pointer('pointerdown',43,box.left+20,y+64));document.dispatchEvent(pointer('pointermove',43,box.left+20,y+32));document.dispatchEvent(pointer('pointerup',43,box.left+20,y+32));await wait(30);
+ check('Dragging upward ends at the initial anchor rather than adding an extra thirty minutes',Date.parse($('event-end').value)-Date.parse($('event-start').value)===1800000&&$('event-end').value.endsWith('15:00'));
+ $('event-close').click();await wait(30);
+ list.dispatchEvent(pointer('pointerdown',44,box.left+20,y));document.dispatchEvent(pointer('pointermove',44,box.left+20,y+32));document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));document.dispatchEvent(pointer('pointerup',44,box.left+20,y+32));
+ check('Escape cancels a selection without opening the editor',!document.querySelector('.schedule-selection')&&!$('event-editor').matches(':popover-open'));
+ list.dispatchEvent(pointer('pointerdown',45,box.left+box.width*.75,y));document.dispatchEvent(pointer('pointerup',45,box.left+box.width*.75,y));
+ check('Blank Realizado never creates a planned event',!$('event-editor').matches(':popover-open')&&!document.querySelector('.schedule-selection'));
  list.dispatchEvent(new PointerEvent('pointerdown',{pointerId:55,button:0,clientX:box.left+20,clientY:y,bubbles:true}));
  document.dispatchEvent(new PointerEvent('pointermove',{pointerId:55,clientX:box.left+20,clientY:y+32,bubbles:true}));
  document.dispatchEvent(new PointerEvent('pointerup',{pointerId:55,clientX:box.left+20,clientY:y+32,bubbles:true}));

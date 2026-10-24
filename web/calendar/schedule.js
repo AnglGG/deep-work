@@ -10,6 +10,17 @@ export function scheduleRange(date, mode = 'day') {
 export function shiftRange(date, count, mode) {
   const next = new Date(date); next.setDate(next.getDate() + count * (mode === 'week' ? 7 : 1)); return +next;
 }
+// Selection is in local clock minutes, including an end at next midnight.
+export function selectedInterval(day, anchor, point) {
+  if (!Number.isFinite(anchor) || point !== undefined && !Number.isFinite(point)) return null;
+  anchor = Math.max(0, Math.min(1435, Math.round(anchor / 5) * 5));
+  const target = point === undefined ? Math.min(1440, anchor + 30)
+    : Math.max(0, Math.min(1440, Math.round(point / 5) * 5));
+  const start = new Date(day), end = new Date(day);
+  start.setHours(0, Math.min(anchor, target), 0, 0);
+  end.setHours(0, Math.max(Math.min(anchor, target) + 5, anchor, target), 0, 0);
+  return { title: '', start: start.toISOString(), end: end.toISOString() };
+}
 export function segmentEvents(state) {
   return [...state.sessions, ...(state.active ? [state.active] : [])].flatMap(record => (record.segments || []).flatMap((segment, index) => segment.removed ? [] : [{
     occurrenceKey: `session:${record.id}:${index}`, eventID: `session:${record.id}:${index}`, sessionID: record.id, segmentIndex: index,

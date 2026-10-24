@@ -3233,3 +3233,37 @@ build verificada y firma estricta válida. Registro: `/Users/angelgallegogueto/D
 App abierta; CUA confirmó sesión recuperada con el mismo objetivo y tipo, pausada.
 La siguiente lectura mostró que Ángel la había continuado; no se interrumpió
 su uso ni se cambió a Calendario. Sin edición directa del estado personal.
+
+
+## Intervalo visible al crear eventos — 24/10/2026
+
+Base de tarea: b004df9, snapshot build/calendar-drag-20261024-baseline.json.
+Alcance: selección transitoria de Previsto, clic de 30 minutos, arrastre
+bidireccional, resumen de editor y cancelación sin escribir. Sin cambios nativos,
+EventKit ni persistencia. Primer flujo: unitarias de intervalo/arquitectura y
+feedback WKWebView calendar-ui con gesto sintético, sin entrada global.
+
+Feedback 20261024-160343-052052-cbc46328: unit 191 y calendar-ui 125 checks,
+316 verdes; runner 12,04 s. Posible solapamiento con la puerta del worktree
+t3-8da69e80, run 20261024-155817-494640-89e97954. Se conserva la evidencia
+funcional; estos tiempos no acreditan rendimiento ni ahorro. No se repite por
+el solapamiento. La otra coordinación confirmó después fin de procesos y
+deliveryReady:true; las capturas y la puerta siguientes se ejecutan en reserva
+exclusiva del Mac. No se integró RuntimeClock ni se tocó su checkout.
+
+Corrección tras renders: el estado is-dragging ahora atenúa únicamente eventos
+existentes; crear un hueco no atenúa la columna ni su borrador. Esa edición
+invalida el feedback anterior: quick final 20261024-160821-210061-9e099eb7,
+316 checks verdes, 11,50 s. Cuatro capturas regeneradas con esas entradas en
+build/calendar-drag-{drag,editor}-{dark,light}-{normal,compact}/: sin activación,
+outputGain 0, sin escrituras; inspección visual realizada. Informe local
+Impeccable en build/reviews/calendar-drag-critique.md, sin delegación por AGENTS.
+
+Puerta definitiva sin flags de feedback: 20261024-160916-741588-dd7ca6dc,
+1640 checks ejecutados en 289,16 s; unit, core, calendar, calendar-planning y
+calendar-appearance verdes. Conserva 22 grupos independientes con sus recibos,
+incluido calendar-ui final. deliveryReady:true, passed:true, sourcesUnchanged
+y snapshotUnchanged:true, sin entradas modificadas durante ejecución. Una única
+puerta costosa tras congelar; sin mediciones ni EventKit real. La app instalada
+permanece intacta y no se ha interrumpido la sesión de Ángel. Revisión visual
+previa registrada en build/reviews/calendar-drag-20261024.json.

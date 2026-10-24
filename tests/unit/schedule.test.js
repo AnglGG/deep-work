@@ -1,10 +1,26 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { scheduleRange, scheduleEvents, segmentEvents, readOnlyReason } = require('../../web/calendar/schedule.js');
+const { scheduleRange, scheduleEvents, segmentEvents, readOnlyReason, selectedInterval } = require('../../web/calendar/schedule.js');
 const { createSegmentActions } = require('../../web/session/segment-actions.js');
 const { createScheduleController } = require('../../web/calendar/schedule-controller.js');
 const { createCalendarLedger } = require('../../web/calendar/calendar-ledger.js');
 const iso = n => new Date(Date.UTC(2026,9,23,8,n)).toISOString();
+test('selection shows the same interval in either drag direction and snaps to five minutes', () => {
+  const day=new Date(2026,9,24);
+  const forward=selectedInterval(day,600,690),backward=selectedInterval(day,690,600);
+  assert.deepEqual(backward,forward);
+  assert.equal(new Date(forward.start).getHours(),10);assert.equal(new Date(forward.end).getHours(),11);
+  assert.equal(new Date(forward.end).getMinutes(),30);
+  assert.equal(Date.parse(forward.end)-Date.parse(forward.start),5400000);
+  assert.equal(Date.parse(selectedInterval(day,602,602).end)-Date.parse(selectedInterval(day,602,602).start),300000);
+});
+test('a click creates a thirty-minute draft and midnight bounds never create a negative interval', () => {
+  const day=new Date(2026,9,24),click=selectedInterval(day,600),late=selectedInterval(day,1440);
+  assert.equal(Date.parse(click.end)-Date.parse(click.start),1800000);
+  assert.equal(new Date(late.start).getHours(),23);assert.equal(new Date(late.start).getMinutes(),55);
+  assert.equal(new Date(late.end).getDate(),25);assert.equal(Date.parse(late.end)-Date.parse(late.start),300000);
+  assert.equal(selectedInterval(day,NaN),null);assert.equal(selectedInterval(day,600,Infinity),null);
+});
 function fixture() {
  const segment = {start:iso(0),end:iso(40),elapsedMs:1800000,calendarEvent:{eventID:'own',calendarID:'write'},calendarPending:false};
  const record = {id:'s',objective:'Essay',kind:'deep',phase:'finished',startedAt:segment.start,endedAt:segment.end,elapsedMs:segment.elapsedMs,segments:[segment]};

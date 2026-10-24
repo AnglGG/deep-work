@@ -456,3 +456,26 @@ reducido. Sin puntos, sonidos, animaciones de reposo ni cambios en el notch.
 Las alturas de agenda siguen intervalos reales; el tiempo efectivo se etiqueta
 aparte porque un intervalo puede incluir pausas breves. Los planes se conservan
 en las sesiones nuevas; los antiguos mantienen sus referencias y restauraciones.
+
+
+### Creación visible por intervalo, 24/10/2026
+
+Corrección solicitada por Ángel: en Previsto, un clic abre un borrador de
+30 minutos; arrastrar dibuja desde el primer momento la extensión exacta,
+con inicio, final y duración. Se puede seleccionar hacia arriba o abajo,
+en pasos de cinco minutos. El contorno permanece al abrir el editor y sigue
+los cambios de horario; cancelar lo elimina, Guardar crea el evento. Realizado
+conserva su función de registro de trabajo y no crea planes desde un hueco.
+
+Se reutilizan rejilla, editor y tokens actuales. El borrador usa fondo neutro
+y borde discontinuo, sin apropiarse del lima de cumplimiento. Semana utiliza
+el mismo gesto en cada día. El editor incluye un resumen legible del intervalo
+en tamaños normales y compactos; teclado, cierre y permisos existentes siguen
+siendo los del editor. No hay nueva biblioteca ni cambio de persistencia.
+
+Referencia de interacción: ayuda oficial de Google Calendar,
+https://support.google.com/calendar/answer/72143?hl=en&co=GENIE.Platform%3DDesktop
+(clic en un hueco y arrastre para ampliar). Se inspeccionaron capturas públicas
+guardadas en build/calendar-drag-reference/ para la relación visual entre bloque
+y editor. El navegador no permitió abrir una sesión de Google Calendar; las
+capturas históricas no acreditan su interfaz actual en vivo.

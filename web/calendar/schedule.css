@@ -44,6 +44,10 @@ body[data-view=calendar] .app{max-width:none}
 #calendar-view .event-handle.end{bottom:0}
 #calendar-view .event-handle.end::after{content:'';display:block;width:16px;height:2px;background:currentColor;opacity:.6;margin:3px auto}
 #calendar-view .is-dragging{opacity:.55}
+#calendar-view .schedule-events .schedule-selection{min-height:0;pointer-events:none;z-index:4;overflow:visible;border:1px dashed var(--fg);border-radius:4px;background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg)}
+#calendar-view .schedule-selection-label{display:block;position:absolute;left:4px;right:4px;top:4px;font-size:12px;line-height:1.4;padding:3px 4px;background:var(--bg);border-radius:3px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#calendar-view .schedule-selection[data-short=true] .schedule-selection-label{top:100%;margin-top:3px}
+#event-editor #event-range{font-size:13px;line-height:1.4;font-variant-numeric:tabular-nums;color:var(--fg);margin:8px 0;overflow-wrap:anywhere}
 #schedule-drag-preview{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:999px;font-variant-numeric:tabular-nums;pointer-events:none}
 #schedule-calendars{position:relative}
 #schedule-calendars>summary{cursor:pointer;padding:6px 10px;list-style:none}
