@@ -68,3 +68,30 @@ Siguiente paso al recibir resultados: revisar diff, APIs y capturas; integrar y
 resolver contratos cruzados; después migrar arranque y retirar producto web con
 verificación nativa completa por impacto, sin instalar ni tocar datos personales.
 
+
+## Bloqueos comunes detectados durante los frentes
+
+- Historial y Sesión reprodujeron fallo unit: fixture copia módulos reales sin
+  sus harnesses y colisiona nombres sintéticos; smoke tiene el mismo riesgo.
+  Se delegó corrección exclusiva de tooling, regresiones y dependencias de test
+  separadas (`tests.dependencies` opcional), conservando impacto/guardas.
+  taskId: node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adelegate-task%3Adeepwork-swift-registry-fixture-fix-20261025-r1
+- Historial detectó pérdida de atributos legacy desconocidos tras delete/undo y
+  export, y ventana de fallo entre guardar y callback de Calendario. Se delegó
+  payload opaco por valor en registros/tramos + commit atómico de cambio histórico
+  durable y archive, con replay/ack idempotentes. Se conserva un único documento.
+  taskId: node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adelegate-task%3Adeepwork-swift-durable-history-20261025-r1
+- El integrador durable posee SessionRecord.swift, SessionJSON.swift,
+  CompatibleSessionStore.swift y nuevos archivos persistence/journal. No toca
+  ActiveSessions.swift (Sesión), features/history (Historial), ni los cuatro
+  archivos CalendarDeletion asignados a Calendario. Base de ambos: 0e7a709.
+- Sesión confirmó viable portar malla/materiales/MSAA4 a Metal sin MetalKit.
+  Astra autorizó reemplazar OpenGL conservando aspecto/gestos, sin dos backends
+  permanentes. Tooling añade framework permitido; Sesión modifica su manifiesto
+  y adaptador. No se promete rendimiento ni paridad antes de las pruebas.
+
+Todos los frentes han recibido el aviso de tooling. Historial continúa UI y
+pruebas locales; su callback postcommit no acredita efectos durables. Calendario
+recibe before/after y debe reconciliar idempotente antes de confirmar consumo.
+Los nuevos hijos notificarán contrato/commit para cherry-pick antes de los gates
+largos cuando sea posible. No repetir suites bloqueadas esperando el parche.
