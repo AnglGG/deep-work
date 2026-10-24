@@ -111,6 +111,9 @@ Esta revisión solo cambia el plan. Investigación documental contrastada con c�
 ## Seguimiento de ejecución
 
 - B0/B1: implementados por Sol desde `90df3cc5536659148c8eb156dcaa1362c2d60f8b`, commit de código `fd7aeba`. Inventario y traspaso en `docs/swift-migration/`; primer recorrido nativo y legacy acreditados con `deliveryReady:true` en `verification/runtime/20261024-212805-042764-add049e4/delivery.json`. El bloque compara su pantalla y documenta diferencias; la paridad de todos los modos/servicios y el corte de arranque siguen en B2/B3.
-- B2: pendiente de contratos revisados.
+- B2: contratos B1 revisados; preparación común e incidencias de paridad detalladas en `docs/swift-migration/STATUS.md`. Base integrada `736ee23`; aclaración pendiente sobre delegación antes de lanzar nuevos frentes.
 - B3/B4: pendientes.
 - Coordinador conserva el cambio ajeno de AGENTS.md; no se incluye en los commits de esta tarea.
+
+Trazabilidad B0/B1: taskId `node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adelegate-task%3Adeepwork-swift-b0-b1-20261024-r1`.
+Worktree/evidencia: `/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-19084656`.
