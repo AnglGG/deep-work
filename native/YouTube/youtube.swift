@@ -24,6 +24,7 @@ final class YouTubeAudioController {
     private var queue = YouTubeQueue()
     private var state = YouTubeState()
     private var lastPublished: NSDictionary?
+    private var confirmationPending = false
     var onChange: (([String: Any]) -> Void)?
     var onDiagnostic: (([String: Any]) -> Void)?
 
@@ -72,6 +73,7 @@ final class YouTubeAudioController {
         }
     }
     func handle(_ message: AudioRequest) {
+        if message.requestId != nil { confirmationPending = true }
         trace("request", ["action": message.actionName, "requestID": message.requestId ?? -1])
         if let enabled = message.youtubeShuffleEnabled {
             queue.setShuffle(enabled)
@@ -409,8 +411,10 @@ final class YouTubeAudioController {
         let value = snapshot
         let published = value as NSDictionary
         // Polls retain end/error detection, but unchanged state need not cross the bridge.
-        // Commands still confirm their result, including an already-playing request.
-        guard !onlyIfChanged || lastPublished?.isEqual(published) != true else { return }
+        // A request may share an in-flight periodic poll or have no command callback.
+        // The next publication confirms it even if the player's state is unchanged.
+        guard confirmationPending || !onlyIfChanged || lastPublished?.isEqual(published) != true else { return }
+        confirmationPending = false
         lastPublished = published
         onChange?(value)
     }

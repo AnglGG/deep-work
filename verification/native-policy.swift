@@ -109,6 +109,25 @@ struct NativePolicyVerification {
         volume.volume = player.snapshot.volume
         controller.handle(volume)
         check(snapshots.count == 1, "Unchanged volume command still confirms its result")
+        // Hold a periodic poll at the adapter boundary, then issue a no-op command.
+        // The command's own poll is coalesced; its reply must use the in-flight result.
+        for action in [AudioAction.play, .status, .volume] {
+            snapshots = []
+            player.deferPoll = true
+            controller.handle(AudioRequest(action: .status))
+            let pending = player.pendingPoll
+            var request = AudioRequest(action: action)
+            request.requestId = 8
+            request.sessionID = "front2"
+            request.volume = player.snapshot.volume
+            controller.handle(request)
+            check(snapshots.isEmpty, "\(action): command waits for the in-flight snapshot")
+            player.deferPoll = false
+            pending?(player.snapshot, nil)
+            check(snapshots.count == 1, "\(action): identical in-flight snapshot confirms exactly once")
+            controller.handle(AudioRequest(action: .status))
+            check(snapshots.count == 1, "\(action): confirmation does not force subsequent periodic publications")
+        }
         controller.handle(AudioRequest(action: .pause))
         snapshots = []
         player.snapshot.currentTime = 42.125
