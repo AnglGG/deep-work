@@ -152,3 +152,18 @@ pintado por Sesión. Ambos frentes comprobarán rectángulos/hit-testing/foco y 
 no se solapa Iniciar, en ambos tamaños/temas. Editor de nota es overlay de Sesión;
 cualquier invasión de Música requiere contrato explícito de visibilidad, no
 ocultar acciones de forma implícita. B3 verifica convivencia con vistas reales.
+
+## Historial/Progreso integrado
+
+Revisión Astra: transacciones edit/delete/undo y tramos, exportación por puerto
+del mismo documento; inspección dirigida de PNG light560, dark420 y fallo editor
+compacto. Recibo 20261024-224002-268945-327aae1a en t3-f6ab6dd1:
+deliveryReady true, passed/sourcesUnchanged/snapshotUnchanged true; 357 entradas
+contrastadas sin diferencias en hijo y árbol integrado. Unit226, conserva30 grupos.
+Commits propios b3f0c1e/c25df00/19703ad/d0dc01c/cb5a7d2 integrados como
+c4ab240/1774abd/3e43fa3/ee92015/81b34b2, sin repetir suites vigentes.
+B3 pendiente: hospedaje real Shell y replay serial por ID con ledger durable antes
+de ACK. Exporter se obtiene en Composition del mismo CompatibleDocument.
+Medición del implementador: /tmp/deepwork-swift-b2-history-usage.json, compartida
+sin atribución individual. Evidencia original y cadena conservadas, sin limpieza
+mientras siguen otros frentes. AGENTS.md ajeno permanece sin integrar.
