@@ -1,0 +1,27 @@
+{
+  "name": "SessionUI",
+  "owner": "session",
+  "state": "presentation drafts and gestures",
+  "api": "apis/domain_to_domain",
+  "consumers": [
+    "Composition"
+  ],
+  "dependencies": [
+    "Sessions"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit",
+    "OpenGL"
+  ],
+  "kind": "ui",
+  "impact": "local",
+  "extraSources": [],
+  "tests": {
+    "group": "swift-session",
+    "harness": "verification/swift",
+    "runner": "session",
+    "visual": true
+  },
+  "sources": "**/*.swift"
+}

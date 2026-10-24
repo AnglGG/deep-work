@@ -1,0 +1,28 @@
+{
+  "name": "Infrastructure",
+  "owner": "integrator",
+  "state": "single transactional persisted document",
+  "api": "apis/domain_to_domain",
+  "consumers": [
+    "Composition"
+  ],
+  "dependencies": [
+    "Sessions",
+    "Contracts"
+  ],
+  "frameworks": [
+    "Foundation"
+  ],
+  "kind": "adapter",
+  "impact": "all",
+  "extraSources": [
+    "native/State/StateStore.swift"
+  ],
+  "tests": {
+    "group": "swift-session",
+    "harness": "verification/swift",
+    "runner": "session",
+    "visual": true
+  },
+  "sources": "**/*.swift"
+}

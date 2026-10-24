@@ -34,10 +34,11 @@ def run_swift_session(project, root, log):
         assert data['passed'] and data['checks'] and all(check['passed'] for check in data['checks']), data
         assert data['verification']['becameActive'] is False and data['windowCountVisible'] == 0, data
         count += len(data['checks'])
-    assert len(list(root.glob('*.png'))) == 16
+    assert len(list(root.glob('*.png'))) == 18
     subprocess.run(['node', str(project / 'verification/swift/compatibility.mjs'),
                     str(root / 'lifecycle/state.json')], check=True, stdout=log, stderr=log)
     count += 1
     from swift_boundaries import validate_compiler_boundary
     validate_compiler_boundary(project, root / 'modules', root, log)
-    return count + 1
+    from swift_registry_smoke import validate_registry_extensions
+    return count + 1 + validate_registry_extensions(project, root, log)

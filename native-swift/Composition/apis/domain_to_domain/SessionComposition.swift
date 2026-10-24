@@ -4,7 +4,7 @@ import Contracts
 import SessionUI
 
 // One composition = one state writer. Legacy is never connected to this archive.
-public final class SessionComposition: SessionCommands, SessionHistoryCommands {
+public final class SessionComposition: SessionCommands, SessionCompletionCommands {
     public let sessions: any SessionsReading
     public private(set) var screen: SessionScreen!
     public var audioControl: any SessionAudioControl { owner }
@@ -12,14 +12,14 @@ public final class SessionComposition: SessionCommands, SessionHistoryCommands {
     private let owner: any SessionsAPI
     private let sound: (SessionSoundIntent) -> Void
     private let shell: (ShellSessionStatus) -> Void
-    public init(storage: SessionStorage, clock: SessionClock, dark: Bool,
+    public init(storage: SessionStorage, clock: SessionClock, dark: Bool, chrome: SessionChrome = .reference,
                 sound: @escaping (SessionSoundIntent) -> Void = { _ in },
                 shell: @escaping (ShellSessionStatus) -> Void = { _ in }) throws {
         owner = try makeSessions(storage: storage, clock: clock)
         sessions = owner
         self.sound = sound
         self.shell = shell
-        screen = try SessionScreen(commands: self, reading: owner, dark: dark)
+        screen = try SessionScreen(commands: self, reading: owner, dark: dark, chrome: chrome)
     }
     public func configure(_ value: SessionConfiguration) throws {
         try owner.configure(value)

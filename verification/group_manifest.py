@@ -1,7 +1,6 @@
 """Scenario chains and execution constraints; selection lives in groups.py."""
 GROUPS = {
     'unit': [],
-    'swift-session': [],
     'core': [(name, '.', None) for name in ('smoke', 'restore', 'controls', 'restore-controls', 'background', 'progress', 'review', 'legacy-review-restore')],
     'appearance': [(name, theme if name == 'appearance' else theme + '/paused', theme) for theme in ('light', 'dark')
                    for name in ('appearance', 'paused-appearance')] +
@@ -74,3 +73,9 @@ QUICK_GROUPS = {'unit', 'swift-session', 'session-ui', 'progress-ui', 'sound-ui'
 VISUAL_GROUPS = {'swift-session', 'appearance', 'youtube-appearance', 'dial-appearance', 'stopwatch-appearance', 'calendar-appearance', 'appearance-choice', 'notch-snapshots'}
 
 
+
+# Per-module Swift harnesses extend the runner without modifying shared lists.
+from swift_contracts import TEST_GROUPS
+GROUPS.update({group: [] for group in TEST_GROUPS})
+QUICK_GROUPS.update(TEST_GROUPS)
+VISUAL_GROUPS.update(group for group, spec in TEST_GROUPS.items() if spec['tests']['visual'])

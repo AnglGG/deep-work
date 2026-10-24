@@ -1,0 +1,24 @@
+{
+  "name": "Contracts",
+  "owner": "integrator",
+  "state": "neutral integration values and storage capabilities",
+  "api": "apis/domain_to_domain",
+  "consumers": [
+    "Composition",
+    "Infrastructure"
+  ],
+  "dependencies": [],
+  "frameworks": [
+    "Foundation"
+  ],
+  "kind": "rules",
+  "impact": "all",
+  "extraSources": [],
+  "tests": {
+    "group": "swift-session",
+    "harness": "verification/swift",
+    "runner": "session",
+    "visual": true
+  },
+  "sources": "**/*.swift"
+}

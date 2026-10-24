@@ -1,7 +1,6 @@
 """Module boundaries and their verification contracts; no runner-specific execution."""
 from fnmatch import fnmatch
 import swift_contracts
-
 # Owns/state/public/consumers describe actual boundaries; the selector consumes
 # quick/integration/visual below instead of maintaining another impact map.
 MODULES = {
@@ -94,6 +93,8 @@ def surface_contract(path):
 
 
 def needs_visual_review(paths):
-    return any((path.startswith('web/') and (path == 'web/main.js' or path.endswith(('.css', '.html', '-view.js', 'dial-renderer.js'))))
+    return any((path.startswith('native-swift/') and path.endswith('.swift') and
+                any(path.startswith('native-swift/' + name + '/') and module['kind'] == 'ui' for name, module in swift_contracts.REGISTRY.items()))
+               or (path.startswith('web/') and (path == 'web/main.js' or path.endswith(('.css', '.html', '-view.js', 'dial-renderer.js'))))
                or (path.startswith(('native-swift/SessionUI/', 'native/Notch/', 'native/App/MainWindow', 'native/App/AppMenu')) and path.endswith('.swift'))
                for path in paths)

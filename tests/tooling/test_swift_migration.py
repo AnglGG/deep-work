@@ -12,25 +12,11 @@ from groups import affected_groups
 
 class SwiftMigrationTests(unittest.TestCase):
     def test_every_swift_file_is_owned_small_and_has_no_hidden_cross_domain_import(self):
-        graph = {}
-        allowed = {'Sessions': set(), 'Contracts': set(), 'SessionUI': {'Sessions'},
-                   'Infrastructure': {'Sessions'}, 'Composition': {'Sessions', 'Contracts', 'SessionUI', 'Infrastructure'}}
+        from swift_registry import load
+        modules = load(PROJECT)
+        self.assertTrue(modules)
         for path in (PROJECT / 'native-swift').rglob('*.swift'):
-            text = path.read_text()
-            self.assertLessEqual(len(text.splitlines()), 100, str(path))
             self.assertIsNotNone(surface_contract(str(path.relative_to(PROJECT))), str(path))
-            module = path.relative_to(PROJECT / 'native-swift').parts[0]
-            imports = set(re.findall(r'^import (\w+)', text, re.M))
-            dependencies = imports & allowed.keys()
-            self.assertTrue(dependencies <= allowed[module], str(path))
-            if dependencies and module != 'Composition': self.assertIn('interfaces', path.parts, str(path))
-            graph.setdefault(module, set()).update(dependencies)
-            if module == 'Sessions':
-                self.assertFalse(imports & {'AppKit', 'SwiftUI', 'WebKit', 'EventKit', 'Infrastructure'}, str(path))
-        def visit(module, stack):
-            self.assertNotIn(module, stack)
-            for dependency in graph.get(module, []): visit(dependency, stack + [module])
-        for module in graph: visit(module, [])
 
     def test_mutating_or_public_contract_changes_reach_actual_consumers(self):
         self.assertIn('swift-session', affected_groups(['native-swift/SessionUI/NativeDial.swift']))
@@ -40,7 +26,9 @@ class SwiftMigrationTests(unittest.TestCase):
             self.assertIn('swift-session', affected_groups([path]))
 
     def test_native_fixture_has_no_external_effect_adapters_or_foreground_operations(self):
-        for path in (PROJECT / 'verification/swift').glob('*.swift'):
+        from swift_registry import load
+        harnesses = {module['tests']['harness'] for module in load(PROJECT).values()}
+        for path in (path for harness in harnesses for path in (PROJECT / harness).glob('*.swift')):
             text = path.read_text()
             self.assertLessEqual(len(text.splitlines()), 100, str(path))
             self.assertNotRegex(text, r'orderFront|makeKeyAndOrderFront|activate\(|CGEvent|AVAudioPlayer|EKEventStore')

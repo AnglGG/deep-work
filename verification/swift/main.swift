@@ -12,12 +12,15 @@ do {
     if CommandLine.arguments.contains("--restore") {
         let sessions = try makeSessions(storage: CompatibleSessionStore(directory: root.appendingPathComponent("lifecycle")), clock: FixtureClock())
         try checks.expect("Separate process restores saved record", sessions.records().count == 1 && sessions.records().first?.elapsedMs == 19000 && sessions.snapshot().active == nil)
+        try persistenceRestorationChecks(root, checks)
     } else {
+        try persistenceChecks(root, checks)
         try lifecycleChecks(root, checks)
         try boundaryChecks(root, checks)
         try metadataChecks(root, checks)
         try historyChecks(root, checks)
         try compositionChecks(root, checks)
+        try hostChecks(root, checks)
         try uiChecks(root, checks)
     }
 } catch { errorText = String(describing: error) }

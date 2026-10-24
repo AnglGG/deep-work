@@ -1,0 +1,27 @@
+{
+  "name": "Composition",
+  "owner": "integrator",
+  "state": "wiring and ordered effects",
+  "api": "apis/domain_to_domain",
+  "consumers": [
+    "verification"
+  ],
+  "dependencies": [
+    "Sessions",
+    "Contracts",
+    "SessionUI"
+  ],
+  "frameworks": [
+    "Foundation"
+  ],
+  "kind": "composition",
+  "impact": "all",
+  "extraSources": [],
+  "tests": {
+    "group": "swift-session",
+    "harness": "verification/swift",
+    "runner": "session",
+    "visual": true
+  },
+  "sources": "**/*.swift"
+}

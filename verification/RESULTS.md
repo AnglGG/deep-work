@@ -3924,3 +3924,97 @@ Ventana 2026-10-24T20:50:30Z–21:30:06Z; recoge 7 sesiones Codex compartidas,
 no consumo atribuible a este bloque ni a un único trabajador. Solo registros
 locales; tokens/caché no equivalen a cuota y las inferencias activas pueden faltar.
 No se suman con ventanas concurrentes ni se presenta ahorro causal.
+
+## B2 — preparación común de migración Swift (Sol)
+
+Inicio UTC 2026-10-24T21:38:44Z. Responsable implementación/verificación/medidor: Sol;
+Astra coordina e integra. HEAD inicial exacto 22c54416c34ada5c3a974303d6dc84242c226d3f,
+árbol limpio. Baseline único build/swift-b2-foundation-baseline.json.
+Se aplicaron angl-development, búsqueda/reutilización local (StateStore, contratos,
+selector/harness B1), verification-loop e Impeccable (context/craft floor/revisión).
+No dependencia nueva, investigación externa, subdelegación ni cambio de AGENTS.
+
+Registro declarativo por módulo compartido por compilación, contratos y runner;
+validación estricta de dueño, dependencias/imports/ciclos, reglas sin UI y tamaño.
+Un documento canónico conserva envelope; puertos sin cache propia para ajustes
+Calendario/Sonido/apariencia/Progreso. SessionCompletionCommands desacopla cierre
+mínimo de futura edición de Historial. .shellOwned permite alojar Sesión conservando
+su centro y suprime únicamente la referencia dibujada de navegación/Música.
+
+Comandos y resultados de iteración (logs completos /tmp/deepwork-b2-*.log):
+- python3 -m unittest discover -s tests/tooling: primer diagnóstico detectó la lista
+  antigua de imports (37 tests, 1 fallo); reemplazada por el registro validado.
+  Después 42 tests verdes; última prueba añadida comprueba aislamiento de build B1.
+- zsh scripts/check.sh --group swift-session: retorno 0,
+  20261024-214316-573835-fc96dffe, 307 checks (213 unit/tooling, 94 Swift), 31.51 s.
+  Primer recorrido B1 y persistencia intercalada/fallos reales restaurados.
+- zsh scripts/check.sh --quick: retorno 0, 20261024-214445-278277-8a66da30,
+  317 checks (213 +104), 44.30 s. Añadidos cinco módulos desechables compilados y
+  ejecutados, descubrimiento/selección transitiva y prueba de host con dos PNG.
+- zsh scripts/check.sh --quick: retorno 0, 20261024-214732-058680-f433c909,
+  317 checks, 23.89 s. Repite feedback invalidado por reforzar imports con modificador
+  o en la misma línea y prohibir dependencia de reglas hacia UI/adaptadores.
+- Revisión detectó harness host sin apariencia .aqua explícita y que el compilador B1
+  incluía todos los módulos nuevos. Corregidos ambos; el B1 solo compila módulos que
+  declaran su harness y dependencias. No se modificó ninguna suite amplia en marcha.
+  Último feedback, revisión y puerta se anotan al terminar abajo.
+
+Capturas revisadas inicialmente: light-560-ready, dark-420-saved, host-shell del
+run 214445. Aspecto B1 conservado, con las diferencias frente a web ya documentadas;
+host omite chrome y mantiene centro/controles. Se revisan otra vez las capturas del
+feedback final para la atestación. Impeccable detect: /tmp/deepwork-b2-impeccable.json.
+No acredita por sí solo calidad visual; PRODUCT.md conserva un esquema antiguo,
+fuera de este bloque (init opcional). No se amplía el encargo para cambiarlo.
+
+Pruebas: escritura Sesión/ajustes intercalada; claves extranjeras rechazadas antes de
+transaccionar; lista vacía/eliminación diferenciadas; fallo real de destino de archivo,
+memoria y bytes confirmados intactos, rollback Sesión/reintento sin duplicados; proceso
+nuevo restaura datos; legacy/unknown JSON/cola conservados; lectura ilegible conserva
+original y backup y permite reintento; documento nuevo admite ajustes como primera
+escritura. Un único dueño real por ruta canónica, sin caches privadas de envelope.
+
+Límites: no paridad total Swift, servicios reales YouTube/EventKit, VoiceOver, entrada
+global, animación visible, hápticos o audio audible. OpenGL deprecado sigue pendiente.
+calendarDeletions se preserva; una capacidad futura para mutarla corresponde al
+integrador antes de conectar el ledger. No dos dueños lógicos/procesos sobre el mismo
+archivo. Sin cambios de app instalada, datos personales, permisos, arranque, push o
+instalación. Build habitual con firma Apple Development; copias pruebas ad hoc.
+No limpieza: se conservan runs/recibos y cadenas B1 dentro y fuera del worktree.
+
+Registro de evaluación: alcance base común B2; orientación contratos/registro y un
+único dueño antes de abrir frentes; primer flujo real comprobado B1 + intercalado;
+runner por pasada arriba; repeticiones solo por entradas invalidadas; sin retrabajo
+tras entregar observado. No cronómetros independientes de implementación/pruebas;
+no sumar fases solapadas ni atribuir ahorro. Medidor al cierre una vez, ventana
+compartida, /tmp/deepwork-swift-b2-foundation-usage.json.
+
+Cierre B2:
+- Feedback final retorno 0, run 20261024-214815-443254-62ae59aa: 318 checks,
+  214 unit/tooling (171 Node +43 tooling), 104 swift-session, 23.82 s;
+  passed/snapshotUnchanged/sourcesUnchanged:true. Los 16 PNG B1 coinciden por SHA-256
+  con la primera pasada B2; host-shell final revisado con apariencia .aqua explícita.
+- Revisión registrada en build/reviews/swift-b2-foundation-20261024-2151.json:
+  diff, consumidores, documento/rollback, guardas, paths y capturas vigentes.
+- zsh scripts/check.sh sin flags de feedback, retorno 0:
+  20261024-214945-069340-ab3cc716, 3773 checks ejecutados, 481.13 s.
+  delivery.json deliveryReady:true, missingGroups:[], 28 grupos acreditados.
+  Summary passed/snapshotUnchanged/sourcesUnchanged:true; inventario actual igual
+  a inputHashes del recibo, comprobado después del pase. Se ejecutaron 27 grupos;
+  swift-session se conservó del feedback final (104 checks). La selección amplia
+  responde a herramientas/infraestructura compartidas, sin completa adicional.
+  No se editó código durante la puerta. Documentación posterior está fuera del
+  inventario; no invalida evidencia ni requiere repetir la puerta.
+- Firma comprobada con codesign -dv --verbose=4: Authority Apple Development:
+  Ángel Gallego (FYT3CY62ZP); harness NativeSession y HistoryUIChecks Signature=adhoc.
+- Sin limpieza de builds/runs/recibos, sin tocar build/verified ni installed-*.
+
+Comparación adicional de artefactos sin repetir pruebas: los 16 PNG originales
+Swift B1 del run t3-19084656/20261024-211639-680662-c0655da1 coinciden también
+por SHA-256 con los 16 estados B1 del feedback final B2. No acredita paridad web.
+
+Medidor local ejecutado una sola vez, retorno 0:
+/tmp/deepwork-swift-b2-foundation-usage.json, ventana UTC
+2026-10-24T21:38:44Z–2026-10-24T21:58:21Z. Registros de 12 sesiones Codex y una
+Claude compartidas: no se atribuye ese consumo al implementador ni a este bloque.
+Solo registros locales; caché/tokens no equivalen a cuota, inferencias activas
+pueden faltar. Sin medición de CPU/energía ni suma con ventanas solapadas.

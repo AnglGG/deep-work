@@ -1,7 +1,9 @@
 import AppKit
 
+public enum SessionChrome { case reference, shellOwned }
+
 public final class SessionScreen: NSView {
-    let commands: any SessionCommands & SessionHistoryCommands
+    let commands: any SessionCommands & SessionCompletionCommands
     let reading: any SessionsReading
     let dial: NativeDial
     let objective = SessionObjective()
@@ -9,13 +11,15 @@ public final class SessionScreen: NSView {
     var completionID: String?
     var buttons: [String: SessionButton] = [:]
     var configuration = SessionConfiguration()
+    let chrome: SessionChrome
     var dark: Bool
     var message = ""
     public override var isFlipped: Bool { true }
-    public init(commands: any SessionCommands & SessionHistoryCommands, reading: any SessionsReading, dark: Bool) throws {
+    public init(commands: any SessionCommands & SessionCompletionCommands, reading: any SessionsReading, dark: Bool, chrome: SessionChrome = .reference) throws {
         self.commands = commands
         self.reading = reading
         self.dark = dark
+        self.chrome = chrome
         dial = NativeDial(graphics: try DialGraphics())
         super.init(frame: NSRect(x: 0, y: 0, width: 560, height: 660))
         objective.placeholderString = "¿En qué vas a trabajar?"

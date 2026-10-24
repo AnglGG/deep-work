@@ -41,7 +41,7 @@ public protocol SessionCommands: AnyObject {
     func tick() throws
 }
 public protocol SessionAudioControl: AnyObject { func setAudioPaused(_ paused: Bool) throws }
-public protocol SessionsAPI: SessionsReading, SessionCommands, SessionAudioControl, SessionCalendarMetadata, SessionHistoryCommands {}
+public protocol SessionsAPI: SessionsReading, SessionCommands, SessionAudioControl, SessionCalendarMetadata, SessionCompletionCommands {}
 public struct SessionSnapshot: Sendable {
     public let configuration: SessionConfiguration
     public let active: SessionRecord?

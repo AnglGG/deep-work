@@ -6,6 +6,7 @@ import platform
 import sys
 import time
 from groups import GROUPS, SERIAL_GROUPS
+from swift_contracts import TEST_GROUPS
 import runner as runtime
 
 def run_group(group, root, source):
@@ -26,9 +27,9 @@ def verify_group(group, root, source):
             def execute(*args, timeout=120): runtime.run(*args, log=log, timeout=timeout)
             if group == 'unit':
                 result['checks'] = runtime.run_unit(root, log)
-            elif group == 'swift-session':
-                from swift_runner import run_swift_session
-                result['checks'] = run_swift_session(runtime.PROJECT, root, log)
+            elif group in TEST_GROUPS:
+                from swift_module_runner import run_swift_group
+                result['checks'] = run_swift_group(runtime.PROJECT, group, root, log)
             elif group == 'native-policy':
                 binary = root / 'verify-native-policy'
                 execute('xcrun', 'swiftc', '-O', '-target', platform.machine() + '-apple-macosx14.0',

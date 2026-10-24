@@ -26,7 +26,7 @@ def main(args):
         for group, chain in GROUPS.items():
             print(group + ': ' + (', '.join(dict.fromkeys(name for name, _, _ in chain)) or
                   {'unit': 'Node tests/unit + Python tests/tooling', 'swift-session': 'Swift rules, local AppKit events, snapshots, restore', 'native-policy': 'Foundation policies',
-                   'native-audio': 'AVAudioPlayer muted', 'notch-snapshots': 'offscreen snapshots'}[group]) +
+                   'native-audio': 'AVAudioPlayer muted', 'notch-snapshots': 'offscreen snapshots'}.get(group, 'Declared Swift module harness')) +
                   (' [SERIE: ' + SERIAL_GROUPS[group] + ']' if group in SERIAL_GROUPS else ' [paralelo]'))
         return 0
     unknown = set(options.groups) - GROUPS.keys()
