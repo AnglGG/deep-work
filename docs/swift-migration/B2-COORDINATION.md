@@ -142,3 +142,13 @@ node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adeleg
 Base4225e0b. Espera bounded observable creates5+evento antes de inyectar fallo;
 conservar aserciones exactas de actualización, retry/conflicto y restart. Gate
 común conserva todos verdes independientes; no repetir amplia por este fallo.
+
+## Convivencia del pie Sesión/Shell
+
+En .shellOwned, Sesión conserva toast Guardado/Deshacer/Editar en últimos32pt
+(controles28pt + margen4). Shell reserva esa subbanda al hospedar Sesión; Música
+vive en y=h-67 compacto/h-73 normal, alto34. Sin segundo toast ni chrome Música
+pintado por Sesión. Ambos frentes comprobarán rectángulos/hit-testing/foco y que
+no se solapa Iniciar, en ambos tamaños/temas. Editor de nota es overlay de Sesión;
+cualquier invasión de Música requiere contrato explícito de visibilidad, no
+ocultar acciones de forma implícita. B3 verifica convivencia con vistas reales.
