@@ -99,6 +99,8 @@ def isolated_bundle(root, group, source):
     info_path = app / 'Contents/Info.plist'
     info = plistlib.loads(info_path.read_bytes())
     info['CFBundleIdentifier'] = 'local.angel.deepwork.verify.' + uuid.uuid4().hex + '.' + group
+    # AppKit can bring a regular bundle forward before didFinishLaunching sets .prohibited.
+    info['LSBackgroundOnly'] = True
     info_path.write_bytes(plistlib.dumps(info))
     # Test copies only; the development-signed build remains untouched.
     run('codesign', '--force', '--sign', '-', app, log=subprocess.DEVNULL)

@@ -3,18 +3,20 @@ import importlib.util
 import json
 import fcntl
 import os
+import plistlib
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(PROJECT / 'verification'), str(PROJECT / 'scripts')]
 from build_state import build_action, fingerprints
 from groups import affected_groups
-from runner import execute_groups, run, validate_report
+from runner import execute_groups, isolated_bundle, run, validate_report
 from inputs import capture, inventory
 
 spec = importlib.util.spec_from_file_location('fast_check', PROJECT / 'verification/check.py')
@@ -23,6 +25,28 @@ spec.loader.exec_module(fast_check)
 
 
 class FastVerifyTests(unittest.TestCase):
+    def test_isolated_bundle_is_background_only_before_signing_or_launch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source.app'
+            (source / 'Contents').mkdir(parents=True)
+            original = {'CFBundleIdentifier': 'local.angel.deepwork'}
+            plist = source / 'Contents/Info.plist'
+            plist.write_bytes(plistlib.dumps(original))
+            calls = []
+            def signed_background_bundle(*args, **kwargs):
+                copied = plistlib.loads((Path(args[-1]) / 'Contents/Info.plist').read_bytes())
+                self.assertIs(copied.get('LSBackgroundOnly'), True)
+                self.assertNotEqual(copied['CFBundleIdentifier'], original['CFBundleIdentifier'])
+                calls.append(args)
+            target = root / 'appearance'
+            target.mkdir()
+            with patch('runner.run', side_effect=signed_background_bundle):
+                binary = isolated_bundle(target, 'appearance', source)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(binary, target / 'Deep Work.app/Contents/MacOS/DeepWork')
+            self.assertEqual(plistlib.loads(plist.read_bytes()), original)
+
     def test_fixed_theme_reports_are_checked_but_theme_switching_has_no_fixed_theme(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'appearance-choice.json'
