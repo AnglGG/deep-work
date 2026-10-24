@@ -183,3 +183,18 @@ node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adeleg
 Dueño exclusivo SoundAdapter y su harness, sin tooling. Regresión offline y cierre
 por impacto, sin completa adicional. Medidor encargado:
 /tmp/deepwork-swift-sound-callback-review-usage.json.
+
+## Shell integrado; contratos de composición pendientes
+
+6a27c11 integrado. Recibo t3-2f8078c9/20261024-224207-508271-6f137a5f:
+deliveryReady, passed/sourcesUnchanged/snapshotUnchanged true; 338 hashes
+contrastados antes/después de integración sin diferencias. Astra revisó ciclo
+de vida/pulse, layout, hosting y tres PNG (finished light560, ready dark420, notch
+expandido). Check104 y unit226 acreditados por recibo, sin repetición al integrar.
+B3: ShellHostView.showSound usa NSPopover360x400, incompatible directamente con
+SoundPanel overlay560x660/420x520 y pie propio. Resolver con un único dueño del
+botón Música, alojamiento overlay coherente, cierre exterior/Escape y foco local;
+no conectar ambos tal cual ni duplicar pies. Verificar aviso Shell, toast Sesión
+y editor nota/sessionOverlayPresented con vistas reales. Tema nuevo y lifecycle
+Sesión también pendientes de unión. Evidencia B2 de slots vacíos no acredita esto.
+Medidor /tmp/deepwork-swift-b2-shell-usage.json, compartido sin atribución.
