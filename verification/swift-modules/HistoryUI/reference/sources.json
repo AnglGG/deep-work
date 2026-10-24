@@ -1,0 +1,62 @@
+[
+  {
+    "file": "light-560-history.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/light-normal-history/simplify-appearance.png",
+    "sha256": "85911e1f403fefcbb4eed9023145ebdf64195e03317beaa74d9ef6620fc178d8"
+  },
+  {
+    "file": "light-560-history-hover.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/light-normal-history-hover/simplify-appearance.png",
+    "sha256": "43961055cc61f41e179fced888985067c0851f52063ec3f115103ed5b9a81b9e"
+  },
+  {
+    "file": "light-560-history-objectives.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/light-normal-history-objectives/simplify-appearance.png",
+    "sha256": "dd43a3050bcf86cd42061fc12b7a56666007b04ba5942d6a5663f98fb3481c90"
+  },
+  {
+    "file": "light-420-history.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/light-compact-history/simplify-appearance.png",
+    "sha256": "ddb16fb740d9b67620fcb02238ce9453dec76f510556204daec6cca575d16c1a"
+  },
+  {
+    "file": "light-420-history-hover.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/light-compact-history-hover/simplify-appearance.png",
+    "sha256": "c59c805b52c7d6ef1e1a9cd6e65e7f484e3916d7ca9086bb6eab09f473c2de68"
+  },
+  {
+    "file": "light-420-history-objectives.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/light-compact-history-objectives/simplify-appearance.png",
+    "sha256": "3c6d7961e3ac768c7e59da8fac08fb7196cb4b1ef77a0656e7f1a261d13c85f8"
+  },
+  {
+    "file": "dark-560-history.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/dark-normal-history/simplify-appearance.png",
+    "sha256": "1e8c1a8689b7a7e7d9be7b84debb638dabd83d5531a7c389f32d1c46708157d5"
+  },
+  {
+    "file": "dark-560-history-hover.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/dark-normal-history-hover/simplify-appearance.png",
+    "sha256": "60b16f093d1e79f43cfe4d3310a46119723034217b866e634637a4925a91defd"
+  },
+  {
+    "file": "dark-560-history-objectives.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/dark-normal-history-objectives/simplify-appearance.png",
+    "sha256": "1f3152f63e3ab5cd5658f6578c83bd6d05e59fded128c770061a758c870d83d7"
+  },
+  {
+    "file": "dark-420-history.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/dark-compact-history/simplify-appearance.png",
+    "sha256": "1dd44ebd63b073145f7b7917dbcfc650d19faa2d64d17cbc653ea7e21baf9774"
+  },
+  {
+    "file": "dark-420-history-hover.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/dark-compact-history-hover/simplify-appearance.png",
+    "sha256": "6a3f6e6c548fb0279fa1cdc9183eef2dfdb4c0a6c1a3e11560a729fd4a205ef7"
+  },
+  {
+    "file": "dark-420-history-objectives.png",
+    "source": "/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-af25044f/verification/runtime/20261024-214945-069340-ab3cc716/appearance/matrix/dark-compact-history-objectives/simplify-appearance.png",
+    "sha256": "cc064f829fb6de9e15a3050a5718f6163745560887a8c7eb46625fcd5a589c3f"
+  }
+]
