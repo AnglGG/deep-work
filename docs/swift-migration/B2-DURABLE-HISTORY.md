@@ -129,3 +129,37 @@ separadas sin ID estable. HistoryChange.restore se corresponde con mutation.oper
   Sus flags de ausencia de UI/audio describen ese ejecutable Foundation; no prueban
   interacción humana ni compensación EventKit. B3 aún debe conectar y demostrar
   reconciliación durable Calendar→ACK y crashes entre esos pasos.
+
+## Cierre por impacto
+
+Commits propios: `46fb781`, `6e846f7`, `9fcd3a2`; este último fija contrato definitivo
+(active/saved, reviewDraft tipado, precondición persistida y regresión concurrente).
+Prerequisitos de tooling originales: ee8881d y 27a4019. Fixtures compartidos integrados
+sin editarlos: 13f1c162 (local 6c2800e) y 07eab8d (local c0ade3d).
+
+Gate `20261024-222650-448340-91abf037`: 576.60 s runner, 25 grupos verdes,
+único fallo calendar-planning/upcoming; snapshotUnchanged y sourcesUnchanged true.
+La evidencia mostró creates4 en vez de5 aunque pending y notas externas eran correctos:
+el caso inyectaba failSave sin esperar confirmación de la creación inicial.
+El dueño corrigió esa precondición en 07eab8d. Se conserva el informe original,
+sin declarar una intermitencia resuelta por repetir. No se reejecutó planning local.
+Su evidencia compatible proviene del run dirigido original del otro hijo:
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-d0cc5346/verification/runtime/20261024-223509-632863-2401a78b/summary.json`.
+Se expuso por symlink a esa ruta original, sin copiar ni editar reportes.
+
+Puerta definitiva `zsh scripts/check.sh` (sin flags), rc0, 2.93 s runner:
+`verification/runtime/20261024-223708-765723-5e45c79b/delivery.json`.
+`deliveryReady:true`, summary `passed:true`, `snapshotUnchanged:true`,
+`sourcesUnchanged:true`. Ejecuta unit226 y reutiliza28 grupos por hashes/entorno.
+No se añade completa por rutina. La cadena cita B1 104, durable70, calendar-ui130,
+planning52 y los25 grupos verdes independientes de la pasada parcialmente fallida.
+
+Medidor local ejecutado una sola vez al cierre por Sol:
+`/tmp/deepwork-swift-durable-history-usage.json`. Ventana compartida con otros frentes;
+no atribuye consumo individual ni demuestra ahorro causal. No se suman tiempos
+solapados. No se tocó app instalada, datos personales, permisos, foco ni arranque legacy.
+
+Pendiente del integrador B3: conectar historial real a esta extensión (los tres sitios),
+drenar journal al abrir, persistir reconciliación/compensación Calendar y sólo entonces
+ACK. Debe demostrar crash entre reconciliación y ACK. Este bloque acredita el contrato
+y su persistencia/rollback, no esa integración de producto ni EventKit real.
