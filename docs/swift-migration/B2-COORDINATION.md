@@ -225,3 +225,22 @@ caída real WebKit acreditados. Medidor /tmp/deepwork-swift-sound-callback-revie
 El recibo es de su base63a376e: Sesión/Metal y Shell se integraron después en padre;
 no afirmar cobertura global vigente del padre. B3 deberá seleccionar consumidores
 invalidados y evidencia ausente con runner, conservando independientes compatibles.
+
+## Calendario integrado y B3 activo
+
+Propios dc99c14/b397240/368192c integrados hasta7943e33. Recibo original
+t3-3d601b7d/20261024-224938-893704-d7457a0f: deliveryReady y tres flags true,
+382 hashes contrastados contra hijo sin diferencias. Astra revisó journal/ledger
+y capturas planning light560/editor dark560/preparación-agenda light420.
+No acredita aún combinación con cuatro frentes nuevos.
+
+B3 único escritor Sol medium/default codex-founders, worktree T3, base explícita
+7943e33a02dc4be5d2c0555b3c2b243a85579e18. taskId:
+node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adelegate-task%3Adeepwork-swift-b3-integration-20261025-r1
+Encargo: composición real, arranque/packaging Swift, pruebas end-to-end ocultas,
+paridad y gate por impacto; primero recorrido sesión→historial→journal/calendario.
+Resolver tick único, hosting Sonido/Calendario, inicio+vínculo plan durable sin
+ventana entre start y attachPlan, drainer serial/replay/ACK antes de sync y crashes.
+Puede adaptar proveedores con regresión, sin dueños paralelos ni servicios personales.
+Medidor encargado /tmp/deepwork-swift-b3-integration-usage.json.
+No instalación ni intervención app personal. Entrega B3 pendiente de revisión Astra.
