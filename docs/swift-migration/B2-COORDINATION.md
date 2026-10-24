@@ -107,3 +107,21 @@ conservando validación de cierre/valor/aviso y casos Enter/Escape. No se acepta
 eliminar cobertura ni permitir indistintamente ambas conductas. Invalidación:
 swift-session y consumidores de SessionUI según selector; demás verdes vigentes
 se conservan. El portado Metal sigue sujeto a revisión de los 16 pares PNG.
+
+## Cierre parcial tooling y siguiente desbloqueo
+
+Tooling: ee8881d/27a4019 integrados como 8f87042/1bedd32; documentación
+92ec992 integrada como 008d375. Gate run 20261024-221112-147959-5099f0d3
+con 27/28 verdes, 571.47s, snapshot/sources vigentes; NO deliveryReady.
+Fallo calendar-ui: schedule-ui arrastra siempre derecha incluso en domingo.
+Nuevo encargado exclusivo del fixture, sin tocar producto Calendario:
+node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adelegate-task%3Adeepwork-calendar-week-fixture-20261025-r1
+Base: 008d375ad8f73181be4cbaa5649f5a06b701f6a8. Elegir vecino visible y validar
+fecha local exacta, conservando Hoy/Ahora y undo. Entregar dirigido antes del gate.
+
+Historial b3f0c1e es checkpoint parcial sin integración aún. Durable 46fb781 y
+6e846f7 esperan corrección saved/active y reviewDraft tipado antes de distribuir.
+reviewDraft ya tiene semántica conocida: debe salir de payload desconocido;
+filtrar conocidos tanto previous como extras para que nil no resucite borradores.
+Sesión aplica finish(draft ?? result) y undoFinish reinicia draft=result después
+del lote. Se avisó de no iniciar gate destinado al fallo dominical conocido.
