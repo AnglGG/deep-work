@@ -213,3 +213,15 @@ dueño de tick y observar cierre automático en UI sin segundo tick ni perder to
 Conectar revalidate/preparación, lifecycle, cambios de tema, overlay nota y footer
 con consumidores reales; no se acredita esa unión con las pruebas aisladas B2.
 Medidor /tmp/deepwork-swift-b2-session-usage.json, compartido sin atribución.
+
+## Revisión de callbacks Sonido cerrada
+
+9dbd1c0/de4a4fc integrados como4a66637/98cf15e. Astra contrastó diff y
+11 regresiones WKWebView offline: identidad obsoleta ignorada, fallo candidato
+conserva vigente y fallo vigente conserva candidato distinto. Rojo previo
+documentado en ambos defectos; gate t3-fe8995fe/20261024-224513-941636-e2a1d2cf
+deliveryReady y tres flags true; hashes del hijo coinciden. Sin efectos de red ni
+caída real WebKit acreditados. Medidor /tmp/deepwork-swift-sound-callback-review-usage.json.
+El recibo es de su base63a376e: Sesión/Metal y Shell se integraron después en padre;
+no afirmar cobertura global vigente del padre. B3 deberá seleccionar consumidores
+invalidados y evidencia ausente con runner, conservando independientes compatibles.
