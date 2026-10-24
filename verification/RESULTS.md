@@ -3611,3 +3611,140 @@ verification/runner.py y tests/tooling/test_fast_verify.py, separado de abb47aa.
 SHA256 pid-36055-history.log: `4881a61bafe1c0cb8a88f569f54aeed4a79c2507e4d90586f66c502a87b73519`.
 
 SHA256 patched-startup.log: `654964256227f15c3096d159338a5b11bf88de2f3c0f73fe7923f853c537e2a6`.
+
+
+### Cierre de base conjunta RuntimeClock + Calendario — 24/10/2026
+
+Implementador/verificador Sol para Astra, sin subdelegación, en worktree T3
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-6b6da2d8`, rama
+`t3/reconcile-runtime-clock`. Base limpia comprobada exactamente
+`c44619e07e91fea39f0eaa929136458ae9d342ac` (Planificación b004df9, Arrastre
+5080310, arranque fb8c367 y hora actual c44619e). Cherry-pick 6170a3f → f741136:
+único conflicto en RESULTS, resuelto conservando ambos anexos e incorporando
+literalmente el diagnóstico histórico de t3-8da69e80 con fuente y límites.
+No cherry-pick de abb47aa ni 9eeffd. No integración en main ni push.
+
+Reconciliación revisada: RuntimeClock idéntico byte a byte a 6170a3f,
+SHA256 `4596fcb345a9e5be46d9055dbe2acdc6d6e1e417b8db310d54a66cf0e311d514`.
+Timer 1 s/common, start reemplaza, stop invalida; AppDelegate poll antes de
+ tickIfRunning y onLoaded start antes verification; tick manual incondicional.
+El delta de runner sobre c44619e es únicamente añadir RuntimeClock.swift a
+native-policy. LSBackgroundOnly=true permanece en isolated_bundle antes de
+escritura/firma ad-hoc. Sin cambios de producción adicionales: web/main,
+Calendario, diseño, protocolo y estado idénticos a la base. Sin optimizaciones.
+Firma de build por SHA ASCII E4695073F775690454F0783D09B5590069349060;
+codesign -dvv confirma Apple Development: Ángel Gallego (FYT3CY62ZP).
+
+Reutilización comprobada mediante APIs existentes inventory, environment_signature,
+green_reports y coverage_plan, sin modificar recibos. Comparación íntegra en
+`build/preparatory-close/evidence-comparison.json`: entorno coincide en los tres
+runs indicados por Astra; ninguno acredita grupos para la base conjunta.
+El run principal 20261024-162115-932791-f8cae6c3 difiere en composición,
+contratos/runner y pruebas de extracción. El run 8da69e80/20261024-155817-494640-89e97954
+carece de Planificación/Arrastre/hora actual, incluidos cambios transversales en
+main, estado, grupos y contratos; el antiguo 39d5219b/20261024-155020-538098-043e720f
+además carece del arreglo de runner. check solo descubre runtime local; no ofrece
+opción de importar directorios externos. Se consultaron directamente por su API;
+no se copiaron ni enlazaron informes externos, innecesario al quedar todos
+invalidados. No se estrechó selector ni debilitó la guarda de activación.
+
+Comandos y evidencia propios (logs completos en build/preparatory-close):
+- `check.sh --snapshot build/preparatory-close-20261024-baseline.json` → 0.
+- `git cherry-pick 6170a3f86b80ce8c6eafa5250165081e2ed5bcdb` → 1 por conflicto
+  documental; resolución aditiva, `git cherry-pick --continue` → 0 (f741136).
+- `check.sh --since build/preparatory-close-20261024-baseline.json --quick` → 0,
+  run `20261024-163156-764364-2ec4bdc2`, 475 checks, 38,27 s. Node159 + Python34;
+  native-policy104, calendar-ui129 (incluye Planificación/restauración y Ahora).
+- Diff completo y PNG de sesión pausada, permisos fake, schedule-ui, planning-ui
+  y planning-restore revisados visualmente. `git diff --check c44619e` → 0.
+  `check.sh --since <baseline> --record-review build/reviews/preparatory-close-20261024.json`
+  con nota y PNG vigentes → 0. No nueva decisión visual ni implementación UI.
+- `check.sh --dry-run` → 0; selección conservó seis grupos rápidos (youtube-library,
+  session-ui, progress-ui, sound-ui, calendar-ui y native-policy).
+- `check.sh` SIN flags feedback → 1, run `20261024-163257-272188-8d1e78f3`,
+  634,28 s, 21 grupos ejecutados, dos fallidos. sourcesUnchanged y snapshotUnchanged
+  true; informes originales y traceback íntegros en delivery.log y runtime.
+  Stopwatch37, calendar73, calendar-planning49 y calendar-appearance1198 verdes.
+  No se borró evidencia parcial; 24 grupos totales quedaron acreditados al unir
+  esta pasada con el feedback anterior. Fallos íntegros reproducidos abajo.
+
+Diagnóstico y corrección acotada de la prueba de suspensión:
+`restore.js` esperaba 250 ms tras postMessage sleep/close sin esperar al receptor
+nativo. Experimento con la MISMA copia aislada, estado de prueba copiado a
+build/preparatory-close/core-diagnostic, fixture temporal diagnostic-restore.js,
+`DeepWork --verify <fixture temporal> <directorio aislado>` → 0. Traza real:
+resume11ms, post sleep261ms, aserción original512ms con phase running,
+nativePause recibido627ms y retorno642ms con phase paused/audio false;
+settled663ms. becameActive:false. Archivos core-diagnostic.log y
+core-diagnostic/diagnostic-restore.json conservan la traza. Demuestra que la
+aserción adelantaba la entrega nativa, no fallo del temporizador. Solo se cambia
+verification/restore.js: espera por phase paused Y audio detenido, máximo5s,
+para sleep y close; conserva las aserciones y la cadena posterior completas.
+No cambia producción ni límites de seguridad. Esto invalida exclusivamente
+unit/core; el primer registro de revisión se invalida por nuevo hash de fixture.
+
+Timeout notch: snapshot inicial verde; auxiliar externo agotó120s. Marcas de
+archivos muestran notch.swift18:34:54, binario18:36:39 (105s después), sin
+result.json auxiliar. Experimento único con script existente notch-updates.py,
+sin --bench, bajo sus locks y con wrapper temporal que solo cronometra subprocess.run:
+exit0; compile6,22s y ejecución3,86s,31 checks verdes. Log notch-diagnostic.log,
+notch-phases.json y notch-diagnostic/result.json conservados. NO demuestra causa
+completa del timeout original: incidencia intermitente ABIERTA, aunque posterior
+repetición dirigida verde. No se amplía watchdog ni se modifica runner/notch.
+
+Cierre sobre entradas finales congeladas:
+- `check.sh --quick` → 0, solo unit (fixture pendiente frente HEAD), run
+  `20261024-164545-382924-4ab1d7b6`,193 checks,1,02s. No se repiten los seis grupos
+  rápidos vigentes. `check.sh --dry-run` → 0, solo unit/core/notch pendientes.
+- Revisión del nuevo diff y trazas; PNG anteriores siguen vigentes por impacto.
+  `check.sh --since <baseline> --record-review build/reviews/preparatory-close-final-20261024.json`
+  con nota y PNG → 0. No edición de entradas durante la pasada siguiente.
+- `check.sh` SIN flags feedback → 0, run `20261024-164603-890420-944a43cf`,360 checks,
+  66,92s; unit193, core135 (55,85s), notch-snapshots32 (8,00s). Ejecuta solo tres
+  grupos, conserva los otros24. Build reutilizada por fuentes idénticas.
+  delivery.json: deliveryReady:true, missingGroups:[]; summary passed,
+  sourcesUnchanged y snapshotUnchanged:true. Los194 hashes del recibo coinciden
+  con inventory actual. Cobertura combinada de27 grupos:3715 checks, no es una
+  nueva suite completa. No se repite ninguna suite para añadir este registro.
+- Auditoría de solo lectura del conjunto de evidencia citado en delivery.json:
+  190 informes web con becameActive:false, barra invisible, outputMuted:true y
+  gain0;24 bundles aislados con LSBackgroundOnly:true. Notch snapshot separado
+  también becameActive:false. Auditoría íntegra build/preparatory-close/final-audit.json.
+  No significa auditoría de servicios reales. Procesos globales comprobados antes
+  de cada arranque: ningún build/runner ajeno; al terminar no quedan propios.
+
+No se midió CPU/energía ni se atribuye ahorro. Sin instalación, interacción con
+app instalada, datos personales, tccutil, llavero, foco/input global, sonido ni
+ventanas visibles; sin tocar build/verified o installed-*. Los auxiliares se
+limitan al flujo offline existente, no live/accessory/liveNotch. La app instalada
+PID30991 ya existía y no se abrió/cerró/mató. Tiempos son del runner o subprocess
+de diagnóstico; no sumar tiempos de grupos solapados ni atribuir rendimiento.
+Tiempo de implementación/retrabajo no instrumentado. Astra debe revisar e integrar;
+el timeout notch permanece abierto, no se oculta con el recibo verde posterior.
+
+| Alcance | Orientación | Primer flujo comprobado | Tiempo runner | Repeticiones/motivo | Retrabajo tras entregar |
+|---|---|---|---|---|---|
+| Base conjunta RuntimeClock + Planificación/Arrastre/Ahora | Traspaso explícito, diff mecánico y comparación de hashes/entorno | quick475: RuntimeClock + Planificación/restauración/Ahora | quick38,27s; parcial634,28s; fixture quick1,02s; cierre66,92s (sin sumar grupos solapados) | core por carrera demostrada de fixture; notch por timeout conservado; restantes24 grupos reutilizados | Pendiente revisión Astra; timeout notch abierto |
+
+Fallos originales íntegros (run 20261024-163257-272188-8d1e78f3):
+`core/result.json`:
+```json
+{
+  "passed": false,
+  "checks": 33,
+  "startedUTC": "2026-10-24T16:36:54.126426+00:00",
+  "error": "Command '['/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-6b6da2d8/verification/runtime/20261024-163257-272188-8d1e78f3/core/Deep Work.app/Contents/MacOS/DeepWork', '--verify', '/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-6b6da2d8/verification/runtime/20261024-163257-272188-8d1e78f3/inputs/verification/restore.js', '/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-6b6da2d8/verification/runtime/20261024-163257-272188-8d1e78f3/core']' returned non-zero exit status 1.",
+  "elapsedSeconds": 41.23246929096058
+}
+```
+
+`notch-snapshots/result.json`:
+```json
+{
+  "passed": false,
+  "checks": 1,
+  "startedUTC": "2026-10-24T16:34:52.504637+00:00",
+  "error": "Command '['/opt/homebrew/opt/python@3.14/bin/python3.14', '/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-6b6da2d8/verification/runtime/20261024-163257-272188-8d1e78f3/inputs/verification/notch-updates.py', '--output', '/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-6b6da2d8/verification/runtime/20261024-163257-272188-8d1e78f3/notch-snapshots/updates', '--runner-snapshot']' timed out after 120 seconds",
+  "elapsedSeconds": 121.58844929200131
+}
+```

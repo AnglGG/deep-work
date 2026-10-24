@@ -1,15 +1,20 @@
 const checks=[];
 function check(name,condition){checks.push({name,passed:Boolean(condition)});if(!condition)throw new Error(name);}
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function untilPaused(){
+  const deadline=Date.now()+5000;
+  // Native audio preparation can delay delivery of the lifecycle message.
+  while((deepWork.state.active.phase!=='paused'||deepWork.audio.playing)&&Date.now()<deadline)await wait(20);
+}
 const click=id=>document.getElementById(id).click();
 const $=id=>document.getElementById(id);
 try {
   check('History survives app process restart',deepWork.state.sessions.length===1&&!('quality' in deepWork.state.sessions[0]));
   check('Settings survive restart',deepWork.state.settings.volume===17&&deepWork.state.settings.minutes===25&&deepWork.state.settings.sound==='pink'&&deepWork.state.settings.dailyGoalMin===210);
   check('Unexpected exit restores session paused',deepWork.state.active.phase==='paused'&&deepWork.elapsed()<10000&&!deepWork.audio.playing);
-  click('pause');await wait(250);window.webkit.messageHandlers.verifyLifecycle.postMessage('sleep');await wait(250);
+  click('pause');await wait(250);window.webkit.messageHandlers.verifyLifecycle.postMessage('sleep');await untilPaused();
   check('Sleep pause stops clock and audio',deepWork.state.active.phase==='paused'&&!deepWork.audio.playing);
-  click('pause');await wait(250);window.webkit.messageHandlers.verifyLifecycle.postMessage('close');await wait(250);
+  click('pause');await wait(250);window.webkit.messageHandlers.verifyLifecycle.postMessage('close');await untilPaused();
   check('Close pause stops clock and audio',deepWork.state.active.phase==='paused'&&!deepWork.audio.playing);
   click('pause');await wait(100);
   const actualNow=Date.now, targetMs=deepWork.state.active.targetMs;
