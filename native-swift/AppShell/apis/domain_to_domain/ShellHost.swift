@@ -1,0 +1,86 @@
+import AppKit
+
+public final class ShellHost: NSObject, ShellOutput {
+    public let view: ShellHostView
+    public private(set) var destination: ShellDestination = .session
+    public internal(set) var presentation: ShellPresentation
+    let commands: any ShellCommands
+    let reading: any ShellReading
+    let clock: any ShellClock
+    let slots: ShellSlots
+    let appearanceController: AppearanceController
+    let factories: ShellAdapterFactories
+    let action: (ShellAction) throws -> Void
+    var pulseSource: (any ShellPulseSource)?
+    var surfaces: [any ShellStatusSurface] = []
+    var lastCheckpoint: Double
+    var lastRender = -Double.infinity
+    var noticeDeadline: Double?
+    var undoAction: (() throws -> Void)?
+    var running = false
+    var completionID: String?
+    var pulsing = false
+    public var soundPresentation = ShellSoundPresentation() { didSet {
+        for surface in surfaces { (surface as? any ShellSoundSurface)?.updateSound(soundPresentation) }
+    } }
+    public var systemDark = false { didSet { applyAppearance() } }
+    public var renderingAllowed = true
+    public var windowVisible = false
+    public var applicationActive = false
+    public var audioNeedsPulse = false { didSet { reconcilePulse() } }
+    public var lifecycleSuspension: (() throws -> Void)?
+    public var forceSoundPause: () throws -> Void = {}
+    public var pollSound: () -> Void = {}
+    public var onShow: () -> Void = {}
+    public var onHide: () -> Void = {}
+    public var onAppearance: (ShellAppearance) -> Void = { _ in }
+    public var onForeground: () -> Void = {}
+    public var onError: (Error) -> Void = { _ in }
+    public var shortcutsProtected: () -> Bool = { false }
+    public var notchEnabled: () -> Bool = { true }
+    public var toggleNotch: () -> Void = {}
+    public var objective: () -> String = { "" }
+    public init(commands: any ShellCommands, reading: any ShellReading, clock: any ShellClock,
+                appearance: any ShellAppearanceStorage, slots: ShellSlots,
+                factories: ShellAdapterFactories, action: @escaping (ShellAction) throws -> Void = { _ in }) throws {
+        self.commands = commands; self.reading = reading; self.clock = clock; self.slots = slots
+        self.factories = factories; self.action = action
+        appearanceController = try AppearanceController(appearance)
+        lastCheckpoint = clock.now
+        presentation = ShellPresentation(phase: "ready", clock: "", objective: "", worked: "", mode: "timer", today: "")
+        view = ShellHostView(slots: slots)
+        super.init()
+        view.host = self
+        view.navigate = { [weak self] in self?.navigate($0) }
+        view.perform = { [weak self] in self?.perform($0) }
+        view.options = { [weak self] in self?.showOptions() }
+        view.undo = { [weak self] in self?.undoNotice() }
+        systemDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        applyAppearance(); refresh()
+    }
+    deinit { pulseSource?.stop(); surfaces.forEach { $0.stop() } }
+    public var appearance: ShellAppearance { appearanceController.mode }
+    public func update(_ status: ShellStatus) {
+        // ShellSessionStatus is presentation only. Session records remain in SessionsReading.
+        refresh(status: status, render: !pulsing && renderingAllowed)
+    }
+    public func navigate(_ target: ShellDestination) {
+        destination = target; view.select(target); content(target).refresh(); refresh()
+    }
+    func content(_ target: ShellDestination) -> ShellContent {
+        switch target { case .session: return slots.session; case .history: return slots.history; case .calendar: return slots.calendar }
+    }
+    public func chooseAppearance(_ mode: ShellAppearance) {
+        do { try appearanceController.choose(mode); applyAppearance() }
+        catch { failed(error) }
+    }
+    func applyAppearance() {
+        let dark = appearanceController.isDark(system: systemDark)
+        view.dark = dark; view.appearance = appearanceController.native
+        for item in [slots.session, slots.history, slots.calendar, slots.sound] { item.appearance(dark) }
+        onAppearance(appearance); view.needsDisplay = true
+    }
+    func failed(_ error: Error) {
+        notify("No se ha podido guardar. Mantén la app abierta."); onError(error)
+    }
+}

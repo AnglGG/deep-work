@@ -1,0 +1,31 @@
+{
+  "name": "AppShell",
+  "owner": "shell",
+  "state": "navigation, theme, notices and lifecycle presentation; session records owned by Sessions",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "verification"
+  ],
+  "dependencies": [
+    "Sessions",
+    "Contracts"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-shell",
+    "harness": "verification/swift-modules/AppShell",
+    "runner": "module",
+    "visual": true,
+    "dependencies": [
+      "Infrastructure",
+      "SessionUI"
+    ]
+  }
+}

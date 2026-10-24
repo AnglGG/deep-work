@@ -1,0 +1,53 @@
+import Foundation
+
+public struct ShellPresentation: Equatable {
+    public let phase: String
+    public let clock: String
+    public let objective: String
+    public let worked: String
+    public let mode: String
+    public let today: String
+    public var statusTitle: String {
+        phase == "finished" ? "✓ " + worked : phase == "ready" ? "◒" : (phase == "paused" ? "Ⅱ " : "") + clock
+    }
+    public var tooltip: String {
+        if phase == "ready" { return "Deep Work · " + today }
+        if phase == "finished" { return "Sesión guardada · Llevas " + worked + " · " + today }
+        return "\(mode == "stopwatch" ? "Transcurrido" : "Quedan") \(clock) · Llevas \(worked) · \(today)" + (phase == "paused" ? " · En pausa" : "")
+    }
+    public init(phase: String, clock: String, objective: String, worked: String, mode: String, today: String) {
+        self.phase = phase; self.clock = clock; self.objective = objective
+        self.worked = worked; self.mode = mode; self.today = today
+    }
+}
+enum ShellFormatting {
+    static func clock(_ ms: Double, stopwatch: Bool = false) -> String {
+        let seconds = max(0, Int(stopwatch ? floor(ms / 1000) : ceil(ms / 1000)))
+        if stopwatch && seconds >= 3600 { return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60) }
+        return stopwatch ? String(format: "%d:%02d", seconds / 60, seconds % 60) : String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+    static func miniClock(_ ms: Double) -> String {
+        let seconds = max(0, Int(ceil(ms / 1000)))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+    static func worked(_ ms: Double) -> String {
+        let minutes = max(0, Int(ms / 60000))
+        if minutes < 60 { return "\(minutes) min" }
+        return "\(minutes / 60) h" + (minutes % 60 > 0 ? String(format: " %02d", minutes % 60) : "")
+    }
+    static func totals(_ records: [ShellRecord], active: ShellSnapshot, now: Double) -> (Int, Int) {
+        let calendar = Calendar.current, date = Date(timeIntervalSince1970: now / 1000)
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        let values = records + (active.active.map { [$0] } ?? [])
+        var total = 0.0, deep = 0.0
+        for record in values {
+            guard let start = iso.date(from: record.startedAt) ?? plain.date(from: record.startedAt),
+                  calendar.isDate(start, inSameDayAs: date) else { continue }
+            let time = record.id == active.active?.id ? active.elapsedMs : record.elapsedMs
+            total += time
+            if record.kind == "deep" { deep += time }
+        }
+        return (Int(deep / 60000), Int(total / 60000))
+    }
+}

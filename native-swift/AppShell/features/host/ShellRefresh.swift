@@ -1,0 +1,60 @@
+import AppKit
+
+extension ShellHost {
+    public func refresh(status: ShellStatus? = nil, render: Bool = true) {
+        let snapshot = reading.snapshot(), active = snapshot.active, records = reading.records()
+        let totals = ShellFormatting.totals(records, active: snapshot, now: clock.now)
+        if active != nil { completionID = nil }
+        else if ["running", "paused"].contains(presentation.phase) || status?.phase == "finished" {
+            completionID = records.first?.id
+        }
+        let completion = records.first { $0.id == completionID }
+        let phase = active?.phase ?? (completion != nil ? "finished" : "ready")
+        let ms = snapshot.configuration.mode == "stopwatch" ? snapshot.elapsedMs : snapshot.remainingMs
+        presentation = ShellPresentation(phase: phase, clock: ShellFormatting.clock(ms, stopwatch: snapshot.configuration.mode == "stopwatch"),
+            objective: active?.objective.isEmpty == false ? active!.objective : "Deep work",
+            worked: ShellFormatting.worked(completion?.elapsedMs ?? snapshot.elapsedMs), mode: snapshot.configuration.mode,
+            today: "Hoy \(totals.0) min profundo · \(totals.1) min total")
+        if render {
+            view.deepTotal = totals.0; view.total = totals.1
+            view.mini.title = "\(phase == "paused" ? "En pausa · " : "")\(ShellFormatting.miniClock(ms))  \(presentation.objective)     Pausar →"
+            view.mini.setAccessibilityLabel("Sesión activa, " + presentation.clock + ". Volver a Pausar")
+            view.mini.isHidden = active == nil || destination == .session
+        }
+        for surface in surfaces { surface.update(presentation) }
+        if render { view.needsLayout = true; view.needsDisplay = true }
+        reconcilePulse()
+    }
+    public func notify(_ text: String) {
+        noticeDeadline = nil; undoAction = nil
+        view.notice.stringValue = text; view.undoButton.isHidden = true; view.needsLayout = true
+        reconcilePulse()
+    }
+    public func offerUndo(_ message: String, action: @escaping () throws -> Void) {
+        notify(message); undoAction = action; noticeDeadline = clock.now + 8000
+        view.undoButton.isHidden = false; view.needsLayout = true; reconcilePulse()
+    }
+    public func undoNotice() {
+        guard let undoAction else { return }
+        do { try undoAction(); notify(""); refresh(); content(destination).refresh() }
+        catch { failed(error) }
+    }
+    public func perform(_ intent: ShellAction) {
+        do {
+            if slots.session.command(intent) {
+                refresh(); content(destination).refresh(); return
+            }
+            switch intent {
+            case .show: navigate(.session); onShow(); slots.session.focusPrimary()
+            case .toggle:
+                if reading.snapshot().active == nil { try commands.start(objective: objective()) }
+                else if reading.snapshot().active?.phase == "running" { try commands.pause() }
+                else { try commands.resume() }
+            case .pause: if reading.snapshot().active?.phase == "running" { try commands.pause() }
+            case .finish: try commands.finish(); onShow()
+            default: try action(intent)
+            }
+            refresh(); content(destination).refresh()
+        } catch { failed(error) }
+    }
+}

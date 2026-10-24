@@ -1,0 +1,45 @@
+import AppKit
+
+public enum ShellDestination: Int, CaseIterable { case session, history, calendar }
+public enum ShellAppearance: String, CaseIterable { case system, light, dark }
+public enum ShellAction: Equatable {
+    case show, toggle, pause, finish, distraction, sound, previous, next, agenda, undo
+    case source(String), track(String), volume(Int), exportHistory, credits, revealData, about, quit
+}
+// Views retain their domain owner. Callbacks run synchronously on the host's main executor.
+public struct ShellContent {
+    public let view: NSView
+    public let refresh: () -> Void
+    public let appearance: (Bool) -> Void
+    public let focusPrimary: () -> Void
+    public let command: (ShellAction) -> Bool
+    public init(view: NSView, refresh: @escaping () -> Void = {},
+                appearance: @escaping (Bool) -> Void = { _ in }, focusPrimary: @escaping () -> Void = {}, command: @escaping (ShellAction) -> Bool = { _ in false }) {
+        self.view = view; self.refresh = refresh; self.appearance = appearance; self.focusPrimary = focusPrimary; self.command = command
+    }
+}
+public struct ShellSlots {
+    public let session: ShellContent
+    public let history: ShellContent
+    public let calendar: ShellContent
+    public let sound: ShellContent
+    public init(session: ShellContent, history: ShellContent, calendar: ShellContent, sound: ShellContent) {
+        self.session = session; self.history = history; self.calendar = calendar; self.sound = sound
+    }
+}
+public protocol ShellStatusSurface: AnyObject {
+    func update(_ presentation: ShellPresentation)
+    func stop()
+}
+public protocol ShellPulseSource: AnyObject {
+    func start(_ pulse: @escaping () -> Void)
+    func stop()
+}
+public struct ShellAdapterFactories {
+    public var pulse: () -> any ShellPulseSource
+    public var surfaces: (@escaping (ShellAction) -> Void) -> [any ShellStatusSurface]
+    public init(pulse: @escaping () -> any ShellPulseSource,
+                surfaces: @escaping (@escaping (ShellAction) -> Void) -> [any ShellStatusSurface] = { _ in [] }) {
+        self.pulse = pulse; self.surfaces = surfaces
+    }
+}

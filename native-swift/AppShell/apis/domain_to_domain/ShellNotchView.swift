@@ -1,0 +1,67 @@
+import AppKit
+
+public final class ShellNotchView: NSView {
+    public var state: ShellNotchState { didSet { needsLayout = true; needsDisplay = true } }
+    public var sound = ShellSoundPresentation() { didSet {
+        guard oldValue != sound else { return }
+        updateSoundControls(rebuildMenu: oldValue.source != sound.source || oldValue.title != sound.title || oldValue.tracks != sound.tracks)
+        needsLayout = true
+    } }
+    public var geometryChanged: () -> Void = {}
+    let action: (ShellAction) -> Void
+    var buttons: [String: NSButton] = [:]
+    var handlers: [NotchHandler] = []
+    let volume = NSSlider()
+    let source = NSPopUpButton()
+    var tracking: NSTrackingArea?
+    public override var isFlipped: Bool { true }
+    public init(state: ShellNotchState, action: @escaping (ShellAction) -> Void) {
+        self.state = state; self.action = action
+        super.init(frame: NSRect(x: 0, y: 0, width: state.width, height: state.height))
+        buildControls(); updateSoundControls()
+    }
+    required init?(coder: NSCoder) { fatalError("Unavailable") }
+    public override func layout() { super.layout(); layoutControls() }
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area); tracking = area
+    }
+    public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
+    public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
+    public override func mouseDown(with event: NSEvent) { if state.presentation.phase == "finished" { action(.show) } }
+    public override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.setFill()
+        let radius: CGFloat = state.isOpen ? 28 : 12
+        let path = NSBezierPath()
+        path.move(to: .zero); path.line(to: NSPoint(x: bounds.width, y: 0))
+        path.line(to: NSPoint(x: bounds.width, y: bounds.height - radius))
+        path.curve(to: NSPoint(x: bounds.width - radius, y: bounds.height), controlPoint1: NSPoint(x: bounds.width, y: bounds.height), controlPoint2: NSPoint(x: bounds.width, y: bounds.height))
+        path.line(to: NSPoint(x: radius, y: bounds.height))
+        path.curve(to: NSPoint(x: 0, y: bounds.height - radius), controlPoint1: NSPoint(x: 0, y: bounds.height), controlPoint2: NSPoint(x: 0, y: bounds.height))
+        path.close(); path.fill()
+        guard state.shown else { return }
+        let p = state.presentation
+        if !state.isOpen {
+            let width = state.clockWidth
+            let x = state.notchWidth > 0 ? bounds.width - width : (bounds.width - width) / 2
+            if p.phase == "finished" {
+                drawText("✓", rect: NSRect(x: 0, y: (bounds.height - 16) / 2, width: width, height: 18), size: 10, centered: true)
+            }
+            let text = p.phase == "finished" ? p.worked : (p.phase == "paused" ? "Ⅱ " : "") + p.clock
+            drawText(text, rect: NSRect(x: x, y: (bounds.height - 16) / 2, width: width, height: 18), size: 13, centered: true, monospaced: true)
+        } else {
+            drawText(p.clock, rect: NSRect(x: 22, y: state.notchHeight + 28, width: 78, height: 23), size: 17, centered: true, monospaced: true)
+            drawText(p.phase == "paused" ? "en pausa" : p.mode == "stopwatch" ? "llevas" : "quedan",
+                rect: NSRect(x: 22, y: state.notchHeight + 52, width: 78, height: 15), size: 8.5, secondary: true, centered: true)
+            drawText(p.objective, rect: NSRect(x: 118, y: state.notchHeight + 4, width: bounds.width - 140, height: 19), size: 13)
+            drawText("Llevas " + p.worked, rect: NSRect(x: 118, y: state.notchHeight + 30, width: bounds.width - 140, height: 17), size: 11, secondary: true)
+        }
+    }
+    func drawText(_ text: String, rect: NSRect, size: CGFloat, secondary: Bool = false, centered: Bool = false, monospaced: Bool = false) {
+        let style = NSMutableParagraphStyle(); style.alignment = centered ? .center : .left; style.lineBreakMode = .byTruncatingTail
+        (text as NSString).draw(in: rect, withAttributes: [.font: monospaced ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium) : NSFont.systemFont(ofSize: size, weight: .medium),
+            .foregroundColor: NSColor.white.withAlphaComponent(secondary ? 0.6 : 1), .paragraphStyle: style])
+    }
+}

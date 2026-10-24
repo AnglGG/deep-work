@@ -1,0 +1,70 @@
+import AppKit
+
+extension ShellNotchView {
+    func buildControls() {
+        for (key, symbol, label, action) in [
+            ("toggle", "pause.fill", "Pausar", ShellAction.toggle),
+            ("sound", "speaker.wave.2.fill", "Sonido", .sound), ("finish", "stop.fill", "Terminar", .finish),
+            ("previous", "backward.end.fill", "Pista anterior", .previous), ("next", "forward.end.fill", "Pista siguiente", .next)] {
+            let button = (key == "previous" || key == "next") ? NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: nil, action: nil) : NotchButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: nil, action: nil)
+            if let round = button as? NotchButton { round.caption = label; round.prominent = key == "toggle" }
+            button.isBordered = false; button.contentTintColor = .white
+            button.setAccessibilityLabel(label); button.toolTip = label
+            let handler = NotchHandler { [weak self] in self?.action(action) }
+            handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
+            buttons[key] = button; addSubview(button)
+        }
+        volume.minValue = 0; volume.maxValue = 100; volume.target = self; volume.action = #selector(volumeChanged)
+        volume.setAccessibilityLabel("Volumen del sonido"); addSubview(volume)
+        source.target = self; source.action = #selector(sourceChanged); source.isBordered = false
+        source.font = .systemFont(ofSize: 10); source.setAccessibilityLabel("Elegir sonido o música"); addSubview(source)
+    }
+    @objc func volumeChanged() { action(.volume(volume.integerValue)) }
+    @objc func sourceChanged() {
+        guard let value = source.selectedItem?.representedObject as? String else { return }
+        if value.hasPrefix("track:") { action(.track(String(value.dropFirst(6)))) }
+        else { action(.source(value)) }
+        source.select(source.itemArray.first { ($0.representedObject as? String) == sound.source })
+    }
+    func updateSoundControls(rebuildMenu: Bool = true) {
+        if rebuildMenu {
+        source.removeAllItems()
+        for (id, title) in [("white", "Ruido blanco"), ("pink", "Ruido rosa"), ("brown", "Ruido marrón"),
+            ("youtube", "YouTube · mi lista"), ("music", "Mi música local"), ("silent", "Silencio")] {
+            source.addItem(withTitle: title); source.lastItem?.representedObject = id
+            if id == sound.source { source.select(source.lastItem) }
+        }
+        for track in sound.tracks {
+            source.addItem(withTitle: track.title); source.lastItem?.representedObject = "track:" + track.id
+        }
+        source.selectedItem?.title = sound.title
+        }
+        volume.integerValue = sound.volume; volume.isEnabled = sound.source != "silent"
+        buttons["sound"]?.isEnabled = sound.source != "silent"
+        (buttons["sound"] as? NotchButton)?.caption = sound.failed ? "Reintentar" : "Sonido"
+        buttons["sound"]?.setAccessibilityLabel(sound.failed ? "Reintentar sonido" : "Sonido")
+        buttons["sound"]?.needsDisplay = true
+        buttons["sound"]?.toolTip = sound.failed ? "Reintentar" : sound.playing ? "Pausar sonido" : "Reproducir sonido"
+        buttons["sound"]?.image = NSImage(systemSymbolName: sound.playing ? "speaker.wave.2.fill" : "speaker.slash.fill", accessibilityDescription: "Sonido")
+    }
+    func layoutControls() {
+        let open = state.shown && state.isOpen
+        for (index, key) in ["toggle", "sound", "finish"].enumerated() {
+            buttons[key]?.frame = NSRect(x: 118 + CGFloat(index * 50), y: state.notchHeight + 51, width: 42, height: 50)
+        }
+        buttons["toggle"]?.image = NSImage(systemSymbolName: state.presentation.phase == "running" ? "pause.fill" : "play.fill", accessibilityDescription: "Pausar o continuar")
+        buttons["toggle"]?.setAccessibilityLabel(state.presentation.phase == "running" ? "Pausar" : "Continuar")
+        (buttons["toggle"] as? NotchButton)?.caption = state.presentation.phase == "running" ? "Pausar" : "Seguir"
+        source.frame = NSRect(x: 26, y: state.notchHeight + 115, width: bounds.width - 240, height: 24)
+        buttons["previous"]?.frame = NSRect(x: bounds.width - 208, y: state.notchHeight + 116, width: 28, height: 24)
+        buttons["next"]?.frame = NSRect(x: bounds.width - 174, y: state.notchHeight + 116, width: 28, height: 24)
+        volume.frame = NSRect(x: bounds.width - 112, y: state.notchHeight + 118, width: 80, height: 20)
+        for (key, button) in buttons { button.isHidden = !open || (["previous", "next"].contains(key) && !["music", "youtube"].contains(sound.source)) }
+        source.isHidden = !open; volume.isHidden = !open
+    }
+}
+final class NotchHandler: NSObject {
+    let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    @objc func clicked() { action() }
+}
