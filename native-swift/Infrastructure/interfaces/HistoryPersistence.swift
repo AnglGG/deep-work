@@ -1,0 +1,7 @@
+import Sessions
+
+public typealias SessionHistoryStorage = Sessions.SessionHistoryStorage
+public typealias SessionHistoryJournal = Sessions.SessionHistoryJournal
+public typealias SessionHistoryMutation = Sessions.SessionHistoryMutation
+public typealias HistoryPersistenceFailure = Sessions.HistoryPersistenceFailure
+public typealias SessionRecordExporting = Sessions.SessionRecordExporting

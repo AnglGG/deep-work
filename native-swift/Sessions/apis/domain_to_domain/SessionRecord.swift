@@ -1,6 +1,8 @@
 import Foundation
 
 public struct SessionSegment: Codable, Equatable, Sendable {
+    // UTF-8 JSON object of legacy extras; nil means empty. Data is a value, never shared mutable JSON.
+    public internal(set) var compatibilityPayload: Data? = nil
     public internal(set) var start: String
     public internal(set) var end: String?
     public internal(set) var elapsedMs: Double
@@ -10,6 +12,8 @@ public struct SessionSegment: Codable, Equatable, Sendable {
 }
 
 public struct SessionRecord: Codable, Equatable, Sendable {
+    // UTF-8 JSON object of legacy extras; nil means empty. Data is a value, never shared mutable JSON.
+    public internal(set) var compatibilityPayload: Data? = nil
     public internal(set) var id: String
     public internal(set) var objective: String
     public internal(set) var kind: String

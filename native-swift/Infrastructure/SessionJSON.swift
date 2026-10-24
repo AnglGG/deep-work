@@ -1,9 +1,19 @@
 import Foundation
 
 enum SessionJSON {
-    static func decode(_ original: [String: Any]) throws -> SessionRecord {
+    static let recordKeys: Set<String> = ["id", "objective", "kind", "mode", "targetMs", "elapsedMs",
+        "checkpointAt", "segments", "since", "startedAt", "phase", "audioPaused", "endedAt", "result",
+        "quality", "interruptions", "segmentBoundary"]
+    static let segmentKeys: Set<String> = ["start", "end", "elapsedMs", "provisionalEnd", "removed"]
+    static func prepare(_ original: [String: Any], keys: Set<String>) throws -> [String: Any] {
         var data = original
+        let extras = original.filter { !keys.contains($0.key) && !CalendarSyncFields.keys.contains($0.key) }
+        data["compatibilityPayload"] = try JSONSerialization.data(withJSONObject: extras, options: [.sortedKeys]).base64EncodedString()
         data["calendarSync"] = ["values": original.filter { CalendarSyncFields.keys.contains($0.key) }]
+        return data
+    }
+    static func decode(_ original: [String: Any]) throws -> SessionRecord {
+        var data = try prepare(original, keys: recordKeys)
         data["objective"] = data["objective"] ?? ""
         data["kind"] = data["kind"] ?? "deep"
         data["mode"] = data["mode"] ?? "timer"
@@ -12,36 +22,38 @@ enum SessionJSON {
         data["targetMs"] = data["targetMs"] ?? data["elapsedMs"] ?? 0
         data["startedAt"] = data["startedAt"] ?? data["endedAt"] ?? "1970-01-01T00:00:00.000Z"
         if let segments = data["segments"] as? [[String: Any]] {
-            data["segments"] = segments.map { segment -> [String: Any] in
-                var copy = segment
-                copy["calendarSync"] = ["values": segment.filter { CalendarSyncFields.keys.contains($0.key) }]
+            data["segments"] = try segments.map { segment in
+                var copy = try prepare(segment, keys: segmentKeys)
                 copy["elapsedMs"] = copy["elapsedMs"] ?? 0
                 return copy
             }
         }
         return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: data))
     }
-    static func flattenCalendar(_ value: inout [String: Any]) {
-        if let metadata = value.removeValue(forKey: "calendarSync") as? [String: Any],
-           let values = metadata["values"] as? [String: Any] {
-            value.merge(values) { _, new in new }
+    static func flatten(_ encoded: [String: Any], previous: [String: Any],
+                        keys: Set<String>) throws -> [String: Any] {
+        var known = encoded
+        let payload = known.removeValue(forKey: "compatibilityPayload") as? String
+        let extras = try payload.flatMap { Data(base64Encoded: $0) }.map {
+            try JSONSerialization.jsonObject(with: $0) as? [String: Any] ?? [:]
+        } ?? [:]
+        var value = previous.filter { !keys.contains($0.key) && !CalendarSyncFields.keys.contains($0.key) }
+        value.merge(extras) { _, new in new }
+        if let metadata = known.removeValue(forKey: "calendarSync") as? [String: Any],
+           let fields = metadata["values"] as? [String: Any] {
+            value.merge(fields) { _, new in new }
         }
+        value.merge(known) { _, new in new }
+        return value
     }
     static func encode(_ record: SessionRecord, previous: [String: Any]) throws -> [String: Any] {
-        var encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as! [String: Any]
-        flattenCalendar(&encoded)
-        var merged = previous.filter { !CalendarSyncFields.keys.contains($0.key) }.merging(encoded) { _, value in value }
-        for key in ["since", "endedAt", "checkpointAt", "segments", "result"] where encoded[key] == nil {
-            merged[key] = key == "since" ? NSNull() : nil
-        }
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as! [String: Any]
+        var merged = try flatten(encoded, previous: previous, keys: recordKeys)
         if let segments = encoded["segments"] as? [[String: Any]] {
             let old = previous["segments"] as? [[String: Any]] ?? []
-            merged["segments"] = segments.enumerated().map { index, segment in
-                var segment = segment
-                flattenCalendar(&segment)
-                var value = (index < old.count ? old[index] : [:]).filter { !CalendarSyncFields.keys.contains($0.key) }.merging(segment) { _, new in new }
-                if segment["end"] == nil { value["end"] = NSNull() }
-                return value
+            merged["segments"] = try segments.map { segment in
+                try flatten(segment, previous: old.first { ($0["start"] as? String) == (segment["start"] as? String) }
+                    ?? [:], keys: segmentKeys)
             }
         }
         return merged
