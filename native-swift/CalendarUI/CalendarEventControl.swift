@@ -32,10 +32,9 @@ final class CalendarEventControl:NSButton {
             style.text(title,in:NSRect(x:6,y:21,width:bounds.width-12,height:17),color:foreground)
         }
         if bounds.height>55,let segment {style.text(event.title+" · Tramo \(segment.index+1)",in:NSRect(x:6,y:40,width:bounds.width-12,height:17),size:11,color:foreground)}
-        if screen.controller.plans().first(where:{$0.key==event.planKey})?.outcome=="complete" {
+        if screen.controller.plans().first(where:{$0.key==event.planKey})?.outcome=="complete" || segment?.completed == true {
             let mark=NSRect(x:bounds.width-22,y:bounds.height-21,width:16,height:16)
-            NSColor(red:0.83,green:0.96,blue:0.60,alpha:1).setFill()
-            NSBezierPath(roundedRect:mark,xRadius:3,yRadius:3).fill()
+            if !actual {NSColor(red:0.83,green:0.96,blue:0.60,alpha:1).setFill();NSBezierPath(roundedRect:mark,xRadius:3,yRadius:3).fill()}
             NSColor(red:0.18,green:0.30,blue:0.06,alpha:1).setStroke()
             let check=NSBezierPath();check.move(to:NSPoint(x:mark.minX+3,y:mark.minY+8))
             check.line(to:NSPoint(x:mark.minX+7,y:mark.minY+12));check.line(to:NSPoint(x:mark.minX+14,y:mark.minY+4));check.lineWidth=1.5;check.stroke()

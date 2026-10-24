@@ -12,6 +12,12 @@ struct CalendarLedgerItem {
     let record: SessionRecord, index: Int?
     let start: String, end: String, elapsed: Double, open: Bool
     var fields: [String: CalendarValue]
+    var markerSuffix: String {
+        guard let index else{return ""}
+        if let data=record.segments?[index].compatibilityPayload,
+           let extras=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],extras["legacyMarker"] as? Bool == true {return ""}
+        return "/\(index+1)"
+    }
     var key: String { record.id + (index.map { "/\($0+1)" } ?? "") }
 }
 extension CalendarController {

@@ -6,7 +6,7 @@ extension CalendarController {
         let target = item.fields["calendarTarget"]?.string ?? reference["calendarID"]?.string ?? settings.destination
         var event = CalendarEvent(calendarID: target, title: item.record.objective.isEmpty ? "Deep work" : "Deep work · " + item.record.objective,
             start: item.start, end: item.end)
-        let suffix = item.index.map { "/\($0+1)" } ?? ""
+        let suffix = item.markerSuffix
         event.url = "deepwork://session/" + item.record.id + suffix
         if item.open { event.notes = "En curso" }
         else {
@@ -36,11 +36,11 @@ extension CalendarController {
     func matchesWritten(_ event: CalendarEvent, reference: [String: CalendarValue]) -> Bool {
         ["Start":event.start,"End":event.end,"Title":event.title,"Notes":event.notes].allSatisfy { key, value in
             guard let written = reference["written" + key]?.string else { return false }
-            if key == "Start" || key == "End" { return CalendarDates.parse(written) == CalendarDates.parse(value) }
+            if key == "Start" || key == "End" { return CalendarDates.same(written,value) }
             return value == written
         }
     }
     func sameContent(_ a: CalendarEvent, _ b: CalendarEvent) -> Bool {
-        a.title == b.title && a.notes == b.notes && CalendarDates.parse(a.start) == CalendarDates.parse(b.start) && CalendarDates.parse(a.end) == CalendarDates.parse(b.end)
+        a.title == b.title && a.notes == b.notes && CalendarDates.same(a.start,b.start) && CalendarDates.same(a.end,b.end)
     }
 }

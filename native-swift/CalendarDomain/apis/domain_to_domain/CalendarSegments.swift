@@ -2,6 +2,7 @@ import Foundation
 
 public struct CalendarSegmentEntry: Sendable {
     public let sessionID: String, index: Int, event: CalendarEvent
+    public let completed: Bool
     public let elapsedMs: Double, open: Bool, pending: Bool, accepted: Bool, version: String
 }
 extension CalendarController {
@@ -25,7 +26,8 @@ extension CalendarController {
                 }
                 event.url = "deepwork://session/\(record.id)/\(index+1)"
                 let version = String(decoding: try! JSONEncoder().encode([segment.start, segment.end ?? "", String(segment.elapsedMs), record.objective]), as: UTF8.self)
-                return CalendarSegmentEntry(sessionID: record.id, index: index, event: event, elapsedMs: segment.elapsedMs,
+                return CalendarSegmentEntry(sessionID: record.id, index: index, event: event,
+                    completed: planned.flatMap { settings.plans[$0.planKey]?.object["outcome"]?.string } == "complete", elapsedMs: segment.elapsedMs,
                     open: segment.end == nil, pending: pending, accepted: accepted, version: version)
             }
         }

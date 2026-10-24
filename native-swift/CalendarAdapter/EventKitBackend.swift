@@ -11,7 +11,8 @@ final class EventKitBackend: CalendarBackend {
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
     func calendars() throws -> [CalendarOption] {
         store.calendars(for: .event).map { CalendarOption(id: $0.calendarIdentifier, title: $0.title,
-            source: $0.source.title, writable: $0.allowsContentModifications) }
+            source: $0.source.title, writable: $0.allowsContentModifications,
+            isDefault:$0.calendarIdentifier == store.defaultCalendarForNewEvents?.calendarIdentifier) }
     }
     func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] {
         let calendars = calendarIDs.compactMap { store.calendar(withIdentifier: $0) }

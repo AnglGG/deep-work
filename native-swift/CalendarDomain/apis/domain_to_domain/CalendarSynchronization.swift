@@ -5,7 +5,7 @@ extension CalendarController: CalendarSessionSync {
         do {
             guard permission == .fullAccess else {
                 let pendingDeletions = try deletions.loadDeletions()
-                if settings.enabled || !pendingDeletions.isEmpty { throw CalendarFailure.permission }
+                if settings.enabled || !pendingDeletions.isEmpty || (reading.records()+(reading.snapshot().active.map{[$0]} ?? [])).contains(where:{$0.calendarSync?.values["calendarRestore"] == .bool(true)}) { throw CalendarFailure.permission }
                 return
             }
             try drainDeletions()

@@ -26,7 +26,11 @@ public final class CalendarController {
                 segmentEditing: (any CalendarSegmentEditing)? = nil, clock: @escaping () -> Date = Date.init) throws {
         self.storage = storage; self.deletions = deletions; self.service = service
         self.reading = reading; self.metadata = metadata; self.segmentEditing = segmentEditing; self.clock = clock
-        settings = CalendarSettings(try storage.load()); range = CalendarDates.range(clock())
+        let loaded=try storage.load()
+        settings = CalendarSettings(loaded); range = CalendarDates.range(clock())
+        if loaded["calendarVisibleIDs"] == nil, !settings.destination.isEmpty {
+            try storage.apply(SettingsPatch(["calendarVisibleIDs":.array([.string(settings.destination)])]))
+        }
         service.onChange = { [weak self] reason in self?.handleChange(reason) }
     }
     func persist(_ patch: SettingsPatch) throws {
@@ -35,6 +39,9 @@ public final class CalendarController {
     public func configure(enabled: Bool, destination: String? = nil, visibleIDs: [String]? = nil) throws {
         var values: [String: StoredValue] = ["calendarEnabled": .bool(enabled)]
         if let destination { values["calendarID"] = .string(destination) }
+        if visibleIDs == nil, try storage.load()["calendarVisibleIDs"] == nil, let destination, !destination.isEmpty {
+            values["calendarVisibleIDs"] = .array([.string(settings.destination.isEmpty ? destination:settings.destination)])
+        }
         if let visibleIDs { values["calendarVisibleIDs"] = .array(Array(Set(visibleIDs)).sorted().map(StoredValue.string)) }
         try persist(SettingsPatch(values))
     }

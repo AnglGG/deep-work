@@ -24,7 +24,7 @@ Los tres module.json descubren sus grupos/harness. Sin listas autoritativas dupl
 WebKit, otro journal, escritor externo de state.json ni modificación de arranque legacy.
 No se tocaron fuentes reservadas salvo los cherry-picks comunes autorizados:
 ee8881d → 1527c76, 27a4019 → 62a51c6, 13f1c162 → 06edf1b,
-46fb781 → c28860d, 6e846f7 → 13e9da6, 9fcd3a2 → 23c1dde.
+46fb781 → c28860d, 6e846f7 → 13e9da6, 9fcd3a2 → 23c1dde, 07eab8d → aa91191.
 
 ## Conexión exacta para B3
 
@@ -99,10 +99,17 @@ Reportes locales en esos tres directorios build; no constituyen recibo de entreg
   proceso nuevo, repetir mismo ID, ack con cola durable, borrar marcador/reintentar.
 - UI: performClick real, NSEvent local sobre NSView/NSButton, nueva edición/guardar/undo,
   clasificación/resultado, lista vacía intencional y readonly con plan local editable.
+- Corregida migración persistida de visibles: cambiar después destino conserva la lista
+  antigua; primera conexión de documento nuevo elige el destino como lectura inicial.
 - Pasada rápida anterior al lote durable: run `20261024-222550-248573-d0db1cb1`,
   459 comprobaciones, 89.14 s runner, unit + tres grupos Calendar + swift-session verdes.
   El lote durable y las correcciones posteriores invalidan las entradas afectadas;
   este run conserva valor histórico, no acredita los fuentes finales.
+- Conservado legacyMarker opaco por tramo al construir el marcador; comparación de fechas
+  escritas con tolerancia inferior a un segundo como el adaptador legacy EventKit.
+- Run posterior al lote durable `20261024-223509-297659-3369d90e`: unit224,
+  dominio71, adaptador21, UI45, HistoryPersistence70 y B1 104 verdes. La migración
+  final de visibilidad y la prueba de drag semanal invalidan solo sus entradas afectadas.
 
 ## Inspección visual
 
@@ -138,3 +145,31 @@ fuera de lo observado. No se midieron CPU/energía durante builds o suites.
 
 Medidor de cierre único: `/tmp/deepwork-swift-b2-calendar-usage.json`.
 Ventana compartida de cinco frentes; sin atribución individual ni ahorro inventado.
+
+## Cierre de revisión del frente
+
+- `20261024-223911-407565-feb604f3`: unit226 + CalendarDomain75 + Adapter21 + UI47,
+  66.56 s, verde. Se amplió solo lo afectado al añadir puerto de tramos, error de permiso
+  en restauración desconectada y corrección visual de agenda/check derivado.
+- `20261024-224054-223684-c9801677`: dominio81/adaptador21/UI47 verdes. El puerto de
+  integración de tramos tiene adaptador de prueba que registra comandos/undo, sin
+  fingir una edición de tiempos del dueño Historial todavía no integrado.
+- `20261024-224312-198118-2d096ad9`: unit226 + UI51, 39.28 s, verde. Confirma que mover
+  mantiene la ocurrencia capturada durante la confirmación y rechaza un cambio externo.
+  Revisión final corrigió solo contraste del botón primario oscuro y limpieza de error
+  tras otra acción; se repite únicamente unit/UI por esas entradas.
+- Cadena común final expuesta íntegra desde delivery
+  `/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-a4853e39/verification/runtime/20261024-223708-765723-5e45c79b/delivery.json`.
+  El dry-run mantiene cobertura legacy amplia por los cuatro archivos compartidos propios;
+  reutiliza B1/HistoryPersistence y los grupos Calendar que conservan hashes compatibles.
+
+Revisión de reglas originales: fallback al calendario predeterminado del sistema cuando
+no está disponible el destino previo; mantener Calendario puede cerrar un conflicto
+cuya ocurrencia desapareció, sin recrear el plan original. Se comprueban esos bordes
+y se invalidan los tres grupos consumidores de CalendarDomain; no la evidencia B1.
+
+- Fuentes finales: `20261024-224612-995799-b2ff555a`, 47.02 s, unit226 +
+  CalendarDomain84 + CalendarAdapter21 + CalendarUI51: 382 comprobaciones verdes.
+  Capturas inspeccionadas en `verification/runtime/20261024-224612-995799-b2ff555a/swift-calendar-ui/`,
+  incluyendo preparación oscura compacta, semana y editor claro normal; las restantes
+  matrices conservan las reglas visuales revisadas. AppKit inactivo y ventanas ocultas.

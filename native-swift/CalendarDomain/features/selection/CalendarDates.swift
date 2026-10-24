@@ -6,6 +6,10 @@ public enum CalendarDates {
         if let date = iso.date(from: text) { return date }
         iso.formatOptions = [.withInternetDateTime]; return iso.date(from: text)
     }
+    public static func same(_ left:String,_ right:String) -> Bool {
+        guard let a=parse(left),let b=parse(right) else{return false}
+        return abs(a.timeIntervalSince(b))<1
+    }
     public static func text(_ date: Date) -> String {
         let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return iso.string(from: date)

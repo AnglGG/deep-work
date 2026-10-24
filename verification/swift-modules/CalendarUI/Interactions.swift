@@ -36,5 +36,6 @@ func interactionChecks(_ screen:CalendarScreen,_ window:NSWindow,_ service:Servi
     screen.timeline.mouseDown(with:down);screen.timeline.mouseUp(with:down)
     try checks.check("Local timeline click opens thirty-minute draft",screen.editor != nil && screen.editor!.end.dateValue.timeIntervalSince(screen.editor!.start.dateValue)==1800)
     screen.closeEditor()
+    try weekGestureChecks(screen,window,service,checks)
     try checks.check("Actions keep fixture hidden and inactive",!window.isVisible && !NSApp.isActive)
 }

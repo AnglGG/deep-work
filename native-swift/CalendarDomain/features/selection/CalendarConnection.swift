@@ -11,7 +11,8 @@ extension CalendarController {
                 let writable = calendars.filter(\.writable)
                 let previous = settings.destination
                 let google = writable.first { $0.source.lowercased().contains("google") || $0.source.lowercased().contains("gmail") }
-                guard let choice = writable.first(where: { $0.id == previous }) ?? (previous.isEmpty ? google ?? writable.first : writable.first)
+                let fallback=writable.first(where: \.isDefault) ?? writable.first
+                guard let choice = writable.first(where: { $0.id == previous }) ?? (previous.isEmpty ? google ?? fallback : fallback)
                 else { throw CalendarFailure.unavailable("No hay calendarios editables.") }
                 try configure(enabled: true, destination: choice.id)
                 refresh(); completion(.success(()))

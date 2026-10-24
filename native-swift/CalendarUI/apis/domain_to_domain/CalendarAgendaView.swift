@@ -14,7 +14,7 @@ public final class CalendarAgendaView:NSView {
         disclosure=CalendarButton("▾ Agenda · hoy y mañana"){[weak self] in
             guard let self else{return};expanded.toggle();render()
         }
-        disclosure.style=style;disclosure.plain=true;addSubview(disclosure)
+        disclosure.style=style;disclosure.plain=true;disclosure.alignLeading=true;addSubview(disclosure)
         refreshButton.style=style;refreshButton.plain=true;addSubview(refreshButton);render()
     }
     required init?(coder:NSCoder){fatalError()}
@@ -44,6 +44,8 @@ public final class CalendarAgendaView:NSView {
             if day != last {y-=32;headers.first{$0.stringValue==day}?.frame=NSRect(x:0,y:y,width:content.bounds.width,height:22);last=day}
             y-=82;row.frame=NSRect(x:0,y:y,width:content.bounds.width,height:78)
         }
+        scroll.contentView.scroll(to:NSPoint(x:0,y:max(0,height-scroll.contentSize.height)))
+        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     public override func draw(_ dirtyRect:NSRect){

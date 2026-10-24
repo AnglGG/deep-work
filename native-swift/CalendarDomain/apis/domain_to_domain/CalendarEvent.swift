@@ -25,8 +25,8 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
 }
 public struct CalendarOption: Codable, Equatable, Sendable {
     public let id: String, title: String, source: String
-    public let writable: Bool
-    public init(id: String, title: String, source: String = "", writable: Bool = true) {
-        self.id = id; self.title = title; self.source = source; self.writable = writable
+    public let writable: Bool, isDefault: Bool
+    public init(id: String, title: String, source: String = "", writable: Bool = true, isDefault: Bool = false) {
+        self.id = id; self.title = title; self.source = source; self.writable = writable; self.isDefault = isDefault
     }
 }

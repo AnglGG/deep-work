@@ -23,15 +23,16 @@ extension CalendarController {
     public func resolveSyncConflict(_ conflict: CalendarSyncConflict, keepCalendar: Bool) throws {
         if conflict.deleting { try resolveDeletionConflict(conflict, keepCalendar: keepCalendar); return }
         guard let record = reading.records().first(where: { $0.id == conflict.sessionID }) ?? reading.snapshot().active,
-              record.id == conflict.sessionID, let item = ledgerItems(record).first(where: { $0.index == conflict.index }),
-              let current = try findLedgerEvent(item, desired: desiredEvent(item)) else { throw CalendarFailure.conflict("El evento ya no está disponible.") }
+              record.id == conflict.sessionID, let item = ledgerItems(record).first(where: { $0.index == conflict.index }) else { throw CalendarFailure.conflict("El evento ya no está disponible.") }
+        let current=try? findLedgerEvent(item,desired:desiredEvent(item))
+        guard current != nil || keepCalendar else {throw CalendarFailure.conflict("El evento ya no está disponible.")}
         var fields = item.fields
-        if !keepCalendar, plannedEvent(item) != nil {
+        if !keepCalendar, let current, plannedEvent(item) != nil {
             var parent=record.calendarSync?.values ?? [:];parent["plannedEvent"] = try calendarValue(current)
             try metadata.updateCalendarMetadata(sessionID:record.id,segmentIndex:nil,fields:CalendarSyncFields(parent))
             if item.index == nil { fields["plannedEvent"] = parent["plannedEvent"] }
         }
-        fields["calendarEvent"] = reference(current, separate: fields["calendarEvent"]?.object["separate"]?.string == "true")
+        if let current {fields["calendarEvent"] = reference(current, separate: fields["calendarEvent"]?.object["separate"]?.string == "true")}
         fields["calendarAccepted"] = .bool(keepCalendar); fields["calendarPending"] = .bool(!keepCalendar)
         fields.removeValue(forKey: "calendarConflict")
         if keepCalendar { fields["calendarAttempt"] = try calendarValue(desiredEvent(item)) }

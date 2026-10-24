@@ -41,6 +41,11 @@ extension CalendarController {
         queue[offset] = .object(record); try deletions.saveDeletions(queue)
     }
     func resolveDeletionConflict(_ conflict: CalendarSyncConflict, keepCalendar: Bool) throws {
+        if keepCalendar {
+            try patchDeletion(recordID:conflict.sessionID,operationID:conflict.operationID,index:conflict.index,
+                values:["calendarDeleted":.bool(true)],removing:["calendarConflict","calendarAttempt"])
+            return
+        }
         guard let raw = try deletions.loadDeletions().first(where: { $0.object["id"]?.string == conflict.sessionID && (conflict.operationID == nil || $0.object["calendarOperationID"]?.string == conflict.operationID) }),
               let item = ledgerItems(try deletionRecord(raw)).first(where: { $0.index == conflict.index }),
               let event = try findLedgerEvent(item, desired: desiredEvent(item)) else { throw CalendarFailure.conflict("El evento ya no está disponible.") }

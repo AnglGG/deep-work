@@ -4,6 +4,7 @@ import AppKit
 public final class CalendarPreparationView:NSView {
     let controller:CalendarController,style:CalendarStyle
     let onDuration:(Int)->Void,onStart:(PreparedCalendarStart)throws->Void
+    var moveCandidate:CalendarEvent?,moveTarget:Date?
     var controls:[CalendarButton]=[],confirmMove=false,message=""
     public override var isFlipped:Bool{true}
     public init(controller:CalendarController,dark:Bool=false,onDuration:@escaping(Int)->Void,
@@ -27,6 +28,7 @@ public final class CalendarPreparationView:NSView {
         needsDisplay=true
     }
     func act(_ action:Int){
+        if action != 4 {message="";confirmMove=false;moveCandidate=nil;moveTarget=nil;controls[4].title="Mover siguiente"}
         do{
             switch action {
             case 0:if let event=controller.preparedEvent{try onStart(controller.prepareStart(event))}
@@ -34,8 +36,11 @@ public final class CalendarPreparationView:NSView {
             case 2:controller.detachDuration()
             case 3:if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event){onDuration(minutes)}
             case 4:
-                if !confirmMove{confirmMove=true;controls[4].title="Confirmar mover";message="Solo se moverá esta ocurrencia, conservando su duración."}
-                else if let event=controller.overlappingEvent(minutes:controller.durationMinutes){try controller.moveFollowing(event,to:controller.followingStart(minutes:controller.durationMinutes),confirmed:true);confirmMove=false;controls[4].title="Mover siguiente"}
+                if !confirmMove,let event=controller.overlappingEvent(minutes:controller.durationMinutes){
+                    moveCandidate=event;moveTarget=controller.followingStart(minutes:controller.durationMinutes)
+                    confirmMove=true;controls[4].title="Confirmar mover";message="Mover «"+event.title+"»: solo esta ocurrencia, misma duración."
+                }
+                else if let event=moveCandidate,let target=moveTarget{try controller.moveFollowing(event,to:target,confirmed:true);confirmMove=false;moveCandidate=nil;moveTarget=nil;controls[4].title="Mover siguiente";message="Evento movido."}
             case 5:try controller.undoMoveFollowing()
             default:break
             }
@@ -57,6 +62,10 @@ public final class CalendarPreparationView:NSView {
         let format=DateFormatter();format.dateFormat="HH:mm"
         let end=controller.preparedEvent.flatMap{CalendarDates.parse($0.end)}.map(format.string) ?? "—"
         style.text("🎯 Bloque del calendario · hasta "+end,in:NSRect(x:12,y:6,width:bounds.width-46,height:18),size:11)
+        if let next=controller.overlappingEvent(minutes:controller.durationMinutes) {
+            let time=CalendarDates.parse(next.start).map(format.string) ?? ""
+            style.text(next.title+" · "+time,in:NSRect(x:116,y:36,width:bounds.width-116,height:18),size:11,color:style.muted)
+        }
         style.text(message.isEmpty ? controller.queryText(controller.upcoming):message,in:NSRect(x:0,y:134,width:bounds.width,height:16),size:11,color:style.muted)
     }
 }

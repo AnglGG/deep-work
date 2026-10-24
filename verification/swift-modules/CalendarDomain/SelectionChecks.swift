@@ -6,7 +6,10 @@ func selectionChecks(_ checks:Checks)throws{
     let settings=MemorySettings(),service=Service(),clock=Clock()
     let sessions=try makeSessions(storage:MemorySessions(),clock:clock),calendar=try controller(settings,service,sessions,clock)
     service.events=[event()];calendar.refresh()
-    try checks.check("Missing visibles migrate to destination",calendar.settings.visibleIDs==["work"])
+    try checks.check("Missing visibles migrate to destination",calendar.settings.visibleIDs==["work"] && settings.values["calendarVisibleIDs"] == .array([.string("work")]))
+    try calendar.configure(enabled:true,destination:"shared")
+    try checks.check("Destination change never changes migrated visibility",calendar.settings.visibleIDs==["work"])
+    try calendar.configure(enabled:true,destination:"work")
     try checks.check("Preparation reads selected event",calendar.preparedEvent?.eventID=="essay")
     try checks.check("Objective follows preparation",calendar.preparedObjective("Mine")=="Escribir el ensayo")
     let plan=try calendar.prepareStart(service.events[0]);try checks.check("Normalized duration and kind",plan.minutes==90 && plan.kind=="deep")
@@ -29,6 +32,12 @@ func selectionChecks(_ checks:Checks)throws{
     settings.fail=false;try calendar.configure(enabled:false);calendar.refresh()
     try checks.check("Disconnected queries off",calendar.upcoming.status=="off" && calendar.agenda.status=="off" && calendar.schedule.status=="off")
     let restored=try controller(settings,service,sessions,clock);try checks.check("Settings reconstruct",!restored.settings.enabled && restored.settings.visibleIDs==["shared"])
+    let defaults=MemorySettings(),choices=Service()
+    defaults.values["calendarID"] = .string("missing")
+    choices.options=[CalendarOption(id:"first",title:"First"),CalendarOption(id:"default",title:"Default",isDefault:true)]
+    let connected=try controller(defaults,choices,sessions,clock);var error:Error?
+    connected.connect(ask:false){if case .failure(let failure)=$0{error=failure}}
+    try checks.check("Missing destination falls back to system default",error==nil && connected.settings.destination=="default")
     let selected=CalendarDates.selection(day:Date(),anchor:600,point:570)!
     try checks.check("Reverse selection keeps five-minute grid",selected.end.timeIntervalSince(selected.start)==1800)
     try checks.check("Invalid selection rejected",CalendarDates.selection(day:Date(),anchor:.nan)==nil)

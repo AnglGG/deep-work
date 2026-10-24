@@ -16,7 +16,7 @@ struct CalendarStyle {
     }
 }
 final class CalendarButton: NSButton {
-    var style = CalendarStyle(dark: false), emphasized = false, plain = false, completed = false
+    var style = CalendarStyle(dark: false), emphasized = false, plain = false, completed = false, alignLeading = false
     var handler: () -> Void = {}
     init(_ title: String, action: @escaping () -> Void) {
         super.init(frame: .zero); self.title = title; handler = action
@@ -28,7 +28,7 @@ final class CalendarButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         if !plain {
             let path = NSBezierPath(roundedRect: bounds, xRadius: bounds.height/2, yRadius: bounds.height/2)
-            if emphasized { NSColor(white:0.14,alpha:1).setFill();path.fill() }
+            if emphasized { style.foreground.setFill();path.fill() }
             else if completed { NSColor(red:0.83,green:0.96,blue:0.60,alpha:1).setFill(); path.fill() }
             else {
                 let top = NSColor(white:style.dark ? 0.17:1,alpha:isEnabled ? 0.9:0.35)
@@ -37,7 +37,7 @@ final class CalendarButton: NSButton {
             }
         }
         style.text(title, in: NSRect(x: 5, y: (bounds.height - 16)/2, width: bounds.width-10, height: 17),
-            color: completed ? NSColor(red:0.14,green:0.22,blue:0.05,alpha:1) : isEnabled ? (emphasized ? style.background : style.foreground) : style.muted, centered: true)
+            color: completed ? NSColor(red:0.14,green:0.22,blue:0.05,alpha:1) : isEnabled ? (emphasized ? style.background : style.foreground) : style.muted, centered: !alignLeading)
         if window?.firstResponder === self {
             style.foreground.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 12, yRadius: 12)
             ring.lineWidth = 2; ring.stroke()

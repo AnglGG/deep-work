@@ -30,6 +30,9 @@ func historyChecks(_ checks:Checks)throws{
     try checks.rejects("Undo cannot acknowledge failed metadata"){try calendar.reconcileHistoryMutation(id:"undo-1",operation:"undo",before:nil,after:before,segmentIndex:nil)}
     metadata.fail=false
     for _ in 0..<2{try calendar.reconcileHistoryMutation(id:"undo-1",operation:"undo",before:nil,after:before,segmentIndex:nil)}
+    try calendar.configure(enabled:false);service.permission = .denied
+    try checks.rejects("Undo restoration reports missing permission while disconnected"){try calendar.synchronize()}
+    service.permission = .fullAccess
     try calendar.synchronize();let restored=service.events.count
     try calendar.reconcileHistoryMutation(id:"undo-1",operation:"undo",before:nil,after:before,segmentIndex:nil)
     try calendar.synchronize()

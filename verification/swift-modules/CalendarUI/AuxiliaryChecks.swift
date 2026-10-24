@@ -22,6 +22,12 @@ func auxiliaryChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check("Preparation adjusts using five-minute margin",duration==40)
         preparation.controls[0].performClick(nil)
         try checks.check("Preparation delivers revalidated normalized plan",prepared?.minutes==90 && prepared?.plannedEvent.occurrenceKey==first.occurrenceKey)
+        preparation.controls[4].performClick(nil)
+        let expectedCandidate=preparation.moveCandidate
+        service.events[1].notes="External change during confirmation"
+        preparation.controls[4].performClick(nil)
+        try checks.check("Move confirmation revalidates captured occurrence",expectedCandidate?.occurrenceKey==next.occurrenceKey && service.events[1].start==next.start && !preparation.message.isEmpty)
+        preparation.controls[3].performClick(nil)
         agenda.rows[0].kind.selectItem(at:1);agenda.rows[0].classify()
         try checks.check("Agenda native classification intent persists",calendar.workKind(first)=="shallow")
         agenda.refreshButton.performClick(nil)
