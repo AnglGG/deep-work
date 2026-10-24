@@ -54,11 +54,12 @@ final class YouTubePlayer: NSObject, WKNavigationDelegate, YouTubePlayback {
 
     func poll(completion: @escaping @MainActor @Sendable (YouTubePlayerSnapshot?, Error?) -> Void) {
         if failed { completion(nil, URLError(.cannotConnectToHost)); return }
+        // Single-video list/index come from the selection below, not the IFrame queue.
         web?.evaluateJavaScript(
             """
-            (function(){if(!window.ready)return {ready:false};var d=player.getVideoData()||{},e=playerError,ended=playerEnded;playerError=0;playerEnded=false;
+            (function(){if(!window.ready)return {ready:false};var singleVideo=\(singleVideoID != nil),d=player.getVideoData()||{},e=playerError,ended=playerEnded;playerError=0;playerEnded=false;
             return {ready:true,playerState:player.getPlayerState(),currentTime:player.getCurrentTime(),duration:player.getDuration(),
-            playlist:player.getPlaylist()||[d.video_id].filter(Boolean),ended:ended,playlistIndex:player.getPlaylistIndex(),volume:player.getVolume(),muted:player.isMuted(),trackName:d.title||'',videoID:d.video_id||'',playerError:e,visibility:document.visibilityState};})()
+            playlist:singleVideo?[]:player.getPlaylist()||[d.video_id].filter(Boolean),ended:ended,playlistIndex:singleVideo?0:player.getPlaylistIndex(),volume:player.getVolume(),muted:player.isMuted(),trackName:d.title||'',videoID:d.video_id||'',playerError:e,visibility:document.visibilityState};})()
             """
         ) { value, error in
             var info = (value as? [String: Any]).map(YouTubePlayerSnapshot.init)
