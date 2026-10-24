@@ -65,7 +65,7 @@ Before se compara contra el registro actual: una petición obsoleta falla explí
 Cada registro/tramo lleva `compatibilityPayload: Data?` por valor (nil = vacío en nuevos).
 Es opaco, de sólo lectura pública y sin referencias mutables. SessionJSON separa campos
 conocidos/calendario de extras; encode mezcla previous desconocido → payload → campos
-conocidos. Antes de mezclar elimina TODOS los conocidos previos; nil elimina, sin resurrección.
+conocidos. Antes de mezclar elimina TODOS los conocidos previos; nil elimina, sin resurrección. since/end ausentes conservan null explícito exigido por B1.
 Para tramos, previous se busca por start, nunca por índice. El payload acompaña el valor
 al borrar/deshacer, snapshots, mutaciones, reload y export. No cambia la autoridad de Sessions.
 Los ajustes ajenos, version y calendarDeletions permanecen en el único envelope.

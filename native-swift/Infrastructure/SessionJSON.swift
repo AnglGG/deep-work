@@ -49,11 +49,15 @@ enum SessionJSON {
     static func encode(_ record: SessionRecord, previous: [String: Any]) throws -> [String: Any] {
         let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as! [String: Any]
         var merged = try flatten(encoded, previous: previous, keys: recordKeys)
+        if encoded["since"] == nil { merged["since"] = NSNull() }
         if let segments = encoded["segments"] as? [[String: Any]] {
             let old = previous["segments"] as? [[String: Any]] ?? []
             merged["segments"] = try segments.map { segment in
-                try flatten(segment, previous: old.first { ($0["start"] as? String) == (segment["start"] as? String) }
-                    ?? [:], keys: segmentKeys)
+                var value = try flatten(segment, previous: old.first {
+                    ($0["start"] as? String) == (segment["start"] as? String)
+                } ?? [:], keys: segmentKeys)
+                if segment["end"] == nil { value["end"] = NSNull() }
+                return value
             }
         }
         return merged
