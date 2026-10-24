@@ -56,3 +56,24 @@ exactos. Ahora/Hoy siguen consultando el reloj real de la aplicación.
 No se ejecuta completa adicional. La evidencia heredada depende de conservar la
 ruta original. No acredita EventKit real, red ni futuras integraciones de otros
 frentes; cada integración debe volver a evaluar vigencia por contenido.
+
+## Cierre
+
+Fix disponible en `13f1c162a5e23b4b73bb41f5c222587e6a544345` antes de
+la puerta final, para desbloquear integración de los frentes.
+
+`zsh scripts/check.sh` sin flags: retorno 0, run
+`20261024-222420-101975-63795732`, 224 checks unit (3.31 s), runner 3.68 s.
+`delivery.json`: deliveryReady true, executedGroups [unit], 27 grupos
+reutilizados (calendar-ui de la dirigida y 26 de la pasada previa), missingGroups
+vacío. Summary passed/snapshotUnchanged/sourcesUnchanged true; inventario actual
+contrastado con inputHashes y coincidente. No se repitió completa, ni se modificó
+código después de la dirigida. La repetición de unit la impone la puerta existente.
+
+Revisión: diff y regresiones revisados, sin UI de producto modificada ni matriz
+visual nueva requerida. El runtime de calendario contiene las comprobaciones
+verdes exactas de Ahora, Hoy, desplazamiento semanal y Deshacer. El caso interior
+se acredita con la regresión de la función real, no con otro recorrido WKWebView.
+No reintentos, no fallos nuevos ni retrabajo tras entregar dentro de esta ventana.
+Registro equivalente a RESULTS en este documento por propiedad exclusiva del encargo.
+Medidor ejecutado una sola vez para 22:22:30Z–22:24:25Z; ventana compartida.
