@@ -1,6 +1,10 @@
 const checks=[], $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
 function check(name,value){checks.push({name,passed:Boolean(value)});if(!value)throw Error(name);}
-async function until(test){for(let i=0;i<15;i++){if(test())return;await wait(50);}throw Error('Timeout: '+test+' · '+$('storage-status').textContent);}
+async function until(test,timeoutMs=750){
+  const deadline=Date.now()+timeoutMs;
+  do{if(await test())return true;await wait(50);}while(Date.now()<deadline);
+  throw Error('Timeout: '+test+' · '+$('storage-status').textContent);
+}
 const request=(action,extra={})=>deepWork.calendarRequest(action,extra);
 const fixture=values=>request('fixture',{values}), inspect=()=>request('inspect');
 async function refresh(){ $('upcoming-refresh').click();await until(()=>$('upcoming-refresh').disabled===false); }
@@ -71,13 +75,23 @@ try{
   await fixture({allowed:true,plannedEvents:{'plan-1':event}});await refresh();
   $('start').click();await until(()=>deepWork.state.active);
   const linked=deepWork.state.active;
+  // Failure must affect an UPDATE, after native creation and its local acknowledgement.
+  check('Actual segment is created and synchronized before failure injection',await until(async()=>{
+    const current=await inspect(), segment=linked.segments[0], reference=segment.calendarEvent;
+    return current.creates===5&&Boolean(current.events[linked.id])&&!linked.calendarPending&&!segment.calendarPending
+      &&reference?.eventID==='local-'+linked.id&&reference.calendarID==='google'&&reference.separate==='true'
+      &&linked.calendarEvent?.eventID===reference.eventID;
+  },3000));
+  const createdActual=JSON.stringify((await inspect()).events[linked.id]);
   await fixture({plannedEvents:{'plan-1':{...event,notes:'Cambio externo'}}});
   await fixture({failSave:true});
   $('finish').click();await idle();
   check('External plan edits are preserved while a failed real-segment write stays pending',deepWork.state.sessions[0].calendarPending&&(await inspect()).plannedEvents['plan-1'].notes==='Cambio externo'&&(await inspect()).creates===5);
   check('Failed update preserves local history',deepWork.state.sessions[0].id===linked.id&&deepWork.state.sessions[0].calendarPending);
+  check('Failed update retains the already created actual event',JSON.stringify((await inspect()).events[linked.id])===createdActual);
   await fixture({failSave:false});await idle();
   check('Retry updates the same actual event without duplicating or overwriting the plan',!deepWork.state.sessions[0].calendarPending&&(await inspect()).creates===5&&(await inspect()).plannedEvents['plan-1'].notes==='Cambio externo');
+  check('Retry acknowledges the same actual event with the finished segment',deepWork.state.sessions[0].segments[0].calendarEvent.eventID==='local-'+linked.id&&(await inspect()).events[linked.id].end===deepWork.state.sessions[0].segments[0].end&&JSON.stringify((await inspect()).events[linked.id])!==createdActual);
   const actualEvents=(await inspect()).events;actualEvents[linked.id].notes='Cambio externo del tramo';
   await fixture({events:actualEvents});
   $('add-note').click();$('result').value='Resultado local';$('note-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await idle();
