@@ -1,5 +1,6 @@
 """Module boundaries and their verification contracts; no runner-specific execution."""
 from fnmatch import fnmatch
+import swift_contracts
 
 # Owns/state/public/consumers describe actual boundaries; the selector consumes
 # quick/integration/visual below instead of maintaining another impact map.
@@ -44,7 +45,9 @@ MODULES = {
 
 # Specific surfaces precede module fallbacks. Integration/visual groups are real
 # consumers, not a heuristic based on file count. Unknown paths stay conservative.
-SURFACES = [
+MODULES.update(swift_contracts.MODULES)
+
+SURFACES = swift_contracts.SURFACES + [
     ('web/calendar/schedule*', 'calendar', ['unit', 'calendar-ui'], ['calendar', 'calendar-planning', 'core'], ['calendar-appearance']),
     ('web/session/segment-actions.js', 'session', ['unit', 'calendar-ui', 'session-ui'], ['calendar', 'core', 'calendar-planning'], ['calendar-appearance']),
     ('web/sound/youtube-library.css', 'sound', ['unit', 'youtube-library'], ['youtube'], ['youtube-appearance', 'motion']),
@@ -92,5 +95,5 @@ def surface_contract(path):
 
 def needs_visual_review(paths):
     return any((path.startswith('web/') and (path == 'web/main.js' or path.endswith(('.css', '.html', '-view.js', 'dial-renderer.js'))))
-               or (path.startswith(('native/Notch/', 'native/App/MainWindow', 'native/App/AppMenu')) and path.endswith('.swift'))
+               or (path.startswith(('native-swift/SessionUI/', 'native/Notch/', 'native/App/MainWindow', 'native/App/AppMenu')) and path.endswith('.swift'))
                for path in paths)

@@ -1,0 +1,31 @@
+import Foundation
+
+public struct SessionSegment: Codable, Equatable, Sendable {
+    public internal(set) var start: String
+    public internal(set) var end: String?
+    public internal(set) var elapsedMs: Double
+    public internal(set) var provisionalEnd: String?
+    public internal(set) var removed: Bool?
+    public internal(set) var calendarSync: CalendarSyncFields?
+}
+
+public struct SessionRecord: Codable, Equatable, Sendable {
+    public internal(set) var id: String
+    public internal(set) var objective: String
+    public internal(set) var kind: String
+    public internal(set) var mode: String
+    public internal(set) var targetMs: Double
+    public internal(set) var elapsedMs: Double
+    public internal(set) var checkpointAt: String?
+    public internal(set) var segments: [SessionSegment]?
+    public internal(set) var since: Double?
+    public internal(set) var startedAt: String
+    public internal(set) var phase: String
+    public internal(set) var audioPaused: Bool
+    public internal(set) var endedAt: String?
+    public internal(set) var result: String?
+    public internal(set) var quality: Int?
+    public internal(set) var interruptions: Int?
+    public internal(set) var segmentBoundary: Bool?
+    public internal(set) var calendarSync: CalendarSyncFields?
+}

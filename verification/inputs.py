@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import shutil
 
-INPUT_DIRS = ('native', 'web', 'music', 'scripts', 'tests', 'verification')
+INPUT_DIRS = ('native', 'native-swift', 'web', 'music', 'scripts', 'tests', 'verification')
 
 
 def inventory(project: Path) -> dict[str, str]:

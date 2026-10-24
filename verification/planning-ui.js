@@ -2,8 +2,12 @@ const checks=[], $=id=>document.getElementById(id), wait=ms=>new Promise(resolve
 function check(name,value){checks.push({name,passed:Boolean(value)});if(!value)throw Error(name);}
 async function until(test){for(let n=0;n<70;n++){if(test())return;await wait(30);}throw Error('Timeout: '+test);}
 const inspect=()=>deepWork.calendarRequest('inspect');
-const originalNow=Date.now;let now=originalNow();
+const originalNow=Date.now;
+// Keep both nonoverlapping events on one local day, even when verification runs near midnight.
+const fixtureDay=new Date(originalNow());fixtureDay.setHours(12,0,0,0);
+let now=fixtureDay.getTime();
 try{
+  Date.now=()=>now;
   deepWork.state.settings.sound='silent';deepWork.state.settings.calendarEnabled=true;await deepWork.configureCalendar(false);
   const start=new Date(now+300000).toISOString(),end=new Date(now+3900000).toISOString();
   deepWork.state.settings.calendarVisibleIDs=['local'];
