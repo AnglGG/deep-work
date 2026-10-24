@@ -319,3 +319,25 @@ excepciones complejas de recurrencia y reinicio entre edición y Deshacer quedan
 fuera de estos fixtures. Los cambios futureEvents y el borrado recurrente se rechazan antes de escribir,
 sin token de Deshacer. La edición de una ocurrencia y el ajuste/restauración
 del plan por Sesión siguen disponibles.
+
+## Primer recorrido Swift aislado
+
+`zsh scripts/verify.sh swift-session` compila los módulos Swift nativos macOS 14+,
+firma ad-hoc un bundle LSBackgroundOnly y usa almacenes fixture distintos de los
+personales. Ejercita reglas con reloj inyectado, botones AppKit, NSEvent locales,
+entrada exacta, arrastre con cruce de cero, rollback, tramos, nota/undo, metadatos
+restringidos y restauración en otro proceso. Comprueba que un consumidor no puede
+construir internos ni escribir snapshots, y carga el JSON final con el store web
+para contrastar la traza con las reglas actuales. No usa `window.deepWork`.
+
+Genera 16 PNG (claro/oscuro × 560/420 × reposo/marcha/pausa/guardado), junto a
+reportes y métricas contra cuatro referencias web congeladas y versionadas en
+`verification/swift/reference`. Las diferencias numéricas se informan sin crear
+un umbral nuevo de aprobación visual. Una captura o build no sustituye los eventos
+y aserciones del recorrido. La revisión registra PNG de un grupo verde vigente.
+
+El selector y los recibos incluyen `native-swift/`; contratos compartidos,
+persistencia y herramientas amplían de forma conservadora. Los grupos legacy y
+sus cadenas permanecen. `check.sh` sin flags sigue siendo la única puerta de
+entrega; una ejecución dirigida no genera deliveryReady. El harness permanece
+oculto/silencioso y no acredita servicios reales, primer plano, VoiceOver o hápticos.

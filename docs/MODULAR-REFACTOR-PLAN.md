@@ -110,7 +110,7 @@ Esta revisi처n solo cambia el plan. Investigaci처n documental contrastada con c�
 
 ## Seguimiento de ejecuci처n
 
-- B0/B1: pendiente de lanzamiento de Sol en worktree T3 desde el commit del plan. Primer hito: base caracterizada y sesi처n/dial Swift verificables.
+- B0/B1: implementados por Sol desde `90df3cc5536659148c8eb156dcaa1362c2d60f8b`, commit de c처digo `fd7aeba`. Inventario y traspaso en `docs/swift-migration/`; primer recorrido nativo y legacy acreditados con `deliveryReady:true` en `verification/runtime/20261024-212805-042764-add049e4/delivery.json`. El bloque compara su pantalla y documenta diferencias; la paridad de todos los modos/servicios y el corte de arranque siguen en B2/B3.
 - B2: pendiente de contratos revisados.
 - B3/B4: pendientes.
 - Coordinador conserva el cambio ajeno de AGENTS.md; no se incluye en los commits de esta tarea.

@@ -589,3 +589,25 @@ nativo resuelve identidad+ocurrencia, compara fechas/título/notas, comprueba
 organizador/invitados/permiso actuales y escribe `.thisEvent`, conservando duración.
 Los tramos Deep Work no pasan por este comando. F4 reutiliza el transporte de lectura con `readSchedule` y estado independiente;
 las ediciones de tramos pasan por Sesión/ledger.
+
+## Transición Swift B0/B1 — 24/10/2026
+
+La app habitual sigue compuesta por `native/App` + `web`; no cambia su entrada ni
+sus datos. El reemplazo aislado vive en `native-swift/` y se compila en targets
+reales por `scripts/swift_targets.py`: Sessions → reglas Foundation; Infrastructure
+→ almacenamiento/reloj; SessionUI → AppKit y dial gráfico nativo; Contracts →
+intenciones D2D; Composition → único punto de conexión. Los consumidores acceden
+por `interfaces/` y las superficies del proveedor en `apis/domain_to_domain`.
+
+Un controlador de Sesiones posee active/records por archivo inyectado; los puertos
+de consulta devuelven valores. El ledger recibe un puerto que solo admite
+metadatos de Calendario. Las features active/history tienen escrituras diferentes
+sobre una misma transacción; no compiten como dueños. El nuevo adaptador reutiliza
+StateStore y conserva el documento v1 y campos ajenos. El legacy nunca se conecta
+a ese archivo durante la transición. El reloj se inyecta y no crea timers internos.
+
+Inventario completo, cobertura y APIs de integración B2:
+[referencia B0](swift-migration/B0-INVENTORY.md),
+[contratos B1](swift-migration/B1-CONTRACTS.md),
+[estado vivo](swift-migration/STATUS.md). El corte del arranque y la retirada del
+puente general quedan para B3, después de migrar los consumidores inventariados.

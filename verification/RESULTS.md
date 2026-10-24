@@ -3817,3 +3817,110 @@ Log de preparación: `build/energy-close/prepare.log`; log de la puerta posterio
 `build/energy-close/delivery.log`. No hubo correcciones de producción ni reintentos
 en preparación. Los dos archivos documentales quedan fuera del inventario de
 verificación; registrar este cierre no invalida los grupos verdes anteriores.
+
+
+## 2026-10-24 — Swift B0/B1: referencia y primer recorrido nativo
+
+Responsable: Sol implementador, Astra coordinador. HEAD/base inicial comprobado
+`90df3cc5536659148c8eb156dcaa1362c2d60f8b`, árbol limpio. Inicio global autorizado
+20:49:13Z, primera marca local del implementador 20:50:30Z. Sin delegación.
+Baseline único: `build/swift-b0b1-baseline.json`. Plan/contratos/traspaso en
+`docs/swift-migration/`. No se cambia ningún archivo web ni el arranque legacy.
+
+Alcance: inventario de los 56 archivos web y dominios nativos, escenarios y estados;
+cinco targets Swift aislados (Sessions/Contracts/Infrastructure/SessionUI/Composition),
+reglas sin UI, reloj inyectado, StateStore reutilizado, JSON v1 compatible y primer
+recorrido configurar/iniciar/pausar/reanudar/finalizar/guardar/restaurar. Puertos de
+lectura, audio, metadatos calendario y notas/undo; no se implementa B2 completo.
+
+Comandos: `zsh scripts/check.sh --snapshot build/swift-b0b1-baseline.json` (0);
+`zsh scripts/verify.sh appearance dial-appearance calendar-appearance
+youtube-appearance stopwatch-appearance` (0), run
+`20261024-205104-202038-51e2440f`, 2570 checks, 505.32 s. Snapshot íntegro;
+sourcesUnchanged:false porque se añadieron herramientas durante la referencia.
+No se reutiliza como verde de nuevas fuentes. Cuatro goldens ready copiados sin
+editar a verification/swift/reference; resto de estados conserva sus runs.
+
+Iteración: builds dirigidas y harness aislado, después `check.sh --quick`.
+Se repararon captura explícita de self, imports extraídos del runner, estructura
+de bundle firmado ad hoc y ruta de módulos de las pruebas negativas. No se
+redujeron assertions, grupos, cadenas de reinicio ni umbrales.
+
+| Run rápido (20261024-) | passed | Checks acreditados | Runner s | Resultado |
+|---|---|---:|---:|---|
+| 210358-934718-63ca8786 | false | 208 | 42.73 | unit verde; compilación SessionUI: captura self |
+| 210535-160198-4ca91f21 | false | 208 | 46.67 | unit verde; codesign: ABI dentro de MacOS |
+| 210725-885547-aaa214e3 | false | 208 | 47.79 | unit verde; typecheck: ruta -I incorrecta |
+| 210944-136943-a75cbff9 | false | 0 | 31.94 | presupuesto unit; Swift omitido por la puerta |
+| 211146-620844-49befcc2 | true | 272 | 72.11 | unit y swift-session verdes |
+| 211525-296752-59cc2414 | true | 275 | 40.28 | unit y swift-session verdes |
+| 211639-680662-c0655da1 | true | 283 | 28.33 | unit y swift-session verdes |
+
+El presupuesto Node <1 s falló una vez a 1.369 s aun con sus 171 assertions verdes.
+Se conserva como fallo; carga concurrente observada no demuestra la causa. No se
+amplió el umbral. Cada repetición posterior responde a entradas nuevas o corrección
+de evidencia fallida; los runs verdes anteriores se conservan.
+
+Último feedback: run `20261024-211639-680662-c0655da1`, 283 comprobaciones,
+208 unit/tooling y 75 swift-session, 28.33 s, retorno 0. Incluye controles reales
+AppKit, eventos NSEvent locales, editor/arrastre/teclado, error de guardado, límite,
+checkpoint/restauración, nota/deshacer, lectura JS de JSON Swift y compilador que
+rechaza acceso a internos/setters ajenos. Snapshot y fuentes sin cambios. Dieciséis
+PNG en swift-session: claro/oscuro × 560/420 × ready/running/paused/saved. Los cuatro
+*-comparison.json conservan diferencias numéricas sin umbral inventado. Se corrigió
+un solapamiento del mensaje de guardado antes del cierre. Impeccable detect de
+SessionUI devolvió []; no sustituye revisión visual.
+
+Revisión registrada `build/reviews/swift-b0b1-20261024-2118.json`; revisados diff,
+transacciones/consumidores y PNG vigentes. Puerta `zsh scripts/check.sh` sin flags
+de feedback, log `/tmp/swift-b0b1-delivery.log`; el selector decide grupos pendientes
+por cambios compartidos en persistencia/build/runner. No se ordenó una completa
+adicional. No se editan entradas durante la puerta; sus resultados se añaden abajo.
+
+Límites: botones/chrome y rasterización nativa tienen diferencias explícitas frente
+a WebKit; B1 compara su primera pantalla, no acredita paridad total B2/B3. Navegación
+y Música de la pantalla son referencia dibujada; falta conectar sus frentes. OpenGL
+Swift conserva el dial sin WebKit, disponible pero deprecado en macOS14+. Eventos
+locales y snapshots ocultos no acreditan VoiceOver, entrada humana global, animación
+visible, hápticos ni servicios reales YouTube/EventKit. No se prueba audio audible.
+Sin instalación, apertura/cierre de app personal, datos/permisos o ventanas visibles;
+no se toca build/verified ni installed-*. Firma legacy conservada; fixtures ad hoc.
+
+Registro de evaluación (fila de esta funcionalidad): alcance B0/B1 migración;
+orientación inventario/targets/contratos y primer recorrido antes de extender;
+primer flujo comprobado en harness nativo con reloj/almacén aislados; tiempos de
+runner por pasada arriba, no sumar solapamientos; repeticiones por correcciones
+explicadas; retrabajo tras entregar todavía no observado. Implementación, pruebas
+y retrabajo de iteración no tienen cronómetros independientes. No se atribuye
+ahorro CPU/energía. Medidor al cierre una sola vez, ventana compartida desde
+20:50:30Z, salida `/tmp/deepwork-swift-b0b1-usage.json`, no atribuible individualmente.
+
+Puerta inicial: retorno 1, run 20261024-211730-997830-876c2219,
+3745 comprobaciones contabilizadas, 560.16 s, snapshot/fuentes sin cambios.
+Todos los grupos ejecutados salvo calendar-ui verdes; swift-session se reutilizó
+del feedback compatible. Falló planning-ui: plan 23:24–00:24 local ocupa dos días,
+pero la assertion esperaba dos filas totales (plan y tramo real). El fixture
+conserva hora real y falla al ejecutar cerca de medianoche; no cambió la lógica web.
+Se fija Date.now a mediodía del mismo día local durante ese escenario y se restaura
+en finally. Se conservan las mismas assertions y la cadena planning-restore.
+La modificación invalida unit/calendar-ui; los restantes informes conservan hashes
+y entorno aplicables. Corrección dirigida con check.sh --group calendar-ui.
+
+Corrección dirigida: retorno 0, run 20261024-212656-650117-bef6f3e8,
+337 checks (208 unit/tooling + 129 calendar-ui), 10.35 s, snapshot/fuentes íntegros.
+Revisión del delta: build/reviews/swift-b0b1-20261024-2128.json. Puerta final sin
+flags: retorno 0, run 20261024-212805-042764-add049e4, unit 208 checks / 1.17 s.
+Delivery.json deliveryReady:true, missingGroups:[], 28 grupos acreditados; summary
+passed/snapshotUnchanged/sourcesUnchanged:true y hashes iguales al árbol actual.
+Reutiliza 25 grupos verdes de la pasada amplia, calendar-ui del dirigido y Swift
+nativo del feedback; la ejecución final aporta unit. No se repitió la amplia.
+Confirmada Authority de build normal Apple Development: Ángel Gallego (FYT3CY62ZP).
+Sin cambios posteriores de código; documentación/RESULTS quedan fuera del inventario.
+Commit de implementación fd7aeba. Delta: +3 tests tooling y +75 checks nativos;
+conservados los 171 Node, 34 tooling de base y todos los escenarios legacy.
+
+Medidor ejecutado una vez, retorno 0: /tmp/deepwork-swift-b0b1-usage.json.
+Ventana 2026-10-24T20:50:30Z–21:30:06Z; recoge 7 sesiones Codex compartidas,
+no consumo atribuible a este bloque ni a un único trabajador. Solo registros
+locales; tokens/caché no equivalen a cuota y las inferencias activas pueden faltar.
+No se suman con ventanas concurrentes ni se presenta ahorro causal.
