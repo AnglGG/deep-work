@@ -1,0 +1,41 @@
+import AppKit
+
+@MainActor class SoundButton: NSButton {
+    var plain = false
+    var dark = false
+    var onArrow: ((UInt16) -> Void)?
+    override var acceptsFirstResponder: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 2, dy: 2)
+        if !plain || state == .on {
+            (dark ? NSColor.labelColor : NSColor.windowBackgroundColor).setFill()
+            let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+            path.fill()
+            if !dark {
+                NSColor.labelColor.withAlphaComponent(0.035).setStroke(); path.lineWidth = 1; path.stroke()
+            }
+        }
+        let color: NSColor = !isEnabled ? .tertiaryLabelColor : dark ? .windowBackgroundColor : .labelColor
+        let paragraph = NSMutableParagraphStyle(); paragraph.alignment = alignment == .left ? .left : .center
+        paragraph.lineBreakMode = .byTruncatingTail
+        let attributes: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: 11), .foregroundColor: color, .paragraphStyle: paragraph]
+        let height = title.size(withAttributes: attributes).height
+        title.draw(in: NSRect(x: 5, y: (bounds.height - height) / 2, width: bounds.width - 10, height: height), withAttributes: attributes)
+        if window?.firstResponder === self {
+            NSColor.keyboardFocusIndicatorColor.setStroke()
+            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5)
+            path.lineWidth = 2; path.stroke()
+        }
+    }
+    override func keyDown(with event: NSEvent) {
+        if [123, 124, 125, 126, 115, 119].contains(event.keyCode), let onArrow { onArrow(event.keyCode) }
+        else { super.keyDown(with: event) }
+    }
+}
+@MainActor final class SoundSlider: NSSlider {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.separatorColor.setFill(); NSRect(x: 2, y: bounds.midY - 1, width: bounds.width - 4, height: 2).fill()
+        let x = 6 + (bounds.width - 12) * CGFloat((doubleValue - minValue) / max(1, maxValue - minValue))
+        NSColor.labelColor.setFill(); NSBezierPath(ovalIn: NSRect(x: x - 6, y: bounds.midY - 6, width: 12, height: 12)).fill()
+    }
+}

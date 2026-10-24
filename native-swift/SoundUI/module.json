@@ -1,0 +1,26 @@
+{
+  "name": "SoundUI",
+  "owner": "sound",
+  "state": "presentation drafts and focus",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "verification"
+  ],
+  "dependencies": [
+    "SoundDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-sound-ui",
+    "harness": "verification/swift-modules/SoundUI",
+    "runner": "module",
+    "visual": true
+  }
+}
