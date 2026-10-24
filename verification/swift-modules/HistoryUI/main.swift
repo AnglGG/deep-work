@@ -14,6 +14,7 @@ do {
         try restoreProcess(root, checks)
         try uiChecks(root, checks)
         try extendedUIChecks(root, checks)
+        try sideEffectUIChecks(root, checks)
         try referenceChecks(root, checks)
         try legacyChecks(root, checks)
     }
