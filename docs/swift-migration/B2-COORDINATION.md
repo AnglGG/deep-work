@@ -125,3 +125,20 @@ reviewDraft ya tiene semántica conocida: debe salir de payload desconocido;
 filtrar conocidos tanto previous como extras para que nil no resucite borradores.
 Sesión aplica finish(draft ?? result) y undoFinish reinicia draft=result después
 del lote. Se avisó de no iniciar gate destinado al fallo dominical conocido.
+
+## Contrato durable integrado y segunda carrera de fixture
+
+Lote durable 46fb781/6e846f7/9fcd3a2 integrado como 02d6610/b24fcec/4225e0b;
+feedback dirigido contrastado verde. historyTransaction mantiene firma y usa
+SessionHistoryStorage.commitHistory(archive, mutation, expectedBefore), con
+baseline persistido separado del before lógico por recuperación active paused.
+reviewDraft es tipado; payload unknown se conserva por valor. Frentes avisados.
+
+Gate común durable 20261024-222650-448340-91abf037 detectó upcoming: inyectaba
+failSave después de active pero antes de confirmar creación del evento. Pending
+y notas externas correctos, creates4 frente a5 y evento linked ausente. Astra
+contrastó secuencia de fuente. Encargado exclusivo upcoming.js y regresión:
+node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adelegate-task%3Adeepwork-upcoming-fixture-race-20261025-r1
+Base4225e0b. Espera bounded observable creates5+evento antes de inyectar fallo;
+conservar aserciones exactas de actualización, retry/conflicto y restart. Gate
+común conserva todos verdes independientes; no repetir amplia por este fallo.
