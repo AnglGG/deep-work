@@ -11,8 +11,10 @@ let token = NotificationCenter.default.addObserver(forName: NSApplication.didBec
 do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     try MainActor.assumeIsolated {
-        if CommandLine.arguments.contains("--restore") { try persistenceChecks(root, checks, restore: true) }
+        if CommandLine.arguments.contains("--callbacks") { try callbackChecks(checks) }
+        else if CommandLine.arguments.contains("--restore") { try persistenceChecks(root, checks, restore: true) }
         else {
+            try callbackChecks(checks)
             observation = try audioChecks(root, checks)
             try persistenceChecks(root, checks, restore: false)
             try failureChecks(root, checks)

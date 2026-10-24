@@ -39,10 +39,21 @@ extension IFramePlayback {
     }
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard webView === web || webView === candidate else { return }
-        candidate?.stopLoading(); candidate = nil
-        state.loading = false; state.error = error.localizedDescription; onChange?()
+        if webView === candidate {
+            candidate = nil
+            webView.stopLoading()
+        }
+        state.loading = candidate != nil; state.error = error.localizedDescription; onChange?()
     }
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        state.playing = false; state.connected = false; state.error = "El reproductor de YouTube se ha interrumpido."; onChange?()
+        guard webView === web || webView === candidate else { return }
+        if webView === candidate {
+            candidate = nil
+            webView.stopLoading()
+        } else {
+            state.playing = false; state.connected = false
+        }
+        state.loading = candidate != nil
+        state.error = "El reproductor de YouTube se ha interrumpido."; onChange?()
     }
 }
