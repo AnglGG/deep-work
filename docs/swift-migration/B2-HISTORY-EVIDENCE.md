@@ -169,5 +169,35 @@ de rasterización no quedan acreditados por las ventanas ocultas. No se ha cambi
 arranque legacy, instalado, hecho push/PR, abierto la app instalada ni medido CPU
 ni energía durante builds/suites. No hay subdelegación de este frente.
 
-La puerta final por impacto y medición se registrarán después del recibo común
-en curso, conservando verdes aplicables mediante el runner.
+## Cierre por impacto
+
+Fuentes finales propias: b3f0c1e, c25df00, 19703ad, d0dc01c (cada commit con
+Co-Authored-By requerido). Último parche común 07eab8d aplicado como 0ba9ad5.
+Recibo común original expuesto por symlink:
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-a4853e39/verification/runtime/20261024-223708-765723-5e45c79b/delivery.json`,
+con su cadena original conservada. El runner contrastó los hashes actuales.
+
+- `check.sh --group unit`: `20261024-223854-332146-95b4b552`, 226 verdes (6.23 s).
+- Revisión completa frente a f32dacf registrada en `build/reviews/b2-history-final.json`,
+  con dos PNG de la pasada vigente `20261024-223456-506735-c0f8134c/swift-history/`.
+  Este grupo contiene 48 PNG en claro/oscuro y ambos tamaños. Se mantienen también
+  doce goldens legacy con procedencia y hash. Cambiar fuentes/fixtures invalida sus
+  grupos según registro; no se reutiliza evidencia por el nombre del commit.
+- `zsh scripts/check.sh` SIN flags de feedback: retorno 0,
+  `verification/runtime/20261024-224002-268945-327aae1a/delivery.json`.
+  deliveryReady:true, missingGroups:[], 30 grupos conservados; unit 226 ejecutado
+  por obligación de la puerta (10.38 s). summary passed:true,
+  sourcesUnchanged:true y snapshotUnchanged:true. Ninguna fuente se editó durante
+  la pasada. La revisión registrada existe aunque el recibo unit-only no la exige.
+- Se descartó una alerta prematura sobre selección vacía al comprobar que
+  coverage_plan siempre incluye unit: sin parche tooling ni repetición amplia.
+
+Medidor ejecutado UNA vez, retorno 0:
+`/tmp/deepwork-swift-b2-history-usage.json`, UTC 22:01:37→22:40:17 del 24/10/2026.
+Ventana compartida de 15 sesiones Codex: agregados no atribuibles a este frente,
+no sumables con los otros medidores ni evidencia de ahorro causal. El medidor
+advierte registros solo locales e inferencias activas posiblemente ausentes.
+
+Este cierre acredita exclusivamente el frente Historial/Progreso y la conexión
+atómica al journal. Hospedaje real Shell, consumo/reconciliación Calendar y servicios
+externos siguen en B3; no acredita la aplicación Swift completa.
