@@ -130,12 +130,16 @@ export function createCalendarClient({
     }
     calendarSyncing = true;
     calendarCompletion = (async () => {
-      let calendarChanged = false;
+      let calendarChanged = false, calendarAttempted = false, preparationRefreshed = false;
       try {
-        if (state.settings.calendarEnabled) await configureCalendar(false, { refreshSources: false });
+        if (state.settings.calendarEnabled) {
+          const configured = await configureCalendar(false, { refreshSources: false });
+          preparationRefreshed = configured && upcoming.status === 'ready';
+        }
         do {
           calendarAgain = false;
           for (const deletion of ledger.deletions()) {
+            calendarAttempted = true;
             const result = await calendarRequest(deletion.segmentIndex ? CalendarActions.deleteSegment : CalendarActions.delete, { session: deletion });
             if (result.error) {
               if (result.error.includes('conflicto:')) { ledger.conflicted(deletion, result.error); persist(); }
@@ -151,6 +155,7 @@ export function createCalendarClient({
             // Preserve the original destination of an attempted save, to find it after a crash.
             ledger.prepare(session, state.settings.calendarID);
             persist();
+            calendarAttempted = true;
             const result = await calendarRequest(session.segmentIndex ? CalendarActions.saveSegment : CalendarActions.save, { session });
             if (result.error) {
               if (result.error.includes('conflicto:')) { ledger.conflicted(session, result.error); persist(); }
@@ -168,7 +173,9 @@ export function createCalendarClient({
           { syncError = ''; reportedErrors.clear(); clearFailureNotice(); }
       } finally {
         calendarSyncing = false;
-        if (state.settings.calendarEnabled) await refreshUpcoming();
+        // A clean sync already read preparation during configuration. Writes and
+        // failed reads retain the final refresh, including conflicts and retries.
+        if (state.settings.calendarEnabled && (calendarAttempted || !preparationRefreshed)) await refreshUpcoming();
       }
     })();
     return calendarCompletion;
