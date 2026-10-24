@@ -198,3 +198,18 @@ no conectar ambos tal cual ni duplicar pies. Verificar aviso Shell, toast Sesió
 y editor nota/sessionOverlayPresented con vistas reales. Tema nuevo y lifecycle
 Sesión también pendientes de unión. Evidencia B2 de slots vacíos no acredita esto.
 Medidor /tmp/deepwork-swift-b2-shell-usage.json, compartido sin atribución.
+
+## Sesión/Metal integrado
+
+d1b0a42 y9aa7413 integrados. Recibo t3-93986880/20261024-224339-793202-ffc818a7
+deliveryReady, passed/sourcesUnchanged/snapshotUnchanged true. 326 hashes iguales
+antes/después de integración. Feedback512 incluye unit226/features178/B1108;
+gate unit226 reutiliza29. Astra revisó recuperación/preparación/nota y láminas
+GL-Metal light420/dark560, además error nota compacto completo. Sin nuevo gate
+global por integrar; cambios Sessions invalidarán consumidores según runner B3.
+B3 debe resolver explícitamente el pulse: ShellLifecycle.pulse y SessionScreen.pulse
+ambos llaman commands.tick hoy. Un solo temporizador no basta: fijar un único
+dueño de tick y observar cierre automático en UI sin segundo tick ni perder toast.
+Conectar revalidate/preparación, lifecycle, cambios de tema, overlay nota y footer
+con consumidores reales; no se acredita esa unión con las pruebas aisladas B2.
+Medidor /tmp/deepwork-swift-b2-session-usage.json, compartido sin atribución.
