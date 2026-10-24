@@ -65,3 +65,22 @@ Diff y regresiones revisados; `git diff --check` verde. No cambios visuales de
 producto, ni nueva matriz necesaria. No se repite la cadena para buscar verde.
 El summary del gate durable original aún no existe al terminar la dirigida;
 sus grupos comunes no pueden acreditarse hasta que el runner lo cierre.
+
+## Traspaso y límite de entrega
+
+Commit de código y feedback verde: `07eab8d`.
+`zsh scripts/check.sh --dry-run` reconoce unit/calendar-planning locales y
+requiere los otros 27 grupos por ausencia de evidencia común en este worktree.
+No se ejecuta check sin flags todavía: lanzaría cobertura amplia sin el summary
+durable, compitiendo con el gate autorizado. Queda pendiente disponer de esos
+verdes comunes mediante el lector de evidencia existente y cerrar con
+`zsh scripts/check.sh` sin flags, comprobando deliveryReady=true y sus hashes.
+No se declara entrega global acreditada. No se han editado ni copiado reportes
+originales, ni se ha lanzado completa adicional o reintento de grupo.
+
+La cadena conserva upcoming-restore.json en el mismo directorio upcoming:
+7 checks verdes, incluido el conflicto protegido y el nuevo tramo tras reinicio;
+upcoming aporta 45 checks. Ambas ejecuciones acreditan segundo plano silencioso.
+El medidor se ejecuta una sola vez para 22:34:22Z–22:36:30Z, resultado incomplete
+por el cierre común pendiente; ventana compartida, sin atribución individual.
+No hay retrabajo tras entregar ni cambios de producto en este bloque.
