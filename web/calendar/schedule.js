@@ -14,8 +14,9 @@ export function segmentEvents(state) {
   return [...state.sessions, ...(state.active ? [state.active] : [])].flatMap(record => (record.segments || []).flatMap((segment, index) => segment.removed ? [] : [{
     occurrenceKey: `session:${record.id}:${index}`, eventID: `session:${record.id}:${index}`, sessionID: record.id, segmentIndex: index,
     calendarID: segment.calendarEvent?.calendarID || segment.calendarTarget || record.calendarTarget || state.settings.calendarID,
+    plannedCalendarID: record.plannedEvent?.calendarID,
     title: record.objective || 'Deep work', start: segment.start, end: segment.end || segment.provisionalEnd,
-    kind: record.kind || 'deep', segment: true, open: !segment.end, version: JSON.stringify([segment.start, segment.end, segment.elapsedMs, record.objective]),
+    kind: record.kind || 'deep', elapsedMs: segment.elapsedMs, segment: true, open: !segment.end, version: JSON.stringify([segment.start, segment.end, segment.elapsedMs, record.objective]),
     calendarPending: segment.calendarPending, calendarAccepted: segment.calendarAccepted, editable: Boolean(segment.end), ownedWithoutGuests: true, calendarEvent: segment.calendarEvent
   }]));
 }
@@ -36,10 +37,11 @@ export function scheduleEvents(query, state) {
   const visible = new Set(state.settings.calendarVisibleIDs || [state.settings.calendarID]);
   const events = (query.events || []).filter(event => !represented.has(event)
     && !String(event.url || '').startsWith('deepwork://session/') && !String(event.notes || '').includes('deepwork-session:'));
-  return [...events, ...own].filter(event => visible.has(event.calendarID)).map(event => ({ ...event,
+  return [...events, ...own].filter(event => visible.has(event.calendarID) || event.segment && visible.has(event.plannedCalendarID)).map(event => ({ ...event,
     kind: event.kind || eventWorkKind(event, state.settings.calendarOverrides) })).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 export function readOnlyReason(event) {
+  if (event.localPlan) return 'Plan conservado en Deep Work. El evento no está disponible para editar en Calendar.';
   if (event.open) return 'Tramo en curso. Pausa la sesión antes de editarlo.';
   if (event.segment && event.ownedWithoutGuests !== false) return '';
   return event.ownedWithoutGuests === true ? '' : event.hasOtherAttendees ? 'Solo lectura: este evento tiene invitados.' : 'Solo lectura: evento ajeno o calendario no editable.';

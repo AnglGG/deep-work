@@ -40,7 +40,7 @@ export function createStateAccess(state) {
     progress: port(settings(['dailyGoalMin', 'objectivePeriod']), ['sessions', 'calendarDeletions'], ['active']),
     sound: port(settings(['sound', 'trackID', 'volume', 'pauseSound', 'youtubeURL',
       'youtubeLibrary', 'youtubeShuffleEnabled', 'youtubeIndex', 'youtubeTime', 'youtubeShuffle']), [], ['active']),
-    calendar: port(settings(['calendarEnabled', 'calendarID', 'calendarVisibleIDs', 'calendarOverrides'])),
+    calendar: port(settings(['calendarEnabled', 'calendarID', 'calendarVisibleIDs', 'calendarOverrides', 'calendarPlans'])),
     appearance: port(settings(['appearance']))
   };
 }

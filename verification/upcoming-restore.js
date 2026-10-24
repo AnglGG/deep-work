@@ -8,6 +8,6 @@ try{
   check('Upcoming remains hidden while a session is restored',$('upcoming').hidden||$('upcoming').inert);
   $('pause').click();$('finish').click();await wait(100);await deepWork.syncCalendar();
   const fake=await deepWork.calendarRequest('inspect'),record=deepWork.state.sessions[0];
-  check('Restored conflict stays protected while the resumed segment is saved',record.calendarPending&&record.segments[0].calendarConflict&&record.segments.at(-1).calendarEvent&&fake.creates===3&&fake.plannedEvents['plan-1'].start===active.plannedEvent.start);
+  check('Restored conflict stays protected while the resumed segment is saved',record.calendarPending&&record.segments[0].calendarConflict&&record.segments.at(-1).calendarEvent&&fake.creates===6&&fake.plannedEvents['plan-1'].start===active.plannedEvent.start);
   return {passed:true,checks};
 }catch(error){return {passed:false,checks,error:String(error)};}

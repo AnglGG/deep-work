@@ -1,6 +1,6 @@
 # Dirección visual y referencias
 
-La sección «Simplificación — 17/10/2026» define el flujo vigente. Las secciones anteriores conservan la evolución y sus comprobaciones históricas.
+Las decisiones más recientes de cada superficie prevalecen sobre las anteriores. Las secciones conservan la evolución y sus comprobaciones históricas.
 
 ## Objetivo
 
@@ -431,3 +431,28 @@ Fuente: decisión del usuario y comparación de código nativo offscreen con igu
 carga; no nuevas referencias externas. Las medidas y sus límites están en
 build/cpu-20261023/no-arc/ y verification/RESULTS.md. No equivalen a ahorro medido
 en la app instalada ni acreditan la animación real de una ventana visible.
+
+## Plan y registro — Impulso integrado, 24/10/2026
+
+Ángel acepta separar planificación, tiempo real y cumplimiento, sin puntos ni
+premios. Eligió Impulso, con la corrección explícita de integrarlo en la identidad
+actual: conservar fondos claro/oscuro, tipografía del sistema, reloj y controles
+de cristal suave. El lima se reserva al avance y la confirmación de cumplimiento;
+el cierre puede usar un check y una celebración breve, sin animación permanente.
+Esta dirección sustituye el ciruela/lavanda de los prototipos exploratorios.
+
+Composición aprobada tras `build/design-day-integrated/prototype.html`. La
+implementación reutiliza encabezado, selector, herramientas y tokens actuales;
+Día añade columnas Previsto/Realizado. El cierre opcional permanece accesible
+mientras se desplaza la agenda, en 560×660 y 420×520. Semana conserva su lectura
+combinada. El selector del plan ofrece Prioridad del día y objetivo opcional,
+guardados solo en Deep Work. El resultado se elige en el panel fijo, con vuelta
+a Por revisar; no hay un modal de cierre ni una valoración obligatoria.
+
+El lima pertenece a avance y confirmación: botones normales hasta completar,
+check y texto de éxito al confirmar persistencia. Una celebración de 550 ms
+acompaña el cambio explícito a Completado y omite partículas con movimiento
+reducido. Sin puntos, sonidos, animaciones de reposo ni cambios en el notch.
+Las alturas de agenda siguen intervalos reales; el tiempo efectivo se etiqueta
+aparte porque un intervalo puede incluir pausas breves. Los planes se conservan
+en las sesiones nuevas; los antiguos mantienen sus referencias y restauraciones.

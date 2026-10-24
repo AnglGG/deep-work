@@ -144,3 +144,11 @@ test('unsupported recurrence writes never reach the bridge; individual and norma
  await controller.mutate(null,{title:'New'});await controller.undoLast();
  assert.deepEqual(requests.map(r=>r.action),['updateOccurrence','deleteOccurrence','createOccurrence','undoOccurrence']);
 });
+
+test('linked actual work stays beside a visible plan when its write destination is hidden', () => {
+  const f=fixture();f.state.settings.calendarVisibleIDs=['read-only'];
+  f.record.plannedEvent={eventID:'source',calendarID:'read-only',start:iso(0),end:iso(60)};
+  const events=scheduleEvents({events:[]},f.state);
+  assert.equal(events.length,1);assert.equal(events[0].sessionID,'s');
+  f.state.settings.calendarVisibleIDs=[];assert.equal(scheduleEvents({events:[]},f.state).length,0);
+});

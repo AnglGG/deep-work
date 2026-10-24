@@ -1,5 +1,8 @@
 import { createScheduleController } from './calendar/schedule-controller.js';
 import { createScheduleView } from './calendar/schedule-view.js';
+import { createDayPlanning } from './calendar/planning.js';
+import { createPlanningView } from './calendar/planning-view.js';
+import { scheduleEvents } from './calendar/schedule.js';
 import { createSegmentActions } from './session/segment-actions.js';
 import { createStateAccess } from './state/access.js';
 import { createCalendarLedger } from './calendar/calendar-ledger.js';
@@ -149,7 +152,7 @@ const calendarClient = createCalendarClient({
   bridge,
   persist,
   calendarNotice,
-  renderCalendar: () => { renderCalendar(); agendaView.render(); overlapView.render(); scheduleView.render(); if (!state.active) render(); },
+  renderCalendar: () => { renderCalendar(); agendaView.render(); overlapView.render(); scheduleView.render(); planningView.render(); if (!state.active) render(); },
   clearFailureNotice
 });
 const agendaView = createAgendaView({ state: access.view,
@@ -165,8 +168,14 @@ const segmentActions = createSegmentActions({ state: access.session, persist,
   sync: () => calendarClient.syncCalendar(), changed: () => render() });
 const scheduleController = createScheduleController({ client: calendarClient,
   editSegment: segmentActions.edit, undoSegment: segmentActions.undo,
-  changed: () => scheduleView.render() });
+  changed: () => { scheduleView.render(); planningView.render(); } });
+const planning = createDayPlanning({ state: access.calendar, getRecords: () => access.view.sessions,
+  getActive: () => access.view.active, persist, changed: () => { scheduleView.render(); planningView.render(); } });
+const planningEntries = () => planning.entries(scheduleEvents(calendarClient.getSchedule(), access.view), scheduleController.snapshot().range);
+const planningView = createPlanningView({ getEntries: planningEntries, update: planning.update, isBusy: planning.isBusy,
+  openEvent: event => scheduleView.openEditor(event), notify });
 const scheduleView = createScheduleView({ state: access.view, controller: scheduleController,
+  getPlans: planningEntries, onSelectEvent: planningView.select,
   getQuery: calendarClient.getSchedule, getSyncStatus: calendarClient.getSyncStatus,
   getConflicts: calendarClient.getConflicts, resolveSyncConflict: calendarClient.resolveSyncConflict,
   overrideEvent: calendarClient.overrideEvent, notify,
@@ -181,7 +190,8 @@ const overlapView = createOverlapView({ state: access.view, getContext: () => pr
 const { calendarRequest, calendarResult, configureCalendar, syncCalendar, calendarStartup } =
   calendarClient;
 const enableCalendar = () => calendarClient.enableCalendar($('calendar-enabled').checked);
-const completionView = createCompletionView({ offerUndo, onExpire: () => sessionActions.clearCompletion(), changeKind: (id, kind) => progressActions.changeKind(id, kind) });
+const completionView = createCompletionView({ offerUndo, onExpire: () => sessionActions.clearCompletion(), changeKind: (id, kind) => progressActions.changeKind(id, kind),
+  reviewPlan: event => { view('calendar'); planningView.review(event); } });
 const sessionView = createSessionView({
   state: access.view,
   totals,
@@ -217,7 +227,7 @@ const sessionActions = createSessionActions({
   preparationMinutes: () => preparation.durationMinutes(),
   onChange: (snapshot, clockOnly) => {
     const preparationChanged = preparationView.render();
-    agendaView.render(); overlapView.render(); scheduleView.render(); navigation.updateSession(snapshot);
+    agendaView.render(); overlapView.render(); scheduleView.render(); planningView.render(); navigation.updateSession(snapshot);
     if (clockOnly && !preparationChanged) sessionView.renderClock(snapshot);
     else {
       sessionView.render(snapshot);
@@ -241,7 +251,7 @@ async function start() {
 const { pause, resume, finish } = sessionActions;
 sessionView.bindDuration();
 preparationView.bind();
-agendaView.bind(); overlapView.bind(); scheduleView.bind();
+agendaView.bind(); overlapView.bind(); scheduleView.bind(); planningView.bind();
 soundView.bind();
 document.addEventListener('keydown', (event) => {
   if (event.target === $('result') || event.repeat) return;

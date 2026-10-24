@@ -15,11 +15,26 @@ como historial; sus APIs y valoraciones no describen necesariamente la versión 
 | Sonido | `sound/playback-intent.js` vía `sound-player.js`: selección, comandos, volumen, pausa, shuffle, respuestas | Solo preferencias de audio e intención en memoria | Engines nativo/WebAudio; pide a Sesión modificar audioPaused mediante callback |
 | Biblioteca YouTube | `sound/youtube-library.js`: añadir, seleccionar, renombrar, borrar/deshacer, metadata; `youtube-list.js`: parseo y migración puros | `settings.youtubeLibrary`; selección confirmada conserva `youtubeURL` como último elemento | `youtube-library-view.js` posee filas estables por ID y un borrador; `youtube-view.js` representa el reproductor. Persistencia/comandos inyectados. CSS local en `youtube-library.css`, sin selectores fuera del panel; el límite del panel Sonido sigue compartido. Grupo rápido `youtube-library`; integración `youtube` |
 | Calendario | `calendar/calendar-client.js`: configure, enable, selectCalendar, selectVisibleCalendar, calendarChanged, overrideEvent, sync, refreshUpcoming | Ajustes y estado de solicitudes; no recibe las colecciones de sesiones | `calendar-ledger.js` aplica exclusivamente metadatos de sincronización y compensaciones a registros |
+| Plan y cumplimiento | `calendar/planning.js`: entries, update | Solo `settings.calendarPlans`: snapshot de compromiso, objetivo, prioridad, resultado y fecha de revisión; lee sesiones sin modificarlas | Preparación omite completados/no hechos en sugerencia automática; planning-view representa resumen/cierre y schedule-view compara Día; persistencia confirmada con rollback |
 | Apariencia | Callback de composición consumido por `shared/appearance-view.js` | Solo setting appearance | Publica elección al host y persiste |
 | Persistencia | `state/store.js`: loadState, persist, storageResult | Normalización inicial y documento persistido completo | Acuses FIFO, mismo formato JSON y recuperación existente |
 | Acceso al estado | `state/access.js`: createStateAccess | Define permisos por dueño; no guarda ni ejecuta efectos | Vistas de solo lectura, puertos de escritura acotados para acciones |
 
 ### Calendario F4 — mapa vigente de edición, 23/10/2026
+
+Actualización del 24/10: las sesiones nuevas inicializan la vía ya existente
+`calendarEvent.separate:'true'`, incluso para planes propios sin invitados. No
+modifican el plan; los marcadores por tramo, reintentos, conflictos y borrados
+siguen en el ledger. Sesiones previas sin ese marcador retienen la política anterior
+para conservar referencias y compensaciones. No hay reescritura externa al arrancar.
+`planning.js` agrupa por calendario/ID externo y fecha de ocurrencia en series;
+el primer snapshot de una sesión conserva el plan de comparación. No imputa
+cumplimiento por tiempo: solo el usuario revisa el resultado. Los objetivos y
+prioridades son locales, incluso en calendarios de solo lectura. La vista muestra
+cambios externos sin alterar su baseline y sigue usando CAS para escribir.
+Una revisión se anuncia tras el acuse de persistencia; mientras guarda muestra el
+último resultado confirmado y bloquea ediciones concurrentes del mismo dueño.
+No se recalculan vistas de calendario ocultas ni se anima en reposo.
 
 - `calendar/schedule.js`: reglas puras de rango local (semana desde lunes),
   combinación de tramos/eventos, lectura de permisos y movimientos. Elimina

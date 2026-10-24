@@ -66,8 +66,8 @@ export function createSessionActions({
     if (plannedEvent) Object.assign(state.active, {
       plannedEvent: structuredClone(plannedEvent),
       calendarTarget: state.settings.calendarID,
-      calendarEvent: { eventID: plannedEvent.eventID, externalID: plannedEvent.externalID,
-        calendarID: plannedEvent.calendarID }
+      // Keep the commitment intact. The existing separate-event path owns actual time.
+      calendarEvent: { separate: 'true' }
     });
     syncSegments();
     persist();

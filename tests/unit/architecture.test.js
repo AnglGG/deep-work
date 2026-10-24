@@ -36,6 +36,7 @@ const pure = [
   'calendar/session-preparation.js',
   'calendar/schedule.js',
   'calendar/schedule-controller.js',
+  'calendar/planning.js',
   'session/segment-actions.js'
 ];
 

@@ -3133,3 +3133,103 @@ identificó otro bucle nativo continuo que justifique parche inmediato. Estado y
 funciones conservados; no nuevas suites, commits o push. Detalles, hashes,
 backup, top crudos y perfil en build/cpu-20261023/installed-measurement/REPORT.md
 y installation.json. El manifiesto de no-arc queda actualizado a installed:true.
+
+## Planificación, registro real y cumplimiento — 24/10/2026
+
+Dirección autorizada: Impulso integrado, monocromo/cristal existentes, acento lima
+solo en avance y confirmación, celebración breve, sin puntos. Baseline de tarea:
+`build/planning-20261024-baseline.json`. Revisión local sin subagentes por la
+restricción del repositorio; informe `build/planning-review.md`.
+
+Contratos: Calendar posee `settings.calendarPlans` (expectativa/prioridad/resultado
+explícito), sin escribir tiempos de Sesión. Los nuevos inicios planificados usan
+la vía existente `separate:true`: Calendar conserva el plan, cada tramo real usa
+su marcador idempotente. Las sesiones anteriores retienen sus vínculos y borrado/
+restauración. El primer snapshot del plan sirve para comparar, también si cambia
+Calendar. Prioridades/resultados persisten sin nueva versión ni backfill. Un fallo
+de escritura revierte el resultado, bloquea ediciones concurrentes y no anuncia
+cumplimiento antes del acuse. La comparación no oculta trabajo vinculado cuando
+el destino de escritura está fuera de los calendarios visibles.
+
+Primer recorrido: `calendar-ui` vigente conserva los escenarios anteriores y
+suma planning-ui → planning-restore. Comprueba objetivo/prioridad locales,
+separación de eventos, cierre sin autocumplir, Completado/Parcial/No hecho/Por
+revisar, ausencia de dobles minutos, corrección, teclado del objetivo sin iniciar
+sesiones ni escribir el evento y restauración. `planning.test.js` cubre rollback,
+concurrencia, ocurrencias, baseline, readonly ports y payload separado;
+`session-preparation` comprueba exclusión automática y continuación explícita.
+
+Evidencia de iteración conservada:
+- `20261024-144501-204289-41405744`: calendario anterior, 93 checks verdes.
+- `20261024-144759-878265-202295be`: fallo en el nuevo flujo por edición de
+  expectativa durante el acuse de prioridad. Corregidos bloqueo/estado Guardando
+  y visibilidad del último resultado confirmado; regresión añadida.
+- `20261024-145005-324337-96c44ec3`: fallo de la aserción del contador opcional
+  `updates` del fixture (ausente equivale a 0); sin fallo de persistencia.
+- `20261024-145119-245769-72860c02`: calendar-planning verde (49); nuevo test de
+  tiempo usaba un reloj capturado antes del inicio. Ajustado a `active.since`.
+- `20261024-145209-426239-4f71b31b`: nuevo test esperaba estado optimista antes del
+  acuse; ahora espera botones confirmados. La apariencia conservaba una aserción
+  antigua de sobrescritura del plan; se actualiza para exigir plan intacto y
+  evento real independiente. Se conservan pruebas de compensación/conflictos.
+- `20261024-145507-387869-6bad1a6f`: 1300 checks, calendar-ui y calendar-appearance
+  verdes. Corrige el primer recorrido y todas las matrices anteriores.
+- `20261024-145858-448213-8b664a49`: prepare con grupos verdes sobre snapshot
+  íntegro; sourcesUnchanged:false por correcciones posteriores de teclado y
+  visibilidad. No acredita entrega. El runner rechazó un quick simultáneo antes
+  de arrancarlo; no hubo dos suites sobre el mismo árbol.
+- `20261024-150415-933538-a98919dc`: quick verde. La revisión de PNG detectó texto
+  cortado en eventos cortos; se reducen líneas, nunca se aumenta duración.
+- `20261024-150630-637662-4ddf09bb`: quick final verde, 452 checks, 14,31 s;
+  unitarias 156 + tooling 33. No cambios de entradas de producto posteriores.
+  Renders finales adicionales del mismo bundle/inputs aislados en
+  `build/planning-render-{dark-compact,light-normal}`: 9 checks cada uno,
+  sin audio/activación. No se suman como cobertura nueva del recibo.
+
+Detector de fuente: `build/planning-design-detect.json`, seis avisos sobre
+patrones/controles existentes y rejilla horaria; revisados en contexto. Los
+rótulos de planning son de 12–13 px. Teclado sintético, foco, overflow y geometría
+comprobados en WKWebView real, no VoiceOver ni ratón/teclado físico. La celebración
+omite partículas con movimiento reducido y no tiene bucle; las capturas de
+verificación no acreditan la percepción de su animación real.
+
+La puerta final `check.sh` se ejecuta con código congelado y revisión trazable
+`build/reviews/planning-20261024-final.json`. Selecciona 15 grupos (incluido unit)
+y conserva 12 grupos verdes independientes (unit se ejecuta de nuevo). No exige otra completa universal.
+Estado y recibo final se añaden debajo tras terminar. Servicios reales EventKit/
+Google no ejercitados; ninguna modificación de agenda personal, app instalada,
+permisos, llavero o estado personal. No se instala ni abre la app al cerrar.
+
+La primera puerta de entrega pasó con código congelado: run
+`20261024-151008-716935-4d47e715`, 2565 checks ejecutados, 437,97 s,
+deliveryReady:true. Después se reprodujo una objeción de revisión en Semana:
+planes seguidos de tramos rompían la precondición de orden temporal del cálculo
+de solapes. La regresión nueva falló en `20261024-151846-478815-6962f719` y
+quedó verde en `20261024-151917-550358-fe01594d` (quick 453 checks, 13,96 s)
+tras ordenar la colección local antes del layout. No modifica sesiones ni
+persistencia. Esta edición invalida el recibo anterior para las entradas nuevas.
+La segunda revisión es `build/reviews/planning-20261024-week-final.json`;
+`check.sh` selecciona ahora solo unit, core, calendar, calendar-planning y
+calendar-appearance, conservando 22 grupos válidos. No se repiten audio/música/
+reproducción ni las otras matrices. El tiempo de runner se registra por pasada;
+no se suma con implementación ni con trabajo de revisión solapado.
+
+Cierre definitivo: `20261024-152033-320494-223b7eda`, 1638 checks ejecutados
+en 265,18 s; unit/core/calendar/calendar-planning/calendar-appearance verdes,
+22 grupos conservados con sus referencias. `deliveryReady:true`, passed,
+snapshotUnchanged y sourcesUnchanged verdaderos; inventario actual contrastado
+con el recibo. Matrices de calendario: 1192 checks. No hubo edición durante esta
+pasada final. Firma verificada con `codesign --verify --deep --strict`. Paquete
+`build/Deep-Work-plan-y-registro-20261024.zip` contrastado byte a byte contra
+todos los recursos web vigentes; hash y recibo en `build/planning-closure.json`.
+Sin instalación ni push. La revisión semanal añadió retrabajo de una ordenación
+y una regresión; el selector conservó los grupos ajenos. No se promete un ahorro
+porcentual ni se suman tiempos solapados de implementación y pruebas.
+
+Instalación solicitada explícitamente por Ángel tras la entrega, 24/10/2026:
+actualización con cierre normal (checkpoint nativo), copia de seguridad y cambio
+de bundle con rollback. Archivos instalados contrastados íntegramente con la
+build verificada y firma estricta válida. Registro: `/Users/angelgallegogueto/Developer/deep-work/build/planning-install-20261024T153720Z/installation.json`.
+App abierta; CUA confirmó sesión recuperada con el mismo objetivo y tipo, pausada.
+La siguiente lectura mostró que Ángel la había continuado; no se interrumpió
+su uso ni se cambió a Calendario. Sin edición directa del estado personal.

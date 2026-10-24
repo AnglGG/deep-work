@@ -1,11 +1,14 @@
 import { $ } from '../shared/dom.js';
 import { scheduleEvents, readOnlyReason, movedFields, mutationReason } from './schedule.js';
+import { outcomeLabels, planKey } from './planning.js';
+import { eventWorkKind } from './calendar.js';
+import { recordFormat } from '../shared/format.js';
 
 const localValue = value => { const date = new Date(value); return new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0,16); };
 const isoValue = value => new Date(value).toISOString();
 const time = value => new Date(value).toLocaleTimeString('es', { hour:'2-digit', minute:'2-digit' });
 const dayLabel = date => new Date(date).toLocaleDateString('es', { weekday:'short', day:'numeric', month:'short' });
-export function createScheduleView({ state, controller, getQuery, getSyncStatus, getConflicts, resolveSyncConflict, overrideEvent, startEvent, notify }) {
+export function createScheduleView({ state, controller, getQuery, getSyncStatus, getConflicts, resolveSyncConflict, overrideEvent, startEvent, notify, getPlans, onSelectEvent }) {
   let signature = '', selected = null, returnKey = null, dragging = null, scrollRange = '', pendingDelete = false;
   const announce = text => { $('schedule-announcement').textContent = text; };
   function closeEditor() { if ($('event-editor').matches(':popover-open')) $('event-editor').hidePopover(); }
@@ -19,7 +22,7 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     selected = event; returnKey = event?.occurrenceKey || null; pendingDelete = false;
     const reason = event ? readOnlyReason(event) : '', readOnly = Boolean(reason);
     $('event-heading').textContent = event ? 'Editar bloque' : 'Nuevo bloque';
-    $('event-reason').textContent = reason || (event?.segment ? 'Este tramo pertenece a la sesión. Al ampliar no se añaden minutos efectivos.' : event?.recurrent ? 'Edita solo esta ocurrencia. Los cambios de serie y el borrado se hacen en Calendario de macOS.' : 'Solo se editará el evento propio, sin invitados.');
+    $('event-reason').textContent = reason || (event?.changedExternally ? 'El plan original se conserva. Calendar ha cambiado; cualquier edición deberá resolver su versión actual.' : event?.segment ? 'Este tramo pertenece a la sesión. Al ampliar no se añaden minutos efectivos.' : event?.recurrent ? 'Edita solo esta ocurrencia. Los cambios de serie y el borrado se hacen en Calendario de macOS.' : 'Solo se editará el evento propio, sin invitados.');
     $('event-title').value = fields?.title || '';
     $('event-start').value = localValue(fields?.start || new Date());
     $('event-end').value = localValue(fields?.end || new Date(Date.now()+3600000));
@@ -33,8 +36,9 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     $('event-kind-label').hidden = !event || event.segment;
     $('event-kind').value = event?.kind || 'deep';
     $('event-start-block').hidden = !event || event.segment;
-    $('event-start-block').disabled = Boolean(state.active) || event?.kind === 'hidden' || Date.parse(event?.end) <= Date.now() || getQuery().status !== 'ready';
+    $('event-start-block').disabled = Boolean(state.active) || event?.kind === 'hidden' || event?.localPlan || getQuery().status !== 'ready';
     $('event-feedback').textContent = state.active && !event?.segment ? 'Termina la sesión actual para empezar otro bloque.' : '';
+    onSelectEvent(event || { segment: true });
     $('event-editor').showPopover();
     (readOnly ? $('event-close') : $('event-title')).focus({ preventScroll:true });
   }
@@ -43,6 +47,7 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     else void resultOf(controller.mutate(event, fields));
   }
   function render() {
+    if ($('calendar-view').hidden) return;
     const snapshot = controller.snapshot(), query = getQuery();
     $('schedule-title').textContent = snapshot.mode === 'week'
       ? `${dayLabel(snapshot.range.start)} – ${dayLabel(new Date(Date.parse(snapshot.range.end)-1))}` : dayLabel(snapshot.range.start);
@@ -56,11 +61,20 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
     const conflict = snapshot.conflict, syncConflicts = getConflicts();
     $('schedule-conflict').hidden = !conflict && !syncConflicts.length;
     $('schedule-conflict-message').textContent = conflict?.message || (syncConflicts[0] ? `${syncConflicts[0].title} · ${syncConflicts[0].message}` : '');
-    const events = scheduleEvents(query, state), next = JSON.stringify([events, snapshot.range, snapshot.mode, query.status]);
+    const plans = getPlans(), source = scheduleEvents(query, state), actual = source.filter(event => event.segment);
+    const represented = new Set(plans.map(plan => plan.key));
+    const events = [...plans.map(plan => ({ ...plan.event, kind: eventWorkKind(plan.event, state.settings.calendarOverrides),
+      ...(plan.current ? { ownedWithoutGuests: plan.current.ownedWithoutGuests, hasOtherAttendees: plan.current.hasOtherAttendees, editable: plan.current.editable } : {}),
+      localPlan: !plan.current, outcome: plan.outcome, changedExternally: plan.changedExternally })),
+      ...source.filter(event => !event.segment && !represented.has(planKey(event))),
+      ...actual.map(event => ({ ...event, outcome: plans.find(plan => plan.records.some(record => record.id === event.sessionID))?.outcome }))]
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    const next = JSON.stringify([events, snapshot.range, snapshot.mode, query.status]);
     if (next === signature) return;
     signature = next;
     const focusKey = document.activeElement?.dataset.occurrenceKey;
     const days = $('schedule-days'); days.replaceChildren(); days.dataset.mode = snapshot.mode;
+    $('schedule-scroll').dataset.comparison = String(snapshot.mode === 'day');
     const rangeStart = new Date(snapshot.range.start), rangeEnd = Date.parse(snapshot.range.end);
     let count = 0;
     for (let date = new Date(rangeStart); +date < rangeEnd; date.setDate(date.getDate()+1)) {
@@ -71,37 +85,53 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
       heading.id = `schedule-day-${count++}`; list.setAttribute('aria-labelledby', heading.id); list.className = 'schedule-events';
       const entries = events.filter(event => Date.parse(event.start) < +end && Date.parse(event.end) > +day);
       // Greedy lanes, with a shared width for each connected overlap cluster.
-      let cluster = [], clusterEnd = 0;
       const layouts = [];
-      function finishCluster() {
-        if (!cluster.length) return;
-        const lanes = [];
-        for (const event of cluster) {
-          let lane = lanes.findIndex(end => end <= Date.parse(event.start)); if (lane < 0) lane = lanes.length;
-          lanes[lane] = Date.parse(event.end); layouts.push({ event, lane, cluster });
+      const groups = snapshot.mode === 'day' ? [entries.filter(event => !event.segment), entries.filter(event => event.segment)] : [entries];
+      for (const [groupIndex, group] of groups.entries()) {
+        let cluster = [], clusterEnd = 0;
+        function finishCluster() {
+          if (!cluster.length) return;
+          const lanes = [];
+          for (const event of cluster) {
+            let lane = lanes.findIndex(end => end <= Date.parse(event.start)); if (lane < 0) lane = lanes.length;
+            lanes[lane] = Date.parse(event.end); layouts.push({ event, lane, cluster, groupIndex });
+          }
+          cluster.columns = lanes.length; cluster = [];
         }
-        cluster.columns = lanes.length; cluster = [];
+        for (const event of group) {
+          if (Date.parse(event.start) >= clusterEnd) finishCluster();
+          cluster.push(event); clusterEnd = Math.max(clusterEnd, Date.parse(event.end));
+        }
+        finishCluster();
       }
-      for (const event of entries) {
-        if (Date.parse(event.start) >= clusterEnd) finishCluster();
-        cluster.push(event); clusterEnd = Math.max(clusterEnd, Date.parse(event.end));
-      }
-      finishCluster();
-      for (const { event, lane, cluster } of layouts) {
+      for (const { event, lane, cluster, groupIndex } of layouts) {
         const row = document.createElement('li'), button = document.createElement('button');
         const start = new Date(Math.max(+day, Date.parse(event.start))), finish = new Date(Math.min(+end, Date.parse(event.end)));
         const minute = date => date.getHours()*60 + date.getMinutes();
         row.style.top = `${minute(start)/60*64}px`;
-        row.style.height = `${Math.max(28, (+finish - +start)/3600000*64)}px`;
-        row.style.left = `calc(${lane/cluster.columns*100}% + 2px)`; row.style.width = `calc(${100/cluster.columns}% - 4px)`;
+        const height = Math.max(28, (+finish - +start)/3600000*64);
+        row.style.height = `${height}px`; row.dataset.density = height < 36 ? 'minimal' : height < 55 ? 'compact' : 'normal';
+        const columns = snapshot.mode === 'day' ? 2 : 1;
+        row.style.left = `calc(${(groupIndex + lane/cluster.columns)*100/columns}% + 2px)`;
+        row.style.width = `calc(${100/cluster.columns/columns}% - 4px)`;
         row.dataset.kind = event.kind; row.dataset.open = String(Boolean(event.open)); row.dataset.readonly = String(Boolean(readOnlyReason(event)));
+        row.dataset.actual = String(Boolean(event.segment)); row.dataset.outcome = event.outcome || '';
         button.type = 'button'; button.dataset.occurrenceKey = event.occurrenceKey;
         const label = `${time(event.start)}–${time(event.end)} · ${event.title} · ${event.kind === 'shallow' ? 'Superficial' : event.kind === 'hidden' ? 'Oculto en Deep Work' : 'Profundo'}${event.segment ? ` · Tramo ${event.segmentIndex+1}` : ''} · Calendario ${event.calendarTitle || event.calendarID}`;
-        button.setAttribute('aria-label', `${label}. ${readOnlyReason(event) || 'Intro para editar. Opción y flechas para mover 15 minutos; con Mayúsculas para estirar.'}`);
-        button.title = `${label}${readOnlyReason(event) ? '\n'+readOnlyReason(event) : ''}`;
-        const clock = document.createElement('span'), title = document.createElement('strong'); clock.textContent = event.allDay ? 'Todo el día' : `${time(event.start)}–${time(event.end)}`; title.textContent = event.title;
+        const external = event.changedExternally ? ' · Cambio en Calendar; se muestra el plan original' : '';
+        const effective = event.segment && !event.open ? ` · ${recordFormat(event.elapsedMs || 0)} efectivos` : '';
+        button.setAttribute('aria-label', `${event.segment ? 'Realizado' : 'Previsto'} · ${label}${effective}${event.outcome ? ' · '+outcomeLabels[event.outcome] : ''}${external}. ${readOnlyReason(event) || 'Intro para editar. Opción y flechas para mover 15 minutos; con Mayúsculas para estirar.'}`);
+        button.title = `${label}${effective}${external}${readOnlyReason(event) ? '\n'+readOnlyReason(event) : ''}`;
+        const clock = document.createElement('span'), title = document.createElement('strong'); clock.textContent = event.allDay ? 'Todo el día' : `${time(event.start)}–${time(event.end)}`;
+        title.textContent = event.segment && !event.calendarAccepted ? event.open ? 'En curso' : `${recordFormat(event.elapsedMs || 0)} efectivos` : event.title;
         button.append(clock, title);
-        if (event.segment) { const tag = document.createElement('span'); tag.textContent = `Tramo ${event.segmentIndex+1}${event.open ? ' · en curso' : ''}`; button.append(tag); }
+        if (event.changedExternally) { const changed = document.createElement('span'); changed.textContent = 'Cambio en Calendar'; button.append(changed); }
+        if (event.segment) { const tag = document.createElement('span'); tag.textContent = `${event.calendarAccepted ? '' : event.title+' · '}Tramo ${event.segmentIndex+1}${event.open ? ' · en curso' : ''}`; button.append(tag); }
+        if (event.outcome === 'complete') {
+          const check = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          check.setAttribute('viewBox','0 0 20 20'); check.setAttribute('class','planning-check'); check.setAttribute('aria-hidden','true');
+          check.innerHTML = '<path d="m3 10 5 5 9-10"/>'; button.append(check);
+        }
         button.addEventListener('click', () => { if (!button.dataset.dragged) openEditor(event); });
         button.addEventListener('keydown', key => {
           if (key.altKey && ['ArrowUp','ArrowDown'].includes(key.key) && !readOnlyReason(event)) {
@@ -120,7 +150,13 @@ export function createScheduleView({ state, controller, getQuery, getSyncStatus,
       }
       list.addEventListener('dblclick', pointer => { if (pointer.target !== list) return; openEditor(null, newFields(list, pointer.clientY)); });
       list.addEventListener('pointerdown', pointer => { if (pointer.target === list) beginDrag(pointer, null, list, list, 'create'); });
-      section.append(heading, list); days.append(section);
+      section.append(heading);
+      if (snapshot.mode === 'day') {
+        const labels = document.createElement('div'); labels.className = 'schedule-column-labels';
+        for (const text of ['Previsto', 'Realizado']) { const span = document.createElement('span'); span.textContent = text; labels.append(span); }
+        section.append(labels);
+      }
+      section.append(list); days.append(section);
     }
     $('schedule-empty').hidden = query.status !== 'ready' || events.some(event => Date.parse(event.end) > Date.parse(snapshot.range.start) && Date.parse(event.start) < rangeEnd);
     if (!$('calendar-view').hidden && (scrollRange !== snapshot.range.start || !scrollRange)) {

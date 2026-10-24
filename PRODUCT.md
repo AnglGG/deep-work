@@ -27,8 +27,10 @@ Calendario complementa la sesión: el usuario elige calendarios visibles separad
 del destino de escritura. La agenda de hoy y mañana permite iniciar cualquier
 bloque con su duración y clasificación por serie (Profundo, Superficial, Ocultar
 en Deep Work). Ocultar solo retira la oferta de inicio. Las sesiones se escriben
-en directo por tramos; los planes ajenos o con invitados quedan intactos y generan
-un evento separado. Ediciones externas producen conflicto sin sobrescribirlas.
+en directo por tramos separados para todas las sesiones nuevas; los planes
+quedan intactos, también los propios sin invitados. Los registros anteriores
+mantienen su vínculo y restauración sin una migración externa automática.
+Ediciones externas de tramos producen conflicto sin sobrescribirlas.
 Ajustar recorta la sesión ante solapes; mover el siguiente solo admite eventos
 propios sin invitados, esa ocurrencia, con confirmación y Deshacer durante 8 s.
 El estado de sincronización permanece visible. La pestaña Calendario ofrece Día y, cuando cabe, Semana sin redimensionar la
@@ -40,4 +42,12 @@ Verificación de Calendario con fixtures aislados; no acredita EventKit/Google r
 
 Los cambios «Este y los siguientes» y el borrado de eventos recurrentes se hacen
 en Calendario de macOS; Deep Work no abre esa app automáticamente. Se conserva
-el inicio y la clasificación de series y el ajuste/restauración de planes por Sesión.
+el inicio y la clasificación de series y el ajuste/restauración de planes antiguos por Sesión.
+
+Día compara Previsto y Realizado en columnas. Cada bloque puede marcarse como
+prioridad, describir qué se quiere terminar y registrar Completado, Parcial o No
+hecho, incluso sin usar el reloj (sin inventar tiempo). Terminar una sesión guarda
+solo tiempo; Revisar bloque es opcional y el resultado se puede corregir o devolver
+a Por revisar. Los resultados y prioridades son locales y persisten al reiniciar.
+El avance cuenta solo prioridades completadas explícitamente. El diseño conserva
+monocromo/cristal y usa lima en avance/confirmación con celebración finita.

@@ -29,10 +29,11 @@ class ModuleContractTests(unittest.TestCase):
 
     def test_all_168_existing_scenario_instances_remain_and_restore_chains_stay_ordered(self):
         added = {'session-ui', 'progress-ui', 'sound-ui', 'calendar-ui'}
-        previous = [list(entry) for group, entries in GROUPS.items() if group not in added for entry in entries if entry[0] not in ('calendar-segments', 'agenda-appearance', 'schedule-appearance')]
+        previous = [list(entry) for group, entries in GROUPS.items() if group not in added for entry in entries if entry[0] not in ('calendar-segments', 'agenda-appearance', 'schedule-appearance', 'planning-appearance')]
+        self.assertEqual(sum(entry[0] == 'planning-appearance' for entry in GROUPS['calendar-appearance']), 4)
         self.assertEqual(sum(entry[0] == 'agenda-appearance' for entry in GROUPS['calendar-appearance']), 4)
         self.assertEqual(sum(entry[0] == 'schedule-appearance' for entry in GROUPS['calendar-appearance']), 6)
-        self.assertEqual([entry[0] for entry in GROUPS['calendar-ui']], ['calendar-ui', 'schedule-ui'])
+        self.assertEqual([entry[0] for entry in GROUPS['calendar-ui']], ['calendar-ui', 'schedule-ui', 'planning-ui', 'planning-restore'])
         self.assertEqual(len(previous), 168)
         digest = hashlib.sha256(json.dumps(sorted(previous, key=repr)).encode()).hexdigest()
         self.assertEqual(digest, 'b28d345304e430caf3e7fc6c6d8bfd57387dd644d255d76212b8ec1f353eda0c')

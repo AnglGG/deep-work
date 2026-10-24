@@ -1,0 +1,46 @@
+/* Impulso lives in accomplishment, keeping the existing monochrome shell. */
+#calendar-view{--planning-lime:#d4f49a;--planning-success:#2e4c10;--planning-on-lime:#23380d}
+@media(prefers-color-scheme:dark){#calendar-view{--planning-success:#d4f49a}}
+html[data-appearance=dark] #calendar-view{--planning-success:#d4f49a}
+html[data-appearance=light] #calendar-view{--planning-success:#2e4c10}
+#planning-summary{flex-shrink:0;padding:2px 0 4px}
+#planning-summary .planning-summary-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+#planning-count{font-weight:500}
+#planning-time{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+#planning-choose{font-size:12px;color:var(--muted);padding:0 5px;text-decoration:underline;text-underline-offset:3px}
+#planning-steps{display:flex;gap:4px;margin-top:5px}
+#planning-steps span{flex:1;min-width:2px;height:3px;border-radius:2px;background:var(--line)}
+#planning-steps .complete{background:var(--planning-success)}
+#planning-review{flex-shrink:0;position:relative;border-top:1px solid var(--line);padding:9px 0 0}
+#planning-review .planning-review-heading{display:flex;justify-content:space-between;align-items:start;gap:10px}
+#planning-heading{font-size:13px;font-weight:500;line-height:1.4;margin:0;color:var(--fg);overflow-wrap:anywhere;max-height:55px;overflow:auto}
+#planning-recorded{font-size:12px;color:var(--muted);white-space:nowrap}
+#planning-outcomes{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+#planning-outcomes button{font-size:12px;min-height:30px;padding:0 10px}
+#planning-outcomes button:first-child{display:flex;align-items:center;gap:5px;border-radius:999px;background:linear-gradient(155deg,var(--control-top),var(--control-bottom));box-shadow:inset 0 1px 0 var(--control-shine),0 1px 3px var(--control-shadow)}
+#planning-outcomes button:first-child[aria-pressed=true]{background:var(--planning-lime);color:var(--planning-on-lime);box-shadow:none}
+#planning-outcomes button[aria-pressed=true]:not(:first-child){text-decoration:underline;text-underline-offset:4px}
+#planning-outcomes svg,.planning-check{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;flex-shrink:0}
+#planning-feedback{font-size:12px;line-height:1.4;color:var(--muted);margin:7px 0 0;min-height:17px}
+#planning-feedback.achieved{color:var(--planning-success)}
+#planning-burst{position:absolute;inset:-60px 0 0;pointer-events:none;overflow:hidden}
+#planning-burst i{position:absolute;left:20%;top:65%;width:4px;height:6px;border-radius:1px;background:var(--planning-success)}
+#schedule-scroll[data-comparison=true] .schedule-hours{padding-top:50px}
+.schedule-column-labels{height:22px;display:flex;position:sticky;top:28px;background:var(--bg);z-index:2;font-size:12px;color:var(--muted)}
+.schedule-column-labels span{flex:1;text-align:center}
+#calendar-view .schedule-events li[data-actual=true]{background:var(--soft);color:var(--fg);border-color:var(--line)}
+#calendar-view .schedule-events .planning-check{position:absolute;right:5px;bottom:4px;color:var(--planning-success)}
+#calendar-view .schedule-events li:not([data-actual=true]) .planning-check{background:var(--planning-lime);color:var(--planning-on-lime);border-radius:3px}
+#calendar-view .schedule-events li[data-density=compact]>button,#calendar-view .schedule-events li[data-density=minimal]>button{padding:3px 5px;gap:1px}
+#calendar-view .schedule-events li[data-density=compact] button>span:first-child{font-size:12px;line-height:14px}
+#calendar-view .schedule-events li[data-density=compact] button>strong,#calendar-view .schedule-events li[data-density=minimal] button>strong{line-height:14px}
+#calendar-view .schedule-events li[data-density=compact] button>span:not(:first-child),#calendar-view .schedule-events li[data-density=minimal] button>span{display:none}
+#event-editor #plan-fields{border:0;border-bottom:1px solid var(--line);padding:0 0 10px;margin:12px 0;color:var(--fg)}
+#plan-fields legend{font-weight:500;font-size:12px}
+#event-editor #plan-fields .plan-priority-label{display:flex;align-items:center;gap:7px}
+#event-editor #plan-fields #plan-priority{display:inline-block;width:auto;min-height:20px;margin:0;accent-color:var(--fg)}
+#event-editor #plan-fields #plan-expectation{font-size:12px}
+#event-editor #plan-local-status{font-size:12px;margin:8px 0}
+@media(max-height:580px){#calendar-view{gap:6px}#planning-time{margin-left:0}#planning-review .planning-review-heading{display:block}#planning-recorded{display:none}#planning-heading{max-height:37px}#planning-feedback{margin-top:4px}#planning-outcomes{margin-top:4px}#planning-outcomes button{min-height:28px;padding:0 8px}}
+@media(prefers-reduced-motion:reduce){#planning-outcomes button{transition:none}#planning-outcomes button:active{transform:none}}
+@media(max-height:580px){body[data-view=calendar] header{height:54px}}

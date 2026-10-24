@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { planKey } = require('../../web/calendar/planning.js');
 const { createSessionPreparation } = require('../../web/calendar/session-preparation.js');
 const { setEventOverride } = require('../../web/calendar/calendar.js');
 
@@ -140,4 +141,15 @@ test('prepared kind selection classifies the plan independently of duration and 
   assert.equal(preparation.kind(), null);
   assert.equal(preparation.setKind('shallow'), true);
   assert.equal(settings.kind, 'shallow');
+});
+
+test('completed commitments stop automatic preparation while explicit past blocks can be continued', async () => {
+  const now=Date.parse('2026-10-24T10:00:00Z'), event={eventID:'one',calendarID:'work',title:'Plan',isOwn:true,start:'2026-10-24T09:00:00Z',end:'2026-10-24T11:00:00Z'};
+  const settings={calendarID:'work',calendarPlans:{[planKey(event)]:{outcome:'complete'}}};
+  const source=()=>({status:'ready',events:[event]});
+  const p=createSessionPreparation({getSettings:()=>settings,getUpcoming:source,getSchedule:source,refreshSchedule:async()=>{},isActive:()=>false,clock:()=>now});
+  assert.equal(p.context().focus,null);
+  event.end='2026-10-24T09:30:00Z';
+  const request=await p.startRangeEvent(event);
+  assert.equal(request.minutes,30);assert.equal(request.plannedEvent.start,event.start);
 });

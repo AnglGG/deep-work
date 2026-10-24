@@ -26,6 +26,7 @@ App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
 |---|---|---|
 | Foco/reunión, preparación e inicio planificado | `calendar/session-preparation.js` valida el plan y entrega `{minutes, plannedEvent}`; `session/preparation-view.js` solo representa/intenta acciones | `tests/unit/session-preparation.test.js`, grupos `calendar-ui` + `calendar-planning` |
 | Pestaña Calendario y edición | `calendar/schedule-controller.js` posee rango, conflicto y recibo de deshacer; `schedule-view.js` solo emite intenciones; `session/segment-actions.js` posee cambios de tramos cerrados; `shared/navigation*` selector y mini-reloj | `schedule.test.js`, `calendar-ui`, `calendar-appearance`; contratos en `verification/contracts.py` |
+| Plan, prioridades y cumplimiento | `calendar/planning.js` posee `settings.calendarPlans` (objetivo, prioridad, resultado explícito); solo lee sesiones. `planning-view.js` representa avance/cierre opcional; `schedule-view` compara plan/tramos en Día | `planning.test.js`, `calendar-ui` con reinicio, cuatro `planning-appearance` dentro de `calendar-appearance` |
 | Inicio/pausa/cierre/deshacer | `session/session-actions.js` recibe duración normalizada y efectos; no importa política de Calendario | `tests/unit/session-actions.test.js`, `core` + `calendar` si hay sincronización |
 | Dial/teclado/duración | `session/session-view.js` conserva input/teclado y entrega borrador/selección a `dial-renderer.js`; `duration-dial*` conserva gestos | `duration-editor.test.js`, `premium-dial`, `custom`, `stopwatch`, apariencia afectada |
 | Borrado/deshacer/meta | `progress/progress-actions.js`, estado `access.progress`; vista sin escrituras | `state-access.test.js`, `core` + `calendar` |
@@ -45,8 +46,10 @@ primer plano. `calendar-selection.js` posee selección y texto de sincronizació
 La preparación posee plan, descarte, inicio arbitrario revalidado y duración separada; Sesión posee el ciclo. Agenda solo emite intenciones; overlap-view conserva confirmación/Deshacer y nativo valida moveOccurrence de una ocurrencia propia sin invitados.
 Sesión posee `segments` (start/end/elapsedMs, fusión <60 s, checkpoint y cierre);
 Calendario posee exclusivamente calendarPending/Event/Target/Attempt por tramo.
-El ledger expande activo e historial a saveSegment/deleteSegment; el primer tramo
-planificado conserva el evento original y los posteriores tienen marcador propio.
+El ledger expande activo e historial a saveSegment/deleteSegment. Las sesiones
+planificadas nuevas usan `calendarEvent.separate:'true'`: el plan original queda
+intacto y todos los tramos reales tienen marcador propio. Los registros anteriores
+conservan su vínculo y política de restauración; no se migran eventos externos.
 Deshacer terminar conserva eventos y fuerza un tramo nuevo al reanudar.
 Historial borra/restaura por ID mediante `progress-actions.js`. El ledger de
 Calendario solo modifica metadatos de sincronización de registros y compensaciones.

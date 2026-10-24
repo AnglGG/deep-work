@@ -1,6 +1,7 @@
 import { visibleEvents } from './calendar-selection.js';
 import { calendarContext, eventKey, plannedMinutes, eventWorkKind, eventKind } from './calendar.js';
 import { validKind } from '../shared/work-kinds.js';
+import { planKey } from './planning.js';
 
 // Owns calendar preparation; callers receive values, never mutable planning state.
 export function createSessionPreparation({ getSettings, getUpcoming, refreshUpcoming, isActive, setFreeKind = () => false, overrideEvent = () => {}, getAgenda = getUpcoming, refreshAgenda = refreshUpcoming, getSchedule = getAgenda, refreshSchedule = refreshAgenda, clock = () => Date.now() }) {
@@ -11,7 +12,9 @@ export function createSessionPreparation({ getSettings, getUpcoming, refreshUpco
     // Live writes remove our planned occurrence from upcoming; reserve the starting layout.
     if (isActive() && lastContext) return lastContext;
     const settings = getSettings();
-    const result = calendarContext(visibleEvents(getUpcoming().events || [], settings), {
+    const events = visibleEvents(getUpcoming().events || [], settings).filter(event =>
+      !['complete', 'missed'].includes(settings.calendarPlans?.[planKey(event)]?.outcome));
+    const result = calendarContext(events, {
       now: clock(), minutes: settings.minutes, mode: settings.mode,
       overrides: settings.calendarOverrides, dismissed, durationKey: detachedKey
     });
@@ -71,7 +74,8 @@ export function createSessionPreparation({ getSettings, getUpcoming, refreshUpco
       return { error: 'El evento ha cambiado. Revísalo antes de empezar.' };
     }
     return { plannedEvent: structuredClone(current), kind: eventWorkKind(current, getSettings().calendarOverrides),
-      minutes: fromAgenda ? plannedMinutes(current, clock()) : durationMinutes() ?? (getSettings().mode === 'stopwatch' ? plannedMinutes(current, clock()) : getSettings().minutes) };
+      minutes: fromAgenda ? plannedMinutes(current, clock()) ?? (fromSchedule ? plannedMinutes(current, Date.parse(current.start)) : null)
+        : durationMinutes() ?? (getSettings().mode === 'stopwatch' ? plannedMinutes(current, clock()) : getSettings().minutes) };
   }
   return { context, durationMinutes, detachDuration, kind, setKind, dismiss, objective, requestStart, startRangeEvent: event => isActive() ? null : refreshedStart(structuredClone(event), true, true), startEvent: event => isActive() ? null : refreshedStart(structuredClone(event), true) };
 }
