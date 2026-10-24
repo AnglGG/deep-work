@@ -28,7 +28,17 @@ export function playbackPlaying(nativeAudio, pending, playback, sourcePlaying) {
   return nativeAudio ? (pending ?? playback.playing) : sourcePlaying;
 }
 
-// Keep the two legacy persistence boundaries, including unsolicited status replies.
+// Compare JSON audio preferences by value: native dictionary key order is not stable.
+function sameAudioSetting(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.hasOwn(b, key) && sameAudioSetting(a[key], b[key]));
+}
+
+// Keep the legacy persistence boundaries only when their preferences actually change.
 export function audioSettingsPatches(settings, info) {
   const patches = [];
   if (info.trackID && settings.sound === 'music' && settings.trackID !== info.trackID)
@@ -36,11 +46,13 @@ export function audioSettingsPatches(settings, info) {
   if (info.engine === 'youtube' && info.playlistURL && info.playlistURL !== settings.youtubeURL)
     patches.push({ youtubeURL: info.playlistURL });
   if (info.engine === 'youtube' && info.playlistIndex !== undefined) {
-    patches.push({
+    const patch = {
       [StateKeys.youtubeIndex]: info.playlistIndex,
       [StateKeys.youtubeTime]: info.resumeTime,
       ...(info.shuffle ? { youtubeShuffle: info.shuffle } : {})
-    });
+    };
+    if (Object.entries(patch).some(([key, value]) => !sameAudioSetting(settings[key], value)))
+      patches.push(patch);
   }
   return patches;
 }

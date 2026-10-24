@@ -68,11 +68,65 @@ struct NativePolicyVerification {
     }
 
     @MainActor
+    static func pollingChecks(_ check: (Bool, String) -> Void) throws {
+        let player = MemoryYouTubePlayer()
+        let controller = YouTubeAudioController(playback: player)
+        var play = AudioRequest(action: .play)
+        play.sessionID = "front2"
+        play.youtubeShuffleEnabled = false
+        controller.handle(play)
+        controller.handle(AudioRequest(action: .status))
+        var snapshots: [[String: Any]] = []
+        var polls = 0
+        controller.onDiagnostic = { info in
+            if info["event"] as? String == "poll-result" { polls += 1 }
+        }
+        controller.onChange = { snapshots.append($0) }
+        var phases: [[String: Any]] = []
+        for phase in ["playing", "paused", "resumed"] {
+            if phase == "paused" { controller.handle(AudioRequest(action: .pause)) }
+            if phase == "resumed" { controller.handle(play) }
+            snapshots = []
+            polls = 0
+            for _ in 0..<12 {
+                if phase != "paused" { player.snapshot.currentTime = (player.snapshot.currentTime ?? 0) + 0.5 }
+                controller.handle(AudioRequest(action: .status))
+            }
+            phases.append(["phase": phase, "polls": polls, "publications": snapshots.count, "snapshots": snapshots])
+            check(polls == 12, "\(phase): every poll still reaches the player and returns a ready snapshot")
+            check(snapshots.count == (phase == "paused" ? 0 : 12), "\(phase): publish every changed position, no identical paused snapshots")
+        }
+        snapshots = []
+        var explicitStatus = AudioRequest(action: .status)
+        explicitStatus.requestId = 7
+        controller.handle(explicitStatus)
+        check(snapshots.count == 1, "Explicit unchanged status still confirms the web request")
+        snapshots = []
+        controller.handle(play)
+        check(snapshots.count == 1, "Already-playing command still confirms playback intent")
+        snapshots = []
+        var volume = AudioRequest(action: .volume)
+        volume.volume = player.snapshot.volume
+        controller.handle(volume)
+        check(snapshots.count == 1, "Unchanged volume command still confirms its result")
+        controller.handle(AudioRequest(action: .pause))
+        snapshots = []
+        player.snapshot.currentTime = 42.125
+        controller.handle(AudioRequest(action: .status))
+        check(snapshots.count == 1 && controller.snapshot["resumeTime"] as? Double == 42.125,
+              "Paused position changes retain exact restoration precision")
+        controller.destroy()
+        let output = URL(fileURLWithPath: CommandLine.arguments[1] + ".front2.json")
+        try JSONSerialization.data(withJSONObject: phases, options: [.prettyPrinted, .sortedKeys]).write(to: output)
+    }
+
+    @MainActor
     static func main() async throws {
         var checks: [[String: Any]] = []
         func check(_ passed: Bool, _ name: String) {
             checks.append(["name": name, "passed": passed])
         }
+        try pollingChecks(check)
         clockChecks(check)
         check(HapticRequest(["kind": "step"])?.kind == .step
               && HapticRequest(["kind": "detent"])?.kind == .detent, "Haptic requests decode supported kinds")

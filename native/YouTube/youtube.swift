@@ -23,6 +23,7 @@ final class YouTubeAudioController {
     private var second = 0.0
     private var queue = YouTubeQueue()
     private var state = YouTubeState()
+    private var lastPublished: NSDictionary?
     var onChange: (([String: Any]) -> Void)?
     var onDiagnostic: (([String: Any]) -> Void)?
 
@@ -118,7 +119,7 @@ final class YouTubeAudioController {
                 advance()
             }
         case .volume: if ready { playback.setVolume(state.commandVolume, completion: afterCommand()) } else { emit() }
-        case .status: if !playerAlive { emit() } else { poll() }
+        case .status: if !playerAlive { emit() } else { poll(publishUnchanged: message.requestId != nil) }
         default: emit()
         }
     }
@@ -249,10 +250,10 @@ final class YouTubeAudioController {
         return { [weak self] in
             guard let self, self.generation == token else { return }
             self.trace("command-complete")
-            self.poll()
+            self.poll(publishUnchanged: true)
         }
     }
-    private func poll() {
+    private func poll(publishUnchanged: Bool = false) {
         guard playerAlive, !polling else { return }
         polling = true
         let token = generation
@@ -265,11 +266,11 @@ final class YouTubeAudioController {
                 if Date() > self.deadline { self.connectionFailed() }
                 return
             }
-            self.acceptPlayerSnapshot(info)
+            self.acceptPlayerSnapshot(info, publishUnchanged: publishUnchanged)
 
         }
     }
-    private func acceptPlayerSnapshot(_ info: YouTubePlayerSnapshot) {
+    private func acceptPlayerSnapshot(_ info: YouTubePlayerSnapshot, publishUnchanged: Bool) {
         let ids = info.playlist
         guard !ids.isEmpty else {
             if Date() > deadline { connectionFailed() }
@@ -313,10 +314,10 @@ final class YouTubeAudioController {
             advance()
             return
         }
-        restorePositionOrUpdatePlayback(info)
+        restorePositionOrUpdatePlayback(info, publishUnchanged: publishUnchanged)
     }
 
-    private func restorePositionOrUpdatePlayback(_ info: YouTubePlayerSnapshot) {
+    private func restorePositionOrUpdatePlayback(_ info: YouTubePlayerSnapshot, publishUnchanged: Bool) {
         // Loading returns time 0 and sometimes index -1. Do not overwrite the saved
         // position until the requested recording is actually ready to seek.
         if resumePending {
@@ -333,10 +334,10 @@ final class YouTubeAudioController {
         }
         // Ignore the IFrame's automatic sequential transition; our selection owns order.
         guard info.videoID == queue.currentID else { return }
-        updatePlayback(info)
+        updatePlayback(info, publishUnchanged: publishUnchanged)
     }
 
-    private func updatePlayback(_ info: YouTubePlayerSnapshot) {
+    private func updatePlayback(_ info: YouTubePlayerSnapshot, publishUnchanged: Bool) {
         let playing = info.playerState == 1
         if playing {
             queue.didPlay()
@@ -366,7 +367,7 @@ final class YouTubeAudioController {
         if !desiredPlaying && playing { playback.pause(completion: afterCommand()) }
         index = max(0, info.playlistIndex ?? index)
         second = max(0, info.currentTime ?? second)
-        emit()
+        emit(onlyIfChanged: !publishUnchanged)
     }
 
     private func advance() {
@@ -404,5 +405,13 @@ final class YouTubeAudioController {
     }
 
 
-    private func emit() { onChange?(snapshot) }
+    private func emit(onlyIfChanged: Bool = false) {
+        let value = snapshot
+        let published = value as NSDictionary
+        // Polls retain end/error detection, but unchanged state need not cross the bridge.
+        // Commands still confirm their result, including an already-playing request.
+        guard !onlyIfChanged || lastPublished?.isEqual(published) != true else { return }
+        lastPublished = published
+        onChange?(value)
+    }
 }
