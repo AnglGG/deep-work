@@ -8,12 +8,18 @@ PROJECT = Path(__file__).resolve().parents[2]
 
 def fixture(root):
     shutil.copytree(PROJECT / 'native-swift', root / 'native-swift')
-    (root / 'verification/swift').mkdir(parents=True)
-    (root / 'verification/swift/main.swift').write_text('// Existing B1 harness entry\n')
+    for harness in ['swift', 'swift-modules']:
+        source = PROJECT / 'verification' / harness
+        if source.is_dir():
+            shutil.copytree(source, root / 'verification' / harness)
     return root
 
 
-def add_module(root, name='HistoryUI'):
+def add_module(root, name='RegistryFixture'):
+    stem, suffix = name, 0
+    while any((root / path / name).exists() for path in ['native-swift', 'verification/swift-modules']):
+        suffix += 1
+        name = stem + str(suffix)
     directory = root / 'native-swift' / name
     api = directory / 'apis/domain_to_domain'
     api.mkdir(parents=True)

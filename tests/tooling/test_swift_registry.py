@@ -17,8 +17,8 @@ class SwiftRegistryTests(unittest.TestCase):
         self.root = fixture(Path(self.directory.name))
 
     def test_front_can_extend_build_with_just_owned_manifest_sources_and_harness(self):
-        for name in ['SessionExtra', 'HistoryUI', 'CalendarUI', 'SoundUI', 'ShellUI']:
-            add_module(self.root, name)
+        for name in ['RegistrySession', 'RegistryHistory', 'RegistryCalendar', 'RegistrySound', 'RegistryShell']:
+            name = add_module(self.root, name)['name']
             modules = load(self.root)
             self.assertEqual(ordered(modules, [name]), ['Sessions', name])
             with patch('swift_targets.subprocess.run') as run:
@@ -28,35 +28,37 @@ class SwiftRegistryTests(unittest.TestCase):
             self.assertIn(str(self.root / modules[name]['tests']['harness'] / 'main.swift'), run.call_args.args[0])
 
     def test_b1_harness_does_not_build_unrelated_fronts(self):
-        add_module(self.root)
+        name = add_module(self.root)['name']
         with patch('swift_targets.subprocess.run') as run:
             build(self.root, self.root / 'b1-output')
         libraries = [call.args[0][call.args[0].index('-module-name') + 1]
                      for call in run.call_args_list if '-module-name' in call.args[0]]
-        self.assertNotIn('HistoryUI', libraries)
+        self.assertNotIn(name, libraries)
         self.assertIn('Composition', libraries)
 
     def test_unknown_dependency_and_cycle_fail(self):
         value = add_module(self.root)
+        name = value['name']
         value['dependencies'] = ['Ghost']
-        write_manifest(self.root, 'HistoryUI', value)
+        write_manifest(self.root, name, value)
         with self.assertRaisesRegex(ValueError, 'Unknown dependency'): load(self.root)
-        value['dependencies'] = ['HistoryUI']
-        write_manifest(self.root, 'HistoryUI', value)
+        value['dependencies'] = [name]
+        write_manifest(self.root, name, value)
         with self.assertRaisesRegex(ValueError, 'cycle'): load(self.root)
 
     def test_missing_owner_unknown_keys_and_foreign_sources_fail(self):
         value = add_module(self.root)
+        name = value['name']
         for field, invalid in [('owner', ''), ('extraSources', ['native/App/main.swift']), ('consumers', ['Ghost'])]:
             bad = dict(value, **{field: invalid})
-            write_manifest(self.root, 'HistoryUI', bad)
+            write_manifest(self.root, name, bad)
             with self.assertRaises(ValueError): load(self.root)
-        write_manifest(self.root, 'HistoryUI', dict(value, bypass=True))
+        write_manifest(self.root, name, dict(value, bypass=True))
         with self.assertRaises(ValueError): load(self.root)
 
     def test_unknown_and_cross_domain_imports_cannot_hide_behind_manifest(self):
-        add_module(self.root)
-        path = self.root / 'native-swift/HistoryUI/apis/domain_to_domain/Feature.swift'
+        name = add_module(self.root)['name']
+        path = self.root / 'native-swift' / name / 'apis/domain_to_domain/Feature.swift'
         for source in ['import Ghost', 'import Sessions', '@testable import Sessions', 'public import Sessions', 'import Foundation; import Sessions', '@_exported import Ghost']:
             path.write_text(source)
             with self.assertRaises(ValueError): load(self.root)
@@ -68,13 +70,14 @@ class SwiftRegistryTests(unittest.TestCase):
 
     def test_frameworks_in_rules_size_and_test_contract_are_guarded(self):
         value = add_module(self.root)
-        write_manifest(self.root, 'HistoryUI', dict(value, kind='rules', frameworks=['AppKit']))
+        name = value['name']
+        write_manifest(self.root, name, dict(value, kind='rules', frameworks=['AppKit']))
         with self.assertRaises(ValueError): load(self.root)
-        write_manifest(self.root, 'HistoryUI', value)
-        path = self.root / 'native-swift/HistoryUI/apis/domain_to_domain/Feature.swift'
+        write_manifest(self.root, name, value)
+        path = self.root / 'native-swift' / name / 'apis/domain_to_domain/Feature.swift'
         path.write_text('\n' * 101)
         with self.assertRaisesRegex(ValueError, '100 lines'): load(self.root)
         path.write_text('import Foundation\n')
         value['tests']['harness'] = 'verification/swift'
-        write_manifest(self.root, 'HistoryUI', value)
+        write_manifest(self.root, name, value)
         with self.assertRaisesRegex(ValueError, 'harness'): load(self.root)

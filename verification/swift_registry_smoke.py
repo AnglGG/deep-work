@@ -10,8 +10,17 @@ def validate_registry_extensions(project, root, log):
     from swift_module_runner import run_swift_group
     sandbox = root / 'extension-project'
     shutil.copytree(project / 'native-swift', sandbox / 'native-swift')
-    shutil.copytree(project / 'verification/swift', sandbox / 'verification/swift')
-    names = ['SessionFeatures', 'HistoryUI', 'CalendarUI', 'SoundUI', 'ShellUI']
+    for harness in ['swift', 'swift-modules']:
+        source = project / 'verification' / harness
+        if source.is_dir():
+            shutil.copytree(source, sandbox / 'verification' / harness)
+    names = []
+    for stem in ['RegistrySession', 'RegistryHistory', 'RegistryCalendar', 'RegistrySound', 'RegistryShell']:
+        name, suffix = stem, 0
+        while any((sandbox / path / name).exists() for path in ['native-swift', 'verification/swift-modules']):
+            suffix += 1
+            name = stem + str(suffix)
+        names.append(name)
     for name in names:
         directory = sandbox / 'native-swift' / name
         api = directory / 'apis/domain_to_domain'
@@ -42,7 +51,7 @@ sys.path.insert(0, 'verification')
 from groups import GROUPS, affected_groups, feedback_groups
 from contracts import surface_contract
 from swift_contracts import REGISTRY
-for name in ['SessionFeatures', 'HistoryUI', 'CalendarUI', 'SoundUI', 'ShellUI']:
+for name in sys.argv[1:]:
     group = REGISTRY[name]['tests']['group']
     path = 'native-swift/' + name + '/apis/domain_to_domain/Feature.swift'
     assert group in GROUPS and affected_groups([path]) == ['unit', group]
@@ -50,7 +59,7 @@ for name in ['SessionFeatures', 'HistoryUI', 'CalendarUI', 'SoundUI', 'ShellUI']
     assert surface_contract(path)['owner'] == 'swift-' + name.lower()
     assert group in affected_groups(['native-swift/Sessions/apis/domain_to_domain/SessionPorts.swift'])
 """
-    subprocess.run([sys.executable, '-c', selection], cwd=sandbox, check=True, stdout=log, stderr=log)
+    subprocess.run([sys.executable, '-c', selection, *names], cwd=sandbox, check=True, stdout=log, stderr=log)
     modules = load(sandbox)
     count = 0
     for name in names:
