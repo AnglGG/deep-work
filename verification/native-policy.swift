@@ -3,11 +3,31 @@ import Foundation
 @main
 struct NativePolicyVerification {
     @MainActor
+    static func clockChecks(_ check: (Bool, String) -> Void) {
+        var pulses = 0
+        let clock = RuntimeClock { pulses += 1 }
+        check(pulses == 0, "Runtime clock does not pulse before start")
+        clock.start()
+        clock.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.15))
+        check(pulses == 1, "Repeated load/start replaces the previous one-second common-mode timer")
+        clock.stop()
+        clock.stop()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.15))
+        check(pulses == 1, "Repeated stop cancels subsequent pulses")
+        clock.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.15))
+        check(pulses == 2, "Stopped clock restarts with one timer")
+        clock.stop()
+    }
+
+    @MainActor
     static func main() async throws {
         var checks: [[String: Any]] = []
         func check(_ passed: Bool, _ name: String) {
             checks.append(["name": name, "passed": passed])
         }
+        clockChecks(check)
         check(HapticRequest(["kind": "step"])?.kind == .step
               && HapticRequest(["kind": "detent"])?.kind == .detent, "Haptic requests decode supported kinds")
         for invalid: Any in [[:], ["kind": "other"], ["kind": 2], ["kind": "step", "extra": "x"], "step", ["step"]] {

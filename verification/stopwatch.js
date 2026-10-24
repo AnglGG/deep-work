@@ -4,6 +4,13 @@ const mode = value => document.querySelector(`button[data-mode="${value}"]`);
 async function settled() { await wait(160); await deepWork.syncCalendar(); await wait(80); }
 try {
   deepWork.state.settings.sound = 'silent';
+  const originalTick = deepWork.tick;
+  let nativeTicks = 0;
+  deepWork.tick = (...args) => { nativeTicks++; return originalTick(...args); };
+  await wait(1250);
+  check('Runtime clock skips automatic ticks while ready', nativeTicks === 0);
+  deepWork.tick();
+  check('Manual public tick remains available while ready', nativeTicks === 1);
   check('Legacy state starts in timer mode', deepWork.state.settings.mode === 'timer');
   mode('stopwatch').focus(); mode('stopwatch').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true}));
   // Native button keyboard activation is covered by semantic buttons; invoke its activation in this hidden WKWebView.
@@ -21,12 +28,21 @@ try {
   mode('stopwatch').click(); $('start').click();
   check('Start locks both selector buttons', deepWork.state.active.mode === 'stopwatch' && mode('timer').disabled && mode('stopwatch').disabled);
   check('Running session hides the selector', getComputedStyle($('session-mode')).visibility === 'hidden');
+  const runningTicks = nativeTicks;
+  await wait(1250);
+  check('Hidden running stopwatch receives the native clock', nativeTicks > runningTicks);
   const originalNow = Date.now, start = deepWork.state.active.since;
   Date.now = () => start + 65000; deepWork.tick();
   check('Running counts elapsed minutes rather than remaining', $('clock').textContent === '1:05' && deepWork.elapsed() === 65000);
   window.webkit.messageHandlers.verifyLifecycle.postMessage('notch:toggle'); await wait(100);
   // Native pause supplies host wall time, so freeze deterministically through the public web command for elapsed assertions.
   if (deepWork.state.active.phase === 'running') deepWork.command('toggle');
+  await wait(200);
+  const pausedTicks = nativeTicks;
+  await wait(1250);
+  check('Runtime clock skips automatic ticks while paused', nativeTicks === pausedTicks);
+  deepWork.tick();
+  check('Manual public tick remains available while paused', nativeTicks === pausedTicks + 1);
   const paused = deepWork.elapsed(); Date.now = () => start + 365000; deepWork.tick();
   check('Pause excludes elapsed time while keeping mode locked', deepWork.elapsed() === paused && mode('timer').disabled);
   check('Paused session keeps the selector hidden', getComputedStyle($('session-mode')).visibility === 'hidden');
@@ -46,6 +62,7 @@ try {
   check('Today, history, progress and export include stopwatch work', $('today-text').textContent.includes('2 min') && $('week-total').textContent.includes('2 min') && document.querySelector('.history-row') && JSON.parse(deepWork.exportText()).sessions[0].mode === 'stopwatch');
   $('session-tab').click(); $('undo').click(); await settled();
   check('Undo restores the same stopwatch paused with actual work', deepWork.state.active?.id === record.id && deepWork.state.active.phase === 'paused' && deepWork.elapsed() === 125000 && deepWork.state.active.mode === 'stopwatch');
+  deepWork.tick = originalTick;
   deepWork.checkpoint(); await settled();
   return {passed:true,checks,expectedMenuBar:'Ⅱ 2:05',expectedClock:'2:05'};
 } catch (error) { return {passed:false,checks,error:String(error)}; }

@@ -12,7 +12,6 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private let hapticsEnabled: Bool
     private var audioRequestID = 0
     private var phase = "ready"
-    private var clockTimer: Timer?
     var onAppearance: (AppearanceMode) -> Void = { _ in }
     var onImportRequest: () -> Void = {}
     var onStatus: (NativeStatus) -> Void = { _ in }
@@ -53,6 +52,11 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     func pause(_ reason: String) {
         let at = Date().timeIntervalSince1970 * 1000
         webView.evaluateJavaScript("window.nativePause?.('\(reason)',\(at))", completionHandler: nil)
+    }
+
+    func tickIfRunning() {
+        guard phase == "running" else { return }
+        tick()
     }
 
     func tick() {
@@ -171,23 +175,7 @@ final class WebBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         decisionHandler(bundledFile || bundledModule ? .allow : .cancel)
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        startClock()
         onLoaded?()
-    }
-    private func startClock() {
-        // WebKit can throttle JavaScript timers when its window is occluded.
-        // A macOS timer also drives the clock so menu-bar time stays current.
-        clockTimer?.invalidate()
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.playback.poll()
-                guard self.phase == "running" else { return }
-                self.webView.evaluateJavaScript("window.deepWork?.tick()", completionHandler: nil)
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        clockTimer = timer
     }
 
 }

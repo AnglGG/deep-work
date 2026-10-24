@@ -199,3 +199,15 @@ test('feature views leave rendering other features to the shared composition', (
   const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
   assert.match(main, /function renderProgress\(\)\s*\{\s*renderCalendar\(\);\s*progressView\.renderProgress\(\)/);
 });
+
+
+test('App owns recurring pulses in poll/tick order and restarts before each loaded verification', () => {
+  const app = nativeSource('App/AppDelegate.swift');
+  const bridge = nativeSource('Web/WebBridge.swift');
+  assert.doesNotMatch(bridge, /Timer|startClock|clockTimer/);
+  assert.match(app, /runtimeClock = RuntimeClock \{ \[weak self\][\s\S]*?self\.playback\.poll\(\)\s+self\.bridge\.tickIfRunning\(\)/);
+  assert.match(app, /bridge\.onLoaded = \{[\s\S]*?self\.runtimeClock\.start\(\)\s+self\.verification\?\.run\(/);
+  assert.match(bridge, /didFinish navigation: WKNavigation!\) \{\s+onLoaded\?\(\)\s+\}/);
+  assert.match(bridge, /func tickIfRunning\(\) \{\s+guard phase == "running" else \{ return \}\s+tick\(\)\s+\}/);
+  assert.match(bridge, /func tick\(\) \{\s+webView\.evaluateJavaScript\("window\.deepWork\?\.tick\(\)"/);
+});

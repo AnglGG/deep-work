@@ -3323,3 +3323,291 @@ contrastados con fuentes actuales. Sin entradas editadas durante la puerta,
 sin repetirla. Instalada intacta; sesión personal no interrumpida. Los tiempos
 son del runner y no acreditan rendimiento ni ahorro. Retrabajo: dos selectores
 de tests antiguos y preparación de capturas, sin cambio de persistencia.
+### Extracción preparatoria RuntimeClock — 24/10/2026
+
+Implementador/verificador Sol para Astra. Worktree T3 exclusivo:
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-39d5219b`, rama
+`t3/extract-runtime-clock`; HEAD inicial `b815ddd82d12f31de58ea078197995f3ed473e03`,
+árbol limpio. `t3_worktree_status` confirmó binding y raíz de proyecto Deep Work.
+Leídos AGENTS y TRASPASO/PREPARACION/T3-PREPARACION del encargo. Sin subdelegación,
+sin copiar ni escribir cambios del checkout principal; no acredita compatibilidad
+con Planificación, ausente de esta base.
+
+Extracción mecánica: RuntimeClock @MainActor posee Timer? y pulso; start sustituye
+el anterior, stop invalida/libera y ambos toleran repetición. Mismo intervalo 1 s,
+RunLoop.main.common y captura débil. AppDelegate posee/conecta poll seguido de
+tickIfRunning, y start en cada onLoaded antes de verification.run. WebBridge
+conserva phase y tick manual incondicional; no posee temporizador. Sin cambios de
+protocolo/estado persistido, frecuencias, suspensión/cierre, checkpoint/fin ni UI.
+Mapa ARCHITECTURE y contrato descriptivo de composición actualizados sin reducir
+su impacto transversal. Build incorpora el nuevo Swift por su glob existente.
+
+Caracterización: native-policy ejecuta el Timer real (no scheduler ficticio):
+antes de start, doble start con un único pulso, doble stop sin pulsos y reinicio.
+La guarda de arquitectura protege dueño, orden poll→tick, callback de cada carga,
+start antes de verificación y tick manual incondicional. No se hizo una recarga
+interactiva real: su contrato se acredita por esa guarda y start repetido.
+Stopwatch en WKWebView oculto intercepta solo el tick público (el intervalo JS
+local conserva su referencia original), comprobando ticks nativos en marcha,
+ninguno en ready/paused y tick público manual disponible en ambos. Core conserva
+los recorridos de reloj oculto, pausa/audio, checkpoint, fin y restauración.
+
+Comandos desde este worktree (salvo la primera firma fallida, las ejecuciones del
+runner usaron `DEEPWORK_SIGN_IDENTITY=E4695073F775690454F0783D09B5590069349060`,
+SHA leído de `security find-identity -v -p codesigning` para la identidad exacta
+`Apple Development: Ángel Gallego (FYT3CY62ZP)`; codesign -dvv confirmó Authority):
+
+- `zsh scripts/check.sh --snapshot build/runtime-clock-20261024-baseline.json` → 0.
+- `node --test tests/unit/architecture.test.js` → 0, 15/15, 0,10 s.
+- Primer `check.sh --quick` con nombre acentuado en variable de firma → 1 antes
+  de pruebas: `Apple Development: √Ångel Gallego (FYT3CY62ZP): no identity found`.
+  Conservado snapshot `20261024-154000-513477-a8493843/inputs`; no summary ni
+  duración del runner disponibles. Se resolvió seleccionando la misma identidad
+  por SHA ASCII, sin alterar receta, permisos, llavero ni identidad.
+- `zsh scripts/check.sh --quick` → 0; run `20261024-154106-272578-e6ae7974`,
+  429 checks, 45,27 s; siete grupos verdes (native-policy 104 checks).
+- `zsh scripts/verify.sh core stopwatch` → 0; run
+  `20261024-154158-572992-d589fbc8`, 172 checks, 65,28 s; core 135/54,06 s,
+  stopwatch 37/8,94 s. Build reutilizada.
+- `git diff --check` → 0. Revisados diff completo y nuevo RuntimeClock; inspección
+  visual propia de `20261024-154106-272578-e6ae7974/session-ui/session-ui.png`:
+  sesión pausada, reloj/controles visibles, sin modificación visual del alcance.
+- `zsh scripts/check.sh --record-review build/reviews/runtime-clock-20261024.json
+  --note <revisión de dueño/orden/carga/tick/feedback/diff> --visual-evidence
+  verification/runtime/20261024-154106-272578-e6ae7974/session-ui/session-ui.png`
+  → 0; revisión trazable previa a puerta costosa.
+- `zsh scripts/check.sh` → 1; run `20261024-154319-072642-434d3450`, 2787 checks,
+  415,89 s. 18 grupos verdes, solo appearance fallido (200 checks procesados):
+  `appearance/matrix/light-normal-session/simplify-appearance.json` no tiene
+  aserciones fallidas, pero `verification.becameActive:true` fuerza passed:false.
+  La configuración permanece `.prohibited`, presentación de ventana prohibida;
+  ninguna llamada de activación fue añadida o ejecutada por el implementador.
+  Causa NO demostrada: incidencia de activación intermitente abierta; no se
+  modificó ni debilitó la guarda. Informe y log conservados.
+- Segundo `zsh scripts/check.sh` → 0; run `20261024-155020-538098-043e720f`,
+  803 checks, 35,27 s. Solo unit + appearance (620 checks/31,48 s), conservando
+  todos los grupos verdes aplicables. No repetición completa. El verde posterior
+  NO resuelve la causa de la activación previa.
+
+Recibo: `verification/runtime/20261024-155020-538098-043e720f/delivery.json`,
+`deliveryReady:true`, missingGroups vacío, evidencia trazada de los 27 grupos.
+Los cuatro summaries registran sourcesUnchanged:true y snapshotUnchanged:true.
+Logs de comandos: build/runtime-clock-{quick,integration,delivery,delivery-retry}.log.
+No se editó código durante las pasadas; esta anotación está excluida del inventario
+por diseño del runner. No hay suite completa adicional ni medición CPU/energía.
+
+Antes de cada arranque se comprobó ps para builds/verificadores globales. No había
+ninguno al iniciar; durante la primera build apareció posteriormente un swiftc de
+FreeFlow. No se mató ni interrumpió ningún proceso; se esperó a su salida antes del
+reintento. Ninguna pasada propia compitió con otro runner detectado al arrancar.
+Build local con firma estable; copias de pruebas ad-hoc y aisladas. Sin instalar,
+abrir/cerrar/reiniciar/matar app instalada, datos personales, permisos, input global,
+sonido, push ni escrituras en build/verified o build/installed-*.
+
+| Alcance | Orientación | Primer flujo comprobado | Tiempo runner | Repeticiones/motivo | Retrabajo tras entregar |
+|---|---|---|---|---|---|
+| Extracción mecánica reloj/bridge/composición | Traspaso aprobado, contratos existentes; sin optimización | Timer real + feedback 429 checks; core/stopwatch 172 checks | 45,27 s quick; 65,28 s integración; 415,89 s puerta parcial; 35,27 s cierre acotado (no sumar tiempos de grupos solapados) | Reintento build por nombre de firma mal codificado; unit+appearance por activación inesperada, sin cambiar fuentes | Pendiente del coordinador; incidencia de activación abierta |
+
+Tiempo de implementación/orientación no instrumentado; los tiempos anteriores
+son exclusivamente del runner. Límite: servicios multimedia/Calendario reales,
+recarga interactiva y compatibilidad con cambios ajenos de Planificación no
+comprobados. No se atribuye ahorro de CPU, energía ni cuota.
+
+### Conciliación RuntimeClock sobre Planificación — entrega intermedia, 24/10/2026
+
+Integrador preparatorio Sol para Astra, sin subdelegación. Binding T3 confirmado:
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-f9b12e8d`, rama
+`t3/reconcile-runtime-clock-planning`, proyecto Deep Work. HEAD inicial exacto
+`b004df9c6660a9235c0523565991f488a11e5bcd`, árbol limpio; nunca se trabajó en
+principal. Leídos AGENTS actual y TRASPASO/PREPARACION del encargo.
+
+Cherry-pick de `536fd9baa486f3c8ec2691a9b12fed08c6f29b9f` (base b815ddd) sobre
+b004df9. Único conflicto: dos anexos al final de RESULTS; se conservan completos,
+primero Planificación y después extracción, sin reescribir sus afirmaciones
+históricas ni recibos. ARCHITECTURE, contracts.py y architecture.test.js se fusionan
+conservando la documentación, contrato y guarda nuevos del reloj junto con los
+contenidos de Planificación. Revisión del diff completo sin cambios adicionales
+de producción. Los seis archivos de extracción nativa/verificación coinciden byte
+a byte con el commit fuente (AppDelegate, RuntimeClock, WebBridge, native-policy,
+runner y stopwatch). No hay cambios en web/, DESIGN.md, AGENTS.md, protocolos ni
+persistencia. Permanecen calendarPlans, calendarEvent.separate:'true' y todos los
+consumidores/render de planning en main, sin alterar lógica web ni optimizar.
+
+Contrato revisado: Timer 1 s common, start reemplaza y stop invalida/libera;
+AppDelegate pulsa playback.poll → bridge.tickIfRunning y arranca en onLoaded antes
+de verification.run; tick manual incondicional. Guardas Node de cableado/orden y
+las de Planificación pasan juntas; Python conserva propietarios, impacto
+transversal y cadenas de escenarios/reinicio. Esto acredita conciliación estática
+y unitaria, no ejecución integrada del árbol combinado.
+
+Validación local, comandos leídos antes de ejecutar (sin build ni apps):
+- `node --test --test-reporter=tap tests/unit` → exit 0, 157/157, 0,427 s de proceso
+  (TAP 0,384 s).
+- `python3 -m unittest discover -s tests/tooling` → exit 0, 33/33, 0,555 s de proceso
+  (unittest 0,435 s). Los tests del CLI usan rechazo previo o bloqueo deliberado;
+  no arrancan grupos de apps ni compilación.
+- `zsh scripts/check.sh --contracts` → exit 0, 0,055 s; rama de solo lectura del
+  registro, retorna antes de inventario/entorno/build/runner.
+- Comprobación Python de preservación de blobs, web intacta, ambos anexos exactos,
+  documentación/guardas sin pérdidas y selector transversal → exit 0, 0,115 s.
+- `git diff --check` y `git diff --cached --check` → exit 0. Sin fallos ni reintentos.
+Logs locales de unitarias/contratos y duraciones:
+`build/runtime-clock-reconcile-20261024/{node,python,contracts}.log` y results.json.
+No se generó run del runner ni recibo de entrega en esta tarea.
+
+Evidencia histórica conservada por referencia, sin copiarla ni alterar recibos:
+Planificación en principal, `verification/runtime/20261024-152033-320494-223b7eda/delivery.json`;
+extracción en worktree t3-39d5219b,
+`verification/runtime/20261024-155020-538098-043e720f/delivery.json`.
+No acreditan por sí solos este árbol combinado. La incidencia becameActive:true
+`20261024-154319-072642-434d3450` continúa abierta aquí; otro encargo la diagnostica.
+No se repitió para intentar obtener verde ni se debilitó ninguna guarda.
+
+Pendiente del coordinador, después del diagnóstico y con entradas congeladas:
+feedback de composición (unit, youtube-library, session-ui, progress-ui, sound-ui,
+calendar-ui con planning-ui/restore y native-policy), revisión de diff/PNG vigentes
+y caracterización integrada core/stopwatch; conservar también calendar-planning y
+calendar-appearance con sus escenarios de Planificación. La selección por contratos
+sigue siendo transversal (27 grupos) por composición/runner/contracts; solo
+check.sh final puede resolver qué evidencia compatible conservar y qué grupos
+faltan. No estrechar ese mapa ni forzar reutilización copiando evidencia de otras
+bases/worktrees. Cierre futuro por impacto y revisión registrada según AGENTS,
+sin completa adicional por rutina. Esta entrega es INTERMEDIA: no se ejecutó
+check.sh de entrega ni se afirma deliveryReady del árbol combinado.
+
+| Alcance | Orientación | Primer flujo comprobado | Tiempo runner | Repeticiones/motivo | Retrabajo tras entregar |
+|---|---|---|---|---|---|
+| Conciliación de extracción sobre Planificación | Cherry-pick semántico autorizado; sin optimizaciones ni diseño | 157 Node + 33 Python y contratos; recorrido nativo pendiente | No ejecutado; tiempos de procesos arriba | Ninguna; conflicto documental resuelto conservando ambos anexos | Pendiente del coordinador |
+
+Tiempo de implementación no instrumentado. Sin WKWebView, build, suite costosa,
+perfilado, instalación, push, apertura/cierre/reinicio de apps, foco/input global,
+audio, datos personales, permisos/llavero/tccutil ni build/verified o installed-*.
+
+
+### Anexo de diagnóstico importado para la base conjunta
+
+Fuente literal: `/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-8da69e80/verification/RESULTS.md`, sección «Activación inicial en copias de verificación — 24/10/2026». Evidencia histórica del otro worktree; sus límites y reserva describen aquel momento, no esta ejecución. No se ha modificado la fuente.
+
+### Activación inicial en copias de verificación — 24/10/2026
+
+Implementador Sol para Astra; sin subdelegación. Binding T3 confirmado en
+`t3/diagnose-activation-verification`, worktree `t3-8da69e80`, limpio sobre
+`b815ddd82d12f31de58ea078197995f3ed473e03`. Cherry-pick exclusivo de
+`536fd9baa486f3c8ec2691a9b12fed08c6f29b9f` →
+`abb47aa328e82d0c97eb90a1e6c0ce5c7a1edaf2`: extracción anterior, NO arreglo de
+activación. Sin incorporar Planificación ni modificar otros worktrees.
+
+Diagnóstico con debugging-wizard, empezando solo por fuentes e informes originales.
+El fallo original `t3-39d5219b/verification/runtime/20261024-154319-072642-434d3450/
+appearance/matrix/light-normal-session/simplify-appearance.json` conserva 13 checks
+verdes, salida silenciada y `becameActive:true`; no se modificó el informe.
+El callback de AppDelegate solo enclava el booleano y dispara tick/calendarChanged;
+ninguna fuente inspeccionada sintetiza esa notificación. El informe por sí solo
+no distingue callback inesperado de foco real.
+
+Se recuperaron logs históricos, sin ejecutar la app, por el bundle aislado
+`local.angel.deepwork.verify.a09ba113718f4dbc9689c019a1972cd7.appearance`.
+CHECKIN identifica el proceso final como PID36055/ASN0x0-0x8f34f2c; el informe se
+escribió a las 15:43:34.803 UTC. Evidencia causal concreta (horas locales CEST):
+- 17:43:34.076: Process Manager CHECKEDIN foreground=1.
+- 17:43:34.078: BringForward bringForward=1 foreground=1 uiElement=0 launchedByLS=0;
+  SetFrontProcess; WindowServer hace ese ASN front process; launchservicesd SETFRONT.
+- 17:43:34.079: WindowServer dirige keyboardFocus al PID36055.
+- 17:43:34.080: Process now frontmost: PID36055.
+- 17:43:34.203: SETFRONT retira PID36055; .206 PostHideProcess y .207 backgroundApp.
+Es activación/foco efectivo de unos 125 ms, no una clasificación inocua del callback.
+El registro inicial precede a SignalReady (.190), a la composición WebKit (.222)
+y al escenario JS. El bundle heredaba el plist normal sin LSBackgroundOnly;
+main crea NSApplication.shared antes de NativeRuntime y la política .prohibited
+solo se solicita dentro de applicationDidFinishLaunching: demasiado tarde para
+impedir ese registro inicial de una app regular. No hay stack del callback ni
+marca exacta de setActivationPolicy; no se explica por qué solo ese proceso
+entregó el callback observado. No se atribuye a ruido ni a RuntimeClock.
+
+Apple documenta LSBackgroundOnly=1 como configuración de .prohibited desde el
+bundle y recomienda esa clave para procesos conectados a WindowServer sin UI:
+https://developer.apple.com/documentation/appkit/nsapplication/activationpolicy-swift.enum/prohibited
+https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/LaunchServicesKeys.html
+
+Arreglo: isolated_bundle añade LSBackgroundOnly=true antes de escribir el plist,
+firmar ad-hoc y devolver el ejecutable. Fuente, build de producción, NativeRuntime,
+callback, guarda becameActive, RuntimeClock y selector permanecen intactos.
+El contrato y dueño siguen siendo verificación; no cambia API ni mapa de impacto.
+La prueba sin GUI comprueba la configuración durante ambas llamadas de firma,
+identidad aislada y conservación del plist fuente. No intenta activar una ventana.
+
+Comandos y evidencia realmente ejecutados antes de la reserva:
+- `check.sh --snapshot build/activation-20261024-baseline.json` → 0.
+- `python3 -m unittest discover -s tests/tooling -p test_fast_verify.py` → 1 antes
+  del arreglo (None is not True para LSBackgroundOnly); después → 0, 14 tests,
+  0,352 s. El rojo figura en la transcripción de herramientas; no se ocultó.
+- `check.sh --since build/activation-20261024-baseline.json --quick` → 0,
+  run `20261024-155623-037205-e120c55c`, unit184, 1,05 s de runner.
+- `check.sh --group appearance` → 0, run `20261024-155644-692615-2dc58a37`,
+  804 checks (unit184 + appearance620), 53,81 s; appearance32,91 s.
+  Build local con identidad por SHA ASCII E4695073F775690454F0783D09B5590069349060;
+  codesign -dvv confirma Authority Apple Development: Ángel Gallego (FYT3CY62ZP).
+  Plist fuente sin LSBackgroundOnly; copias con true. Captura light-normal-session
+  inspeccionada: reloj y controles completos. Los 28 procesos del grupo registran
+  foreground=0, sin BringForward/SetFrontProcess en sus logs de Process Manager.
+- `git diff --check` → 0. Revisión previa registrada mediante check --record-review
+  en build/reviews/activation-20261024.json, con nota del diff y PNG vigente.
+- `check.sh` SIN flags de feedback → 0, run `20261024-155817-494640-89e97954`,
+  3006 checks, 463,13 s; 26 grupos ejecutados, appearance conservado de la dirigida.
+  No hubo otra completa ni reintento. summary passed/sourcesUnchanged/
+  snapshotUnchanged=true; delivery.json deliveryReady=true y missingGroups vacío.
+  Auditoría posterior SOLO de lectura: 187 inputHashes actuales coinciden;
+  los 184 informes del manifiesto tienen becameActive:false, barra invisible,
+  outputMuted:true/outputGain:0. Todas las copias de bundle de esta pasada tienen
+  LSBackgroundOnly=true; source.app no lo tiene. No se editaron entradas durante
+  la pasada. RuntimeClock se conserva exactamente como en la extracción revisada.
+
+Antes del parche, el validador evidence.coverage_plan/green_reports acreditó los
+187 hashes y entorno de la evidencia original (27 grupos); no se copiaron ni
+manipularon recibos. El cambio transversal del runner invalidó esa reutilización;
+la puerta nueva conservó únicamente appearance de la dirigida con el parche.
+Los originales y sus fallos permanecen intactos. Un primer script de auditoría
+JSON de solo lectura terminó con código1 al encontrar el fixture deliberadamente
+dañado native-audio/.../damaged/music-index.json; la lectura corregida separó
+fixtures inválidos y después se auditó el manifiesto, sin lanzar pruebas.
+
+La reserva llegó con check PID54022/runner PID54027 activos: se informó enseguida,
+sin matar procesos ni arrancar nuevas pruebas. El comando existente terminó con
+exit0; PIDs ausentes comprobados antes de cerrar. El coordinador confirmó fin y
+liberó recursos a Arrastre. Posible solapamiento con su feedback
+`20261024-160343-052052-cbc46328` (unit191 + calendar-ui125 verde, 12,04 s,
+informado por el coordinador, no ejecutado aquí). No invalida por defecto la
+funcionalidad; los tiempos son duración observada del runner, nunca rendimiento
+ni mediciones CPU/energía. Sigue prohibida toda nueva ejecución costosa hasta
+liberación explícita; no se ha lanzado ninguna tras la reserva.
+
+Límites: el arreglo cubre isolated_bundle del runner offline y snapshots, cuyos
+modos solicitan .prohibited. No modifica run-live.py, run-youtube-live.py ni
+run-calendar-live.py: arrancan directamente la build normal. Especialmente
+--live-notch solicita .accessory, permite panel visible/interacciones y tiene
+otro contrato: NO se verificó ni se extendió a ese modo la solución. No usar una
+copia background-only como sustituto de una prueba accessory/liveNotch sin
+revisar explícitamente la política; el runner actual no ejecuta esos modos.
+LSBackgroundOnly establece la política inicial, no es un sandbox que impida a
+código futuro cambiarla. La guarda de callback permanece necesaria. No hubo
+pruebas de servicios reales, optimizaciones ni mediciones, instalación, datos
+personales, permisos, entrada global o cambios en build/verified/installed-*.
+No se acredita integración ni compatibilidad con Planificación/Arrastre.
+
+Logs y SHA256 íntegros: build/activation-diagnosis/{bundle-history.log,
+pid-36055-history.log,patched-checkins.log,patched-startup.log,quick.log,
+appearance.log,delivery.log,hashes.json}. La consulta inicial por nombre de
+proceso fue demasiado amplia y truncó salida; la evidencia causal conservada
+se acotó después al bundle aislado y PID36055.
+
+| Alcance | Orientación | Primer flujo comprobado | Tiempo runner | Repeticiones/motivo | Retrabajo tras entregar |
+|---|---|---|---|---|---|
+| Arranque seguro de copias offline | Logs originales + política de bundle Apple; dos líneas runner + regresión | Regresión sin GUI roja/verde y appearance620 | quick1,05 s; dirigida53,81 s; puerta463,13 s (sin sumar grupos solapados) | Sin reintentos de suites; puerta transversal por runner cambiado, appearance vigente conservado | Pendiente integración del coordinador |
+
+Tiempo de implementación/diagnóstico no instrumentado. Documentación de cierre
+fuera del commit por instrucción explícita: el commit del arreglo contiene SOLO
+verification/runner.py y tests/tooling/test_fast_verify.py, separado de abb47aa.
+
+SHA256 pid-36055-history.log: `4881a61bafe1c0cb8a88f569f54aeed4a79c2507e4d90586f66c502a87b73519`.
+
+SHA256 patched-startup.log: `654964256227f15c3096d159338a5b11bf88de2f3c0f73fe7923f853c537e2a6`.

@@ -20,6 +20,19 @@ como historial; sus APIs y valoraciones no describen necesariamente la versión 
 | Persistencia | `state/store.js`: loadState, persist, storageResult | Normalización inicial y documento persistido completo | Acuses FIFO, mismo formato JSON y recuperación existente |
 | Acceso al estado | `state/access.js`: createStateAccess | Define permisos por dueño; no guarda ni ejecuta efectos | Vistas de solo lectura, puertos de escritura acotados para acciones |
 
+### Reloj nativo — extracción preparatoria, 24/10/2026
+
+`native/App/RuntimeClock.swift` posee exclusivamente `Timer?` y el pulso inyectado.
+`start()` sustituye el temporizador anterior (también al recargar); `stop()` invalida
+y libera, incluso repetido. Conserva 1 s en `RunLoop.main.common` para ventanas
+ocultas. AppDelegate conecta `playback.poll()` seguido de `bridge.tickIfRunning()`
+y arranca en cada `onLoaded`, antes de la verificación. El poll continúa en pausa.
+WebBridge conserva phase y transporte: `tickIfRunning()` exige running; `tick()`
+manual permanece incondicional. No cambian suspensión, cierre, checkpoint, fin,
+protocolo ni estado persistido. Composición conserva invalidación transversal.
+Contrato: temporizador real en `native-policy`, guarda de cableado/orden en
+`architecture.test.js`, ticks ocultos/pausa/manual en `stopwatch` y ciclo en `core`.
+
 ### Calendario F4 — mapa vigente de edición, 23/10/2026
 
 Actualización del 24/10: las sesiones nuevas inicializan la vía ya existente

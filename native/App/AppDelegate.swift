@@ -5,6 +5,7 @@ import WebKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
     var webView: WKWebView!
+    var runtimeClock: RuntimeClock!
     var bridge: WebBridge!
     var statusBar: StatusBarController!
     var audio: LocalAudioController!
@@ -104,8 +105,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.statusBar.update(info)
             self?.notch?.update(info)
         }
+        runtimeClock = RuntimeClock { [weak self] in
+            guard let self else { return }
+            self.playback.poll()
+            self.bridge.tickIfRunning()
+        }
         bridge.onLoaded = { [weak self] in
             guard let self else { return }
+            self.runtimeClock.start()
             self.verification?.run(
                 webView: self.webView, audio: self.audio, youtube: self.youtube, statusItem: self.statusBar.item,
                 calendarBackend: self.options.calendarFixtureURL == nil ? "EventKit" : "fake")
