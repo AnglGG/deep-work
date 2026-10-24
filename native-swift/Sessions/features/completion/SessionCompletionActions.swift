@@ -6,10 +6,12 @@ extension ActiveSessions {
         else { throw SessionFailure.invalidTransition }
         try transaction {
             var record = saved.remove(at: index)
+            materializeLegacySegments(&record)
             record.phase = "paused"
             record.since = nil
             record.endedAt = nil
             record.segmentBoundary = true
+            record.reviewDraft = record.result ?? ""
             active = record
         }
     }

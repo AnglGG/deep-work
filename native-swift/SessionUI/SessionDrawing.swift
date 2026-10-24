@@ -7,19 +7,31 @@ extension SessionScreen {
         let compact = bounds.height <= 580
         if chrome == .reference { drawReferenceChrome(muted: muted, compact: compact) }
         if reading.snapshot().active == nil, let mode = buttons["timer"] {
-            SessionStyle.color(dark ? 0.08 : 0.97).setFill()
+            SessionStyle.color(dark ? 0.14 : 0.97).setFill()
             NSBezierPath(roundedRect: NSRect(x: mode.frame.minX, y: mode.frame.minY,
                 width: mode.frame.width * 2, height: mode.frame.height), xRadius: 18, yRadius: 18).fill()
+            SessionStyle.color(dark ? 0.18 : 0.93).setStroke()
+            NSBezierPath(roundedRect: NSRect(x: mode.frame.minX, y: mode.frame.minY,
+                width: mode.frame.width * 2, height: mode.frame.height), xRadius: 18, yRadius: 18).stroke()
+            if !dial.stopwatch, let first = buttons["25"], let second = buttons["50"], let third = buttons["90"] {
+                for pair in [(first, second), (second, third)] {
+                    SessionStyle.text("·", in: NSRect(x: pair.0.frame.maxX, y: first.frame.minY + 5,
+                        width: pair.1.frame.minX - pair.0.frame.maxX, height: 18), size: 11, color: muted, centered: true)
+                }
+            }
         }
-        if reading.snapshot().active == nil, let kind = buttons[configuration.kind] {
-            muted.setStroke()
+        if reading.snapshot().active == nil, let kind = buttons[preparedPreview?.kind ?? configuration.kind] {
+            SessionStyle.color(dark ? 0.929 : 0.086).setStroke()
             let path = NSBezierPath()
             path.move(to: NSPoint(x: kind.frame.minX + 6, y: kind.frame.maxY - 7))
             path.line(to: NSPoint(x: kind.frame.maxX - 6, y: kind.frame.maxY - 7))
             path.stroke()
         }
-        SessionStyle.text(message, in: NSRect(x: completionID == nil ? 20 : bounds.midX - 180,
-            y: bounds.height - 30, width: completionID == nil ? bounds.width - 40 : 180, height: 24),
+        let notice = !note.isHidden && message == "Guardado" ? "" : message
+        let noticeY = bounds.height - 30
+        let besideActions = completionID != nil && note.isHidden && message == "Guardado"
+        SessionStyle.text(notice, in: NSRect(x: besideActions ? bounds.midX - 180 : 20,
+            y: noticeY, width: besideActions ? 180 : bounds.width - 40, height: 24),
                           size: 11, color: muted, centered: true)
     }
 }

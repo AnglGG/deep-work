@@ -16,14 +16,7 @@ final class ActiveSessions: SessionsAPI {
         configuration = archive.configuration
         active = archive.active
         saved = archive.records
-        if var record = active, record.phase == "running" {
-            if let index = record.segments?.indices.last, record.segments?[index].end == nil {
-                record.segments?[index].end = record.checkpointAt ?? SessionTime.stamp(record.since ?? clock.now)
-            }
-            record.phase = "paused"
-            record.since = nil
-            active = record
-        }
+        recoverActive()
     }
     func snapshot() -> SessionSnapshot {
         let elapsed = active.map { SessionTime.elapsed($0, at: clock.now) } ?? 0
@@ -60,6 +53,7 @@ final class ActiveSessions: SessionsAPI {
         try transaction {
             if var record = active, record.phase == "running" {
                 SessionTime.checkpoint(&record, at: clock.now)
+                extendStopwatchSegment(&record)
                 active = record
             }
         }
@@ -67,6 +61,7 @@ final class ActiveSessions: SessionsAPI {
     func tick() throws {
         guard let record = active, record.phase == "running" else { return }
         if snapshot().remainingMs == 0 { try finish() }
+        else if stopwatchNeedsExtension() { try checkpoint() }
         else if clock.now - (SessionTime.milliseconds(record.checkpointAt) ?? 0) > 15000 { try checkpoint() }
     }
 }

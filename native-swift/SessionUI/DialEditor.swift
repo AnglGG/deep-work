@@ -2,7 +2,9 @@ import AppKit
 
 extension NativeDial {
     func edit() {
-        guard !active else { return }
+        guard !active, !stopwatch, !prepared else { return }
+        changingEditorFocus = true
+        defer { changingEditorFocus = false }
         editor.stringValue = String(minutes)
         editor.isHidden = false
         window?.makeFirstResponder(editor)
@@ -17,20 +19,35 @@ extension NativeDial {
             endEditing()
             return true
         }
+        if selector == #selector(NSResponder.moveUp(_:)) || selector == #selector(NSResponder.moveDown(_:)) {
+            let direction = selector == #selector(NSResponder.moveUp(_:)) ? 1 : -1
+            let step = NSApp.currentEvent?.modifierFlags.contains(.shift) == true ? 5 : 1
+            editor.stringValue = String(min(1440, max(1, (Int(editor.stringValue) ?? minutes) + direction * step)))
+            editor.selectText(nil)
+            needsDisplay = true
+            return true
+        }
         if selector == #selector(NSResponder.insertNewline(_:)) {
-            guard let value = DurationRules.parse(editor.stringValue) else { return true }
-            changed?(value)
-            endEditing()
+            finishEditing(restoreFocus: true)
             return true
         }
         return false
     }
-    func endEditing() {
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard !editor.isHidden, !changingEditorFocus else { return }
+        finishEditing(restoreFocus: window?.firstResponder === editor.currentEditor())
+    }
+    func finishEditing(restoreFocus: Bool) {
+        let value = DurationRules.parse(editor.stringValue)
+        endEditing(restoreFocus: restoreFocus)
+        if let value { changed?(value) } else { invalidDuration?() }
+    }
+    func endEditing(restoreFocus: Bool = true) {
         if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
         selectionObserver = nil
         editor.isHidden = true
         needsDisplay = true
-        window?.makeFirstResponder(self)
+        if restoreFocus { window?.makeFirstResponder(self) }
     }
     func controlTextDidChange(_ notification: Notification) {
         let filtered = String(editor.stringValue.filter { $0.isASCII && $0.isNumber }.prefix(4))

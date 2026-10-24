@@ -12,7 +12,7 @@
   "frameworks": [
     "Foundation",
     "AppKit",
-    "OpenGL"
+    "Metal"
   ],
   "kind": "ui",
   "impact": "local",

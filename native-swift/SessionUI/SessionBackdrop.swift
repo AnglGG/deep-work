@@ -15,15 +15,16 @@ enum SessionBackdrop {
         context.restoreGState()
     }
     static func dialShadow(_ bounds: NSRect) {
-        let context = NSGraphicsContext.current!.cgContext
-        let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: [NSColor.black.withAlphaComponent(0.30).cgColor, NSColor.clear.cgColor] as CFArray,
-            locations: [0, 1])!
-        context.saveGState()
-        context.translateBy(x: bounds.width * 0.51, y: bounds.height * 0.94)
-        context.scaleBy(x: bounds.width * 0.34, y: bounds.height * 0.085)
-        context.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0,
-                                  endCenter: .zero, endRadius: 1, options: [])
-        context.restoreGState()
+        // Legacy .dial.rendered:after: 20%/18% sides, 4% bottom/height, #0008, blur(9px).
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(8.0 / 15)
+        shadow.shadowOffset = NSSize(width: -1000, height: 0)
+        shadow.shadowBlurRadius = 18 // CSS blur(9px) is a 9pt Gaussian sigma.
+        shadow.set()
+        NSColor.black.setFill()
+        NSBezierPath(ovalIn: NSRect(x: 1000 + bounds.width * 0.2, y: bounds.height * 0.92,
+            width: bounds.width * 0.62, height: bounds.height * 0.04)).fill()
+        NSGraphicsContext.restoreGraphicsState()
     }
 }

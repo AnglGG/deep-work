@@ -3,16 +3,17 @@ import Foundation
 extension ActiveSessions {
     func start(objective: String) throws {
         guard active == nil else { throw SessionFailure.invalidTransition }
-        try transaction {
-            let now = clock.now
-            let target = configuration.mode == "stopwatch" ? 43200000 : Double(configuration.minutes * 60000)
-            let provisional = configuration.mode == "stopwatch" ? 300000 : target
-            active = SessionRecord(id: identify(), objective: String(objective.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180)),
-                kind: configuration.kind, mode: configuration.mode, targetMs: target, elapsedMs: 0,
-                checkpointAt: SessionTime.stamp(now), segments: [SessionSegment(start: SessionTime.stamp(now),
-                end: nil, elapsedMs: 0, provisionalEnd: SessionTime.stamp(now + provisional))],
-                since: now, startedAt: SessionTime.stamp(now), phase: "running", audioPaused: false)
-        }
+        try transaction { active = newRecord(configuration: configuration, objective: objective) }
+    }
+    func newRecord(configuration: SessionConfiguration, objective: String) -> SessionRecord {
+        let now = clock.now
+        let target = configuration.mode == "stopwatch" ? 43200000 : Double(configuration.minutes * 60000)
+        let provisional = configuration.mode == "stopwatch" ? 300000 : target
+        return SessionRecord(id: identify(), objective: String(objective.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180)),
+            kind: configuration.kind, mode: configuration.mode, targetMs: target, elapsedMs: 0,
+            checkpointAt: SessionTime.stamp(now), segments: [SessionSegment(start: SessionTime.stamp(now),
+            end: nil, elapsedMs: 0, provisionalEnd: SessionTime.stamp(now + provisional))],
+            since: now, startedAt: SessionTime.stamp(now), phase: "running", audioPaused: false)
     }
     func pause() throws {
         guard var record = active, record.phase == "running" else { throw SessionFailure.invalidTransition }
@@ -21,6 +22,7 @@ extension ActiveSessions {
     }
     func resume() throws {
         guard var record = active, record.phase == "paused" else { throw SessionFailure.invalidTransition }
+        materializeLegacySegments(&record)
         SessionTime.resume(&record, at: clock.now)
         try transaction { active = record }
     }
@@ -33,7 +35,7 @@ extension ActiveSessions {
         record.phase = "finished"
         record.since = nil
         record.endedAt = record.endedAt ?? SessionTime.stamp(now - overrun)
-        record.result = record.result ?? ""
+        record.result = (record.reviewDraft ?? record.result ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             try transaction {
                 if !saved.contains(where: { $0.id == record.id }) { saved.insert(record, at: 0) }

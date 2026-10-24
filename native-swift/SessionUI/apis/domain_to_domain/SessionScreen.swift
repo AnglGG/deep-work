@@ -7,13 +7,18 @@ public final class SessionScreen: NSView {
     let reading: any SessionsReading
     let dial: NativeDial
     let objective = SessionObjective()
-    let note = NSTextField()
+    let note = SessionNote()
     var completionID: String?
+    var completionExpires: Date?
+    var preparationSource: (any SessionPreparationSource)?
+    var preparedPreview: PreparedSession?
+    var preparedCommands: (any SessionPreparedCommands)?
     var buttons: [String: SessionButton] = [:]
     var configuration = SessionConfiguration()
     let chrome: SessionChrome
     var dark: Bool
     var message = ""
+    var durationErrorTimer: Timer?
     public override var isFlipped: Bool { true }
     public init(commands: any SessionCommands & SessionCompletionCommands, reading: any SessionsReading, dark: Bool, chrome: SessionChrome = .reference) throws {
         self.commands = commands
@@ -30,57 +35,28 @@ public final class SessionScreen: NSView {
         addSubview(objective)
         addSubview(dial)
         dial.changed = { [weak self] value in self?.configure(minutes: value) }
+        dial.invalidDuration = { [weak self] in self?.showDurationError() }
         buildControls()
         buildCompletionControls()
         refresh()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
-    func perform(_ action: () throws -> Void) {
+    @discardableResult func perform(_ action: () throws -> Void) -> Bool {
+        var confirmed = false
         do {
             try action()
             message = ""
+            confirmed = true
         }
+        catch SessionPreparationFailure.unavailable { message = "El bloque ya no está disponible." }
         catch { message = "No se ha podido guardar. Mantén la app abierta." }
         refresh()
+        return confirmed
     }
-    func configure(minutes: Int? = nil, mode: String? = nil, kind: String? = nil) {
+    @discardableResult func configure(minutes: Int? = nil, mode: String? = nil, kind: String? = nil) -> Bool {
         let value = SessionConfiguration(minutes: minutes ?? configuration.minutes,
             mode: mode ?? configuration.mode, kind: kind ?? configuration.kind)
-        perform { try commands.configure(value) }
+        return perform { try commands.configure(value) }
     }
-    public func refresh() {
-        let state = reading.snapshot()
-        configuration = state.configuration
-        dial.minutes = state.configuration.minutes
-        dial.active = state.active != nil
-        dial.paused = state.active?.phase == "paused"
-        dial.clockText = DurationRules.clock(milliseconds: configuration.mode == "stopwatch" ? state.elapsedMs : state.remainingMs)
-        if !dial.held { dial.angle = Double(state.configuration.minutes * 2) }
-        dial.progress = state.active.map { state.elapsedMs / $0.targetMs } ?? 0
-        dial.kind = state.active?.kind == "shallow" ? "superficial" : "profundo"
-        dial.needsDisplay = true
-        objective.isEnabled = state.active == nil
-        objective.isHidden = state.active?.objective.isEmpty == true
-        if let active = state.active { objective.stringValue = active.objective }
-        objective.textColor = SessionStyle.color(dark ? 0.929 : 0.086)
-        objective.dark = dark
-        objective.backgroundColor = SessionStyle.color(dark ? 0.114 : 0.937)
-        for (key, button) in buttons {
-            button.dark = dark
-            if ["start", "pause", "finish"].contains(key) {
-                button.isHidden = key == "start" ? state.active != nil : state.active == nil
-            } else { button.isEnabled = state.active == nil }
-            if ["timer", "stopwatch", "25", "50", "90", "edit"].contains(key) { button.isHidden = state.active != nil }
-            button.needsDisplay = true
-        }
-        refreshCompletion()
-        buttons["pause"]?.title = dial.paused ? "Continuar" : "Pausar"
-        buttons["timer"]?.selected = configuration.mode == "timer"
-        buttons["stopwatch"]?.selected = configuration.mode == "stopwatch"
-        buttons["deep"]?.isHidden = state.active != nil
-        buttons["shallow"]?.isHidden = state.active != nil
-        needsDisplay = true
-    }
-    public func pulse() { perform { try commands.tick() } }
     public func setObjective(_ value: String) { objective.stringValue = String(value.prefix(180)) }
 }

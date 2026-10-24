@@ -12,10 +12,12 @@ enum SessionStyle {
 }
 
 final class SessionButton: NSButton {
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
     var invoke: (() -> Void)?
     var primary = false
     var capsule = false
     var selected = false
+    var emphasized = false
     var dark = false
     var textSize: CGFloat = 11
     init(_ title: String, action: @escaping () -> Void) {
@@ -30,17 +32,31 @@ final class SessionButton: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
     @objc func invokeAction() { invoke?() }
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        let inset: CGFloat = selected && !capsule && !primary && bounds.height > 28 ? 4 : 0.5
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         if primary || capsule || selected {
-            let top: CGFloat = primary ? (dark ? 0.98 : 0.16) : (dark ? 0.188 : 1)
-            let bottom: CGFloat = primary ? (dark ? 0.94 : 0.125) : (dark ? 0.141 : 0.94)
+            let top: CGFloat = primary ? (dark ? 0.98 : 0.16) : selected ? (dark ? 0.282 : 1) : (dark ? 0.188 : 1)
+            let bottom: CGFloat = primary ? (dark ? 0.94 : 0.125) : selected ? (dark ? 0.208 : 0.953) : (dark ? 0.141 : 0.94)
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(dark ? 0.14 : 0.04)
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.shadowBlurRadius = 3
+            shadow.set()
             NSGradient(starting: SessionStyle.color(top), ending: SessionStyle.color(bottom))!.draw(in: path, angle: 90)
+            NSGraphicsContext.restoreGraphicsState()
+            SessionStyle.color(dark ? 0.4 : 1).withAlphaComponent(dark ? 0.2 : 0.7).setStroke()
+            path.stroke()
         }
-        let foreground: CGFloat = primary ? (dark ? 0.067 : 0.98) : selected ? (dark ? 0.929 : 0.086) : (dark ? 0.667 : 0.38)
+        let foreground: CGFloat = primary ? (dark ? 0.067 : 0.98) : selected || emphasized ? (dark ? 0.929 : 0.086) : (dark ? 0.667 : 0.38)
         let size: CGFloat = primary ? 13 : textSize
-        SessionStyle.text(title, in: NSRect(x: 0, y: (bounds.height - size * 1.3) / 2,
-            width: bounds.width, height: size * 1.5), size: size, color: SessionStyle.color(foreground),
+        SessionStyle.text(primary ? "Empezar" : title, in: NSRect(x: 0, y: (bounds.height - size * 1.3) / 2,
+            width: primary ? bounds.width - 38 : bounds.width, height: size * 1.5), size: size, color: SessionStyle.color(foreground),
             weight: primary ? .semibold : selected ? .medium : .regular, centered: true)
+        if primary {
+            SessionStyle.text("⌘ ↵", in: NSRect(x: bounds.midX + 13, y: (bounds.height - 17) / 2,
+                width: 45, height: 20), size: 11, color: SessionStyle.color(dark ? 0.42 : 0.53), centered: true)
+        }
         if window?.firstResponder === self {
             SessionStyle.color(foreground).setStroke()
             path.lineWidth = 1

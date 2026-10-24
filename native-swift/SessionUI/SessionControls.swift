@@ -16,13 +16,7 @@ extension SessionScreen {
             add(String(minutes), String(minutes)) { [weak self] in self?.configure(minutes: minutes) }
         }
         add("edit", "Editar minutos") { [weak self] in self?.dial.edit() }
-        add("start", "Empezar    ⌘ ↵") { [weak self] in
-            guard let self else { return }
-            perform {
-                try self.commands.start(objective: self.objective.stringValue)
-                self.completionID = nil
-            }
-        }
+        add("start", "Empezar    ⌘ ↵") { [weak self] in self?.beginSession() }
         buttons["start"]?.primary = true
         buttons["start"]?.keyEquivalent = "\r"
         buttons["start"]?.keyEquivalentModifierMask = .command
@@ -35,9 +29,7 @@ extension SessionScreen {
             guard let self else { return }
             do {
                 try self.commands.finish()
-                objective.stringValue = ""
-                completionID = reading.records().first?.id
-                message = "Guardado"
+                completeFromCurrentState()
             } catch { message = "No se ha podido guardar. Mantén la app abierta." }
             refresh()
         }

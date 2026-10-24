@@ -3,23 +3,37 @@ import AppKit
 final class NativeDial: NSView, NSTextFieldDelegate {
     let graphics: DialGraphics
     var changed: ((Int) -> Void)?
+    var invalidDuration: (() -> Void)?
+    var feedback: (NSHapticFeedbackManager.FeedbackPattern) -> Void = { pattern in
+        if NSApp.isActive { NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now) }
+    }
     var minutes = 45
     var active = false
+    var stopwatch = false
+    var prepared = false
+    var hours = 0
+    var motion: Timer?
+    var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    var lastWheel = -Double.infinity
+    var adjustmentTimer: Timer?
+    var adjusting = false
     var paused = false
     var clockText = "45:00"
     var angle = 90.0
     var held = false
     var previousAngle = 0.0
     var dragPosition = 90.0
+    var changingEditorFocus = false
     var selectionObserver: NSObjectProtocol?
     var wheelRemainder = 0.0
     var progress = 0.0
     var kind = "profundo"
     var image: NSImage?
     var imageKey = ""
+    var renderingError: Error?
     let editor = NSTextField()
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { !active }
+    override var acceptsFirstResponder: Bool { !active && !stopwatch && !prepared }
     init(graphics: DialGraphics) {
         self.graphics = graphics
         super.init(frame: .zero)
@@ -49,11 +63,19 @@ final class NativeDial: NSView, NSTextFieldDelegate {
         let selection = (editor.currentEditor() as? NSTextView)?.selectedRange()
         let key = "\(text)|\(String(describing: selection))|\(paused)|\(active)|\(angle)|\(held)"
         if imageKey != key {
-            image = graphics.image(text: text, paused: paused, running: active, angle: angle, held: held, editing: editor.isHidden ? nil : selection)
+            do {
+                image = try graphics.image(text: text, paused: paused, running: active, angle: angle, held: held, editing: editor.isHidden ? nil : selection)
+                renderingError = nil
+            }
+            catch { renderingError = error; image = nil }
             imageKey = key
         }
         SessionBackdrop.dialShadow(bounds)
         image?.draw(in: bounds)
+        if renderingError != nil {
+            SessionStyle.text("No se ha podido dibujar el reloj", in: bounds.insetBy(dx: 15, dy: bounds.height / 2 - 12),
+                size: 11, color: .secondaryLabelColor, centered: true)
+        }
         drawOverlay()
         if !active, window?.firstResponder === self {
             SessionStyle.color(0.45).setStroke()

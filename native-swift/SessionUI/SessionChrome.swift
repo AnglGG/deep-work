@@ -23,6 +23,11 @@ extension SessionScreen {
         let footer = NSRect(x: bounds.midX - 56, y: bounds.height - (compact ? 67 : 73), width: 112, height: 34)
         NSGradient(starting: SessionStyle.color(dark ? 0.188 : 1), ending: SessionStyle.color(dark ? 0.141 : 0.94))!
             .draw(in: NSBezierPath(roundedRect: footer, xRadius: 17, yRadius: 17), angle: 90)
+        SessionStyle.color(dark ? 0.2 : 0.9).setStroke()
+        let separator = NSBezierPath()
+        separator.move(to: NSPoint(x: footer.maxX - 34, y: footer.minY))
+        separator.line(to: NSPoint(x: footer.maxX - 34, y: footer.maxY))
+        separator.stroke()
         SessionStyle.text("♪ Música      ⌄", in: footer.offsetBy(dx: 0, dy: 9), size: 11, color: muted, centered: true)
     }
 }

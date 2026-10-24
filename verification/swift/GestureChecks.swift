@@ -24,6 +24,7 @@ func dialGesture(_ screen: SessionScreen, _ checks: Checks, _ name: String) thro
     dial.edit()
     dial.editor.stringValue = "0"
     _ = dial.control(dial.editor, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
-    try checks.expect(name + " invalid native editor stays open", !dial.editor.isHidden && screen.reading.snapshot().configuration.minutes == 1440)
-    _ = dial.control(dial.editor, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+    try checks.expect(name + " invalid editor closes without saving and returns local focus",
+        dial.editor.isHidden && screen.reading.snapshot().configuration.minutes == 1440 && screen.window?.firstResponder === dial)
+    try checks.expect(name + " invalid editor reports legacy duration message", screen.message == "Escribe entre 1 y 1440 minutos")
 }

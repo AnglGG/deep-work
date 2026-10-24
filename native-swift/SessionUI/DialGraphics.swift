@@ -1,77 +1,66 @@
 import AppKit
-import OpenGL.GL
+import Metal
 
-enum DialGraphicsFailure: Error { case context, shader(String), framebuffer }
+enum DialGraphicsFailure: Error { case device, pipeline, framebuffer, command }
 
 final class DialGraphics {
-    let context: NSOpenGLContext
-    let program: GLuint
-    var buffers: [(GLuint, Int)] = []
-    var texture: GLuint = 0
+    let device: MTLDevice
+    let queue: MTLCommandQueue
+    let pipeline: MTLRenderPipelineState
+    let depth: MTLDepthStencilState
+    let buffers: [(MTLBuffer, Int)]
+    let texture: MTLTexture
     let framebuffer: DialFramebuffer
-    let size: GLsizei = 600
-    init() throws {
-        let attributes: [NSOpenGLPixelFormatAttribute] = [UInt32(NSOpenGLPFAAccelerated),
-            UInt32(NSOpenGLPFAColorSize), 32, UInt32(NSOpenGLPFADepthSize), 24, 0]
-        guard let format = NSOpenGLPixelFormat(attributes: attributes),
-              let context = NSOpenGLContext(format: format, share: nil) else { throw DialGraphicsFailure.context }
-        self.context = context
-        context.makeCurrentContext()
-        program = try DialGLProgram.make()
-        glUseProgram(program)
-        for mesh in DialMesh.objects() {
-            var buffer: GLuint = 0
-            glGenBuffers(1, &buffer)
-            glBindBuffer(GLenum(GL_ARRAY_BUFFER), buffer)
-            mesh.withUnsafeBytes { glBufferData(GLenum(GL_ARRAY_BUFFER), $0.count, $0.baseAddress, GLenum(GL_STATIC_DRAW)) }
-            buffers.append((buffer, mesh.count / 7))
+    let size = 600
+    init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), shaderSource: String? = nil) throws {
+        guard let device, device.supportsTextureSampleCount(4), let queue = device.makeCommandQueue()
+        else { throw DialGraphicsFailure.device }
+        self.device = device
+        self.queue = queue
+        pipeline = try DialMetalPipeline.make(device: device, source: shaderSource ?? DialVertex.source + DialFragment.source)
+        let descriptor = MTLDepthStencilDescriptor()
+        descriptor.depthCompareFunction = .less
+        descriptor.isDepthWriteEnabled = true
+        guard let depth = device.makeDepthStencilState(descriptor: descriptor) else { throw DialGraphicsFailure.pipeline }
+        self.depth = depth
+        buffers = try DialMesh.objects().map { mesh in
+            guard let buffer = mesh.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) })
+            else { throw DialGraphicsFailure.framebuffer }
+            return (buffer, mesh.count / 7)
         }
-        glGenTextures(1, &texture)
-        glBindTexture(GLenum(GL_TEXTURE_2D), texture)
-        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MIN_FILTER), GL_LINEAR)
-        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MAG_FILTER), GL_LINEAR)
-        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_WRAP_S), GL_CLAMP_TO_EDGE)
-        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_WRAP_T), GL_CLAMP_TO_EDGE)
-        framebuffer = try DialFramebuffer(size: size)
+        let screen = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1024, height: 1024, mipmapped: false)
+        screen.storageMode = .shared
+        screen.usage = .shaderRead
+        guard let texture = device.makeTexture(descriptor: screen) else { throw DialGraphicsFailure.framebuffer }
+        self.texture = texture
+        framebuffer = try DialFramebuffer(device: device, size: size)
     }
-    func image(text: String, paused: Bool, running: Bool, angle: Double, held: Bool, editing: NSRange? = nil) -> NSImage {
-        context.makeCurrentContext()
-        glUseProgram(program)
-        glBindFramebufferEXT(GLenum(GL_FRAMEBUFFER_EXT), framebuffer.draw)
-        glViewport(0, 0, size, size)
-        glBindTexture(GLenum(GL_TEXTURE_2D), texture)
+    func image(text: String, paused: Bool, running: Bool, angle: Double, held: Bool, editing: NSRange? = nil) throws -> NSImage {
         DialScreen.pixels(text, paused: paused, running: running, editing: editing).withUnsafeBytes {
-            glTexImage2D(GLenum(GL_TEXTURE_2D), 0, GL_RGBA, 1024, 1024, 0, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), $0.baseAddress)
+            texture.replace(region: MTLRegionMake2D(0, 0, 1024, 1024), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: 4096)
         }
-        glClearColor(0, 0, 0, 0)
-        glClear(GLbitfield(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT))
-        glEnable(GLenum(GL_DEPTH_TEST))
-        glUniform1f(glGetUniformLocation(program, "grip"), held ? 1 : 0)
+        guard let command = queue.makeCommandBuffer(), let encoder = command.makeRenderCommandEncoder(descriptor: framebuffer.pass())
+        else { throw DialGraphicsFailure.command }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setDepthStencilState(depth)
+        encoder.setFragmentTexture(texture, index: 0)
         for (index, item) in buffers.enumerated() {
-            glBindBuffer(GLenum(GL_ARRAY_BUFFER), item.0)
-            for (name, count, offset) in [("p", 3, 0), ("n", 3, 12), ("m", 1, 24)] {
-                let location = GLuint(glGetAttribLocation(program, name))
-                glEnableVertexAttribArray(location)
-                glVertexAttribPointer(location, GLint(count), GLenum(GL_FLOAT), GLboolean(GL_FALSE), 28, UnsafeRawPointer(bitPattern: offset))
-            }
-            glUniform1f(glGetUniformLocation(program, "turn"), index == 1 || index == 4 ? Float(-angle * .pi / 180) : 0)
-            glDrawArrays(GLenum(GL_TRIANGLES), 0, GLsizei(item.1))
+            var parameters = SIMD2<Float>(index == 1 || index == 4 ? Float(-angle * .pi / 180) : 0, held ? 1 : 0)
+            encoder.setVertexBuffer(item.0, offset: 0, index: 0)
+            encoder.setVertexBytes(&parameters, length: MemoryLayout<SIMD2<Float>>.size, index: 1)
+            encoder.setFragmentBytes(&parameters, length: MemoryLayout<SIMD2<Float>>.size, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: item.1)
         }
-        framebuffer.resolve()
-        var pixels = [UInt8](repeating: 0, count: Int(size * size * 4))
-        glReadPixels(0, 0, size, size, GLenum(GL_RGBA), GLenum(GL_UNSIGNED_BYTE), &pixels)
-        let row = Int(size * 4)
-        let flipped = (0..<Int(size)).reversed().flatMap { Array(pixels[($0 * row)..<(($0 + 1) * row)]) }
-        let provider = CGDataProvider(data: Data(flipped) as CFData)!
-        let image = CGImage(width: Int(size), height: Int(size), bitsPerComponent: 8, bitsPerPixel: 32,
-            bytesPerRow: row, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { throw command.error ?? DialGraphicsFailure.command }
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        framebuffer.output.getBytes(&pixels, bytesPerRow: size * 4, from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0)
+        let provider = CGDataProvider(data: Data(pixels) as CFData)!
+        guard let image = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { throw DialGraphicsFailure.framebuffer }
         return NSImage(cgImage: image, size: NSSize(width: 300, height: 300))
-    }
-    deinit {
-        context.makeCurrentContext()
-        for var item in buffers { glDeleteBuffers(1, &item.0) }
-        glDeleteTextures(1, &texture)
-        glDeleteProgram(program)
     }
 }

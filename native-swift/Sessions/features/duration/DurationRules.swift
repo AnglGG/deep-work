@@ -15,6 +15,6 @@ public enum DurationRules {
     }
     public static func clock(milliseconds: Double) -> String {
         let seconds = Int(ceil(max(0, milliseconds) / 1000))
-        return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 }

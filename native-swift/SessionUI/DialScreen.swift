@@ -82,7 +82,7 @@ enum DialScreen {
                 context.fillEllipse(in: CGRect(x: 508, y: 318, width: 8, height: 8))
             }
         }
-        // OpenGL expects the bottom row first.
+        // Display UVs retain the original bottom-to-top mapping.
         return (0..<1024).reversed().flatMap { Array(pixels[($0 * 4096)..<(($0 + 1) * 4096)]) }
     }
 }
