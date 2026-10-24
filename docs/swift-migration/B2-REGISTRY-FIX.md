@@ -62,3 +62,45 @@ mediante `groups`/`coverage_plan` reales en subprocess. Log:
 produce `libInfrastructure.dylib`, build de test sí. El fixture también copia las
 fuentes externas declaradas para que ese build use el StateStore real aislado.
 Smoke compilado 5/5: `verification/runtime/registry-fix-smoke/group.log`.
+
+## Cierre y límite observado
+
+Commits funcionales cherry-pickeables, en orden: `ee8881d`, `27a4019`.
+Revisión del diff sin errores (`git diff --check`); código mantenido <100 líneas
+por archivo. `scripts/swift_sources.py` conserva sus guardas sin cambios.
+
+| Comando | Retorno | Evidencia / duración |
+| --- | --- | --- |
+| unittest `test_swift_registry_isolation.py`, antes | fallo | 1 fallo + 1 error; logs preservados en `verification/runtime/registry-fix-smoke/` |
+| unittest `test_swift*.py`, después | 0 | 16 tests, 1,36 s; guardas negativas y selección/invalidation reales |
+| Smoke compilado con frentes preexistentes | 0 | 5 harness; `verification/runtime/registry-fix-smoke/group.log` |
+| Build producción y harness con Infrastructure | 0 | `verification/runtime/registry-harness-real/group.log` |
+| `zsh scripts/check.sh --quick` | 0 | run `20261024-221032-145635-8afc5932`, 221 checks, 2,39 s |
+| `zsh scripts/check.sh` sin flags | 1 | run `20261024-221112-147959-5099f0d3`, 571,47 s, 27/28 grupos verdes |
+
+La puerta requirió cobertura amplia porque scripts/registro/smoke son tooling
+compartido. Se conservaron sin modificación los summaries B2 originales para
+validación automática; sus grupos fueron invalidados por los cambios compartidos.
+No se repitió ninguna suite completa adicional ni se excluyeron pruebas.
+`swift-session`: 104 checks verdes, incluyendo compilación y ejecución del smoke.
+El informe final conserva `sourcesUnchanged:true` y `snapshotUnchanged:true`.
+
+Único fallo: `calendar-ui/schedule-ui`, «Week pointer move crosses to the adjacent
+day». El bloque está en domingo 25/10/2026 y el escenario exige moverlo a la
+derecha hasta el lunes siguiente, fuera de la semana visible. Escenario y
+`schedule-controller.js` tienen los mismos hashes que la base B2 verde anterior
+a medianoche local. Es ajeno a los cambios de este parche y queda pendiente al
+integrador: no se editaron sus archivos ni se reintentó para ocultar el fallo.
+No hay recibo `deliveryReady:true`; los 27 grupos verdes quedan disponibles.
+
+Resumen original:
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-b59bbc77/verification/runtime/20261024-221112-147959-5099f0d3/summary.json`.
+Revisión: `build/reviews/registry-fix-20261024.json`.
+Medidor ejecutado una vez, resultado `incomplete` por el gate pendiente:
+`/tmp/deepwork-swift-registry-fix-usage.json`. Ventana compartida con otros trabajos;
+no atribuye consumo individual ni se suman tiempos solapados.
+
+Registro de evaluación: alcance tooling B2; orientación con mapa/skill existente;
+primer flujo reproducido antes y verde después; runner 571,47 s; ninguna repetición
+amplia; sin retrabajo posterior a entrega hasta este cierre. La ampliación de
+harness/Metal fue autorizada durante la implementación, antes del gate final.
