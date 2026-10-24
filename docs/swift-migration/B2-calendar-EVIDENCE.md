@@ -173,3 +173,30 @@ y se invalidan los tres grupos consumidores de CalendarDomain; no la evidencia B
   Capturas inspeccionadas en `verification/runtime/20261024-224612-995799-b2ff555a/swift-calendar-ui/`,
   incluyendo preparación oscura compacta, semana y editor claro normal; las restantes
   matrices conservan las reglas visuales revisadas. AppKit inactivo y ventanas ocultas.
+
+## Recibo final sobre las fuentes congeladas
+
+- Comando: `zsh scripts/check.sh` sin flags, retorno 0.
+- Run `20261024-224938-893704-d7457a0f`: 3659 comprobaciones ejecutadas,
+  493.00 s de runner; 26 grupos ejecutados y seis grupos compatibles conservados
+  (calendar-ui, los tres módulos Calendar, Sessions e HistoryPersistence).
+- Recibo: `verification/runtime/20261024-224938-893704-d7457a0f/delivery.json`,
+  `deliveryReady:true`; summary del mismo directorio con `passed:true`,
+  `sourcesUnchanged:true` y `snapshotUnchanged:true`.
+- Revisión previa: `build/reviews/b2-calendar-final.json`. El registro exigió
+  calendar-ui verde por los cambios comunes y se obtuvo únicamente ese grupo
+  en `20261024-224915-025104-22bf9e61`; no se repitieron los grupos Swift verdes.
+- Los cuatro archivos compartidos propios invalidaron la evidencia legacy común;
+  la puerta ejecutó lo requerido sin reducir impacto ni añadir otra completa.
+- Capturas nativas finales: `verification/runtime/20261024-224612-995799-b2ff555a/swift-calendar-ui/`
+  (22 PNG, claro/oscuro y 560×660/420×520; semana >=740).
+- Commits de producto propios: `dc99c14` y `b397240`. Este cierre solo modifica
+  documentación y no cambia los hashes de entradas verificadas.
+- Cierre UTC del medidor: `2026-10-24T22:57:55Z`; salida
+  `/tmp/deepwork-swift-b2-calendar-usage.json`. Ventana compartida; no atribuible
+  individualmente y sin ahorro inferido.
+
+Pendiente de B3: composición shell/superficies, puente a startPrepared de Sesión,
+puerto de edición de tramos de Historial y único drainer serial reconcile→ack.
+El frente implementa y comprueba sus dos extremos mediante puertos/fixtures;
+no acredita composición todavía ausente ni un servicio EventKit personal real.
