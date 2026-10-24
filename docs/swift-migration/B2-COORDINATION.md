@@ -167,3 +167,19 @@ de ACK. Exporter se obtiene en Composition del mismo CompatibleDocument.
 Medición del implementador: /tmp/deepwork-swift-b2-history-usage.json, compartida
 sin atribución individual. Evidencia original y cadena conservadas, sin limpieza
 mientras siguen otros frentes. AGENTS.md ajeno permanece sin integrar.
+
+## Sonido integrado con revisión acotada pendiente
+
+Propios 8a828b6/5675cca/2fc8e26/db81379 integrados como
+4254c47/b3361e7/ff247a9/63a376e. Recibo t3-2ef3d870
+20261024-224107-790828-65e4277b: deliveryReady true, unit226, reutiliza31.
+358 hashes contrastados sin diferencias antes/después de integrar. Astra inspeccionó
+contratos, callbacks y PNG música claro normal/ordenado oscuro compacto/error claro
+compacto. Sin acreditar YouTube de red ni convivencia real Shell.
+Hallazgo abierto: callback webViewWebContentProcessDidTerminate sin identidad;
+examinar también fallo del web vigente que cancela un candidato distinto.
+Revisión/corrección Sol medium/default, worktree, base63a376e, tarea:
+node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adelegate-task%3Adeepwork-swift-sound-callback-review-20261025-r1
+Dueño exclusivo SoundAdapter y su harness, sin tooling. Regresión offline y cierre
+por impacto, sin completa adicional. Medidor encargado:
+/tmp/deepwork-swift-sound-callback-review-usage.json.
