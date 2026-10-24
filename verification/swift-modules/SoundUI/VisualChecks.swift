@@ -4,12 +4,37 @@ import SoundDomain
 
 @MainActor func capture(_ view: NSView, _ url: URL) throws {
     view.layoutSubtreeIfNeeded()
+    func invalidate(_ target: NSView) {
+        target.needsDisplay = true
+        for child in target.subviews { invalidate(child) }
+    }
+    invalidate(view)
     let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
         pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
         isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     bitmap.size = view.bounds.size
+    bitmap.bitmapData!.initialize(repeating: 0, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
     let context = NSGraphicsContext(bitmapImageRep: bitmap)!
+    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
     view.displayIgnoringOpacity(view.bounds, in: context)
+    context.flushGraphics()
+    NSGraphicsContext.restoreGraphicsState()
+    if let surface = view.subviews.first, let pixels = bitmap.bitmapData {
+        var opaque = 0
+        for row in 0..<bitmap.pixelsHigh {
+            for column in 0..<bitmap.pixelsWide {
+                if pixels[row * bitmap.bytesPerRow + column * 4 + 3] > 240 { opaque += 1 }
+            }
+        }
+        guard Double(opaque) > Double(surface.bounds.width * surface.bounds.height * 4) * 0.9 else {
+            throw NSError(domain: "incomplete-hidden-render-" + url.lastPathComponent, code: 1)
+        }
+    }
+    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
+    let dark = view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    NSColor(white: dark ? 0.045 : 0.98, alpha: 1).setFill()
+    view.bounds.fill(using: .destinationOver)
+    context.flushGraphics(); NSGraphicsContext.restoreGraphicsState()
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
 }
 @MainActor func visualChecks(_ root: URL, _ view: SoundPanel, _ sound: SoundController, _ player: Player, _ c: Checks, expireUndo: () -> Void) throws {
