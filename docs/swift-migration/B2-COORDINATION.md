@@ -95,3 +95,15 @@ pruebas locales; su callback postcommit no acredita efectos durables. Calendario
 recibe before/after y debe reconciliar idempotente antes de confirmar consumo.
 Los nuevos hijos notificarán contrato/commit para cherry-pick antes de los gates
 largos cuando sea posible. No repetir suites bloqueadas esperando el parche.
+
+## Aclaración de paridad del editor de duración
+
+Astra contrastó finishDurationEdit en web/session/session-view.js: entrada inválida
+cierra el editor, restaura el valor previo, devuelve foco local cuando corresponde
+y muestra aviso temporal. La aserción B1 de GestureChecks que exigía mantenerlo
+abierto era incorrecta. Sesión tiene autorización exclusiva para corregir esa
+aserción en verification/swift/GestureChecks.swift junto con UI/fixture propios,
+conservando validación de cierre/valor/aviso y casos Enter/Escape. No se acepta
+eliminar cobertura ni permitir indistintamente ambas conductas. Invalidación:
+swift-session y consumidores de SessionUI según selector; demás verdes vigentes
+se conservan. El portado Metal sigue sujeto a revisión de los 16 pares PNG.
