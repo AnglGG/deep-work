@@ -8,7 +8,8 @@ final class HistoryRow: NSView {
     let kindMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     var titleHeight: CGFloat = 20
     var noteHeight: CGFloat = 0
-    var hasDetails: Bool { record.result?.isEmpty == false || record.quality != nil }
+    var noteText: String? { record.result?.isEmpty == false ? record.result : record.reviewDraft }
+    var hasDetails: Bool { noteText?.isEmpty == false || record.quality != nil }
     var rowHeight: CGFloat { 112 + titleHeight - 20 + (hasDetails ? 28 : 0) + noteHeight }
     func prepare(width: CGFloat) -> CGFloat {
         let title = subviews.first { $0.identifier?.rawValue == "title" } as! NSTextField
@@ -48,7 +49,7 @@ final class HistoryRow: NSView {
         }
         if expanded {
             let quality = [1: "Dispersa", 2: "A ratos", 3: "Profunda"][record.quality ?? 0]
-            let note = HistoryStyle.label([record.result, quality.map { "Valoración anterior: " + $0 }].compactMap { $0 }.joined(separator: "\n"), dark: dark)
+            let note = HistoryStyle.label([noteText, quality.map { "Valoración anterior: " + $0 }].compactMap { $0 }.joined(separator: "\n"), dark: dark)
             note.maximumNumberOfLines = 0; note.lineBreakMode = .byWordWrapping; note.cell?.wraps = true; note.cell?.isScrollable = false; note.identifier = NSUserInterfaceItemIdentifier("note"); addSubview(note)
         }
     }

@@ -21,16 +21,20 @@ Ventana compartida con otros frentes; no atribuye consumo individual.
   También se pueden editar tramos cerrados del activo sin cambiar su fase.
 - Punto de guardado: `HistoryCommands.commit` aplica la mutación al dueño;
   `HistoryCommands.undo` y `HistoryCommands.undoActive` aplican la inversa.
-  Los tres usan transacción del dueño, no un almacén propio. Los fallos restauran
+  Los tres usan `owner.historyTransaction` durable del dueño, no un almacén propio. Los fallos restauran
   memoria y no anuncian éxito. Antes/después completos se conservan en el recibo.
 - `HistoryChange {operation,before,after,segmentIndex}` notifica después del acuse.
   Su callback es para UI/coordinación; **no es una cola durable** ni prueba de
-  sincronización Calendario. Integrador conecta transacción histórica común.
+  sincronización Calendario. El callback solo despierta UI/reconciliador serial; B3 drena el journal por ID.
 - Progress deriva siete días por fecha local de cierre/tipo (incluye activo en
   hoy), objetivos normalizados por hoy/7/30 días, porcentajes, objetivos recientes,
   meta diaria 30–600 minutos y exportación JSON versión 1. No cachea registros.
-  `ProgressController(reading:storage:calendar:now:)` recibe
+  `ProgressController(reading:storage:exporter:calendar:now:)` recibe
   `CompatibleDocument.progressSettings()`; solo escribe dailyGoalMin/objectivePeriod.
+  Composition B3 obtiene `exporter = document.sessions()` del MISMO documento y
+  lo inyecta como SessionRecordExporting. Shell recibe capacidades y vistas, sin
+  abrir documentos ni importar Infrastructure. Exportar sin puerto falla de forma
+  visible y no produce éxito ni datos parciales.
 - `ProgressExportDestination.write(_:suggestedName:)` permite adaptador de Shell
   y errores de escritura. `DirectoryProgressExport(directory:)` escribe atómicamente
   `deep-work.json` solo en la ruta inyectada. Los fixtures no abren diálogos.
@@ -108,17 +112,52 @@ El host de referencia solo aporta fondo/rectángulos reservados; no simula naveg
   Cada run registra app inactiva y cero ventanas visibles. Compilación dirigida
   previa retorno 0; estas pasadas locales aún no son recibo de entrega.
 
-## Límites pendientes de integración
+## Conexión durable y evidencia vigente
 
-Astra ha encargado retención opaca de atributos antiguos, mutación histórica y
-cola durable atómica/replay/ack. Hasta conectar su contrato no se acredita
-borrar→reinicio→ledger ni exportación íntegra de atributos desconocidos. La UI y
-sus comandos no escribirán campos de Calendario para suplir esa capacidad.
+Lote común 46fb781 + 6e846f7 + 9fcd3a2 aplicado (locales 7c20a51, fc14b0c,
+120dec9). Parche calendar-ui 13f1c162 aplicado como 803176d; sin edición propia
+sobre esos archivos. Se mantienen enlaces runtime a recibos originales de base,
+tooling y calendario, sin modificar sus informes.
+
+- commit utiliza before real de activo/saved; undo lee el registro actual del dueño
+  (nil tras borrar); undoActive usa current validado. Operaciones edit/delete/undo/
+  editSegment/deleteSegment y segmentIndex llegan al journal. Callback después del
+  retorno, nunca como acreditación de efectos externos.
+- FixtureStore implementa SessionHistoryStorage y delega commitHistory con los TRES
+  argumentos, incluido expectedBefore; no elude la precondición bajo lock.
+- Notas modifican result/reviewDraft tipados juntos; vaciar y reiniciar no resucita
+  texto antiguo; undo restaura ambos. Historial muestra fallback reviewDraft legacy.
+- Export usa exclusivamente el puerto SessionRecordExporting, conservando extras
+  opacos de registro/tramos y campos de Calendario. No serializa wrappers internos.
+- `build/b2-history-local-run-8`: 103 checks verdes tras conexión durable.
+- `verification/runtime/20261024-222832-325267-af7c6530`: 414 checks verdes,
+  unit 224 (13.40 s), Progress 16 (21.75 s), adaptador común HistoryPersistence 70
+  (17.38 s), Historial 104 (46.54 s); total 97.30 s. Añade reapertura en proceso
+  independiente sin callback, journal antes/después completo, export legacy, fallo
+  con journal inalterado y reinicio tras vaciar nota.
+- Única ampliación posterior: falta de puerto de exportación debe fallar desde el
+  control real sin archivo parcial. Repetidos solo unit + swift-history en
+  `verification/runtime/20261024-223039-411683-4bf40fec`: 224 + 105 checks verdes,
+  37.76 s. Progress/HistoryPersistence conservan su evidencia previa aplicable.
+- Revisión directa de capturas de ambas pasadas: claro/oscuro, ambos tamaños,
+  reposo/día/objetivos, vacío, detalles, guardado fallido, borrar/fallos/undo y
+  opciones. Se desplazó el fixture de detalles para incluir la nota en el viewport.
+  Barras con esquinas redondeadas y texto nativo sin engrosado oscuro adicional.
+  La métrica de diferencia no acredita paridad por sí sola; chrome de Shell queda
+  fuera del host, con pequeñas diferencias propias de rasterización/control nativo.
+
+## Límites de integración
+
+Queda a B3 conectar wake + replay serial del journal al ledger de Calendario y
+ack tras compensación durable. Este frente acredita borrar→reinicio→journal,
+**no borrar→reinicio→ledger/servicio real**. No modifica campos de Calendario para
+suplir esa conexión. La semántica de replay/ack del puerto está cubierta por el
+harness compartido; la política y efectos pertenecen a Calendario.
 
 Servicios reales, VoiceOver, foco humano, animación visible y equivalencia exacta
 de rasterización no quedan acreditados por las ventanas ocultas. No se ha cambiado
 arranque legacy, instalado, hecho push/PR, abierto la app instalada ni medido CPU
 ni energía durante builds/suites. No hay subdelegación de este frente.
 
-El cierre final, runs vigentes, revisión PNG y medición se añadirán aquí una vez
-recibido y verificado el contrato común.
+La puerta final por impacto y medición se registrarán después del recibo común
+en curso, conservando verdes aplicables mediante el runner.

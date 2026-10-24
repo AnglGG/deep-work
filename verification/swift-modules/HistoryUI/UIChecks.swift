@@ -11,7 +11,7 @@ func uiChecks(_ root: URL, _ checks: Checks) throws {
             let store = try FixtureStore(directory), clock = Clock(), settings = Settings(directory)
             let sessions = try makeSessions(storage: store, clock: clock)
             let history = try makeSessionHistory(reading: sessions)
-            let progress = ProgressController(reading: sessions, storage: settings, now: { Date(timeIntervalSince1970: clock.now / 1000) })
+            let progress = ProgressController(reading: sessions, storage: settings, exporter: store, now: { Date(timeIntervalSince1970: clock.now / 1000) })
             let screen = HistoryScreen(reading: sessions, commands: history, progress: progress, dark: dark,
                 exportDestination: DirectoryProgressExport(directory: directory))
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
@@ -37,6 +37,8 @@ func uiChecks(_ root: URL, _ checks: Checks) throws {
             try click(screen, "editor-save")
             try checks.expect(name + " save handler commits note and objective", sessions.records()[0].result == "Nota guardada" && sessions.records()[0].objective == "Revisar entrega")
             try click(screen, "details-" + id)
+            if let row = find(screen, "delete-" + id)?.superview,
+               let note = row.subviews.first(where: { $0.identifier?.rawValue == "note" }) { note.scrollToVisible(note.bounds) }
             try snapshot(screen, root.appendingPathComponent(name + "-details.png"))
             let total = try progress.snapshot().totalMs
             store.fails = true

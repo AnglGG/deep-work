@@ -3,11 +3,12 @@ import Foundation
 public final class ProgressController {
     let reading: any ProgressSessionsReading
     let storage: any ProgressStorage
+    let exporter: (any ProgressRecordExporting)?
     let now: () -> Date
     let calendar: Calendar
     public init(reading: any ProgressSessionsReading, storage: any ProgressStorage,
-                calendar: Calendar = .current, now: @escaping () -> Date = Date.init) {
-        self.reading = reading; self.storage = storage; self.calendar = calendar; self.now = now
+                exporter: (any ProgressRecordExporting)? = nil, calendar: Calendar = .current, now: @escaping () -> Date = Date.init) {
+        self.reading = reading; self.storage = storage; self.exporter = exporter; self.calendar = calendar; self.now = now
     }
     public func snapshot() throws -> ProgressSnapshot {
         let settings = try storage.load()
@@ -30,7 +31,8 @@ public final class ProgressController {
         try storage.apply(ProgressPatch(["objectivePeriod": .string(period)]))
     }
     public func export(to destination: any ProgressExportDestination) throws {
-        try destination.write(ProgressExport.data(records: reading.records(), now: now()), suggestedName: "deep-work.json")
+        guard let exporter else { throw ProgressFailure.exporterRequired }
+        try destination.write(ProgressExport.data(records: reading.records(), exporter: exporter, now: now()), suggestedName: "deep-work.json")
     }
     public func recentObjectives() -> [String] {
         var seen = Set<String>()
@@ -44,4 +46,4 @@ public final class ProgressController {
         }
     }
 }
-public enum ProgressFailure: Error { case invalidPeriod }
+public enum ProgressFailure: Error { case invalidPeriod, exporterRequired }

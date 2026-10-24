@@ -9,7 +9,7 @@ func sideEffectUIChecks(_ root: URL, _ checks: Checks) throws {
     let sessions = try makeSessions(storage: store, clock: clock)
     try seed(sessions, clock: clock, count: 1)
     let commands = try makeSessionHistory(reading: sessions)
-    let progress = ProgressController(reading: sessions, storage: settings)
+    let progress = ProgressController(reading: sessions, storage: settings, exporter: store)
     let blocked = directory.appendingPathComponent("blocked-export")
     try Data("fixture".utf8).write(to: blocked)
     var notice = "", hostUndo: (() -> Void)?, changes = 0
@@ -41,5 +41,12 @@ func sideEffectUIChecks(_ root: URL, _ checks: Checks) throws {
     let row = find(screen, "delete-" + id)!.superview!
     let note = row.subviews.first { $0.identifier?.rawValue == "note" } as! NSTextField
     try checks.expect("Expanded long notes allocate full wrapping height", note.stringValue == longNote && note.maximumNumberOfLines == 0 && note.frame.height > 48)
+    notice = ""
+    let missingPort = HistoryScreen(reading: sessions, commands: commands,
+        progress: ProgressController(reading: sessions, storage: settings),
+        exportDestination: DirectoryProgressExport(directory: directory), notice: { text, _ in notice = text })
+    window.contentView = missingPort; missingPort.layoutSubtreeIfNeeded()
+    try click(missingPort, "history-options"); try click(missingPort, "history-export")
+    try checks.expect("Missing export port reports failure without partial success", !notice.isEmpty && !FileManager.default.fileExists(atPath: directory.appendingPathComponent("deep-work.json").path))
     try checks.expect("Host callback fixture remains hidden and inactive", !window.isVisible && !NSApp.isActive)
 }

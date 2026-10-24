@@ -41,10 +41,15 @@ final class HistoryChart: NSView {
         for (index, day) in days.enumerated() {
             let x = CGFloat(index) * (width + 14), barWidth = min(width, 28)
             let deep = max(0, day.deepMs / maximum * 110), shallow = max(0, day.shallowMs / maximum * 110)
+            NSGraphicsContext.saveGraphicsState()
+            let total = max(2, deep + shallow)
+            let bar = NSRect(x: x + (width - barWidth) / 2, y: 110 - total, width: barWidth, height: total + 3)
+            NSBezierPath(roundedRect: bar, xRadius: 3, yRadius: 3).addClip()
             HistoryStyle.foreground(dark).withAlphaComponent(day.totalMs > 0 ? 1 : 0.12).setFill()
             NSRect(x: x + (width - barWidth) / 2, y: 110 - max(2, deep), width: barWidth, height: max(2, deep)).fill()
             HistoryStyle.color(dark ? 0.394 : 0.640).setFill()
             NSRect(x: x + (width - barWidth) / 2, y: 110 - deep - shallow, width: barWidth, height: shallow).fill()
+            NSGraphicsContext.restoreGraphicsState()
             let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es"); formatter.dateFormat = "EEEEE"
             let text = formatter.string(from: day.date) as NSString
             text.draw(at: NSPoint(x: x + width / 2 - 3, y: 117), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: index == 6 ? HistoryStyle.foreground(dark) : HistoryStyle.muted(dark)])

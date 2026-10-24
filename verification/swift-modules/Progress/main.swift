@@ -10,7 +10,7 @@ do {
     let sessions = try makeSessions(storage: store, clock: clock)
     try seed(sessions, clock: clock)
     let date = { Date(timeIntervalSince1970: clock.now / 1000) }
-    let progress = ProgressController(reading: sessions, storage: settings, now: date)
+    let progress = ProgressController(reading: sessions, storage: settings, exporter: store, now: date)
     let week = try progress.snapshot()
     try checks.expect("Seven days derive saved totals and both kinds", week.days.count == 7 && week.totalMs == 1200000 && week.days.last?.deepMs == 600000 && week.days.last?.shallowMs == 600000)
     try checks.expect("Objectives derive percentages without owning records", week.objectives.count == 2 && week.objectives.allSatisfy { $0.percent == 50 })

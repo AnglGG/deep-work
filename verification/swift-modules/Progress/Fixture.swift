@@ -4,13 +4,18 @@ import Contracts
 import Infrastructure
 
 final class Clock: SessionClock { var now = 1792832400000.0 }
-final class FixtureStore: SessionStorage {
-    let underlying: any SessionStorage
+final class FixtureStore: SessionHistoryStorage, SessionRecordExporting {
+    let underlying: CompatibleSessionStore
     var fails = false
     init(_ root: URL) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         underlying = CompatibleDocument.open(directory: root).sessions()
     }
+    func commitHistory(_ archive: SessionsArchive, mutation: SessionHistoryMutation, expectedBefore: SessionRecord?) throws {
+        if fails { throw CocoaError(.fileWriteNoPermission) }
+        try underlying.commitHistory(archive, mutation: mutation, expectedBefore: expectedBefore)
+    }
+    func exportSessionRecords(_ records: [SessionRecord]) throws -> Data { try underlying.exportSessionRecords(records) }
     func load() throws -> SessionsArchive { try underlying.load() }
     func save(_ archive: SessionsArchive) throws {
         if fails { throw CocoaError(.fileWriteNoPermission) }

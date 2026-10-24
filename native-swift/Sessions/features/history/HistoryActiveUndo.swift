@@ -9,7 +9,8 @@ extension HistoryCommands {
         for index in restored.segments?.indices ?? 0..<0 {
             restored.segments?[index].calendarSync = current.segments?[index].calendarSync
         }
-        try owner.transaction { owner.active = restored }
+        try owner.historyTransaction(operation: .undo, recordID: current.id, before: current,
+            segmentIndex: receipt.change.segmentIndex) { owner.active = restored }
         let change = HistoryChange(operation: .restore, before: current, after: restored,
                                    segmentIndex: receipt.change.segmentIndex)
         changed(change)

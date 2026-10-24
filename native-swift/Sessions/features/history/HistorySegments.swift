@@ -26,14 +26,14 @@ extension HistoryCommands {
         record.elapsedMs += record.segments![index].elapsedMs - previous
         record.objective = String(objective.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
         HistoryComparison.updateBounds(&record)
-        return try commit(index: position, after: record, segment: index)
+        return try commit(index: position, after: record, segment: index, operation: .editSegment)
     }
     func deleteSegment(id: String, index: Int, expected: SessionRecord) throws -> HistoryReceipt {
         var (position, record) = try segmentRecord(id, index, expected)
         record.elapsedMs = max(0, record.elapsedMs - record.segments![index].elapsedMs)
         record.segments?[index].removed = true
         HistoryComparison.updateBounds(&record)
-        return try commit(index: position, after: record, segment: index)
+        return try commit(index: position, after: record, segment: index, operation: .deleteSegment)
     }
 }
 enum HistoryComparison {
