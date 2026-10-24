@@ -1,0 +1,62 @@
+import AppKit
+
+// Session hosts this surface and maps PreparedCalendarStart to its prepared commands.
+public final class CalendarPreparationView:NSView {
+    let controller:CalendarController,style:CalendarStyle
+    let onDuration:(Int)->Void,onStart:(PreparedCalendarStart)throws->Void
+    var controls:[CalendarButton]=[],confirmMove=false,message=""
+    public override var isFlipped:Bool{true}
+    public init(controller:CalendarController,dark:Bool=false,onDuration:@escaping(Int)->Void,
+                onStart:@escaping(PreparedCalendarStart)throws->Void) {
+        self.controller=controller;style=CalendarStyle(dark:dark);self.onDuration=onDuration;self.onStart=onStart
+        super.init(frame:NSRect(x:0,y:0,width:340,height:150))
+        for (title,action) in [("Empezar bloque",0),("Descartar",1),("Duración libre",2),("Ajustar",3),("Mover siguiente",4),("Deshacer",5)] {
+            let button=CalendarButton(title){[weak self] in self?.act(action)};button.style=style;controls.append(button);addSubview(button)
+        }
+        controls[0].emphasized=true;controls[1].title="×"
+        for index in [1,2,3,4,5]{controls[index].plain=true}
+        render()
+    }
+    required init?(coder:NSCoder){fatalError()}
+    public func render(){
+        controls[0].isEnabled=controller.preparedEvent != nil && !controller.isSessionActive
+        controls[3].isHidden=controller.overlappingEvent(minutes:controller.durationMinutes)==nil
+        controls[4].isHidden=controls[3].isHidden
+        if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event) { controls[3].title="Ajustar a \(minutes)" }
+        controls[5].isHidden = !controller.canUndoOverlap
+        needsDisplay=true
+    }
+    func act(_ action:Int){
+        do{
+            switch action {
+            case 0:if let event=controller.preparedEvent{try onStart(controller.prepareStart(event))}
+            case 1:controller.dismissPreparation()
+            case 2:controller.detachDuration()
+            case 3:if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event){onDuration(minutes)}
+            case 4:
+                if !confirmMove{confirmMove=true;controls[4].title="Confirmar mover";message="Solo se moverá esta ocurrencia, conservando su duración."}
+                else if let event=controller.overlappingEvent(minutes:controller.durationMinutes){try controller.moveFollowing(event,to:controller.followingStart(minutes:controller.durationMinutes),confirmed:true);confirmMove=false;controls[4].title="Mover siguiente"}
+            case 5:try controller.undoMoveFollowing()
+            default:break
+            }
+        }catch{message=error.localizedDescription}
+        render()
+    }
+    public override func layout(){
+        super.layout();let width=bounds.width
+        controls[0].frame=NSRect(x:0,y:88,width:width,height:42)
+        controls[1].frame=NSRect(x:width-28,y:0,width:28,height:28)
+        controls[2].frame=NSRect(x:0,y:32,width:110,height:24)
+        controls[3].frame=NSRect(x:0,y:58,width:110,height:24)
+        controls[4].frame=NSRect(x:114,y:58,width:width-114,height:24)
+        controls[5].frame=NSRect(x:width-90,y:32,width:90,height:24)
+    }
+
+    public override func draw(_ dirtyRect:NSRect){
+        style.soft.setFill();NSBezierPath(roundedRect:NSRect(x:0,y:0,width:bounds.width,height:28),xRadius:8,yRadius:8).fill()
+        let format=DateFormatter();format.dateFormat="HH:mm"
+        let end=controller.preparedEvent.flatMap{CalendarDates.parse($0.end)}.map(format.string) ?? "—"
+        style.text("🎯 Bloque del calendario · hasta "+end,in:NSRect(x:12,y:6,width:bounds.width-46,height:18),size:11)
+        style.text(message.isEmpty ? controller.queryText(controller.upcoming):message,in:NSRect(x:0,y:134,width:bounds.width,height:16),size:11,color:style.muted)
+    }
+}

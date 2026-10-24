@@ -1,0 +1,44 @@
+import AppKit
+
+extension CalendarScreen {
+    func openEditor(_ event: CalendarEvent?, segment: CalendarSegmentEntry? = nil, draft: CalendarEvent? = nil) {
+        editor?.removeFromSuperview(); selected = event; selectedSegment = segment
+        let view = CalendarEditor(screen:self,event:event,draft:draft); editor = view; addSubview(view); render()
+        window?.makeFirstResponder(view.title)
+    }
+}
+extension CalendarEditor {
+    func save() {
+        guard let screen else{return}
+        do {
+            let a = CalendarDates.text(start.dateValue), b = CalendarDates.text(end.dateValue)
+            if let segment = screen.selectedSegment { try screen.controller.editSegment(segment,title:title.stringValue,start:a,end:b) }
+            else if let event, event.ownedWithoutGuests, event.title != title.stringValue || event.start != a || event.end != b { _ = try screen.controller.edit(event,title:title.stringValue,start:a,end:b) }
+            else if event == nil { _ = try screen.controller.create(title:title.stringValue,start:a,end:b) }
+            if let event, screen.selectedSegment == nil {
+                try screen.controller.updatePlan(event,priority:priority.state == .on,expectation:expectation.stringValue)
+                if !screen.controller.isSessionActive { try screen.controller.setKind(["deep","shallow","hidden"][max(0,kind.indexOfSelectedItem)],event:event) }
+            }
+            screen.closeEditor()
+        } catch { message=error.localizedDescription; needsDisplay=true; screen.render() }
+    }
+    func remove() {
+        guard let screen, let event else{return}
+        if !deleting { deleting=true; controls[2].title="Confirmar"; message="Confirma eliminar este bloque. Después puedes deshacer."; needsDisplay=true; return }
+        do {
+            if let segment=screen.selectedSegment { try screen.controller.editSegment(segment,title:event.title,start:event.start,end:event.end,deleting:true) }
+            else { try screen.controller.delete(event) }
+            screen.closeEditor()
+        } catch { message=error.localizedDescription; needsDisplay=true; screen.render() }
+    }
+    func startBlock() {
+        guard let screen, let event else{return}
+        do { try screen.onStart(screen.controller.prepareStart(event,fromSchedule:true)); screen.closeEditor() }
+        catch { message=error.localizedDescription; needsDisplay=true }
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { screen?.closeEditor(); return }
+        if event.modifierFlags.contains(.command), event.keyCode == 36 { save(); return }
+        super.keyDown(with:event)
+    }
+}

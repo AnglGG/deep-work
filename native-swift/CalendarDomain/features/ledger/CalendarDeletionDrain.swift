@@ -1,0 +1,56 @@
+import Foundation
+
+extension CalendarController {
+    func drainDeletions() throws {
+        for raw in try deletions.loadDeletions() {
+            let record = try deletionRecord(raw), operationID = raw.object["calendarOperationID"]?.string
+            for item in ledgerItems(record) {
+                guard item.fields["calendarDeleted"] != .bool(true), item.fields["calendarEvent"] != nil || item.fields["calendarPending"] == .bool(true) else { continue }
+                if let conflict = item.fields["calendarConflict"]?.string { throw CalendarFailure.conflict(conflict) }
+                let desired = desiredEvent(item)
+                do {
+                    if let current = try findLedgerEvent(item, desired: desired) {
+                        try validateLedger(current, item: item, desired: desired)
+                        if var plan = plannedEvent(item) {
+                            plan.eventID = current.eventID; plan.externalID = current.externalID
+                            _ = try service.save(plan, replacing: current)
+                        } else { try service.delete(current) }
+                    }
+                    try patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])
+                } catch let error as CalendarFailure {
+                    if case .conflict = error { try patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(error.localizedDescription)]) }
+                    throw error
+                }
+            }
+            try deletions.saveDeletions(deletions.loadDeletions().filter { value in
+                operationID.map { value.object["calendarOperationID"]?.string != $0 } ?? (value.object["id"]?.string != record.id)
+            })
+        }
+    }
+    func patchDeletion(recordID: String, operationID: String? = nil, index: Int?, values: [String: StoredValue], removing: Set<String> = []) throws {
+        var queue = try deletions.loadDeletions()
+        guard let offset = queue.firstIndex(where: { $0.object["id"]?.string == recordID && (operationID == nil || $0.object["calendarOperationID"]?.string == operationID) }) else { return }
+        var record = queue[offset].object
+        if let index, case .array(var segments) = record["segments"], segments.indices.contains(index) {
+            var segment = segments[index].object
+            for key in removing { segment.removeValue(forKey:key) }; segment.merge(values) { _,new in new }
+            segments[index] = .object(segment); record["segments"] = .array(segments)
+        } else {
+            for key in removing { record.removeValue(forKey:key) }; record.merge(values) { _,new in new }
+        }
+        queue[offset] = .object(record); try deletions.saveDeletions(queue)
+    }
+    func resolveDeletionConflict(_ conflict: CalendarSyncConflict, keepCalendar: Bool) throws {
+        guard let raw = try deletions.loadDeletions().first(where: { $0.object["id"]?.string == conflict.sessionID && (conflict.operationID == nil || $0.object["calendarOperationID"]?.string == conflict.operationID) }),
+              let item = ledgerItems(try deletionRecord(raw)).first(where: { $0.index == conflict.index }),
+              let event = try findLedgerEvent(item, desired: desiredEvent(item)) else { throw CalendarFailure.conflict("El evento ya no está disponible.") }
+        if !keepCalendar, plannedEvent(item) != nil {
+            try patchDeletion(recordID:conflict.sessionID,operationID:conflict.operationID,index:nil,
+                values:["plannedEvent":try JSONDecoder().decode(StoredValue.self,from:JSONEncoder().encode(event))])
+        }
+        let ref = reference(event, separate: item.fields["calendarEvent"]?.object["separate"]?.string == "true")
+        let value = try JSONDecoder().decode(StoredValue.self, from: JSONEncoder().encode(ref))
+        try patchDeletion(recordID: conflict.sessionID, operationID: conflict.operationID, index: conflict.index,
+            values: ["calendarEvent": value, "calendarDeleted": .bool(keepCalendar)], removing: ["calendarConflict", "calendarAttempt"])
+    }
+}

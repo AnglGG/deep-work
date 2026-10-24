@@ -1,0 +1,26 @@
+{
+  "name": "CalendarUI",
+  "owner": "calendar",
+  "state": "presentation drafts and local interactions",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "verification"
+  ],
+  "dependencies": [
+    "CalendarDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-calendar-ui",
+    "harness": "verification/swift-modules/CalendarUI",
+    "runner": "module",
+    "visual": true
+  }
+}

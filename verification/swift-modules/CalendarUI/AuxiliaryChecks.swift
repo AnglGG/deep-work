@@ -1,0 +1,32 @@
+import AppKit
+import Sessions
+import CalendarDomain
+@testable import CalendarUI
+
+func auxiliaryChecks(_ root:URL,_ checks:Checks)throws{
+    for dark in [false,true]{for width in [560,420]{
+        let settings=MemorySettings(),service=Service(),clock=Clock(),sessions=try makeSessions(storage:MemorySessions(),clock:Clock())
+        let first=event(),next=event("Daily — Cutmax",offset:2700,minutes:30)
+        service.events=[first,next];let calendar=try controller(settings,service,sessions,clock);calendar.refresh()
+        var prepared:PreparedCalendarStart?,duration=0
+        let preparation=CalendarPreparationView(controller:calendar,dark:dark,onDuration:{duration=$0},onStart:{prepared=$0})
+        preparation.frame.size.width=CGFloat(width-64)
+        let agenda=CalendarAgendaView(controller:calendar,dark:dark,onStart:{prepared=$0});agenda.frame.size.width=CGFloat(width-64)
+        let host=NSView(frame:NSRect(x:0,y:0,width:width,height:width==560 ? 660:520))
+        host.wantsLayer=true;host.layer?.backgroundColor=CalendarStyle(dark:dark).background.cgColor
+        let window=NSWindow(contentRect:host.bounds,styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed=false;window.contentView=host;window.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
+        preparation.frame.origin=NSPoint(x:32,y:host.bounds.height-200);agenda.frame.origin=NSPoint(x:32,y:32)
+        host.addSubview(preparation);host.addSubview(agenda)
+        preparation.controls[3].performClick(nil)
+        try checks.check("Preparation adjusts using five-minute margin",duration==40)
+        preparation.controls[0].performClick(nil)
+        try checks.check("Preparation delivers revalidated normalized plan",prepared?.minutes==90 && prepared?.plannedEvent.occurrenceKey==first.occurrenceKey)
+        agenda.rows[0].kind.selectItem(at:1);agenda.rows[0].classify()
+        try checks.check("Agenda native classification intent persists",calendar.workKind(first)=="shallow")
+        agenda.refreshButton.performClick(nil)
+        try checks.check("Agenda refresh retains independent ready state",calendar.agenda.status=="ready" && agenda.rows.count==2)
+        try snapshot(host,root.appendingPathComponent("\(dark ? "dark":"light")-\(width)-preparation-agenda.png"))
+        try checks.check("Auxiliary surfaces remain hidden",!window.isVisible && !NSApp.isActive)
+    }}
+}

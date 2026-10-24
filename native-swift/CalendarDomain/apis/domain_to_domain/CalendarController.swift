@@ -1,0 +1,56 @@
+import Foundation
+
+public final class CalendarController {
+    let storage: any CalendarSettingsStorage
+    let service: any CalendarService
+    let reading: any SessionsReading
+    let metadata: any SessionCalendarMetadata
+    let deletions: any CalendarDeletionStorage
+    let clock: () -> Date
+    public let segmentEditing: (any CalendarSegmentEditing)?
+    public internal(set) var settings: CalendarSettings
+    public internal(set) var calendars: [CalendarOption] = []
+    public internal(set) var upcoming = CalendarQuery(), agenda = CalendarQuery(), schedule = CalendarQuery()
+    public internal(set) var syncError = "", conflict: CalendarEditConflict?
+    public internal(set) var range: CalendarRange
+    public internal(set) var week = false
+    public var onChange: (CalendarChange) -> Void = { _ in }
+    var dismissed: Set<String> = [], detached: String?, lastPreparation: CalendarEvent?
+    var previousObjective = "", preparedKey: String?, preparedTitle = ""
+    var undoReceipt: CalendarUndo?, overlapUndo: CalendarUndo?, overlapExpiry: Date?
+    public var permission: CalendarPermission { service.permission }
+    @inline(never) public var isSessionActive: Bool { reading.snapshot().active != nil }
+    public var canUndo: Bool { undoReceipt != nil }
+    public init(storage: any CalendarSettingsStorage, deletions: any CalendarDeletionStorage,
+                service: any CalendarService, reading: any SessionsReading, metadata: any SessionCalendarMetadata,
+                segmentEditing: (any CalendarSegmentEditing)? = nil, clock: @escaping () -> Date = Date.init) throws {
+        self.storage = storage; self.deletions = deletions; self.service = service
+        self.reading = reading; self.metadata = metadata; self.segmentEditing = segmentEditing; self.clock = clock
+        settings = CalendarSettings(try storage.load()); range = CalendarDates.range(clock())
+        service.onChange = { [weak self] reason in self?.handleChange(reason) }
+    }
+    func persist(_ patch: SettingsPatch) throws {
+        try storage.apply(patch); settings = CalendarSettings(try storage.load()); onChange(.selection)
+    }
+    public func configure(enabled: Bool, destination: String? = nil, visibleIDs: [String]? = nil) throws {
+        var values: [String: StoredValue] = ["calendarEnabled": .bool(enabled)]
+        if let destination { values["calendarID"] = .string(destination) }
+        if let visibleIDs { values["calendarVisibleIDs"] = .array(Array(Set(visibleIDs)).sorted().map(StoredValue.string)) }
+        try persist(SettingsPatch(values))
+    }
+    public func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) {
+        service.requestPermission(completion)
+    }
+    public func setKind(_ kind: String, event: CalendarEvent) throws {
+        guard !isSessionActive else { throw CalendarFailure.invalid("Termina la sesión actual para cambiar su clasificación.") }
+        guard ["deep", "shallow", "hidden"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
+        var next = settings.overrides; next[overrideKey(event)] = kind
+        try persist(SettingsPatch(["calendarOverrides": .object(next.mapValues(StoredValue.string))]))
+    }
+    public func setRange(_ date: Date, week: Bool, wide: Bool = true) {
+        self.week = week && wide; range = CalendarDates.range(date, week: self.week)
+    }
+    public func shiftRange(_ count: Int) {
+        setRange(Calendar.current.date(byAdding: .day, value: count * (week ? 7 : 1), to: range.start)!, week: week)
+    }
+}

@@ -1,0 +1,65 @@
+import AppKit
+
+final class CalendarTimeline: NSView {
+    weak var screen: CalendarScreen?
+    var selection: NSRect?, anchor: NSPoint?, dayIndex = 0
+    var nodes: [CalendarEventControl] = []
+    override var isFlipped: Bool { true }
+    var header: CGFloat { screen?.controller.week == true ? 28 : 50 }
+    var dayWidth: CGFloat { (bounds.width-42)/CGFloat(screen?.controller.week == true ? 7:1) }
+    func reload() {
+        guard let screen else{return}
+        nodes.forEach { $0.removeFromSuperview() }; nodes=[]
+        let controller=screen.controller, plans=controller.plans()
+        var planned=plans.map(\.event)
+        planned += controller.schedule.events.filter { event in !event.isSegment && !planned.contains(where:{$0.planKey==event.planKey}) }
+        let actual=controller.segments
+        for day in 0..<(controller.week ? 7:1) {
+            let date=Calendar.current.date(byAdding:.day,value:day,to:controller.range.start)!
+            let end=Calendar.current.date(byAdding:.day,value:1,to:date)!
+            let entries=planned.map { ($0,nil as CalendarSegmentEntry?) } + actual.map { ($0.event,Optional($0)) }
+            let matching=entries.filter { (CalendarDates.parse($0.0.end) ?? .distantPast)>date && (CalendarDates.parse($0.0.start) ?? .distantFuture)<end }
+            let groups=controller.week ? [matching]:[matching.filter{$0.1==nil},matching.filter{$0.1 != nil}]
+            for (column,group) in groups.enumerated() {
+                for placed in CalendarLanes.layout(group.map(\.0)) {
+                    let event=placed.event, segment=group.first{$0.0.eventID==event.eventID}?.1
+                    let node=CalendarEventControl(event:event,segment:segment,screen:screen)
+                    let start=max(date,CalendarDates.parse(event.start) ?? date), finish=min(end,CalendarDates.parse(event.end) ?? end)
+                    let minute=Calendar.current.dateComponents([.hour,.minute],from:start)
+                    let y=header+(CGFloat(minute.hour ?? 0)+CGFloat(minute.minute ?? 0)/60)*64
+                    let columns:CGFloat=controller.week ? 1:2, unit=dayWidth/columns
+                    node.frame=NSRect(x:42+CGFloat(day)*dayWidth+(CGFloat(column)+CGFloat(placed.lane)/CGFloat(placed.count))*unit+2,
+                        y:y,width:unit/CGFloat(placed.count)-4,height:max(28,finish.timeIntervalSince(start)/3600*64))
+                    nodes.append(node); addSubview(node)
+                }
+            }
+        }
+        needsDisplay=true
+    }
+    override func draw(_ dirtyRect:NSRect) {
+        guard let screen else{return}; let style=screen.style, controller=screen.controller
+        style.line.setStroke()
+        for hour in 0...24 {
+            style.line.setStroke();let y=header+CGFloat(hour)*64, line=NSBezierPath(); line.move(to:NSPoint(x:42,y:y));line.line(to:NSPoint(x:bounds.width,y:y));line.stroke()
+            if hour<24 { style.text(String(format:"%02d:00",hour),in:NSRect(x:0,y:y-6,width:40,height:17),size:11,color:style.muted) }
+        }
+        let formatter=DateFormatter();formatter.locale=Locale(identifier:"es_ES");formatter.dateFormat="EEE d"
+        for day in 0..<(controller.week ? 7:1) {
+            let x=42+CGFloat(day)*dayWidth, date=Calendar.current.date(byAdding:.day,value:day,to:controller.range.start)!
+            style.text(formatter.string(from:date),in:NSRect(x:x,y:5,width:dayWidth,height:20),centered:true)
+            if !controller.week {
+                for (index,text) in ["Previsto","Realizado"].enumerated(){style.text(text,in:NSRect(x:x+CGFloat(index)*dayWidth/2,y:28,width:dayWidth/2,height:18),color:style.muted,centered:true)}
+            }
+            if Calendar.current.isDateInToday(date) {
+                let now=Date(), minute=Calendar.current.component(.hour,from:now)*60+Calendar.current.component(.minute,from:now)
+                let y=header+CGFloat(minute)/60*64
+                style.foreground.setFill();NSRect(x:x,y:y,width:dayWidth,height:1).fill()
+                NSBezierPath(ovalIn:NSRect(x:x-3,y:y-3,width:7,height:7)).fill()
+                formatter.dateFormat="HH:mm"
+                style.text("Ahora · "+formatter.string(from:now),in:NSRect(x:x+dayWidth-103,y:y<70 ? y+4:y-20,width:99,height:18),size:12)
+                formatter.dateFormat="EEE d"
+            }
+        }
+        if let selection { style.soft.setFill();selection.fill();style.foreground.setStroke();let path=NSBezierPath(rect:selection);path.setLineDash([4,3],count:2,phase:0);path.stroke() }
+    }
+}

@@ -1,0 +1,58 @@
+import Foundation
+
+public struct CalendarPlan: Sendable {
+    public let key: String, event: CalendarEvent, current: CalendarEvent?
+    public let priority: Bool, expectation: String, outcome: String?
+    public let elapsedMs: Double, changedExternally: Bool
+}
+extension CalendarController {
+    public func updatePlan(_ event: CalendarEvent, priority: Bool? = nil, expectation: String? = nil,
+                           outcome: String? = nil, clearOutcome: Bool = false) throws {
+        guard CalendarDates.valid(event), !event.isSegment else { throw CalendarFailure.invalid("Este bloque no permite registrar un resultado.") }
+        guard outcome == nil || ["complete", "partial", "missed"].contains(outcome!) else { throw CalendarFailure.invalid("Elige Completado, Parcial o No hecho.") }
+        guard expectation == nil || expectation!.trimmingCharacters(in: .whitespacesAndNewlines).count <= 180 else {
+            throw CalendarFailure.invalid("Describe el resultado en un máximo de 180 caracteres.")
+        }
+        var plans = settings.plans, value = plans[event.planKey]?.object ?? [:]
+        if value["event"] == nil { value["event"] = try stored(event) }
+        if let priority { value["priority"] = .bool(priority) }
+        if let expectation { value["expectation"] = .string(expectation.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        if outcome != nil || clearOutcome {
+            value["outcome"] = outcome.map(StoredValue.string) ?? .null
+            value["reviewedAt"] = .string(CalendarDates.text(clock()))
+        }
+        plans[event.planKey] = .object(value)
+        try persist(SettingsPatch(["calendarPlans": .object(plans)]))
+    }
+    public func plans(in range: CalendarRange? = nil) -> [CalendarPlan] {
+        let range = range ?? self.range
+        var events = Dictionary(schedule.events.filter { !$0.isSegment && CalendarDates.valid($0) }.map { ($0.planKey, $0) }, uniquingKeysWith: { a,_ in a })
+        for value in settings.plans.values {
+            if let raw = value.object["event"], let event = try? decoded(raw, as: CalendarEvent.self), events[event.planKey] == nil { events[event.planKey] = event }
+        }
+        let records = reading.records() + (reading.snapshot().active.map { [$0] } ?? [])
+        var elapsed: [String: Double] = [:]
+        for record in records.reversed() {
+            guard let raw = record.calendarSync?.values["plannedEvent"], let event = try? eventValue(raw) else { continue }
+            if elapsed[event.planKey] == nil { events[event.planKey] = event }
+            elapsed[event.planKey, default: 0] += record.elapsedMs
+        }
+        return events.values.compactMap { event in
+            guard CalendarDates.valid(event), settings.visibleIDs.contains(event.calendarID), workKind(event) != "hidden",
+                  let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > range.start, start < range.end else { return nil }
+            let value = settings.plans[event.planKey]?.object ?? [:]
+            let current = schedule.events.first { $0.planKey == event.planKey }
+            let changed = current.map { [$0.title, $0.start, $0.end] != [event.title, event.start, event.end] } ?? false
+            return CalendarPlan(key: event.planKey, event: event, current: current, priority: value["priority"] == .bool(true),
+                expectation: value["expectation"]?.string ?? "", outcome: value["outcome"]?.string,
+                elapsedMs: elapsed[event.planKey] ?? 0, changedExternally: changed)
+        }.sorted { $0.event.start < $1.event.start }
+    }
+    public var priorityProgress: (completed: Int, total: Int) {
+        let priorities = plans().filter(\.priority)
+        return (priorities.filter { $0.outcome == "complete" }.count, priorities.count)
+    }
+}
+func eventValue(_ value: CalendarValue) throws -> CalendarEvent {
+    try JSONDecoder().decode(CalendarEvent.self, from: JSONEncoder().encode(value))
+}

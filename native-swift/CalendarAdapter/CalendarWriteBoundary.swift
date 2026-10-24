@@ -1,0 +1,31 @@
+import Foundation
+
+extension EventKitCalendarService {
+    public func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+        guard let start = CalendarDates.parse(fields.start), let end = CalendarDates.parse(fields.end), end >= start,
+              fields.title.count <= 180, !fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CalendarFailure.invalid("Título o intervalo no válido.")
+        }
+        let store = try backend()
+        guard try store.calendars().contains(where: { $0.id == fields.calendarID && $0.writable }) else {
+            throw CalendarFailure.unavailable("El calendario no existe o no permite cambios.")
+        }
+        let current = try expected.map { try revalidated($0, store: store) }
+        return try store.save(fields, replacing: current)
+    }
+    public func delete(_ expected: CalendarEvent) throws {
+        let store = try backend(), current = try revalidated(expected, store: store)
+        guard !current.recurrent else { throw CalendarFailure.invalid("Los eventos recurrentes se eliminan en Calendario de macOS.") }
+        try store.delete(current)
+    }
+    func revalidated(_ expected: CalendarEvent, store: any CalendarBackend) throws -> CalendarEvent {
+        guard let start = CalendarDates.parse(expected.start), let end = CalendarDates.parse(expected.end) else {
+            throw CalendarFailure.invalid("Intervalo no válido.")
+        }
+        let events = try store.read(start: start.addingTimeInterval(-1), end: max(end,start.addingTimeInterval(1)).addingTimeInterval(1), calendarIDs: [expected.calendarID])
+        guard let current = events.first(where: { $0.calendarID == expected.calendarID && $0.occurrenceKey == expected.occurrenceKey }),
+              current.fingerprint == expected.fingerprint else { throw CalendarFailure.conflict("Conflicto: la ocurrencia cambió. Revísala antes de editar.") }
+        guard current.ownedWithoutGuests else { throw CalendarFailure.invalid("Solo lectura: evento ajeno o con invitados.") }
+        return current
+    }
+}
