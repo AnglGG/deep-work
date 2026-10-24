@@ -50,10 +50,21 @@ extension SoundPanel {
         for (index, item) in state.library.enumerated() {
             let row = libraryRows[item.id] ?? YouTubeRow(id: item.id, controller: controller)
             if libraryRows[item.id] == nil { libraryRows[item.id] = row; rows.addSubview(row) }
-            row.update(title: item.title, subtitle: (item.type == "list" ? "Lista" : "Canción") +
+            row.update(title: item.title, subtitle: (item.type == "list" ? "Lista" : "Vídeo") +
                        (item.url == state.youtubeURL ? state.playback.playing ? " · Reproduciendo" : " · En pausa" : ""),
                        active: item.url == state.youtubeURL)
+            row.onEditingChange = { [weak self] in self?.synchronizeEditing() }
+            row.onRemoved = { [weak self] in
+                guard let self else { return }; self.window?.makeFirstResponder(self.editor)
+            }
             row.tagIndex = index
+        }
+        synchronizeEditing()
+    }
+    func synchronizeEditing() {
+        let editing = libraryRows.values.contains { !$0.edit.isHidden }
+        for row in libraryRows.values {
+            for button in [row.select, row.rename, row.remove, row.actions] { button.isEnabled = !editing }
         }
     }
 }

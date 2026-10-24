@@ -8,13 +8,15 @@ import SoundDomain
         pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
         isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     bitmap.size = view.bounds.size
-    view.cacheDisplay(in: view.bounds, to: bitmap)
+    let context = NSGraphicsContext(bitmapImageRep: bitmap)!
+    view.displayIgnoringOpacity(view.bounds, in: context)
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
 }
 @MainActor func visualChecks(_ root: URL, _ view: SoundPanel, _ sound: SoundController, _ player: Player, _ c: Checks, expireUndo: () -> Void) throws {
     for (theme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
         for (size, dimensions) in [("normal", NSSize(width: 560, height: 660)), ("compact", NSSize(width: 420, height: 520))] {
-            view.appearance = NSAppearance(named: appearance); view.frame.size = dimensions
+            view.appearance = NSAppearance(named: appearance)
+            view.window?.setContentSize(dimensions); view.frame.size = dimensions
             try sound.choose(.music); view.refresh()
             try capture(view, root.appendingPathComponent("\(theme)-\(size)-music.png"))
             try c.expect("Music actions do not overlap " + theme + size,
@@ -25,6 +27,11 @@ import SoundDomain
             try capture(view, root.appendingPathComponent("\(theme)-\(size)-empty.png"))
             try sound.add((0..<12).map { "https://youtube.com/playlist?list=PL123456789" + String($0) }.joined(separator: " "))
             try sound.selectSource("list:PL1234567890")
+            player.snapshot.loading = true; sound.refresh()
+            try capture(view, root.appendingPathComponent("\(theme)-\(size)-loading.png"))
+            try c.expect("Loading cancel avoids add " + theme + size,
+                !find(view, "youtube-cancel")!.frame.intersects(find(view, "youtube-save")!.frame))
+            player.snapshot.loading = false
             player.snapshot.playing = true
             player.snapshot.title = "The Theory of Everything — Jóhann Jóhannsson · Cambridge, 1963"
             player.snapshot.playlistTitle = "Bandas sonoras para estudiar · Selección instrumental de cine"

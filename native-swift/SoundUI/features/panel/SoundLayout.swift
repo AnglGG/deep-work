@@ -6,7 +6,8 @@ extension SoundPanel {
         let compact = bounds.height <= 560
         let width: CGFloat = min(250, bounds.width - 32)
         let youtube = state.sound == .youtube, music = state.sound == .music
-        let retryHeight: CGFloat = retry.isHidden ? 0 : 30
+        let loadingHeight: CGFloat = cancel.isHidden ? 0 : 30
+        let retryHeight: CGFloat = (retry.isHidden ? 0 : 30) + loadingHeight
         let libraryHeight = min((compact ? CGFloat(100) : 156) - retryHeight, CGFloat(libraryRows.count) * 54)
         let height: CGFloat = youtube ? (state.library.isEmpty ? 264 + retryHeight : libraryHeight + 310 + retryHeight) : music ? 250 : 168
         content.frame = NSRect(x: bounds.midX + 56 - width, y: max(12, bounds.height - height - 86), width: width, height: height)
@@ -23,8 +24,8 @@ extension SoundPanel {
             y += 20
             editor.frame = NSRect(x: 12, y: y, width: inner - 64, height: 48)
             add.frame = NSRect(x: width - 72, y: y + 7, width: 60, height: 30)
-            cancel.frame = NSRect(x: width - 86, y: y + 30, width: 74, height: 26)
-            y += 58
+            cancel.frame = NSRect(x: 10, y: y + 49, width: 130, height: 26)
+            y += 58 + loadingHeight
             scroll.frame = NSRect(x: 12, y: y, width: inner, height: libraryHeight)
             rows.frame = NSRect(x: 0, y: 0, width: inner, height: CGFloat(libraryRows.count) * 54)
             for row in libraryRows.values {
