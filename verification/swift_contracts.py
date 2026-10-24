@@ -11,19 +11,24 @@ TEST_GROUPS = {}
 for name, module in REGISTRY.items():
     test = module['tests']
     group = test['group']
-    if group in TEST_GROUPS and TEST_GROUPS[group]['tests'] != test:
+    contract = {key: value for key, value in test.items() if key != 'dependencies'}
+    if group in TEST_GROUPS and {key: value for key, value in TEST_GROUPS[group]['tests'].items()
+                                if key != 'dependencies'} != contract:
         raise ValueError('Conflicting Swift group: ' + group)
     TEST_GROUPS[group] = {'module': name, 'tests': test}
 
 
-def consumer_groups(name, visited=None):
-    visited = set() if visited is None else visited
-    if name in visited: return set()
-    visited.add(name)
-    result = {REGISTRY[name]['tests']['group']}
-    for consumer, module in REGISTRY.items():
-        if name in module['dependencies']: result.update(consumer_groups(consumer, visited))
-    return result
+def consumer_groups(name):
+    affected, pending = set(), [name]
+    while pending:
+        provider = pending.pop()
+        if provider in affected: continue
+        affected.add(provider)
+        pending.extend(consumer for consumer, module in REGISTRY.items()
+                       if provider in module['dependencies'])
+    # Test-only edges select harnesses, never downstream production consumers.
+    return {module['tests']['group'] for consumer, module in REGISTRY.items()
+            if consumer in affected or affected.intersection(module['tests']['dependencies'])}
 
 
 MODULES, SURFACES = {}, []

@@ -13,6 +13,10 @@ def build(project, output, log=None, module=None, test=False):
     session_modules = [name for name, spec in modules.items() if spec['tests']['runner'] == 'session']
     selected = [module] if module else session_modules
     if module and test and modules[module]['tests']['runner'] == 'session': selected = session_modules
+    harness_modules = selected if not module or modules[module]['tests']['runner'] == 'session' else [module]
+    if test or module is None:
+        selected = [*selected, *(dependency for name in harness_modules
+                                for dependency in modules[name]['tests']['dependencies'])]
     names = ordered(modules, selected)
     output.mkdir(parents=True, exist_ok=True)
     common = ['xcrun', 'swiftc', '-O', '-whole-module-optimization', '-enable-testing', '-target',

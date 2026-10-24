@@ -12,6 +12,11 @@ def fixture(root):
         source = PROJECT / 'verification' / harness
         if source.is_dir():
             shutil.copytree(source, root / 'verification' / harness)
+    for manifest in (root / 'native-swift').glob('*/module.json'):
+        for relative in json.loads(manifest.read_text())['extraSources']:
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(PROJECT / relative, target)
     return root
 
 

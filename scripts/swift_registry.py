@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import re
 
-FRAMEWORKS = {'Foundation', 'AppKit', 'SwiftUI', 'OpenGL', 'QuartzCore', 'AVFoundation', 'EventKit', 'WebKit', 'UniformTypeIdentifiers'}
+FRAMEWORKS = {'Metal', 'Foundation', 'AppKit', 'SwiftUI', 'OpenGL', 'QuartzCore', 'AVFoundation', 'EventKit', 'WebKit', 'UniformTypeIdentifiers'}
 FIELDS = {'name', 'owner', 'state', 'api', 'consumers', 'dependencies', 'frameworks', 'extraSources', 'sources', 'tests', 'impact', 'kind'}
 
 
@@ -50,8 +50,11 @@ def load(project):
             if extra != 'native/State/StateStore.swift' or name != 'Infrastructure':
                 raise ValueError('Unowned extra source: ' + extra)
         test = value['tests']
-        if set(test) != {'group', 'harness', 'runner', 'visual'} or test['runner'] not in ('session', 'module'):
+        if set(test) - {'dependencies'} != {'group', 'harness', 'runner', 'visual'} or test['runner'] not in ('session', 'module'):
             raise ValueError('Invalid module test contract')
+        dependencies = test.setdefault('dependencies', [])
+        if not isinstance(dependencies, list) or any(not isinstance(d, str) or not d for d in dependencies):
+            raise ValueError('Invalid harness dependencies')
         expected = 'verification/swift' if test['runner'] == 'session' else 'verification/swift-modules/' + name
         if test['harness'] != expected or not (project / expected / 'main.swift').is_file():
             raise ValueError('Missing owned harness')
@@ -63,6 +66,9 @@ def load(project):
             raise ValueError('Rules cannot depend on adapters or UI')
         if set(module['consumers']) - (set(modules) | {'verification'}): raise ValueError('Unknown consumer')
     ordered(modules)
+    for name, module in modules.items():
+        # Harnesses consume production libraries; they do not add production edges.
+        ordered(modules, [name, *module['tests']['dependencies']])
     from swift_sources import validate_sources
     validate_sources(project, modules)
     return modules
