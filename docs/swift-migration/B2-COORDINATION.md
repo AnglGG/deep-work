@@ -276,3 +276,16 @@ Recuperar diff/nuevos propios a checkout nuevo con apply-check, original intacto
 continuar cierre UI y reutilización trazable. No audio/gate global destinado fallo.
 Medidor encargado /tmp/deepwork-b3-parity-recovery-usage.json. Sin reintentar
 proveedor agotado ni ampliar permisos/instalar.
+
+## UI residual recuperada e integrada
+
+6c19315/410df74 integrados25967b6/b32ee9a. Astra contrastó612 hashes del último
+snapshot contra hijo y padre integrado: sin diferencias; tres flags true.
+Informe B3-PARITY-RESIDUALS conserva1070checks vigentes y116PNG; inspección directa
+light420-prepared-saved confirma Agenda/CTA visibles, resumen envuelto y Guardado
+con acciones. No se repitieron grupos verdes. Sin deliveryReady global.
+Pendiente audio: requiere contraste manual del MISMO AudioProbe en Terminal de
+la sesión del usuario, fuera de T3, según B3-AUDIO-DIAGNOSIS. Sin autorización
+para cambiar dispositivos/servicios ni intervenir app personal. Tras contraste
+resolver causa y puerta global, actualizar instrucciones AGENTS preservando
+cambio ajeno y retención segura de evidencias.
