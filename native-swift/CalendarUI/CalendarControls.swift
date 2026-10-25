@@ -18,7 +18,7 @@ extension CalendarScreen {
         button("register", "Registrar trabajo") { [weak self] in self?.registerWork() }
         button("new", "Nuevo bloque") { [weak self] in self?.openEditor(nil) }
         button("calendars", "Calendarios") { [weak self] in self?.showCalendars() }
-        button("refresh", "Actualizar") { [weak self] in guard let self else { return }; perform { try onRefresh(); refresh() } }
+        button("refresh", "Actualizar") { [weak self] in guard let self else { return }; self.perform { try self.onRefresh(); self.refresh() } }
         button("undo", "Deshacer") { [weak self] in guard let self else { return }; perform { try self.controller.undo() } }
         for (key,title) in [("complete","Completado"),("partial","Parcial"),("missed","No hecho"),("review","Por revisar")] {
             button(key,title) { [weak self] in self?.outcome(key) }
