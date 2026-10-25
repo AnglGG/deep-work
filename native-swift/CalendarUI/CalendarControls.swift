@@ -8,7 +8,7 @@ extension CalendarScreen {
     func buildControls() {
         button("previous", "‹") { [weak self] in self?.navigate(-1) }
         button("next", "›") { [weak self] in self?.navigate(1) }
-        button("today", "Hoy") { [weak self] in guard let self else { return }; controller.setRange(Date(), week: controller.week); refresh() }
+        button("today", "Hoy") { [weak self] in guard let self else { return }; controller.setRange(presentationNow(), week: controller.week); refresh() }
         button("day", "Día") { [weak self] in self?.setWeek(false) }
         button("week", "Semana") { [weak self] in self?.setWeek(true) }
         button("choose", "Elegir") { [weak self] in
@@ -28,8 +28,8 @@ extension CalendarScreen {
     func navigate(_ count: Int) { controller.shiftRange(count); refresh() }
     func setWeek(_ week: Bool) { controller.setRange(controller.range.start, week: week, wide: bounds.width >= 740); refresh() }
     func outcome(_ value: String) {
-        guard let selected, selectedSegment == nil else { return }
-        perform { try controller.updatePlan(selected, outcome: value == "review" ? nil : value, clearOutcome: value == "review") }
+        guard let event = reviewPlan?.event, selectedSegment == nil else { return }
+        perform { try controller.updatePlan(event, outcome: value == "review" ? nil : value, clearOutcome: value == "review") }
     }
     func resolve(_ keep: Bool) {
         perform {

@@ -23,6 +23,7 @@ import AppKit
     let tracks = NSPopUpButton(), importButton = SoundButton()
     let credit = NSTextField(wrappingLabelWithString: "")
     var isExpanded = true
+    public var reservesCompletionBand = false
     public var externallyHosted = false { didSet { needsLayout = true } }
     public var onDismiss: () -> Void = {}
     public init(controller: UISoundController, paste: @escaping () -> String = {

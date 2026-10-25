@@ -30,7 +30,13 @@ import Progress
             presentationNow: { Date(timeIntervalSince1970: clock.now / 1000) })
         sessionContext = DesktopSessionContext(session: session, runtime: runtime)
         preparation = DesktopPreparation(calendar: runtime.calendar)
-        calendar = CalendarScreen(controller: runtime.calendar) { plan in
+        calendar = CalendarScreen(controller: runtime.calendar, presentationNow: { Date(timeIntervalSince1970: clock.now / 1000) }, finishedPlanKeys: {
+            Set(runtime.sessions.records().filter { $0.phase == "finished" }.compactMap { record in
+                guard let raw = record.calendarSync?.values["plannedEvent"], let data = try? JSONEncoder().encode(raw),
+                      let event = try? JSONDecoder().decode(CalendarEvent.self, from: data) else { return nil }
+                return event.planKey
+            })
+        }) { plan in
             try runtime.commands.startPrepared(runtime.calendar.preparedSession(plan.plannedEvent, fromSchedule: true))
         }
         let notices = DesktopHistoryNotices()

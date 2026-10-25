@@ -18,7 +18,7 @@ final class CalendarEventControl:NSButton {
     override func draw(_ dirtyRect:NSRect) {
         guard let screen else{return};let style=screen.style, kind=screen.controller.workKind(event)
         let actual=segment != nil, readonly = !canEdit, filled = !actual && !readonly && kind=="deep"
-        let background=filled ? style.foreground:kind=="shallow" ? style.background:style.soft
+        let background=actual ? style.soft:filled ? style.foreground:kind=="shallow" ? style.background:style.soft
         background.setFill();NSBezierPath(roundedRect:bounds,xRadius:4,yRadius:4).fill()
         let foreground=filled ? style.background:kind=="hidden" ? style.muted:style.foreground
         (readonly || kind=="hidden" ? style.muted:actual ? style.line:style.foreground).setStroke()
@@ -26,12 +26,15 @@ final class CalendarEventControl:NSButton {
         if readonly || kind=="hidden" {border.setLineDash([3,2],count:2,phase:0)};border.stroke()
         let format=DateFormatter();format.dateFormat="HH:mm"
         let start=CalendarDates.parse(event.start).map(format.string) ?? "",end=CalendarDates.parse(event.end).map(format.string) ?? ""
-        style.text(start+"–"+end,in:NSRect(x:6,y:4,width:bounds.width-12,height:16),size:11,color:foreground)
-        if bounds.height>=36 {
-            let title=segment.map{$0.open ? "En curso":CalendarFormat.duration($0.elapsedMs)+" efectivos"} ?? event.title
-            style.text(title,in:NSRect(x:6,y:21,width:bounds.width-12,height:17),color:foreground)
+        let title = segment.map { $0.open ? "En curso" : CalendarFormat.duration($0.elapsedMs)+" efectivos" } ?? event.title
+        let minimal = bounds.height < 36, compact = bounds.height < 55
+        if !minimal {
+            style.text(start+"–"+end,in:NSRect(x:6,y:4,width:bounds.width-12,height:16),size:compact ? 12:11,color:foreground)
         }
-        if bounds.height>55,let segment {style.text(event.title+" · Tramo \(segment.index+1)",in:NSRect(x:6,y:40,width:bounds.width-12,height:17),size:11,color:foreground)}
+        let titleY: CGFloat = minimal ? 3 : compact ? 18 : 21
+        style.text(title, in: NSRect(x:6,y:titleY,width:bounds.width-12,height:min(32,bounds.height-titleY-3)),
+            color:foreground,weight:.medium,wrap:true)
+        if !compact,let segment {style.text(event.title+" · Tramo \(segment.index+1)",in:NSRect(x:6,y:bounds.height-19,width:bounds.width-12,height:17),size:11,color:foreground)}
         if screen.controller.plans().first(where:{$0.key==event.planKey})?.outcome=="complete" || segment?.completed == true {
             let mark=NSRect(x:bounds.width-22,y:bounds.height-21,width:16,height:16)
             if !actual {NSColor(red:0.83,green:0.96,blue:0.60,alpha:1).setFill();NSBezierPath(roundedRect:mark,xRadius:3,yRadius:3).fill()}

@@ -14,8 +14,19 @@ final class ShellHeader: NSView {
         let muted = ShellStyle.gray(shell.dark ? 0.667 : 0.38)
         let width: CGFloat = compact ? 190 : 208
         let summaryWidth = bounds.width - 72 - width - 40
-        ShellStyle.text("Hoy \(duration(shell.deepTotal)) profundo", rect: NSRect(x: 32, y: compact ? 3 : 11, width: summaryWidth, height: 17), size: 11, color: muted)
-        ShellStyle.text("\(duration(shell.total)) total", rect: NSRect(x: 32, y: compact ? 20 : 28, width: summaryWidth, height: 17), size: 11, color: muted)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.minimumLineHeight = compact ? 12 : 16.5
+        paragraph.maximumLineHeight = paragraph.minimumLineHeight
+        let text = "Hoy \(duration(shell.deepTotal)) profundo\n\(duration(shell.total)) total"
+        let readout = NSMutableAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 11),
+            .foregroundColor: muted, .paragraphStyle: paragraph])
+        let deepRange = (text as NSString).range(of: "\(duration(shell.deepTotal)) profundo")
+        readout.addAttributes([.foregroundColor: ShellStyle.gray(shell.dark ? 0.929 : 0.086),
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium)], range: deepRange)
+        readout.draw(with: NSRect(x: 32, y: compact ? 0 : 10, width: summaryWidth, height: bounds.height),
+            options: [.usesLineFragmentOrigin])
+        setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(text)
         ShellStyle.gray(shell.dark ? 0.114 : 0.937).setFill()
         NSBezierPath(roundedRect: NSRect(x: bounds.width - 72 - width, y: compact ? 2 : 10, width: width, height: 32), xRadius: 16, yRadius: 16).fill()
     }

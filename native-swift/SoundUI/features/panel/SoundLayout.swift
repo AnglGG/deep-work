@@ -10,9 +10,16 @@ extension SoundPanel {
         let youtube = state.sound == .youtube, music = state.sound == .music
         let loadingHeight: CGFloat = cancel.isHidden ? 0 : 30
         let retryHeight: CGFloat = (retry.isHidden ? 0 : 30) + loadingHeight
-        let libraryHeight = min((compact ? CGFloat(100) : 156) - retryHeight, CGFloat(libraryRows.count) * 54)
-        let height: CGFloat = youtube ? (state.library.isEmpty ? 264 + retryHeight : libraryHeight + 310 + retryHeight) : music ? 250 : 168
-        content.frame = NSRect(x: bounds.midX + 56 - width, y: max(12, bounds.height - height - 86), width: width, height: height)
+        var libraryHeight = min(compact ? CGFloat(100) : 156, CGFloat(libraryRows.count) * 54)
+        let playbackError = youtube && !state.playback.error.isEmpty
+        let feedbackHeight: CGFloat = state.canUndo ? 26 : playbackError || state.message.isEmpty ? 0 : 26
+        let bottom: CGFloat = externallyHosted ? (compact ? 47 : 52) + (reservesCompletionBand ? 32 : 0) : 86
+        var height: CGFloat = youtube ? (state.library.isEmpty ? 264 + retryHeight + (playbackError ? 48 : 0) : libraryHeight + 284 + feedbackHeight + retryHeight + (playbackError ? 18 : 0)) : music ? 250 : 168
+        if youtube && !state.library.isEmpty {
+            let overflow = min(libraryHeight, max(0, height - (bounds.height - bottom - 12)))
+            libraryHeight -= overflow; height -= overflow
+        }
+        content.frame = NSRect(x: bounds.midX + 56 - width, y: max(12, bounds.height - height - bottom), width: width, height: height)
         content.isHidden = !isExpanded
         footer.frame = NSRect(x: bounds.midX - 56, y: bounds.height - (compact ? 67 : 73), width: 78, height: 34)
         expand.frame = NSRect(x: bounds.midX + 22, y: bounds.height - (compact ? 67 : 73), width: 34, height: 34)
@@ -35,7 +42,7 @@ extension SoundPanel {
             }
             y += libraryHeight + 6
             feedback.frame = NSRect(x: 12, y: y, width: state.canUndo ? inner - 82 : inner, height: 30);
-            undo.frame = NSRect(x: width - 92, y: y, width: 80, height: 26); y += 26
+            undo.frame = NSRect(x: width - 92, y: y, width: 80, height: 26); y += feedbackHeight
             current.frame = NSRect(x: 12, y: y, width: inner, height: 18); y += 20
         } else if music {
             tracks.frame = NSRect(x: 12, y: y, width: inner, height: 30); y += 34
@@ -50,10 +57,13 @@ extension SoundPanel {
         shuffle.frame = NSRect(x: width - 96, y: y + 2, width: 86, height: 24)
         importButton.frame = NSRect(x: width - 120, y: y, width: 110, height: 28)
         if youtube || music { y += 30 }
+        if playbackError {
+            feedback.frame = NSRect(x: 12, y: y + 6, width: inner, height: 30); y += 36
+        }
         if !youtube { feedback.frame = NSRect(x: 12, y: y, width: inner, height: 30) }
         retry.frame = NSRect(x: 10, y: y + 2, width: 140, height: 26)
         if !youtube { undo.frame = NSRect(x: width - 92, y: y, width: 80, height: 26) }
-        volume.frame = NSRect(x: 12, y: height - 57, width: inner, height: 20)
+        volume.frame = NSRect(x: 12, y: height - (playbackError ? 48 : 57), width: inner, height: 20)
         keep.frame = NSRect(x: 12, y: height - 30, width: inner, height: 22)
     }
 }
@@ -63,9 +73,11 @@ extension SoundPanel {
         let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.18)
         shadow.shadowBlurRadius = 14; shadow.shadowOffset = NSSize(width: 0, height: -5); shadow.set()
         NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.12, alpha: 1) : NSColor(white: 0.935, alpha: 1)
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 29/255, green: 29/255, blue: 29/255, alpha: 1) : NSColor(srgbRed: 239/255, green: 239/255, blue: 239/255, alpha: 1)
         }.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
+        let surface = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 14, yRadius: 14)
+        surface.fill()
+        NSColor.separatorColor.setStroke(); surface.lineWidth = 1; surface.stroke()
     }
 }
 @MainActor class FlippedSoundView: NSView { override var isFlipped: Bool { true } }

@@ -8,6 +8,11 @@ func auxiliaryChecks(_ root:URL,_ checks:Checks)throws{
         let settings=MemorySettings(),service=Service(),clock=Clock(),sessions=try makeSessions(storage:MemorySessions(),clock:Clock())
         let first=event(),next=event("Daily — Cutmax",offset:2700,minutes:30)
         service.events=[first,next];let calendar=try controller(settings,service,sessions,clock);calendar.refresh()
+        var finishedPlans: Set<String> = []
+        let review = CalendarScreen(controller: calendar, finishedPlanKeys: { finishedPlans })
+        try checks.check("No finished plan means no automatic review", review.reviewPlan == nil)
+        finishedPlans.insert(first.planKey)
+        try checks.check("Zero-time finished plan is still reviewable", review.reviewPlan?.key == first.planKey && review.reviewPlan?.elapsedMs == 0)
         var prepared:PreparedCalendarStart?,duration=0
         let preparation=CalendarPreparationView(controller:calendar,dark:dark,onDuration:{duration=$0},onStart:{prepared=$0})
         preparation.frame.size.width=CGFloat(width-64)

@@ -26,6 +26,9 @@ import CalendarDomain
         let context = descendants(app.shell.view).compactMap { $0 as? CalendarPreparationView }.first!
         try check(name + " preparation is inline with one primary start", !context.isHidden && find("Empezar bloque    ⌘ ↵", in: app.session) != nil && context.controls[0].isHidden)
         try check(name + " disclosure follows primary action in same flow", app.session.contextFooter!.frame.minY >= app.session.buttons["start"]!.frame.maxY + 4)
+        let visible = app.session.contextScroll.documentVisibleRect
+        try check(name + " prepared primary and disclosure are visible without scrolling", visible.contains(app.session.buttons["start"]!.frame) && visible.contains(NSRect(x: app.session.contextFooter!.frame.minX, y: app.session.contextFooter!.frame.minY, width: app.session.contextFooter!.frame.width, height: 28)))
+        try check(name + " recent saved confirmation retains its text with actions", app.session.completionID == nil || app.session.message == "Guardado")
         let preparedDial = app.session.convert(app.session.dial.bounds, from: app.session.dial)
         try check(name + " context ends before the dial", context.frame.maxY <= app.session.dial.frame.minY)
         app.session.selectMode("stopwatch")
@@ -58,4 +61,13 @@ import CalendarDomain
         app.shell.perform(.agenda)
         try check(name + " agenda during active session disables starts with explanation", agenda.rows.allSatisfy { !$0.start.isEnabled && !$0.kind.isEnabled })
         agenda.cancelOperation(nil)
+        clock.now += 1000; try runtime.commands.tick(); app.calendar.render()
+        try check(name + " active elapsed time does not offer automatic plan review", app.calendar.reviewPlan == nil)
+        app.shell.perform(.finish)
+        try check(name + " finishing offers the linked plan for optional review", app.calendar.reviewPlan?.event.planKey == first.planKey)
+        app.session.selectDuration(minutes: 0)
+        try check(name + " invalid configuration after finish reports failure", !app.session.message.isEmpty && app.session.message != "Guardado")
+        app.session.selectDuration(minutes: 40)
+        try check(name + " configuration after finish preserves saved confirmation and actions", app.session.message == "Guardado" && app.session.completionID != nil && app.session.buttons["undo"]?.isHidden == false && app.session.buttons["note"]?.isHidden == false)
+        try snapshot(app.shell.view, root.appendingPathComponent(name + "-prepared-saved.png"))
 }

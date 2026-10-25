@@ -13,6 +13,8 @@ final class SessionObjective: NSTextField {
     init() {
         super.init(frame: .zero)
         cell = SessionObjectiveCell(textCell: "")
+        cell?.usesSingleLineMode = true; cell?.isScrollable = true
+        lineBreakMode = .byTruncatingTail
         drawsBackground = false
         alignment = .left
         isBezeled = false

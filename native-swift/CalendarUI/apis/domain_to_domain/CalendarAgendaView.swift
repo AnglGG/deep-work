@@ -2,10 +2,11 @@ import AppKit
 
 public final class CalendarAgendaView:NSView {
     let controller:CalendarController,style:CalendarStyle,onStart:(PreparedCalendarStart)throws->Void
-    let scroll=NSScrollView(),content=NSView()
+    let scroll=NSScrollView(),content=CalendarAgendaContent()
     var rows:[CalendarAgendaRow]=[],refreshButton:CalendarButton!,disclosure:CalendarButton!,message="",expanded=true
     public var onDisclosureChange: (() -> Void)?
     var headers:[NSTextField]=[]
+    var scrollAnchor: (String, CGFloat)?
     public override var isFlipped:Bool{true}
     public init(controller:CalendarController,dark:Bool=false,onStart:@escaping(PreparedCalendarStart)throws->Void){
         self.controller=controller;style=CalendarStyle(dark:dark);self.onStart=onStart
@@ -28,41 +29,34 @@ public final class CalendarAgendaView:NSView {
     public func focusSummary() { window?.makeFirstResponder(disclosure) }
     public override func cancelOperation(_ sender: Any?) { setExpanded(false); focusSummary() }
     public func render(){
-        let summary = controller.agendaEvents.first.map { "Agenda · " + $0.title } ?? "Agenda · hoy y mañana"
+        let summary = "Agenda · hoy y mañana"
         disclosure.title = (expanded ? "▾ ":"▸ ") + summary
         disclosure.setAccessibilityLabel("Agenda de hoy y mañana (⌘J)")
         disclosure.setAccessibilityValue(expanded)
         disclosure.toolTip = summary
         scroll.isHidden = !expanded;refreshButton.isHidden = !expanded
-        headers.forEach{$0.removeFromSuperview()};headers=[]
+        rememberScrollAnchor()
+        let previousHeaders = headers
+        var days: Set<String> = []
+        headers = controller.agendaEvents.filter { days.insert(dayKey($0)).inserted }.map { event in
+            let key = dayKey(event)
+            let label = previousHeaders.first { $0.identifier?.rawValue == key } ?? NSTextField(labelWithString: "")
+            label.identifier = NSUserInterfaceItemIdentifier(key); label.stringValue = controller.agendaDay(event)
+            label.textColor = style.foreground; label.font = .systemFont(ofSize: 12)
+            label.setAccessibilityRole(.staticText)
+            if label.superview == nil { content.addSubview(label) }
+            return label
+        }
+        previousHeaders.filter { old in !headers.contains { $0 === old } }.forEach { $0.removeFromSuperview() }
         let previous = rows
         rows = controller.agendaEvents.map { event in
-            let row = previous.first { $0.event == event } ?? CalendarAgendaRow(event: event, owner: self)
-            row.updateState()
+            let row = previous.first { $0.event.occurrenceKey == event.occurrenceKey } ?? CalendarAgendaRow(event: event, owner: self)
+            row.event = event; row.updateState()
             if row.superview == nil { content.addSubview(row) }
             return row
         }
         previous.filter { old in !rows.contains { $0 === old } }.forEach { $0.removeFromSuperview() }
-        for day in Array(Set(controller.agendaEvents.map(controller.agendaDay))).sorted().reversed() {
-            let label=NSTextField(labelWithString:day);label.textColor=style.foreground;label.font = .systemFont(ofSize:12)
-            label.setAccessibilityRole(.staticText);headers.append(label);content.addSubview(label)
-        }
         needsLayout=true;needsDisplay=true
-    }
-    public override func layout(){
-        super.layout();disclosure.frame=NSRect(x:0,y:0,width:bounds.width,height:28)
-        refreshButton.frame=NSRect(x:bounds.width-106,y:44,width:90,height:28)
-        scroll.frame=NSRect(x:16,y:80,width:bounds.width-32,height:max(0,bounds.height-106))
-        let height=max(scroll.contentSize.height, CGFloat(rows.count)*82+CGFloat(headers.count)*32)
-        content.frame=NSRect(x:0,y:0,width:scroll.contentSize.width,height:height)
-        var y=height,last=""
-        for row in rows {
-            let day=controller.agendaDay(row.event)
-            if day != last {y-=32;headers.first{$0.stringValue==day}?.frame=NSRect(x:0,y:y,width:content.bounds.width,height:22);last=day}
-            y-=82;row.frame=NSRect(x:0,y:y,width:content.bounds.width,height:78)
-        }
-        scroll.contentView.scroll(to:NSPoint(x:0,y:max(0,height-scroll.contentSize.height)))
-        scroll.reflectScrolledClipView(scroll.contentView)
     }
 
     public override func draw(_ dirtyRect:NSRect){

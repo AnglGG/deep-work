@@ -1,5 +1,5 @@
 import AppKit
-import SoundUI
+@testable import SoundUI
 import SoundDomain
 
 @MainActor func capture(_ view: NSView, _ url: URL) throws {
@@ -50,6 +50,11 @@ import SoundDomain
             for item in sound.snapshot.library { try sound.remove(item.id) }
             expireUndo(); sound.clearMessage(); view.refresh()
             try capture(view, root.appendingPathComponent("\(theme)-\(size)-empty.png"))
+            player.snapshot.error = "No se puede cargar esta lista."; sound.refresh()
+            try capture(view, root.appendingPathComponent("\(theme)-\(size)-empty-error.png"))
+            try c.expect("Empty error retry stays above volume " + theme + size,
+                find(view, "youtube-connect")!.frame.maxY < find(view, "sound-volume")!.frame.minY)
+            player.snapshot.error = ""; sound.clearMessage(); sound.refresh()
             try sound.add((0..<12).map { "https://youtube.com/playlist?list=PL123456789" + String($0) }.joined(separator: " "))
             try sound.selectSource("list:PL1234567890")
             player.snapshot.loading = true; sound.refresh()
@@ -68,6 +73,10 @@ import SoundDomain
             try capture(view, root.appendingPathComponent("\(theme)-\(size)-error.png"))
             try c.expect("Retry avoids volume " + theme + size,
                 !find(view, "youtube-connect")!.frame.intersects(find(view, "sound-volume")!.frame))
+            try sound.remove("list:PL1234567891"); view.refresh(); view.layoutSubtreeIfNeeded()
+            try c.expect("Error and delete undo keep track and volume reachable " + theme + size, view.undo.frame.maxY <= view.current.frame.minY && view.retry.frame.maxY < view.volume.frame.minY && view.feedback.frame.height >= 30 && view.content.frame.maxY <= view.footer.frame.minY - 8)
+            try capture(view, root.appendingPathComponent("\(theme)-\(size)-error-undo.png"))
+            try sound.undoRemove(); expireUndo()
             player.snapshot.error = ""; sound.clearMessage(); sound.refresh()
             try sound.setShuffle(false)
             try capture(view, root.appendingPathComponent("\(theme)-\(size)-ordered.png"))

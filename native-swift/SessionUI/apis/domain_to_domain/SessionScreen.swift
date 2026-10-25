@@ -16,6 +16,8 @@ public final class SessionScreen: NSView {
     let contextBody = SessionContextBody()
     var contextFooter: NSView?
     var contextFooterHeight: CGFloat = 0
+    var contextDialSize: CGFloat?
+    var contextReservedBottom: CGFloat?
     var preparationContext: NSView?
     var preparationContextHeight: CGFloat = 0
     public var onDurationChange: (() -> Void)?
@@ -58,7 +60,7 @@ public final class SessionScreen: NSView {
         var confirmed = false
         do {
             try action()
-            message = ""
+            message = completionID == nil ? "" : "Guardado"
             confirmed = true
         }
         catch SessionPreparationFailure.unavailable { message = "El bloque ya no está disponible." }

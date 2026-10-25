@@ -8,11 +8,13 @@ import AppKit
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 2, dy: 2)
         if !plain || state == .on {
-            (dark ? NSColor.labelColor : NSColor.windowBackgroundColor).setFill()
+            let appearanceDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
-            path.fill()
-            if !dark {
-                NSColor.labelColor.withAlphaComponent(0.035).setStroke(); path.lineWidth = 1; path.stroke()
+            if dark { NSColor.labelColor.setFill(); path.fill() }
+            else {
+                func color(_ value: CGFloat) -> NSColor { NSColor(srgbRed: value, green: value, blue: value, alpha: 1) }
+                NSGradient(starting: color(appearanceDark ? 48/255 : 1), ending: color(appearanceDark ? 36/255 : 240/255))?.draw(in: path, angle: 90)
+                NSColor.white.withAlphaComponent(appearanceDark ? 0.08 : 0.7).setStroke(); path.lineWidth = 1; path.stroke()
             }
         }
         let color: NSColor = !isEnabled ? .tertiaryLabelColor : dark ? .windowBackgroundColor : .labelColor

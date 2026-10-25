@@ -11,10 +11,10 @@ extension HistoryScreen {
         label(caption, y: 26)
         let total = label(HistoryStyle.duration(selected?.totalMs ?? snapshot.totalMs), y: 43, height: 48, size: 40, muted: false)
         total.attributedStringValue = NSAttributedString(string: total.stringValue,
-            attributes: [.font: NSFont.systemFont(ofSize: 40, weight: .light), .kern: -1.5,
+            attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 40, weight: .light), .kern: -1.5,
                          .foregroundColor: HistoryStyle.foreground(dark)])
         label(HistoryStyle.breakdown(deep: selected?.deepMs ?? snapshot.days.reduce(0) { $0 + $1.deepMs },
-              shallow: selected?.shallowMs ?? snapshot.days.reduce(0) { $0 + $1.shallowMs }), y: 101, size: 10)
+              shallow: selected?.shallowMs ?? snapshot.days.reduce(0) { $0 + $1.shallowMs }), y: 101, size: 11)
         let chart = self.chart ?? HistoryChart(days: snapshot.days, dark: dark, goal: nil)
         self.chart = chart
         chart.days = snapshot.days; chart.dark = dark; chart.goal = optionsOpen ? snapshot.goalMinutes : nil
@@ -28,7 +28,7 @@ extension HistoryScreen {
         button((optionsOpen ? "▾ " : "▸ ") + "Opciones de historial", id: "history-options", y: 294, width: 160) { [weak self] in
             self?.optionsOpen.toggle(); self?.refresh()
         }.secondary = true
-        var y: CGFloat = 325
+        var y: CGFloat = 323
         if optionsOpen {
             label("Meta diaria · profundo", y: y + 6)
             let width = bounds.width

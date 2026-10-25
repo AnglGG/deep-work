@@ -3,6 +3,8 @@ import AppKit
 public final class CalendarScreen: NSView {
     let controller: CalendarController
     let style: CalendarStyle
+    let presentationNow: () -> Date
+    let finishedPlanKeys: () -> Set<String>
     let onStart: (PreparedCalendarStart) throws -> Void
     let scroll = NSScrollView(), timeline = CalendarTimeline()
     let sticky = CalendarStickyHeader()
@@ -10,10 +12,13 @@ public final class CalendarScreen: NSView {
     var editor: CalendarEditor?, chooser: CalendarChooser?
     var selected: CalendarEvent?, selectedSegment: CalendarSegmentEntry?
     var feedback = "", deleteArmed = false, lastRange = ""
+    var initialScrollPending = true
+    public var reservesCompletionBand = false { didSet { needsLayout = true; needsDisplay = true } }
     public override var isFlipped: Bool { true }
-    public init(controller: CalendarController, size: NSSize = NSSize(width: 560, height: 660), dark: Bool = false,
+    public init(controller: CalendarController, size: NSSize = NSSize(width: 560, height: 660), dark: Bool = false, presentationNow: @escaping () -> Date = Date.init, finishedPlanKeys: @escaping () -> Set<String> = { [] },
                 onStart: @escaping (PreparedCalendarStart) throws -> Void = { _ in }) {
-        self.controller = controller; style = CalendarStyle(dark: dark); self.onStart = onStart
+        self.finishedPlanKeys = finishedPlanKeys
+        self.controller = controller; style = CalendarStyle(dark: dark); self.onStart = onStart; self.presentationNow = presentationNow
         super.init(frame: NSRect(origin: .zero, size: size))
         timeline.screen = self; scroll.documentView = timeline; scroll.hasVerticalScroller = true
         scroll.drawsBackground = false; addSubview(scroll); sticky.screen = self; addSubview(sticky); buildControls(); render()
@@ -31,18 +36,26 @@ public final class CalendarScreen: NSView {
         let range = CalendarDates.text(controller.range.start)
         if range != lastRange {
             lastRange = range
-            let now = Date(), same = Calendar.current.isDate(now, inSameDayAs: controller.range.start)
-            let hour = Double(Calendar.current.component(.hour, from: now)) + Double(Calendar.current.component(.minute, from: now))/60
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, (same ? hour-1 : 8)*64)))
-            scroll.reflectScrolledClipView(scroll.contentView)
+            initialScrollPending = true
         }
+        if initialScrollPending && window != nil && !isHiddenOrHasHiddenAncestor { scrollToRange() }
     }
     public func pulse() { timeline.needsDisplay = true }
     func perform(_ work: () throws -> Void) {
         do { try work(); feedback = "" } catch { feedback = error.localizedDescription }
         render()
     }
-    public override func layout() { super.layout(); layoutControls() }
+    public override func layout() {
+        super.layout(); layoutControls()
+        if initialScrollPending && window != nil && !isHiddenOrHasHiddenAncestor { scrollToRange() }
+    }
+    func scrollToRange() {
+        let now = presentationNow(), same = Calendar.current.isDate(now, inSameDayAs: controller.range.start)
+        let hour = Double(Calendar.current.component(.hour, from: now)) + Double(Calendar.current.component(.minute, from: now))/60
+        let requested = max(0, (same ? hour-1 : 8)*64)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(requested, max(0, timeline.frame.height - scroll.contentSize.height))))
+        scroll.reflectScrolledClipView(scroll.contentView); initialScrollPending = false
+    }
     public override func keyDown(with event: NSEvent) {
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "z" {
             perform { try controller.undo() }; return

@@ -7,12 +7,20 @@ extension SessionScreen {
         let compact = bounds.height <= 580
         if chrome == .reference { drawReferenceChrome(muted: muted, compact: compact) }
         if contextFooter == nil { drawFormDecorations() }
-        let notice = !note.isHidden && message == "Guardado" ? "" : message
+        let saved = completionID.flatMap { id in reading.records().first { $0.id == id } }
+        let notice = !note.isHidden && message == "Guardado" ? "" : message == "Guardado"
+            ? "Guardado · " + completionDuration(saved?.elapsedMs ?? 0) : message
         let noticeY = bounds.height - 30
         let besideActions = completionID != nil && note.isHidden && message == "Guardado"
         SessionStyle.text(notice, in: NSRect(x: besideActions ? bounds.midX - 180 : 20,
             y: noticeY, width: besideActions ? 180 : bounds.width - 40, height: 24),
                           size: 11, color: muted, centered: true)
+    }
+    private func completionDuration(_ ms: Double) -> String {
+        if ms < 1000 { return "menos de 1 s" }
+        if ms < 60000 { return "\(Int((ms / 1000).rounded())) s" }
+        let minutes = Int(ms / 60000)
+        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
     }
     func drawFormDecorations() {
         let muted = SessionStyle.color(dark ? 0.667 : 0.38)

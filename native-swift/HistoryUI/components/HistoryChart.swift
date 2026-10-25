@@ -40,22 +40,22 @@ final class HistoryChart: NSView {
         NSRect(x: 0, y: 109, width: bounds.width, height: 1).fill()
         for (index, day) in days.enumerated() {
             let x = CGFloat(index) * (width + 14), barWidth = min(width, 28)
-            let deep = max(0, day.deepMs / maximum * 110), shallow = max(0, day.shallowMs / maximum * 110)
+            let deep = max(0, day.deepMs / maximum * 109), shallow = max(0, day.shallowMs / maximum * 109)
             NSGraphicsContext.saveGraphicsState()
             let total = max(2, deep + shallow)
-            let bar = NSRect(x: x + (width - barWidth) / 2, y: 110 - total, width: barWidth, height: total + 3)
+            let bar = NSRect(x: x + (width - barWidth) / 2, y: 109 - total, width: barWidth, height: total + 3)
             NSBezierPath(roundedRect: bar, xRadius: 3, yRadius: 3).addClip()
             HistoryStyle.foreground(dark).withAlphaComponent(day.totalMs > 0 ? 1 : 0.12).setFill()
-            NSRect(x: x + (width - barWidth) / 2, y: 110 - max(2, deep), width: barWidth, height: max(2, deep)).fill()
-            HistoryStyle.color(dark ? 0.394 : 0.640).setFill()
-            NSRect(x: x + (width - barWidth) / 2, y: 110 - deep - shallow, width: barWidth, height: shallow).fill()
+            NSRect(x: x + (width - barWidth) / 2, y: 109 - max(2, deep), width: barWidth, height: max(2, deep)).fill()
+            if shallow > 0 { HistoryStyle.color((dark ? 237.0 : 22.0) / 255 * 0.38 + (dark ? 17.0 : 250.0) / 255 * 0.62).setFill()
+            NSRect(x: x + (width - barWidth) / 2, y: 109 - deep - shallow, width: barWidth, height: shallow).fill() }
             NSGraphicsContext.restoreGraphicsState()
             let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es"); formatter.dateFormat = "EEEEE"
             let text = formatter.string(from: day.date) as NSString
-            text.draw(at: NSPoint(x: x + width / 2 - 3, y: 117), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: index == 6 ? HistoryStyle.foreground(dark) : HistoryStyle.muted(dark)])
+            text.draw(at: NSPoint(x: x + width / 2 - 3, y: 116), withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: index == 6 ? HistoryStyle.foreground(dark) : HistoryStyle.muted(dark)])
         }
         if let goal {
-            let y = 110 - Double(goal) * 60000 / maximum * 110
+            let y = 109 - Double(goal) * 60000 / maximum * 109
             HistoryStyle.muted(dark).setFill(); NSRect(x: bounds.width - 40, y: y, width: 8, height: 1).fill()
             (HistoryStyle.goal(goal) as NSString).draw(at: NSPoint(x: bounds.width - 28, y: y - 7),
                 withAttributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: HistoryStyle.muted(dark)])

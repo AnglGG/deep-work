@@ -3,14 +3,15 @@ import AppKit
 final class CalendarStyle {
     var dark: Bool
     init(dark: Bool) { self.dark = dark }
-    var foreground: NSColor { dark ? NSColor(white: 0.929, alpha: 1) : NSColor(white: 0.086, alpha: 1) }
-    var background: NSColor { dark ? NSColor(white: 0.067, alpha: 1) : NSColor(white: 0.98, alpha: 1) }
-    var muted: NSColor { dark ? NSColor(white: 0.541, alpha: 1) : NSColor(white: 0.420, alpha: 1) }
-    var line: NSColor { NSColor(white: dark ? 0.149 : 0.902, alpha: 1) }
-    var soft: NSColor { NSColor(white: dark ? 0.114 : 0.937, alpha: 1) }
+    func gray(_ value: CGFloat) -> NSColor { NSColor(srgbRed: value, green: value, blue: value, alpha: 1) }
+    var foreground: NSColor { dark ? gray(237/255) : gray(22/255) }
+    var background: NSColor { dark ? gray(17/255) : gray(250/255) }
+    var muted: NSColor { dark ? NSColor(srgbRed: 170/255, green: 170/255, blue: 170/255, alpha: 1) : NSColor(srgbRed: 97/255, green: 97/255, blue: 97/255, alpha: 1) }
+    var line: NSColor { gray(dark ? 51/255 : 230/255) }
+    var soft: NSColor { gray(dark ? 29/255 : 239/255) }
     var success: NSColor { dark ? NSColor(red: 0.83, green: 0.96, blue: 0.60, alpha: 1) : NSColor(red: 0.18, green: 0.30, blue: 0.06, alpha: 1) }
-    func text(_ text: String, in rect: NSRect, size: CGFloat = 12, color: NSColor? = nil, weight: NSFont.Weight = .regular, centered: Bool = false) {
-        let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
+    func text(_ text: String, in rect: NSRect, size: CGFloat = 12, color: NSColor? = nil, weight: NSFont.Weight = .regular, centered: Bool = false, wrap: Bool = false) {
+        let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = wrap ? .byWordWrapping : .byTruncatingTail
         paragraph.alignment = centered ? .center : .left
         (text as NSString).draw(in: rect, withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight),
             .foregroundColor: color ?? foreground, .paragraphStyle: paragraph])

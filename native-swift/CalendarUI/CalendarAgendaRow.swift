@@ -1,7 +1,7 @@
 import AppKit
 
 final class CalendarAgendaRow:NSView {
-    let event:CalendarEvent
+    var event:CalendarEvent
     weak var owner:CalendarAgendaView?
     let kind=NSPopUpButton(),start:CalendarButton
     override var isFlipped:Bool{true}
@@ -19,6 +19,8 @@ final class CalendarAgendaRow:NSView {
     required init?(coder:NSCoder){fatalError()}
     func updateState() {
         guard let owner else { return }
+        start.setAccessibilityLabel("Empezar este bloque: " + event.title)
+        kind.setAccessibilityLabel("Clasificar la serie " + event.title)
         start.isEnabled = !owner.controller.isSessionActive && owner.controller.agenda.status == "ready"
         kind.isEnabled = !owner.controller.isSessionActive
         kind.selectItem(at: ["deep","shallow","hidden"].firstIndex(of: owner.controller.workKind(event)) ?? 0)

@@ -50,8 +50,8 @@ final class CalendarTimeline: NSView {
             if !controller.week {
                 for (index,text) in ["Previsto","Realizado"].enumerated(){style.text(text,in:NSRect(x:x+CGFloat(index)*dayWidth/2,y:28,width:dayWidth/2,height:18),color:style.muted,centered:true)}
             }
-            if Calendar.current.isDateInToday(date) {
-                let now=Date(), minute=Calendar.current.component(.hour,from:now)*60+Calendar.current.component(.minute,from:now)
+            if Calendar.current.isDate(date, inSameDayAs: screen.presentationNow()) {
+                let now=screen.presentationNow(), minute=Calendar.current.component(.hour,from:now)*60+Calendar.current.component(.minute,from:now)
                 let y=header+CGFloat(minute)/60*64
                 style.foreground.setFill();NSRect(x:x,y:y,width:dayWidth,height:1).fill()
                 NSBezierPath(ovalIn:NSRect(x:x-3,y:y-3,width:7,height:7)).fill()

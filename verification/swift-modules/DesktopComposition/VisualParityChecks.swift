@@ -48,6 +48,7 @@ import CalendarDomain
         app.shell.navigate(.history)
         try snapshot(app.shell.view, root.appendingPathComponent(name + "-history.png"))
         try stopwatchParity(app, clock, root, name, check)
+        try pairedReference(app, runtime, service, engine, clock, root, name, check)
         try preparedParity(app, runtime, service, window, clock, root, name, check)
         app.shell.perform(.finish)
         find("♪ Música      ⌄", in: app.shell.view)!.performClick(nil)

@@ -4,7 +4,8 @@ extension ShellHostView {
     public override func layout() {
         super.layout()
         let compact = bounds.height <= 580
-        let header: CGFloat = compact ? 36 : 52, footer: CGFloat = compact ? 80 : 88
+        let completion = slots.session.needsPulse()
+        let header: CGFloat = compact ? 36 : 52, footer: CGFloat = completion ? (compact ? 80 : 88) : (compact ? 48 : 56)
         self.header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: header)
         self.header.needsDisplay = true
         let widths: [CGFloat] = compact ? [51, 61, 70] : [57, 65, 78]
@@ -24,7 +25,7 @@ extension ShellHostView {
         }
         slots.calendar.view.frame = bounds
         soundOverlay.frame = bounds
-        music.frame = NSRect(x: bounds.midX - 56, y: bounds.height - (compact ? 67 : 73), width: 112, height: 34)
+        music.frame = NSRect(x: bounds.midX - 56, y: bounds.height - (completion ? (compact ? 67 : 73) : (compact ? 35 : 41)), width: 112, height: 34)
         notice.isHidden = notice.stringValue.isEmpty
         music.isHidden = !notice.isHidden || (selected == .session && sessionOverlayPresented)
         notice.frame = NSRect(x: 24, y: music.frame.minY + 8, width: bounds.width - 48 - (undoButton.isHidden ? 0 : 80), height: 18)

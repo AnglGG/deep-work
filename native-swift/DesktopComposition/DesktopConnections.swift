@@ -15,6 +15,7 @@ extension DesktopApplication {
         session.onPresentationChange = { [weak self] in
             // Notes are inline, not a full overlay: Music remains operable while editing.
             self?.shell.view.sessionOverlayPresented = false
+            self?.calendar.reservesCompletionBand = self?.session.needsPresentationPulse ?? false
             self?.shell.refresh()
         }
         runtime.onChange = { [weak self] in self?.refresh() }
@@ -53,6 +54,7 @@ extension DesktopApplication {
         sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
     }
     func refreshSound() {
+        soundPanel.reservesCompletionBand = session.needsPresentationPulse
         soundPanel.refresh()
         let value = sound.snapshot
         shell.soundPresentation = ShellSoundPresentation(source: value.sound.rawValue,

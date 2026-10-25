@@ -11,13 +11,14 @@ func footerChecks(_ root: URL, _ checks: Checks) throws {
         let clock = Clock(), owner = try makeSessions(storage: CompatibleSessionStore(directory: directory), clock: clock)
         let session = FooterFixtureView(), history = FooterFixtureView()
         var savedActions = 0, starts = 0, undo = 0
+        var completionPresented = true
         let saved = ShellButton("Editar") { savedActions += 1 }
         let start = ShellButton("Empezar") { starts += 1 }
         let editor = NSTextView(frame: NSRect(x: 24, y: 80, width: 180, height: 40))
         session.addSubview(saved); session.addSubview(start); session.addSubview(editor)
         let host = try ShellHost(commands: owner, reading: owner, clock: clock,
             appearance: makeShellAppearanceStorage(directory: directory),
-            slots: ShellSlots(session: ShellContent(view: session), history: ShellContent(view: history),
+            slots: ShellSlots(session: ShellContent(view: session, needsPulse: { completionPresented }), history: ShellContent(view: history),
                 calendar: ShellContent(view: NSView()), sound: ShellContent(view: NSView())),
             factories: ShellAdapterFactories(pulse: { Pulse() }))
         let window = ShellWindowController(host: host, size: NSSize(width: width, height: height))
@@ -44,6 +45,8 @@ func footerChecks(_ root: URL, _ checks: Checks) throws {
         try checks.expect("Explicit session overlay excludes Music from hit testing", host.view.music.isHidden && hit(NSPoint(x: host.view.music.frame.midX, y: host.view.music.frame.midY)) !== host.view.music)
         host.navigate(.history); host.view.layoutSubtreeIfNeeded()
         try checks.expect("Session overlay does not hide Music in other tabs", !host.view.music.isHidden)
+        completionPresented = false; saved.isHidden = true; host.refresh(); host.view.layoutSubtreeIfNeeded()
+        try checks.expect("No completion restores legacy lower Music band", host.view.music.frame.minY == height - (height == 520 ? 35 : 41) && !host.view.music.frame.intersects(start.frame))
         try checks.expect("Footer checks remain hidden and inactive", !window.window.isVisible && !NSApp.isActive)
     }
 }

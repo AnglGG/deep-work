@@ -33,6 +33,7 @@ final class CalendarServiceFake: CalendarService {
             guard confirmed() else { throw NSError(domain: "Unconfirmed session before sound", code: 1) }
             snapshot.playing = true
         case .pause, .stop: snapshot.playing = false
+        case .connect(let url): snapshot.sourceURL = url; snapshot.connected = true
         case .loadLocal(_, let id): snapshot.trackID = id; snapshot.connected = true
         default: break
         }

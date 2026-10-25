@@ -23,7 +23,7 @@ import AppKit
         }
         select.alignment = .left; select.lineBreakMode = .byTruncatingTail
         actions.setAccessibilityLabel("Acciones del elemento")
-        subtitle.font = .systemFont(ofSize: 10); subtitle.textColor = .secondaryLabelColor; addSubview(subtitle)
+        subtitle.font = .systemFont(ofSize: 11); subtitle.textColor = .secondaryLabelColor; addSubview(subtitle)
         edit.usesSingleLineMode = true; edit.cell?.wraps = false; edit.cell?.isScrollable = true
         edit.lineBreakMode = .byClipping
         edit.setAccessibilityLabel("Nombre del elemento")
@@ -50,7 +50,9 @@ import AppKit
         cancel.frame = NSRect(x: 76, y: 29, width: 74, height: 22)
     }
     override func draw(_ dirtyRect: NSRect) {
-        if active { NSColor.windowBackgroundColor.setFill(); NSBezierPath(roundedRect: NSRect(x: 1, y: 3, width: bounds.width - 36, height: bounds.height - 8), xRadius: 8, yRadius: 8).fill(); NSColor.labelColor.setFill(); NSRect(x: 0, y: 4, width: 1, height: bounds.height - 9).fill() }
+        if active {
+            let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            NSColor(srgbRed: dark ? 17/255 : 250/255, green: dark ? 17/255 : 250/255, blue: dark ? 17/255 : 250/255, alpha: 1).setFill(); NSBezierPath(roundedRect: NSRect(x: 1, y: 3, width: bounds.width - 36, height: bounds.height - 8), xRadius: 8, yRadius: 8).fill(); NSColor.labelColor.setFill(); NSRect(x: 0, y: 4, width: 1, height: bounds.height - 9).fill() }
         NSColor.separatorColor.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
     func perform(_ action: () throws -> Void) {
