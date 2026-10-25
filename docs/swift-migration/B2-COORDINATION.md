@@ -244,3 +244,22 @@ ventana entre start y attachPlan, drainer serial/replay/ACK antes de sync y cras
 Puede adaptar proveedores con regresión, sin dueños paralelos ni servicios personales.
 Medidor encargado /tmp/deepwork-swift-b3-integration-usage.json.
 No instalación ni intervención app personal. Entrega B3 pendiente de revisión Astra.
+
+## Continuidad tras B3 incompleto y revisión visual
+
+B3 producto38847c2 integrado b82daa4; documentación193b0f4 integrada parcialmente
+como f3cc06b EXCLUYENDO AGENTS.md por edición ajena pendiente. Reconciliar sus
+instrucciones Swift al cierre sin perder mantenimiento local del usuario.
+Audio diagnóstico0c4feb4 integrado3efaa99: mínimo y binario B2 antes verde fallan
+CoreAudio15s; causa interna no determinada, audio sigue rojo. No resetear entorno.
+Visual5fec9b0/afa99f6 integrados70acc7e/135e07b; conflicto RESULTS resuelto
+conservando ambos informes. 601 hashes del hijo y flags vigentes contrastados;
+990checks dirigidos verdes, sin entrega global. Causa centerCheck demostrada
+root-vs-child AppKit; comparación equivalente conserva igualdad exacta.
+Astra inspeccionó light420-prepared y dark560-history-reference. Restan
+truncado/scroll/disclosure y contraste idénticos datos, no solo raster inherente.
+Nueva ronda Sol medium/default worktree base135e07b:
+node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adelegate-task%3Adeepwork-b3-parity-residuals-20261025-r2
+Dueño UI/composición visual; cerrar residuales funcionales y matrices emparejadas.
+No audio ni gate global destinado al fallo, preservar greens por impacto. Medidor
+/tmp/deepwork-b3-parity-residuals-usage.json, una vez, compartida sin atribución.
