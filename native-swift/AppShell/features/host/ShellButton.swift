@@ -10,7 +10,7 @@ final class ShellButton: NSButton {
         self.invoke = invoke
         super.init(frame: .zero)
         self.title = title; target = self; action = #selector(clicked)
-        isBordered = false; setAccessibilityLabel(title)
+        isBordered = false; focusRingType = .none; setAccessibilityLabel(title)
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     @objc func clicked() { invoke() }

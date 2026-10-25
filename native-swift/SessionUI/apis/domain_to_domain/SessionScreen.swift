@@ -46,7 +46,7 @@ public final class SessionScreen: NSView {
         objective.placeholderString = "¿En qué vas a trabajar?"
         objective.font = .systemFont(ofSize: 14)
         objective.isBezeled = false
-        objective.focusRingType = .exterior
+        objective.focusRingType = .none
         objective.setAccessibilityLabel("Objetivo de la sesión (opcional)")
         addSubview(objective)
         addSubview(dial)

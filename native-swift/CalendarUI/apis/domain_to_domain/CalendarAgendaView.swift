@@ -35,10 +35,13 @@ public final class CalendarAgendaView:NSView {
         disclosure.setAccessibilityValue(expanded)
         disclosure.toolTip = summary
         scroll.isHidden = !expanded;refreshButton.isHidden = !expanded
+        needsLayout = true; needsDisplay = true
+        guard expanded else { return }
+        let events = controller.agendaEvents
         rememberScrollAnchor()
         let previousHeaders = headers
         var days: Set<String> = []
-        headers = controller.agendaEvents.filter { days.insert(dayKey($0)).inserted }.map { event in
+        headers = events.filter { days.insert(dayKey($0)).inserted }.map { event in
             let key = dayKey(event)
             let label = previousHeaders.first { $0.identifier?.rawValue == key } ?? NSTextField(labelWithString: "")
             label.identifier = NSUserInterfaceItemIdentifier(key); label.stringValue = controller.agendaDay(event)
@@ -49,7 +52,7 @@ public final class CalendarAgendaView:NSView {
         }
         previousHeaders.filter { old in !headers.contains { $0 === old } }.forEach { $0.removeFromSuperview() }
         let previous = rows
-        rows = controller.agendaEvents.map { event in
+        rows = events.map { event in
             let row = previous.first { $0.event.occurrenceKey == event.occurrenceKey } ?? CalendarAgendaRow(event: event, owner: self)
             row.event = event; row.updateState()
             if row.superview == nil { content.addSubview(row) }

@@ -3,12 +3,14 @@ import AppKit
 extension SessionScreen {
     /// Injected presentation only. Calendar keeps policy, queries and event state.
     public func setPreparationContext(_ view: NSView, height: CGFloat, hidden: Bool = false) {
+        let height = max(0, height), hidden = hidden || height == 0
+        guard preparationContext !== view || preparationContextHeight != height || view.isHidden != hidden else { return }
         if preparationContext !== view {
             preparationContext?.removeFromSuperview(); preparationContext = view
             (contextFooter == nil ? self : contextBody).addSubview(view)
         }
-        preparationContextHeight = max(0, height)
-        view.isHidden = hidden || height == 0
+        preparationContextHeight = height
+        view.isHidden = hidden
         needsLayout = true
     }
     /// The primary form and the secondary disclosure share one scrolling flow.

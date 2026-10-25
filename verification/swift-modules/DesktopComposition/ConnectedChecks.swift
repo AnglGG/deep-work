@@ -31,7 +31,7 @@ import Progress
         try check("Agenda keeps actual session in the scroll flow", !app.session.isHidden && find("Empezar este bloque", in: app.session) != nil)
         app.shell.perform(.agenda)
     }
-    app.session.setObjective("Objetivo propio")
+    try typeObjectiveLocally(app, "Objetivo propio", check)
     app.session.refresh()
     try app.sound.choose(.music)
     engine.confirmed = { runtime.sessions.snapshot().active?.phase == "running" }

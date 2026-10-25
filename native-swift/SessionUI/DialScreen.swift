@@ -57,7 +57,7 @@ enum DialScreen {
                 let start = min(major.count, editing.location), end = min(major.count, editing.location + editing.length)
                 let top = 657 - 62 * scale
                 if start != end {
-                    context.setFillColor(NSColor(srgbRed: 0.259, green: 0.286, blue: 0.29, alpha: 1).cgColor)
+                    context.setFillColor(NSColor(white: 0.28, alpha: 1).cgColor)
                     context.fill(CGRect(x: x + CGFloat(start) * 42 * scale, y: top - 7,
                         width: CGFloat(end - start) * 42 * scale - 6, height: 62 * scale + 14))
                 }

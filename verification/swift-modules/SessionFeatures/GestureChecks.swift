@@ -41,6 +41,7 @@ func gestures(_ screen: SessionScreen, _ checks: Checks) throws {
     }
     dial.reduceMotion = true
     dial.mouseDown(with:mouse(.leftMouseDown, 350))
+    try checks.expect("Pointer dial focus preserves arrows without exterior keyboard ring", screen.window?.firstResponder === dial && !dial.keyboardFocusVisible)
     dial.mouseDragged(with:mouse(.leftMouseDragged, 10))
     try checks.expect("Relative ring gesture crosses zero", screen.durationMinutes == 50 && dial.held)
     try checks.expect("Drag shows legacy end time context", dial.adjusting && dial.adjustmentLabel.hasPrefix("Terminas a las "))
@@ -53,6 +54,7 @@ func gestures(_ screen: SessionScreen, _ checks: Checks) throws {
     screen.selectDuration(minutes:40)
     dial.keyDown(with:key(126))
     try checks.expect("Detent maps to native level change", feedback.last == .levelChange)
+    try checks.expect("Keyboard dial focus remains visible", dial.keyboardFocusVisible)
     screen.selectDuration(minutes:37)
 }
 

@@ -10,7 +10,7 @@ public final class ShellHostView: NSView {
     public var soundRequested: () -> Void = {}
     var undo: () -> Void = {}
 
-    public var sessionOverlayPresented = false { didSet { needsLayout = true } }
+    public var sessionOverlayPresented = false { didSet { if sessionOverlayPresented != oldValue { needsLayout = true } } }
     var selected: ShellDestination = .session
     var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var soundGeneration = 0, soundClosing = false

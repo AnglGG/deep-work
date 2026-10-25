@@ -13,7 +13,12 @@ public final class CalendarScreen: NSView {
     var selected: CalendarEvent?, selectedSegment: CalendarSegmentEntry?
     var feedback = "", deleteArmed = false, lastRange = ""
     var initialScrollPending = true
-    public var reservesCompletionBand = false { didSet { needsLayout = true; needsDisplay = true } }
+    public var reservesCompletionBand = false {
+        didSet {
+            guard reservesCompletionBand != oldValue else { return }
+            needsLayout = true; needsDisplay = true
+        }
+    }
     public override var isFlipped: Bool { true }
     public init(controller: CalendarController, size: NSSize = NSSize(width: 560, height: 660), dark: Bool = false, presentationNow: @escaping () -> Date = Date.init, finishedPlanKeys: @escaping () -> Set<String> = { [] },
                 onStart: @escaping (PreparedCalendarStart) throws -> Void = { _ in }) {
@@ -32,7 +37,8 @@ public final class CalendarScreen: NSView {
         buttons["week"]?.isHidden = !wide; buttons["day"]?.isHidden = !wide
         buttons["undo"]?.isEnabled = controller.canUndo
         buttons["new"]?.isEnabled = controller.settings.enabled && controller.schedule.status == "ready"
-        timeline.reload(); layoutControls(); needsDisplay = true
+        let plans = controller.plans()
+        timeline.reload(plans: plans); layoutControls(plans: plans); needsDisplay = true
         let range = CalendarDates.text(controller.range.start)
         if range != lastRange {
             lastRange = range
@@ -46,7 +52,9 @@ public final class CalendarScreen: NSView {
         render()
     }
     public override func layout() {
-        super.layout(); layoutControls()
+        super.layout()
+        guard !isHiddenOrHasHiddenAncestor else { return }
+        layoutControls()
         if initialScrollPending && window != nil && !isHiddenOrHasHiddenAncestor { scrollToRange() }
     }
     func scrollToRange() {

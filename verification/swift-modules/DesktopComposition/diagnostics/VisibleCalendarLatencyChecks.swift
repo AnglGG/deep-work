@@ -48,6 +48,7 @@ import AppShell
         try check("Calendar visible fixture never activates or becomes key", !NSApp.isActive && !panel.isKeyWindow)
         _ = try captureFixtureWindow(panel, to: root.appendingPathComponent("calendar-workload-\(compact).png"))
     }
+    try visibleVideoUXChecks(desktop, panel, root, check)
     try check("Calendar visible workload never writes services", backend.writes == 0)
     try JSONSerialization.data(withJSONObject: reports, options: [.prettyPrinted, .sortedKeys])
         .write(to: root.appendingPathComponent("calendar-visible-latency.json"))

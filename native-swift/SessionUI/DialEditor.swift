@@ -9,7 +9,6 @@ extension NativeDial {
         editor.isHidden = false
         window?.makeFirstResponder(editor)
         editor.selectText(nil)
-        (editor.currentEditor() as? NSTextView)?.insertionPointColor = .clear
         selectionObserver = NotificationCenter.default.addObserver(forName: NSTextView.didChangeSelectionNotification,
             object: editor.currentEditor(), queue: .main) { [weak self] _ in self?.needsDisplay = true }
         needsDisplay = true

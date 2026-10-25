@@ -28,7 +28,7 @@ import AppKit
         let height = title.size(withAttributes: attributes).height
         title.draw(in: NSRect(x: 5, y: (bounds.height - height) / 2, width: bounds.width - 10, height: height), withAttributes: attributes)
         if window?.firstResponder === self {
-            NSColor.keyboardFocusIndicatorColor.setStroke()
+            NSColor.labelColor.withAlphaComponent(0.75).setStroke()
             let path = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5)
             path.lineWidth = 2; path.stroke()
         }

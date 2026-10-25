@@ -28,7 +28,12 @@ func agendaIdentityChecks(_ root: URL, _ checks: Checks) throws {
     calendar.refreshAgenda(); agenda.render(); agenda.layoutSubtreeIfNeeded()
     try checks.check("Changed agenda content retains occurrence node and viewport anchor", agenda.rows[7] === row && row.event.title == "Título externo actualizado" && agenda.scroll.contentView.bounds.minY == row.frame.minY + 7 && window.firstResponder === row.kind)
     try snapshot(agenda, root.appendingPathComponent("agenda-long-refreshed.png"))
-    agenda.setExpanded(false); agenda.setExpanded(true); agenda.layoutSubtreeIfNeeded()
+    agenda.setExpanded(false)
+    service.events[7].title = "Cambio mientras está cerrada"
+    calendar.refreshAgenda(); agenda.render()
+    try checks.check("Collapsed agenda retains nodes without rebuilding content", row.event.title == "Título externo actualizado")
+    agenda.setExpanded(true); agenda.layoutSubtreeIfNeeded()
+    try checks.check("Reopening agenda reads changed content", row.event.title == "Cambio mientras está cerrada")
     try checks.check("Agenda disclosure preserves its long-list position", agenda.scroll.contentView.bounds.minY == row.frame.minY + 7)
     var tomorrow = event("Bloque de mañana", offset: 86400, minutes: 25); tomorrow.eventID = "tomorrow-identity"
     service.events.append(tomorrow); calendar.refreshAgenda(); agenda.render(); agenda.layoutSubtreeIfNeeded()

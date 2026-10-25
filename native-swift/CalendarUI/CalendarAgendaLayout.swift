@@ -21,6 +21,7 @@ extension CalendarAgendaView {
         disclosure.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 28)
         refreshButton.frame = NSRect(x: bounds.width - 106, y: 44, width: 90, height: 28)
         scroll.frame = NSRect(x: 16, y: 80, width: bounds.width - 32, height: max(0, bounds.height - 106))
+        guard expanded else { return }
         let height = max(scroll.contentSize.height, CGFloat(rows.count) * 82 + CGFloat(headers.count) * 32)
         content.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: height)
         var y: CGFloat = 0, last = ""

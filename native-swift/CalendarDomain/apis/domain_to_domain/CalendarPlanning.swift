@@ -49,7 +49,10 @@ extension CalendarController {
         }.sorted { $0.event.start < $1.event.start }
     }
     public var priorityProgress: (completed: Int, total: Int) {
-        let priorities = plans().filter(\.priority)
+        priorityProgress(in: plans())
+    }
+    public func priorityProgress(in plans: [CalendarPlan]) -> (completed: Int, total: Int) {
+        let priorities = plans.filter(\.priority)
         return (priorities.filter { $0.outcome == "complete" }.count, priorities.count)
     }
 }

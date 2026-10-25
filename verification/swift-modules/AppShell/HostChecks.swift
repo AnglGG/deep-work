@@ -23,6 +23,12 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     let window = ShellWindowController(host: host)
     host.view.layoutSubtreeIfNeeded()
     try checks.expect("Host factories create no status item, pulse or visible window automatically", pulse.starts == 0 && surface.values.isEmpty && !window.window.isVisible)
+    host.view.needsLayout = false
+    host.view.sessionOverlayPresented = false
+    try checks.expect("Equal session overlay assignment does not invalidate shell layout", !host.view.needsLayout)
+    host.view.sessionOverlayPresented = true
+    try checks.expect("Changed session overlay invalidates shell layout", host.view.needsLayout)
+    host.view.sessionOverlayPresented = false
     host.start(); host.start()
     try checks.expect("Ready shell has no idle timer", pulse.starts == 0)
     host.forceSoundPause = { forcedSoundPauses += 1 }

@@ -6,6 +6,7 @@ extension NativeDial {
         return (atan2(point.x - bounds.midX, -(point.y - bounds.midY)) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
     }
     override func mouseDown(with event: NSEvent) {
+        keyboardFocusVisible = false
         guard !active, !stopwatch, !prepared, editor.isHidden else { return }
         let point = convert(event.locationInWindow, from: nil)
         if hypot(point.x - bounds.midX, point.y - bounds.midY) < bounds.width * 0.25 {
@@ -14,6 +15,7 @@ extension NativeDial {
         }
         guard abs(hypot(point.x - bounds.midX, point.y - bounds.midY) - bounds.width * 0.425) <= 22 else { return }
         window?.makeFirstResponder(self)
+        keyboardFocusVisible = false
         interruptMotion()
         held = true
         previousAngle = angleAt(event)
@@ -53,6 +55,7 @@ extension NativeDial {
         }
     }
     override func keyDown(with event: NSEvent) {
+        keyboardFocusVisible = true
         guard !active, !stopwatch, !prepared, editor.isHidden else { return }
         guard !held, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return }
         switch event.keyCode {

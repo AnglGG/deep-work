@@ -20,7 +20,7 @@ extension CalendarController: CalendarSessionSync {
                     if item.fields["calendarAccepted"] == .bool(true), item.fields["calendarPending"] != .bool(true) { continue }
                     try saveLedgerItem(&item)
                 }
-                try updateRecordPending(record.id)
+                if record.segments?.isEmpty == false { try updateRecordPending(record.id) }
             }
             syncError = ""; onChange(.synchronized)
         } catch { syncError = error.localizedDescription; throw error }

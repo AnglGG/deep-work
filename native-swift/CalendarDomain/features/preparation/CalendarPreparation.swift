@@ -8,14 +8,14 @@ extension CalendarController {
     }
     public var preparedEvent: CalendarEvent? {
         if reading.snapshot().active != nil { return lastPreparation }
-        let candidates = upcoming.events.filter { event in
+        let candidate = upcoming.events.first { event in
             let outcome = settings.plans[event.planKey]?.object["outcome"]?.string
             return !event.isSegment && eventKind(event) == "focus" && !dismissed.contains(event.occurrenceKey)
                 && outcome != "complete" && outcome != "missed"
                 && (CalendarDates.parse(event.start) ?? .distantFuture) <= clock().addingTimeInterval(600)
                 && plannedMinutes(event) != nil
         }
-        lastPreparation = candidates.first; return lastPreparation
+        lastPreparation = candidate; return lastPreparation
     }
     public func dismissPreparation() { if let event = preparedEvent { dismissed.insert(event.occurrenceKey); onChange(.selection) } }
     public func detachDuration() { detached = preparedEvent?.occurrenceKey; onChange(.selection) }
@@ -54,7 +54,8 @@ extension CalendarController {
     public func overlappingEvent(minutes: Int) -> CalendarEvent? {
         let focus = preparedEvent
         guard focus != nil || reading.snapshot().configuration.mode != "stopwatch" else { return nil }
-        let end = followingStart(minutes: minutes)
+        let end = focus.flatMap { detached != $0.occurrenceKey ? CalendarDates.parse($0.end) : nil }
+            ?? clock().addingTimeInterval(Double(minutes) * 60)
         return upcoming.events.first { !$0.isSegment && $0.occurrenceKey != focus?.occurrenceKey && eventKind($0) != nil
             && (CalendarDates.parse($0.start) ?? .distantPast) >= clock() && (CalendarDates.parse($0.start) ?? .distantFuture) < end }
     }

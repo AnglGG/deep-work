@@ -21,6 +21,7 @@ final class NativeDial: NSView, NSTextFieldDelegate {
     var clockText = "45:00"
     var angle = 90.0
     var held = false
+    var keyboardFocusVisible = false
     var previousAngle = 0.0
     var dragPosition = 90.0
     var changingEditorFocus = false
@@ -37,6 +38,8 @@ final class NativeDial: NSView, NSTextFieldDelegate {
     init(graphics: DialGraphics) {
         self.graphics = graphics
         super.init(frame: .zero)
+        editor.cell = DialEditorCell(textCell: "")
+        editor.isEditable = true; editor.isSelectable = true
         editor.isHidden = true
         editor.delegate = self
         editor.alignment = .center
@@ -44,6 +47,7 @@ final class NativeDial: NSView, NSTextFieldDelegate {
         editor.textColor = .clear
         editor.drawsBackground = false
         editor.isBezeled = false
+        editor.focusRingType = .none
         editor.backgroundColor = SessionStyle.color(0.06)
         editor.setAccessibilityLabel("Minutos, entre 1 y 1440")
         addSubview(editor)
@@ -77,10 +81,18 @@ final class NativeDial: NSView, NSTextFieldDelegate {
                 size: 11, color: .secondaryLabelColor, centered: true)
         }
         drawOverlay()
-        if !active, window?.firstResponder === self {
+        if !active, keyboardFocusVisible, window?.firstResponder === self {
             SessionStyle.color(0.45).setStroke()
             NSBezierPath(ovalIn: bounds.insetBy(dx: 7, dy: 7)).stroke()
         }
         setAccessibilityValue(minutes)
+    }
+    override func becomeFirstResponder() -> Bool {
+        keyboardFocusVisible = true; needsDisplay = true
+        return true
+    }
+    override func resignFirstResponder() -> Bool {
+        keyboardFocusVisible = false; needsDisplay = true
+        return true
     }
 }

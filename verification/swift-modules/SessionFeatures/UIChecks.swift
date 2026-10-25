@@ -18,6 +18,7 @@ func featureUI(_ root: URL, _ checks: Checks) throws {
             screen.configure(minutes:37, kind:"shallow")
             try capture(screen, root.appendingPathComponent(name + "-ready.png"))
             try checks.expect("Metal draw completed", screen.dial.renderingError == nil)
+            try dialInputChecks(screen, root, name, checks)
             try gestures(screen, checks)
             screen.buttons["stopwatch"]!.performClick(nil)
             try checks.expect("Stopwatch idle starts at zero and locks dial", screen.dial.clockText == "0:00" && !screen.dial.acceptsFirstResponder && screen.buttons["edit"]!.isHidden)

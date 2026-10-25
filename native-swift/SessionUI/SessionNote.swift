@@ -8,6 +8,7 @@ final class SessionNote: NSTextField, NSTextFieldDelegate {
     init() {
         super.init(frame: .zero)
         cell = SessionNoteCell(textCell: "")
+        isEditable = true; isSelectable = true
         font = .systemFont(ofSize: 13)
         isBezeled = false
         drawsBackground = false

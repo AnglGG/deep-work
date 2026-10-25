@@ -4424,3 +4424,65 @@ posterior queda fuera de su lectura. No repetición adicional de suites/benchmar
   (MainActor/target) y gesto sin cambio explicados en informe, sin ocultarlos.
   No intervención sobre app activa, permisos, estado personal o servicios reales.
   Informe: `docs/swift-migration/B3-LATENCY-REAL-INSTANCE.md`.
+
+## B3 — vídeo UX R5, 25/10/2026 (candidata, instalación coordinada pendiente)
+
+| Alcance | Orientación | Primer flujo comprobado | Runner y repeticiones | Retrabajo tras entregar |
+|---|---|---|---|---|
+| Recuperación R4 + latencia de sesión/Calendario, objetivo editable, selección de minutos, foco monocromo y aro de teclado | Vídeo completo por secuencia local a 2 fps + transcripción entera, parche/hashes R4 y contratos actuales; único Sol medio/default | R4 calendario 83 checks; objetivo bloqueado por celda no editable, clic/selección/texto/persistencia reales; rojo de búsquedas legacy al sincronizar | Feedback final Desktop+unit 514 checks/70,07 s; puerta 227 checks/20,11 s + 40 grupos vigentes reutilizados. Repeticiones por field editor superpuesto visto en panel, centrado de edición y timeout del mouse-up preencolado; verdes independientes conservados. No completa adicional | Candidata aún no instalada; revisión Astra, protección de sesión y aceptación física/personal pendientes. No se declara reparada la vibración por un callback fake |
+
+- Worktree `t3-300862e7`, base `d3176150e528988adaff47248e3e4c26e4508518`.
+  Recupera solo parche de 15 tracked + un untracked de `t3-63b7b49f`, con
+  `apply --check`, diff binario/SHA256. Originales R4/R3 sin reset/limpieza/commit;
+  hashes de fuentes R4 recontrastados intactos. Raíz/AGENTS ajeno intactos.
+- Informe y checklist observado→repro→corrección→prueba→límite:
+  `docs/swift-migration/B3-LATENCY-VIDEO-UX-R5.md`. Baseline después de recuperar:
+  `build/video-ux-r5/task-baseline-recovered.json`; base Git acredita delta total.
+- Cambios: invalidaciones solo con valores distintos; planes/conflictos una vez
+  por operación y sin layout de Calendario oculto; preparación termina en primer
+  candidato; no búsquedas padre para legacy sin tramos; Agenda cerrada difiere
+  presentación y reabre actualizada. Se preservan journal/outbox/ACK/rollback.
+- Objetivo/nota editables. Objetivo conserva borrador, selección y primer responder
+  con refresh; clic y texto nativos persisten en sesión, historial y reapertura.
+  Minutos usa field editor propio que mantiene input/AX y omite doble pintado;
+  selección/caret siguen en Metal. Música y teclado conservan foco neutro.
+- Bucle rojo conservado: `20261025-133825-879912-aaa5be4f`; verde dirigido
+  `20261025-133915-653134-e888d9ce` (100 Domain, 85 UI, 202 Features).
+  Features final 208 checks en `20261025-135430-694271-31758950`; ese run conserva
+  Session 108/Shell 124/unit 227 aunque Desktop agotó timeout. Sample de PID propio
+  80219 mostró NSTextView esperando mouse-up. Repro conectado pequeño pasa con
+  evento local monotónico/Timer20ms; se repite solo Desktop+unit en
+  `20261025-140012-152593-5768c997`: passed/snapshotUnchanged/sourcesUnchanged true.
+- Feedback previo independiente `20261025-134420-137827-9920f184` (725 checks,
+  130,20 s): conserva integración 38, sound-ui 44 y calendar-adapter 21 vigentes.
+  Domain/UI y demás verdes se acreditan por contenido en el recibo final.
+  Fallos de compilación/ruta, prueba de coordenadas/layout y selección visual
+  intermedia se conservan con su explicación; no se borran informes.
+- R2 aislado con igual fixture 1000 registros legacy/40 eventos/20 planes:
+  modos 87,57–133,01 ms handler / 103,86–149,36 hasta layout. R5 vigente:
+  modos 25,62–87,63 / 25,74–87,84; duración 25,96/26,10; dial efectivo 8,61/8,69.
+  Primera Agenda **79,56/79,67**, frente a 37,11/46,64 R2: paga construcción al
+  abrir; no se afirma mejora de esa cifra. Música 31,50/33,26; no mejora medida.
+- Visible final `build/video-ux-r5/visible-current`: retorno 0, 31 checks,
+  claro/oscuro 560/420, handlers 11,47–35,27 ms, dial 15,28/21,21 ms; huecos de
+  callbacks máximos 56,22/48,42 ms. `visible-press-current`: retorno 0, 29 checks,
+  highlight antes del commit, Return, retarget/Reduce Motion y error durable.
+  Cero activaciones/key y cero ventanas visibles al terminar. Solo windowID propio,
+  sin input global ni servicios personales. Los callbacks no prueban frames GPU,
+  60 fps ni aceptación personal. Capturas sintéticas y diff revisados antes de gate.
+- Revisión: `build/reviews/video-ux-r5-20261025.json`. Puerta exacta
+  `zsh scripts/check.sh`, retorno 0: `20261025-140514-951173-650ddeee/delivery.json`,
+  **deliveryReady:true**, passed/snapshotUnchanged/sourcesUnchanged true. Unit 227,
+  19,52 s; runner 20,11 s. Conserva 40 grupos por hashes, incluidos originales R1/R2
+  enlazados sin reescribir summaries. SHA256 delivery:
+  `5ed4f0ce4abe3773e38d4e7c94f78ac527b4f7606a4c9d5a3a811c3a184c7c3a`.
+- `zsh scripts/build.sh` retorno 0, sin instalar/abrir. Firma estricta Apple
+  Development FYT3CY62ZP / Team P8S62G64UF, 23 archivos, fuente/receta/recursos/
+  binario/recibo coincidentes: `build/video-ux-r5/candidate-evidence.json`.
+  Candidata `build/Deep Work.app`, fingerprint
+  `389eb74282be0a93d4e0190de13f7bb1e0cbec9d7a063cea0e35e6f6c85d576c`.
+- Medidor R5 una vez: `/tmp/deepwork-video-ux-sol61-r5-usage.json`, `incomplete`
+  por aceptación física/personal pendiente. Ventana compartida desde 13:27:50Z,
+  sin atribución individual ni ahorro inferido; documentación/commit posteriores
+  fuera. Medidores R3/R4 no identificados, no se inventan. Duraciones del runner
+  se registran por run, sin sumar orientación/implementación/pruebas solapadas.

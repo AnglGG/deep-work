@@ -534,3 +534,23 @@ eventos locales. Capturas solo de su windowID y secuencia de posiciones de Core
 Animation con CADisplayLink; sin captura de escritorio, input global ni datos
 personales. Los callbacks no prueban por sí solos frames GPU presentados ni 60 fps.
 Medidas, límites, incidencias y recibo en B3-LATENCY-REGRESSION y RESULTS.
+
+### Edición y foco Swift — corrección del vídeo, 25/10/2026
+
+Modo Operate; conserva composición y materiales del dial. El objetivo y la nota
+usan celdas de texto editables y seleccionables. El objetivo conserva entrada,
+selección y foco nativos durante actualizaciones, con contorno y selección neutros.
+Música devuelve un foco monocromo visible al cerrar. El editor de minutos mantiene
+el teclado y la selección dibujada dentro del dial, sin un segundo recuadro nativo
+azul encima de las cifras. El clic en el aro conserva el primer responder para
+las flechas y oculta solo el indicador exterior de teclado; usar teclado vuelve
+a mostrarlo. No se retira el aro físico ni se alteran los materiales Metal.
+
+Fuente: vídeo y transcripción completos proporcionados por Ángel (0–79,497 s),
+DESIGN vigente, Impeccable Operate/craft-floor/animate/polish y HIG local
+focus-and-selection › Best practices, text-fields › Best practices,
+playing-haptics › Desktop (macOS), motion › Providing feedback y accessibility.
+Es una restauración del comportamiento solicitado, sin dirección estética nueva.
+Los callbacks hápticos verificados con dobles no acreditan vibración física;
+la aceptación del trackpad y del recorrido personal sigue tras la instalación
+coordinada. No se añaden animaciones ni se cambian Reduce Motion/retargeting.

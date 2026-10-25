@@ -2,7 +2,9 @@ import AppKit
 
 extension CalendarScreen {
     var reviewPlan: CalendarPlan? {
-        let entries = controller.plans()
+        reviewPlan(in: controller.plans())
+    }
+    func reviewPlan(in entries: [CalendarPlan]) -> CalendarPlan? {
         if let selected { return entries.first { $0.key == selected.planKey } }
         let finished = finishedPlanKeys()
         return entries.reversed().first { finished.contains($0.key) && $0.outcome == nil }

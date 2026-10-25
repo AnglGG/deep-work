@@ -7,10 +7,10 @@ final class CalendarTimeline: NSView {
     override var isFlipped: Bool { true }
     var header: CGFloat { screen?.controller.week == true ? 28 : 50 }
     var dayWidth: CGFloat { (bounds.width-42)/CGFloat(screen?.controller.week == true ? 7:1) }
-    func reload() {
+    func reload(plans supplied: [CalendarPlan]? = nil) {
         guard let screen else{return}
         let previous = nodes; nodes = []
-        let controller=screen.controller, plans=controller.plans()
+        let controller=screen.controller, plans=supplied ?? controller.plans()
         var planned=plans.map(\.event)
         planned += controller.schedule.events.filter { event in !event.isSegment && !planned.contains(where:{$0.planKey==event.planKey}) }
         let actual=controller.segments

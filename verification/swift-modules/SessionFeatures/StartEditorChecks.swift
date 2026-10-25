@@ -8,7 +8,13 @@ func startEditorChecks(_ checks: Checks) throws {
     let window = NSWindow(contentRect:screen.frame, styleMask:.borderless, backing:.buffered, defer:false)
     window.isReleasedWhenClosed = false
     window.contentView = screen
+    screen.needsLayout = true
     screen.layoutSubtreeIfNeeded()
+    try checks.expect("Objective accepts ordinary text editing", screen.objective.isEditable && screen.objective.isSelectable)
+    let objectivePoint = screen.objective.convert(NSPoint(x: 30, y: screen.objective.bounds.midY), to: screen.superview)
+    let objectiveHit = screen.hitTest(objectivePoint)
+    try checks.expect("Objective receives pointer hit (got \(String(describing: objectiveHit.map { type(of: $0) })), frame \(screen.objective.frame), point \(objectivePoint))", objectiveHit === screen.objective)
+    try objectiveEditingChecks(screen, window, sessions, storage, checks)
     let shortcut = NSEvent.keyEvent(with:.keyDown, location:.zero, modifierFlags:.command, timestamp:0,
         windowNumber:window.windowNumber, context:nil, characters:"\r", charactersIgnoringModifiers:"\r", isARepeat:false, keyCode:36)!
     screen.dial.edit()
