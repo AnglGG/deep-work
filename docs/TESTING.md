@@ -1,5 +1,21 @@
 # Testing
 
+## Producto Swift y referencia legacy
+
+`swift-integration` ejecuta módulos reales sobre disco aislado y Calendar externo
+fake durable; corta procesos en límites del journal/outbox y comprueba replay.
+`swift-desktop` compila el grafo de producción y su entrada, empaqueta/firma una
+copia ad hoc, sustituye solo la entrada por el harness inyectado y ejecuta vistas
+reales en ventanas ocultas. Captura ambos tamaños/temas, planes, agenda, Sonido,
+Historial y lifecycle. Nunca invoca las factories personales.
+
+`build.sh` genera el producto Swift con la firma de desarrollo estable; el runner
+legacy usa `build/legacy-reference/Deep Work.app` y sus escenarios originales. Sus
+verdes caracterizan referencia, no prueban la nueva composición. No hay web de
+producto en el bundle Swift. YouTube real/EventKit real no se ejercitan con estas
+fixtures; se compilan sus adaptadores. No confundir compilación con esos servicios.
+
+
 
 ## Contratos de módulo y preparación de entrega — 23/10/2026
 

@@ -4018,3 +4018,46 @@ Medidor local ejecutado una sola vez, retorno 0:
 Claude compartidas: no se atribuye ese consumo al implementador ni a este bloque.
 Solo registros locales; caché/tokens no equivalen a cuota, inferencias activas
 pueden faltar. Sin medición de CPU/energía ni suma con ventanas solapadas.
+
+## B3 — composición Swift, 25/10/2026 (entrega pendiente)
+
+Responsable GPT-6.1 Sol, base 7943e33a02dc4be5d2c0555b3c2b243a85579e18;
+inicio UTC 2026-10-24T22:59:32Z. Código 38847c2. Detalle de APIs, evidencia,
+fallos y límites: docs/swift-migration/B3-INTEGRATION.md.
+
+| Alcance | Orientación/primer flujo | Runner observado | Repeticiones y retrabajo |
+|---|---|---|---|
+| Composición y packaging Swift B3 | Documento/Sessions únicos; iniciar→pausar→finalizar→History→journal→Calendar fake durable; RED stale edit/delete corregido antes de variantes | 255.25 s feedback parcial; 242.06 s feedback; 58.50 s Desktop dirigido; 98.42 s diagnóstico dirigido; 66.67 s cierre integración | Contrato popover antiguo, objetivo revalidado, hosting/footer y ruta de biblioteca corregidos; ensayo isOpaque retirado al no resolver exactitud; sin entrega ni retrabajo posterior observado |
+
+Comandos y retornos:
+- `check.sh --quick` (build/b3-quick.log): 1; run
+  20261024-231950-460325-1d96f5d6; snapshotUnchanged:true,
+  sourcesUnchanged:false por correcciones durante feedback. Se conserva copia.
+- `check.sh --quick` (build/b3-quick-final.log): 1; run
+  20261025-022725-548924-2c60b786, snapshot/sourcesUnchanged:true.
+  13 grupos verdes, shell pixel exacto y SoundAdapter real fallan.
+- `check.sh --group swift-desktop`: harness verde 227+59, wrapper 1 por cambio
+  posterior de fuentes; run 20261025-024740-253671-31aadd7f. No acredita entrega.
+- Dirigido shell/desktop/session/features/native-audio: 1; run
+  20261025-024843-147622-4e516a2e. Desktop59, Session108, Features178, unit227
+  verdes. Shell seis muestras distintas y native-audio legacy reloj white falla.
+- `check.sh --group swift-desktop --group swift-integration`: 0; run
+  20261025-025042-962942-ae636bc1; unit227+integration38+desktop59=324,
+  passed/snapshotUnchanged/sourcesUnchanged:true, 66.67 s, fuentes actuales.
+- `zsh scripts/build.sh`: 0, build/b3-native-current.log. Producto Swift real
+  sin web/HTML/JS; firma Authority Apple Development Ángel Gallego FYT3CY62ZP;
+  codesign verify deep strict 0, inputs actuales. No instalar ni abrir.
+- `check.sh` sin flags: 1, build/b3-delivery-gate.log. Preflight no inicia grupos
+  costosos sin revisión vigente y feedback requerido verde. Sin deliveryReady:true.
+
+No se rebajan guardas, no se identifica causa del audio ni de los seis píxeles.
+AVAudioPlayer.play falla también al ejecutar separado el mismo binario; legacy
+native-audio falla igualmente. No se cambian dispositivos, volumen, permisos o
+servicios. Las fixtures integradas solo fingen externos; no acreditan EventKit/
+YouTube reales, audio audible ni paridad visual B0 completa. No declarar migración
+terminada. Evidencias originales B2 enlazadas por symlink sin edición/limpieza.
+
+Medidor una vez: /tmp/deepwork-swift-b3-integration-usage.json, result incomplete;
+ventana compartida sin atribución individual. No CPU/energía, ni suma de fases
+solapadas, ni ahorros inferidos. Sin instalación, push, PR, datos personales,
+entrada global, modificación de permisos ni app instalada abierta/cerrada/matada.

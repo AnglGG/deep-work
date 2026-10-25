@@ -1,6 +1,33 @@
 # Arquitectura de Deep Work
 
-## Mapa vigente — aislamiento de funcionalidades, 21/10/2026
+## Composición Swift vigente — B3, 25/10/2026
+
+`native-entry/main.swift` crea DesktopProduction. DesktopComposition conecta las
+vistas AppKit y los adaptadores reales, y NativeApp crea un documento y un único
+SessionsAPI. Shell no abre archivos. Progress recibe el exporter del mismo store.
+Los targets y consumidores se declaran en `native-swift/*/module.json`; interfaces
+poseen los imports entre dominios. WebKit queda únicamente en SoundAdapter/YouTube.
+
+Sessions conserva transacciones y rollback; Infrastructure escribe el cambio de
+registros y su recibo de efectos en una transacción. Composition drena primero
+pendingHistoryMutations en serie: reconcileHistoryMutation → ACK del mismo ID →
+synchronize. Calendar.beforeSynchronization impide saltarse ese orden incluso si
+una vista pide sync. Reconciliar un journal atrasado considera el registro actual,
+incluso si desapareció después. ACKs y metadatos no cambian propietarios.
+
+Calendar.preparedSession revalida y entrega metadatos a startPrepared: plan y activo
+se guardan atómicamente. RuntimeSegmentEditing valida la versión de tramo actual y
+adapta la edición a History con recibo undo. No existe start + attach en composición.
+
+AppShell posee el Timer; SessionScreen no hace tick en el producto compuesto.
+Sessions.tick posee cierre/checkpoint, y el callback confirmado refresca toast y
+notas. Sound recibe identidad/fase confirmadas antes de efectos; cierre/suspensión
+fuerzan pausa. Un overlay completo de Sonido tiene un botón Música y dismiss del
+shell; Calendario recibe bounds completos e Historial el rectángulo reservado.
+
+Detalle y evidencia: [B3-INTEGRATION](swift-migration/B3-INTEGRATION.md).
+
+## Referencia legacy — aislamiento de funcionalidades, 21/10/2026
 
 App local macOS: AppKit aloja módulos ES en WKWebView, sin servidor, bundler ni
 contenedor de dependencias. `web/main.js` y `native/App/` componen las piezas.

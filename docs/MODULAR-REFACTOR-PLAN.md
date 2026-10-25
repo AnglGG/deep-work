@@ -1,5 +1,7 @@
 # Migración modular de Deep Work a Swift
 
+Estado B3: composición implementada, verificación integrada y paridad en revisión; no declarada terminada. Véase [B3-INTEGRATION](swift-migration/B3-INTEGRATION.md).
+
 Estado: ejecución autorizada por Ángel el 24/10/2026, tras aprobar Swift y WebKit limitado a YouTube. Inicio de ejecución: 2026-10-24T20:49:13Z.
 Responsable: Astra. Inicio de esta revisión registrado: 2026-10-24T20:45:37Z.
 
