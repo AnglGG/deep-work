@@ -4061,3 +4061,17 @@ Medidor una vez: /tmp/deepwork-swift-b3-integration-usage.json, result incomplet
 ventana compartida sin atribución individual. No CPU/energía, ni suma de fases
 solapadas, ni ahorros inferidos. Sin instalación, push, PR, datos personales,
 entrada global, modificación de permisos ni app instalada abierta/cerrada/matada.
+
+### 2026-10-25 — B3 audio: diagnóstico causal dirigido, sin entrega
+
+Base f3cc06b; inicio UTC 02:54:27, GPT-6.1 Sol. Informe completo:
+`docs/swift-migration/B3-AUDIO-DIAGNOSIS.md`. Repro B3 y B2 históricamente verde,
+sin recompilar, ahora rojos; sonda sin producto reproduce timeout CoreAudio ~15 s.
+Formato de salida, Data, runloop y PCM cero a ganancia uno no lo resuelven.
+Sin cambios de producto/fixture ni intervenciones globales.
+`check.sh --quick` retorno 1, run `20261025-025836-090075-00ad3661`, 67.908 s:
+unit227 + desktop59 verdes; adapter falla play. Snapshot/sourcesUnchanged true.
+Conservar verdes; no repetir completa ni gate bloqueado por audio/Shell.
+Sondas y logs en `build/b3-audio-diagnosis`; medidor una vez al cierre en
+`/tmp/deepwork-b3-audio-diagnosis-usage.json`, ventana compartida sin atribución.
+No deliveryReady, paridad completa ni audio funcional actual acreditados.
