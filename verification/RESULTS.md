@@ -4122,3 +4122,37 @@ Medidor ejecutado UNA vez, retorno 0, 02:54:28Z–03:29:59Z; 12 sesiones Codex y
 Claude en ventana compartida, sin atribución individual. JSON local existente:
 `/tmp/deepwork-b3-visual-parity-usage.json`. Resultado incomplete por alcance global
 bloqueado y paridad residual. Commit comparador exacto: `5fec9b0`.
+
+
+## Recuperación B3 — paridad UI residual, 25/10/2026
+
+Base `81fafc6` (producto `135e07b`). Implementación `6c19315`. Inicio UTC `08:49:23Z`; responsable Sol medium/default codex, sin subdelegación. Recuperación tras cuota, original t3-2e7f3df3 intacto: 28 tracked + nueve nuevos, parche binario comprobado. No se copiaron builds/runtime ni AGENTS. Informe: `docs/swift-migration/B3-PARITY-RESIDUALS.md`.
+
+Todas las órdenes siguientes son `zsh scripts/check.sh --group …`, retorno 0 salvo las tres primeras (1). Grupos y checks exactos en cada summary; las fuentes permanecieron congeladas durante cada pasada. No se ejecutó audio ni gate global por instrucción expresa.
+
+| Run 20261025- | Checks / segundos | Resultado e invalidación que justifica la pasada |
+|---|---|---|
+| `085052-719824-7651caaf` | 291 / 87.65 | Rojo conservado. Recuperación: fixture Shell sin refresh tras cambiar reserva; Desktop viewport rojo. Calendar verde independiente. |
+| `085420-852131-a9e40099` | 385 / 118.30 | Rojo conservado. Shell y Sound verdes; Desktop sigue rojo. Se registran geometrías y corrige permiso derivado del fixture legacy. |
+| `093806-139144-809884a3` | 291 / 94.42 | Rojo conservado. Documento ya incluye overflow; Desktop aún rojo por posición calculada antes de mostrar la pestaña. |
+| `094312-824862-afe062a6` | 478 / 98.36 | Verde. Primera composición emparejada verde tras diferir la posición inicial; confirmación visible y Agenda larga. |
+| `094603-333307-fb66793b` | 529 / 106.94 | Verde. Ajustes de barras/tabulares y layout de Historial invalidan History/Desktop. |
+| `094917-686964-7ac976b7` | 522 / 153.69 | Verde. Error de Sonido/reintento y geometría de Calendario invalidan sus consumidores. |
+| `095304-823283-0cba017c` | 748 / 141.70 | Verde. Elipsis/chip de Sesión y error de biblioteca vacía: repetir Session, Features, Sound y Desktop. |
+| `095632-314287-0289dc29` | 1061 / 193.98 | Verde. Nuevo contrato finishedPlanKeys y revisión opcional: contraste conjunto UI, sin audio/global. |
+| `100015-576771-82760ae4` | 474 / 179.14 | Verde. Error + eliminación/Deshacer: repetir Sound y Desktop; resto conservado. |
+| `100421-694273-6a4729e3` | 503 / 142.57 | Verde. Identidad de fecha al cambiar Mañana a Hoy: repetir Calendar y Desktop. |
+| `100819-040665-8253f0f6` | 474 / 135.11 | Verde. PNG detecta segunda línea de error recortada: corregir altura/límite del panel; repetir Sound y Desktop. |
+| `101049-500823-ae28680d` | 842 / 211.73 | Verde. Recuperar Guardado tras duración inválida: repetir Session, Features, Shell y Desktop. |
+
+Vigencia final mediante `inventory`/`coverage_plan`/`green_reports` sin modificar tooling: **1.070 checks**, 612 hashes coincidentes con snapshot final; `build/b3-parity-final-evidence.json` enlaza y hashea los summaries. Último run `101049-500823-ae28680d`: 842 checks, 211.73 s, tres flags true. Conserva CalendarUI73 (`100421`), SoundUI44 (`100819`), History111 (`095632`) y documenta grupos globales ausentes. No acredita `deliveryReady:true`.
+
+Renders: 116 PNG @2x de composición final, dimensiones/SHA256 en `build/b3-parity-final-capture-index.json`; pares legacy ocultos con mismo instante/datos/permisos. Revisados diff y renders representativos de ambos tamaños/temas, confirmación compacta, Agenda larga, Calendario/Historial/Sonido; error a dos líneas y error+Deshacer corregidos tras mirar. Guardas de fronteras y máximo 100 líneas verdes; comparador exacto del centro intacto. Servicios externos fake, sin audio real/VoiceOver/red acreditados. Sin ventanas visibles, foco/input global ni intervención personal.
+
+| Alcance | Orientación y primer flujo | Tiempo del runner | Repeticiones/retrabajo |
+|---|---|---|---|
+| Recuperar y cerrar UI B3 | Misma identidad; recuperación por hashes → preparación/Agenda → pares legacy reales | Duraciones por pasada arriba; no se suman grupos paralelos | Fallos/invalidaciones documentados; sin entrega anterior de esta continuación ni retrabajo posterior observado. No hay medida exclusiva de implementación. |
+
+Medidor anterior residuals ausente. Medidor de esta continuación una vez al cierre: `/tmp/deepwork-b3-parity-recovery-usage.json`; ventana compartida, sin atribución individual. Resultado global incomplete por bloqueo externo de audio, bloque UI verde.
+
+Medición completada una vez, retorno 0: UTC `08:49:23Z–10:17:47Z`, JSON `/tmp/deepwork-b3-parity-recovery-usage.json`, result incomplete. Ventana compartida de siete sesiones Codex y una Claude: no atribuye consumo individual; caché/tokens no equivalen a cuota. No se reconstruyó el medidor anterior ausente.
