@@ -4,6 +4,7 @@ import CalendarDomain
 @testable import CalendarUI
 
 func auxiliaryChecks(_ root:URL,_ checks:Checks)throws{
+    try preparationBoundaryChecks(checks)
     for dark in [false,true]{for width in [560,420]{
         let settings=MemorySettings(),service=Service(),clock=Clock(),sessions=try makeSessions(storage:MemorySessions(),clock:Clock())
         let first=event(),next=event("Daily — Cutmax",offset:2700,minutes:30)

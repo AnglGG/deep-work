@@ -23,10 +23,12 @@ public final class CalendarPreparationView:NSView {
     }
     required init?(coder:NSCoder){fatalError()}
     public func render(){
+        let overlap = controller.overlappingEvent(minutes:controller.durationMinutes)
+        let adjusted = overlap.flatMap { controller.adjustedMinutes(before:$0) }
         controls[0].isEnabled=controller.preparedEvent != nil && !controller.isSessionActive
-        controls[3].isHidden=controller.overlappingEvent(minutes:controller.durationMinutes)==nil && previousMinutes == nil
-        controls[4].isHidden=controller.overlappingEvent(minutes:controller.durationMinutes)?.ownedWithoutGuests != true
-        if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event) { controls[3].title="Usar \(minutes) min" }
+        controls[3].isHidden=adjusted == nil && previousMinutes == nil
+        controls[4].isHidden=overlap?.ownedWithoutGuests != true
+        if let adjusted { controls[3].title="Usar \(adjusted) min" }
         if previousMinutes != nil { controls[3].title = "Volver a \(previousDisplayMinutes ?? previousMinutes!) min" }
         controls[5].isHidden = !controller.canUndoOverlap
         if inline {
@@ -47,6 +49,7 @@ public final class CalendarPreparationView:NSView {
                 if let previousMinutes { self.previousMinutes = nil; onDuration(previousMinutes); if !previousDetached { controller.restorePreparedDuration() } }
                 else if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event){previousMinutes=controller.durationMinutes; previousDetached=controller.durationDetached
                     previousDisplayMinutes = !previousDetached ? controller.preparedEvent.flatMap { controller.plannedMinutes($0) } ?? previousMinutes : previousMinutes
+                    message = adjustmentContext(event)
                     onDuration(minutes)}
             case 4:
                 if !confirmMove,let event=controller.overlappingEvent(minutes:controller.durationMinutes){
