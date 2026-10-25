@@ -4762,3 +4762,30 @@ atribución individual ni ahorro inferido; registros locales, inferencias activa
 pueden faltar. Resultado incomplete porque la retirada total legacy queda abierta;
 las comprobaciones anteriores sí están verdes. Documentación/commit posterior fuera
 de la ventana; no se repite lectura.
+
+
+## Instalación modular autorizada — 25/10/2026
+
+| Alcance y orientación | Primer flujo comprobado | Runner y repeticiones | Retrabajo/límites |
+| --- | --- | --- | --- |
+| Instalar candidata exacta; AGENTS, angl-development y TESTING consultados; binding t3-2397cd65 / t3/install-authorized-candidate, HEAD 07a4c063428c8546b822167f82a3a8c13f057b82 | Preflight rc 0: 664 inputs, referencias, 23 archivos, 15 dylibs, manifest/fingerprint/firma; swap final rc 0, estado idéntico | Sin build/suites/producto; recibo vigente 181412-497256-ec3d3d6a, deliveryReady:true, 45 grupos. Dos fallos del comprobador local: API xattr ausente antes del swap; igualdad com.apple.macl tras rename con rollback. Tercer intento verde; ~92 s de ventana hasta medición | Comparación de estado del intento revertido no completada; final sí. Sin apertura/cierre forzado, servicios personales, push ni edición AGENTS. No aceptación personal/haptics/60 fps. |
+
+Inicio UTC 18:35:00Z (orientación previa fuera), instalación 18:36:21.643589Z.
+Backup: `~/Applications/Deep Work Backups/20261025T183621Z-dbb9d552/Deep Work.app`;
+cuatro anteriores conservados, contenido/metadatos/firma comprobados. La comparación
+excluye únicamente `com.apple.macl` que macOS cambia al renombrar; no se escribe.
+Digest instalado `79f84b3bc30b0c4833016c46aaf01df75cc5304d4abcb177ad6a3b85f876866f`;
+fingerprint `63d892cf18916be38f075c25eb075e12c6f3dcbe557b666362995f1df2ea4ac9`;
+CDHash `a89cda3865ce1ee58eb5705ece2bd8e7c080160e`. Firma strict/deep rc 0,
+Apple Development Ángel Gallego FYT3CY62ZP, Team P8S62G64UF, local.angel.deepwork.
+SHA256 recibo `7e5f242e5a99aef628c8c301e80cd45be2a703b468ac2fbafb6a3ae7b23451e8`;
+manifiesto `f8e0199f26f49775424bfb86195e6beed0356cebe2aa93cc800978b6c031f9b2`.
+Evidencia local: `build/modular-cleanup-installation/evidence.json`, scripts,
+start.json, first-attempt.json, second-attempt.json y usage-command.json; fallos
+conservados, rollback de contenido/firma confirmado, staging fallido conservado.
+Medidor UNA vez rc 0/result passed: `/tmp/deepwork-modular-cleanup-install-usage.json`,
+UTC 18:35:00Z–18:36:32Z; ventana compartida sin atribución individual, una sesión
+Codex observada. Solo registros locales; inferencias activas pueden faltar,
+sin inferir ahorro. Documentación/commit posteriores fuera de lectura. Sin
+retrabajo tras entregar observado todavía; sin limpieza de worktrees/runs/cadenas
+ni cambios en build/verified, build/installed-* o checkout raíz.

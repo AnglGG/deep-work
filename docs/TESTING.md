@@ -91,3 +91,24 @@ Candidata firmada: `t3-ce10f9ce/build/Deep Work.app`. Evidencia del intercambio:
 `~/Applications/Deep Work Backups/20261025T170621Z-5c2dc9e3/Deep Work.app`.
 Estos originales, sus cadenas transitivas, `build/verified` y `build/installed-*`
 son intocables en esta tarea. Las nuevas rutas fuente no reescriben recibos viejos.
+
+Última instalación autorizada («Instálalo»), 25/10/2026 18:36:21Z: candidata
+`t3-90c669bd/build/Deep Work.app`, manifiesto `build/modular-cleanup-product.json`
+y recibo `verification/runtime/20261025-181412-497256-ec3d3d6a/delivery.json`
+del mismo origen. 664 inputs coincidentes en origen y base `07a4c063`; 45 grupos
+acreditados, sin recompilar ni repetir suites. Instalada en `~/Applications/Deep Work.app`:
+23 archivos/15 dylibs, fingerprint `63d892cf18916be38f075c25eb075e12c6f3dcbe557b666362995f1df2ea4ac9`,
+firma strict/deep válida FYT3CY62ZP, Team P8S62G64UF, ID local.angel.deepwork.
+Backup nuevo: `~/Applications/Deep Work Backups/20261025T183621Z-dbb9d552/Deep Work.app`;
+cuatro anteriores conservados. Sin procesos, cierre ni apertura. Estado privado
+idéntico durante el swap final (hash y metadatos solo en memoria).
+Intercambio reversible `renameatx_np(RENAME_SWAP)` tras `ditto --rsrc --extattr --acl`.
+Rollback anterior ejecutado y contenido/firma restaurados: macOS añadió
+`com.apple.macl` al renombrar; se excluyó solo ese atributo gestionado por el SO
+sin modificarlo. El primer comprobador falló antes del swap por API Python xattr
+no disponible. Ese intento de rollback no completó comparación de estado;
+el intercambio final sí. Staging fallido `~/Applications/.Deep Work-stage-20261025T183550Z-9083dbe3.app`
+y reserva de backup vacía del mismo tag conservados. Para deshacer, con app
+sin procesos, verificar backup, intercambiar atómicamente y conservar ambas versiones;
+no ejecutar el backup ni escribir datos. Evidencia/scripts/incidentes locales:
+`t3-2397cd65/build/modular-cleanup-installation/`. No se afirma aceptación personal.
