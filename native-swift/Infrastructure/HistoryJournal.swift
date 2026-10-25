@@ -13,6 +13,11 @@ extension CompatibleSessionStore: SessionHistoryStorage, SessionRecordExporting 
     public func commitHistory(_ archive: SessionsArchive, mutation: SessionHistoryMutation,
                               expectedBefore: SessionRecord?) throws {
         try document.transaction { next in
+            try Self.applyHistory(archive, mutation: mutation, expectedBefore: expectedBefore, into: &next)
+        }
+    }
+    static func applyHistory(_ archive: SessionsArchive, mutation: SessionHistoryMutation,
+                             expectedBefore: SessionRecord?, into next: inout [String: Any]) throws {
             var pending = try HistoryJournal.read(next)
             if let existing = pending.first(where: { $0.id == mutation.id }) {
                 guard existing == mutation else { throw HistoryPersistenceFailure.conflictingMutationID }
@@ -34,7 +39,6 @@ extension CompatibleSessionStore: SessionHistoryStorage, SessionRecordExporting 
             try Self.write(archive, into: &next)
             pending.append(mutation)
             try HistoryJournal.write(pending, into: &next)
-        }
     }
 }
 

@@ -4546,3 +4546,18 @@ run `20261025-151444-799195-e6f82a28`, rc 1 global, 47.01 s: SessionFeatures
 verde (208); CalendarUI rojo por expectativa de dos lecturas de planes en layout,
 ahora retiradas junto a bandas. Se actualiza a cota ≤2 y estado renderizado;
 no se elimina cobertura de interacción. Se conserva el verde independiente.
+
+### Endurecimiento B1 y actualización de expectativas
+
+Run `20261025-151558-491656-2cc662f4`, `verify.sh swift-calendar-ui swift-history
+swift-desktop --jobs 1`, rc 1, 85.83 s: expectativas antiguas de lecturas/reagrupación
+y viewport legacy. Run `20261025-151809-858092-07989ce5`, mismo comando rc 1,
+87.49 s: CalendarUI verde 88; History encontró un force unwrap del fixture al
+colapsar una fila ya abierta; Desktop esperaba reviewPlan nulo tras seleccionar
+explícitamente. Se mantienen pruebas de datos/acciones y se adaptan a detalle.
+Run `20261025-152047-172125-584a9ee2`, rc 1, 33.57 s: compilación detenida por
+alias faltante de SessionManualWorkStorage en Infrastructure; añadido en interfaces.
+Run `20261025-152220-613455-252fc4a8` en curso: HistoryPersistence verde 98 e
+Integration verde 46 sobre copia congelada. Alta manual comprueba todo el archivo
+bajo el lock del documento; detecta también cambios concurrentes del activo.
+Nuevo fallo real de escritura prueba rollback de memoria/journal/bytes y retry.

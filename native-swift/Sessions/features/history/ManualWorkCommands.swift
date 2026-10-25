@@ -22,7 +22,7 @@ extension HistoryCommands {
             return HistoryReceipt(change: HistoryChange(operation: .restore, before: nil, after: existing, segmentIndex: nil),
                 position: owner.saved.firstIndex(where: { $0.id == work.id })!, ownerID: ObjectIdentifier(owner))
         }
-        try owner.historyTransaction(operation: .edit, recordID: work.id, before: nil) {
+        try owner.historyTransaction(operation: .edit, recordID: work.id, before: nil, manual: true) {
             guard owner.active?.id != work.id else { throw ManualWorkFailure.conflict }
             try validateManualOverlap(start: a, end: b)
             owner.saved.insert(record, at: 0)

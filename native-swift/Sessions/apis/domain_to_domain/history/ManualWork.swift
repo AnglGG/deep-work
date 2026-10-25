@@ -18,3 +18,7 @@ public enum ManualWorkFailure: LocalizedError {
         }
     }
 }
+
+public protocol SessionManualWorkStorage: SessionHistoryStorage {
+    func commitManual(_ archive: SessionsArchive, mutation: SessionHistoryMutation, expectedArchive: SessionsArchive) throws
+}

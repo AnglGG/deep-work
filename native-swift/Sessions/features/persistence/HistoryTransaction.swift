@@ -5,7 +5,7 @@ extension ActiveSessions {
     @discardableResult
     func historyTransaction(id: String = UUID().uuidString,
                             operation: SessionHistoryMutation.Operation, recordID: String, before: SessionRecord?,
-                            segmentIndex: Int? = nil, change: () throws -> Void) throws -> SessionHistoryMutation {
+                            segmentIndex: Int? = nil, manual: Bool = false, change: () throws -> Void) throws -> SessionHistoryMutation {
         guard let durable = storage as? any SessionHistoryStorage else {
             throw HistoryPersistenceFailure.durableStorageRequired
         }
@@ -19,7 +19,10 @@ extension ActiveSessions {
             let after = active?.id == recordID ? active : saved.first { $0.id == recordID }
             let mutation = SessionHistoryMutation(id: id, operation: operation, before: before,
                                                  after: after, segmentIndex: segmentIndex)
-            try durable.commitHistory(archive(), mutation: mutation, expectedBefore: expected)
+            if manual {
+                guard let manualStorage = storage as? any SessionManualWorkStorage else { throw HistoryPersistenceFailure.durableStorageRequired }
+                try manualStorage.commitManual(archive(), mutation: mutation, expectedArchive: previous)
+            } else { try durable.commitHistory(archive(), mutation: mutation, expectedBefore: expected) }
             return mutation
         } catch {
             configuration = previous.configuration
