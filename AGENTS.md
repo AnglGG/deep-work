@@ -7,85 +7,24 @@ como referencia de caracterización, fuera del paquete de producto.
 
 ## Mapa Swift vigente
 
-- `NativeApp`: abre un CompatibleDocument; crea un SessionsAPI; Progress exporta
-  desde el mismo store. Su drainer serial reconcilia journal de Historial, confirma
-  el mismo ID y después permite synchronize. Outbox de sesión durable y versionado.
-- `DesktopComposition`: conecta capacidades públicas, vistas y lifecycle; no posee
-  registros. `AppShell` posee Timer/pulse; `Sessions.tick` posee checkpoints y cierre.
-  SessionScreen solo refresca presentación en el pulso compuesto.
-- `SessionUI`, `HistoryUI`, `CalendarUI`, `SoundUI` consumen sus interfaces; las reglas
-  permanecen en Sessions, Progress, CalendarDomain y SoundDomain. Los adapters
-  reales solo se construyen en DesktopProduction; fixtures inyectan externos fake.
-- Shell entrega bounds completos a Sesión/Calendario/Sonido, contenido reservado a
-  Historial. SoundPanel hosted no dibuja otro pie; Shell posee Música y dismiss.
-- Registro de compilación/consumidores/impacto: cada `module.json`,
-  `scripts/swift_registry.py` y `verification/swift_contracts.py`. APIs D2D y archivos
-  mantenidos ≤100 líneas. Solo composition puede importar proveedores directamente.
-- `swift-integration` prueba owners/documento/journals/crashes de verdad;
-  `swift-desktop` prueba el bundle Swift aislado con vistas reales y externos fake.
-  Las suites web son referencia legacy y no acreditan por sí solas la app Swift.
-- `zsh scripts/build.sh` empaqueta Swift y firma Apple Development FYT3CY62ZP;
-  `scripts/build_legacy_reference.sh` sirve exclusivamente al runner legacy.
-  Ningún paquete de producto copia web ni arranca WebBridge.
-
-El mapa siguiente documenta la referencia legacy para conservar sus pruebas.
-
-## Dónde cambiar
-
-- `native/App/`: composición, ciclo de vida y ventana; `native/Web/`: esquema,
-  puente y adaptador IFrame. Dominios en `Audio/`, `YouTube/`, `Calendar/`,
-  `State/`, `StatusBar/` y `Notch/`.
-- `web/main.js` compone los dominios `session/`, `sound/`, `calendar/`,
-  `progress/`, `state/` y `shared/`. Reutiliza sus reglas, clientes y vistas.
-  `state/access.js` entrega vistas de solo lectura y escrituras acotadas por dueño.
-- Protocolo compartido: `web/shared/protocol.js` ↔
-  `native/Protocol/BridgeProtocol.swift`. Conserva nombres y payloads.
-- `window.deepWork` es un contrato estable de interacción y verificación.
-  La guarda `tests/unit/architecture.test.js` protege las fronteras.
-- `native/Verification/` contiene fixtures y modos aislados;
-  `verification/` contiene escenarios, runner y manifiesto de grupos/impacto.
-- [Arquitectura](docs/ARCHITECTURE.md), [pruebas](docs/TESTING.md),
-  [deuda y límites](docs/TECH-DEBT.md), [diseño](DESIGN.md).
-
-## Cambios habituales y dueño
-
-| Cambio | Entrada y contrato | Comprobación inicial |
-|---|---|---|
-| Foco/reunión, preparación e inicio planificado | `calendar/session-preparation.js` valida el plan y entrega `{minutes, plannedEvent}`; `session/preparation-view.js` solo representa/intenta acciones | `tests/unit/session-preparation.test.js`, grupos `calendar-ui` + `calendar-planning` |
-| Pestaña Calendario y edición | `calendar/schedule-controller.js` posee rango, conflicto y recibo de deshacer; `schedule-view.js` solo emite intenciones; `session/segment-actions.js` posee cambios de tramos cerrados; `shared/navigation*` selector y mini-reloj | `schedule.test.js`, `calendar-ui`, `calendar-appearance`; contratos en `verification/contracts.py` |
-| Plan, prioridades y cumplimiento | `calendar/planning.js` posee `settings.calendarPlans` (objetivo, prioridad, resultado explícito); solo lee sesiones. `planning-view.js` representa avance/cierre opcional; `schedule-view` compara plan/tramos en Día | `planning.test.js`, `calendar-ui` con reinicio, cuatro `planning-appearance` dentro de `calendar-appearance` |
-| Inicio/pausa/cierre/deshacer | `session/session-actions.js` recibe duración normalizada y efectos; no importa política de Calendario | `tests/unit/session-actions.test.js`, `core` + `calendar` si hay sincronización |
-| Dial/teclado/duración | `session/session-view.js` conserva input/teclado y entrega borrador/selección a `dial-renderer.js`; `duration-dial*` conserva gestos | `duration-editor.test.js`, `premium-dial`, `custom`, `stopwatch`, apariencia afectada |
-| Borrado/deshacer/meta | `progress/progress-actions.js`, estado `access.progress`; vista sin escrituras | `state-access.test.js`, `core` + `calendar` |
-| Selección local/YouTube | `native/Playback/PlaybackCoordinator.swift`; motores independientes, puente transporta | `native-audio`, `audio`, `music`, `youtube` |
-| Permutación/reproducción YouTube | `native/YouTube/YouTubeQueue.swift` y controller; WebKit en el adaptador | `native-policy` + recorrido `youtube-shuffle` |
-| Biblioteca YouTube: filas, edición, foco y estilos propios | `sound/youtube-library-view.js` conserva nodos por ID; `youtube-library.css` solo selecciona `#youtube-panel` y descendientes; acciones en `youtube-library.js` | `verify.sh youtube-library` (WKWebView sin reproducción), `youtube` + `appearance`; CSS incluye `motion` |
-
-No añadas lógica de preparación en `main.js`: construye y conecta módulos.
-La coordinación de render entre dominios vive allí: ninguna vista renderiza
-Calendario, Sonido o Historial por encargo de otra funcionalidad.
-El cliente de Calendario posee sus ajustes, visibilidad y estados independientes de preparación, agenda (`readRange`) y pestaña (`readSchedule`); su vista solo emite acciones.
-`calendarID` sigue siendo el destino de escritura; `calendarVisibleIDs` selecciona
-lecturas y preparación (todos los visibles, también de solo lectura). La ausencia
-de lista migra al destino, una lista vacía es intencional. `CalendarHandling.onChange`
-transporta avisos tipados del almacén mediante WebBridge; App compone el aviso de
-primer plano. `calendar-selection.js` posee selección y texto de sincronización puros.
-La preparación posee plan, descarte, inicio arbitrario revalidado y duración separada; Sesión posee el ciclo. Agenda solo emite intenciones; overlap-view conserva confirmación/Deshacer y nativo valida moveOccurrence de una ocurrencia propia sin invitados.
-Sesión posee `segments` (start/end/elapsedMs, fusión <60 s, checkpoint y cierre);
-Calendario posee exclusivamente calendarPending/Event/Target/Attempt por tramo.
-El ledger expande activo e historial a saveSegment/deleteSegment. Las sesiones
-planificadas nuevas usan `calendarEvent.separate:'true'`: el plan original queda
-intacto y todos los tramos reales tienen marcador propio. Los registros anteriores
-conservan su vínculo y política de restauración; no se migran eventos externos.
-Deshacer terminar conserva eventos y fuerza un tramo nuevo al reanudar.
-Historial borra/restaura por ID mediante `progress-actions.js`. El ledger de
-Calendario solo modifica metadatos de sincronización de registros y compensaciones.
-Sonido pide a Sesión modificar `audioPaused`; no escribe su activo directamente.
-Ninguna vista recibe estado mutable. Los dominios no se importan entre sí: conecta
-sus contratos en main. Excepción: migraciones de store usan reglas puras de sonido.
-`native/Playback/` coordina motores; WebBridge solo transporta y correlaciona.
-El documento persistido, los registros y los globals de compatibilidad conservan
-acoplamientos explícitos; véase el mapa vigente al inicio de ARCHITECTURE.
+Producto: native-entry/main.swift → Composition/Desktop → Composition/Application.
+Unidades Swift y manifiestos anidados bajo native-swift/:
+- Sound/{Domain,Adapter,UI}; Calendar/{Domain,Adapter,UI}.
+- Session/{Domain,UI}; History/{UI,Progress}.
+- Shell; Composition/{Session,Application,Desktop}; Shared/{Contracts,Infrastructure}.
+Cada unidad conserva nombre Swift, dueño/estado/API, dependencias y tests propios.
+Comunicación por apis/domain_to_domain mediante interfaces; solo composición
+conecta proveedores. Los tests y sus fixtures están dentro del dueño; tooling
+en scripts/tests y verification/tests. No hay tests/ raíz. Scripts/registry,
+contratos y comandos granulares documentados en docs/TESTING.md y ARCHITECTURE.md.
+El selector distingue implementación interna/test-only, contratos y consumidores;
+shared/tooling/desconocidos amplían conservadoramente. Agrupar no fusiona targets
+ni permite despliegue parcial de macOS. tests.dependencies no crea aristas producto.
+Integración de documentos/journals/crash en Composition; vistas compuestas reales
+y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo
+extraSource explícito de Infrastructure. native/web no se empaquetan; las suites
+legacy son referencia y no acreditan producto Swift. research y diario de
+swift-migration retirados a Git; worktrees/builds/runs/recibos originales intactos.
 
 ## Comandos desde la raíz
 
@@ -177,7 +116,7 @@ medir. Después compara tareas de alcance equivalente.
 
 ## Cobertura por grupo
 
-- `unit`: Node `tests/unit/` y Python `tests/tooling/`; reglas y arquitectura.
+- `unit`: Node `web/*/tests/` y Python `scripts/tests` + `verification/tests`; reglas y arquitectura.
 - `core`: sesión, persistencia, cierre/suspensión simulados, progreso y revisión.
 - `appearance`: claro/oscuro, tamaños, sesión, historial y controles YouTube.
 - `appearance-choice`: elección de tema de ventana, sesión intacta y restauración.
