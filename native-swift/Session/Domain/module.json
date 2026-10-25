@@ -8,12 +8,10 @@
     "CalendarDomain",
     "Composition",
     "DesktopComposition",
-    "HistoryPersistence",
     "HistoryUI",
     "Infrastructure",
     "NativeApp",
     "Progress",
-    "SessionFeatures",
     "SessionUI",
     "SoundDomain",
     "verification"
@@ -40,8 +38,7 @@
         "runner": "module",
         "visual": false,
         "dependencies": [
-          "Infrastructure",
-          "HistoryPersistence"
+          "Infrastructure"
         ]
       }
     ]

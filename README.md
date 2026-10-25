@@ -9,8 +9,8 @@ Interfaz Swift/AppKit; WebKit se limita al adaptador IFrame YouTube. No hay serv
 
 - `Sound/{Domain,Adapter,UI}`: reglas de reproducción, motores y panel.
 - `Calendar/{Domain,Adapter,UI}`: planes/sincronización, EventKit y vistas.
-- `Session/{Domain,UI,Features}`: ciclo, controles y preparación.
-- `History/{Persistence,UI,Progress}`: exportación, historial y totales.
+- `Session/{Domain,UI}`: ciclo, controles y preparación.
+- `History/{UI,Progress}`: historial y totales; persistencia en Sessions/Infrastructure.
 - `Shell`: ventana, menú, pulso y notch.
 - `Composition/{Session,Application,Desktop}`: conexiones y lifecycle.
 - `Shared/{Contracts,Infrastructure}`: capacidades/valores comunes y persistencia.

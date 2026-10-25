@@ -22,6 +22,7 @@
     "group": "swift-calendar-ui",
     "harness": "native-swift/Calendar/UI/tests",
     "runner": "module",
-    "visual": true
+    "visual": true,
+    "dependencies": []
   }
 }

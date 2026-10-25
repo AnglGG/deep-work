@@ -10,8 +10,8 @@ No hay servidor ni web de producto en el paquete.
 |---|---|---|
 | `native-swift/Sound/{Domain,Adapter,UI}` | SoundDomain, SoundAdapter, SoundUI | Preferencias/cola, motores externos y presentación respectivamente |
 | `native-swift/Calendar/{Domain,Adapter,UI}` | CalendarDomain, CalendarAdapter, CalendarUI | Planes/sincronización, EventKit y presentación |
-| `native-swift/Session/{Domain,UI,Features}` | Sessions, SessionUI, SessionFeatures | Ciclo/segmentos, interacción y conexión de preparación |
-| `native-swift/History/{Persistence,UI,Progress}` | HistoryPersistence, HistoryUI, Progress | Exportación por capacidad, vista y agregación de registros |
+| `native-swift/Session/{Domain,UI}` | Sessions, SessionUI | Ciclo/segmentos y presentación/preparación |
+| `native-swift/History/{UI,Progress}` | HistoryUI, Progress | Vista y agregación; persistencia en Sessions/Infrastructure |
 | `native-swift/Shell` | AppShell | Navegación, pulso, menú, estado y notch; no posee registros |
 | `native-swift/Composition/{Session,Application,Desktop}` | Composition, NativeApp, DesktopComposition | Efectos ordenados, documento único y conexiones de producción |
 | `native-swift/Shared/{Contracts,Infrastructure}` | Contracts, Infrastructure | Valores/capacidades comunes y documento persistido transaccional |
@@ -27,8 +27,9 @@ Los archivos mantenidos y D2D permanecen ≤100 líneas.
 `tests.dependencies` enlaza proveedores exclusivos del harness y no crea aristas
 de producción. Los tests que usan internals de Sessions viven en
 `Session/Domain/tests/persistence`; los de interacción de SessionUI en
-`Session/UI/tests/features`. Las fachadas HistoryPersistence y SessionFeatures
-conservan pruebas de su propia interfaz. Integración compuesta pertenece a
+`Session/UI/tests/features`. Las fachadas HistoryPersistence y SessionFeatures, fuera del grafo de producto
+y sin consumidores salvo tests, se retiraron; exportación y preparación conservan
+pruebas contra sus capacidades reales sin wrappers de ejemplo. Integración compuesta pertenece a
 Composition, NativeApp y DesktopComposition; los manifiestos son la fuente ejecutable.
 
 ## Persistencia y orden

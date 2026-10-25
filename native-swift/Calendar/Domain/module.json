@@ -25,6 +25,7 @@
     "group": "swift-calendar-domain",
     "harness": "native-swift/Calendar/Domain/tests",
     "runner": "module",
-    "visual": false
+    "visual": false,
+    "dependencies": []
   }
 }

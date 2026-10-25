@@ -25,7 +25,8 @@
     "group": "swift-contracts",
     "harness": "native-swift/Shared/Contracts/tests",
     "runner": "module",
-    "visual": false
+    "visual": false,
+    "dependencies": []
   },
   "sources": "**/*.swift"
 }

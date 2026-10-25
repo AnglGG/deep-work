@@ -23,6 +23,7 @@
     "group": "swift-calendar-adapter",
     "harness": "native-swift/Calendar/Adapter/tests",
     "runner": "module",
-    "visual": false
+    "visual": false,
+    "dependencies": []
   }
 }

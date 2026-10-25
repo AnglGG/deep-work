@@ -33,7 +33,8 @@
     "group": "swift-desktop",
     "harness": "native-swift/Composition/Desktop/tests",
     "runner": "module",
-    "visual": true
+    "visual": true,
+    "dependencies": []
   },
   "sources": "**/*.swift"
 }

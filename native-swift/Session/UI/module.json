@@ -6,7 +6,6 @@
   "consumers": [
     "Composition",
     "DesktopComposition",
-    "SessionFeatures",
     "verification"
   ],
   "dependencies": [
@@ -36,8 +35,7 @@
         "runner": "module",
         "visual": true,
         "dependencies": [
-          "Infrastructure",
-          "SessionFeatures"
+          "Infrastructure"
         ]
       }
     ]

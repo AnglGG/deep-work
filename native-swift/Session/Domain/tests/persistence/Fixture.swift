@@ -1,7 +1,6 @@
 import Foundation
 @testable import Sessions
 import Infrastructure
-import HistoryPersistence
 
 struct Clock: SessionClock { let now: Double = 1_760_000_000_000 }
 var checks: [[String: Any]] = []
@@ -31,7 +30,7 @@ func owner(_ store: any SessionStorage) throws -> ActiveSessions {
     try makeSessions(storage: store, clock: Clock()) as! ActiveSessions
 }
 func exported(_ record: SessionRecord, _ store: CompatibleSessionStore) throws -> [String: Any] {
-    let data = try exportHistory([record], using: store)
+    let data = try store.exportSessionRecords([record])
     return (try JSONSerialization.jsonObject(with: data) as! [[String: Any]])[0]
 }
 func change(_ sessions: ActiveSessions, id: String, note: String) throws -> SessionHistoryMutation {

@@ -1,5 +1,4 @@
 import AppKit
-import SessionFeatures
 
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
