@@ -3,11 +3,15 @@ import Infrastructure
 
 let directory = URL(fileURLWithPath: CommandLine.arguments[1])
 do {
-    if CommandLine.arguments.contains("--crash-after-commit") {
+    if CommandLine.arguments.contains("--reopen-unchanged") {
+        try reopenedUnchangedChecks(directory)
+    } else if CommandLine.arguments.contains("--crash-after-commit") {
         try crashWrite(directory)
     } else if CommandLine.arguments.contains("--reopen") {
         try reopenChecks(directory)
     } else {
+        try configurationChecks(directory.appendingPathComponent("configuration"))
+        try unchangedChecks(directory.appendingPathComponent("unchanged"))
         try compatibilityChecks(directory.appendingPathComponent("compatibility"))
         try journalChecks(directory.appendingPathComponent("journal"))
         try failureChecks(directory.appendingPathComponent("failure"))

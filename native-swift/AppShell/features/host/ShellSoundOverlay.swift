@@ -4,6 +4,7 @@ import AppKit
 final class ShellSoundOverlay: NSView {
     let content: NSView
     var dismiss: () -> Void = {}
+    var closing = false
     override var isFlipped: Bool { true }
     init(content: NSView) {
         self.content = content
@@ -13,7 +14,7 @@ final class ShellSoundOverlay: NSView {
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     override func layout() { super.layout(); content.frame = bounds; content.layoutSubtreeIfNeeded() }
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard !isHidden, bounds.contains(convert(point, from: superview)) else { return nil }
+        guard !isHidden, !closing, bounds.contains(convert(point, from: superview)) else { return nil }
         return super.hitTest(point) ?? self
     }
     override func mouseDown(with event: NSEvent) { dismiss() }

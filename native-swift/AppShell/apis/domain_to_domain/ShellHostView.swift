@@ -12,6 +12,8 @@ public final class ShellHostView: NSView {
 
     public var sessionOverlayPresented = false { didSet { needsLayout = true } }
     var selected: ShellDestination = .session
+    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var soundGeneration = 0, soundClosing = false
     var dark = false
     var deepTotal = 0, total = 0
     var buttons: [ShellButton] = []
@@ -21,7 +23,7 @@ public final class ShellHostView: NSView {
     let undoButton = ShellButton("Deshacer") {}
     let notice = NSTextField(labelWithString: "")
     let soundOverlay: ShellSoundOverlay
-    public var soundPresented: Bool { !soundOverlay.isHidden }
+    public var soundPresented: Bool { !soundOverlay.isHidden && !soundClosing }
     public override var isFlipped: Bool { true }
     init(slots: ShellSlots) {
         self.slots = slots
@@ -49,23 +51,34 @@ public final class ShellHostView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     func select(_ target: ShellDestination) {
+        let changed = selected != target
         releaseHiddenFocus(target)
         selected = target
         for (index, content) in [slots.session, slots.history, slots.calendar].enumerated() {
+            content.view.layer?.removeAnimation(forKey: "reveal")
             content.view.isHidden = index != target.rawValue; buttons[index].selected = index == target.rawValue
             buttons[index].setAccessibilityValue(index == target.rawValue)
+            if changed && index == target.rawValue { transition(content.view, to: 1, duration: 0.12) }
         }
         needsLayout = true; needsDisplay = true
     }
     public func closeSound() {
-        soundOverlay.isHidden = true
+        soundGeneration += 1; soundClosing = true; soundOverlay.closing = true
+        let generation = soundGeneration
+        transition(soundOverlay, to: 0, duration: 0.1)
+        if reduceMotion() || window?.isVisible != true { finishSoundDismissal(generation: generation) }
+        else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.finishSoundDismissal(generation: generation)
+        } }
         window?.makeFirstResponder(music)
     }
     func showSound() {
         if soundPresented { closeSound(); return }
         slots.sound.refresh()
         soundRequested()
+        soundGeneration += 1; soundClosing = false; soundOverlay.closing = false
         soundOverlay.isHidden = false
+        transition(soundOverlay, to: 1, duration: 0.14)
         needsLayout = true
         window?.makeFirstResponder(soundOverlay)
     }

@@ -17,6 +17,10 @@ import AppKit
                 NSColor.white.withAlphaComponent(appearanceDark ? 0.08 : 0.7).setStroke(); path.lineWidth = 1; path.stroke()
             }
         }
+        if isHighlighted && isEnabled {
+            NSColor.labelColor.withAlphaComponent(0.10).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
+        }
         let color: NSColor = !isEnabled ? .tertiaryLabelColor : dark ? .windowBackgroundColor : .labelColor
         let paragraph = NSMutableParagraphStyle(); paragraph.alignment = alignment == .left ? .left : .center
         paragraph.lineBreakMode = .byTruncatingTail

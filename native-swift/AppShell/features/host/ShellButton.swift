@@ -24,6 +24,9 @@ final class ShellButton: NSButton {
             let divider = NSBezierPath(); divider.move(to: NSPoint(x: bounds.width - 34, y: 1))
             divider.line(to: NSPoint(x: bounds.width - 34, y: bounds.height - 1)); divider.stroke()
         }
+        if isHighlighted && isEnabled {
+            ShellStyle.gray(dark ? 1 : 0).withAlphaComponent(0.10).setFill(); path.fill()
+        }
         ShellStyle.text(title, rect: NSRect(x: 0, y: (bounds.height - 14) / 2, width: bounds.width, height: 16),
             size: 11, color: ShellStyle.gray((selected || music) ? (dark ? 0.929 : 0.086) : (dark ? 0.667 : 0.38)), centered: true)
         if window?.firstResponder === self { ShellStyle.gray(dark ? 0.8 : 0.25).setStroke(); path.stroke() }

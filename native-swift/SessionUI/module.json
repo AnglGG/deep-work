@@ -13,7 +13,8 @@
   "frameworks": [
     "Foundation",
     "AppKit",
-    "Metal"
+    "Metal",
+    "QuartzCore"
   ],
   "kind": "ui",
   "impact": "local",

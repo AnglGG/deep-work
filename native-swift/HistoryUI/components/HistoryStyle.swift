@@ -47,6 +47,10 @@ class HistoryButton: NSButton {
             HistoryStyle.background(dark).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
         }
+        if isHighlighted && isEnabled {
+            HistoryStyle.foreground(dark).withAlphaComponent(0.10).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+        }
         let style = NSMutableParagraphStyle(); style.alignment = alignment
         (title as NSString).draw(in: NSRect(x: 3, y: (bounds.height - 15) / 2, width: bounds.width - 6, height: 16),
             withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: color, .paragraphStyle: style])

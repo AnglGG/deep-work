@@ -27,6 +27,10 @@ public protocol SessionStorage {
     func load() throws -> SessionsArchive
     func save(_ archive: SessionsArchive) throws
 }
+/// A scoped settings write must preserve records and pending effects from other writers.
+public protocol SessionConfigurationStorage: SessionStorage {
+    func saveConfiguration(_ configuration: SessionConfiguration) throws
+}
 public protocol SessionsReading: AnyObject {
     func snapshot() -> SessionSnapshot
     func records() -> [SessionRecord]

@@ -30,6 +30,7 @@ extension SessionScreen {
         let optionsLeft = (bounds.width - optionsWidth) / 2
         buttons["timer"]?.frame = NSRect(x: optionsLeft, y: optionsTop, width: modesWidth / 2, height: modeHeight)
         buttons["stopwatch"]?.frame = NSRect(x: optionsLeft + modesWidth / 2, y: optionsTop, width: modesWidth / 2, height: modeHeight)
+        positionModeHighlight(animated: false)
         buttons["deep"]?.frame = NSRect(x: optionsLeft + modesWidth + 10, y: optionsTop, width: 64, height: modeHeight)
         buttons["shallow"]?.frame = NSRect(x: optionsLeft + modesWidth + 74, y: optionsTop, width: 70, height: modeHeight)
         let contextTop = optionsTop + modeHeight + gap

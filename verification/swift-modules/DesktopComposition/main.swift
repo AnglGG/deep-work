@@ -14,9 +14,12 @@ do {
         checks.append(["name": name, "passed": passed])
         if !passed { throw NSError(domain: name, code: 1) }
         }
-        try parityChecks(root.appendingPathComponent("parity"), check)
-        try desktopChecks(root, check)
-        try connectedChecks(root.appendingPathComponent("connected"), check)
+        try latencyChecks(root.appendingPathComponent("latency"), check)
+        if !CommandLine.arguments.contains("--latency-only") {
+            try parityChecks(root.appendingPathComponent("parity"), check)
+            try desktopChecks(root, check)
+            try connectedChecks(root.appendingPathComponent("connected"), check)
+        }
     }
 } catch { errorText = String(describing: error) }
 NotificationCenter.default.removeObserver(observer)

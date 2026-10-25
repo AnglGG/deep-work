@@ -1,4 +1,5 @@
 import Sessions
+public typealias SessionConfigurationStorage = Sessions.SessionConfigurationStorage
 
 public typealias SessionStorage = Sessions.SessionStorage
 public typealias SessionsArchive = Sessions.SessionsArchive

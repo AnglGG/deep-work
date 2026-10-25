@@ -1,6 +1,6 @@
 import Foundation
 
-public struct CalendarSegmentEntry: Sendable {
+public struct CalendarSegmentEntry: Equatable, Sendable {
     public let sessionID: String, index: Int, event: CalendarEvent
     public let completed: Bool
     public let elapsedMs: Double, open: Bool, pending: Bool, accepted: Bool, version: String

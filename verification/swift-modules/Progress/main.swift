@@ -37,6 +37,7 @@ do {
     clock.now += 30000
     try checks.expect("Active time included only in seven-day chart", try progress.snapshot().totalMs == 1230000 && progress.snapshot().objectives.count == 2)
     try aggregationChecks(root, checks)
+    try dateCompatibilityChecks(checks)
 } catch { failure = String(describing: error) }
 let report: [String: Any] = ["passed": failure == nil, "checks": checks.values, "error": failure ?? "",
     "verification": ["becameActive": false], "windowCountVisible": 0,

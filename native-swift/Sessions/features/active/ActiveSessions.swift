@@ -43,7 +43,10 @@ final class ActiveSessions: SessionsAPI {
         guard active == nil, (1...1440).contains(value.minutes),
               ["timer", "stopwatch"].contains(value.mode), ["deep", "shallow"].contains(value.kind)
         else { throw SessionFailure.invalidConfiguration }
-        try transaction { configuration = value }
+        if let scoped = storage as? any SessionConfigurationStorage {
+            try scoped.saveConfiguration(value)
+            configuration = value
+        } else { try transaction { configuration = value } }
     }
     func setAudioPaused(_ paused: Bool) throws {
         guard active != nil else { throw SessionFailure.invalidTransition }

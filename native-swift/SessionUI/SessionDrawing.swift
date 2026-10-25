@@ -11,9 +11,9 @@ extension SessionScreen {
         let notice = !note.isHidden && message == "Guardado" ? "" : message == "Guardado"
             ? "Guardado · " + completionDuration(saved?.elapsedMs ?? 0) : message
         let noticeY = bounds.height - 30
-        let besideActions = completionID != nil && note.isHidden && message == "Guardado"
+        let besideActions = completionID != nil && note.isHidden
         SessionStyle.text(notice, in: NSRect(x: besideActions ? bounds.midX - 180 : 20,
-            y: noticeY, width: besideActions ? 180 : bounds.width - 40, height: 24),
+            y: noticeY, width: besideActions ? 180 : bounds.width - 40, height: 28),
                           size: 11, color: muted, centered: true)
     }
     private func completionDuration(_ ms: Double) -> String {

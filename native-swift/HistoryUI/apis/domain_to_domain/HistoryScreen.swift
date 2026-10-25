@@ -40,9 +40,16 @@ public final class HistoryScreen: NSView {
     public func refresh() {
         guard editor == nil else { return }
         let offset = scroll.contentView.bounds.origin
-        content.subviews.filter { $0 !== chart }.forEach { $0.removeFromSuperview() }
+        let focused = (window?.firstResponder as? NSView)?.identifier
+        content.subviews.filter { $0 !== chart && !($0 is HistoryRow) }.forEach { $0.removeFromSuperview() }
         do { rebuild(try progress.snapshot()) }
-        catch { message = "No se ha podido leer el progreso. Inténtalo de nuevo."; buildError() }
+        catch {
+            content.subviews.filter { $0 is HistoryRow }.forEach { $0.removeFromSuperview() }
+            message = "No se ha podido leer el progreso. Inténtalo de nuevo."; buildError()
+        }
+        if let focused, let control = findControl(focused, in: content), window?.firstResponder !== control {
+            window?.makeFirstResponder(control)
+        }
         scroll.contentView.scroll(to: NSPoint(x: 0, y: min(offset.y, max(0, content.frame.height - bounds.height))))
         needsDisplay = true
     }

@@ -3,9 +3,8 @@ import Foundation
 enum ProgressAggregation {
     static func date(_ stamp: String?) -> Date? {
         guard let stamp else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
+        return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(stamp))
+            ?? (try? Date.ISO8601FormatStyle().parse(stamp))
     }
     static func days(_ records: [ProgressRecord], _ activeMs: Double, kind: String,
                      now: Date, calendar: Calendar) -> [ProgressDay] {

@@ -2,6 +2,7 @@ import AppKit
 
 extension SessionScreen {
     public func refresh() {
+        let previousMode = dial.stopwatch
         let state = reading.snapshot()
         if observedActiveID != state.active?.id {
             if state.active == nil, let focused = window?.firstResponder as? NSView,
@@ -58,6 +59,7 @@ extension SessionScreen {
         buttons["pause"]?.title = dial.paused ? "Continuar" : "Pausar"
         buttons["timer"]?.selected = !dial.stopwatch
         buttons["stopwatch"]?.selected = dial.stopwatch
+        positionModeHighlight(animated: previousMode != dial.stopwatch)
         buttons["deep"]?.emphasized = (preview?.kind ?? configuration.kind) == "deep"
         buttons["shallow"]?.emphasized = (preview?.kind ?? configuration.kind) == "shallow"
         buttons["deep"]?.isHidden = state.active != nil

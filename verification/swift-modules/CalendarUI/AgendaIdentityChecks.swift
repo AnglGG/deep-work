@@ -37,3 +37,31 @@ func agendaIdentityChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Day header identity survives Mañana becoming Hoy", agenda.headers.first === tomorrowHeader && tomorrowHeader.stringValue == "Hoy")
     try checks.check("Agenda list fixture stays hidden", !window.isVisible && !NSApp.isActive)
 }
+
+func timelineIdentityChecks(_ checks: Checks) throws {
+    let settings = MemorySettings(), service = Service(), clock = Clock()
+    let sessions = try makeSessions(storage: MemorySessions(), clock: clock)
+    var spanning = event("Evento de dos días", minutes: 1560)
+    spanning.eventID = "spanning"
+    service.events = [spanning]
+    let calendar = try controller(settings, service, sessions, clock)
+    calendar.setRange(CalendarDates.parse(spanning.start)!, week: true); calendar.refresh()
+    let screen = CalendarScreen(controller: calendar)
+    screen.frame.size = NSSize(width: 760, height: 660)
+    // Construction starts compact; request Week after assigning its supported width.
+    calendar.setRange(CalendarDates.parse(spanning.start)!, week: true); calendar.refreshSchedule()
+    let window = NSWindow(contentRect: screen.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false; window.contentView = screen
+    screen.render(); screen.layoutSubtreeIfNeeded()
+    let nodes = screen.timeline.nodes
+    try checks.check("Multiday occurrence has distinct day controls", nodes.count >= 2
+        && Set(nodes.map(ObjectIdentifier.init)).count == nodes.count)
+    let focused = nodes[0]; window.makeFirstResponder(focused)
+    let offset = NSPoint(x: 0, y: 300); screen.scroll.contentView.scroll(to: offset)
+    screen.render(); screen.layoutSubtreeIfNeeded()
+    try checks.check("Timeline refresh preserves unchanged nodes focus and scroll", screen.timeline.nodes[0] === focused
+        && window.firstResponder === focused && screen.scroll.contentView.bounds.origin == offset)
+    service.events[0].title = "Cambio externo real"; calendar.refreshSchedule(); screen.render()
+    try checks.check("Timeline reuse never hides changed external content", screen.timeline.nodes.allSatisfy {
+        $0.event.title == "Cambio externo real" && !nodes.contains($0) })
+}

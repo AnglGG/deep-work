@@ -37,12 +37,12 @@ enum ShellFormatting {
     }
     static func totals(_ records: [ShellRecord], active: ShellSnapshot, now: Double) -> (Int, Int) {
         let calendar = Calendar.current, date = Date(timeIntervalSince1970: now / 1000)
-        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plain = ISO8601DateFormatter()
+        let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        let plain = Date.ISO8601FormatStyle()
         let values = records + (active.active.map { [$0] } ?? [])
         var total = 0.0, deep = 0.0
         for record in values {
-            guard let start = iso.date(from: record.startedAt) ?? plain.date(from: record.startedAt),
+            guard let start = (try? iso.parse(record.startedAt)) ?? (try? plain.parse(record.startedAt)),
                   calendar.isDate(start, inSameDayAs: date) else { continue }
             let time = record.id == active.active?.id ? active.elapsedMs : record.elapsedMs
             total += time

@@ -4289,3 +4289,63 @@ posteriores a esa lectura no se vuelven a medir.
   UTC11:04:26Z–11:06:13Z, compartida sin atribución individual. Solo registros
   locales: cero sesiones Codex y una Claude, inferencias activas pueden faltar.
   Documentación/commit posteriores fuera de esa lectura. Sin CPU/energía medidos.
+
+## Swift crítica — latencia de interacción y continuidad, 25/10/2026
+
+| Alcance | Orientación | Primer flujo comprobado | Runner y repeticiones | Retrabajo tras entregar |
+|---|---|---|---|---|
+| Selector/duración/ciclo, foco y scroll, feedback y movimiento AppKit; 100/1.000 registros sintéticos | Corrección causal + Operate sobre diseño aprobado; un escritor Sol medium/default | Botón real con eventos locales: original 1.000 cold 12,3 s/warm 3,2–3,4 s; corregida 59 ms/warm 21–24 ms (acción), sin datos personales | Baseline único `build/latency-task-baseline.json`; quick fallido 36,13 s (guarda visible), quick verde 134,56 s/15 grupos, dirigido 108,15 s/4 Swift+unit tras caja de error; entrega por impacto registrada abajo | Repara regresión B3 detectada por usuario tras instalar; esta candidata aún sin instalar |
+
+Inicio UTC 11:21:25Z, base `6ef0a79`, worktree `t3-99c05e28`. Informe completo y límites:
+`docs/swift-migration/B3-LATENCY-REGRESSION.md`; medidas/CPU/frames/hashes en
+`build/latency/performance-summary.json`. No se midieron por separado implementación
+vs depuración manual; duraciones del runner no se suman con fases solapadas.
+
+- Repro baseline intacto retorno 1, con watchdog y foco/identidad rojos:
+  `build/latency/baseline-interaction-complete/`. Vacío no reproduce segundos;
+  muestra pasiva instalada idle sin bloqueo continuo. No inspección de datos personales.
+- Persistencia dirigida: 87 checks + hijos, retorno 0. Scoped config preserva escritor,
+  extras y journal/versiones, falla real de disco, rollback/reintento y reapertura.
+  Progress 44 checks/retorno 0, compatibilidad fracciones/offsets/invalid/DST.
+- Loop end-to-end oculto: 52 checks/retorno 0; modo/duración/start/pause/resume/finish/
+  Undo con documento real. Capturas PNG fuera de timing. Snapshot medido previo al
+  ajuste de la caja de error; `postMeasurementDelta` conserva hashes anterior/final.
+- Diagnóstico visible autorizado, separado de CI: `build/latency/final-diagnostic/`,
+  retorno 0, 29 checks, 24 PNG de su windowID, sin activar ni quedar key, cero ventanas
+  al salir. Normal/RM, reversa/retarget, Return, dial, pulso, Música/Agenda, navegación,
+  éxito/error. `build/latency/error-final/` comprueba el error corregido en cuatro
+  variantes sin otro benchmark. CADisplayLink mediano 16,67 ms; picos de acciones
+  entre pasadas hasta 72 ms: no afirmación de 60 fps ni conteo GPU de frames.
+- Perfil previo/posterior preservado: `baseline-scale.sample.txt`, `storage.sample.txt`,
+  `visible-main.sample.txt`; instrumentación temporal solo en build. GPU mediana 5,96 ms,
+  cold máximo 27,46 ms. Referencia legacy offline validada DOM: 7–9 ms con storage fake;
+  no acredita bundle legacy/IO real. Primer sondeo DOM no listo descartado y conservado.
+- Errores de fixtures conservados: configurar con activo pausado y Semana antes de
+  ancho/permiso válidos; se corrigieron precondiciones, sin reducir aserciones.
+- Primer `check.sh --quick` retorno 1: `20261025-121006-476783-b35179cd`, unit falló por
+  orderFront en harness normal. Diagnóstico movido a `diagnostics/` con entrada opt-in;
+  guarda intacta. Ningún grupo consumidor se había ejecutado.
+- Segundo quick retorno 0: `20261025-121639-182974-38839c88`, 1.468 checks, 134,56 s.
+  La revisión visual encontró error superpuesto a Undo/Editar; cambio de dos líneas
+  en SessionDrawing. Solo se invalidaron sus cuatro consumidores Swift y unit.
+- Feedback dirigido retorno 0: `20261025-122022-152248-cb3708ff`, 894 checks, 108,15 s.
+  Diez verdes Swift independientes conservados. Revisión trazable:
+  `build/reviews/swift-critical-latency-20261025.json`, diff y renders actuales revisados.
+
+App instalada/backup y datos personales intactos; sin permisos, servicios personales,
+input global, instalación, rollback, push ni PR. VoiceOver real y la experiencia con
+los servicios/datos del usuario no se acreditan con fixtures. Medidor local único,
+recibo final y build candidata se registran al terminar; ventana de consumo compartida,
+sin atribución individual ni ahorro inferido.
+
+Cierre de esta fila: `check.sh` sin flags retorno 0, run
+`20261025-122430-230328-bc5acf4f`, 3.790 checks/27 grupos en 504,27 s; 14 grupos Swift
+previos conservados, cobertura total 41. `deliveryReady:true`, summary
+passed/snapshotUnchanged/sourcesUnchanged true, inputHashes finales comprobados.
+Recibo SHA256 `6317cdd69ad4d407dc04b27470759c4b3ea7d7d2b96738dadfb52852b7690d38`.
+Build candidata `build/Deep Work.app`, build retorno 0 y firma verify/deep/strict 0,
+Apple Development Ángel Gallego FYT3CY62ZP (Team P8S62G64UF), sin instalar/abrir.
+Manifiesto/fuentes/binarios contrastados en `build/latency/candidate-evidence.json`.
+Medidor local UNA vez, retorno 0, result passed: `/tmp/deepwork-swift-critical-latency-usage.json`,
+UTC11:21:25Z–12:35:34Z, ventana compartida; no atribución ni ahorro inferido. El commit
+posterior queda fuera de su lectura. No repetición adicional de suites/benchmark.

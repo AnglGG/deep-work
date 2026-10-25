@@ -1,6 +1,6 @@
 import Foundation
 
-public final class CompatibleSessionStore: SessionStorage {
+public final class CompatibleSessionStore: SessionConfigurationStorage {
     let document: CompatibleDocument
     public convenience init(directory: URL) { self.init(document: .open(directory: directory)) }
     init(document: CompatibleDocument) { self.document = document }
@@ -23,16 +23,29 @@ public final class CompatibleSessionStore: SessionStorage {
             try SessionEffectJournal.recordChanges(from: before, into: &next)
         }
     }
-    static func write(_ archive: SessionsArchive, into next: inout [String: Any]) throws {
+    public func saveConfiguration(_ configuration: SessionConfiguration) throws {
+        try document.transaction { Self.writeConfiguration(configuration, into: &$0) }
+    }
+    static func writeConfiguration(_ configuration: SessionConfiguration, into next: inout [String: Any]) {
         var settings = next["settings"] as? [String: Any] ?? [:]
-        settings["minutes"] = archive.configuration.minutes
-        settings["kind"] = archive.configuration.kind
-        settings["mode"] = archive.configuration.mode
+        settings["minutes"] = configuration.minutes
+        settings["kind"] = configuration.kind
+        settings["mode"] = configuration.mode
         next["settings"] = settings
-        let previous = (next["sessions"] as? [[String: Any]] ?? []) +
+    }
+    static func write(_ archive: SessionsArchive, into next: inout [String: Any]) throws {
+        writeConfiguration(archive.configuration, into: &next)
+        let originals = (next["sessions"] as? [[String: Any]] ?? []) +
             ((next["active"] as? [String: Any]).map { [$0] } ?? [])
+        var previous: [String: [String: Any]] = [:]
+        for original in originals {
+            if let id = original["id"] as? String, previous[id] == nil { previous[id] = original }
+        }
         func encode(_ record: SessionRecord) throws -> [String: Any] {
-            try SessionJSON.encode(record, previous: previous.first { $0["id"] as? String == record.id } ?? [:])
+            let original = previous[record.id] ?? [:]
+            // Preserve the representation of unchanged legacy values: normalization is not a session effect.
+            if !original.isEmpty, try SessionJSON.decode(original) == record { return original }
+            return try SessionJSON.encode(record, previous: original)
         }
         next["sessions"] = try archive.records.map(encode)
         next["active"] = try archive.active.map(encode) ?? NSNull()

@@ -497,3 +497,40 @@ reposicionan el scroll manual. La marca se actualiza por minuto dentro del
 render existente, sin añadir temporizadores ni persistencia. Se conserva el
 editor, rejilla, componentes y paleta aprobados. Referencia: patrón de orientación
 temporal solicitado y calendario existente; no una nueva dirección visual.
+
+
+## Fluidez Swift — 25/10/2026
+
+Modo Operate; refinamiento autorizado de la composición monocroma/cristal vigente,
+tras reproducir bloqueos de varios segundos. El stack real es AppKit/Metal; la
+descripción web de PRODUCT es histórica y no se ha migrado en esta tarea.
+
+- Respuesta de press inmediata mediante el estado nativo de los botones existentes,
+  con tinte neutro del 10 %, sin esperar una animación ni anticipar persistencia.
+- Temporizador/Cronómetro conserva una sola cápsula: 200 ms, ease-out, retarget desde
+  la posición de presentación al invertir. Texto, valor accesible y estado final
+  reflejan solo la configuración confirmada. El hit region y el foco no se mueven.
+- Pestañas: entrada de opacidad de 120 ms; Música: 140 ms al mostrar y 100 ms al
+  cerrar. Reabrir reemplaza el cierre pendiente; el panel que sale deja de capturar
+  clics inmediatamente y devuelve foco. No se bloquean comandos durante un fade.
+- Reduce Motion elimina deslizamiento/fades y mantiene selección/press/foco. No hay
+  animaciones de reposo, entradas de filas ni celebraciones nuevas. Agenda conserva
+  su flujo y scroll; el dial conserva el asentamiento acotado de 130 ms existente.
+- Historial y Calendario conservan nodos sin cambios, foco y scroll durante refresh.
+  Cambios reales de registro/evento se reflejan; las pantallas ocultas no reconstruyen
+  listas por una selección de modo. El editor conserva borrador y selección nativos.
+
+Familias reutilizadas: SessionButton, ShellButton, SoundButton, CalendarButton y
+HistoryButton. Pieza nueva: SessionModeHighlight, exclusivamente visual, sin eventos
+ni estado de negocio. Shell posee fades, dismiss y foco del panel.
+
+Fuentes: decisiones anteriores de DESIGN (Cristal suave), brief y aprobación
+expresa de Astra transmitida por Ángel; Impeccable animate/polish/craft-floor y HIG
+local motion › Providing feedback, buttons › Best practices, focus-and-selection ›
+Best practices, feedback, accessibility, layout, typography, color y macOS.
+
+Verificación: copia ad-hoc aislada, ventana no activante, cuatro variantes y
+eventos locales. Capturas solo de su windowID y secuencia de posiciones de Core
+Animation con CADisplayLink; sin captura de escritorio, input global ni datos
+personales. Los callbacks no prueban por sí solos frames GPU presentados ni 60 fps.
+Medidas, límites, incidencias y recibo en B3-LATENCY-REGRESSION y RESULTS.

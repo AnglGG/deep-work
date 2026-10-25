@@ -16,7 +16,8 @@ final class SessionButton: NSButton {
     var invoke: (() -> Void)?
     var primary = false
     var capsule = false
-    var selected = false
+    var selected = false { didSet { setAccessibilityValue(selected) } }
+    var externalSelection = false
     var emphasized = false
     var dark = false
     var textSize: CGFloat = 11
@@ -34,7 +35,7 @@ final class SessionButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let inset: CGFloat = selected && !capsule && !primary && bounds.height > 28 ? 4 : 0.5
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
-        if primary || capsule || selected {
+        if primary || capsule || (selected && !externalSelection) {
             let top: CGFloat = primary ? (dark ? 0.98 : 0.16) : selected ? (dark ? 0.282 : 1) : (dark ? 0.188 : 1)
             let bottom: CGFloat = primary ? (dark ? 0.94 : 0.125) : selected ? (dark ? 0.208 : 0.953) : (dark ? 0.141 : 0.94)
             NSGraphicsContext.saveGraphicsState()
@@ -47,6 +48,10 @@ final class SessionButton: NSButton {
             NSGraphicsContext.restoreGraphicsState()
             SessionStyle.color(dark ? 0.4 : 1).withAlphaComponent(dark ? 0.2 : 0.7).setStroke()
             path.stroke()
+        }
+        if isHighlighted && isEnabled {
+            SessionStyle.color(dark ? 1 : 0).withAlphaComponent(0.10).setFill()
+            path.fill()
         }
         let foreground: CGFloat = primary ? (dark ? 0.067 : 0.98) : selected || emphasized ? (dark ? 0.929 : 0.086) : (dark ? 0.667 : 0.38)
         let size: CGFloat = primary ? 13 : textSize

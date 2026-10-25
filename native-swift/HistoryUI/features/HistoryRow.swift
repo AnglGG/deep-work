@@ -4,6 +4,7 @@ final class HistoryRow: NSView {
     let record: HistoryRecord
     let dark: Bool
     let expanded: Bool
+    let timeZone = TimeZone.current
     let kind: (String) -> Void
     let kindMenu = NSPopUpButton(frame: .zero, pullsDown: false)
     var titleHeight: CGFloat = 20

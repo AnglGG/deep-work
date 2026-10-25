@@ -39,12 +39,17 @@ enum SessionEffectJournal {
         return try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
     }
     static func recordChanges(from before: [String: Any], into after: inout [String: Any]) throws {
-        let old = records(before)
+        var old: [String: [String: Any]] = [:]
+        for record in records(before) {
+            if let id = record["id"] as? String, old[id] == nil { old[id] = record }
+        }
         var pending = try read(after)
         for record in records(after) {
             guard let id = record["id"] as? String else { continue }
-            if let previous = old.first(where: { $0["id"] as? String == id }),
-               try signature(previous) == signature(record) { continue }
+            if let previous = old[id] {
+                if NSDictionary(dictionary: previous).isEqual(to: record) { continue }
+                if try signature(previous) == signature(record) { continue }
+            }
             pending.removeAll { $0.id == id }
             pending.append(SessionEffectReceipt(id: id, version: UUID().uuidString))
         }

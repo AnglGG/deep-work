@@ -15,6 +15,12 @@ synchronize. Calendar.beforeSynchronization impide saltarse ese orden incluso si
 una vista pide sync. Reconciliar un journal atrasado considera el registro actual,
 incluso si desapareció después. ACKs y metadatos no cambian propietarios.
 
+La configuración libre usa la capacidad opcional `SessionConfigurationStorage`: solo
+modifica minutes/mode/kind en el documento vigente, conserva registros/journals de
+otros escritores y publica memoria después de la escritura atómica. Los demás
+stores conservan el fallback transaccional. Un registro tipado intacto mantiene su
+JSON original: normalizar campos ausentes no genera efectos de Calendario.
+
 Calendar.preparedSession revalida y entrega metadatos a startPrepared: plan y activo
 se guardan atómicamente. RuntimeSegmentEditing valida la versión de tramo actual y
 adapta la edición a History con recibo undo. No existe start + attach en composición.
@@ -24,6 +30,11 @@ Sessions.tick posee cierre/checkpoint, y el callback confirmado refresca toast y
 notas. Sound recibe identidad/fase confirmadas antes de efectos; cierre/suspensión
 fuerzan pausa. Un overlay completo de Sonido tiene un botón Música y dismiss del
 shell; Calendario recibe bounds completos e Historial el rectángulo reservado.
+Los refrescos compuestos reconstruyen Historial/Calendario al estar seleccionados;
+la navegación refresca su destino. Las filas/eventos sin cambios conservan nodos,
+foco y scroll; comparan valores actuales (y zona local en Historial), sin cachear
+registros externos. La cápsula y los fades pertenecen a presentación, son finitos
+y reemplazables; no cambian el orden de los comandos ni la confirmación durable.
 
 Detalle y evidencia: [B3-INTEGRATION](swift-migration/B3-INTEGRATION.md).
 

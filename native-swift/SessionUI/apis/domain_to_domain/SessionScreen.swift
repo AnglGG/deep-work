@@ -6,6 +6,7 @@ public final class SessionScreen: NSView {
     let commands: any SessionCommands & SessionCompletionCommands
     let reading: any SessionsReading
     let dial: NativeDial
+    let modeHighlight = SessionModeHighlight()
     let objective = SessionObjective()
     let note = SessionNote()
     var observedActiveID: String?
@@ -49,6 +50,10 @@ public final class SessionScreen: NSView {
         objective.setAccessibilityLabel("Objetivo de la sesión (opcional)")
         addSubview(objective)
         addSubview(dial)
+        addSubview(modeHighlight)
+        modeHighlight.animationVisible = { [weak self] in
+            self?.window?.isVisible == true && self?.isHiddenOrHasHiddenAncestor == false
+        }
         dial.changed = { [weak self] value in self?.configure(minutes: value) }
         dial.invalidDuration = { [weak self] in self?.showDurationError() }
         buildControls()

@@ -1,6 +1,11 @@
 import AppKit
 
 extension ShellHost {
+    /// Local editor/toast changes affect layout and pulse demand, not session totals or status surfaces.
+    public func sessionPresentationChanged() {
+        view.needsLayout = true; view.needsDisplay = true
+        reconcilePulse()
+    }
     public func refresh(status: ShellStatus? = nil, render: Bool = true) {
         let snapshot = reading.snapshot(), active = snapshot.active, records = reading.records()
         let totals = ShellFormatting.totals(records, active: snapshot, now: clock.now)

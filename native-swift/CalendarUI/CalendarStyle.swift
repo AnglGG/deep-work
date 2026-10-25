@@ -39,6 +39,10 @@ final class CalendarButton: NSButton {
                 NSGradient(starting:top,ending:bottom)?.draw(in:path,angle:90)
             }
         }
+        if isHighlighted && isEnabled {
+            style.foreground.withAlphaComponent(0.10).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+        }
         style.text(title, in: NSRect(x: 5, y: (bounds.height - 16)/2, width: bounds.width-10, height: 17),
             color: completed ? NSColor(red:0.14,green:0.22,blue:0.05,alpha:1) : isEnabled ? (emphasized ? style.background : style.foreground) : style.muted, centered: !alignLeading)
         if window?.firstResponder === self {

@@ -16,7 +16,7 @@ extension DesktopApplication {
             // Notes are inline, not a full overlay: Music remains operable while editing.
             self?.shell.view.sessionOverlayPresented = false
             self?.calendar.reservesCompletionBand = self?.session.needsPresentationPulse ?? false
-            self?.shell.refresh()
+            self?.shell.sessionPresentationChanged()
         }
         runtime.onChange = { [weak self] in self?.refresh() }
         runtime.onError = { [weak self] in self?.shell.notify($0.localizedDescription) }
@@ -46,8 +46,8 @@ extension DesktopApplication {
         let active = runtime.sessions.snapshot().active
         sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
         shell.refresh()
-        history.refresh()
-        calendar.render()
+        if shell.destination == .history { history.refresh() }
+        if shell.destination == .calendar { calendar.render() }
     }
     func confirmSoundSession() {
         let active = runtime.sessions.snapshot().active
@@ -64,7 +64,7 @@ extension DesktopApplication {
         shell.audioNeedsPulse = value.playback.playing || value.playback.loading
     }
     func refreshCalendar() {
-        calendar.render()
+        if shell.destination == .calendar { calendar.render() }
         sessionContext.refresh()
         let controller = runtime.calendar
         if let event = controller.preparedEvent, !controller.isSessionActive {
