@@ -5236,3 +5236,50 @@ local.angel.deepwork, CDHash c4977b4aca0eb970c95ff866ce67fae6b2c7f03e. Sin insta
 | Calendario global + notch finito + quitar solapes | Dirección explícita, dueño/panel/estilo existentes | Menú desde tres pestañas→permiso fake→destino/visibles→guardar/reabrir/reinicio, sesión intacta; notch rojo→verde | Quick 145.38 s, entrega 664.03 s, separados | Cuatro dirigidas durante implementación por los motivos anteriores; final conserva seis grupos | No observado tras entrega; sin aceptación personal |
 
 Medidor único rc0: `/tmp/deepwork-calendar-settings-access-usage.json`, 2026-10-25T21:27:08Z → 2026-10-25T21:55:16Z. Ventana compartida sin atribución individual; no acredita ahorro causal. Documentación final/commit fuera de ventana; no se repite medición.
+
+### 2026-10-25 — Instalación autorizada de Sonido anclado
+
+Responsable: GPT-6.1 Sol, subagente de implementación sin subdelegación.
+Inicio UTC 23:17:31; instalada 23:18:20.258934 (49.26 s de tramo de instalación,
+sin suites ni build). Binding T3 confirmado: `t3/install-authorized-candidate-1`,
+worktree `t3-7640080d`, base `9c0aaf8ce8088f56d2f66cf04df30dae35e497d0`.
+Autorización explícita «Instalalo»; root/AGENTS ajeno intacto.
+
+Reutilizado tras lectura el procedimiento `t3-193775dd/build/sound-clock-installation`,
+adaptado en `build/sound-anchored-installation/`. Preflight y swap Python rc0.
+Candidata exacta `t3-ae027671/build/Deep Work.app`; solo manifiesto FINAL
+`sound-anchored-final-product-manifest.json`, SHA256
+`4fe53d0010802715764fe1cc1db0d57748fb1942ecfc2c5e61251ae267e69b36`.
+Recibo FINAL `20261025-230109-914278-c7f54c6b/delivery.json`, deliveryReady true,
+45 grupos acreditados; las 687 inputHashes coinciden en candidata y base local,
+revalidadas antes del intercambio. Se usa ese recibo final, que sustituye el
+puntero anterior embebido en el manifiesto; no se modifica la cadena original.
+
+Instalada en `~/Applications/Deep Work.app` con staging ditto
+`--rsrc --extattr --acl`, validación previa e intercambio atómico
+`renameatx_np RENAME_SWAP`; rollback preparado, no requerido. Backup único:
+`~/Applications/Deep Work Backups/20261025T231818Z-5f2ce749/Deep Work.app`.
+Los siete backups anteriores conservan contenido y metadatos; el nuevo coincide
+con la instalación previa. Ningún proceso bajo el path instalado: no hizo falta
+cierre ni activación, y permanece cerrada. Sin apertura, entrada global,
+permisos, llavero, datos personales escritos, recompilación ni suites repetidas.
+
+Validación instalada: 23 archivos y 15 dylibs; hash/size/mode exactos al manifiesto.
+Bundle SHA256 según receta JSON files:
+`bbcf1ef7e48e12d5925226d43abf0a54077f39cbfca04d2311a4bc72f6d8ea41`.
+Fingerprint binario `2740b23205a278b4a5f378f2ffadcac518c93cbb467da961136cc63492a4be41`.
+Firma deep/strict rc0, Apple Development: Ángel Gallego (FYT3CY62ZP),
+Team P8S62G64UF, bundle local.angel.deepwork,
+CDHash `9844e4af27803edfed68fd5fe717e66c884d89bc`.
+Tipos/modos/uid/gid/ACL/xattrs verificados; se excluye de comparación
+`com.apple.macl`, gestionado por macOS, sin escribirlo.
+Estado personal intacto durante swap y al cierre: comparación privada SHA256 y
+size/mtime/inode/mode tras confirmar ausencia de procesos, sin registrar contenido
+ni hash. Sin incidencias observadas; instalación no acredita aceptación funcional nueva.
+
+Evidencia: `build/sound-anchored-installation/evidence.json`, scripts y cierre en
+el mismo directorio. Medidor único rc0:
+`/tmp/deepwork-sound-anchored-install-usage.json`, ventana
+23:17:31 → 23:18:29.173028 UTC, compartida sin atribución individual ni ahorro causal.
+Documentación/commit posteriores fuera de esa ventana; sin volver a medir.
+Solo commit documental, sin push; no altera las entradas de producto acreditadas.
