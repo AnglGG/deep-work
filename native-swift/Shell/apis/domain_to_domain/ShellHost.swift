@@ -18,6 +18,8 @@ public final class ShellHost: NSObject, ShellOutput {
     var noticeDeadline: Double?
     var undoAction: (() throws -> Void)?
     var running = false
+    var calendarPopover: NSPopover?
+    var completionDeadline: Double?
     var completionID: String?
     var pulsing = false
     public var soundPresentation = ShellSoundPresentation() { didSet {

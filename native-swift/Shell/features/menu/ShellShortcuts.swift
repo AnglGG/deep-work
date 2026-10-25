@@ -30,6 +30,7 @@ extension ShellHost {
         }
         let appearanceItem = NSMenuItem(title: "Apariencia", action: nil, keyEquivalent: "")
         appearanceItem.submenu = appearanceMenu; menu.addItem(appearanceItem)
+        menu.addItem(ShellMenuItem("Calendario…") { [weak self] in self?.showCalendarSettings() })
         menu.addItem(ShellMenuItem("Exportar historial…") { [weak self] in self?.perform(.exportHistory) })
         menu.addItem(ShellMenuItem("Créditos de la música…") { [weak self] in self?.perform(.credits) })
         return menu
@@ -48,6 +49,7 @@ extension ShellHost {
             ("Abrir carpeta de datos", "", .revealData), ("Salir de Deep Work", "q", .quit)] {
             appMenu.addItem(ShellMenuItem(title, key: key) { [weak self] in self?.perform(intent) })
         }
+        appMenu.insertItem(ShellMenuItem("Calendario…", key: ",") { [weak self] in self?.showCalendarSettings() }, at: 1)
         let notch = ShellMenuItem("Contador en el notch") {}
         notch.invoke = { [weak self, weak notch] in
             self?.toggleNotch(); notch?.state = self?.notchEnabled() == true ? .on : .off

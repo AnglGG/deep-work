@@ -54,7 +54,7 @@ import CalendarUI
     try check("Plan remains intact beside actual segment", service.events.contains(event) && service.events.filter(\.isSegment).count == 1)
     app.shell.navigate(.history)
     find("▸ Opciones de historial", in: app.history)!.performClick(nil)
-    try check("History has real Calendar options and export", find("Guardar en Calendario", in: app.history) != nil && find("Exportar sesiones", in: app.history) != nil)
+    try check("History has real Calendar options and export", find("Calendario…", in: app.history) != nil && find("Exportar sesiones", in: app.history) != nil)
     find("Exportar sesiones", in: app.history)!.performClick(nil)
     let exported = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("deep-work.json"))) as! [String: Any]
     let records = exported["sessions"] as! [[String: Any]]

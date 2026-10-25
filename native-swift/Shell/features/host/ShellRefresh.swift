@@ -9,11 +9,15 @@ extension ShellHost {
     public func refresh(status: ShellStatus? = nil, render: Bool = true) {
         let snapshot = reading.snapshot(), active = snapshot.active, records = reading.records()
         let totals = ShellFormatting.totals(records, active: snapshot, now: clock.now)
-        if active != nil { completionID = nil }
+        if active != nil { completionID = nil; completionDeadline = nil }
         else if ["running", "paused"].contains(presentation.phase) || status?.phase == "finished" {
-            completionID = records.first?.id
+            if completionID != records.first?.id {
+                completionID = records.first?.id
+                completionDeadline = completionID == nil ? nil : clock.now + 8000
+            }
         }
-        let completion = records.first { $0.id == completionID }
+        if let deadline = completionDeadline, clock.now >= deadline { completionDeadline = nil }
+        let completion = completionDeadline == nil ? nil : records.first { $0.id == completionID }
         let phase = active?.phase ?? (completion != nil ? "finished" : "ready")
         let mode = active?.mode ?? snapshot.configuration.mode
         let ms = mode == "stopwatch" ? snapshot.elapsedMs : snapshot.remainingMs

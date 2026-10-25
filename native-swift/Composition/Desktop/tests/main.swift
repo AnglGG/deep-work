@@ -17,6 +17,8 @@ do {
         try calendarLatencyChecks(root.appendingPathComponent("calendar-latency"), check)
         try latencyChecks(root.appendingPathComponent("latency"), check)
         if !CommandLine.arguments.contains("--latency-only") {
+            try sessionOverlapRemovalChecks(root.appendingPathComponent("session-context-removal"), check)
+            try calendarSettingsChecks(root.appendingPathComponent("calendar-settings"), check)
             try videoSoundChecks(root.appendingPathComponent("video194512"), check)
             try videoWorkChecks(root.appendingPathComponent("video153440"), check)
             try parityChecks(root.appendingPathComponent("parity"), check)

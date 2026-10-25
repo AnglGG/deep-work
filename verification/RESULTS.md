@@ -5083,3 +5083,76 @@ Codex, 6 generaciones, 793070 tokens entrada (789120 caché), 2349 salida,
 795419 total. Solo registros locales; inferencias activas pueden faltar,
 tokens no equivalen a cuota ni ahorro. Documentación final/commit fuera;
 no se repite ni se suma el tiempo de instalación incluido en esta ventana.
+
+
+## Calendario global, caducidad notch y retirada de solapes — 25/10/2026
+
+Inicio UTC registrado 21:27:08Z; worktree `t3-36a21e1d`, base limpia
+`55be01907cab2c61948d5ddb33c2ce2e117fb89f`. Sin rebase, subdelegación, instalación,
+push, app personal, permisos reales, input global ni audio/ventanas visibles.
+Sound/UI y hospedaje/layout de Música no modificados. La fila de instalación del
+coordinador y sus cambios posteriores se reconciliarán al integrar.
+
+La conexión seguía existiendo en CalendarChooser, oculta en Calendario/Historial.
+Ahora Opciones → Calendario… y Deep Work → Calendario… (⌘,) abren el mismo editor
+vía fábrica D2D; Historial enlaza a él. Único CalendarController. Abrir no pide
+permiso ni habilita sync. Permiso/activación separados; destino editable validado
+con datos frescos; visibles independientes y vacío intencional persistidos.
+Errores conservan borrador; Actualizar reconsulta sin repetir prompts. Denegado,
+restringido/writeOnly y calendarios ausentes tienen explicación de recuperación.
+
+Notch reproducido rojo con Sessions, reloj y SystemNotchSurface real oculto:
+“Completed notch disappears without another action timer” en run `213028`.
+Hipótesis: estado retenido, pulso parado o retirada animada ignorada. Confirmadas
+las dos primeras: completionID no caducaba y faltaba demanda de pulso al terminar.
+Ahora caduca a ocho segundos y no se rearma por refresh/status/hover del mismo
+registro. Sin cambiar resorte/velocidad ni registros, revisión o deshacer de ventana.
+Regresiones: manual/auto, timer/stopwatch, pausa→finish, undo/reanudar, siguiente
+sesión, persistencia fallida, Reduce Motion y notch deshabilitado.
+Retirado el contexto inline “Antes de… · margen 5 min”, Usar… y Mover siguiente:
+sin texto/altura/hit/teclado ni reaparición por refresh. Se conserva enlace a plan,
+revalidación de inicio y undo real ya iniciado; no se borran eventos/capacidades.
+
+Runs originales bajo `verification/runtime/`, sin esconder fallos:
+
+| Run 20261025-* | Comando/resultado | Duración y motivo de repetición |
+| --- | --- | --- |
+| 212921-120302-9573d0cc | verify CalendarUI/Domain/Shell/Desktop, rc1 | 34.84 s; faltaba alias CalendarOption; Domain/Shell verdes |
+| 213028-933249-6572f6f3 | verify CalendarUI/Shell, rc1 | 16.79 s; import Sessions en test y repro rojo notch |
+| 213125-545843-1489f9bd | verify CalendarUI/Shell/Desktop, rc1 | 63.48 s; UI/Shell verdes; contador de prompts fixture incorrecto en segunda pestaña |
+| 213728-599573-d445f095 | mismo, rc1 | 72.80 s; Shell/Desktop verdes; expectativa antigua 52 pt actualizada a 28 pt del enlace preparado |
+| 214003-538412-85843295 | check.sh --quick, rc0 | 145.38 s, 1.234 checks, siete grupos verdes finales |
+| 214244-595543-0d0f26a6 | check.sh sin flags, rc0 | 664.03 s, 6.200 checks nuevos; deliveryReady true, 686 inputs, 45 grupos: 39 ejecutados + seis quick conservados |
+
+Summary final passed/snapshotUnchanged/sourcesUnchanged true; sin otra completa.
+Revisión `build/reviews/calendar-settings-notch-context-20261025.json` registrada
+tras diff/renders; no aprobación humana. Diff sin whitespace; Swift propio ≤100
+líneas. Skills aplicadas: angl-development/verification-loop/Ponytail, Impeccable
+context/Operate/craft-floor/polish y crítica/audit nativas acotadas; diagnosing-bugs.
+Detector web no aplica. PRODUCT.md legado: init fuera de alcance.
+La lista visible se ancló arriba tras revisar su render. PNG finales revisados en
+`214003-538412-85843295/swift-desktop/calendar-settings/` (sesión oscuro 420,
+historial claro 560 y variantes por pestaña) y `session-context-removal/`
+(no-overlap claro/oscuro 420/560); panel con título largo en CalendarUI/settings-*.
+Contenido real rasterizado en host oculto: no acredita popover visible, VoiceOver,
+EventKit personal, YouTube de red o sonido audible.
+
+La cadena original de t3-284e38d3 permanece enlazada mediante siete directorios,
+sin alterar reportes. Selector contrastó hashes/entorno: DesktopApplication D2D
+transversal invalida conservadoramente la base; no se cambió esa regla para
+reducir pruebas. El cierre reutiliza los seis grupos dirigidos finales.
+Hubo runners de Música concurrentes en otros worktrees: sin atribución de
+rendimiento individual ni suma de tiempos de grupos/fases solapados.
+
+Build `zsh scripts/build.sh` rc0 y codesign deep/strict rc0. Candidata local
+`build/Deep Work.app`; `build/source-manifest.json` coincide con fuentes/binarios.
+Manifiesto exacto `build/calendar-settings-notch-product-manifest.json`: 23 archivos,
+15 dylibs, bundle SHA256 `ad0925e70828709f1d76bd93128a8ece60b1965296faffadeb8f19e0d7b36d5f`.
+Firma Apple Development: Ángel Gallego (FYT3CY62ZP), Team P8S62G64UF,
+local.angel.deepwork, CDHash c4977b4aca0eb970c95ff866ce67fae6b2c7f03e. Sin instalar.
+
+| Alcance | Orientación | Primer recorrido comprobado | Runner | Repeticiones | Retrabajo |
+| --- | --- | --- | --- | --- | --- |
+| Calendario global + notch finito + quitar solapes | Dirección explícita, dueño/panel/estilo existentes | Menú desde tres pestañas→permiso fake→destino/visibles→guardar/reabrir/reinicio, sesión intacta; notch rojo→verde | Quick 145.38 s, entrega 664.03 s, separados | Cuatro dirigidas durante implementación por los motivos anteriores; final conserva seis grupos | No observado tras entrega; sin aceptación personal |
+
+Medidor único rc0: `/tmp/deepwork-calendar-settings-access-usage.json`, 2026-10-25T21:27:08Z → 2026-10-25T21:55:16Z. Ventana compartida sin atribución individual; no acredita ahorro causal. Documentación final/commit fuera de ventana; no se repite medición.

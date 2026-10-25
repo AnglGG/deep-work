@@ -40,12 +40,13 @@ import Progress
             try runtime.commands.startPrepared(runtime.calendar.preparedSession(plan.plannedEvent, fromSchedule: true))
         }
         let notices = DesktopHistoryNotices()
+        var openCalendarSettings: () -> Void = {}
         history = HistoryScreen(reading: runtime.sessions, commands: runtime.history, progress: runtime.progress,
-            exportDestination: exportDestination, calendarOptions: { [weak calendar] in calendar?.settingsView() ?? NSView() },
+            exportDestination: exportDestination, calendarOptions: { [weak calendar] in calendar?.settingsLink { openCalendarSettings() } ?? NSView() },
             transparent: true, notice: { notices.show($0, undo: $1, kind: $2) })
         soundPanel = SoundPanel(controller: sound, importFiles: importFiles)
         soundPanel.externallyHosted = true
-        let slots = ShellSlots(session: ShellContent(view: sessionContext, refresh: { [weak session] in session?.refresh() },
+        var slots = ShellSlots(session: ShellContent(view: sessionContext, refresh: { [weak session] in session?.refresh() },
             appearance: { [weak sessionContext] in sessionContext?.appearance($0) },
             focusPrimary: { [weak session] in session?.focusPrimaryControl() },
             command: { [weak session, weak runtime] action in
@@ -58,9 +59,11 @@ import Progress
                 appearance: { [weak calendar] in calendar?.setDark($0) }),
             sound: ShellContent(view: soundPanel, refresh: { [weak soundPanel] in soundPanel?.refresh() },
                 appearance: { [weak soundPanel] in soundPanel?.appearance = NSAppearance(named: $0 ? .darkAqua : .aqua) }))
+        slots.calendarSettings = { [weak calendar] dismiss in calendar?.settingsView(onDismiss: dismiss) ?? NSView() }
         shell = try ShellHost(commands: runtime.commands, reading: runtime.sessions, clock: clock,
             appearance: runtime.document.appearanceSettings(), slots: slots, factories: factories,
             action: { [weak self] in try self?.route($0) })
+        openCalendarSettings = { [weak shell] in shell?.showCalendarSettings() }
         notices.host = shell
         shell.checkpointOnPulse = false // Sessions.tick owns the durable checkpoint policy.
         connect()

@@ -8,3 +8,4 @@ public typealias CalendarSegmentEntry = CalendarDomain.CalendarSegmentEntry
 public typealias PreparedCalendarStart = CalendarDomain.PreparedCalendarStart
 
 public typealias CalendarFailure = CalendarDomain.CalendarFailure
+public typealias CalendarOption = CalendarDomain.CalendarOption

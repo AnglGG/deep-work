@@ -13,5 +13,5 @@ func preparationBoundaryChecks(_ checks: Checks) throws {
     view.useInlinePresentation()
     try checks.check("No invalid adjustment is offered when five-minute margin cannot fit", calendar.adjustedMinutes(before:next) == nil && view.controls[3].isHidden)
     service.events[1].hasOtherAttendees = true; calendar.refresh(); view.render()
-    try checks.check("Unavailable adjustment and readonly move leave no empty action row", view.controls[3].isHidden && view.controls[4].isHidden && view.inlineHeight == 52)
+    try checks.check("Unavailable adjustment and readonly move leave no empty action row", view.controls[3].isHidden && view.controls[4].isHidden && view.inlineHeight == 28)
 }

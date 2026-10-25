@@ -112,3 +112,17 @@ y reserva de backup vacía del mismo tag conservados. Para deshacer, con app
 sin procesos, verificar backup, intercambiar atómicamente y conservar ambas versiones;
 no ejecutar el backup ni escribir datos. Evidencia/scripts/incidentes locales:
 `t3-2397cd65/build/modular-cleanup-installation/`. No se afirma aceptación personal.
+
+Acceso global a Calendario, caducidad de notch y retirada de solapes de Sesión:
+`Calendar/UI/tests/SettingsChecks.swift` comprueba permiso/activación separados,
+destino editable, visibles independientes, vacío intencional, errores y borrador.
+`Composition/Desktop/tests/CalendarSettingsChecks.swift` recorre menú→panel desde
+las tres pestañas, guarda/reabre y reinicia el runtime con sesión intacta; sus PNG
+420/560 claro/oscuro montan el contenido real en un host oculto. No muestran el
+popover del sistema ni acreditan su posicionamiento en pantalla/VoiceOver.
+`SessionOverlapRemovalChecks.swift` impide reaparición por refresh/preparación.
+`Shell/tests/CompletionLifecycleChecks.swift` usa Sessions, reloj inyectado y
+SystemNotchSurface real con presentador oculto: cierre manual/automático,
+cronómetro, pausa, undo/reanudación, fallo de escritura, Reduce Motion y notch
+deshabilitado, caducidad sin interacción y no resurrección del registro terminado.
+No se solicitan permisos EventKit reales ni se abren Ajustes del Sistema.

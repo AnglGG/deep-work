@@ -16,6 +16,7 @@ do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     if CommandLine.arguments.contains("--restore") { try restore(root) }
     else {
+        try completionLifecycleChecks(root, checks)
         try legacySpringChecks(checks)
         try formattingChecks(checks)
         try hostChecks(root, checks)

@@ -27,6 +27,7 @@ public struct ShellSlots {
     public let history: ShellContent
     public let calendar: ShellContent
     public let sound: ShellContent
+    public var calendarSettings: (@escaping () -> Void) -> NSView = { _ in NSView() }
     public init(session: ShellContent, history: ShellContent, calendar: ShellContent, sound: ShellContent) {
         self.session = session; self.history = history; self.calendar = calendar; self.sound = sound
     }

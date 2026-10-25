@@ -34,11 +34,13 @@ public final class CalendarPreparationView:NSView {
         if inline {
             for index in [0,2] { controls[index].isHidden = true }
             controls[1].isHidden = controller.preparedEvent == nil
-            controls[4].isHidden = controls[4].isHidden || controller.canUndoOverlap
+            controls[3].isHidden = true
+            controls[4].isHidden = true
         }
         needsLayout=true;needsDisplay=true
     }
     func act(_ action:Int){
+        guard !inline || ![3,4].contains(action) else { return }
         if action != 4 {message="";confirmMove=false;moveCandidate=nil;moveTarget=nil;controls[4].title="Mover siguiente"}
         do{
             switch action {

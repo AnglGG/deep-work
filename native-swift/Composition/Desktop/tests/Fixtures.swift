@@ -8,9 +8,9 @@ final class Clock: SessionClock { var now = 1792843200000.0 }
 final class CalendarServiceFake: CalendarService {
     var permission = CalendarPermission.fullAccess
     var onChange: (CalendarChange) -> Void = { _ in }
-    var events: [CalendarEvent] = [], fails = false
-    func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { completion(permission) }
-    func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo")] }
+    var events: [CalendarEvent] = [], fails = false, requests = 0
+    func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { requests += 1; if permission == .unknown { permission = .fullAccess }; completion(permission) }
+    func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] { events }
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
         if fails { throw CocoaError(.fileWriteUnknown) }

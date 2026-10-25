@@ -618,3 +618,21 @@ coordinador; Impeccable new-work/Operate, craft-floor, critique, audit native y
 polish. Sin referencias externas nuevas, detector web ni dependencias. No modifica
 motores, reglas de tiempo, persistencia, notch ni otras pantallas. La evidencia
 sintética y sus límites se registran en RESULTS; no acredita aceptación personal.
+
+## Acceso a Calendario y retirada de solapes — 25/10/2026
+
+Modo Operate; dirección explícita del encargo, sin rediseño global. El menú
+«Opciones» de cualquier pestaña y Deep Work → Calendario… (⌘,) abren el editor
+nativo existente. Historial enlaza al mismo panel. Se reutilizan CalendarStyle,
+CalendarButton, checkbox y selector nativos: conexión/permiso reales, activación,
+destino editable y visibles de lectura independientes. Abrir no solicita permiso;
+«Solicitar acceso» lo pide por gesto y «Actualizar» reconsulta tras cambios externos.
+Guardar confirma persistencia antes de cerrar; error conserva borrador y panel.
+
+Por petición posterior de Ángel se retira entero el contexto de solape de Sesión:
+«Antes de… · margen 5 min», «Usar…» y «Mover siguiente», sin reemplazo ni espacio
+reservado. Se conserva el enlace a un bloque preparado y Deshacer de un movimiento
+ya iniciado. Las reglas de inicio y seguridad de Calendario siguen vigentes.
+El check final del notch confirma brevemente el guardado durante ocho segundos;
+después se oculta sin interacción y no reaparece por hover/refresco. El resorte,
+velocidad y tratamiento de Reduce Motion aprobados permanecen intactos.

@@ -33,7 +33,7 @@ extension CalendarScreen {
         sticky.frame = NSRect(x:scroll.frame.minX+42,y:scroll.frame.minY,width:scroll.frame.width-42,height:controller.week ? 28:50)
         sticky.needsDisplay = true
         editor?.frame = NSRect(x:(w-min(360,w-40))/2,y:top+8,width:min(360,w-40),height:min(470,bounds.height-top-(bounds.height < 580 ? 48:56)-8))
-        chooser?.frame = NSRect(x:max(20,w-300),y:top+34,width:276,height:min(340,bounds.height-top-footer-44))
+        chooser?.frame = NSRect(x:(w-320)/2,y:top+8,width:320,height:min(380,bounds.height-top-footer-16))
     }
     override public func draw(_ dirtyRect: NSRect) {
         let titleY: CGFloat = bounds.height < 580 ? 66:72

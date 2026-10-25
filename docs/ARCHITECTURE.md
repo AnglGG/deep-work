@@ -86,3 +86,12 @@ sus drivers de input global/fullscreen y escenarios opt-in sin grupos consumidor
 No se retiran las cadenas ordinarias de comparación por una equivalencia nominal:
 su conversión completa exige revisar assertions específicas de servicios/recuperación.
 Ese límite queda abierto a Astra; el traslado de tests y el producto no dependen de él.
+
+Calendario mantiene un único `CalendarController`: `CalendarScreen.settingsView`
+compone su editor de preferencias; Shell recibe la fábrica por `ShellSlots` y
+presenta el panel desde el menú global o ⌘,. Historial ofrece el mismo acceso,
+sin otro editor ni almacén. Abrir no pide permisos ni habilita sincronización.
+Shell posee la caducidad de ocho segundos de la confirmación del notch y mantiene
+su pulso hasta retirarla; no modifica el registro ni el borrador de SessionUI.
+La preparación inline de Sesión no presenta ajustes por solape; la revalidación
+y el Deshacer de un movimiento previo siguen perteneciendo a CalendarDomain.
