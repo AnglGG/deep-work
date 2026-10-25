@@ -263,3 +263,16 @@ node:delegated-task:command%3Amcp%3A29062fc2-2dd8-4828-a963-0f4285bb37b5%3Adeleg
 Dueño UI/composición visual; cerrar residuales funcionales y matrices emparejadas.
 No audio ni gate global destinado al fallo, preservar greens por impacto. Medidor
 /tmp/deepwork-b3-parity-residuals-usage.json, una vez, compartida sin atribución.
+
+## Recuperación tras cuota de proveedor
+
+Ronda parity-residuals-r2 falló por cuota codex-founders, no por entrega técnica.
+Worktree t3-2e7f3df3 conserva28tracked modificados y9untracked; sin hijos activos
+según task_status. No se borró ni se dio por verificado ese trabajo.
+Ángel pidió continuar. Nueva ronda Sol medium/default proveedor codex aceptada
+running, isolation worktree, base81fafc6dda075f911783453545ddf6d11c5545ff:
+node:delegated-task:command%3Amcp%3A6942d366-9441-4c4c-a9d7-b5891a159ffb%3Adelegate-task%3Adeepwork-b3-parity-residuals-recovery-20261025-r3
+Recuperar diff/nuevos propios a checkout nuevo con apply-check, original intacto;
+continuar cierre UI y reutilización trazable. No audio/gate global destinado fallo.
+Medidor encargado /tmp/deepwork-b3-parity-recovery-usage.json. Sin reintentar
+proveedor agotado ni ampliar permisos/instalar.
