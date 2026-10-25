@@ -5084,6 +5084,67 @@ Codex, 6 generaciones, 793070 tokens entrada (789120 caché), 2349 salida,
 tokens no equivalen a cuota ni ahorro. Documentación final/commit fuera;
 no se repite ni se suma el tiempo de instalación incluido en esta ventana.
 
+## Sonido anclado a Música — 25/10/2026
+
+Inicio UTC 21:31:20Z, Sonnet 5.5 (sin subdelegar), base `dde23d2`. Alcance: UI
+del panel Sonido (Sound/UI) más un recorrido compuesto en Desktop; Shell intacto.
+Causa: el panel alojado se anclaba arriba, flotaba sobre el Shell y componía
+título, estado y volumen también en Silencio. Orientación: popover que crece
+desde Música, altura del contenido, acotado bajo la cabecera, flecha al botón.
+Silencio = solo selector; casilla «Seguir sonando» en línea (sin Opciones); sin
+sombra (dejaba un rectángulo visible en las esquinas del compuesto).
+
+Primer flujo comprobado: `swift-desktop/sound-hosting` (560/490/420 × claro/oscuro)
+abre Música en la app compuesta, elige Silencio y mide cuerpo oculto, ≤80 pt,
+anclaje bajo el botón, centrado y fuera de cabecera/navegación; luego YouTube
+queda acotado bajo la cabecera. Escape, clic exterior/interior y retorno del
+foco los cubren DesktopChecks y VideoSoundChecks existentes (verdes).
+
+Runner: swift-sound-ui 1129 checks 16–18 s, swift-desktop 533 checks 60–68 s;
+`check.sh --quick` run 20261025-214845-475254-f2f6f2a6 verde (1895 checks, 118.75 s).
+Repeticiones: 3 pasadas dirigidas por cambios de copia/geometría y por quitar la
+sombra, cada una invalida solo los dos grupos Sound/Desktop. Retrabajo tras
+entrega: no observado. Límites: clic exterior sobre pestañas solo cierra el
+panel (no pasa a la pestaña); a 420×520 el YouTube más alto cubre el campo de
+tarea de Sesión; sin recorrido sonoro real ni app instalada.
+
+Integración y cierre (misma tarea, 25/10/2026): cherry-pick de `88b819e` (Calendario,
+notch y retirada de solapes) sobre mi rama como `9613106`; conflictos solo en
+`Composition/Desktop/tests/main.swift` y en este archivo, resueltos conservando ambos
+lados. Primer intento combinado: `appearance` fallaba en «Weekly readout follows
+requested rest or hover state» (runs 20261025-220626-522328-5e4fa087 y
+221352-501294-840531c5). Causa demostrada, no regresión: el fixture
+`simplify-appearance.js` situaba «ayer» en `ahora − 24 h`; el 25/10/2026 es el día de
+cambio de hora (25 h) en Madrid y pasadas las 22:00 UTC ese instante cae en el mismo
+día local (21:54 UTC → 24/10 23:54; 22:17 UTC → 25/10 00:17), de modo que la semana
+sumaba 5 h 17 min en lugar de 2 h 15 min. `88b819e` no toca `web/`. Corregido en
+`59f8452` calculando «ayer» por calendario (`setDate(-1)`), sin esperar a medianoche
+ni cambiar el reloj.
+
+Runs: `--prepare` 20261025-224333-188052-9ef9e540 rc0, 5912 checks, 430.49 s, 19
+grupos incl. `appearance`; puerta `check.sh` sin flags 20261025-225118-233832-586ddf64
+rc0, 1408 checks nuevos, 337.51 s, deliveryReady true, 687 entradas, 45 grupos: 27
+ejecutados y 44 reutilizados con trazabilidad (suma no aditiva con el prepare). Revisión
+`build/reviews/sound-anchored-ux-combined.json` (la anterior quedó invalidada por las
+entradas nuevas). `appearance` falló dos veces antes de la causa: no se reintentó para
+enmascararlo.
+
+Candidata local `build/Deep Work.app` (rc0, codesign deep/strict rc0), manifiesto
+`build/sound-anchored-product-manifest.json`: 23 archivos, 15 dylibs, bundle SHA256
+`52fbebfce35788804bd03dd373f567d4cb4918aa68ed1852be29f1416d47c4f1` (sha256 del JSON
+compacto ordenado de `files`; receta distinta a la del manifiesto de Calendario, no
+comparables). Apple Development: Ángel Gallego (FYT3CY62ZP), Team P8S62G64UF,
+local.angel.deepwork, CDHash 9844e4af27803edfed68fd5fe717e66c884d89bc. Sin instalar.
+
+PNG compuestos en `verification/runtime/20261025-224333-188052-9ef9e540/swift-desktop/`:
+`sound-hosting/{light,dark}-{420,490,560}-silence.png` y `video194512/*-sound-library.png`
+(compuestos: Silencio y YouTube). Ruido y Música solo como panel aislado en
+`swift-sound-ui/{light,dark}-{compact,normal}-{noise,music}.png`, sin captura compuesta propia.
+
+Medidor único rc0: `/tmp/deepwork-sonnet-sound-ux-usage.json`, 2026-10-25T21:31:20Z →
+2026-10-25T22:58:06Z. Ventana compartida con otros trabajos: sin atribución individual
+ni ahorro causal. Impeccable: CONTEXT_STALE (PRODUCT.md legado), no actuado.
+
 
 ## Calendario global, caducidad notch y retirada de solapes — 25/10/2026
 
@@ -5156,27 +5217,3 @@ local.angel.deepwork, CDHash c4977b4aca0eb970c95ff866ce67fae6b2c7f03e. Sin insta
 | Calendario global + notch finito + quitar solapes | Dirección explícita, dueño/panel/estilo existentes | Menú desde tres pestañas→permiso fake→destino/visibles→guardar/reabrir/reinicio, sesión intacta; notch rojo→verde | Quick 145.38 s, entrega 664.03 s, separados | Cuatro dirigidas durante implementación por los motivos anteriores; final conserva seis grupos | No observado tras entrega; sin aceptación personal |
 
 Medidor único rc0: `/tmp/deepwork-calendar-settings-access-usage.json`, 2026-10-25T21:27:08Z → 2026-10-25T21:55:16Z. Ventana compartida sin atribución individual; no acredita ahorro causal. Documentación final/commit fuera de ventana; no se repite medición.
-
-## Sonido anclado a Música — 25/10/2026
-
-Inicio UTC 21:31:20Z, Sonnet 5.5 (sin subdelegar), base `dde23d2`. Alcance: UI
-del panel Sonido (Sound/UI) más un recorrido compuesto en Desktop; Shell intacto.
-Causa: el panel alojado se anclaba arriba, flotaba sobre el Shell y componía
-título, estado y volumen también en Silencio. Orientación: popover que crece
-desde Música, altura del contenido, acotado bajo la cabecera, flecha al botón.
-Silencio = solo selector; casilla «Seguir sonando» en línea (sin Opciones); sin
-sombra (dejaba un rectángulo visible en las esquinas del compuesto).
-
-Primer flujo comprobado: `swift-desktop/sound-hosting` (560/490/420 × claro/oscuro)
-abre Música en la app compuesta, elige Silencio y mide cuerpo oculto, ≤80 pt,
-anclaje bajo el botón, centrado y fuera de cabecera/navegación; luego YouTube
-queda acotado bajo la cabecera. Escape, clic exterior/interior y retorno del
-foco los cubren DesktopChecks y VideoSoundChecks existentes (verdes).
-
-Runner: swift-sound-ui 1129 checks 16–18 s, swift-desktop 533 checks 60–68 s;
-`check.sh --quick` run 20261025-214845-475254-f2f6f2a6 verde (1895 checks, 118.75 s).
-Repeticiones: 3 pasadas dirigidas por cambios de copia/geometría y por quitar la
-sombra, cada una invalida solo los dos grupos Sound/Desktop. Retrabajo tras
-entrega: no observado. Límites: clic exterior sobre pestañas solo cierra el
-panel (no pasa a la pestaña); a 420×520 el YouTube más alto cubre el campo de
-tarea de Sesión; sin recorrido sonoro real ni app instalada.
