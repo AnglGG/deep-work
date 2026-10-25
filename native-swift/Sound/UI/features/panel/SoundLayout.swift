@@ -1,20 +1,25 @@
 import AppKit
 
 extension SoundPanel {
+    /// The panel grows upward from its trigger: the surface bottom stays fixed and only the top moves.
     func arrange() {
         let compact = bounds.height <= 560
         footer.isHidden = externallyHosted; expand.isHidden = externallyHosted
         let width = min(CGFloat(352), bounds.width - 40)
         let bottom: CGFloat = externallyHosted ? (compact ? 47 : 52) + (reservesCompletionBand ? 32 : 0) : 86
-        let available = bounds.height - bottom - 12
+        let top: CGFloat = externallyHosted ? (compact ? 44 : 60) : 12
+        let available = bounds.height - bottom - top
         let desired = min(compact ? CGFloat(100) : 156, CGFloat(libraryRows.count) * 64)
         var height = layoutContent(width: width, libraryHeight: desired)
         if height > available, desired > 0 {
             height = layoutContent(width: width, libraryHeight: max(min(64, desired), desired - (height - available)))
         }
-        viewport.frame = NSRect(x: bounds.midX - width / 2, y: 12, width: width, height: min(height, available))
+        let shown = min(height, available)
+        viewport.frame = NSRect(x: bounds.midX - width / 2, y: bounds.height - bottom - shown, width: width, height: shown)
         viewport.hasVerticalScroller = height > available
         viewport.isHidden = !isExpanded
+        pointer.frame = NSRect(x: bounds.midX - 8, y: viewport.frame.maxY - 1, width: 16, height: 8)
+        pointer.isHidden = !isExpanded || !externallyHosted
         content.frame = NSRect(x: 0, y: 0, width: width, height: height)
         content.isHidden = !isExpanded
         content.needsDisplay = true

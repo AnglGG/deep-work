@@ -13,12 +13,12 @@ extension SoundPanel {
         current.font = .systemFont(ofSize: 14, weight: .semibold)
         current.textColor = .labelColor
         if state.sound == .silent {
-            current.stringValue = "Silencio"; playbackState.stringValue = "Sin reproducción"
+            current.stringValue = ""; playbackState.stringValue = ""
         } else if youtube {
             current.stringValue = hasYouTube ? (playback.title.isEmpty ? "YouTube" : playback.title) :
                 local?.title ?? "Elige una canción o lista"
-            playbackState.stringValue = hasYouTube ? (confirmed ? (playback.playing ? "YouTube · Reproduciendo" : "YouTube · En pausa") : "YouTube · Sin conexión") :
-                local != nil ? "Último audio · En pausa · YouTube seleccionado" : "YouTube · Sin reproducción confirmada"
+            playbackState.stringValue = hasYouTube ? (confirmed ? (playback.playing ? "Reproduciendo" : "En pausa") : "Sin conexión con YouTube") :
+                local != nil ? "Último audio · En pausa · «Escuchar» abre YouTube" : "Nada suena todavía"
         } else {
             current.stringValue = state.sound == .music ? local?.title ?? "Elige una pista" : state.sound.title
             playbackState.stringValue = playback.playing ? "Reproduciendo" : "En pausa"
@@ -27,7 +27,7 @@ extension SoundPanel {
         play.title = playback.playing ? "Pausar" : startsSelection ? "Escuchar" : "Reproducir"
         play.setAccessibilityLabel(playback.playing ? "Pausar sonido" : startsSelection ? "Escuchar selección de YouTube" : "Reproducir sonido")
         if hasYouTube && playback.sourceURL != state.youtubeURL {
-            playbackState.stringValue = (playback.playing ? "Sonando" : "En pausa") + " · Otra lista seleccionada"
+            playbackState.stringValue = (playback.playing ? "Suena otra lista" : "Otra lista en pausa") + " · «Escuchar» cambia a la elegida"
         }
         current.toolTip = current.stringValue
         current.setAccessibilityLabel(current.stringValue)

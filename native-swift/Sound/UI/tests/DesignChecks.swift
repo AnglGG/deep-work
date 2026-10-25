@@ -31,10 +31,10 @@ import SoundDomain
     try sound.selectSource("list:PLabcdefghij")
     player.snapshot.title = "Lista confirmada"; player.snapshot.playing = true; sound.refresh()
     try c.expect("Confirmed engine title and playback status lead the panel", view.current.stringValue == "Lista confirmada"
-        && view.playbackState.stringValue == "YouTube · Reproduciendo")
+        && view.playbackState.stringValue == "Reproduciendo")
     player.snapshot.connected = false; player.snapshot.error = "Sin conexión"; sound.refresh()
     try c.expect("Disconnected playback keeps its real title and recovery", view.current.stringValue == "Lista confirmada"
-        && view.playbackState.stringValue == "YouTube · Sin conexión" && !view.retry.isHidden)
+        && view.playbackState.stringValue == "Sin conexión con YouTube" && !view.retry.isHidden)
     click(view, "youtube-connect")
     try c.expect("Retry uses real controller capability and clears the failure", player.snapshot.connected && player.snapshot.error.isEmpty)
     player.snapshot.loading = true; sound.refresh()
@@ -49,12 +49,12 @@ import SoundDomain
     view.appearance = NSAppearance(named: .darkAqua)
     try capture(view, root.appendingPathComponent("dark-compact-noise.png"))
     click(view, "sound-youtube"); view.layoutSubtreeIfNeeded()
-    let origin = view.content.frame.origin, offset = view.scroll.contentView.bounds.origin
-    window.makeFirstResponder(view.options); click(view, "sound-settings"); view.layoutSubtreeIfNeeded()
-    try c.expect("Options preserve panel anchor, scroll and focus", view.content.frame.origin == origin
-        && view.scroll.contentView.bounds.origin == offset && window.firstResponder === view.options)
-    try soundLayoutChecks(view, c, "compact-options")
-    try capture(view, root.appendingPathComponent("compact-options.png"))
+    let anchor = view.viewport.frame.maxY, offset = view.scroll.contentView.bounds.origin
+    window.makeFirstResponder(view.keep); click(view, "sound-keep"); view.layoutSubtreeIfNeeded()
+    try c.expect("Keep-playing toggle preserves panel anchor, scroll and focus", view.viewport.frame.maxY == anchor
+        && view.scroll.contentView.bounds.origin == offset && window.firstResponder === view.keep)
+    try soundLayoutChecks(view, c, "compact-keep")
+    try capture(view, root.appendingPathComponent("compact-keep.png"))
     try c.expect("Source choices remain readable targets at compact width", [view.noise, view.choices[3], view.choices[4], view.choices[5]].allSatisfy {
         $0.frame.width >= 70 && $0.frame.height >= 28 && ($0.font?.pointSize ?? 0) >= 11
     })

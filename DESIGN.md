@@ -600,8 +600,7 @@ Añadir… despliega el campo multilínea; Cancelar cierra el editor conservando
 borrador. Las filas usan dos líneas de título, estado y un único símbolo SF
 ellipsis con tinte por tema; dentro están renombrar, eliminar y el enlace exacto
 seleccionable. Los nombres ausentes son Lista/Vídeo guardado y su posición,
-sin atribuir metadatos; URL e ID no dominan la lista. Opciones reúne el ajuste de
-pausa, sin mover el anclaje ni el foco. La biblioteca conserva scroll propio;
+sin atribuir metadatos; URL e ID no dominan la lista. «Seguir sonando al pausar la sesión» es una casilla en línea (sin «Opciones»), sin mover el anclaje ni el foco. La biblioteca conserva scroll propio;
 la combinación excepcional de editor/opciones/recuperación dispone además de
 scroll nativo acotado al viewport. No se amplía la ventana.
 
@@ -612,6 +611,19 @@ inscrita en el cristal inclinado, con margen lateral adicional de 8 pt por lado.
 Pausar/Continuar y las acciones dibujadas conservan press y contorno monocromo;
 se desactiva únicamente su foco nativo duplicado. Los campos siguen editables y
 seleccionables, con selección y cursor neutros en Música.
+
+### Sonido anclado a Música — 25/10/2026
+
+El panel ya no flota sobre el Shell: es un popover que crece hacia arriba desde el
+botón Música (borde inferior fijo, flecha de 16×8 centrada en el botón) y su altura
+es la del contenido, siempre bajo la cabecera de Sesión/Historial/Calendario, que
+nunca cubre. Silencio muestra solo el selector de fuente: sin título, estado,
+volumen ni controles deshabilitados que simulen contenido. Cada fuente compone su
+propia pila: Ruido (subtipo), Música (pista, transporte, volumen y casilla) y
+YouTube (escucha, biblioteca y añadir progresivo). Anterior/Siguiente son símbolos
+SF con tooltip y etiqueta accesible; el título de fila mide una o dos líneas. Sin
+sombra: contorno separador y relleno plano de tema. Escape, clic fuera y retorno
+del foco a Música siguen en el Shell; los clics interiores no cierran.
 
 Fuentes: capturas originales y revisión de renders AppKit/Metal ocultos del
 coordinador; Impeccable new-work/Operate, craft-floor, critique, audit native y

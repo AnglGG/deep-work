@@ -48,8 +48,10 @@ import AppKit
     }
     override func layout() {
         super.layout()
-        select.frame = NSRect(x: 6, y: 3, width: bounds.width - 40, height: 40)
-        subtitle.frame = NSRect(x: 8, y: 44, width: bounds.width - 40, height: 14)
+        let titleWidth = select.title.size(withAttributes: [.font: select.font ?? .systemFont(ofSize: 12)]).width
+        let oneLine = titleWidth <= bounds.width - 52
+        select.frame = NSRect(x: 6, y: oneLine ? 13 : 3, width: bounds.width - 40, height: oneLine ? 20 : 40)
+        subtitle.frame = NSRect(x: 8, y: oneLine ? 34 : 44, width: bounds.width - 40, height: 14)
         actions.frame = NSRect(x: bounds.width - 32, y: 16, width: 32, height: 28)
         detail.frame = NSRect(x: 8, y: 3, width: bounds.width - 46, height: 24)
         rename.frame = NSRect(x: 4, y: 32, width: 90, height: 24)

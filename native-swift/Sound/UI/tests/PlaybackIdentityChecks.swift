@@ -18,7 +18,7 @@ import SoundDomain
     window.isReleasedWhenClosed = false; window.contentView = view
     view.appearance = NSAppearance(named: .darkAqua); view.layoutSubtreeIfNeeded()
     try c.expect("Engine identity stays separate from different desired URL", view.current.stringValue == "Audio confirmado diferente"
-        && view.playbackState.stringValue == "En pausa · Otra lista seleccionada"
+        && view.playbackState.stringValue == "Otra lista en pausa · «Escuchar» cambia a la elegida"
         && view.libraryRows["list:PLoldsource01"]!.active && !view.libraryRows["list:PLnewsource02"]!.active)
     try c.expect("Transport and shuffle require the matching engine capability", !view.previous.isEnabled && !view.next.isEnabled && !view.shuffle.isEnabled)
     try c.expect("Main playback names the selection it will load", view.play.title == "Escuchar"

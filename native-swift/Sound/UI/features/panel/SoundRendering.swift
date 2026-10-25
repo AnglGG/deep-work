@@ -14,19 +14,19 @@ extension SoundPanel {
         editor.isHidden = !youtube || !adding; add.isHidden = editor.isHidden
         addToggle.title = adding ? "Cancelar" : "Añadir…"
         addToggle.setAccessibilityLabel(adding ? "Cerrar editor de enlaces y conservar borrador" : "Añadir enlaces de YouTube")
-        addToggle.setAccessibilityExpanded(adding); options.setAccessibilityExpanded(optionsExpanded)
-        options.title = optionsExpanded ? "Menos opciones" : "Opciones"
-        keep.isHidden = !optionsExpanded
+        addToggle.setAccessibilityExpanded(adding)
+        let silent = state.sound == .silent
+        for view in [keep, volume, volumeLabel] as [NSView] { view.isHidden = silent }
+        for view in [current, playbackState] { view.isHidden = !youtube }
         for view in [tracks, credit, importButton] { view.isHidden = !music }
         credit.isHidden = !music || credit.stringValue.isEmpty
         previous.isHidden = (!youtube && !music) || (youtube && state.library.isEmpty); next.isHidden = previous.isHidden
         cancel.isHidden = !youtube || !state.playback.loading
-        current.isHidden = false
         play.isHidden = state.sound == .silent
         footer.title = "♪ " +
             ([.music, .youtube, .silent].contains(state.sound) ? "Música" : state.sound.title)
         footer.setAccessibilityLabel(state.playback.playing ? "Pausar sonido" : "Reproducir sonido")
-        volume.doubleValue = state.volume; volume.isEnabled = state.sound != .silent
+        volume.doubleValue = state.volume
         keep.state = state.pauseSound ? .off : .on
         shuffle.state = state.shuffle ? .on : .off
         let single = state.library.first(where: { $0.url == state.youtubeURL })?.type == "video"
@@ -36,7 +36,7 @@ extension SoundPanel {
         previous.isEnabled = youtube ? matches && !single : state.tracks.count > 1
         next.isEnabled = previous.isEnabled
         renderPlayback(state)
-        feedback.stringValue = state.playback.loading ? "Comprobando… La selección actual continúa." :
+        feedback.stringValue = !youtube ? state.message : state.playback.loading ? "Comprobando… La selección actual continúa." :
             !state.playback.error.isEmpty && state.playback.errorCode == 0 ? state.playback.error : state.message
         if youtube && state.library.isEmpty && feedback.stringValue.isEmpty {
             feedback.stringValue = "Tu biblioteca empieza aquí. Pega una canción o una lista para guardarla."

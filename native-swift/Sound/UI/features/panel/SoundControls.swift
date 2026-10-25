@@ -24,26 +24,25 @@ extension SoundPanel {
         editor.identifier = .init("youtube-url"); editor.font = .systemFont(ofSize: 11)
         editor.pasteText = paste; editor.target = self; editor.action = #selector(addSources)
         content.addSubview(editor)
-        for label in [sourceLabel, editorLabel] {
-            label.font = .systemFont(ofSize: 12, weight: .semibold); content.addSubview(label)
-        }
-        sourceLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        editorLabel.font = .systemFont(ofSize: 13, weight: .semibold); content.addSubview(editorLabel)
         make(play, title: "Reproducir", id: "sound-play", action: #selector(toggle))
         add.dark = true; play.dark = true
         previous.plain = true; next.plain = true
+        previous.symbol = "backward.fill"; next.symbol = "forward.fill"
         make(add, title: "Añadir", id: "youtube-save", action: #selector(addSources))
         make(cancel, title: "Cancelar carga", id: "youtube-cancel", action: #selector(cancelLoad))
         scroll.documentView = rows; scroll.hasVerticalScroller = true; scroll.drawsBackground = false
         scroll.identifier = .init("youtube-library"); scroll.setAccessibilityLabel("Biblioteca de YouTube")
         content.addSubview(scroll)
         for label in [feedback, current, credit, playbackState, volumeLabel] {
-            label.font = .systemFont(ofSize: 11); label.textColor = .secondaryLabelColor
+            label.font = .systemFont(ofSize: 12); label.textColor = .secondaryLabelColor
             content.addSubview(label)
         }
         feedback.maximumNumberOfLines = 2; feedback.lineBreakMode = .byWordWrapping
         feedback.identifier = .init("sound-feedback")
         make(previous, title: "Anterior", id: "sound-previous", action: #selector(movePrevious))
         make(next, title: "Siguiente", id: "sound-next", action: #selector(moveNext))
+        previous.toolTip = "Anterior"; next.toolTip = "Siguiente"
         make(retry, title: "Reintentar YouTube", id: "youtube-connect", action: #selector(connect))
         make(undo, title: "Deshacer", id: "sound-undo", action: #selector(undoRemove))
         make(importButton, title: "Añadir archivos…", id: "music-import", action: #selector(importMusic))

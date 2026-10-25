@@ -6,16 +6,16 @@ import AppKit
     let importFiles: (@escaping ([URL]) -> Void) -> Void
     let content = SoundSurface()
     let viewport = NSScrollView()
+    let pointer = SoundPointer()
     let footer = SoundButton()
     let expand = SoundButton()
     var choices: [NSButton] = []
     let editor = SoundPasteField()
-    let editorLabel = NSTextField(labelWithString: "Biblioteca de YouTube")
-    let sourceLabel = NSTextField(labelWithString: "Sonido")
-    let noise = SoundButton(), addToggle = SoundButton(), options = SoundButton()
+    let editorLabel = NSTextField(labelWithString: "Biblioteca")
+    let noise = SoundButton(), addToggle = SoundButton()
     let playbackState = NSTextField(labelWithString: "")
     let volumeLabel = NSTextField(labelWithString: "Volumen")
-    var adding = false, optionsExpanded = false
+    var adding = false
     var noiseKind = UISoundKind.brown
     let play = SoundButton()
     let add = SoundButton(), cancel = SoundButton()
