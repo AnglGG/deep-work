@@ -4258,3 +4258,34 @@ posteriores a esa lectura no se vuelven a medir.
 - Medidor UNA vez, retorno 0, `passed`, `/tmp/deepwork-b3-retention-usage.json`;
   UTC 10:55:52Z–11:00:29Z. Ventana compartida Codex/Claude, sin atribución individual.
   Documentación y commit posteriores quedan fuera de esa lectura.
+
+## 2026-10-25 — B3 instalación Swift autorizada
+
+- Base aislada `5c636678c70ee649b7375abf7f35b45062354f63`; solo documentación.
+  Autorización vigente «Ya» transmitida por Astra; sin segunda aprobación.
+- Instalada `~/Applications/Deep Work.app` a UTC11:05:38Z desde artefacto exacto
+  `t3-38c5b9e1/build/Deep Work.app`, sin recompilar, firmar, suites ni gate nuevos.
+  Recibo `20261025-104339-594581-a49a7284/delivery.json`: deliveryReady true,
+  41 grupos y 612 hashes coincidentes en origen/árbol actual, manifiesto vigente.
+- Firma estricta retorno 0 en origen/anterior/staging/instalada; Authority Apple
+  Development Ángel Gallego FYT3CY62ZP, TeamIdentifier real P8S62G64UF.
+  Preflight inicial retorno 1 por confundir ambos identificadores; corregido
+  comprobador temporal, preflight final y sustitución retorno 0. No fallo producto.
+- Sin procesos de la instalada: no cierre ni AppleScript. Staging ditto con
+  metadatos, mismo filesystem, intercambio atómico RENAME_SWAP y backup íntegro:
+  `~/Applications/Deep Work Backups/20261025T110538Z-89b2dac0/Deep Work.app`.
+  23 archivos iguales al inventario firmado; permisos/propietarios conservados.
+  SHA256/metadatos de state iguales antes/después, sin log de contenido personal.
+  Sin apertura, servicios personales, preferencias, permisos, push ni PR.
+- Contrato operación: bundle sustituido, datos permanecen; fallo posterior
+  revertiría intercambio. Backup comprobado; rollback disponible, no ejecutado.
+  Evidencia/hashes/límites: `docs/swift-migration/B3-INSTALLATION.md` y
+  `build/b3-installation/evidence.json`. No edición raíz/AGENTS ajeno ni limpieza.
+- Alcance instalación; orientación por flujo existente/manifiesto B3; primer
+  recorrido stage→swap→validación verde. Tiempo runner 0 (no ejecutado);
+  sin repetición amplia ni retrabajo tras entrega. Instalación no acredita
+  servicios reales ni recorrido de usuario de la app, que no se abrió.
+- Medidor UNA vez retorno 0, passed, `/tmp/deepwork-swift-install-usage.json`;
+  UTC11:04:26Z–11:06:13Z, compartida sin atribución individual. Solo registros
+  locales: cero sesiones Codex y una Claude, inferencias activas pueden faltar.
+  Documentación/commit posteriores fuera de esa lectura. Sin CPU/energía medidos.
