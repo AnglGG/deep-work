@@ -19,7 +19,7 @@ extension CompatibleSessionStore: SessionManualWorkStorage {
             let minutes = settings["minutes"] as? Int ?? 45
             let mode = settings["mode"] as? String == "stopwatch" ? "stopwatch":"timer"
             let kind = settings["kind"] as? String == "shallow" ? "shallow":"deep"
-            guard expectedArchive.configuration == SessionConfiguration(minutes:minutes,mode:mode,kind:kind)
+            guard expectedArchive.configuration == SessionConfiguration(minutes:(1...1440).contains(minutes) ? minutes:45,mode:mode,kind:kind)
             else { throw HistoryPersistenceFailure.staleRecord }
             try Self.applyHistory(archive, mutation: mutation, expectedBefore: nil, into: &next)
         }

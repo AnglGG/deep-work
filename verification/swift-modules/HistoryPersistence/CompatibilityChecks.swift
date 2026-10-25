@@ -23,7 +23,7 @@ func compatibilityChecks(_ directory: URL) throws {
     }
     let edited = sessions.records()[0]
     let value = try exported(edited, store)
-    for key in ["legacyMarker", "unknownObject", "scalar", "nullExtra", "listExtra"] {
+    for key in ["source", "legacyMarker", "unknownObject", "scalar", "nullExtra", "listExtra"] {
         try expect(NSDictionary(dictionary: [key: value[key]!]).isEqual(to: [key: originalJSON[key]!]),
                    "export preserves record extra \(key)")
     }

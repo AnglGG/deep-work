@@ -4,7 +4,8 @@ final class ShellHeader: NSView {
     weak var shell: ShellHostView?
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    private func duration(_ minutes: Int) -> String {
+    private func duration(_ minutes: Int, compact: Bool = false) -> String {
+        if compact { return minutes < 60 ? "\(minutes) min" : "\(minutes/60)h" + (minutes % 60 == 0 ? "" : String(format:"%02d",minutes % 60)) }
         guard minutes >= 60 else { return "\(minutes) min" }
         return "\(minutes / 60) h" + (minutes % 60 == 0 ? "" : String(format: " %02d min", minutes % 60))
     }
@@ -18,10 +19,10 @@ final class ShellHeader: NSView {
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.minimumLineHeight = compact ? 12 : 16.5
         paragraph.maximumLineHeight = paragraph.minimumLineHeight
-        let text = "Hoy \(duration(shell.deepTotal)) profundo\n\(duration(shell.total)) total"
+        let text = "Hoy \(duration(shell.deepTotal,compact:compact)) profundo\n\(duration(shell.total,compact:compact)) total"
         let readout = NSMutableAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 11),
             .foregroundColor: muted, .paragraphStyle: paragraph])
-        let deepRange = (text as NSString).range(of: "\(duration(shell.deepTotal)) profundo")
+        let deepRange = (text as NSString).range(of: "\(duration(shell.deepTotal,compact:compact)) profundo")
         readout.addAttributes([.foregroundColor: ShellStyle.gray(shell.dark ? 0.929 : 0.086),
             .font: NSFont.systemFont(ofSize: 11, weight: .medium)], range: deepRange)
         readout.draw(with: NSRect(x: 32, y: compact ? 0 : 10, width: summaryWidth, height: bounds.height),

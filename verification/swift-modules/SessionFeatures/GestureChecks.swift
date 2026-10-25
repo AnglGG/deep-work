@@ -51,6 +51,10 @@ func gestures(_ screen: SessionScreen, _ checks: Checks) throws {
     dial.scrollWheel(with: WheelSample())
     try checks.expect("Vertical wheel does not change duration", screen.durationMinutes == 37)
     try checks.expect("Vertical wheel does not start adjustment", !dial.adjusting)
+    let outside = NSPoint(x:dial.bounds.width+10,y:dial.bounds.midY)
+    let down = NSEvent.mouseEvent(with:.leftMouseDown,location:dial.convert(outside,to:nil),modifierFlags:[],timestamp:2,windowNumber:screen.window!.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:1)!
+    dial.mouseDown(with:down); dial.mouseDragged(with:mouse(.leftMouseDragged,90)); dial.mouseUp(with:mouse(.leftMouseUp,90))
+    try checks.expect("Drag initiated outside ring never edits duration", screen.durationMinutes == 37 && !dial.held)
     screen.selectDuration(minutes:40)
     dial.keyDown(with:key(126))
     try checks.expect("Detent maps to native level change", feedback.last == .levelChange)
