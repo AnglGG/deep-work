@@ -554,3 +554,18 @@ Es una restauración del comportamiento solicitado, sin dirección estética nue
 Los callbacks hápticos verificados con dobles no acreditan vibración física;
 la aceptación del trackpad y del recorrido personal sigue tras la instalación
 coordinada. No se añaden animaciones ni se cambian Reduce Motion/retargeting.
+
+### Vídeo 15:34 y notch — dirección vigente, 25/10/2026
+
+Modo Operate, refinamiento autorizado de la identidad monocroma AppKit/Metal.
+Sesión conserva objetivo y reloj, sin Agenda duplicada. Ambos selectores usan
+la misma cápsula sobre toda la mitad; scroll no edita minutos. Calendario prioriza
+la rejilla: secundarios en menú, undo contextual, categoría y resultado en detalle
+modal. Previsto/Realizado se relacionan por identidad, conservando sus tiempos.
+Historial muestra resumen y filas con detalle, sin agrupación Por objetivo.
+El notch responde al hover con transición interrumpible de 220 ms al abrir y
+160 ms al cerrar; Reduce Motion es inmediato. Un destino idéntico no reinicia
+la transición y reabrir cancela el cierre anterior. Sin cambios a su geometría.
+Fuente: vídeo nuevo completo de 450,667 s, decisiones autorizadas del coordinador
+y petición R34 de Ángel. Evidencia, conservación y límites físicos en
+`docs/swift-migration/B3-VIDEO-153440-IMPLEMENTATION.md`.

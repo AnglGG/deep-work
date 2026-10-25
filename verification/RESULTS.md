@@ -4561,3 +4561,112 @@ Run `20261025-152220-613455-252fc4a8` en curso: HistoryPersistence verde 98 e
 Integration verde 46 sobre copia congelada. Alta manual comprueba todo el archivo
 bajo el lock del documento; detecta también cambios concurrentes del activo.
 Nuevo fallo real de escritura prueba rollback de memoria/journal/bytes y retry.
+
+### B6 matrices y feedback compartido
+
+`verify.sh swift-history-persistence swift-integration swift-calendar-ui swift-history
+swift-desktop --jobs 1`, run `20261025-152220-613455-252fc4a8`, rc 1 global,
+108.67 s: 343 checks verdes; Desktop falla porque la segunda ventana de edición
+no tenía layout antes del clic local sintético (control sin frame). Se añade layout
+antes de despachar el clic, sin sustituirlo por callback.
+`verify.sh swift-calendar-ui swift-desktop --jobs 1`, run
+`20261025-152504-859544-e28654ac`, rc 0, 84.61 s, 429 checks. Matriz nueva
+560×660/490×590/420×520, claro/oscuro; manual, solape, undo, Progress y foco.
+`check.sh --since build/video153440-baseline.json --quick --jobs 1`, run
+`20261025-152819-379789-478f0111`: grupos ejecutados verdes; cierre rc 1 porque
+la revisión detectó y corrigió procedencia/compatibilidad y teclado del modal
+mientras esa pasada de feedback aún recorría su snapshot. No es recibo de entrega.
+Se conservan sus verdes independientes que el selector acredite. La pasada final
+no admitirá ediciones. Las nuevas variantes de inicio desde bloque/no laboral
+se comprueban antes de registrar revisión y puerta costosa.
+
+### R34 notch Swift
+
+Repro `verify.sh swift-shell --jobs 1`, rc 1, run
+`20261025-153908-250200-7bb4ec9a`, 35.39 s. Evento hover local al ShellNotchView,
+NotchTransition de producción sobre NSPanel oculto: handler 0.9477 ms, duración
+configurada 0.6 s, aún animando a 341.569 ms, frame 422×188 frente a 420×186.
+No se observó bloqueo inicial en ese handler; no acredita compositor.
+Primera corrección, mismo grupo rc 0, run `20261025-154056-541813-b598d3d3`,
+37.26 s, 126 checks. Se añade seam de presentador/factory/Reduce Motion para probar
+SystemNotchSurface efectivo manteniendo orden de ventanas suprimido. Sin servicios
+ni preferencias personales. Retarget y reapertura se amplían antes de cerrar.
+
+R34 retarget rojo: run `20261025-154213-841198-3df57bcf`, rc 1, 20.95 s:
+SystemNotchSurface efectivo, presentador suprimido. Cerrar/reabrir inmediatamente
+no cancelaba la transición vieja cuando el frame aún coincidía con abierto.
+Se cancela primero la transición de otro destino, incluso si no hace falta mover
+el frame. El guard de mismo destino evita reinicios por refresh de estado.
+La siguiente iteración detectó una expectativa del harness que exigía retener
+la instancia ya terminada; se corrige para admitir nil al finalizar, manteniendo
+identidad exigida mientras la animación siga viva. No es un cambio de cobertura.
+
+`check.sh --group swift-shell --group swift-calendar-ui --group swift-desktop --jobs 1`,
+run `20261025-154319-399816-54ce83ab`, rc 1: guardas/unit y CalendarUI verdes;
+Shell retuvo expectativa de instancia terminada y Desktop detectó coordenadas
+locales pasadas a hitTest del root (que exige coordenadas del superview). Se
+corrige el harness para que hit y NSEvent apunten al mismo lugar real.
+Mismo comando, run `20261025-154641-321627-78efa2c9`, rc 0, 110.68 s,
+867 checks (unit227, Shell144, Calendar95, Desktop401). PNG nuevos de manual,
+solape, personal/resultado, sesión, historial y notch oculto.
+`check.sh --group swift-session-features --jobs 1`, run
+`20261025-155005-785612-cbed8b3a`, rc 0, 34.28 s, 451 checks: rueda vertical
+por hitTest real de centro/aro/fondo, drag exterior y giro intencional conservados.
+`zsh scripts/build.sh`, rc 0: producto Swift firmado en build/Deep Work.app,
+sin instalar ni abrir. La revisión posterior amplía modal al host/navegación;
+ese cambio invalida esta build y la medición candidata anterior, no la base R5.
+
+### Video153440 · congelación final 0ca152d
+
+Feedback dirigido, siempre jobs 1, sin builds simultáneos:
+
+| Run | rc | segundos | resultado |
+|---|---:|---:|---|
+| 160151-640599-4ae36ba3 | 0 | 140.70 | 1008 checks, modal compacto y aviso temporal |
+| 160852-661878-c1c80c34 | 0 | 133.09 | 1006 checks, cápsula interrumpible |
+| 161607-641499-a62e2bfc | 1 | — | error compilación self explícito; verdes independientes conservados |
+| 163347-456998-86ec7428 | 0 | 140.23 | 948 checks, alta local/día/activo |
+| 163843-308576-b9253796 | 0 | 103.82 | 779 checks, límite de margen y Desktop final |
+
+IDs abreviados: prefijo 20261025; ruta completa del último:
+verification/runtime/20261025-163843-308576-b9253796.
+Corrección self en 4c266ff; no se descartaron grupos verdes por el fallo ajeno.
+Rojos adicionales preservados: build/video153440/type-motion-red.json,
+preparation-margin-red.json y /tmp/deepwork-video153440-active-plan-red.
+Medición final secuencial: /tmp/deepwork-video153440-run-perf-delivery.py, rc 0;
+1000 registros+40 eventos+20 planes, tres rondas ocultas con documento nuevo.
+Medianas base/candidata ms: apertura 141.832/142.858; History 6.438/5.969;
+Calendar 8.958/5.866; Session 1.640/1.581. Procedencia current 261 archivos
+coincidentes con run 163843; baseline 248 coincidentes con b626a67.
+Sin regresión material observada en muestra; no mide compositor ni arranque frío.
+Build final zsh scripts/build.sh terminada y firmada, log
+/tmp/deepwork-video153440-candidate-build.log; CDHash fffe03f904ec8854431ba78d3f62d91feab12f0e.
+PNG finales revisados: 163843 Desktop dark-420-manual-overlap y light-560-session;
+161607 Shell notch-reduced-paused (grupo Shell verde aplicable).
+
+### Video153440 · cierre de entrega
+
+- `zsh scripts/check.sh` SIN flags: rc 0, run
+  `20261025-165315-297169-8216bae0`, 523.650864 s, 3790 checks ejecutados.
+  passed/snapshotUnchanged/sourcesUnchanged true; deliveryReady:true.
+  Evidencia reutilizada por grupo en delivery.json, sin alterar summaries R5.
+- `codesign --verify --deep --strict build/Deep\ Work.app`: rc 0.
+  Authority Apple Development Ángel Gallego FYT3CY62ZP; Team P8S62G64UF.
+- Manifiesto build/video153440/candidate-manifest.json SHA256
+  79c5260c2341fa51b7745af0a43f4a9fb3c0b3b48b431d01d2b3f4d426cdf5f6.
+  Snapshot código HEAD0ca152d; binario SHA256
+  6815df9f5b91603b1c66df4d0522ac62ec5a2417294afeeeba18dc90f41685fc.
+- Medidor usage_audit.py --since 2026-10-25T15:03:58Z
+  --until 2026-10-25T17:02:47Z --task-label deepwork-video153440-implementation
+  --result passed --output /tmp/deepwork-video153440-implementation-usage.json,
+  rc 0, una sola ejecución. Ventana compartida: no atribuir tokens/cuota/energía
+  exclusivamente a esta implementación.
+
+| Alcance | Orientación | Primer flujo comprobado | Runner final | Repetición/motivo | Retrabajo tras entregar |
+|---|---|---|---|---|---|
+| Vídeo153440 B0–B6 + R34 | Inventario/SRT/frames, contratos dueños | B0 nativo rojo→verde; B1 durable 151026 | 523.65 s | Dirigidas por nuevos casos/fallos; verdes independientes conservados. Final única sin edición | Ninguno al cierre; revisión Astra pendiente |
+
+No sumar runner con implementación solapada. Build/perf se ejecutaron secuenciales
+sin suite concurrente; no se cronometra build aisladamente. No instalación,
+ventanas visibles, foco global ni estado personal. Límites compositor/servicios
+reales descritos en B3-VIDEO-153440-IMPLEMENTATION.md.
