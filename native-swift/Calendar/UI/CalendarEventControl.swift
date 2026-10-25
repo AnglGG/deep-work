@@ -10,7 +10,7 @@ final class CalendarEventControl:NSButton {
         target=self;action=#selector(open);isBordered=false
         let prefix=segment == nil ? "Previsto":"Realizado"
         setAccessibilityLabel(prefix+" · "+event.title+" · "+event.start+"–"+event.end)
-        toolTip=event.title + (segment?.source == "manual" ? " · Registro manual":"") + (segment?.plannedKey != nil ? " · Vinculado al plan":"");focusRingType = .exterior
+        toolTip=event.title + (segment?.source == "manual" ? " · Registro manual":"") + (segment?.plannedKey != nil ? " · Vinculado al plan":"");focusRingType = .none
     }
     required init?(coder:NSCoder){fatalError()}
     @objc func open(){screen?.openEditor(event,segment:segment)}

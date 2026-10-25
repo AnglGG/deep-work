@@ -4,8 +4,8 @@ final class CalendarEditor: NSView, NSTextFieldDelegate {
     weak var screen: CalendarScreen?
     let event: CalendarEvent?
     let manual: Bool, registrationID = UUID().uuidString
-    let effective = NSTextField()
-    let title = NSTextField(), start = NSDatePicker(), end = NSDatePicker(), expectation = NSTextField()
+    let effective = CalendarTextField()
+    let title = CalendarTextField(), start = NSDatePicker(), end = NSDatePicker(), expectation = CalendarTextField()
     let priority = NSButton(checkboxWithTitle:"Prioridad del día", target:nil, action:nil)
     let kind = NSPopUpButton(), outcome = NSPopUpButton()
     var controls: [CalendarButton] = []
