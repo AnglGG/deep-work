@@ -5036,3 +5036,50 @@ No acredita ahorro de cuota ni tiempo de implementación aislado. Los tiempos de
 runner son los de cada run, sin sumar grupos solapados; build no se cronometró por
 separado. Documentación final y commit fuera de la ventana; no se repite medición.
 Sin aceptación personal ni retrabajo posterior observado.
+
+## Instalación exacta Música/reloj/foco — 25/10/2026
+
+Inicio UTC 21:25:28Z (orientación anterior fuera), binding `t3-193775dd` /
+`t3/install-verified-music-clock`, HEAD base `55be01907cab2c61948d5ddb33c2ce2e117fb89f`.
+Instalada a las 21:26:29Z la candidata `t3-284e38d3/build/Deep Work.app`
+(source `89c8f1768ffe9f569d0440201a2cc289132e0032`) en `~/Applications/Deep Work.app`.
+Preflight rc 0: 679 inputs idénticos en origen/base integrada, recibo existente
+`20261025-203933-793387-879c7a1b/delivery.json`, deliveryReady true / 45 grupos,
+source-manifest, 23 archivos con SHA256/tamaño y 15 dylibs coincidentes.
+Recibo SHA256 `badd09efdd6214546b8346e1c4bb15a96cfcea201e3a797ee59d884cf329f51a`;
+manifiesto SHA256 `11b82c509cf604ff79440cbc92795d53bef94ac1ced1a4d2ee418fe8d5974e0f`.
+
+Cierre normal NSRunningApplication rc 0, PID 22718 identificado por ruta exacta,
+terminate aceptado y salida confirmada dentro del límite de 20 s; sin activar ni
+force quit. Swap rc 0: ditto --rsrc --extattr --acl, staging mismo volumen,
+renameatx_np(RENAME_SWAP), rollback automático preparado y no requerido.
+Backup recuperable `~/Applications/Deep Work Backups/20261025T212628Z-176e9c62/Deep Work.app`;
+los seis anteriores conservados y contrastados, incluido 20261025T201033Z-f5a79d31.
+Contenido, permisos, dueño, ACL y xattrs comprobados (excepto com.apple.macl,
+gestionado por macOS). Staging ya consumido por el backup; sin limpieza adicional.
+
+Posterior: 23 archivos exactos, bundle SHA256
+`4b17fdec96b31c859582fd51107a71eb73e482e522040d9158e8b0ac6e0aa119`,
+fingerprint binario `fed6b041e48fa136b967172f069a13f428248ef6198e7acc9a07c4a48ed98fd5`,
+CDHash `7c91e08ba2ec75959e612b14d1061ddd58f6e80b`; codesign --verify --deep
+--strict rc 0, Apple Development: Ángel Gallego (FYT3CY62ZP), Team P8S62G64UF,
+BundleID local.angel.deepwork. Estado privado: SHA256/size/mtime/inode/mode
+idénticos tras cierre y durante swap, comprobados en memoria sin registrar
+contenido ni escribir estado. Sin procesos finales ni reapertura.
+
+Evidencia local `build/sound-clock-installation/evidence.json`, preflight.py,
+swap.py, close.swift/close.json y start.json. Primer preflight rc 1 antes de
+staging: adaptación local asumía hash JSON, pero el manifiesto usa digest
+ruta-NUL-bytes relativo al bundle. Corregido usando build_state.digest; segundo
+preflight y único swap verdes, candidata intacta, incidente conservado.
+Reutilizado procedimiento da24ae5; sin builds/suites, cambios producto, permisos,
+servicios personales, build/verified, build/installed-*, push ni edición AGENTS ajeno.
+No aceptación funcional nueva; verificación previa reutilizada. Retrabajo tras
+entrega todavía no observado.
+
+Medidor UNA vez rc 0/result passed, `/tmp/deepwork-sound-clock-install-usage.json`,
+21:25:28Z–21:26:36Z: 68 s, ventana compartida sin atribución individual; 2 sesiones
+Codex, 6 generaciones, 793070 tokens entrada (789120 caché), 2349 salida,
+795419 total. Solo registros locales; inferencias activas pueden faltar,
+tokens no equivalen a cuota ni ahorro. Documentación final/commit fuera;
+no se repite ni se suma el tiempo de instalación incluido en esta ventana.
