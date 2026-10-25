@@ -4692,3 +4692,73 @@ Medidor una vez rc 0/result passed: /tmp/deepwork-video153440-install-usage.json
 ventana compartida 17:05:24Z–17:06:26Z, sin atribución individual ni ahorro inferido.
 No se cronometra runner (no ejecutado); retrabajo del script dentro del bloque,
 ningún retrabajo de producto. No acredita experiencia personal/haptics/60 fps.
+
+## 25/10/2026 — limpieza modular y reparación de YouTube/notch
+
+Base `d7e80b5102eae1f24b749ce0714b51ca486bdc1a`, binding T3 comprobado:
+`t3-90c669bd`, rama `t3/modular-repository-cleanup`; árbol inicial limpio.
+Inicio UTC registrado 17:14:04Z (orientación anterior sin medición separada).
+Un escritor Sol, sin delegación, push, instalación, app/datos personales ni permisos.
+Symmetry rest-api/users/generate_workout_plan_v2_domain y reglas consultados solo lectura.
+
+| Alcance | Orientación | Primer recorrido | Runner y repeticiones | Retrabajo tras entrega |
+|---|---|---|---|---|
+| Agrupación funcional, tests propios, tooling/selector, retirada research/diario y fachadas sin consumidores; YouTube/notch | Manifests, imports, Symmetry, recetas y consumidores reales | CalendarDomain compilado y 100 checks reales en `build/cleanup-first-calendar/evidence` | Recibos debajo; tiempos individuales, no sumados porque hubo solapamientos | No evaluado aún; pendiente revisión Astra/uso personal |
+
+Sin `tests/` raíz ni escenarios Swift/JS en verification raíz. Quedan infraestructura
+común, pruebas de sus herramientas en verification/tests y evidencia runtime.
+Build tools poseen scripts/tests; pruebas Swift, fixtures y PNG junto a sus dueños.
+16 bibliotecas (15 producto, Composition como referencia de integración); fachadas
+HistoryPersistence/SessionFeatures retiradas. Persistencia 101 y features UI 240
+checks conservados. SoundDomain aislado compila Contracts/Sessions/SoundDomain,
+sin Adapter/UI. Selector comprueba privado, test-only, D2D, shared/tooling,
+eliminados y desconocidos; probes compartidos invalidan unit + swift-session.
+Paquetes excluyen tests/fixtures/research/legacy y producto no habilita testability.
+
+Fallos conservados: primer setup recorrió JS asíncrono inyectado como producto;
+`174218-232031-8fc655b4` detectó import circular del test y copia sin extraSource;
+`174519-437709-b398dddc`
+falló en argv de crash harness y ruta del comparador legacy. No se relajaron asserts.
+Integración reparada `175016-423499-e268a351`: 505 checks/53,02 s, verde;
+feedback posterior `175155-924615-be3cbaae`: 1657/205,30 s, reutilizó esos dos grupos.
+Guardas/retirada de fachadas y arreglos posteriores invalidaron evidencia mediante
+el mecanismo real; no se atribuyen verdes anteriores a entradas distintas.
+
+YouTube real reprodujo retorno JS no serializable (`build/cleanup-youtube-network`)
+y falta de host (`cleanup-youtube-final/network`). Regresión WK roja en
+`cleanup-command-red`, identidad roja en `cleanup-identity-red`; arreglos con
+retorno null, host oculto, errores/readiness y candidata conservada. Red real pública
+silenciada con ruta de producción en `cleanup-youtube-production-fixed/evidence`:
+playerState 1, tiempo avanza, hostVisible false, volumen 0, sin cuenta. Las dos pistas
+incluidas y archivos importados pasan por AVFoundation real a ganancia cero.
+Notch usa Spring original 0.46/0.8 y fase 0.5/0.6; prueba roja/verde y guardas de
+reentrada/Reduce Motion. No acredita compositor, haptics ni salida audible.
+
+Retirada legacy completa pendiente: StateStore extraSource, comparación JSON y
+LegacyParityHost consumen referencia real. Probes manuales/globales sin consumidor
+retirados; cadenas ordinarias no borradas por equivalencia nominal. Mapa breve en
+ARCHITECTURE. No se tocó ningún original t3-ce10f9ce/165315-297169-8216bae0 ni sus
+cadenas/builds/worktrees. AGENTS raíz intacto; propuesta reconciliable en
+`/tmp/deepwork-agents-map.patch`, no aplicada sobre edición ajena.
+
+Cierre vigente (rc 0): `zsh scripts/check.sh` SIN flags, run
+`20261025-181412-497256-ec3d3d6a`: 3470 checks/540,69 s,
+passed/snapshotUnchanged/sourcesUnchanged:true; deliveryReady:true, 45 grupos
+acreditados, cero ausentes, 25 reutilizados del feedback congelado
+`20261025-180720-546294-275feed6` (2163/280,80 s). Revisión registrada en
+`build/reviews/modular-cleanup-final-20261025.json`, con PNG vigente inspeccionado.
+El feedback usa explícitamente --base d7e80b5: una pasada --quick posterior a commits
+solo seleccionó unit y no se presentó como feedback completo de la tarea.
+No suite completa extra ni reintentos. Compilación `zsh scripts/build.sh` rc 0:
+23 archivos/15 bibliotecas, firma Apple Development FYT3CY62ZP y verificación
+estricta/deep rc 0. Contenido/huellas en `build/modular-cleanup-product.json`,
+sourceCommit ba0f087; inputs del recibo y source-manifest contrastados con árbol.
+Red pública final, ya con la candidata preservada y callbacks corregidos:
+`build/cleanup-final-network`: state 1, tiempo avanza, host no visible, volumen 0.
+No workflows CI seguidos encontrados; recetas, manifiestos y scripts revisados.
+Medidor local UNA lectura, rc 0: `/tmp/deepwork-modular-cleanup-usage.json`,
+17:14:04Z–18:23:41Z, ventana compartida (9 sesiones Codex observadas). Sin
+atribución individual ni ahorro inferido; registros locales, inferencias activas
+pueden faltar. Resultado incomplete porque la retirada total legacy queda abierta;
+las comprobaciones anteriores sí están verdes. Documentación/commit posterior fuera
+de la ventana; no se repite lectura.
