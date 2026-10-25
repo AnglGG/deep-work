@@ -2,15 +2,20 @@ import AppKit
 
 public final class SystemNotchSurface: ShellSoundSurface {
     private var panel: NSPanel?
-    private var transition: NotchTransition?
+    var transition: NotchTransition?
     public let view: ShellNotchView
     private let preferences: any ShellNotchPreferences
     private let screen: () -> NSScreen?
+    private let present: (NSPanel) -> Void
+    private let makeWindow: () -> NSPanel
+    private let reduceMotion: () -> Bool
     private var tokens: [NSObjectProtocol] = []
     public init(preferences: any ShellNotchPreferences, screen: @escaping () -> NSScreen? = {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
-    }, action: @escaping (ShellAction) -> Void) {
-        self.preferences = preferences; self.screen = screen
+    }, present: @escaping (NSPanel) -> Void = { $0.orderFrontRegardless() },
+        makeWindow: @escaping () -> NSPanel = { NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false) },
+        reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }, action: @escaping (ShellAction) -> Void) {
+        self.preferences = preferences; self.screen = screen; self.present = present; self.makeWindow = makeWindow; self.reduceMotion = reduceMotion
         let status = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: "")
         view = ShellNotchView(state: ShellNotchState(presentation: status), action: action)
         view.geometryChanged = { [weak self] in self?.layout() }
@@ -22,10 +27,10 @@ public final class SystemNotchSurface: ShellSoundSurface {
     }
     public func update(_ presentation: ShellPresentation) {
         view.state.update(presentation); view.state.enabled = preferences.notchEnabled
-        view.state.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        view.state.reduceMotion = reduceMotion()
         if view.state.shown {
             if panel == nil { makePanel() }
-            layout(); panel?.orderFrontRegardless()
+            layout(); if let panel { present(panel) }
         } else { layout() }
     }
     public func updateSound(_ value: ShellSoundPresentation) { view.sound = value }
@@ -33,7 +38,7 @@ public final class SystemNotchSurface: ShellSoundSurface {
         preferences.notchEnabled = enabled; update(view.state.presentation)
     }
     private func makePanel() {
-        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let panel = makeWindow()
         panel.isReleasedWhenClosed = false; panel.isOpaque = false; panel.backgroundColor = .clear
         panel.hasShadow = false; panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
@@ -52,8 +57,9 @@ public final class SystemNotchSurface: ShellSoundSurface {
         let frame = NSRect(x: screen.frame.midX - size.width / 2 + view.state.collapsedOffset,
             y: screen.frame.maxY - size.height, width: size.width, height: size.height)
         let alpha: CGFloat = view.state.shown ? 1 : 0
+        if !view.state.reduceMotion, let transition, transition.isAnimating, transition.destination == frame, transition.endAlpha == alpha { return }
+        transition?.stop(); transition = nil
         guard panel.frame != frame || panel.alphaValue != alpha else { return }
-        transition?.stop()
         if panel.frame.isEmpty { panel.setFrame(frame, display: false); panel.alphaValue = 0 }
         if view.state.reduceMotion {
             panel.setFrame(frame, display: true); panel.alphaValue = alpha

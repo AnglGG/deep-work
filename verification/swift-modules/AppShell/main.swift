@@ -22,6 +22,8 @@ do {
         try systemActionsChecks(root, checks)
         try visualChecks(root, checks)
         try footerChecks(root, checks)
+        try systemNotchMotionChecks(root, checks)
+        try notchMotionChecks(root, checks)
         try notchChecks(root, checks)
         try restorationChecks(root, checks)
     }
@@ -32,7 +34,7 @@ let passed = failure == nil && !becameActive && !app.isActive && visible == 0
 let report: [String: Any] = ["passed": passed, "checks": checks.values, "error": failure ?? "",
     "verification": ["becameActive": becameActive || app.isActive], "windowCountVisible": visible,
     "nativeAudio": ["outputMuted": true, "backend": "no audio engine constructed"],
-    "adapters": ["systemStatus": "compiled, not instantiated", "systemNotch": "compiled, not instantiated"],
+    "adapters": ["systemStatus": "compiled, not instantiated", "systemNotch": "instantiated with hidden presenter; production animation and local hover"],
     "backend": "AppKit hidden fixtures with real Sessions and compatible document"]
 if !CommandLine.arguments.contains("--restore") {
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("native-module.json"))
