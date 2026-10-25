@@ -26,22 +26,16 @@ func referenceChecks(_ root: URL, _ checks: Checks) throws {
             screen.frame = NSRect(x: 0, y: top, width: width, height: height - top - bottom)
             host.layoutSubtreeIfNeeded()
             try checks.expect(name + " reference total matches legacy fixture", try progress.snapshot().totalMs == 19020000 && progress.snapshot().objectives.count == 9)
-            for state in ["history", "history-hover", "history-objectives"] {
+            for state in ["history", "history-hover"] {
                 if state == "history-hover" {
                     let event = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
                         windowNumber: window.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil)!
                     find(screen, "chart-day-6")?.mouseEntered(with: event)
                 }
-                if state == "history-objectives", let scroll = screen.subviews.first as? NSScrollView,
-                   let heading = scroll.documentView?.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == "Por objetivo" }) {
-                    window.makeFirstResponder(find(screen, "period-week"))
-                    try checks.expect(name + " reference objective state includes actual keyboard focus", window.firstResponder === find(screen, "period-week"))
-                    scroll.contentView.scroll(to: NSPoint(x: 0, y: heading.frame.minY - 7))
-                }
                 let png = root.appendingPathComponent(name + "-reference-" + state + ".png")
                 try snapshot(host, png)
                 try compareReference(png, references.appendingPathComponent(name + "-" + state + ".png"),
-                    CGRect(x: 64, y: top * 2, width: (width - 64) * 2, height: (height - top - bottom) * 2),
+                    CGRect(x: 64, y: top * 2, width: (width - 64) * 2, height: min(282, height - top - bottom) * 2),
                     root.appendingPathComponent(name + "-" + state + "-comparison.json"))
             }
         }

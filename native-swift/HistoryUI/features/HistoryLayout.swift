@@ -17,7 +17,7 @@ extension HistoryScreen {
     func rebuild(_ snapshot: HistoryProgressSnapshot) {
         content.frame = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
         var y = buildProgress(snapshot)
-        y = buildObjectives(snapshot, y: y + 20)
+        y += 12
         label("Sesiones", y: y, muted: true).font = .systemFont(ofSize: 11, weight: .medium)
         y += 26
         let records = reading.records()
@@ -46,7 +46,7 @@ extension HistoryScreen {
             button("Ver anteriores", id: "history-more", y: y) { [weak self] in guard let self else { return }
                 let previous = self.limit; self.limit += 20; self.refresh()
                 if records.indices.contains(previous),
-                   let control = self.findControl(NSUserInterfaceItemIdentifier("delete-" + records[previous].id), in: self.content) {
+                   let control = self.findControl(NSUserInterfaceItemIdentifier("details-" + records[previous].id), in: self.content) {
                     control.scrollToVisible(control.bounds); self.window?.makeFirstResponder(control)
                 } }; y += 36
         }

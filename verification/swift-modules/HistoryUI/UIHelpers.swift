@@ -6,6 +6,8 @@ func find(_ view: NSView, _ id: String) -> NSView? {
     return nil
 }
 func click(_ view: NSView, _ id: String) throws {
+    if let control = find(view, id), control.isHidden, let row = control.superview,
+       let details = row.subviews.first(where: { $0.identifier?.rawValue.hasPrefix("details-") == true }) as? NSButton { details.performClick(nil); view.layoutSubtreeIfNeeded() }
     guard let control = find(view, id) as? NSButton else { throw NSError(domain: "Missing control " + id, code: 1) }
     control.scrollToVisible(control.bounds)
     control.performClick(nil)

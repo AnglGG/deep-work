@@ -10,12 +10,12 @@ final class HistoryRow: NSView {
     var titleHeight: CGFloat = 20
     var noteHeight: CGFloat = 0
     var noteText: String? { record.result?.isEmpty == false ? record.result : record.reviewDraft }
-    var hasDetails: Bool { noteText?.isEmpty == false || record.quality != nil }
-    var rowHeight: CGFloat { 112 + titleHeight - 20 + (hasDetails ? 28 : 0) + noteHeight }
+    var hasDetails: Bool { true }
+    var rowHeight: CGFloat { 70 + titleHeight - 20 + (expanded ? 64 + noteHeight : 0) }
     func prepare(width: CGFloat) -> CGFloat {
         let title = subviews.first { $0.identifier?.rawValue == "title" } as! NSTextField
-        titleHeight = max(20, ceil((title.stringValue as NSString).boundingRect(with: NSSize(width: max(1, width - 100), height: 1000),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: NSFont.systemFont(ofSize: 13)]).height))
+        titleHeight = min(38, max(20, ceil((title.stringValue as NSString).boundingRect(with: NSSize(width: max(1, width - 100), height: 1000),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: NSFont.systemFont(ofSize: 13)]).height)))
         if expanded, let note = subviews.first(where: { $0.identifier?.rawValue == "note" }) as? NSTextField {
             noteHeight = max(18, ceil((note.stringValue as NSString).boundingRect(with: NSSize(width: max(1, width), height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: NSFont.systemFont(ofSize: 11)]).height)) + 6
@@ -35,17 +35,17 @@ final class HistoryRow: NSView {
         title.identifier = NSUserInterfaceItemIdentifier("title"); addSubview(title)
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es"); formatter.dateFormat = "d MMM"
         let date = HistoryDate.parse(record.endedAt).map(formatter.string) ?? ""
-        let meta = HistoryStyle.label(date, dark: dark); meta.identifier = NSUserInterfaceItemIdentifier("date"); addSubview(meta)
+        let meta = HistoryStyle.label(date + " · " + (record.kind == "shallow" ? "Superficial":"Profundo") + (record.source == "manual" ? " · Manual":""), dark: dark); meta.identifier = NSUserInterfaceItemIdentifier("date"); addSubview(meta)
         kindMenu.addItems(withTitles: ["Profundo", "Superficial"]); kindMenu.selectItem(at: record.kind == "shallow" ? 1 : 0)
         kindMenu.target = self; kindMenu.action = #selector(changeKind); kindMenu.font = .systemFont(ofSize: 11)
         kindMenu.identifier = NSUserInterfaceItemIdentifier("kind-" + record.id)
-        kindMenu.setAccessibilityLabel("Tipo de trabajo: " + (record.objective.isEmpty ? "Sin objetivo" : record.objective)); addSubview(kindMenu)
+        kindMenu.setAccessibilityLabel("Tipo de trabajo: " + (record.objective.isEmpty ? "Sin objetivo" : record.objective)); addSubview(kindMenu); kindMenu.isHidden = !expanded
         let time = HistoryStyle.label(HistoryStyle.duration(record.elapsedMs), size: 13, dark: dark, muted: false)
         time.identifier = NSUserInterfaceItemIdentifier("time"); time.alignment = .right; addSubview(time)
-        let remove = HistoryButton("Eliminar", id: "delete-" + record.id, action: delete); remove.dark = dark; addSubview(remove)
-        let editing = HistoryButton("Editar", id: "edit-" + record.id, action: edit); editing.dark = dark; addSubview(editing)
+        let remove = HistoryButton("Eliminar", id: "delete-" + record.id, action: delete); remove.dark = dark; remove.isHidden = !expanded; addSubview(remove)
+        let editing = HistoryButton("Editar", id: "edit-" + record.id, action: edit); editing.dark = dark; editing.isHidden = !expanded; addSubview(editing)
         if hasDetails {
-            let disclosure = HistoryButton("Nota y detalles", id: "details-" + record.id, action: details)
+            let disclosure = HistoryButton(expanded ? "Cerrar detalle":"Detalles", id: "details-" + record.id, action: details)
             disclosure.dark = dark; addSubview(disclosure)
         }
         if expanded {
@@ -61,13 +61,13 @@ final class HistoryRow: NSView {
             let id = view.identifier?.rawValue ?? ""
             let extra = titleHeight - 20
             if id == "title" { view.frame = NSRect(x: 0, y: 13, width: max(0, bounds.width - 100), height: titleHeight) }
-            else if id == "date" { view.frame = NSRect(x: 0, y: 36 + extra, width: 100, height: 16) }
-            else if id.hasPrefix("kind-") { view.frame = NSRect(x: 0, y: 57 + extra, width: 112, height: 24) }
+            else if id == "date" { view.frame = NSRect(x: 0, y: 36 + extra, width: max(0, bounds.width - 84), height: 16) }
+            else if id.hasPrefix("kind-") { view.frame = NSRect(x: 0, y: 64 + extra, width: 112, height: 24) }
             else if id == "time" { view.frame = NSRect(x: bounds.width - 100, y: 13, width: 100, height: 20) }
-            else if id.hasPrefix("delete-") { view.frame = NSRect(x: 0, y: 81 + extra + (hasDetails ? 28 : 0) + noteHeight, width: 52, height: 28) }
-            else if id.hasPrefix("edit-") { view.frame = NSRect(x: 60, y: 81 + extra + (hasDetails ? 28 : 0) + noteHeight, width: 44, height: 28) }
-            else if id.hasPrefix("details-") { view.frame = NSRect(x: 0, y: 81 + extra, width: 100, height: 28) }
-            else if id == "note" { view.frame = NSRect(x: 0, y: 109 + extra, width: bounds.width, height: noteHeight) }
+            else if id.hasPrefix("delete-") { view.frame = NSRect(x: 0, y: 92 + extra + noteHeight, width: 52, height: 28) }
+            else if id.hasPrefix("edit-") { view.frame = NSRect(x: 60, y: 92 + extra + noteHeight, width: 44, height: 28) }
+            else if id.hasPrefix("details-") { view.frame = NSRect(x: bounds.width-84, y: 32 + extra, width: 84, height: 28) }
+            else if id == "note" { view.frame = NSRect(x: 0, y: 90 + extra, width: bounds.width, height: noteHeight) }
         }
     }
 }

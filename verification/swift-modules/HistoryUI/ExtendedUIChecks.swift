@@ -19,11 +19,10 @@ func extendedUIChecks(_ root: URL, _ checks: Checks) throws {
     let lastID = sessions.records()[24].id
     try checks.expect("Initial page keeps older records available", find(screen, "delete-" + lastID) == nil && find(screen, "history-more") != nil)
     try click(screen, "history-more")
-    try checks.expect("More action focuses first newly revealed delete control", window.firstResponder === find(screen, "delete-" + sessions.records()[20].id))
+    try checks.expect("More action focuses first newly revealed detail control", window.firstResponder === find(screen, "details-" + sessions.records()[20].id))
     try checks.expect("Real More control reveals remaining history", find(screen, "delete-" + lastID) != nil && find(screen, "history-more") == nil)
-    try checks.expect("Other objective disclosure starts collapsed", find(screen, "objective-others") != nil)
-    try click(screen, "objective-others")
-    try checks.expect("Objective disclosure expands remaining groups", (find(screen, "objective-others") as! NSButton).accessibilityValue() as? String == "Expandido")
+    try checks.expect("No grouping competes with session rows", find(screen, "objective-others") == nil && !hasText(screen, "Por objetivo"))
+    try checks.expect("Objective aggregation API remains available", try !progress.snapshot().objectives.isEmpty)
     let day = find(screen, "chart-day-6")!
     window.makeFirstResponder(day)
     screen.refresh()
@@ -39,6 +38,7 @@ func extendedUIChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Local pointer entry selects chart readout", !hasText(screen, "Últimos 7 días"))
     day.mouseExited(with: hover)
     try checks.expect("Local pointer exit restores seven-day readout", hasText(screen, "Últimos 7 días"))
+    try click(screen, "details-" + lastID)
     let popup = find(screen, "kind-" + lastID) as! NSPopUpButton
     window.makeFirstResponder(popup)
     popup.selectItem(at: 1); popup.sendAction(popup.action, to: popup.target)

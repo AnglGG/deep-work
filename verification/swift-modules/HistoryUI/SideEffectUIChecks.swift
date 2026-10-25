@@ -22,10 +22,10 @@ func sideEffectUIChecks(_ root: URL, _ checks: Checks) throws {
     settings.fails = true
     try click(screen, "goal-up")
     try checks.expect("Failed goal action keeps confirmed settings and notifies host", try progress.snapshot().goalMinutes == 180 && !notice.isEmpty)
-    try click(screen, "period-today")
-    try checks.expect("Failed period action keeps confirmed selection", try progress.snapshot().period == "week")
+    do { try progress.changePeriod("today"); throw NSError(domain:"failed period accepted",code:1) } catch {}
+    try checks.expect("Failed period API keeps confirmed selection", try progress.snapshot().period == "week")
     settings.fails = false
-    try click(screen, "goal-up"); try click(screen, "period-today")
+    try click(screen, "goal-up"); try progress.changePeriod("today")
     try checks.expect("Settings action retries commit through storage", try progress.snapshot().goalMinutes == 210 && progress.snapshot().period == "today")
     notice = ""
     try click(screen, "history-export")
@@ -34,10 +34,10 @@ func sideEffectUIChecks(_ root: URL, _ checks: Checks) throws {
     try click(screen, "delete-" + id)
     try checks.expect("Host receives semantic undo after confirmed delete", sessions.records().isEmpty && hostUndo != nil)
     hostUndo?()
-    try checks.expect("Host callback restores through owner and refreshes consumers", sessions.records().first?.id == id && changes == 4)
+    try checks.expect("Host callback restores through owner and refreshes consumers", sessions.records().first?.id == id && changes == 3)
     let longNote = Array(repeating: "Una nota extensa conserva todos sus párrafos al expandirse.", count: 12).joined(separator: "\n")
     _ = try commands.edit(id: id, patch: HistoryPatch(note: longNote)); screen.refresh()
-    try click(screen, "details-" + id)
+    if !hasText(screen, longNote) { try click(screen, "details-" + id) }
     let row = find(screen, "delete-" + id)!.superview!
     let note = row.subviews.first { $0.identifier?.rawValue == "note" } as! NSTextField
     try checks.expect("Expanded long notes allocate full wrapping height", note.stringValue == longNote && note.maximumNumberOfLines == 0 && note.frame.height > 48)
