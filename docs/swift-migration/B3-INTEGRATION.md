@@ -164,3 +164,89 @@ según selector; registrar revisión válida; ejecutar check sin flags.
 Medidor ejecutado una vez al cierre: /tmp/deepwork-swift-b3-integration-usage.json,
 result incomplete. Ventana compartida desde 2026-10-24T22:59:32Z; no atribuir su
 consumo al implementador ni a B3 individualmente. Sin medición de CPU/energía.
+
+
+## Cierre final B3 — verificado, 25/10/2026
+
+Responsable único: GPT-6.1 Sol medium/default; Astra coordina. Inicio UTC
+2026-10-25T10:40:07Z. Base explícita y HEAD inicial comprobados:
+`537e4ff735200093d948a960ca63c8763ac07ce7`; binding T3
+`t3-38c5b9e1`, rama `t3/complete-swift-audio-closure`. Sin subdelegación.
+Medidor local encargado a Sol una sola vez al cierre:
+`/tmp/deepwork-b3-final-closure-usage.json`; ventana compartida, sin atribución
+individual ni medición CPU/energía.
+
+Se consultaron angl-development, verification-loop, pruebas-por-impacto, medición
+de delegacion-t3, Ponytail y los mapas/evidencias B2/B3. El contrato no cambia:
+NativeRuntime posee documento/Sessions únicos y drain serial durable; composición
+conecta capacidades y Timer sin otro dueño de registros. Se revisaron manifiestos,
+interfaces y guardas <=100 líneas, entrada y packaging Swift. No se redefine UI.
+
+Contraste de `t3-e143e78f/build/b3-parity-final-evidence.json`: 612 hashes iguales
+al árbol actual, cero diferencias. Enlaces originales y cadenas completas en
+`build/b3-final-closure/original-runtime-links.json`; no se reescriben reports.
+Se inspeccionaron directamente PNG actuales de Desktop light420-prepared-saved y
+dark560-history: preparación/CTA/Agenda/Guardado y acciones visibles, gráfico y
+objetivos, sin nuevo defecto identificado. La revisión completa anterior conserva
+sus límites de raster/controles; no se afirma igualdad pixel absoluta.
+
+AGENTS.md local recupera solo el mapa Swift de 193b0f4. Se conservan reglas,
+restricciones y referencia legacy. Astra debe reconciliar ese parche con la edición
+ajena de retención en raíz: no reemplazar AGENTS entero ni incorporar cambios
+ajenos. Este bloque no escribe el checkout raíz.
+
+### Resultado final y límites
+
+`zsh scripts/build.sh`, retorno 0: producto actual firmado en
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-38c5b9e1/build/Deep Work.app`.
+`codesign --verify --deep --strict`, retorno 0; Authority Apple Development:
+Ángel Gallego (FYT3CY62ZP). Fuentes/receta/recursos y huella de binarios coinciden
+con source-manifest. Resources no contiene web/HTML/JS legacy. Inventario de archivos,
+hashes y firma: `build/b3-final-closure/signed-build-evidence.json`, logs contiguos.
+Huella nativa `880d4a05546e1c3c86f06de30aadb103c254caffb03871bd1cac614a97cf0377`;
+huella binarios `0e78b642689279fc9490bc4e73d23e3069284115f2fb73c6be4c7be2d337041d`.
+No se abre ni instala.
+
+`zsh scripts/check.sh` **sin flags**, retorno 0, run
+`20261025-104339-594581-a49a7284`: 4.009 checks ejecutados en 512,140 s, 32 grupos.
+`passed/snapshotUnchanged/sourcesUnchanged:true`. Cobertura total 41 grupos con
+4.931 checks, incluidos 9 grupos vigentes consumidos de evidencia original.
+No son 4.931 ejecuciones nuevas. `swift-integration` 38 y grupos de dominio/
+persistencia nativos pasan ahora; Desktop 207/Shell 122 y UI final se acreditan
+por contenido idéntico, sin sustituirlos por los grupos legacy.
+
+Recibo absoluto:
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-38c5b9e1/verification/runtime/20261025-104339-594581-a49a7284/delivery.json`.
+`deliveryReady:true`, `missingGroups:[]`; contraste local de 612 hashes contra
+árbol actual, cero diferencias y entorno compatible. Review previa válida:
+`build/reviews/b3-final-closure.json`. Procedencia/SHA256 del recibo y summary en
+`build/b3-final-closure/delivery-current-contrast.json`. Sin editar entradas durante
+la pasada final ni repetir suite completa después. Cambios posteriores solo docs.
+
+Audio actual se acredita por run `20261025-104104-339769-12a45cd5`, no por B2:
+SoundAdapter 32, native-audio 47, unit 227; 306 checks/77,87 s y tres flags true.
+El fallo temporal anterior permanece sin causa demostrada. Paridad funcional y
+geométrica dentro del alcance B3 comprobada; diferencias de raster/controles
+AppKit documentadas, sin igualdad pixel absoluta. No se han probado servicios
+YouTube de red, EventKit personal, audio audible, paneles personales del sistema,
+VoiceOver ni superficies físicas notch/status; sus dobles/políticas/renders y
+factories compiladas no sustituyen esa evidencia. No se afirma ahorro CPU/energía.
+
+El cierre técnico B3 queda acreditado por estos artefactos, sujeto a revisión e
+integración de Astra; las secciones anteriores son historial de las pasadas rojas
+y parciales, no bloqueos actuales de entrega. La intermitencia de audio conserva
+su límite causal abierto. Contratos/APIs no cambian en este bloque.
+
+Retención: no se borra nada, 0 bytes liberados. Inventario completo en
+`build/b3-final-closure/retention-inventory.json`; conserva final, todos los runs
+locales/vinculados, snapshots, cadenas transitivas originales y evidencia firmada.
+Incluye un único candidato temporal propio (/tmp, extracto AGENTS) de mantenimiento
+opcional; ningún worktree ajeno se limpia. Astra debe conservar estas cadenas
+al integrar y reconciliar el parche limitado AGENTS con su diff ajeno de retención.
+
+Medidor local ejecutado **una sola vez**, retorno 0, result `passed`:
+`/tmp/deepwork-b3-final-closure-usage.json`, UTC10:40:07Z–10:53:48Z.
+Ventana compartida: dos sesiones Codex y una Claude; no atribuye consumo individual
+ni permite sumar ventanas solapadas. Solo registros locales; inferencias activas
+pueden faltar y caché/tokens no equivalen a cuota. Documentación/commit de cierre
+posteriores a esa lectura no se vuelven a medir.

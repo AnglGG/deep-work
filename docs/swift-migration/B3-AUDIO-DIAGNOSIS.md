@@ -155,3 +155,36 @@ Cierre de medición: ejecutado una vez, retorno 0, intervalo UTC
 Incluye actividad simultánea de Codex y Claude: no atribuye consumo a este bloque.
 `feedback-current-inputs.json` confirma cero diferencias entre los inputHashes del
 feedback y el árbol final; la documentación añadida no invalida esos verdes.
+
+
+## Recuperación observada — 25/10/2026, cierre B3
+
+Los resultados rojos anteriores permanecen intactos. El usuario ejecutó el mismo
+AudioProbe en Terminal normal y Astra lo ejecutó después desde T3, sin recompilar.
+Ambos reportes muestran prepared/playReturned/playing/passed true, ganancia local
+cero y reloj ~0,293 s. Terminal: play 0,050067 s; T3: play 0,035971 s. Dispositivo 70,
+96 kHz en ambos. Esto demuestra recuperación actual, sin determinar la operación
+causal ni una diferencia Terminal/T3. No se repiten sondas ni se atribuye la causa
+al producto, al host o a un componente concreto del entorno.
+
+Originales y SHA256:
+- `/tmp/deepwork-audio-terminal-1792924582/report.json`:
+  `5c3e4e55181ea37a93ac56426cedec149b90da99b732c5b2003e2576b8e135ae`.
+- `/tmp/deepwork-audio-t3-recheck-1792924730/report.json`:
+  `a717156e40d07193d5031fa1e7404db84cdf1891ae683ba64999a9f6922a9242`.
+- Binario original `t3-b9376907/build/b3-audio-diagnosis/AudioProbe`:
+  `2c7380948e2408ec6ef5fdbcc2d49d4f83465f759913cb4917a6edcdf22db136`.
+
+Copias byte a byte de reportes y WAV, con procedencia completa, conservadas en
+`t3-38c5b9e1/build/b3-final-closure/recovered-audio-provenance.json`. La validación
+actual de consumidores se ejecuta de nuevo con runner (swift-sound-adapter y
+native-audio); el verde histórico B2 no sustituye esta prueba. El fallo temporal
+previo sigue sin causa demostrada aunque los consumidores vuelvan a pasar.
+
+
+Validación actual completada: run `t3-38c5b9e1/20261025-104104-339769-12a45cd5`,
+retorno 0, 77,87 s, 32 SoundAdapter + 47 native-audio + 227 unit; tres flags true.
+Prueba importación/rechazo, reproducción silenciada real, avance, pausa/resume,
+seek, bucles y exclusión local/YouTube offline. El gate B3 posterior reutiliza
+esta evidencia vigente y acredita `deliveryReady:true`; ver cierre B3-INTEGRATION.
+Se supera el bloqueo operativo de entrega, sin resolver causalmente el fallo previo.

@@ -4156,3 +4156,79 @@ Renders: 116 PNG @2x de composición final, dimensiones/SHA256 en `build/b3-pari
 Medidor anterior residuals ausente. Medidor de esta continuación una vez al cierre: `/tmp/deepwork-b3-parity-recovery-usage.json`; ventana compartida, sin atribución individual. Resultado global incomplete por bloqueo externo de audio, bloque UI verde.
 
 Medición completada una vez, retorno 0: UTC `08:49:23Z–10:17:47Z`, JSON `/tmp/deepwork-b3-parity-recovery-usage.json`, result incomplete. Ventana compartida de siete sesiones Codex y una Claude: no atribuye consumo individual; caché/tokens no equivalen a cuota. No se reconstruyó el medidor anterior ausente.
+
+
+## Cierre Swift B3 recuperado — 25/10/2026
+
+Inicio 10:40:07Z; Sol medium/default, Astra coordina, sin subdelegación. Base/HEAD
+`537e4ff735200093d948a960ca63c8763ac07ce7`; binding T3 t3-38c5b9e1 comprobado.
+Baseline único `build/b3-final-closure-baseline.json`. Cambios propios iniciales:
+mapa Swift en AGENTS local y documentación; no cambia producto ni pruebas.
+
+- `check.sh --contracts`, retorno 0; mapas/manifiestos/interfaces/consumidores,
+  límite 100 líneas y packaging revisados. Unit incluye guardas de migración.
+- Enlaces a 209 runs/cadenas originales, sin sobrescribirlos, en inventario
+  `build/b3-final-closure/original-runtime-links.json`. Contraste de 612 hashes UI
+  final: cero diferencias; `ui-input-contrast.json`. Dos PNG Desktop actuales
+  inspeccionados directamente y hasheados en `reviewed-renders.json`.
+- Dos reportes de sondas recuperadas, usuario Terminal y Astra T3, conservados
+  byte a byte junto al WAV; SHA256/procedencia en B3-AUDIO-DIAGNOSIS y
+  `recovered-audio-provenance.json`. No se repiten sondas, ni se atribuye causa.
+- `zsh scripts/check.sh --group swift-sound-adapter --group native-audio`,
+  retorno 0, run 20261025-104104-339769-12a45cd5: unit 227, SoundAdapter 32,
+  native-audio 47; total 306, 77,87 s; passed/snapshotUnchanged/sourcesUnchanged true.
+  Audio real AVFoundation con ganancia local 0: import, inicio/reloj, pausa, resume,
+  seek, ruido/bucle y exclusión local/YouTube offline. Sin audio audible/red.
+  No se reutiliza verde B2 para sustituir esta comprobación del fallo previo.
+- Dry-run posterior conserva 9 grupos y selecciona unit + 31 pendientes, por
+  composición/persistencia/packaging previos: no es una completa extra por rutina.
+  La evidencia UI final permanece verde; se conserva también cada rojo original.
+- Review registrada en `build/reviews/b3-final-closure.json`: diff, contratos y
+  renders revisados; tarea actual documental, sin cambio UI ni nueva aprobación.
+
+| Alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones/motivo | Retrabajo tras entregar |
+| --- | --- | --- | --- | --- | --- |
+| Cierre Swift B3 recuperado | Contratos/mapas y evidencia previa | Audio real silenciado actual 32 + 47 | 77,87 s feedback; 512,14 s gate | Nueva prueba tras recuperación, sin reintentos ciegos | Sin retrabajo de producto en este cierre |
+
+No medir CPU/energía ni atribuir consumo individual a ventana compartida. Sin
+limpieza durante builds/suites; no tocar raíz ni cambios ajenos. Cierre final,
+firma, gate/recibo y medición se anotan tras terminar sus comandos.
+
+### Resultado final del cierre B3
+
+- Build Swift `zsh scripts/build.sh`, retorno 0; codesign verify/deep/strict retorno 0,
+  Apple Development Ángel Gallego FYT3CY62ZP. Ruta `build/Deep Work.app`; fuentes y
+  binarios actuales coinciden con manifiesto, sin recursos HTML/JS/web de producto.
+  `build/b3-final-closure/signed-build-evidence.json` contiene hashes e inventario.
+  El primer contraste auxiliar de huellas falló por pasar una ruta relativa a
+  digest (ValueError); corregido a absoluta, contraste verde sin recompilar ni
+  repetir suite. No fue un fallo de producto/build/gate.
+- `zsh scripts/check.sh` sin flags, retorno 0, 512,140 s, run
+  `20261025-104339-594581-a49a7284`; 32 grupos ejecutados, 4.009 checks, tres flags true.
+  Reutiliza 9 grupos acreditados antes del gate; cobertura final 41 grupos/4.931
+  checks observados entre reportes vigentes. SoundAdapter/native-audio del run nuevo,
+  siete UI Swift originales del bloque final anterior. Integration 38 vuelve a pasar
+  con composición actual; no se acredita la migración solo con legacy.
+- Recibo absoluto:
+  `/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-38c5b9e1/verification/runtime/20261025-104339-594581-a49a7284/delivery.json`.
+  deliveryReady true, missingGroups vacíos,612 hashes actuales idénticos al snapshot;
+  entorno compatible. Contraste/hashes del recibo y summary preservados.
+- No cambios de código, fixtures ni tooling; no relajación de aserciones. No fallos
+  nuevos de comportamiento, reintentos ni repetición amplia. Tiempo runner separado:
+  feedback 77,87 s y gate 512,140 s son ventanas secuenciales; no se suman grupos internos
+  solapados ni se atribuye duración exclusiva de implementación.
+- Renders Desktop light420-prepared-saved/dark560-history revisados en esta tarea;
+ 612 hashes de UI anterior idénticos. No nueva paridad bit a bit ni verificación
+  VoiceOver/servicios personales. Sonido audible/YouTube red/EventKit real no ejecutados.
+- Retención conservadora: 0 bytes borrados; inventario de 209 enlaces iniciales, dos
+  runs nuevos, originales y cadenas transitivas, build firmada y sondas recuperadas
+  en `build/b3-final-closure/retention-inventory.json`. Sin limpiar worktrees ajenos.
+  Cambio ajeno AGENTS raíz permanece intacto; integrar solo mapa/comandos locales
+  mediante reconciliación, no sustitución del archivo completo.
+
+Medidor local ejecutado **una sola vez**, retorno 0, result `passed`:
+`/tmp/deepwork-b3-final-closure-usage.json`, UTC10:40:07Z–10:53:48Z.
+Ventana compartida: dos sesiones Codex y una Claude; no atribuye consumo individual
+ni permite sumar ventanas solapadas. Solo registros locales; inferencias activas
+pueden faltar y caché/tokens no equivalen a cuota. Documentación/commit de cierre
+posteriores a esa lectura no se vuelven a medir.

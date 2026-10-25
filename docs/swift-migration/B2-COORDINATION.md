@@ -289,3 +289,15 @@ la sesión del usuario, fuera de T3, según B3-AUDIO-DIAGNOSIS. Sin autorizació
 para cambiar dispositivos/servicios ni intervenir app personal. Tras contraste
 resolver causa y puerta global, actualizar instrucciones AGENTS preservando
 cambio ajeno y retención segura de evidencias.
+
+
+## Cierre técnico B3 recuperado — 25/10/2026
+
+Sol verifica desde 537e4ff, binding t3-38c5b9e1, sin subdelegación. Audio real
+silenciado actual 32 + 47 verde, build Swift final firmada FYT3CY62ZP y gate sin flags
+deliveryReady true, 612 hashes actuales iguales. Recibo y límites en
+[B3-INTEGRATION](B3-INTEGRATION.md#cierre-final-b3--verificado-25102026).
+Los rojos anteriores se conservan; recuperación observada en mismo AudioProbe
+Terminal/T3 no demuestra causa ni diferencia entre hosts. Astra debe revisar e
+integrar commits, reconciliar parche local de mapa AGENTS con retención ajena y
+conservar cadenas originales; no se instala/pushea/abre ni se limpia globalmente.
