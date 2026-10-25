@@ -56,7 +56,9 @@ Los adapters reales solo se construyen en DesktopProduction; fixtures inyectan e
 `native/` y `web/` no forman parte del paquete actual. Infrastructure todavía compila
 el pequeño StateStore de `native/State/StateStore.swift`, declarado en extraSources;
 no se puede borrar `native` por nombre. La comparación de JSON/traza de sesión en
-Composition también consume reglas puras legacy. Las suites de referencia conservan
+Composition también consume reglas puras legacy. DesktopComposition/tests mantiene
+comparaciones pareadas con la web completa mediante LegacyParityHost; tampoco es
+un consumidor de producto, pero retirarlo exige sustituir esa cobertura explícita. Las suites de referencia conservan
 cadenas de reinicio y assertions; sus tests están junto a sus dueños, no en la raíz.
 No acreditan por sí solas el producto Swift.
 

@@ -17,7 +17,10 @@ def run_swift_group(project, group, root, log):
     if group == 'swift-desktop':
         from desktop_bundle import desktop_bundle
         binary = desktop_bundle(project, root, binary, log)
-    subprocess.run([str(binary), str(root), str(project / spec['tests']['harness'] / 'reference'), str(project)], check=True, stdout=log, stderr=log, timeout=120)
+    arguments = [str(binary), str(root)]
+    if group == 'swift-session-ui': arguments.append(str(project / spec['tests']['harness'] / 'reference'))
+    if group == 'swift-sound-adapter': arguments += ['--resources', str(project)]
+    subprocess.run(arguments, check=True, stdout=log, stderr=log, timeout=120)
     if name == 'Infrastructure':
         subprocess.run([str(binary), str(root), '--restore'], check=True, stdout=log, stderr=log, timeout=120)
         restored = json.loads((root / 'native-restore.json').read_text())
