@@ -21,6 +21,7 @@ final class SessionButton: NSButton {
     var emphasized = false
     var dark = false
     var textSize: CGFloat = 11
+    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     init(_ title: String, action: @escaping () -> Void) {
         super.init(frame: .zero)
         self.title = title
@@ -33,6 +34,14 @@ final class SessionButton: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
     @objc func invokeAction() { invoke?() }
     override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        if primary && isHighlighted && isEnabled && !reduceMotion() {
+            let press = NSAffineTransform()
+            press.translateX(by: bounds.width * 0.01, yBy: bounds.height * 0.01 + 1)
+            press.scale(by: 0.98)
+            press.concat()
+        }
         let inset: CGFloat = 0.5
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         if primary || capsule || (selected && !externalSelection) {
@@ -49,7 +58,7 @@ final class SessionButton: NSButton {
             SessionStyle.color(dark ? 0.4 : 1).withAlphaComponent(dark ? 0.2 : 0.7).setStroke()
             path.stroke()
         }
-        if isHighlighted && isEnabled {
+        if isHighlighted && isEnabled && !externalSelection {
             SessionStyle.color(dark ? 1 : 0).withAlphaComponent(0.10).setFill()
             path.fill()
         }
