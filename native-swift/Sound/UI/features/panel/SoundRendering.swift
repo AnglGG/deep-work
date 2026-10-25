@@ -10,7 +10,10 @@ extension SoundPanel {
         for view in [tracks, credit, importButton] { view.isHidden = !music }
         previous.isHidden = (!youtube && !music) || (youtube && state.library.isEmpty); next.isHidden = previous.isHidden
         cancel.isHidden = !youtube || !state.playback.loading
-        current.isHidden = !youtube || state.library.isEmpty
+        current.isHidden = (!youtube && !music) || (youtube && state.library.isEmpty)
+        play.isHidden = current.isHidden
+        play.title = state.playback.playing ? "Pausar" : "Reproducir"
+        play.setAccessibilityLabel(state.playback.playing ? "Pausar sonido" : "Reproducir sonido")
         footer.title = "♪ " +
             ([.music, .youtube, .silent].contains(state.sound) ? "Música" : state.sound.title)
         footer.setAccessibilityLabel(state.playback.playing ? "Pausar sonido" : "Reproducir sonido")
@@ -23,7 +26,10 @@ extension SoundPanel {
         previous.isEnabled = youtube ? state.playback.connected && !single : state.tracks.count > 1
         next.isEnabled = previous.isEnabled
         current.lineBreakMode = .byTruncatingTail
-        current.stringValue = state.playback.title.isEmpty ? "Elige un elemento y reproduce el sonido." : state.playback.title
+        current.maximumNumberOfLines = 2
+        current.font = .systemFont(ofSize: 11, weight: .medium)
+        current.stringValue = !state.playback.title.isEmpty ? state.playback.title : music
+            ? state.tracks.first(where: { $0.id == state.trackID })?.title ?? "Reproducción" : "Reproducción"
         feedback.stringValue = state.playback.loading ? "Comprobando… La selección actual continúa." :
             !state.playback.error.isEmpty && state.playback.errorCode == 0 ? state.playback.error : state.message
         if youtube && state.library.isEmpty && feedback.stringValue.isEmpty {

@@ -32,6 +32,17 @@ import SoundDomain
     try c.expect("Paste/add handler writes native library", sound.snapshot.library.count == 2 && editor.stringValue.isEmpty)
     let firstID = sound.snapshot.library[0].id
     let row = find(view, firstID)!
+    view.layoutSubtreeIfNeeded()
+    let subtitle = row.subviews.compactMap { $0 as? NSTextField }.first { !$0.isEditable }!
+    let point = subtitle.convert(NSPoint(x: 20, y: subtitle.bounds.midY), to: nil)
+    let hit = view.hitTest(view.superview!.convert(point, from: nil))
+    let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 1,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+    hit?.mouseDown(with: down)
+    try c.expect("Library subtitle selects full row and retains pause", sound.snapshot.youtubeURL == sound.snapshot.library[0].url && !player.snapshot.playing)
+    click(view, "sound-play")
+    try c.expect("In-panel playback button operates the real sound controller", player.snapshot.playing)
+    click(view, "sound-play")
     let rowButtons = row.subviews.compactMap { $0 as? NSButton }
     rowButtons.first(where: { $0.title == "Más" })!.performClick(nil)
     rowButtons.first(where: { $0.title == "Renombrar" })!.performClick(nil)

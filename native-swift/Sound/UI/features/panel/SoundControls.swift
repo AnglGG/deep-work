@@ -23,7 +23,10 @@ extension SoundPanel {
         editor.identifier = .init("youtube-url"); editor.font = .systemFont(ofSize: 11)
         editor.pasteText = paste; editor.target = self; editor.action = #selector(addSources)
         content.addSubview(editor)
-        editorLabel.font = .systemFont(ofSize: 11); content.addSubview(editorLabel)
+        for label in [sourceLabel, editorLabel] {
+            label.font = .systemFont(ofSize: 12, weight: .semibold); content.addSubview(label)
+        }
+        make(play, title: "Reproducir", id: "sound-play", action: #selector(toggle))
         add.dark = true
         make(add, title: "Añadir", id: "youtube-save", action: #selector(addSources))
         make(cancel, title: "Cancelar carga", id: "youtube-cancel", action: #selector(cancelLoad))

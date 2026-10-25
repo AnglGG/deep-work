@@ -74,8 +74,9 @@ import SoundDomain
             try c.expect("Retry avoids volume " + theme + size,
                 !find(view, "youtube-connect")!.frame.intersects(find(view, "sound-volume")!.frame))
             try sound.remove("list:PL1234567891"); view.refresh(); view.layoutSubtreeIfNeeded()
-            try c.expect("Error and delete undo keep track and volume reachable " + theme + size, view.undo.frame.maxY <= view.current.frame.minY && view.retry.frame.maxY < view.volume.frame.minY && view.feedback.frame.height >= 30 && view.content.frame.maxY <= view.footer.frame.minY - 8)
+            try c.expect("Error and delete undo keep track and volume reachable " + theme + size, view.undo.frame.maxY <= view.current.frame.minY && view.retry.frame.maxY < view.volume.frame.minY && view.feedback.frame.height >= 30 && view.scroll.frame.height >= 54 && view.content.frame.maxY <= view.footer.frame.minY - 8)
             try capture(view, root.appendingPathComponent("\(theme)-\(size)-error-undo.png"))
+            try soundLayoutChecks(view, c, theme + size + "error-undo")
             try sound.undoRemove(); expireUndo()
             player.snapshot.error = ""; sound.clearMessage(); sound.refresh()
             try sound.setShuffle(false)
