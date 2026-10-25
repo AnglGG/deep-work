@@ -23,7 +23,13 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             refWindow.isReleasedWhenClosed = false; refWindow.appearance = host.view.appearance
             refWindow.contentView = reference; reference.frame.size = size
             host.view.frame.size = size
-            try snapshot(reference, root.appendingPathComponent(name + "-reference.png"))
+            try rasterDiagnostics(reference, host.view, root, name, checks)
+            // Compare identical AppKit nesting. A root view and a child view follow
+            // different raster paths even with identical opaque drawing (see report).
+            let referenceHost = NSView(frame: reference.bounds)
+            refWindow.contentView = referenceHost; referenceHost.addSubview(reference)
+            reference.frame = referenceHost.bounds
+            try snapshot(referenceHost, root.appendingPathComponent(name + "-reference.png"))
             try snapshot(host.view, root.appendingPathComponent(name + "-ready.png"))
             try centerCheck(root, name, size, checks)
             let start = screen.subviews.compactMap { $0 as? NSButton }.first { $0.title.hasPrefix("Empezar") }!
