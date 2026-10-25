@@ -16,6 +16,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--allow-visible', action='store_true', required=True)
     parser.add_argument('--no-window-captures', action='store_true')
+    parser.add_argument('--calendar-workload', action='store_true')
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     root = args.output.resolve()
@@ -29,13 +30,15 @@ def main():
         command += ['-l' + name for name in ordered(load(PROJECT), ['DesktopComposition'])]
         command += ['-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
                     '-Xlinker', '-rpath', '-Xlinker', str(modules)]
-        command += [str(harness / name) for name in ['Fixtures.swift', 'LatencyFixture.swift', 'ParityInteraction.swift']]
+        command += [str(harness / name) for name in ['Fixtures.swift', 'LatencyFixture.swift', 'CalendarLatencyFixture.swift', 'ParityInteraction.swift']]
         command += [str(path) for path in sorted((harness / 'diagnostics').glob('*.swift'))]
         subprocess.run(command + ['-o', str(binary)], check=True, stdout=log, stderr=log)
         entry = desktop_bundle(PROJECT, root, binary, log)
         command = [str(entry), str(root)]
         if args.no_window_captures:
             command.append('--no-window-captures')
+        if args.calendar_workload:
+            command.append('--calendar-workload')
         subprocess.run(command, check=True, stdout=log, stderr=log, timeout=60)
     print(root / 'diagnostic.json')
 

@@ -26,3 +26,11 @@ The hidden regression remains part of the ordinary group. Its already-built
 tracking, real persistence/composition, 100/1000 records and lifecycle/Undo, with
 separate action/layout/raster timings. The one-second watchdog catches the
 reproduced multi-second freeze; it is not a 60 fps or usability claim.
+
+`--calendar-workload` selects the real public Calendar adapter with an in-memory
+backend, 1,000 synthetic sessions, 40 events and 20 plans. It measures mode buttons,
+duration and a dial drag that must persist a changed value, then exercises History,
+Calendar, Agenda and Music. The hidden equivalent runs in `swift-desktop` and
+asserts input through layout below 250 ms. Neither path accesses EventKit stores.
+The installed-instance sample and user video remain separate evidence; these
+fixtures do not certify the installed user's final experience.

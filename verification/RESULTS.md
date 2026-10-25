@@ -4382,3 +4382,45 @@ posterior queda fuera de su lectura. No repetición adicional de suites/benchmar
   UTC12:39:44Z–12:40:19Z de preflight/instalación, orientación previa y docs/commit
   fuera. Ventana compartida sin atribución individual; cero sesiones observadas,
   inferencias activas pueden faltar. Sin ahorro causal ni consumo cero inferido.
+
+## B3 — regresión de instancia real, 25/10/2026 (candidata; aceptación personal pendiente)
+
+| Alcance | Orientación | Primer flujo comprobado | Runner y repeticiones | Retrabajo tras entregar |
+|---|---|---|---|---|
+| Latencia de modos/duración/dial con Calendario activo, agenda y planes; parser compartido | Perfil pasivo del PID instalado + vídeo descrito por coordinador; un escritor Sol medium/default | Adaptador público y host reales, backend sintético: primer modo rojo 958 ms handler / 1214 ms hasta layout; mismo consumidor corregido <250 ms, duración/dial persistidos | Quick 94,72 s, 743 checks/6 grupos; entrega 18,05 s, unit 227 + 40 grupos vigentes reutilizados. Dos experimentos causales y corrección de gesto de prueba; no completa extra | Reabre cierre B3 anterior: fixture sin Calendario no cubría la carga observada. Esta candidata no se instala hasta revisión/coordinación con app activa |
+
+- Base `2feeddb03a4d7232e2176eebeefb8f0c8593f447`; baseline único
+  `build/latency-real/task-baseline.json`. Raíz y AGENTS ajeno intactos.
+- Identidad: PID 86304 ejecuta la candidata anterior real; 23 archivos, UUID de
+  ejecutable/15 dylibs y 625 hashes de fuentes contrastados. Sample de Astra
+  terminado antes de medir, sin perfil simultáneo. Documento personal no leído.
+- Causa demostrada: construcción/configuración y análisis ISO reiterado desde
+  preparación/agenda y layout de Calendario oculto; caso 40 eventos sin historial
+  892–984 ms + 242–247 ms layout. Solo reutilizar formatters: 222–227 ms;
+  caché acotada por cadena con parser original: 22–82 ms. No cache de consultas.
+- Caso integrado más pesado: 1000 sesiones, 40 eventos, 20 planes; rojo conservado
+  `build/latency-real/integration-baseline`. Pasada vigente del quick: modos
+  87–138 ms handler / 103–155 ms hasta layout; duración 100/117, dial efectivo
+  81/98. Notificación real del adaptador sobre backend fake comprueba fecha
+  cambiada; cero escrituras de servicios/efectos falsos.
+- Visible propio autorizado: `build/latency-real/visible-calendar`, retorno 0,
+  15 checks. 560/420, handlers 69–90 ms, dial 79–84; gaps máximos de callbacks
+  119,64/114,92 ms. No equivalen a frames GPU ni acreditan 60 fps. Sin foco,
+  activación, input global o ventanas residuales. PNG sintéticos revisados.
+- Feedback `20261025-130050-293841-6c3f37b7`: retorno 0, seis grupos/743 checks.
+  Revisión `build/reviews/latency-real-r2-20261025.json`. Puerta sin flags:
+  `20261025-130329-301138-c6056e96/delivery.json`, `deliveryReady:true`;
+  passed/snapshotUnchanged/sourcesUnchanged true. 40 grupos conservados por hashes
+  desde quick/originales t3-99c05e28. Recibo SHA256:
+  `503bd603637def17d3642e17f6b3269a4a830c153ca5e101635e7b3e0c30c824`.
+- `zsh scripts/build.sh`: retorno 0, candidata firmada en este worktree
+  `build/Deep Work.app`, Apple Development FYT3CY62ZP / equipo P8S62G64UF;
+  firma estricta/manifiesto/huellas vigentes en `build/latency-real/candidate-evidence.json`.
+- Medidor una sola vez retorno 0, `/tmp/deepwork-installed-latency-r2-usage.json`,
+  resultado `incomplete` por aceptación personal pendiente. Ventana compartida
+  desde primera marca UTC 12:50:07Z, sin atribución individual ni ahorro inferido.
+  No se suman implementación/pruebas solapadas ni se inventa energía consumida.
+- Conservados rojos, perfiles y fixtures previos. Fallos provisionales del harness
+  (MainActor/target) y gesto sin cambio explicados en informe, sin ocultarlos.
+  No intervención sobre app activa, permisos, estado personal o servicios reales.
+  Informe: `docs/swift-migration/B3-LATENCY-REAL-INSTANCE.md`.

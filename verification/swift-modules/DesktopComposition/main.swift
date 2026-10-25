@@ -14,6 +14,7 @@ do {
         checks.append(["name": name, "passed": passed])
         if !passed { throw NSError(domain: name, code: 1) }
         }
+        try calendarLatencyChecks(root.appendingPathComponent("calendar-latency"), check)
         try latencyChecks(root.appendingPathComponent("latency"), check)
         if !CommandLine.arguments.contains("--latency-only") {
             try parityChecks(root.appendingPathComponent("parity"), check)

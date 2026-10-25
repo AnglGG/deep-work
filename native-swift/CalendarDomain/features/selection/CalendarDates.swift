@@ -2,9 +2,7 @@ import Foundation
 
 public enum CalendarDates {
     public static func parse(_ text: String) -> Date? {
-        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = iso.date(from: text) { return date }
-        iso.formatOptions = [.withInternetDateTime]; return iso.date(from: text)
+        CalendarDateParser.parse(text)
     }
     public static func same(_ left:String,_ right:String) -> Bool {
         guard let a=parse(left),let b=parse(right) else{return false}
@@ -33,5 +31,31 @@ public enum CalendarDates {
     static func valid(_ event: CalendarEvent) -> Bool {
         guard let start = parse(event.start), let end = parse(event.end) else { return false }
         return !event.eventID.isEmpty && !event.calendarID.isEmpty && !event.allDay && !event.cancelled && !event.declined && end > start
+    }
+}
+
+private enum CalendarDateParser {
+    static let lock = NSLock()
+    static let parsed: NSCache<NSString, NSDate> = {
+        let value = NSCache<NSString, NSDate>(); value.countLimit = 512
+        return value
+    }()
+    static let fractional: ISO8601DateFormatter = {
+        let value = ISO8601DateFormatter()
+        value.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return value
+    }()
+    static let whole: ISO8601DateFormatter = {
+        let value = ISO8601DateFormatter()
+        value.formatOptions = [.withInternetDateTime]
+        return value
+    }()
+    static func parse(_ text: String) -> Date? {
+        // Keep formatter setup out of repeated layout/preparation reads, without sharing mutable options.
+        lock.lock(); defer { lock.unlock() }
+        if let date = parsed.object(forKey: text as NSString) { return date as Date }
+        guard let date = fractional.date(from: text) ?? whole.date(from: text) else { return nil }
+        parsed.setObject(date as NSDate, forKey: text as NSString)
+        return date
     }
 }

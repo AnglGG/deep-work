@@ -10,7 +10,8 @@ let observer = NotificationCenter.default.addObserver(forName: NSApplication.did
     object: app, queue: nil) { _ in becameActive = true }
 do {
     try MainActor.assumeIsolated {
-        try visibleLatencyChecks(root) { name, passed in
+        let run = CommandLine.arguments.contains("--calendar-workload") ? visibleCalendarLatencyChecks : visibleLatencyChecks
+        try run(root) { name, passed in
             checks.append(["name": name, "passed": passed])
             if !passed { throw NSError(domain: name, code: 1) }
         }
