@@ -27,25 +27,14 @@ import NativeApp
         preparation.onPresentationChange = { [weak self] in self?.refresh() }
         session.onDurationChange = { runtime.calendar.detachDuration() }
         addSubview(session)
-        agenda.setExpanded(false)
-        agenda.onDisclosureChange = { [weak self] in
-            guard let self else { return }
-            refresh(); layoutSubtreeIfNeeded()
-            if agenda.isExpanded { session.revealContextFlow() }
-        }
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
-    func showAgenda() {
-        guard runtime.calendar.settings.enabled else { return }
-        agenda.setExpanded(!agenda.isExpanded); agenda.focusSummary()
-    }
     func refresh() {
         let enabled = runtime.calendar.settings.enabled
-        if !enabled && agenda.isExpanded { agenda.setExpanded(false) }
-        preparation.render(); agenda.render()
+        preparation.render()
         if !runtime.calendar.isSessionActive { contextHeight = enabled ? preparation.inlineHeight : 0 }
         session.setPreparationContext(preparation, height: contextHeight, hidden: runtime.calendar.isSessionActive)
-        session.setContextFlow(enabled ? agenda : nil, height: agenda.isExpanded ? 340 : 48)
+        session.setContextFlow(nil, height: 0)
         needsLayout = true
     }
     func synchronizeFocus() {
@@ -56,8 +45,8 @@ import NativeApp
         }
     }
     func appearance(_ dark: Bool) {
-        session.setAppearance(dark: dark); agenda.setDark(dark); preparation.setDark(dark)
+        session.setAppearance(dark: dark); preparation.setDark(dark)
     }
     override func layout() { super.layout(); session.frame = bounds; session.layoutSubtreeIfNeeded() }
-    override func cancelOperation(_ sender: Any?) { agenda.cancelOperation(sender) }
+    override func cancelOperation(_ sender: Any?) { window?.makeFirstResponder(nil) }
 }

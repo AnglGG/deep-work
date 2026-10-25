@@ -14,7 +14,7 @@ extension DesktopApplication {
         case .undo:
             if shell.destination == .calendar { try runtime.calendar.undo(); calendar.render() }
             else { history.undoLastChange() }
-        case .agenda: shell.navigate(.session); sessionContext.showAgenda()
+        case .agenda: shell.navigate(.calendar)
         default: try systemAction(action)
         }
     }

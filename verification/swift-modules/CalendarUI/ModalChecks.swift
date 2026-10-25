@@ -14,8 +14,16 @@ func modalChecks(_ screen: CalendarScreen, _ window: NSWindow, _ checks: Checks)
             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
         let target = screen.hitTest(point)
         target?.mouseDown(with: down)
-        target?.mouseUp(with: down)
+        let up = NSEvent.mouseEvent(with:.leftMouseUp,location:location,modifierFlags:[],timestamp:1.1,windowNumber:window.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:0)!
+        target?.mouseUp(with: up)
         try checks.check("Modal host blocks background and preserves draft", screen.editor === editor && editor.title.stringValue == "Draft preserved")
     }
-    screen.closeEditor()
+    editor.title.stringValue = ""; editor.save()
+    try checks.check("Validation error retains same draft and modal", screen.editor === editor && !editor.message.isEmpty)
+    let arrow = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:1,windowNumber:window.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:125)!
+    editor.keyDown(with:arrow)
+    try checks.check("Unhandled modal key stays inside editor responder chain", screen.editor === editor)
+    let escape = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:1,windowNumber:window.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:53)!
+    editor.keyDown(with:escape)
+    try checks.check("Escape closes draft and restores host focus", screen.editor == nil && window.firstResponder === screen)
 }

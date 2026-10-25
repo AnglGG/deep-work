@@ -10,13 +10,13 @@ final class CalendarEventControl:NSButton {
         target=self;action=#selector(open);isBordered=false
         let prefix=segment == nil ? "Previsto":"Realizado"
         setAccessibilityLabel(prefix+" · "+event.title+" · "+event.start+"–"+event.end)
-        toolTip=event.title;focusRingType = .exterior
+        toolTip=event.title + (segment?.source == "manual" ? " · Registro manual":"") + (segment?.plannedKey != nil ? " · Vinculado al plan":"");focusRingType = .exterior
     }
     required init?(coder:NSCoder){fatalError()}
     @objc func open(){screen?.openEditor(event,segment:segment)}
     var canEdit:Bool { segment.map{!$0.open} ?? event.ownedWithoutGuests }
     override func draw(_ dirtyRect:NSRect) {
-        guard let screen else{return};let style=screen.style, kind=screen.controller.workKind(event)
+        guard let screen else{return};let style=screen.style, kind=segment?.kind ?? screen.controller.workKind(event)
         let actual=segment != nil, readonly = !canEdit, filled = !actual && !readonly && kind=="deep"
         let background=actual ? style.soft:filled ? style.foreground:kind=="shallow" ? style.background:style.soft
         background.setFill();NSBezierPath(roundedRect:bounds,xRadius:4,yRadius:4).fill()
@@ -35,13 +35,14 @@ final class CalendarEventControl:NSButton {
         style.text(title, in: NSRect(x:6,y:titleY,width:bounds.width-12,height:min(32,bounds.height-titleY-3)),
             color:foreground,weight:.medium,wrap:true)
         if !compact,let segment {style.text(event.title+" · Tramo \(segment.index+1)",in:NSRect(x:6,y:bounds.height-19,width:bounds.width-12,height:17),size:11,color:foreground)}
-        if screen.controller.plans().first(where:{$0.key==event.planKey})?.outcome=="complete" || segment?.completed == true {
+        if screen.plansByKey[event.planKey]?.outcome=="complete" || segment?.completed == true {
             let mark=NSRect(x:bounds.width-22,y:bounds.height-21,width:16,height:16)
             if !actual {NSColor(red:0.83,green:0.96,blue:0.60,alpha:1).setFill();NSBezierPath(roundedRect:mark,xRadius:3,yRadius:3).fill()}
             NSColor(red:0.18,green:0.30,blue:0.06,alpha:1).setStroke()
             let check=NSBezierPath();check.move(to:NSPoint(x:mark.minX+3,y:mark.minY+8))
             check.line(to:NSPoint(x:mark.minX+7,y:mark.minY+12));check.line(to:NSPoint(x:mark.minX+14,y:mark.minY+4));check.lineWidth=1.5;check.stroke()
         }
+        if segment == nil, !compact, let plan = screen.plansByKey[event.planKey], plan.elapsedMs > 0 { style.text("Vinculado · "+CalendarFormat.duration(plan.elapsedMs),in:NSRect(x:6,y:bounds.height-19,width:bounds.width-28,height:17),size:11,color:foreground) }
         if canEdit {foreground.withAlphaComponent(0.5).setFill();NSRect(x:bounds.midX-8,y:bounds.height-5,width:16,height:2).fill()}
         if window?.firstResponder === self {foreground.setStroke();let ring=NSBezierPath(rect:bounds.insetBy(dx:3,dy:3));ring.lineWidth=2;ring.stroke()}
     }

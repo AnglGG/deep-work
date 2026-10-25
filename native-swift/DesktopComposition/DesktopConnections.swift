@@ -7,6 +7,7 @@ import SessionUI
 
 extension DesktopApplication {
     func connect() {
+        calendar.onStarted = { [weak self] in self?.shell.navigate(.session) }
         session.onPreparedObjective = { [weak runtime] in runtime?.calendar.preparedObjective($0) ?? $0 }
         session.onPreparedKindChange = { [weak runtime] kind in
             guard let calendar = runtime?.calendar, let event = calendar.preparedEvent else { return }
@@ -19,7 +20,7 @@ extension DesktopApplication {
             self?.shell.sessionPresentationChanged()
         }
         runtime.onChange = { [weak self] in self?.refresh() }
-        runtime.onError = { [weak self] in self?.shell.notify($0.localizedDescription) }
+        runtime.onError = { [weak self] in self?.calendar.reportError($0) }
         runtime.commands.sound = { [weak self] intent in
             guard let self else { return }
             let active = runtime.sessions.snapshot().active
@@ -32,7 +33,7 @@ extension DesktopApplication {
         shell.lifecycleSuspension = { [weak runtime] in try runtime?.commands.suspend() }
         shell.forceSoundPause = { [weak sound] in try sound?.forcePause() }
         shell.pollSound = { [weak self] in self?.sound.refresh(); self?.refreshSound() }
-        shell.shortcutsProtected = { [weak session] in session?.protectsShortcuts ?? false }
+        shell.shortcutsProtected = { [weak session, weak calendar] in (session?.protectsShortcuts ?? false) || (calendar?.isEditing ?? false) }
         shell.onForeground = { [weak self] in
             guard let self else { return }; runtime.calendar.handleChange(.foreground); try? runtime.replay()
         }

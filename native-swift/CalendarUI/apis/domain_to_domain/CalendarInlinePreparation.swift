@@ -5,13 +5,13 @@ extension CalendarPreparationView {
     public func useInlinePresentation() { inline = true; render(); needsLayout = true }
     public var inlineHeight: CGFloat {
         let focus: CGFloat = controller.preparedEvent == nil ? 0 : 28
-        return focus + (controller.overlappingEvent(minutes: controller.durationMinutes) == nil && !controller.canUndoOverlap && message.isEmpty ? 0 : 56)
+        return focus + (controller.overlappingEvent(minutes: controller.durationMinutes) == nil && previousMinutes == nil && !controller.canUndoOverlap && message.isEmpty ? 0 : 56)
     }
     func layoutInline() {
         let focus: CGFloat = controller.preparedEvent == nil ? 0 : 28
         controls[1].frame = NSRect(x: bounds.width - 28, y: 0, width: 28, height: 28)
-        controls[3].frame = NSRect(x: 0, y: focus + 24, width: 110, height: 28)
-        controls[4].frame = NSRect(x: 112, y: focus + 24, width: bounds.width - 112, height: 28)
+        controls[3].frame = NSRect(x: 0, y: focus + 24, width: 145, height: 28)
+        controls[4].frame = NSRect(x: 147, y: focus + 24, width: bounds.width - 147, height: 28)
         controls[5].frame = controls[4].frame
     }
     func drawInline() {
@@ -25,7 +25,9 @@ extension CalendarPreparationView {
         }
         if let event = controller.overlappingEvent(minutes: controller.durationMinutes) {
             let y: CGFloat = controller.preparedEvent == nil ? 4 : 32
-            style.text(message.isEmpty ? event.title : message,
+            let format = DateFormatter(); format.dateFormat = "HH:mm"
+            let context = "Antes de " + (CalendarDates.parse(event.start).map(format.string) ?? "—") + " · margen 5 min"
+            style.text(message.isEmpty ? context : message,
                 in: NSRect(x: 0, y: y, width: bounds.width, height: 20), size: 11, color: style.muted)
         } else if !message.isEmpty {
             style.text(message, in: NSRect(x: 0, y: controller.preparedEvent == nil ? 4 : 32,

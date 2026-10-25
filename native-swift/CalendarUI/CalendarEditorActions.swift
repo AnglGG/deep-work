@@ -12,15 +12,15 @@ extension CalendarEditor {
         guard let screen else{return}
         do {
             let a = CalendarDates.text(start.dateValue), b = CalendarDates.text(end.dateValue)
+            if let event, screen.selectedSegment == nil { try screen.controller.validateCurrent(event) }
             if manual {
-                guard let minutes = Double(effective.stringValue), minutes > 0 else { throw CalendarFailure.invalid("Indica los minutos efectivos.") }
+                guard let minutes = Double(effective.stringValue.replacingOccurrences(of:",",with:".")), minutes > 0 else { throw CalendarFailure.invalid("Indica los minutos efectivos.") }
                 try screen.controller.registerWork(id:registrationID,start:a,end:b,kind:["deep","shallow"][max(0,kind.indexOfSelectedItem)],title:title.stringValue,elapsedMs:minutes*60000)
             } else if let segment = screen.selectedSegment { try screen.controller.editSegment(segment,title:title.stringValue,start:a,end:b) }
             else if let event, event.ownedWithoutGuests, event.title != title.stringValue || event.start != a || event.end != b { _ = try screen.controller.edit(event,title:title.stringValue,start:a,end:b) }
             else if event == nil { _ = try screen.controller.create(title:title.stringValue,start:a,end:b,kind:["deep","shallow","personal","hidden"][max(0,kind.indexOfSelectedItem)]) }
             if let event, screen.selectedSegment == nil {
-                try screen.controller.updatePlan(event,priority:priority.state == .on,expectation:expectation.stringValue)
-                if !screen.controller.isSessionActive { try screen.controller.setKind(["deep","shallow","personal","hidden"][max(0,kind.indexOfSelectedItem)],event:event) }
+                try screen.controller.updatePlan(event,priority:priority.state == .on,expectation:expectation.stringValue,outcome:[nil,"complete","partial","missed"][max(0,outcome.indexOfSelectedItem)],clearOutcome:outcome.indexOfSelectedItem == 0,kind:screen.controller.isSessionActive ? nil:["deep","shallow","personal","hidden"][max(0,kind.indexOfSelectedItem)])
             }
             screen.closeEditor()
         } catch { message=error.localizedDescription; needsDisplay=true; screen.render() }
@@ -36,7 +36,10 @@ extension CalendarEditor {
     }
     func startBlock() {
         guard let screen, let event else{return}
-        do { try screen.onStart(screen.controller.prepareStart(event,fromSchedule:true)); screen.closeEditor() }
+        do {
+            guard title.stringValue == event.title, CalendarDates.same(CalendarDates.text(start.dateValue),event.start), CalendarDates.same(CalendarDates.text(end.dateValue),event.end),
+                  ["deep","shallow","personal","hidden"][max(0,kind.indexOfSelectedItem)] == screen.controller.workKind(event) else { throw CalendarFailure.invalid("Guarda los cambios antes de empezar el bloque.") }
+            try screen.onStart(screen.controller.prepareStart(event,fromSchedule:true)); screen.closeEditor(); screen.onStarted() }
         catch { message=error.localizedDescription; needsDisplay=true }
     }
     override func keyDown(with event: NSEvent) {

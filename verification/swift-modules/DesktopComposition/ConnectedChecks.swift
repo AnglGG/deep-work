@@ -5,6 +5,7 @@ import AppShell
 import Sessions
 import CalendarDomain
 import Progress
+import CalendarUI
 
 @MainActor func connectedChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -28,8 +29,8 @@ import Progress
         try check("Prepared plan stays inline beside actual session", !app.session.isHidden && find("Empezar bloque    ⌘ ↵", in: app.session) != nil)
         app.shell.perform(.agenda)
         try snapshot(app.shell.view, root.appendingPathComponent(dark ? "agenda-dark.png":"agenda-light.png"))
-        try check("Agenda keeps actual session in the scroll flow", !app.session.isHidden && find("Empezar este bloque", in: app.session) != nil)
-        app.shell.perform(.agenda)
+        try check("Calendar shortcut reveals blocks without duplicated Agenda", app.shell.destination == .calendar && descendants(app.session).allSatisfy { !($0 is CalendarAgendaView) })
+        app.shell.navigate(.session)
     }
     try typeObjectiveLocally(app, "Objetivo propio", check)
     app.session.refresh()

@@ -8,6 +8,10 @@ public final class CalendarScreen: NSView {
     let onStart: (PreparedCalendarStart) throws -> Void
     let scroll = NSScrollView(), timeline = CalendarTimeline()
     let sticky = CalendarStickyHeader()
+    let menuButton = NSPopUpButton()
+    public var onStarted: () -> Void = {}
+    var displayedPlans: [CalendarPlan] = []
+    var plansByKey: [String: CalendarPlan] = [:]
     var buttons: [String: CalendarButton] = [:]
     var editor: CalendarEditor?, chooser: CalendarChooser?
     var selected: CalendarEvent?, selectedSegment: CalendarSegmentEntry?
@@ -26,7 +30,7 @@ public final class CalendarScreen: NSView {
         self.controller = controller; style = CalendarStyle(dark: dark); self.onStart = onStart; self.presentationNow = presentationNow
         super.init(frame: NSRect(origin: .zero, size: size))
         timeline.screen = self; scroll.documentView = timeline; scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false; addSubview(scroll); sticky.screen = self; addSubview(sticky); buildControls(); render()
+        scroll.drawsBackground = false; addSubview(scroll); sticky.screen = self; addSubview(sticky); buildControls(); buildMenu(); render()
         setAccessibilityLabel("Calendario · Previsto y Realizado")
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -37,7 +41,7 @@ public final class CalendarScreen: NSView {
         buttons["week"]?.isHidden = !wide; buttons["day"]?.isHidden = !wide
         buttons["undo"]?.isEnabled = controller.canUndo
         buttons["new"]?.isEnabled = controller.settings.enabled && controller.schedule.status == "ready"
-        let plans = controller.plans()
+        let plans = controller.plans(); displayedPlans = plans; plansByKey = Dictionary(plans.map { ($0.key,$0) }, uniquingKeysWith: { a,_ in a })
         timeline.reload(plans: plans); layoutControls(plans: plans); needsDisplay = true
         let range = CalendarDates.text(controller.range.start)
         if range != lastRange {
@@ -46,6 +50,7 @@ public final class CalendarScreen: NSView {
         }
         if initialScrollPending && window != nil && !isHiddenOrHasHiddenAncestor { scrollToRange() }
     }
+    public var isEditing: Bool { editor != nil }
     public func pulse() { timeline.needsDisplay = true }
     func perform(_ work: () throws -> Void) {
         do { try work(); feedback = "" } catch { feedback = error.localizedDescription }
@@ -65,7 +70,11 @@ public final class CalendarScreen: NSView {
         scroll.reflectScrolledClipView(scroll.contentView); initialScrollPending = false
     }
     public override func keyDown(with event: NSEvent) {
-        if editor != nil { editor?.keyDown(with: event); return }
+        if let editor {
+            if event.keyCode == 53 { closeEditor() }
+            else if event.modifierFlags.contains(.command), event.keyCode == 36 { editor.save() }
+            return
+        }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "z" {
             perform { try controller.undo() }; return
         }

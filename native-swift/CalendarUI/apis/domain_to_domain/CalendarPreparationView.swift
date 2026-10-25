@@ -6,6 +6,7 @@ public final class CalendarPreparationView:NSView {
     let onDuration:(Int)->Void,onStart:(PreparedCalendarStart)throws->Void
     public var onPresentationChange: (() -> Void)?
     var inline = false
+    var previousMinutes: Int?, previousDisplayMinutes: Int?, previousDetached = false
     var moveCandidate:CalendarEvent?,moveTarget:Date?
     var controls:[CalendarButton]=[],confirmMove=false,message=""
     public override var isFlipped:Bool{true}
@@ -23,9 +24,10 @@ public final class CalendarPreparationView:NSView {
     required init?(coder:NSCoder){fatalError()}
     public func render(){
         controls[0].isEnabled=controller.preparedEvent != nil && !controller.isSessionActive
-        controls[3].isHidden=controller.overlappingEvent(minutes:controller.durationMinutes)==nil
-        controls[4].isHidden=controls[3].isHidden
-        if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event) { controls[3].title="Ajustar a \(minutes)" }
+        controls[3].isHidden=controller.overlappingEvent(minutes:controller.durationMinutes)==nil && previousMinutes == nil
+        controls[4].isHidden=controller.overlappingEvent(minutes:controller.durationMinutes)?.ownedWithoutGuests != true
+        if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event) { controls[3].title="Usar \(minutes) min" }
+        if previousMinutes != nil { controls[3].title = "Volver a \(previousDisplayMinutes ?? previousMinutes!) min" }
         controls[5].isHidden = !controller.canUndoOverlap
         if inline {
             for index in [0,2] { controls[index].isHidden = true }
@@ -41,11 +43,16 @@ public final class CalendarPreparationView:NSView {
             case 0:if let event=controller.preparedEvent{try onStart(controller.prepareStart(event))}
             case 1:controller.dismissPreparation()
             case 2:controller.detachDuration()
-            case 3:if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event){onDuration(minutes)}
+            case 3:
+                if let previousMinutes { self.previousMinutes = nil; onDuration(previousMinutes); if !previousDetached { controller.restorePreparedDuration() } }
+                else if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event){previousMinutes=controller.durationMinutes; previousDetached=controller.durationDetached
+                    previousDisplayMinutes = !previousDetached ? controller.preparedEvent.flatMap { controller.plannedMinutes($0) } ?? previousMinutes : previousMinutes
+                    onDuration(minutes)}
             case 4:
                 if !confirmMove,let event=controller.overlappingEvent(minutes:controller.durationMinutes){
                     moveCandidate=event;moveTarget=controller.followingStart(minutes:controller.durationMinutes)
-                    confirmMove=true;controls[4].title="Confirmar mover";message="Mover «"+event.title+"»: solo esta ocurrencia, misma duración."
+                    confirmMove=true;controls[4].title="Confirmar mover";let format=DateFormatter();format.dateFormat="HH:mm"
+                    message="Mover a "+format.string(from:moveTarget!)+" · solo esta ocurrencia."
                 }
                 else if let event=moveCandidate,let target=moveTarget{try controller.moveFollowing(event,to:target,confirmed:true);confirmMove=false;moveCandidate=nil;moveTarget=nil;controls[4].title="Mover siguiente";message="Evento movido."}
             case 5:try controller.undoMoveFollowing()

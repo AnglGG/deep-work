@@ -11,6 +11,8 @@ final class CalendarTimeline: NSView {
     func reload(plans supplied: [CalendarPlan]? = nil) {
         guard let screen else{return}
         let previous = nodes; nodes = []
+        var used = Set<ObjectIdentifier>()
+        let byID = Dictionary(grouping: previous, by: { $0.event.eventID })
         let controller=screen.controller, plans=supplied ?? controller.plans()
         var planned=plans.map(\.event)
         planned += controller.schedule.events.filter { event in !event.isSegment && !planned.contains(where:{$0.planKey==event.planKey}) }
@@ -24,8 +26,7 @@ final class CalendarTimeline: NSView {
             for (column,group) in groups.enumerated() {
                 for placed in CalendarLanes.layout(group.map(\.0)) {
                     let event=placed.event, segment=group.first{$0.0.eventID==event.eventID}?.1
-                    let node = previous.first { old in old.event == event && old.segment == segment
-                        && !nodes.contains { $0 === old } }
+                    let node = byID[event.eventID]?.first { old in old.event == event && old.segment == segment && !used.contains(ObjectIdentifier(old)) }
                         ?? CalendarEventControl(event:event,segment:segment,screen:screen)
                     let start=max(date,CalendarDates.parse(event.start) ?? date), finish=min(end,CalendarDates.parse(event.end) ?? end)
                     let minute=Calendar.current.dateComponents([.hour,.minute],from:start)
@@ -33,13 +34,13 @@ final class CalendarTimeline: NSView {
                     let columns:CGFloat=controller.week ? 1:2, unit=dayWidth/columns
                     node.frame=NSRect(x:42+CGFloat(day)*dayWidth+(CGFloat(column)+CGFloat(placed.lane)/CGFloat(placed.count))*unit+2,
                         y:y,width:unit/CGFloat(placed.count)-4,height:max(28,finish.timeIntervalSince(start)/3600*64))
-                    nodes.append(node)
+                    used.insert(ObjectIdentifier(node)); nodes.append(node)
                     if node.superview == nil { addSubview(node) }
                     node.needsDisplay = true
                 }
             }
         }
-        previous.filter { old in !nodes.contains { $0 === old } }.forEach { $0.removeFromSuperview() }
+        previous.filter { !used.contains(ObjectIdentifier($0)) }.forEach { $0.removeFromSuperview() }
         needsDisplay=true
     }
     override func draw(_ dirtyRect:NSRect) {

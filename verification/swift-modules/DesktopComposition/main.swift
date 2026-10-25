@@ -17,6 +17,7 @@ do {
         try calendarLatencyChecks(root.appendingPathComponent("calendar-latency"), check)
         try latencyChecks(root.appendingPathComponent("latency"), check)
         if !CommandLine.arguments.contains("--latency-only") {
+            try videoWorkChecks(root.appendingPathComponent("video153440"), check)
             try parityChecks(root.appendingPathComponent("parity"), check)
             try desktopChecks(root, check)
             try connectedChecks(root.appendingPathComponent("connected"), check)

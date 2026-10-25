@@ -45,11 +45,12 @@ import Sessions
         try check("Hidden History is not rebuilt on mode changes", originalRows.allSatisfy { $0.superview != nil })
         desktop.shell.navigate(.history); desktop.history.layoutSubtreeIfNeeded()
         let row = desktop.history.content.subviews.compactMap { $0 as? HistoryRow }.first!
-        host.window.makeFirstResponder(row.kindMenu)
+        let detail = row.subviews.first { $0.identifier?.rawValue.hasPrefix("details-") == true }!
+        host.window.makeFirstResponder(detail)
         let offset = NSPoint(x: 0, y: 350)
         desktop.history.scroll.contentView.scroll(to: offset)
         desktop.refresh()
-        try check("History refresh preserves focused row and scroll", host.window.firstResponder === row.kindMenu
+        try check("History refresh preserves focused row and scroll", host.window.firstResponder === detail
             && desktop.history.scroll.contentView.bounds.origin == offset && row.superview != nil)
         desktop.shell.navigate(.session)
         for title in ["50", "Empezar    ⌘ ↵", "Pausar", "Continuar", "Terminar", "Deshacer"] {

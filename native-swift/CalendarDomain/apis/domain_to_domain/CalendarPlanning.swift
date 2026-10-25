@@ -7,7 +7,7 @@ public struct CalendarPlan: Sendable {
 }
 extension CalendarController {
     public func updatePlan(_ event: CalendarEvent, priority: Bool? = nil, expectation: String? = nil,
-                           outcome: String? = nil, clearOutcome: Bool = false) throws {
+                           outcome: String? = nil, clearOutcome: Bool = false, kind: String? = nil) throws {
         guard CalendarDates.valid(event), !event.isSegment else { throw CalendarFailure.invalid("Este bloque no permite registrar un resultado.") }
         guard outcome == nil || ["complete", "partial", "missed"].contains(outcome!) else { throw CalendarFailure.invalid("Elige Completado, Parcial o No hecho.") }
         guard expectation == nil || expectation!.trimmingCharacters(in: .whitespacesAndNewlines).count <= 180 else {
@@ -22,11 +22,18 @@ extension CalendarController {
             value["reviewedAt"] = .string(CalendarDates.text(clock()))
         }
         plans[event.planKey] = .object(value)
-        try persist(SettingsPatch(["calendarPlans": .object(plans)]))
+        var patch: [String: StoredValue] = ["calendarPlans": .object(plans)]
+        if let kind {
+            guard ["deep","shallow","personal","hidden"].contains(kind), !isSessionActive else { throw CalendarFailure.invalid("No se puede cambiar este tipo durante una sesión.") }
+            var overrides = settings.overrides; overrides[overrideKey(event)] = kind
+            patch["calendarOverrides"] = .object(overrides.mapValues(StoredValue.string))
+        }
+        try persist(SettingsPatch(patch))
     }
     public func plans(in range: CalendarRange? = nil) -> [CalendarPlan] {
         let range = range ?? self.range
-        var events = Dictionary(schedule.events.filter { !$0.isSegment && CalendarDates.valid($0) }.map { ($0.planKey, $0) }, uniquingKeysWith: { a,_ in a })
+        let currentEvents = Dictionary(schedule.events.filter { !$0.isSegment && CalendarDates.valid($0) }.map { ($0.planKey, $0) }, uniquingKeysWith: { a,_ in a })
+        var events = currentEvents
         for value in settings.plans.values {
             if let raw = value.object["event"], let event = try? decoded(raw, as: CalendarEvent.self), events[event.planKey] == nil { events[event.planKey] = event }
         }
@@ -41,7 +48,7 @@ extension CalendarController {
             guard CalendarDates.valid(event), settings.visibleIDs.contains(event.calendarID), workKind(event) != "hidden",
                   let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > range.start, start < range.end else { return nil }
             let value = settings.plans[event.planKey]?.object ?? [:]
-            let current = schedule.events.first { $0.planKey == event.planKey }
+            let current = currentEvents[event.planKey]
             let changed = current.map { [$0.title, $0.start, $0.end] != [event.title, event.start, event.end] } ?? false
             return CalendarPlan(key: event.planKey, event: event, current: current, priority: value["priority"] == .bool(true),
                 expectation: value["expectation"]?.string ?? "", outcome: value["outcome"]?.string,
