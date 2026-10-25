@@ -1,7 +1,34 @@
 # Deep Work — mapa para agentes
 
-App macOS local (macOS 14+): AppKit aloja WKWebView; interfaz modular en
-`web/`, servida desde el bundle mediante `deepwork://app/`. Sin servidor web.
+App macOS local (macOS 14+) compuesta en Swift por `native-entry/main.swift` →
+`DesktopComposition` → `NativeApp` y los módulos de `native-swift/`. WebKit solo
+vive en SoundAdapter para el IFrame YouTube. `web/` y `native/App` se conservan
+como referencia de caracterización, fuera del paquete de producto.
+
+## Mapa Swift vigente
+
+- `NativeApp`: abre un CompatibleDocument; crea un SessionsAPI; Progress exporta
+  desde el mismo store. Su drainer serial reconcilia journal de Historial, confirma
+  el mismo ID y después permite synchronize. Outbox de sesión durable y versionado.
+- `DesktopComposition`: conecta capacidades públicas, vistas y lifecycle; no posee
+  registros. `AppShell` posee Timer/pulse; `Sessions.tick` posee checkpoints y cierre.
+  SessionScreen solo refresca presentación en el pulso compuesto.
+- `SessionUI`, `HistoryUI`, `CalendarUI`, `SoundUI` consumen sus interfaces; las reglas
+  permanecen en Sessions, Progress, CalendarDomain y SoundDomain. Los adapters
+  reales solo se construyen en DesktopProduction; fixtures inyectan externos fake.
+- Shell entrega bounds completos a Sesión/Calendario/Sonido, contenido reservado a
+  Historial. SoundPanel hosted no dibuja otro pie; Shell posee Música y dismiss.
+- Registro de compilación/consumidores/impacto: cada `module.json`,
+  `scripts/swift_registry.py` y `verification/swift_contracts.py`. APIs D2D y archivos
+  mantenidos ≤100 líneas. Solo composition puede importar proveedores directamente.
+- `swift-integration` prueba owners/documento/journals/crashes de verdad;
+  `swift-desktop` prueba el bundle Swift aislado con vistas reales y externos fake.
+  Las suites web son referencia legacy y no acreditan por sí solas la app Swift.
+- `zsh scripts/build.sh` empaqueta Swift y firma Apple Development FYT3CY62ZP;
+  `scripts/build_legacy_reference.sh` sirve exclusivamente al runner legacy.
+  Ningún paquete de producto copia web ni arranca WebBridge.
+
+El mapa siguiente documenta la referencia legacy para conservar sus pruebas.
 
 ## Dónde cambiar
 
@@ -63,7 +90,7 @@ acoplamientos explícitos; véase el mapa vigente al inicio de ARCHITECTURE.
 ## Comandos desde la raíz
 
 ```sh
-zsh scripts/build.sh                       # build completa y firma estable
+zsh scripts/build.sh                       # producto Swift completo y firma estable
 zsh scripts/build.sh --incremental         # solo si cambian entradas
 zsh scripts/check.sh --contracts           # dueños, estado, API, consumidores y pruebas
 zsh scripts/check.sh --quick               # feedback de los módulos cambiados frente a HEAD
@@ -74,6 +101,8 @@ zsh scripts/check.sh --snapshot build/task-baseline.json # una vez al empezar
 zsh scripts/check.sh --since build/task-baseline.json --dry-run # delta de la tarea
 zsh scripts/check.sh --base <ref> --dry-run # inspeccionar selección
 zsh scripts/check.sh --group youtube       # forzar grupo; conserva unitarias
+zsh scripts/verify.sh swift-integration swift-desktop # composición/persistencia y UI nativas
+zsh scripts/verify.sh swift-sound-adapter native-audio # audio real aislado silenciado
 zsh scripts/verify.sh --list
 zsh scripts/verify.sh youtube-shuffle --repeat 5 --jobs 1
 zsh scripts/verify.sh core calendar         # grupos concretos
