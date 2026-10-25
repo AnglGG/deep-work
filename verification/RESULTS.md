@@ -4789,3 +4789,105 @@ Codex observada. Solo registros locales; inferencias activas pueden faltar,
 sin inferir ahorro. Documentación/commit posteriores fuera de lectura. Sin
 retrabajo tras entregar observado todavía; sin limpieza de worktrees/runs/cadenas
 ni cambios en build/verified, build/installed-* o checkout raíz.
+
+## Vídeo 19:45 — 25/10/2026
+
+Inicio `2026-10-25T18:50:51Z`; Sol implementa y mide el cierre. Binding T3
+`t3/implement-video-feedback`, worktree `t3-46a83f13`, base exacta
+`9f1363bdc7194b516ad312a8f994e0b063b0f112`, inicialmente limpio. Sin delegación,
+instalación, push ni acceso al estado personal. AGENTS ajeno no modificado.
+
+Checklist íntegro (audio ASR español mono 16 kHz, no escucha directa; vídeo
+128,05 s/audio 128,618667 s/contenedor 128,708563 s):
+
+| Tiempo | Petición → aceptación y dueño | Resultado |
+|---|---|---|
+| 0–39 s | Selectores fluidos → una cápsula, continuidad/retarget sin reinicio por refresh/pulse, Reduce Motion; SessionUI | Presión del destino sin segunda cápsula; raster y secuencia temporal Core Animation ocultos |
+| 39–69 s | Música clara y clics interiores → fuente/biblioteca/reproducción separadas, acciones sin solape, interior no cierra/exterior y Escape sí, foco/scroll; SoundUI/Shell | Panel 320 pt, reproducción interior, filas completas seleccionables, recuperación propia, ventanas 560/490/420 claras/oscuras |
+| 69–89 s | Quitar azul accidental → tarjeta única con foco monocromo, editor nativo editable/seleccionable sin azul; CalendarUI | Clic local sobre texto abre detalle; selección/cursor/foco neutros, borrador/selección conservados al refrescar y cambiar tema/campo |
+| 89–110 s | Hundimiento Empezar → presión reversible, salir cancela, teclado una acción sin demora; SessionUI | 2 % + 1 pt, retorno exacto, cancelación AppKit por arrastre fuera, Reduce Motion sin compresión; atajo real conservado |
+| 110–128,05 s | Cierre sin otra petición | Revisado con contactos cronológicos |
+
+Material privado, sin subir ni versionar: `/tmp/deepwork-video-194512-review/`:
+`audio.wav`, `transcript.txt/srt`, contactos 01–03 cada cuatro segundos y detalle
+01–04 cada segundo entre 38–89 s. Las referencias ambiguas «esto» se resolvieron
+por cursor/imagen: ambos selectores, panel Música y tarjeta de Calendario; no notch.
+La selección legítima de texto se conserva. Arquitectura/API/persistencia y motores
+sin cambio; Surface absorbe padding, Shell conserva dismiss; no nuevos módulos.
+
+Primer recorrido: regresión de cápsula roja en `20261025-185331-446875-333324c1`;
+Sesión verde 252 checks en `185559-669785-a5f9d641` tras corrección. La primera
+cancelación sintética se bloqueó por timestamps fuera de orden (run `185430`);
+se muestreó y terminó solo su PID aislado. Corregido el fixture, arrastre/cancelación
+pasan. Calendario reprodujo ring azul, después selección inicial azul: los colores
+se aplican en la celda al recibir el field editor, además de al editar. Hubo errores
+de fixture (coordenadas de hitTest y SoundController frente a SoundPanel), conservados
+en sus logs. El primer compacto error+undo agotaba la lista; se corrigió geometría,
+sin relajar la assertion previa de biblioteca completa en la composición.
+
+Dirigidas `verify.sh`: `190210-943808-156f3d83` Sesión 344 checks; `190409-758486-c2311284`
+SessionUI 53. `190511-122060-e04e42d2`: CalendarUI 103 + SoundUI 894 + Desktop 491,
+verde 1488/76,17 s. Se revisaron PNG de panel/biblioteca/loading/error/undo/edición,
+y calendario/editor claro/oscuro, normal/compacto; matriz compuesta también 490 pt.
+Timeline `190210/.../swift-session-features/*-selection-timeline.json`: posiciones
+intermedias opacas, refresh/pulse/layout sin salto, inversión desde presentación y
+Reduce Motion. Medida compuesta 100/1000 registros: handler 16,568–75,979 ms,
+layout 0,129–0,173 ms y raster 19,622–27,281 ms; no mide GPU ni acredita 60 fps.
+
+Contraste posterior: las capturas compuestas tenían scroll deliberado de 70 pt.
+Apertura limpia con scroll 0 confirma fila inicial íntegra en cuatro variantes;
+evidencia privada `followup/results/*-sound-clean.png`. No cambió producto por ello.
+El harness dirigido contra dylibs existentes detectó selección del tema anterior
+al cambiar claro/oscuro con foco retenido; pasar a otro campo ya se corregía.
+Se añadió actualización por cambio de apariencia y regresión persistente. Ese ajuste
+invalida CalendarUI/Desktop/unit, no los verdes independientes de Sesión/SoundUI.
+`check.sh --group unit` previo: `190639-661761-9984bfcd`, 233 checks/72,75 s, verde
+antes de dicho ajuste. Detalle final de gate, build, medición y conservación abajo.
+
+Contraste final del editor: el callback de apariencia aislado no bastaba;
+se usan colores dinámicos, conservando el field editor nativo. Un fixture aún
+pendiente de su primer layout reseleccionaba todo al colocarse; se estabilizó ese
+layout antes de probar cambios de tema, sin modificar producto por el fixture.
+Fallos conservados en runs `190910`, `191104` y `191201`; CalendarUI final verde
+`20261025-191241-043679-6a744509` (107/15,89 s). Contraste compuesto dirigido con
+las dylibs finales de CalendarUI y el resto vigente: 20/20 en cuatro variantes,
+`/tmp/deepwork-video-194512-review/followup/results-final/checks.json` y PNG limpios.
+No propagación de colores obsoletos al cambiar tema/campo, sin ventana visible.
+Desktop verde conservado de `190910-796648-d7c259f9` (491/63,20 s), aplicable según
+el selector; no se repitieron globals por el contraste. Sesión/SoundUI siguen vigentes.
+
+Revisión propia de diff/render/interacciones según Impeccable animate, polish,
+craft-floor y auditoría técnica nativa; critique en un solo contexto por prohibición
+expresa de delegar, sin atribuir revisión independiente. Detector web no aplicable
+a AppKit. HIG local: motion, focus-and-selection y text-fields. Identidad y materiales
+conservados; no se ejecuta init sobre PRODUCT histórico fuera del encargo.
+
+Cierre: `check.sh --group unit` sobre entradas finales, run
+`20261025-191323-093966-52665a31`, 233 checks/54,41 s, retorno 0.
+Revisión registrada `build/reviews/video194512-final.json`, con PNG actuales de
+Calendario, Música error+undo y composición compacta. `zsh scripts/build.sh`,
+retorno 0; `codesign --verify --deep --strict`, retorno 0, identidad FYT3CY62ZP,
+Team `P8S62G64UF`, ID `local.angel.deepwork`; 23 archivos/15 dylibs.
+Manifiesto exacto `build/video194512-product.json`; fuente de producto `197d747`.
+Fingerprint binario `8571c90ae1fe195d3f335717374e5fed8d34c66d6f50cbaea6bbe93492558882`.
+
+Puerta `zsh scripts/check.sh` SIN flags: retorno 0, run
+`20261025-191517-134843-11a47aa3`, 233 checks/54,92 s; ejecuta unit y conserva
+44 grupos verdes por contenido/entorno. `delivery.json`: `deliveryReady:true`,
+45 grupos/672 inputs; summary `sourcesUnchanged:true`, `snapshotUnchanged:true`.
+Dos enlaces a runs originales conservan la cadena anterior, sin copiar ni alterar
+verdes. No completa adicional. Diff revisado y fuentes/manifiesto actuales coinciden;
+los módulos de producción afectados siguen ≤100 líneas por archivo.
+
+Medidor local único: `/tmp/deepwork-video194512-usage.json`, inicio arriba y cierre
+al generar el informe. Ventana compartida con coordinador, sin atribución individual
+ni suma de consumos solapados. No se midió implementación/pruebas como fases disjuntas;
+los tiempos citados son del runner, no se suman como duración del encargo.
+Limpieza: no se borró nada, 0 bytes liberados; se conservan todos los runs/fallos,
+backups, la cadena original y las tres últimas ejecuciones. App instalada intacta.
+No se acredita aceptación personal, vibración física, reproducción audible/YouTube
+real, EventKit personal, VoiceOver real ni frames GPU. Los servicios no cambiaron.
+
+| Alcance | Orientación | Primer flujo | Runner de entrega | Repeticiones y motivo | Retrabajo tras entrega |
+|---|---|---|---|---|---|
+| Vídeo 19:45, cuatro bloques AppKit | ASR completo y contactos cronológicos; patrones vigentes | Sesión/cancelación verde en 185559 | 54,92 s, unit + 44 grupos reutilizados | Dirigidas por reproducción/corrección y fixtures; contraste de tema invalidó CalendarUI/unit. Ver runs arriba, sin repetir verdes independientes | No observado al cerrar; aceptación personal pendiente |

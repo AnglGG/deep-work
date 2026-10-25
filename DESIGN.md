@@ -569,3 +569,17 @@ la transición y reabrir cancela el cierre anterior. Sin cambios a su geometría
 Fuente: vídeo nuevo completo de 450,667 s, decisiones autorizadas del coordinador
 y petición R34 de Ángel. Evidencia, conservación y límites físicos en
 `docs/ARCHITECTURE.md`.
+
+### Vídeo 19:45 — interacción y claridad, 25/10/2026
+
+Refinamiento autorizado en modo Operate. Los selectores conservan una sola cápsula:
+la presión del destino no dibuja otra superficie. Empezar se comprime un 2 % y
+baja un punto mientras se pulsa; arrastrar fuera cancela, y Reduce Motion conserva
+el tinte sin desplazamiento. No se espera al feedback para ejecutar la acción.
+Música reutiliza sus controles en un panel de 320 puntos: Fuente, Biblioteca y
+reproducción separadas; reproducción/pausa interior, acciones de recuperación en
+su propia fila y biblioteca con scroll. Sus huecos interiores no cierran el panel.
+Calendario conserva edición y selección nativas con foco/selección monocromos,
+actualizados también al cambiar tema sin abandonar el campo; la tarjeta usa solo
+su indicador de foco dibujado. Fuente: vídeo completo de 128,05 s, ASR local y
+contraste del coordinador; sin nueva dirección visual ni cambios de motores.
