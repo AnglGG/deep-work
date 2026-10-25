@@ -66,7 +66,7 @@ extension HistoryScreen {
     func remove(_ id: String) {
         if perform({ receipt = try commands.delete(id: id) }) {
             message = "Sesión eliminada."
-            notice(message, { [weak self] in self?.undoLastChange() }); refresh()
+            notice(message, { [weak self] in self?.undoLastChange() }, .information); refresh()
         }
         if let undo = content.subviews.first(where: { $0.identifier?.rawValue == "history-undo" }) {
             undo.scrollToVisible(undo.bounds); window?.makeFirstResponder(undo)
@@ -75,6 +75,6 @@ extension HistoryScreen {
     public func undoLastChange() { undo() }
     func undo() {
         guard let receipt else { return }
-        if perform({ _ = try commands.undo(receipt); self.receipt = nil }) { notice("Deshecho.", nil) }
+        if perform({ _ = try commands.undo(receipt); self.receipt = nil }) { notice("Deshecho.", nil, .information) }
     }
 }

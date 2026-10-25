@@ -32,7 +32,7 @@ extension CalendarScreen {
         timeline.frame.size = NSSize(width:scroll.contentSize.width,height:max(1586,timeline.nodes.map { $0.frame.maxY }.max() ?? 0))
         sticky.frame = NSRect(x:scroll.frame.minX+42,y:scroll.frame.minY,width:scroll.frame.width-42,height:controller.week ? 28:50)
         sticky.needsDisplay = true
-        editor?.frame = NSRect(x:(w-min(360,w-40))/2,y:top+8,width:min(360,w-40),height:min(470,bounds.height-top-footer-8))
+        editor?.frame = NSRect(x:(w-min(360,w-40))/2,y:top+8,width:min(360,w-40),height:min(470,bounds.height-top-(bounds.height < 580 ? 48:56)-8))
         chooser?.frame = NSRect(x:max(20,w-300),y:top+34,width:276,height:min(340,bounds.height-top-footer-44))
     }
     override public func draw(_ dirtyRect: NSRect) {

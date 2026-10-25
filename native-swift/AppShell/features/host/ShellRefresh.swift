@@ -31,8 +31,8 @@ extension ShellHost {
         if render { view.needsLayout = true; view.needsDisplay = true }
         reconcilePulse()
     }
-    public func notify(_ text: String) {
-        noticeDeadline = nil; undoAction = nil
+    public func notify(_ text: String, expiresAfter seconds: Double? = nil) {
+        noticeDeadline = seconds.map { clock.now + $0 * 1000 }; undoAction = nil
         view.notice.stringValue = text; view.undoButton.isHidden = true; view.needsLayout = true
         reconcilePulse()
     }

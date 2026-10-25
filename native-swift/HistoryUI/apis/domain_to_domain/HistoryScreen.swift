@@ -6,7 +6,7 @@ public final class HistoryScreen: NSView {
     let progress: HistoryProgress
     let exportDestination: (any HistoryExportDestination)?
     let changed: () -> Void
-    let notice: (String, (() -> Void)?) -> Void
+    let notice: (String, (() -> Void)?, HistoryNoticeKind) -> Void
     let transparent: Bool
     let calendarOptions: (() -> NSView)?
     let scroll = NSScrollView()
@@ -25,7 +25,7 @@ public final class HistoryScreen: NSView {
     public init(reading: any HistoryReading, commands: any HistoryCommands, progress: HistoryProgress,
                 dark: Bool = false, exportDestination: (any HistoryExportDestination)? = nil,
                 calendarOptions: (() -> NSView)? = nil, transparent: Bool = false,
-                notice: @escaping (String, (() -> Void)?) -> Void = { _, _ in }, changed: @escaping () -> Void = {}) {
+                notice: @escaping (String, (() -> Void)?, HistoryNoticeKind) -> Void = { _, _, _ in }, changed: @escaping () -> Void = {}) {
         self.reading = reading; self.commands = commands; self.progress = progress; self.dark = dark
         self.exportDestination = exportDestination; self.calendarOptions = calendarOptions; self.changed = changed
         self.notice = notice; self.transparent = transparent
@@ -61,7 +61,7 @@ public final class HistoryScreen: NSView {
         do { try action(); message = ""; changed(); refresh(); restoreFocus(); return true }
         catch {
             message = "No se ha podido guardar. Mantén la app abierta."
-            notice(message, nil); refresh(); restoreFocus(); return false
+            notice(message, nil, .error); refresh(); restoreFocus(); return false
         }
     }
     public override func layout() {

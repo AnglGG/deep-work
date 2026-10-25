@@ -42,7 +42,7 @@ import Progress
         let notices = DesktopHistoryNotices()
         history = HistoryScreen(reading: runtime.sessions, commands: runtime.history, progress: runtime.progress,
             exportDestination: exportDestination, calendarOptions: { [weak calendar] in calendar?.settingsView() ?? NSView() },
-            transparent: true, notice: { notices.show($0, undo: $1) })
+            transparent: true, notice: { notices.show($0, undo: $1, kind: $2) })
         soundPanel = SoundPanel(controller: sound, importFiles: importFiles)
         soundPanel.externallyHosted = true
         let slots = ShellSlots(session: ShellContent(view: sessionContext, refresh: { [weak session] in session?.refresh() },

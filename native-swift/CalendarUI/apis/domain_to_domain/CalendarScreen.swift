@@ -10,6 +10,7 @@ public final class CalendarScreen: NSView {
     let sticky = CalendarStickyHeader()
     let menuButton = NSPopUpButton()
     public var onStarted: () -> Void = {}
+    public var onRefresh: () throws -> Void = {}
     var displayedPlans: [CalendarPlan] = []
     var plansByKey: [String: CalendarPlan] = [:]
     var buttons: [String: CalendarButton] = [:]

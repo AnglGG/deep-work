@@ -44,9 +44,14 @@ import AppShell
         try check(name+" modal rejects navigation shortcut", !app.shell.handleKey(navKey,editingText:true) && app.shell.destination == .calendar)
         app.shell.navigate(.session)
         try check(name+" menu navigation cannot hide a live draft", app.shell.destination == .calendar && calendar.editor === editor)
+        service.fails = true
         clickLocally(editor.controls[0]); app.shell.view.layoutSubtreeIfNeeded()
         try check(name+" native manual save reaches single durable owner", calendar.editor == nil && runtime.sessions.records().count == 1 && runtime.sessions.records()[0].kind == "shallow")
         try check(name+" lane and progress consume effective time", runtime.calendar.segments.first?.elapsedMs == 1200000 && (try runtime.progress.snapshot()).totalMs == 1200000)
+        try check(name+" failed external sync keeps one durable local record and contextual error", runtime.sessions.records().count == 1 && !calendar.feedback.isEmpty && service.events.isEmpty)
+        service.fails = false
+        calendar.menuAction(calendar.menuButton.menu!.items.first { $0.representedObject as? String == "refresh" }!)
+        try check(name+" explicit refresh retries through drainer without duplicate records", service.events.count == 1 && runtime.sessions.records().count == 1 && calendar.feedback.isEmpty && runtime.calendar.syncError.isEmpty && (try runtime.document.historyJournal().pendingHistoryMutations()).isEmpty)
         let id = runtime.sessions.records()[0].id
         calendar.registerWork(); let overlap = calendar.editor!
         overlap.title.stringValue = "Overlapping entry"; overlap.start.dateValue = editor.start.dateValue; overlap.end.dateValue = editor.end.dateValue; overlap.effective.stringValue = "20"
@@ -67,6 +72,11 @@ import AppShell
         let background = NSEvent.mouseEvent(with:.leftMouseDown,location:app.session.convert(NSPoint(x:8,y:100),to:nil),modifierFlags:[],timestamp:1,windowNumber:host.window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
         app.session.mouseDown(with:background)
         try check(name+" background blur preserves objective and ends selection", app.session.objective.stringValue == "Objetivo que se conserva" && app.session.objective.currentEditor() == nil)
+        clock.now += 9000; app.shell.pulse(); app.shell.view.layoutSubtreeIfNeeded()
+        try check(name+" success confirmations expire and release Music", find("♪ Música      ⌄",in:app.shell.view)?.isHidden == false)
+        app.shell.notify("Durable fixture error"); clock.now += 4000; app.shell.pulse(); app.shell.view.layoutSubtreeIfNeeded()
+        try check(name+" durable errors do not expire with success notices", find("♪ Música      ⌄",in:app.shell.view)?.isHidden == true)
+        app.shell.notify(""); app.shell.view.layoutSubtreeIfNeeded()
         try snapshot(app.shell.view,root.appendingPathComponent(name+"-session.png"))
         try check(name+" matrix stays hidden and inactive", !host.window.isVisible && !NSApp.isActive)
     }}

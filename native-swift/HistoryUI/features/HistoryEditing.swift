@@ -29,7 +29,7 @@ extension HistoryScreen {
             receipt = try commands.edit(id: editor.record.id, patch: HistoryPatch(objective: editor.objective.stringValue,
                 note: editor.note.stringValue, kind: editor.kind.indexOfSelectedItem == 1 ? "shallow" : "deep",
                 elapsedMs: editor.record.segments == nil ? minutes * 60000 : nil), expected: editor.record)
-            changed(); notice("Guardado", { [weak self] in self?.undoLastChange() }); closeEditor()
+            changed(); notice("Guardado", { [weak self] in self?.undoLastChange() }, .information); closeEditor()
         } catch { editor.error.stringValue = "No se ha podido guardar. Inténtalo de nuevo." }
     }
 }

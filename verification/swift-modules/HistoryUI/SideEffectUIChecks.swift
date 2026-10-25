@@ -15,7 +15,7 @@ func sideEffectUIChecks(_ root: URL, _ checks: Checks) throws {
     var notice = "", hostUndo: (() -> Void)?, changes = 0
     let screen = HistoryScreen(reading: sessions, commands: commands, progress: progress,
         exportDestination: DirectoryProgressExport(directory: blocked),
-        notice: { text, undo in notice = text; hostUndo = undo }, changed: { changes += 1 })
+        notice: { text, undo, _ in notice = text; hostUndo = undo }, changed: { changes += 1 })
     let window = NSWindow(contentRect: screen.bounds, styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false; window.contentView = screen; screen.layoutSubtreeIfNeeded()
     try click(screen, "history-options")
@@ -44,7 +44,7 @@ func sideEffectUIChecks(_ root: URL, _ checks: Checks) throws {
     notice = ""
     let missingPort = HistoryScreen(reading: sessions, commands: commands,
         progress: ProgressController(reading: sessions, storage: settings),
-        exportDestination: DirectoryProgressExport(directory: directory), notice: { text, _ in notice = text })
+        exportDestination: DirectoryProgressExport(directory: directory), notice: { text, _, _ in notice = text })
     window.contentView = missingPort; missingPort.layoutSubtreeIfNeeded()
     try click(missingPort, "history-options"); try click(missingPort, "history-export")
     try checks.expect("Missing export port reports failure without partial success", !notice.isEmpty && !FileManager.default.fileExists(atPath: directory.appendingPathComponent("deep-work.json").path))

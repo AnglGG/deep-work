@@ -8,15 +8,16 @@ final class Clock: SessionClock { var now = 1792843200000.0 }
 final class CalendarServiceFake: CalendarService {
     var permission = CalendarPermission.fullAccess
     var onChange: (CalendarChange) -> Void = { _ in }
-    var events: [CalendarEvent] = []
+    var events: [CalendarEvent] = [], fails = false
     func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { completion(permission) }
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo")] }
     func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] { events }
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+        if fails { throw CocoaError(.fileWriteUnknown) }
         var value = fields; value.eventID = expected?.eventID ?? UUID().uuidString
         events.removeAll { $0.eventID == value.eventID }; events.append(value); return value
     }
-    func delete(_ expected: CalendarEvent) throws { events.removeAll { $0.eventID == expected.eventID } }
+    func delete(_ expected: CalendarEvent) throws { if fails { throw CocoaError(.fileWriteUnknown) }; events.removeAll { $0.eventID == expected.eventID } }
 }
 @MainActor final class Engine: SoundEngine {
     var snapshot = SoundPlayback()
