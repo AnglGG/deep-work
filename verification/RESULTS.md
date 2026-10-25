@@ -4232,3 +4232,29 @@ Ventana compartida: dos sesiones Codex y una Claude; no atribuye consumo individ
 ni permite sumar ventanas solapadas. Solo registros locales; inferencias activas
 pueden faltar y caché/tokens no equivalen a cuota. Documentación/commit de cierre
 posteriores a esa lectura no se vuelven a medir.
+
+## 2026-10-25 — B3 conservación final, sin repetir verificación
+
+- Base `8f0c7f87c7faa93cbb02a23b7fa3096b6d3e5096`; binding T3 confirmado
+  `t3-15d1fe0d` / `t3/b3-retention-cleanup`. Solo documentación y mantenimiento.
+- Sin builds/tests/instalaciones activos en `ps`; solo este hijo activo en T3.
+  Inventario local de 34 checkouts; raíz y dos worktrees sucios excluidos.
+- Retirado únicamente `/tmp/deepwork-b3-agents-193b0f4.md`: 16.990 bytes lógicos,
+  20.480 asignados, copia exacta de `193b0f4:AGENTS.md`; solo referencias de
+  inventario, `lsof` retorno 1 sin procesos. `unlink` explícito, retorno 0.
+  Ningún run, compilación, reporte ni worktree retirado por falta de prueba de
+  prescindibilidad. Manifiesto nuevo 9.349.022 bytes: no hay ahorro neto acreditado.
+- Auditoría hash antes/después, retornos 0, 28,75 s + 21,76 s secuenciales;
+  comparación retorno 0. 12.102 archivos seguidos, nueve no seguidos y 93.109
+  entradas de evidencia sin cambios; 612 hashes del recibo iguales en los tres
+  checkouts relevantes. Firmas estrictas de instalada/final, retornos 0 antes/después.
+  El orden de logs internos de codesign varió; identidades, contenido y hashes iguales.
+- Recibo final de `t3-38c5b9e1/verification/runtime/20261025-104339-594581-a49a7284`
+  intacto: `deliveryReady:true`, 41 referencias existentes y summary con
+  `passed/snapshotUnchanged/sourcesUnchanged:true`. No suite ni build nuevos.
+- Detalle: `docs/swift-migration/B3-RETENTION.md`; manifiesto local
+  `build/b3-retention/retention-manifest.json.gz`. AGENTS raíz (23 líneas ajenas)
+  intacto; sin instalación, datos personales, apertura, sonido ni entrada global.
+- Medidor UNA vez, retorno 0, `passed`, `/tmp/deepwork-b3-retention-usage.json`;
+  UTC 10:55:52Z–11:00:29Z. Ventana compartida Codex/Claude, sin atribución individual.
+  Documentación y commit posteriores quedan fuera de esa lectura.
