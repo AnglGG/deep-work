@@ -5145,6 +5145,25 @@ Medidor único rc0: `/tmp/deepwork-sonnet-sound-ux-usage.json`, 2026-10-25T21:31
 2026-10-25T22:58:06Z. Ventana compartida con otros trabajos: sin atribución individual
 ni ahorro causal. Impeccable: CONTEXT_STALE (PRODUCT.md legado), no actuado.
 
+Cierre real (tarea de cierre, 25/10/2026 ~23:00Z): el proceso de la tarea anterior
+terminó solo y dejó `d8901fe`; no se relanzó ningún gate. Comprobado: sin procesos
+vivos y fuentes de `build/source-manifest.json` iguales a las actuales. Al coincidir con
+su remate, una reconstrucción propia (`scripts/build.sh` rc0) volvió a firmar `build/Deep Work.app`:
+mismos tamaños y mismo CDHash `9844e4af27803edfed68fd5fe717e66c884d89bc`, pero otros
+hashes de archivo (firma embebida). Vigente: `build/sound-anchored-final-product-manifest.json`
+(23 archivos, bundle SHA256 `bbcf1ef7e48e12d5925226d43abf0a54077f39cbfca04d2311a4bc72f6d8ea41`,
+codesign deep/strict rc0, FYT3CY62ZP, Team P8S62G64UF, local.angel.deepwork, fuente `59f8452`);
+el SHA `52fbebfc…` anterior describe el bundle previo a esa refirma y ya no coincide con disco.
+Ruido y Música no tenían captura compuesta: `SoundHostingChecks` ahora guarda
+`sound-hosting/{light,dark}-{420,490,560}-{noise,music}.png` (solo test; `swift-desktop`
+571 checks, run 20261025-225957-417779-9abe4464; `unit` repetido por la entrada nueva, run
+20261025-230109-914278-c7f54c6b, y `check.sh` entrega por impacto deliveryReady true, 687 entradas,
+45 grupos: solo `unit` ejecutado). La revisión registrada es anterior a esa entrada de test;
+no se volvió a registrar. PNG compuestos revisados: Silencio/Ruido/Música en ese run
+y YouTube en `20261025-224333-188052-9ef9e540/swift-desktop/video194512/*-sound-library.png`:
+panel anclado bajo la cabecera con flecha al botón, sin volumen ni estado en Silencio.
+Medidor del tramo de cierre (sin solapar el anterior): `/tmp/deepwork-sonnet-sound-ux-closure-usage.json`.
+
 
 ## Calendario global, caducidad notch y retirada de solapes — 25/10/2026
 

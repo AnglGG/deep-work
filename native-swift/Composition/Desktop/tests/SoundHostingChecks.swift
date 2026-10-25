@@ -17,6 +17,11 @@ import AppShell
         let music = find("♪ Música      ⌄", in: app.shell.view)!
         music.performClick(nil)
         let panel = app.soundPanel
+        for (index, source) in [(0, "noise"), (3, "music")] {
+            panel.choices[index].performClick(nil)
+            app.shell.view.layoutSubtreeIfNeeded()
+            try snapshot(app.shell.view, root.appendingPathComponent("\(name)-\(source).png"))
+        }
         panel.choices[5].performClick(nil)
         app.shell.view.layoutSubtreeIfNeeded()
         try snapshot(app.shell.view, root.appendingPathComponent(name + "-silence.png"))
