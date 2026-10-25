@@ -5,6 +5,14 @@ import CalendarDomain
 
 func manualChecks(_ root: URL) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let localRoot = root.appendingPathComponent("local-only")
+    try FileManager.default.createDirectory(at:localRoot,withIntermediateDirectories:true)
+    let localClock = Clock(), localService = Service(localRoot)
+    let local = try NativeRuntime(directory:localRoot.appendingPathComponent("state"),clock:localClock,service:localService)
+    let past = Date(timeIntervalSince1970:localClock.now/1000-86400)
+    try local.calendar.registerWork(id:"local-manual",start:CalendarDates.text(past.addingTimeInterval(-1800)),end:CalendarDates.text(past),kind:"shallow",title:"Local past work",elapsedMs:600000)
+    try expect("Manual work without Calendar connection remains visible locally", local.calendar.segments.count == 1 && localService.events.isEmpty)
+    try expect("Registering another local date reveals its calendar range", Calendar.current.isDate(local.calendar.range.start,inSameDayAs:past.addingTimeInterval(-1800)))
     let clock = Clock(), service = Service(root), app = try configured(root, clock, service)
     let a = CalendarDates.text(Date(timeIntervalSince1970: clock.now/1000-7200))
     let b = CalendarDates.text(Date(timeIntervalSince1970: clock.now/1000-3600))
@@ -25,6 +33,15 @@ func manualChecks(_ root: URL) throws {
     let personal = try app.calendar.create(title:"Personal activity",start:a,end:b,kind:"personal")
     try app.calendar.updatePlan(personal,outcome:"complete")
     try expect("Non-work completion never creates work", app.sessions.records().isEmpty && app.calendar.workKind(personal) == "personal" && app.calendar.priorityProgress.total == 0)
+    try app.commands.start(objective:"Active session stays intact")
+    let active = app.sessions.snapshot().active!
+    let future = CalendarDates.text(Date(timeIntervalSince1970:clock.now/1000+3600))
+    let futureEnd = CalendarDates.text(Date(timeIntervalSince1970:clock.now/1000+5400))
+    let newPlan = try app.calendar.create(title:"New unrelated plan",start:future,end:futureEnd,kind:"shallow")
+    try expect("New classified plan does not alter active session", app.calendar.workKind(newPlan) == "shallow" && app.sessions.snapshot().active?.id == active.id && app.sessions.snapshot().active?.kind == active.kind)
+    try app.calendar.registerWork(id:"manual-while-active",start:a,end:b,kind:"shallow",title:"Past work during active session",elapsedMs:600000)
+    try expect("Nonoverlapping past registration preserves active identity", app.sessions.snapshot().active?.id == active.id && app.sessions.records().first?.kind == "shallow")
+    try app.commands.pause(); try app.commands.finish()
     do { _ = try app.calendar.prepareStart(personal,fromSchedule:true); throw NSError(domain:"nonwork started",code:1) }
     catch let error as CalendarFailure { try expect("Non-work public start rejected", !error.localizedDescription.isEmpty) }
 }

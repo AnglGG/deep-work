@@ -23,6 +23,7 @@ extension CalendarEditor {
                 try screen.controller.updatePlan(event,priority:priority.state == .on,expectation:expectation.stringValue,outcome:[nil,"complete","partial","missed"][max(0,outcome.indexOfSelectedItem)],clearOutcome:outcome.indexOfSelectedItem == 0,kind:screen.controller.isSessionActive ? nil:["deep","shallow","personal","hidden"][max(0,kind.indexOfSelectedItem)])
             }
             screen.closeEditor()
+            if manual { screen.revealRegisteredWork(registrationID) }
         } catch { message=error.localizedDescription; needsDisplay=true; screen.render() }
     }
     func remove() {

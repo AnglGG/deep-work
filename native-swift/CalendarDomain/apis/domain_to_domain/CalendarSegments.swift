@@ -16,7 +16,8 @@ extension CalendarController {
                 let reference = fields["calendarEvent"]?.object ?? [:]
                 let target = reference["calendarID"]?.string ?? fields["calendarTarget"]?.string ?? parent["calendarTarget"]?.string ?? settings.destination
                 let planned = parent["plannedEvent"].flatMap { try? eventValue($0) }
-                guard settings.visibleIDs.contains(target) || planned.map({ settings.visibleIDs.contains($0.calendarID) }) == true else { return nil }
+                let localOnly = target.isEmpty && planned == nil && reference.isEmpty
+                guard localOnly || settings.visibleIDs.contains(target) || planned.map({ settings.visibleIDs.contains($0.calendarID) }) == true else { return nil }
                 var event = CalendarEvent(eventID: "session:\(record.id):\(index)", calendarID: target,
                     title: record.objective.isEmpty ? "Deep work" : record.objective,
                     start: segment.start, end: segment.end ?? segment.provisionalEnd ?? segment.start)

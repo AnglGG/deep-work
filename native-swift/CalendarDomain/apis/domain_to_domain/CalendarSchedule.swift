@@ -15,7 +15,7 @@ extension CalendarController {
         guard settings.enabled, permission == .fullAccess else { throw CalendarFailure.permission }
         guard ["deep", "shallow", "personal"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
         let saved = try service.save(event, replacing: nil)
-        do { try setKind(kind, event: saved) } catch { try service.delete(saved); throw error }
+        do { try storeKind(kind, event: saved) } catch { try service.delete(saved); throw error }
         undoReceipt = CalendarUndo(before: nil, after: saved); refreshSchedule(); return saved
     }
     @discardableResult public func edit(_ expected: CalendarEvent, title: String, start: String, end: String,

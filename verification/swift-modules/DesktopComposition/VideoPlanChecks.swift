@@ -25,6 +25,11 @@ import Sessions
     clickLocally(editor.controls[3])
     try check("Calendar detail starts one linked shallow session and opens Session", app.shell.destination == .session && runtime.sessions.snapshot().active?.kind == "shallow" && runtime.sessions.snapshot().active?.targetMs == 1800000)
     try check("Chosen start keeps original plan unchanged", service.events.contains { $0.eventID == plan.eventID && $0.start == a && $0.end == b && $0.title == "Chosen block" })
+    app.shell.navigate(.calendar); app.calendar.registerWork()
+    try check("Past-work classification remains enabled beside an active session", app.calendar.editor?.kind.isEnabled == true)
+    app.calendar.closeEditor(); app.calendar.openEditor(nil)
+    try check("New-plan classification remains enabled beside an active session", app.calendar.editor?.kind.isEnabled == true)
+    app.calendar.closeEditor(); app.shell.navigate(.session)
     let id = runtime.sessions.snapshot().active!.id
     clock.now += 1000; try runtime.commands.pause(); try runtime.commands.finish()
     app.shell.navigate(.history); app.history.refresh(); app.shell.view.layoutSubtreeIfNeeded()

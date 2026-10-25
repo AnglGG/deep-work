@@ -53,6 +53,9 @@ public final class CalendarController {
     public func setKind(_ kind: String, event: CalendarEvent) throws {
         guard !isSessionActive else { throw CalendarFailure.invalid("Termina la sesión actual para cambiar su clasificación.") }
         guard ["deep", "shallow", "personal", "hidden"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
+        try storeKind(kind, event: event)
+    }
+    func storeKind(_ kind: String, event: CalendarEvent) throws {
         var next = settings.overrides; next[overrideKey(event)] = kind
         try persist(SettingsPatch(["calendarOverrides": .object(next.mapValues(StoredValue.string))]))
     }

@@ -49,7 +49,9 @@ final class CalendarEditor: NSView, NSTextFieldDelegate {
         let readonly = event.map { !$0.ownedWithoutGuests } ?? false
         title.isEnabled = !readonly; start.isEnabled = !readonly; end.isEnabled = !readonly
         if !manual { controls[0].title = readonly ? "Guardar plan":"Guardar" }
-        kind.isEnabled = !screen.controller.isSessionActive
+        kind.isEnabled = manual || event == nil || !screen.controller.isSessionActive
+        controls[3].isEnabled = !screen.controller.isSessionActive
+        controls[3].toolTip = screen.controller.isSessionActive ? "Termina la sesión actual para empezar otro bloque.":nil
         controls[2].isHidden = event == nil || readonly || event?.recurrent == true
         controls[3].isHidden = event == nil || screen.selectedSegment != nil || event.map { ["personal","hidden"].contains(screen.controller.workKind($0)) } == true
         expectation.isHidden = event == nil || screen.selectedSegment != nil; priority.isHidden = expectation.isHidden
