@@ -58,7 +58,7 @@ try {
   const remove=document.querySelector('.delete-session');remove.scrollIntoView({block:'nearest'});
   const scrollDeadline=Date.now()+1500;while(remove.getBoundingClientRect().bottom>$('status-bar').getBoundingClientRect().top+.5&&Date.now()<scrollDeadline)await wait(25);
   check('History delete remains visible after scrolling',remove.getBoundingClientRect().bottom<=$('status-bar').getBoundingClientRect().top+.5);
-  deepWork.state.sessions=Array.from({length:9},(_,i)=>({id:`objective-visual-${i}`,kind:i%2?'shallow':'deep',objective:i===0?'Una tarea larga que conserva su nombre completo al truncarse en el desglose por objetivo':i===1?'Calendario · Preparar la siguiente entrega':i===2?'':`Proyecto ${i+1}`,elapsedMs:[8100000,4500000,1800000,1500000,1200000,900000,600000,300000,120000][i],endedAt:new Date(Date.now()-(i===0?0:86400000)).toISOString()}));
+  deepWork.state.sessions=Array.from({length:9},(_,i)=>({id:`objective-visual-${i}`,kind:i%2?'shallow':'deep',objective:i===0?'Una tarea larga que conserva su nombre completo al truncarse en el desglose por objetivo':i===1?'Calendario · Preparar la siguiente entrega':i===2?'':`Proyecto ${i+1}`,elapsedMs:[8100000,4500000,1800000,1500000,1200000,900000,600000,300000,120000][i],endedAt:(d=>{if(i)d.setDate(d.getDate()-1);return d.toISOString()})(new Date())}));
   $('session-tab').click();$('progress-tab').click();
   check('Objective top six and remainder fit',document.querySelectorAll('#objective-rows .objective-row').length===6&&$('objective-others-summary').textContent.includes('Otros (3)')&&$('progress-view').scrollWidth<=$('progress-view').clientWidth);
   const name=document.querySelector('.objective-name');
