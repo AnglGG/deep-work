@@ -4486,3 +4486,30 @@ posterior queda fuera de su lectura. No repetición adicional de suites/benchmar
   sin atribución individual ni ahorro inferido; documentación/commit posteriores
   fuera. Medidores R3/R4 no identificados, no se inventan. Duraciones del runner
   se registran por run, sin sumar orientación/implementación/pruebas solapadas.
+
+
+## 25/10/2026 — instalación R5 autorizada, sin recompilar
+
+- Alcance: sustitución real reversible en ~/Applications, base/binding
+  `3d0f35e` / `t3-6426ad30`; autorización persistente. Procedimiento y detalle:
+  [B3-INSTALLATION](../docs/swift-migration/B3-INSTALLATION.md#instalación-candidata-r5--25102026).
+- Inicio medido 14:14:30Z (orientación anterior excluida), swap 14:15:16.694020Z.
+  Preflight/swap Python retornaron 0; comandos/scripts/evidencia locales en
+  `build/video-ux-r5-installation/`. Primer recorrido comprobado: candidata →
+  staging firmado → swap atómico → instalada/backup/estado íntegros. Sin fallos,
+  repeticiones, build ni runner nuevo; conserva recibo R5 deliveryReady:true,
+  SHA256 `5ed4f0ce4abe3773e38d4e7c94f78ac527b4f7606a4c9d5a3a811c3a184c7c3a`,
+  636 inputs idénticos origen/worktree y 41 referencias de evidencia presentes.
+- PID 86304 ausente, ningún proceso instalado: no cierre necesario. Backup nuevo
+  `~/Applications/Deep Work Backups/20261025T141516Z-094ec191/Deep Work.app`;
+  los dos anteriores intactos. 23 archivos, firma estricta, manifiesto y fingerprint
+  coincidentes antes/después. Estado SHA256 y metadatos idénticos durante el swap,
+  sin registrar datos personales; app no abierta. Sin limpieza ni tocar raíz/AGENTS.
+- Medidor una vez, retorno 0, instalación passed, ventana compartida
+  14:14:30Z–14:15:37Z: `/tmp/deepwork-video-ux-r5-install-usage.json`.
+  Sin atribución individual; cero sesiones observadas no significa consumo cero.
+  Documentación/commit fuera; no se suman tiempos solapados ni se mide ahorro.
+- Pendientes: haptics físicos y recorrido personal. Agenda inicial ~80 ms,
+  modos habituales ~26–32 ms/dial ~9 ms son sintéticos, con picos ya registrados.
+  No acredita experiencia personal ni 60 fps. Retrabajo posterior no observado
+  al cerrar esta instalación; no se declara resuelta toda la funcionalidad.

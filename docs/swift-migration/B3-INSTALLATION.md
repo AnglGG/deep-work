@@ -132,3 +132,77 @@ Medidor ejecutado una vez, retorno 0, result passed:
 12:39:44Z–12:40:19Z, sin atribución individual. Cero sesiones Codex/Claude
 observadas; inferencias activas pueden faltar, no acredita consumo cero ni ahorro.
 Documentación/commit posteriores fuera de la lectura; no se repite el medidor.
+
+
+## Instalación candidata R5 — 25/10/2026
+
+Autorización persistente de Ángel: «Pues instala la versión cuando lo tengas»;
+incluye sustitución coordinada y cierre normal si fuese necesario, nunca forzado.
+Implementador único GPT-6.1 Sol, sin subdelegación. Binding T3 comprobado:
+`t3/install-r5-candidate`, worktree `t3-6426ad30`, HEAD/base explícita
+`3d0f35e503eb7229bd898fbcf4c42d7d57c9f4bb` (integra candidata `0a8ad80`).
+AGENTS, angl-development, build_state y procedimiento/última instalación leídos.
+Checkout raíz y su edición ajena de AGENTS sin tocar; solo documentación aquí.
+
+Inicio registrado UTC **14:14:30Z**; orientación anterior fuera de la ventana.
+Intercambio **14:15:16.694020Z**. Candidata exacta:
+`/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-300862e7/build/Deep Work.app`.
+Destino: `/Users/angelgallegogueto/Applications/Deep Work.app`.
+Backup nuevo recuperable:
+`/Users/angelgallegogueto/Applications/Deep Work Backups/20261025T141516Z-094ec191/Deep Work.app`.
+Los dos backups anteriores `20261025T110538Z-89b2dac0` y
+`20261025T124010Z-af503465` conservan contenido, tipos, permisos y propietarios.
+
+Recibo exacto R5: `t3-300862e7/verification/runtime/20261025-140514-951173-650ddeee/delivery.json`,
+SHA256 `5ed4f0ce4abe3773e38d4e7c94f78ac527b4f7606a4c9d5a3a811c3a184c7c3a`.
+`deliveryReady:true`, sin grupos ausentes, 41 grupos; **636 inputHashes**
+contrastados sin diferencias tanto en origen como en este worktree. Referencias
+de los summaries presentes; summary final passed/snapshotUnchanged/sourcesUnchanged
+true. Revisión de diff objetivo/input/calendario y PNG objetivo/minutos/musicfocus
+transmitida por el coordinador; este instalador no afirma haberla repetido.
+No producto, build, suites ni puerta nueva: se conserva el recibo vigente.
+
+Fuente/receta/recursos de ambos worktrees coinciden con source-manifest.
+SHA256 manifiesto `91d9f0f5551f825d3f7ede5b97ef21997a074378a30dcd95fc70eee073ff4900`.
+Los 23 archivos de origen, staging e instalada coinciden con candidate-evidence.
+Digest agregado instalado (JSON rutas→SHA256 ordenado compacto):
+`de0e18760efd952fbdda1efe8ab4a8a409d72fdd679032442ce997b8e83dedcf`.
+Fingerprint binario origen/instalada y manifiesto:
+`389eb74282be0a93d4e0190de13f7bb1e0cbec9d7a063cea0e35e6f6c85d576c`.
+Firma estricta `codesign --verify --deep --strict` válida para origen, anterior,
+staging, instalada y backup; Authority Apple Development: Ángel Gallego
+(FYT3CY62ZP), TeamIdentifier P8S62G64UF, BundleID local.angel.deepwork.
+
+Inventario `proc_pidpath`: ningún proceso dentro del bundle instalado al inicio,
+antes del intercambio ni al terminar. PID anterior 86304 ya no existía al
+reidentificarlo. No hizo falta cierre; no se enviaron solicitudes de terminación.
+Copia `ditto --rsrc --extattr --acl`, validación de contenido/metadatos/firma y
+mismo filesystem; intercambio atómico `renameatx_np(RENAME_SWAP)` y traslado de
+la anterior al backup, con reversión prevista ante fallo. No hizo falta rollback.
+Digest del backup/anterior:
+`a45d4e5b288f5fcbbe7a2b483ab1092174768ecbfcf74dae982c37bb947886ad`.
+El staging se trasladó al backup; no queda staging residual. Para deshacer,
+seguir el intercambio inverso descrito arriba con app sin procesos, conservando
+ambas versiones; no ejecutar el backup ni cambiar datos.
+
+Estado personal idéntico antes/después de sustituir con app detenida: SHA256,
+size, mtime, inode y modo; valores solo en memoria, sin registrar contenido ni
+huella personal. Sin escrituras de state/preferencias, apertura final, foco,
+entrada global, sonido, permisos, llavero, servicios ni tccutil. No se tocó
+build/verified ni build/installed-*. Se conservaron fuentes/candidata/runs/cadena;
+no se hizo limpieza ni auditoría expansiva.
+
+Preflight y swap retornaron 0; validación binaria instalada posterior también.
+Evidencia local y scripts exactos: `build/video-ux-r5-installation/` (evidence.json,
+preflight.py, swap.py, start.json y usage-command.json). No se suben al repositorio.
+Medidor local ejecutado **una sola vez**, retorno 0/result passed para instalación:
+`/tmp/deepwork-video-ux-r5-install-usage.json`, ventana compartida
+14:14:30Z–14:15:37Z, sin atribución individual. Cero sesiones observadas; las
+inferencias activas pueden faltar, no acredita consumo cero ni ahorro.
+Documentación/commit posteriores fuera de esa lectura; no se repite el medidor.
+
+La sustitución acredita integridad del artefacto y del estado durante el swap,
+no la experiencia personal instalada. Haptics físicos y recorrido personal
+siguen pendientes. Primera Agenda ~80 ms y modos habituales ~26–32 ms/dial
+~9 ms proceden de carga sintética; hay picos mayores documentados en RESULTS,
+sin promesa de 60 fps ni resolución total basada en tests sintéticos.
