@@ -6,6 +6,7 @@ extension IFramePlayback {
     public func cancelConnection() {
         metadataTask?.cancel()
         candidate?.stopLoading(); candidate = nil
+        candidateHost?.contentView = nil; candidateHost = nil
         state.loading = false; state.error = ""; onChange?()
     }
     public func connect(_ url: String) throws {
@@ -24,17 +25,21 @@ extension IFramePlayback {
         configuration.websiteDataStore = .nonPersistent()
         configuration.mediaTypesRequiringUserActionForPlayback = []
         configuration.userContentController.add(WeakIFrame(self), name: "status")
-        let candidate = WKWebView(frame: NSRect(x: 0, y: 0, width: 320, height: 180), configuration: configuration)
+        let candidate = WKWebView(frame: NSRect(x: 0, y: 0, width: 480, height: 270), configuration: configuration)
         self.candidate?.stopLoading()
         self.candidate = candidate
         candidate.navigationDelegate = self
-        candidate.isHidden = true
+        // WebKit needs an attached view to start media. The host is never ordered onscreen.
+        let host = NSWindow(contentRect: candidate.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.contentView = candidate
+        candidateHost?.contentView = nil; candidateHost = host
         pendingURL = url
         pendingTitle = ""
         if list != nil { loadPlaylistTitle(url) }
 
         state.loading = true; state.error = ""
-        candidate.loadHTMLString(Self.html(id: id, list: list != nil), baseURL: URL(string: "https://www.youtube.com"))
+        candidate.loadHTMLString(Self.html(id: id, list: list != nil), baseURL: URL(string: "https://deepwork.local/"))
         onChange?()
     }
 }

@@ -6,12 +6,14 @@ extension IFramePlayback {
         guard let value = message.body as? [String: Any] else { return }
         if message.webView === candidate {
             if let error = value["error"] as? String, !error.isEmpty {
-                candidate?.stopLoading(); candidate = nil; state.loading = false; state.error = error; onChange?(); return
+                candidate?.stopLoading(); candidate = nil
+                candidateHost?.contentView = nil; candidateHost = nil; state.loading = false; state.error = error; onChange?(); return
             }
             guard value["ready"] as? Bool == true,
                   !(value["playlist"] as? [String] ?? []).isEmpty || !(value["id"] as? String ?? "").isEmpty else { return }
             command("if(p){p.pauseVideo()}")
-            web?.stopLoading(); web = candidate; candidate = nil
+            web?.stopLoading(); webHost?.contentView = nil
+            web = candidate; candidate = nil; webHost = candidateHost; candidateHost = nil
             state.sourceURL = pendingURL
             state.playlistTitle = pendingTitle
             singleVideo = pendingURL.contains("/watch?")
@@ -40,7 +42,7 @@ extension IFramePlayback {
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard webView === web || webView === candidate else { return }
         if webView === candidate {
-            candidate = nil
+            candidate = nil; candidateHost?.contentView = nil; candidateHost = nil
             webView.stopLoading()
         }
         state.loading = candidate != nil; state.error = error.localizedDescription; onChange?()
@@ -48,7 +50,7 @@ extension IFramePlayback {
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === web || webView === candidate else { return }
         if webView === candidate {
-            candidate = nil
+            candidate = nil; candidateHost?.contentView = nil; candidateHost = nil
             webView.stopLoading()
         } else {
             state.playing = false; state.connected = false

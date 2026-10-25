@@ -3,6 +3,17 @@ import SoundAdapter
 import SoundDomain
 
 @MainActor func audioChecks(_ root: URL, _ c: Checks) throws -> [String: Any] {
+    let bundle = URL(fileURLWithPath: CommandLine.arguments[3]).appendingPathComponent("music")
+    let bundled = try NativeSoundEngine(directory: root.appendingPathComponent("bundled"), bundledDirectory: bundle,
+        outputMuted: true, youtube: OfflineYouTube())
+    try c.expect("Both shipped music files are discovered with stable IDs", bundled.tracks.count == 2 && bundled.tracks.allSatisfy { $0.id.hasPrefix("bundled:") })
+    for track in bundled.tracks {
+        try bundled.send(.loadLocal(.music, track.id)); try bundled.send(.play)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        try c.expect("Shipped track plays through real AVFoundation with zero gain: " + track.id,
+            bundled.snapshot.playing && bundled.snapshot.currentTime > 0 && bundled.audioObservation["outputGain"] as? Float == 0)
+        try bundled.send(.stop)
+    }
     let directory = root.appendingPathComponent("audio")
     let source = root.appendingPathComponent("fixture.wav"), invalid = root.appendingPathComponent("broken.txt")
     try wave().write(to: source); try Data("not audio".utf8).write(to: invalid)

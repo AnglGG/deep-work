@@ -5,6 +5,8 @@ import WebKit
 // The only WebKit surface: an invisible IFrame player, without product UI or rules.
 @MainActor public final class IFramePlayback: NSObject, YouTubePlaybackDriver, WKScriptMessageHandler, WKNavigationDelegate {
     var web: WKWebView?
+    var webHost: NSWindow?
+    var candidateHost: NSWindow?
     var state = AdapterPlayback()
     var pendingURL = ""
     var candidate: WKWebView?
@@ -17,7 +19,8 @@ import WebKit
     public override init() { super.init() }
     func command(_ text: String) {
         guard let target = web else { return }
-        target.evaluateJavaScript(text) { [weak self] _, error in
+        // Player methods return their JS player object; WK cannot serialize that result.
+        target.evaluateJavaScript("(function(){" + text + ";return null;})()") { [weak self] _, error in
             guard let self, self.web === target else { return }
             if let error { self.state.error = error.localizedDescription; self.onChange?() }
         }

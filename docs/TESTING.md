@@ -64,7 +64,10 @@ Los grupos Swift construyen harnesses ocultos sin fabricar un bundle legacy.
 `swift-desktop` empaqueta el grafo real, firma ad hoc su copia y sustituye solo la
 entrada por el harness. `swift-integration` comprueba disco/replay en procesos
 separados. El IFrame offline no acredita reproducción YouTube real ni EventKit real.
-Audio local usa AVFoundation silenciado.  Los diagnósticos visibles son opt-in y no
+Audio local usa AVFoundation silenciado. Prueba YouTube con red, explícita y fuera
+ de los grupos offline (vídeo público, volumen 0, host siempre oculto):
+ `SoundAdapterChecks DIRECTORIO_NUEVO --youtube-network` tras compilar con --test.
+ Captura estado real y errores en youtube-network.json; no usa cuentas ni instalada. Los diagnósticos visibles son opt-in y no
 se ejecutan por los grupos ordinarios. Sin foco, input global ni app personal.
 
 Las cadenas legacy de referencia se mantienen en `group_manifest.py`; sus escenarios
