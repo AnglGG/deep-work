@@ -17,9 +17,9 @@ def validate_sources(project, modules):
         if len(owners) != 1: raise ValueError('Unowned or overlapping Swift source: ' + str(path))
         name, module = owners[0]
         relative = path.relative_to(project / module['path'])
-        if relative.parts[0] == 'tests': continue
         text = path.read_text()
         if len(text.splitlines()) > 100: raise ValueError('Swift source exceeds 100 lines: ' + str(path))
+        if relative.parts[0] == 'tests': continue
         # Strip comments/literals, then inspect every import (also same-line/modifier forms).
         code = source_code(text)
         imports = re.findall(r'\bimport\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?(\w+)', code)

@@ -78,6 +78,11 @@ class SwiftRegistryTests(unittest.TestCase):
         path.write_text('\n' * 101)
         with self.assertRaisesRegex(ValueError, '100 lines'): load(self.root)
         path.write_text('import Foundation\n')
+        harness = self.root / value['tests']['harness'] / 'main.swift'
+        original = harness.read_text()
+        harness.write_text('\n' * 101)
+        with self.assertRaisesRegex(ValueError, '100 lines'): load(self.root)
+        harness.write_text(original)
         value['tests']['harness'] = 'verification/swift'
         write_manifest(self.root, name, value)
         with self.assertRaisesRegex(ValueError, 'harness'): load(self.root)

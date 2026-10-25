@@ -12,9 +12,10 @@ def validate_registry_extensions(project, root, log):
     sandbox = root / 'extension-project'
     fixture(sandbox, project)
     names = []
+    existing = set(load(sandbox))
     for stem in ['RegistrySession', 'RegistryHistory', 'RegistryCalendar', 'RegistrySound', 'RegistryShell']:
         name, suffix = stem, 0
-        while name in load(sandbox):
+        while name in existing:
             suffix += 1
             name = stem + str(suffix)
         names.append(name)

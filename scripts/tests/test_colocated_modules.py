@@ -37,6 +37,8 @@ class ColocatedModulesTests(unittest.TestCase):
         for path in ['native-swift/Shared/Contracts/apis/domain_to_domain/SettingsPorts.swift',
                      'scripts/swift_sources.py', 'native-swift/Unregistered/Source.swift']:
             self.assertEqual(affected_groups([path]), list(GROUPS), path)
+        for helper in ['swift_boundaries.py', 'swift_registry_smoke.py', 'swift_registry_fixture.py']:
+            self.assertEqual(affected_groups(['scripts/tests/' + helper]), ['unit', 'swift-session'])
         self.assertEqual(affected_groups(['native-swift/Session/Domain/tests/persistence/JournalChecks.swift']),
                          ['unit', 'swift-history-persistence'])
 

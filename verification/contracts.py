@@ -49,6 +49,9 @@ MODULES.update(swift_contracts.MODULES)
 SURFACES = swift_contracts.SURFACES + [
     ('web/sound/tests/scenarios/youtube-stub.js', 'verification', ['unit'], 'all', []),
     ('verification/tests/*', 'verification', ['unit'], ['unit'], []),
+    ('scripts/tests/swift_boundaries.py', 'verification', ['unit', 'swift-session'], ['unit', 'swift-session'], []),
+    ('scripts/tests/swift_registry_smoke.py', 'verification', ['unit', 'swift-session'], ['unit', 'swift-session'], []),
+    ('scripts/tests/swift_registry_fixture.py', 'verification', ['unit', 'swift-session'], ['unit', 'swift-session'], []),
     ('scripts/tests/*', 'verification', ['unit'], ['unit'], []),
     ('web/*/tests/*', 'verification', ['unit'], ['unit'], []),
     ("native-entry/*", "composition", ["unit", "swift-desktop"], "all", ["swift-desktop"]),

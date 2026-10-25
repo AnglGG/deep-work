@@ -23,7 +23,8 @@ def fixture(root, project=None):
 
 def add_module(root, name='RegistryFixture'):
     stem, suffix = name, 0
-    while name in load(root):
+    existing = {json.loads(p.read_text())['name'] for p in (root / 'native-swift').rglob('module.json')}
+    while name in existing:
         suffix += 1
         name = stem + str(suffix)
     directory = root / 'native-swift' / name
