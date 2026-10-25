@@ -5156,3 +5156,27 @@ local.angel.deepwork, CDHash c4977b4aca0eb970c95ff866ce67fae6b2c7f03e. Sin insta
 | Calendario global + notch finito + quitar solapes | Dirección explícita, dueño/panel/estilo existentes | Menú desde tres pestañas→permiso fake→destino/visibles→guardar/reabrir/reinicio, sesión intacta; notch rojo→verde | Quick 145.38 s, entrega 664.03 s, separados | Cuatro dirigidas durante implementación por los motivos anteriores; final conserva seis grupos | No observado tras entrega; sin aceptación personal |
 
 Medidor único rc0: `/tmp/deepwork-calendar-settings-access-usage.json`, 2026-10-25T21:27:08Z → 2026-10-25T21:55:16Z. Ventana compartida sin atribución individual; no acredita ahorro causal. Documentación final/commit fuera de ventana; no se repite medición.
+
+## Sonido anclado a Música — 25/10/2026
+
+Inicio UTC 21:31:20Z, Sonnet 5.5 (sin subdelegar), base `dde23d2`. Alcance: UI
+del panel Sonido (Sound/UI) más un recorrido compuesto en Desktop; Shell intacto.
+Causa: el panel alojado se anclaba arriba, flotaba sobre el Shell y componía
+título, estado y volumen también en Silencio. Orientación: popover que crece
+desde Música, altura del contenido, acotado bajo la cabecera, flecha al botón.
+Silencio = solo selector; casilla «Seguir sonando» en línea (sin Opciones); sin
+sombra (dejaba un rectángulo visible en las esquinas del compuesto).
+
+Primer flujo comprobado: `swift-desktop/sound-hosting` (560/490/420 × claro/oscuro)
+abre Música en la app compuesta, elige Silencio y mide cuerpo oculto, ≤80 pt,
+anclaje bajo el botón, centrado y fuera de cabecera/navegación; luego YouTube
+queda acotado bajo la cabecera. Escape, clic exterior/interior y retorno del
+foco los cubren DesktopChecks y VideoSoundChecks existentes (verdes).
+
+Runner: swift-sound-ui 1129 checks 16–18 s, swift-desktop 533 checks 60–68 s;
+`check.sh --quick` run 20261025-214845-475254-f2f6f2a6 verde (1895 checks, 118.75 s).
+Repeticiones: 3 pasadas dirigidas por cambios de copia/geometría y por quitar la
+sombra, cada una invalida solo los dos grupos Sound/Desktop. Retrabajo tras
+entrega: no observado. Límites: clic exterior sobre pestañas solo cierra el
+panel (no pasa a la pestaña); a 420×520 el YouTube más alto cubre el campo de
+tarea de Sesión; sin recorrido sonoro real ni app instalada.
