@@ -563,8 +563,8 @@ la misma cápsula sobre toda la mitad; scroll no edita minutos. Calendario prior
 la rejilla: secundarios en menú, undo contextual, categoría y resultado en detalle
 modal. Previsto/Realizado se relacionan por identidad, conservando sus tiempos.
 Historial muestra resumen y filas con detalle, sin agrupación Por objetivo.
-El notch responde al hover con transición interrumpible de 220 ms al abrir y
-160 ms al cerrar; Reduce Motion es inmediato. Un destino idéntico no reinicia
+El notch recupera el resorte original de `native/Notch/notch.swift`:
+SwiftUI Spring response 0.46, dampingRatio 0.8 para apertura/cierre; cambios de fase usan 0.5/0.6 como el original. Reduce Motion es inmediato. Un destino idéntico no reinicia
 la transición y reabrir cancela el cierre anterior. Sin cambios a su geometría.
 Fuente: vídeo nuevo completo de 450,667 s, decisiones autorizadas del coordinador
 y petición R34 de Ángel. Evidencia, conservación y límites físicos en

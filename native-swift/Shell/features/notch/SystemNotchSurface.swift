@@ -26,12 +26,13 @@ public final class SystemNotchSurface: ShellSoundSurface {
         }
     }
     public func update(_ presentation: ShellPresentation) {
+        let phaseChange = view.state.presentation.phase != presentation.phase
         view.state.update(presentation); view.state.enabled = preferences.notchEnabled
         view.state.reduceMotion = reduceMotion()
         if view.state.shown {
             if panel == nil { makePanel() }
-            layout(); if let panel { present(panel) }
-        } else { layout() }
+            layout(phaseChange: phaseChange); if let panel { present(panel) }
+        } else { layout(phaseChange: phaseChange) }
     }
     public func updateSound(_ value: ShellSoundPresentation) { view.sound = value }
     public func setEnabled(_ enabled: Bool) {
@@ -45,7 +46,7 @@ public final class SystemNotchSurface: ShellSoundSurface {
         panel.isMovable = false; panel.hidesOnDeactivate = false; panel.contentView = view
         self.panel = panel
     }
-    private func layout() {
+    private func layout(phaseChange: Bool = false) {
         guard let panel, let screen = screen() else { return }
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, screen.safeAreaInsets.top > 0 {
             view.state.notchWidth = screen.frame.width - left.width - right.width
@@ -65,7 +66,7 @@ public final class SystemNotchSurface: ShellSoundSurface {
             panel.setFrame(frame, display: true); panel.alphaValue = alpha
             if alpha == 0 { panel.orderOut(nil) }
         } else {
-            let animation = NotchTransition(panel: panel, destination: frame, alpha: alpha)
+            let animation = NotchTransition(panel: panel, destination: frame, alpha: alpha, phaseChange: phaseChange)
             transition = animation; animation.start()
         }
     }

@@ -24,16 +24,17 @@ func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
         samples.append(["elapsedMs":(ProcessInfo.processInfo.systemUptime-entered)*1000,"layoutMs":(ProcessInfo.processInfo.systemUptime-before)*1000,"height":panel.frame.height])
         try checks.expect("Same notch destination never restarts a live animation", (surface.transition === first || (!first.isAnimating && surface.transition == nil)))
     }
-    try checks.expect("Actual surface hover reaches final geometry promptly", !first.isAnimating && abs(panel.frame.height-view.state.height)<0.5)
+    RunLoop.current.run(until:Date().addingTimeInterval(max(0, first.duration - 0.24) + 0.05))
+    try checks.expect("Actual surface hover settles with original spring", !first.isAnimating && abs(panel.frame.height-view.state.height)<0.5)
     view.mouseExited(with:event(.mouseExited)); let closing = surface.transition
     view.mouseEntered(with:event(.mouseEntered))
-    RunLoop.current.run(until:Date().addingTimeInterval(0.25))
+    RunLoop.current.run(until:Date().addingTimeInterval(NotchTransition.spring.settlingDuration + 0.05))
     try checks.expect("Immediate close-reopen cancels stale closing animation", closing?.isAnimating != true && view.state.isOpen && abs(panel.frame.height-view.state.height)<0.5)
     for _ in 0..<5 {
         view.mouseExited(with:event(.mouseExited)); RunLoop.current.run(until:Date().addingTimeInterval(0.03))
         view.mouseEntered(with:event(.mouseEntered)); RunLoop.current.run(until:Date().addingTimeInterval(0.03))
     }
-    RunLoop.current.run(until:Date().addingTimeInterval(0.26))
+    RunLoop.current.run(until:Date().addingTimeInterval(NotchTransition.spring.settlingDuration + 0.05))
     try checks.expect("Rapid retargeting leaves one final open state without animation queue", surface.transition?.isAnimating != true && view.state.isOpen && abs(panel.frame.height-view.state.height)<0.5)
     reduced = true; surface.update(running); view.mouseExited(with:event(.mouseExited))
     try checks.expect("Reduce Motion closes synchronously without a live transition", surface.transition == nil && panel.frame.height == view.state.notchHeight)

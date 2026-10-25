@@ -15,7 +15,8 @@
   "frameworks": [
     "Foundation",
     "AppKit",
-    "QuartzCore"
+    "QuartzCore",
+    "SwiftUI"
   ],
   "extraSources": [],
   "kind": "ui",
