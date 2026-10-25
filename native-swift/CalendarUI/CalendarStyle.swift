@@ -17,6 +17,7 @@ final class CalendarStyle {
     }
 }
 final class CalendarButton: NSButton {
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
     var style = CalendarStyle(dark: false), emphasized = false, plain = false, completed = false, alignLeading = false
     var handler: () -> Void = {}
     init(_ title: String, action: @escaping () -> Void) {

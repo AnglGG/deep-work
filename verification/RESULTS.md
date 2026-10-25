@@ -4075,3 +4075,50 @@ Conservar verdes; no repetir completa ni gate bloqueado por audio/Shell.
 Sondas y logs en `build/b3-audio-diagnosis`; medidor una vez al cierre en
 `/tmp/deepwork-b3-audio-diagnosis-usage.json`, ventana compartida sin atribución.
 No deliveryReady, paridad completa ni audio funcional actual acreditados.
+## 2026-10-25 — B3 visual parity (Sol, base f3cc06b)
+
+Inicio UTC 02:54:28. Bloque: centerCheck exacto + paridad/composición UI;
+orientación por dueños B0/B2/B3, sin subdelegación. Primer flujo: reproducción roja
+light560, raster bruto/PNG/metadatos y reparentado de la misma referencia;
+la igualdad se recupera por hosting equivalente, sin tolerancia ni cambio opaco.
+Informe: docs/swift-migration/B3-VISUAL-PARITY.md.
+
+Cierre dirigido (sin audio ni puerta global por instrucción expresa):
+`zsh scripts/check.sh --group swift-shell --group swift-desktop --group swift-calendar-ui --group swift-session-features --group swift-session --group swift-history --group swift-sound-ui`
+retorno 0; run `20261025-032336-487553-b049acc5`, 88.87 s, 986 checks:
+unit227/Shell120/Desktop147/CalendarUI59/Features178/Session108/History111/SoundUI36.
+passed/snapshotUnchanged/sourcesUnchanged:true; 56 PNG completos @2x en
+swift-desktop/parity, más matrices de módulos. Sin ventanas visibles/activación.
+`build/b3-visual-current-inputs.json`: ocho grupos UI vigentes, sin faltantes de ese
+alcance; no acredita entrega global. No se instaló/publicó nada.
+
+Repeticiones trazadas (segundos del runner, no sumar con fases solapadas):
+030247-538412-4255d430:98.75 rojo Desktop por keyCode del fixture, otros795 verdes;
+031439-606272-88f777fe:33.18 guarda de 100 líneas, se separó harness;
+031543-570112-367fe3a3:87.57 verde827, revisión encontró recibo/scroll;
+031754-399551-a4964097:103.35 rojo CalendarUI por consulta obsoleta del recorrido
+previo de conflicto, demás verdes; 031944-016220-8942fdf2:78.70 verde429 tras
+refrescar fixture y añadir aviso de altura; 032127-714616-c67bdb2e:82.14 verde374
+tras foco local de inicio. El mapa invalida transversalmente por Composition;
+el cierre repitió solo los ocho grupos UI, sin modificar el selector ni audio.
+Todos los informes se conservan. Revisión visual corrigió margen doble Historial,
+fondo, preparación inline, flujo Agenda, CTA/atajo, filas/foco, recibo y clipping.
+Quedan diferencias de raster/tipografía/compacto documentadas; no pixel-parity.
+Retrabajo tras entrega: ninguno observado al cierre; ajustes anteriores son revisión
+previa. No completa adicional ni deliveryReady. Medidor una vez al cierre en
+`/tmp/deepwork-b3-visual-parity-usage.json`, compartido sin atribución individual;
+no CPU/energía ni ahorro causal medidos.
+
+Cierre posterior a revisión de PNG: se detectó foco conservado por Pausar oculto
+tras cerrar cronómetro y se corrigió; nueva regresión exige objetivo dentro del
+viewport en las cuatro variantes. Mismo comando dirigido de ocho módulos,
+retorno 0, run `20261025-032742-051821-d18ce2b8`, 105.71 s, 990 checks
+(unit227/Shell120/Desktop151/CalendarUI59/Features178/Session108/History111/SoundUI36).
+passed/snapshotUnchanged/sourcesUnchanged:true. Este es el feedback final vigente;
+los anteriores se conservan. La repetición invalida evidencia por SessionUI y el
+contrato transversal de composición, sin suite completa ni audio.
+
+Medidor ejecutado UNA vez, retorno 0, 02:54:28Z–03:29:59Z; 12 sesiones Codex y una
+Claude en ventana compartida, sin atribución individual. JSON local existente:
+`/tmp/deepwork-b3-visual-parity-usage.json`. Resultado incomplete por alcance global
+bloqueado y paridad residual. Commit comparador exacto: `5fec9b0`.

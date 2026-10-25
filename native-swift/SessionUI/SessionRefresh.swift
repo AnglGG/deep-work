@@ -3,6 +3,14 @@ import AppKit
 extension SessionScreen {
     public func refresh() {
         let state = reading.snapshot()
+        if observedActiveID != state.active?.id {
+            if state.active == nil, let focused = window?.firstResponder as? NSView,
+               [buttons["pause"], buttons["finish"]].contains(where: { $0 === focused }) {
+                window?.makeFirstResponder(nil)
+            }
+            contextScroll.contentView.scroll(to: .zero)
+            contextScroll.reflectScrolledClipView(contextScroll.contentView)
+        }
         if observedActiveID != nil && state.active == nil { completeFromCurrentState() }
         observedActiveID = state.active?.id
         if let completionExpires, presentationNow() >= completionExpires, note.isHidden {
@@ -12,8 +20,8 @@ extension SessionScreen {
         let preview = state.active == nil ? preparedPreview : nil
         dial.minutes = preview?.minutes ?? state.configuration.minutes
         dial.active = state.active != nil
-        dial.prepared = preview != nil
-        dial.stopwatch = preview == nil && (state.active?.mode ?? configuration.mode) == "stopwatch"
+        dial.prepared = preview != nil && onDurationChange == nil
+        dial.stopwatch = (state.active?.mode ?? configuration.mode) == "stopwatch"
         if dial.active || dial.stopwatch || dial.prepared { dial.adjustment(false) }
         dial.paused = state.active?.phase == "paused"
         dial.clockText = dial.stopwatch ? DurationRules.stopwatch(milliseconds: state.elapsedMs)
@@ -39,11 +47,13 @@ extension SessionScreen {
             button.dark = dark
             if ["start", "pause", "finish"].contains(key) {
                 button.isHidden = key == "start" ? state.active != nil : state.active == nil
-            } else { button.isEnabled = state.active == nil && preview == nil }
+            } else { button.isEnabled = state.active == nil && (preview == nil || onDurationChange != nil) }
             if ["timer", "stopwatch", "25", "50", "90", "edit"].contains(key) { button.isHidden = state.active != nil || (dial.stopwatch && ["25", "50", "90", "edit"].contains(key)) }
             if ["deep", "shallow"].contains(key), onPreparedKindChange != nil { button.isEnabled = state.active == nil }
             button.needsDisplay = true
         }
+        buttons["start"]?.title = preview == nil ? "Empezar    ⌘ ↵" : "Empezar bloque    ⌘ ↵"
+        buttons["start"]?.setAccessibilityLabel(preview == nil ? "Empezar sesión" : "Empezar bloque del calendario")
         refreshCompletion()
         buttons["pause"]?.title = dial.paused ? "Continuar" : "Pausar"
         buttons["timer"]?.selected = !dial.stopwatch
@@ -52,6 +62,7 @@ extension SessionScreen {
         buttons["shallow"]?.emphasized = (preview?.kind ?? configuration.kind) == "shallow"
         buttons["deep"]?.isHidden = state.active != nil
         buttons["shallow"]?.isHidden = state.active != nil
+        contextBody.needsDisplay = true
         needsDisplay = true
         onPresentationChange()
     }

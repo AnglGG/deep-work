@@ -39,7 +39,9 @@ extension DesktopApplication {
         refresh(); refreshSound(); refreshCalendar()
     }
     public func refresh() {
+        sessionContext.refresh()
         session.refresh()
+        sessionContext.synchronizeFocus()
         let active = runtime.sessions.snapshot().active
         sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
         shell.refresh()

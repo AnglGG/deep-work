@@ -33,6 +33,15 @@ func auxiliaryChecks(_ root:URL,_ checks:Checks)throws{
         agenda.refreshButton.performClick(nil)
         try checks.check("Agenda refresh retains independent ready state",calendar.agenda.status=="ready" && agenda.rows.count==2)
         try snapshot(host,root.appendingPathComponent("\(dark ? "dark":"light")-\(width)-preparation-agenda.png"))
+        calendar.refresh()
+        preparation.useInlinePresentation()
+        preparation.onPresentationChange = {
+            preparation.frame.size.height=preparation.inlineHeight;preparation.layoutSubtreeIfNeeded()
+        }
+        preparation.controls[4].performClick(nil);preparation.controls[4].performClick(nil)
+        try checks.check("Inline preparation retains undo after overlap disappears",calendar.canUndoOverlap && !preparation.controls[5].isHidden && preparation.controls[5].frame.maxY <= preparation.bounds.height)
+        preparation.controls[5].performClick(nil)
+        try checks.check("Inline undo restores actual occurrence",!calendar.canUndoOverlap && service.events.contains{$0.start==next.start})
         try checks.check("Auxiliary surfaces remain hidden",!window.isVisible && !NSApp.isActive)
     }}
 }

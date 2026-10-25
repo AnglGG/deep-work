@@ -6,6 +6,16 @@ extension SessionScreen {
         let muted = SessionStyle.color(dark ? 0.667 : 0.38)
         let compact = bounds.height <= 580
         if chrome == .reference { drawReferenceChrome(muted: muted, compact: compact) }
+        if contextFooter == nil { drawFormDecorations() }
+        let notice = !note.isHidden && message == "Guardado" ? "" : message
+        let noticeY = bounds.height - 30
+        let besideActions = completionID != nil && note.isHidden && message == "Guardado"
+        SessionStyle.text(notice, in: NSRect(x: besideActions ? bounds.midX - 180 : 20,
+            y: noticeY, width: besideActions ? 180 : bounds.width - 40, height: 24),
+                          size: 11, color: muted, centered: true)
+    }
+    func drawFormDecorations() {
+        let muted = SessionStyle.color(dark ? 0.667 : 0.38)
         if reading.snapshot().active == nil, let mode = buttons["timer"] {
             SessionStyle.color(dark ? 0.14 : 0.97).setFill()
             NSBezierPath(roundedRect: NSRect(x: mode.frame.minX, y: mode.frame.minY,
@@ -27,11 +37,6 @@ extension SessionScreen {
             path.line(to: NSPoint(x: kind.frame.maxX - 6, y: kind.frame.maxY - 7))
             path.stroke()
         }
-        let notice = !note.isHidden && message == "Guardado" ? "" : message
-        let noticeY = bounds.height - 30
-        let besideActions = completionID != nil && note.isHidden && message == "Guardado"
-        SessionStyle.text(notice, in: NSRect(x: besideActions ? bounds.midX - 180 : 20,
-            y: noticeY, width: besideActions ? 180 : bounds.width - 40, height: 24),
-                          size: 11, color: muted, centered: true)
     }
+
 }

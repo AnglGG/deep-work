@@ -4,14 +4,15 @@ import CalendarUI
 import SessionUI
 import NativeApp
 
-/// Hosts Calendar's own preparation/agenda surfaces; owns only their disclosure state.
+/// Adapts Calendar presentation into Session's generic inline/scrolling surfaces.
+/// No record, preparation or duration policy belongs to this view.
 @MainActor final class DesktopSessionContext: NSView {
     let session: SessionScreen
     let runtime: NativeRuntime
     let agenda: CalendarAgendaView
     let preparation: CalendarPreparationView
-    let toggle = NSButton(title: "Agenda · hoy y mañana", target: nil, action: nil)
-    var expanded = false
+    var contextHeight: CGFloat = 0
+    private var focusedActiveID: String?
     override var isFlipped: Bool { true }
     init(session: SessionScreen, runtime: NativeRuntime) {
         self.session = session; self.runtime = runtime
@@ -20,39 +21,43 @@ import NativeApp
         }
         agenda = CalendarAgendaView(controller: runtime.calendar, onStart: start)
         preparation = CalendarPreparationView(controller: runtime.calendar,
-            onDuration: { session.selectDuration(minutes: $0) }, onStart: start)
+            onDuration: { [weak session] in runtime.calendar.detachDuration(); session?.selectDuration(minutes: $0) }, onStart: start)
         super.init(frame: .zero)
-        addSubview(session); addSubview(agenda); addSubview(preparation); addSubview(toggle)
-        toggle.isBordered = false; toggle.font = .systemFont(ofSize: 11)
-        toggle.target = self; toggle.action = #selector(showAgenda)
-        agenda.isHidden = true; preparation.isHidden = true
-        toggle.setAccessibilityLabel("Agenda de hoy y mañana")
+        preparation.useInlinePresentation()
+        preparation.onPresentationChange = { [weak self] in self?.refresh() }
+        session.onDurationChange = { runtime.calendar.detachDuration() }
+        addSubview(session)
+        agenda.setExpanded(false)
+        agenda.onDisclosureChange = { [weak self] in
+            guard let self else { return }
+            refresh(); layoutSubtreeIfNeeded()
+            if agenda.isExpanded { session.revealContextFlow() }
+        }
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
-    @objc func showAgenda() { expanded.toggle(); refresh() }
+    func showAgenda() {
+        guard runtime.calendar.settings.enabled else { return }
+        agenda.setExpanded(!agenda.isExpanded); agenda.focusSummary()
+    }
     func refresh() {
-        toggle.isHidden = !runtime.calendar.settings.enabled
-        toggle.title = runtime.calendar.preparedEvent != nil ? "🎯 Bloque del calendario · ver preparación" : "Agenda · hoy y mañana"
-        session.isHidden = expanded
-        preparation.isHidden = !expanded || runtime.calendar.preparedEvent == nil
-        agenda.isHidden = !expanded
-        agenda.render(); preparation.render(); needsLayout = true
+        let enabled = runtime.calendar.settings.enabled
+        if !enabled && agenda.isExpanded { agenda.setExpanded(false) }
+        preparation.render(); agenda.render()
+        if !runtime.calendar.isSessionActive { contextHeight = enabled ? preparation.inlineHeight : 0 }
+        session.setPreparationContext(preparation, height: contextHeight, hidden: runtime.calendar.isSessionActive)
+        session.setContextFlow(enabled ? agenda : nil, height: agenda.isExpanded ? 340 : 48)
+        needsLayout = true
+    }
+    func synchronizeFocus() {
+        let activeID = runtime.sessions.snapshot().active?.id
+        defer { focusedActiveID = activeID }
+        if activeID != nil && activeID != focusedActiveID && !session.isHiddenOrHasHiddenAncestor {
+            session.focusPrimaryControl()
+        }
     }
     func appearance(_ dark: Bool) {
-        session.setAppearance(dark: dark)
-        agenda.setDark(dark); preparation.setDark(dark)
-        toggle.contentTintColor = dark ? .lightGray : .darkGray
+        session.setAppearance(dark: dark); agenda.setDark(dark); preparation.setDark(dark)
     }
-    override func layout() {
-        super.layout(); session.frame = bounds
-        let compact = bounds.height < 580
-        toggle.frame = NSRect(x: bounds.midX-170, y: bounds.height-(compact ? 95:105), width:340, height:24)
-        let height: CGFloat = preparation.isHidden ? 0:150
-        let top: CGFloat = compact ? 42:58
-        preparation.frame = NSRect(x:bounds.midX-170,y:top,width:340,height:150)
-        agenda.frame = NSRect(x:bounds.midX-170,y:top+height,width:340,height:bounds.height-top-height-110)
-    }
-    override func cancelOperation(_ sender: Any?) {
-        expanded = false; refresh(); window?.makeFirstResponder(toggle)
-    }
+    override func layout() { super.layout(); session.frame = bounds; session.layoutSubtreeIfNeeded() }
+    override func cancelOperation(_ sender: Any?) { agenda.cancelOperation(sender) }
 }

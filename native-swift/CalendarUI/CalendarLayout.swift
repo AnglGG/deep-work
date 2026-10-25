@@ -50,8 +50,7 @@ extension CalendarScreen {
     }
     override public func draw(_ dirtyRect: NSRect) {
         let compact = bounds.height < 580, titleY: CGFloat = compact ? 66:72
-        let colors = style.dark ? [NSColor(white:0.145,alpha:1),NSColor(white:0.067,alpha:1),NSColor(white:0.035,alpha:1)] : [NSColor.white,NSColor(white:0.98,alpha:1),NSColor(white:0.914,alpha:1)]
-        NSGradient(colors:colors)?.draw(in:bounds,angle:90)
+        CalendarBackdrop.draw(bounds, dark: style.dark)
         let formatter = DateFormatter(); formatter.locale = Locale(identifier:"es_ES"); formatter.dateFormat = "EEE, d MMM"
         style.text(formatter.string(from:controller.range.start),in:NSRect(x:32,y:titleY,width:bounds.width-180,height:24),size:compact ? 15:18,weight:.medium)
         style.text(feedback.isEmpty ? controller.syncText:feedback,in:NSRect(x:32,y:compact ? 132:146,width:bounds.width-64,height:24),size:11,color:style.muted)

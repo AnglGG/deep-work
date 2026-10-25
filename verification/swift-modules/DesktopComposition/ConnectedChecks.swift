@@ -25,9 +25,11 @@ import Progress
     for dark in [false, true] {
         app.shell.chooseAppearance(dark ? .dark : .light)
         try snapshot(app.shell.view, root.appendingPathComponent(dark ? "prepared-dark.png":"prepared-light.png"))
-        find("🎯 Bloque del calendario · ver preparación", in: app.shell.view)!.performClick(nil)
+        try check("Prepared plan stays inline beside actual session", !app.session.isHidden && find("Empezar bloque    ⌘ ↵", in: app.session) != nil)
+        app.shell.perform(.agenda)
         try snapshot(app.shell.view, root.appendingPathComponent(dark ? "agenda-dark.png":"agenda-light.png"))
-        if app.session.isHidden { find("🎯 Bloque del calendario · ver preparación", in: app.shell.view)!.performClick(nil) }
+        try check("Agenda keeps actual session in the scroll flow", !app.session.isHidden && find("Empezar este bloque", in: app.session) != nil)
+        app.shell.perform(.agenda)
     }
     app.session.setObjective("Objetivo propio")
     app.session.refresh()

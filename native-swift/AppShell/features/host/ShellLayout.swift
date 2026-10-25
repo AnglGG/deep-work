@@ -19,8 +19,8 @@ extension ShellHostView {
         let miniHeight: CGFloat = mini.isHidden ? 0 : 46
         mini.frame = NSRect(x: 32, y: header + 2, width: bounds.width - 64, height: 38)
         for content in [slots.history] {
-            content.view.frame = NSRect(x: 24, y: header + miniHeight,
-                width: bounds.width - 48, height: max(0, bounds.height - header - footer - miniHeight))
+            content.view.frame = NSRect(x: 0, y: header + miniHeight,
+                width: bounds.width, height: max(0, bounds.height - header - footer - miniHeight))
         }
         slots.calendar.view.frame = bounds
         soundOverlay.frame = bounds
@@ -34,7 +34,7 @@ extension ShellHostView {
         slots.session.view.layoutSubtreeIfNeeded()
     }
     public override func draw(_ dirtyRect: NSRect) {
-        ShellStyle.gray(dark ? 0.067 : 0.98).setFill(); bounds.fill()
+        ShellBackdrop.draw(bounds, dark: dark)
     }
     public override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); needsDisplay = true }
 }

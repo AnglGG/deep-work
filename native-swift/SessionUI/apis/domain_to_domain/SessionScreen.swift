@@ -12,6 +12,13 @@ public final class SessionScreen: NSView {
     var completionID: String?
     var completionExpires: Date?
     var preparationSource: (any SessionPreparationSource)?
+    let contextScroll = NSScrollView()
+    let contextBody = SessionContextBody()
+    var contextFooter: NSView?
+    var contextFooterHeight: CGFloat = 0
+    var preparationContext: NSView?
+    var preparationContextHeight: CGFloat = 0
+    public var onDurationChange: (() -> Void)?
     var preparedPreview: PreparedSession?
     var preparedCommands: (any SessionPreparedCommands)?
     var buttons: [String: SessionButton] = [:]
@@ -65,7 +72,9 @@ public final class SessionScreen: NSView {
         }
         let value = SessionConfiguration(minutes: minutes ?? configuration.minutes,
             mode: mode ?? configuration.mode, kind: kind ?? configuration.kind)
-        return perform { try commands.configure(value) }
+        let result = perform { try commands.configure(value) }
+        if result, minutes != nil { onDurationChange?() }
+        return result
     }
     public func setObjective(_ value: String) { objective.stringValue = String(value.prefix(180)) }
 }

@@ -4,6 +4,8 @@ import AppKit
 public final class CalendarPreparationView:NSView {
     let controller:CalendarController,style:CalendarStyle
     let onDuration:(Int)->Void,onStart:(PreparedCalendarStart)throws->Void
+    public var onPresentationChange: (() -> Void)?
+    var inline = false
     var moveCandidate:CalendarEvent?,moveTarget:Date?
     var controls:[CalendarButton]=[],confirmMove=false,message=""
     public override var isFlipped:Bool{true}
@@ -25,7 +27,12 @@ public final class CalendarPreparationView:NSView {
         controls[4].isHidden=controls[3].isHidden
         if let event=controller.overlappingEvent(minutes:controller.durationMinutes),let minutes=controller.adjustedMinutes(before:event) { controls[3].title="Ajustar a \(minutes)" }
         controls[5].isHidden = !controller.canUndoOverlap
-        needsDisplay=true
+        if inline {
+            for index in [0,2] { controls[index].isHidden = true }
+            controls[1].isHidden = controller.preparedEvent == nil
+            controls[4].isHidden = controls[4].isHidden || controller.canUndoOverlap
+        }
+        needsLayout=true;needsDisplay=true
     }
     func act(_ action:Int){
         if action != 4 {message="";confirmMove=false;moveCandidate=nil;moveTarget=nil;controls[4].title="Mover siguiente"}
@@ -45,10 +52,10 @@ public final class CalendarPreparationView:NSView {
             default:break
             }
         }catch{message=error.localizedDescription}
-        render()
+        render(); onPresentationChange?()
     }
     public override func layout(){
-        super.layout();let width=bounds.width
+        super.layout();if inline { layoutInline(); return };let width=bounds.width
         controls[0].frame=NSRect(x:0,y:88,width:width,height:42)
         controls[1].frame=NSRect(x:width-28,y:0,width:28,height:28)
         controls[2].frame=NSRect(x:0,y:32,width:110,height:24)
@@ -58,6 +65,7 @@ public final class CalendarPreparationView:NSView {
     }
 
     public override func draw(_ dirtyRect:NSRect){
+        if inline { drawInline(); return }
         style.soft.setFill();NSBezierPath(roundedRect:NSRect(x:0,y:0,width:bounds.width,height:28),xRadius:8,yRadius:8).fill()
         let format=DateFormatter();format.dateFormat="HH:mm"
         let end=controller.preparedEvent.flatMap{CalendarDates.parse($0.end)}.map(format.string) ?? "—"

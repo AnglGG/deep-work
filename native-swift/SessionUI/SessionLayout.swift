@@ -6,11 +6,11 @@ extension SessionScreen {
         layoutCompletion()
         let compact = bounds.height <= 580
         let size: CGFloat = compact ? 244 : min(300, max(244, bounds.height - 360))
-        let gap: CGFloat = compact ? 1 : 8
+        let gap: CGFloat = compact ? 1 : preparationContextHeight > 0 ? 4 : 8
         let objectiveHeight: CGFloat = compact ? 30 : 36
         let modeHeight: CGFloat = compact ? 28 : 35
         let controlHeight: CGFloat = compact ? 40 : 43
-        let contentHeight = objectiveHeight + modeHeight + size + 28 + controlHeight + 4 * gap
+        let contentHeight = objectiveHeight + modeHeight + size + 28 + controlHeight + 4 * gap + (preparationContextHeight > 0 ? preparationContextHeight + gap : 0)
         let header: CGFloat = compact ? 36 : 52
         let footer: CGFloat = compact ? 80 : 88
         let top = header + (bounds.height - header - footer - contentHeight) / 2
@@ -23,7 +23,10 @@ extension SessionScreen {
         buttons["stopwatch"]?.frame = NSRect(x: optionsLeft + modesWidth / 2, y: optionsTop, width: modesWidth / 2, height: modeHeight)
         buttons["deep"]?.frame = NSRect(x: optionsLeft + modesWidth + 10, y: optionsTop, width: 64, height: modeHeight)
         buttons["shallow"]?.frame = NSRect(x: optionsLeft + modesWidth + 74, y: optionsTop, width: 70, height: modeHeight)
-        dial.frame = NSRect(x: (bounds.width - size) / 2, y: optionsTop + modeHeight + gap, width: size, height: size)
+        let contextTop = optionsTop + modeHeight + gap
+        preparationContext?.frame = NSRect(x: bounds.midX - min(300, bounds.width - 64) / 2,
+            y: contextTop, width: min(300, bounds.width - 64), height: preparationContextHeight)
+        dial.frame = NSRect(x: (bounds.width - size) / 2, y: contextTop + (preparationContextHeight > 0 ? preparationContextHeight + gap : 0), width: size, height: size)
         let presetTop = dial.frame.maxY + gap
         let presetLeft = (bounds.width - 236) / 2
         for (index, key) in ["25", "50", "90"].enumerated() {
@@ -34,5 +37,6 @@ extension SessionScreen {
         buttons["start"]?.frame = NSRect(x: (bounds.width - 294) / 2, y: controlsTop, width: 294, height: controlHeight)
         buttons["pause"]?.frame = NSRect(x: bounds.midX - 118, y: controlsTop + 3.5, width: 112, height: 36)
         buttons["finish"]?.frame = NSRect(x: bounds.midX + 6, y: controlsTop + 3.5, width: 112, height: 36)
+        layoutContextFlow()
     }
 }

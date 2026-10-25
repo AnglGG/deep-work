@@ -14,6 +14,7 @@ do {
         checks.append(["name": name, "passed": passed])
         if !passed { throw NSError(domain: name, code: 1) }
         }
+        try parityChecks(root.appendingPathComponent("parity"), check)
         try desktopChecks(root, check)
         try connectedChecks(root.appendingPathComponent("connected"), check)
     }

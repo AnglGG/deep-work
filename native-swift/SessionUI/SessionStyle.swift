@@ -50,11 +50,12 @@ final class SessionButton: NSButton {
         }
         let foreground: CGFloat = primary ? (dark ? 0.067 : 0.98) : selected || emphasized ? (dark ? 0.929 : 0.086) : (dark ? 0.667 : 0.38)
         let size: CGFloat = primary ? 13 : textSize
-        SessionStyle.text(primary ? "Empezar" : title, in: NSRect(x: 0, y: (bounds.height - size * 1.3) / 2,
+        let planned = primary && title.hasPrefix("Empezar bloque")
+        SessionStyle.text(primary ? String(title.components(separatedBy: "    ").first ?? title) : title, in: NSRect(x: planned ? -12 : 0, y: (bounds.height - size * 1.3) / 2,
             width: primary ? bounds.width - 38 : bounds.width, height: size * 1.5), size: size, color: SessionStyle.color(foreground),
             weight: primary ? .semibold : selected ? .medium : .regular, centered: true)
         if primary {
-            SessionStyle.text("⌘ ↵", in: NSRect(x: bounds.midX + 13, y: (bounds.height - 17) / 2,
+            SessionStyle.text("⌘ ↵", in: NSRect(x: bounds.midX + (planned ? 40 : 13), y: (bounds.height - 17) / 2,
                 width: 45, height: 20), size: 11, color: SessionStyle.color(dark ? 0.42 : 0.53), centered: true)
         }
         if window?.firstResponder === self {

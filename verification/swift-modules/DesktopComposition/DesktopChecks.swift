@@ -31,7 +31,7 @@ import Sessions
             try check("Native finish exposes completion toast", find("Editar sesión", in: app.session)?.isHidden == false)
             app.shell.navigate(.history)
             try snapshot(app.shell.view, root.appendingPathComponent(name + "-history.png"))
-            try check("Real History fills reserved content", app.history.frame.width == size.width - 48)
+            try check("Real History fills reserved content", app.history.frame.width == size.width)
             app.shell.navigate(.calendar)
             try snapshot(app.shell.view, root.appendingPathComponent(name + "-calendar.png"))
             try check("Calendar gets full bounds without duplicate margins", app.calendar.frame == app.shell.view.bounds)

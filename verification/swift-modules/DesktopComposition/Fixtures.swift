@@ -22,9 +22,11 @@ final class CalendarServiceFake: CalendarService {
     var snapshot = SoundPlayback()
     var tracks = [SoundTrack(id: "one", title: "Una pista")]
     var onChange: (() -> Void)?
+    var fails = false
     var sent: [SoundEngineCommand] = []
     var confirmed: () -> Bool = { true }
     func send(_ command: SoundEngineCommand) throws {
+        if fails { throw NSError(domain: "Fixture de sonido no disponible", code: 1) }
         sent.append(command)
         switch command {
         case .play:
