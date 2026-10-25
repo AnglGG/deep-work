@@ -76,3 +76,59 @@ Medidor retorno 0, result passed, UTC11:04:26Z–11:06:13Z. Solo registros local
 no encontró sesiones Codex y sí una Claude: las inferencias activas pueden faltar,
 por lo que no mide el consumo de este implementador. Documentación y commit
 posteriores quedan fuera de la lectura; no se repite el medidor.
+
+
+## Actualización corregida por latencia — 25/10/2026
+
+Instalación autorizada expresamente: «Pues instala la versión cuando lo tengas».
+Implementador único GPT-6.1 Sol medium/default, sin subdelegación. Binding de este
+worktree `t3-5c39067b`, base resuelta `82545a3ec4e99f02fa6c886e6a745024858a0576`.
+Solo se actualiza documentación aquí; no se modifica raíz ni AGENTS ajeno.
+Inicio del preflight UTC 12:39:44Z; intercambio 12:40:11Z. La orientación documental
+previa queda fuera de la ventana del medidor.
+
+Candidata exacta: `/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-99c05e28/build/Deep Work.app`.
+Recibo: `t3-99c05e28/verification/runtime/20261025-122430-230328-bc5acf4f/delivery.json`,
+SHA256 `6317cdd69ad4d407dc04b27470759c4b3ea7d7d2b96738dadfb52852b7690d38`.
+`deliveryReady:true`, 41 grupos; **625 inputs** contrastados en origen y en este
+worktree sin diferencias. Summary passed/snapshotUnchanged/sourcesUnchanged true.
+Fuente/receta/recursos coinciden con source-manifest y candidate-evidence;
+fingerprint binario `bfbab62673599e944459fe0aacb3970578a0b8ef13931b5a290abfecf959ba13`.
+No build, suites ni puerta adicional: se conserva la evidencia vigente revisada
+por el coordinador (diff de persistencia/motion y PNG).
+
+Preflight y sustitución retornaron 0. `proc_pidpath` no encontró procesos dentro
+del bundle instalado al principio, antes del swap ni al terminar. No se solicitó
+cierre: no hubo persistencia por cierre normal. Copia con
+`ditto --rsrc --extattr --acl`, comprobación de contenido, tipos, permisos,
+propietarios y firma; intercambio `renameatx_np(RENAME_SWAP)` en el mismo filesystem.
+Backup recuperable nuevo:
+`/Users/angelgallegogueto/Applications/Deep Work Backups/20261025T124010Z-af503465/Deep Work.app`.
+Coincide con contenido/metadatos anteriores, con firma estricta válida. Digest
+anterior `09ef96af8cd58cecf11f4660bab4e8f3bbad37a20404510bd603b353e371e54d`.
+El backup legacy `20261025T110538Z-89b2dac0/Deep Work.app` conserva contenido y
+metadatos. Rollback previsto por intercambio inverso, disponible y no ejecutado.
+
+Origen, staging e instalada: firma estricta válida, Authority
+`Apple Development: Ángel Gallego (FYT3CY62ZP)`, TeamIdentifier `P8S62G64UF`,
+BundleID `local.angel.deepwork`. Los 23 archivos finales coinciden exactamente;
+digest agregado `a45d4e5b288f5fcbbe7a2b483ab1092174768ecbfcf74dae982c37bb947886ad`.
+Estado personal idéntico en SHA256 y size/mtime/inode/mode antes/después con app
+sin procesos; valores solo en memoria, sin contenido ni huella personal registrada.
+Sin escrituras de estado/preferencias, permisos, llavero, servicios personales,
+red, daemons, foco ni input global. No se abrió la instalada al terminar.
+Evidencia compacta: `build/latency-installation/evidence.json`.
+
+El staging pasó a ser el backup mediante rename: no queda staging residual.
+Se conservan candidata, fuentes, instalada, backups y todos los runs/evidencias
+existentes, incluida cadena y últimos tres; no se hizo auditoría ni limpieza de
+otros worktrees, ni se tocó build/verified o build/installed-*.
+
+La corrección de latencia se acredita con fixtures sintéticos según
+[B3-LATENCY-REGRESSION](B3-LATENCY-REGRESSION.md); hubo picos hasta 72 ms,
+sin promesa de 60 fps. Esta sustitución no prueba el recorrido personal instalado.
+Medidor ejecutado una vez, retorno 0, result passed:
+`/tmp/deepwork-latency-install-usage.json`, ventana compartida UTC
+12:39:44Z–12:40:19Z, sin atribución individual. Cero sesiones Codex/Claude
+observadas; inferencias activas pueden faltar, no acredita consumo cero ni ahorro.
+Documentación/commit posteriores fuera de la lectura; no se repite el medidor.

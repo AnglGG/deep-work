@@ -4349,3 +4349,36 @@ Manifiesto/fuentes/binarios contrastados en `build/latency/candidate-evidence.js
 Medidor local UNA vez, retorno 0, result passed: `/tmp/deepwork-swift-critical-latency-usage.json`,
 UTC11:21:25Z–12:35:34Z, ventana compartida; no atribución ni ahorro inferido. El commit
 posterior queda fuera de su lectura. No repetición adicional de suites/benchmark.
+
+
+## Instalación de corrección de latencia — 25/10/2026
+
+- Autorización «Pues instala la versión cuando lo tengas». Worktree propio
+  `t3-5c39067b`, base `82545a3ec4e99f02fa6c886e6a745024858a0576`; sin subdelegación.
+- Candidata exacta `t3-99c05e28/build/Deep Work.app`; recibo
+  `20261025-122430-230328-bc5acf4f/delivery.json`, SHA256
+  `6317cdd69ad4d407dc04b27470759c4b3ea7d7d2b96738dadfb52852b7690d38`.
+  625 inputs iguales en origen/actual, source-manifest y 23 archivos firmados
+  contrastados; deliveryReady:true/41 grupos. Sin build ni suites repetidas.
+- Preflight/swap retorno 0; instalada a las 12:40:11Z mediante ditto con metadata
+  y renameatx_np RENAME_SWAP. Firma estricta origen/staging/final válida:
+  Apple Development Ángel Gallego (FYT3CY62ZP), equipo P8S62G64UF,
+  bundle local.angel.deepwork. Hash final y datos de operación en
+  `build/latency-installation/evidence.json` y `docs/swift-migration/B3-INSTALLATION.md`.
+- Backup nuevo íntegro y firmado:
+  `~/Applications/Deep Work Backups/20261025T124010Z-af503465/Deep Work.app`;
+  backup legacy 20261025T110538Z-89b2dac0 intacto. Sin procesos instalados en
+  las comprobaciones: no cierre, persistencia por cierre ni apertura posterior.
+  SHA256/metadatos del estado invariantes, sin registrar valores personales.
+  Sin preferencias, permisos, servicios/red personales ni input/foco global.
+- Staging trasladado al backup; evidencia completa/runs y fuentes conservados,
+  sin limpieza de otros worktrees ni intervención en rutas protegidas de build.
+- Alcance instalación; orientación por procedimiento previo; primer flujo
+  stage→swap→firma/hash/estado verde. Runner 0 s, sin repetición amplia ni
+  retrabajo de instalación. Rollback disponible, no necesario. Límite heredado:
+  latencia con fixtures sintéticos, picos hasta 72 ms, sin garantía de 60 fps;
+  no se prueba el flujo personal de la instalada.
+- Medidor una vez retorno 0, passed, `/tmp/deepwork-latency-install-usage.json`;
+  UTC12:39:44Z–12:40:19Z de preflight/instalación, orientación previa y docs/commit
+  fuera. Ventana compartida sin atribución individual; cero sesiones observadas,
+  inferencias activas pueden faltar. Sin ahorro causal ni consumo cero inferido.
