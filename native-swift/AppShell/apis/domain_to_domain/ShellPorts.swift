@@ -12,10 +12,14 @@ public struct ShellContent {
     public let refresh: () -> Void
     public let appearance: (Bool) -> Void
     public let focusPrimary: () -> Void
+    public let pulse: () -> Void
+    public let needsPulse: () -> Bool
     public let command: (ShellAction) -> Bool
     public init(view: NSView, refresh: @escaping () -> Void = {},
-                appearance: @escaping (Bool) -> Void = { _ in }, focusPrimary: @escaping () -> Void = {}, command: @escaping (ShellAction) -> Bool = { _ in false }) {
+                appearance: @escaping (Bool) -> Void = { _ in }, focusPrimary: @escaping () -> Void = {}, command: @escaping (ShellAction) -> Bool = { _ in false }, pulse: @escaping () -> Void = {},
+                needsPulse: @escaping () -> Bool = { false }) {
         self.view = view; self.refresh = refresh; self.appearance = appearance; self.focusPrimary = focusPrimary; self.command = command
+        self.pulse = pulse; self.needsPulse = needsPulse
     }
 }
 public struct ShellSlots {

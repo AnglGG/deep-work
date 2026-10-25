@@ -4,7 +4,8 @@
   "state": "presentation drafts and gestures",
   "api": "apis/domain_to_domain",
   "consumers": [
-    "Composition"
+    "Composition",
+    "DesktopComposition"
   ],
   "dependencies": [
     "Sessions"

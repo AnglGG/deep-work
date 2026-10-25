@@ -2,6 +2,7 @@ import Foundation
 
 extension CalendarController: CalendarSessionSync {
     public func synchronize() throws {
+        try beforeSynchronization()
         do {
             guard permission == .fullAccess else {
                 let pendingDeletions = try deletions.loadDeletions()

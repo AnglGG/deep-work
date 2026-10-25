@@ -10,10 +10,11 @@ extension ShellHost {
         }
         let completion = records.first { $0.id == completionID }
         let phase = active?.phase ?? (completion != nil ? "finished" : "ready")
-        let ms = snapshot.configuration.mode == "stopwatch" ? snapshot.elapsedMs : snapshot.remainingMs
-        presentation = ShellPresentation(phase: phase, clock: ShellFormatting.clock(ms, stopwatch: snapshot.configuration.mode == "stopwatch"),
+        let mode = active?.mode ?? snapshot.configuration.mode
+        let ms = mode == "stopwatch" ? snapshot.elapsedMs : snapshot.remainingMs
+        presentation = ShellPresentation(phase: phase, clock: ShellFormatting.clock(ms, stopwatch: mode == "stopwatch"),
             objective: active?.objective.isEmpty == false ? active!.objective : "Deep work",
-            worked: ShellFormatting.worked(completion?.elapsedMs ?? snapshot.elapsedMs), mode: snapshot.configuration.mode,
+            worked: ShellFormatting.worked(completion?.elapsedMs ?? snapshot.elapsedMs), mode: mode,
             today: "Hoy \(totals.0) min profundo · \(totals.1) min total")
         if render {
             view.deepTotal = totals.0; view.total = totals.1

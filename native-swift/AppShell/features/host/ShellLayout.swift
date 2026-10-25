@@ -18,10 +18,12 @@ extension ShellHostView {
         slots.session.view.frame = bounds // SessionScreen reserves exactly these chrome bands.
         let miniHeight: CGFloat = mini.isHidden ? 0 : 46
         mini.frame = NSRect(x: 32, y: header + 2, width: bounds.width - 64, height: 38)
-        for content in [slots.history, slots.calendar] {
+        for content in [slots.history] {
             content.view.frame = NSRect(x: 24, y: header + miniHeight,
                 width: bounds.width - 48, height: max(0, bounds.height - header - footer - miniHeight))
         }
+        slots.calendar.view.frame = bounds
+        soundOverlay.frame = bounds
         music.frame = NSRect(x: bounds.midX - 56, y: bounds.height - (compact ? 67 : 73), width: 112, height: 34)
         notice.isHidden = notice.stringValue.isEmpty
         music.isHidden = !notice.isHidden || (selected == .session && sessionOverlayPresented)

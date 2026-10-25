@@ -39,7 +39,7 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     host.view.mini.performClick(nil)
     try checks.expect("Mini clock returns to Session", host.destination == .session)
     host.view.music.performClick(nil)
-    try checks.expect("Music action loads Sound slot without presenting a fixture window", sounds == 1 && host.view.soundPopover.contentViewController?.view === host.slots.sound.view)
+    try checks.expect("Music action loads Sound slot without presenting a fixture window", sounds == 1 && host.view.soundPresented && host.slots.sound.view.superview === host.view.soundOverlay && !window.window.isVisible)
     host.view.performKeyEquivalent(with: key("3", window: window.window))
     try checks.expect("Local shortcut selects Calendar slot", host.destination == .calendar)
     host.view.performKeyEquivalent(with: key("d", window: window.window))

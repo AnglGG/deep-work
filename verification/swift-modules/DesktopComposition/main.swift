@@ -1,0 +1,26 @@
+import AppKit
+import DesktopComposition
+
+let app = NSApplication.shared
+app.setActivationPolicy(.prohibited)
+let root = URL(fileURLWithPath: CommandLine.arguments[1])
+try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+var checks: [[String: Any]] = [], errorText = "", becameActive = app.isActive
+let observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+    object: app, queue: nil) { _ in becameActive = true }
+do {
+    try MainActor.assumeIsolated {
+        let check: (String, Bool) throws -> Void = { name, passed in
+        checks.append(["name": name, "passed": passed])
+        if !passed { throw NSError(domain: name, code: 1) }
+        }
+        try desktopChecks(root, check)
+        try connectedChecks(root.appendingPathComponent("connected"), check)
+    }
+} catch { errorText = String(describing: error) }
+NotificationCenter.default.removeObserver(observer)
+let report: [String: Any] = ["passed": errorText.isEmpty, "error": errorText, "checks": checks,
+    "verification": ["becameActive": becameActive || app.isActive], "windowCountVisible": app.windows.filter(\.isVisible).count,
+    "nativeAudio": ["outputMuted": true], "services": "external fakes only; real composed domain modules and views"]
+try JSONSerialization.data(withJSONObject: report).write(to: root.appendingPathComponent("native-module.json"))
+if !errorText.isEmpty { fputs(errorText + "\n", stderr); exit(1) }

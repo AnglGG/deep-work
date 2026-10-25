@@ -17,8 +17,8 @@ extension CalendarController {
         }
         lastPreparation = candidates.first; return lastPreparation
     }
-    public func dismissPreparation() { if let event = preparedEvent { dismissed.insert(event.occurrenceKey) } }
-    public func detachDuration() { detached = preparedEvent?.occurrenceKey }
+    public func dismissPreparation() { if let event = preparedEvent { dismissed.insert(event.occurrenceKey); onChange(.selection) } }
+    public func detachDuration() { detached = preparedEvent?.occurrenceKey; onChange(.selection) }
     public func preparedObjective(_ current: String) -> String {
         guard reading.snapshot().active == nil else { return current }
         if let event = preparedEvent {

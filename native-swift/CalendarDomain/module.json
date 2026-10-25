@@ -7,7 +7,9 @@
   "consumers": [
     "verification",
     "CalendarUI",
-    "CalendarAdapter"
+    "CalendarAdapter",
+    "NativeApp",
+    "DesktopComposition"
   ],
   "dependencies": [
     "Sessions",

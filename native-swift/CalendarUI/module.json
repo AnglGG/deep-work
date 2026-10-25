@@ -5,7 +5,8 @@
   "api": "apis/domain_to_domain",
   "sources": "**/*.swift",
   "consumers": [
-    "verification"
+    "verification",
+    "DesktopComposition"
   ],
   "dependencies": [
     "CalendarDomain"

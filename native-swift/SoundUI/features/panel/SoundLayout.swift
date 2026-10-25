@@ -4,6 +4,8 @@ extension SoundPanel {
     func arrange() {
         let state = controller.snapshot
         let compact = bounds.height <= 560
+        footer.isHidden = externallyHosted
+        expand.isHidden = externallyHosted
         let width: CGFloat = min(250, bounds.width - 32)
         let youtube = state.sound == .youtube, music = state.sound == .music
         let loadingHeight: CGFloat = cancel.isHidden ? 0 : 30
@@ -12,8 +14,8 @@ extension SoundPanel {
         let height: CGFloat = youtube ? (state.library.isEmpty ? 264 + retryHeight : libraryHeight + 310 + retryHeight) : music ? 250 : 168
         content.frame = NSRect(x: bounds.midX + 56 - width, y: max(12, bounds.height - height - 86), width: width, height: height)
         content.isHidden = !isExpanded
-        footer.frame = NSRect(x: bounds.midX - 56, y: bounds.height - 73, width: 78, height: 34)
-        expand.frame = NSRect(x: bounds.midX + 22, y: bounds.height - 73, width: 34, height: 34)
+        footer.frame = NSRect(x: bounds.midX - 56, y: bounds.height - (compact ? 67 : 73), width: 78, height: 34)
+        expand.frame = NSRect(x: bounds.midX + 22, y: bounds.height - (compact ? 67 : 73), width: 34, height: 34)
         let inner = width - 24, column = (inner - 4) / 3
         for (index, button) in choices.enumerated() {
             button.frame = NSRect(x: 12 + CGFloat(index % 3) * (column + 2), y: 12 + CGFloat(index / 3) * 30, width: column, height: 30)

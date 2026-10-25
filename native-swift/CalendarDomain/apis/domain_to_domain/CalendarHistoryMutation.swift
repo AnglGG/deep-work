@@ -25,7 +25,11 @@ extension CalendarController {
         }
         if let after {
             if operation == "undo" { try cancelDeletion(recordID: after.id,segmentIndex:segmentIndex) }
-            for item in ledgerItems(after) {
+            // Journal entries describe history, not the current record. Later durable edits
+            // or deletions may already exist when a missed callback is replayed.
+            guard let current = (reading.records() + (reading.snapshot().active.map { [$0] } ?? []))
+                .first(where: { $0.id == after.id }) else { return }
+            for item in ledgerItems(current) {
                 if let segmentIndex, item.index != segmentIndex { continue }
                 var fields = metadata.calendarMetadata(sessionID: after.id, segmentIndex: item.index)?.values ?? item.fields
                 guard settings.enabled || fields["calendarEvent"] != nil || fields["calendarPending"] == .bool(true) else {continue}

@@ -47,6 +47,7 @@ MODULES = {
 MODULES.update(swift_contracts.MODULES)
 
 SURFACES = swift_contracts.SURFACES + [
+    ("native-entry/*", "composition", ["unit", "swift-desktop"], "all", ["swift-desktop"]),
     ('web/calendar/schedule*', 'calendar', ['unit', 'calendar-ui'], ['calendar', 'calendar-planning', 'core'], ['calendar-appearance']),
     ('web/session/segment-actions.js', 'session', ['unit', 'calendar-ui', 'session-ui'], ['calendar', 'core', 'calendar-planning'], ['calendar-appearance']),
     ('web/sound/youtube-library.css', 'sound', ['unit', 'youtube-library'], ['youtube'], ['youtube-appearance', 'motion']),

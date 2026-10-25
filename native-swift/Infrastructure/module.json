@@ -4,7 +4,9 @@
   "state": "single transactional persisted document",
   "api": "apis/domain_to_domain",
   "consumers": [
-    "Composition"
+    "Composition",
+    "NativeApp",
+    "DesktopComposition"
   ],
   "dependencies": [
     "Sessions",

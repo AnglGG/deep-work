@@ -7,7 +7,7 @@ extension SessionScreen {
             try commands.tick()
             if wasActive && reading.snapshot().active == nil { completeFromCurrentState() }
         } catch { message = "No se ha podido guardar. Mantén la app abierta." }
-        if let completionExpires, Date() >= completionExpires, note.isHidden {
+        if let completionExpires, presentationNow() >= completionExpires, note.isHidden {
             completionID = nil
             self.completionExpires = nil
             message = ""

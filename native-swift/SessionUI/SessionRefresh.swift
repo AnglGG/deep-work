@@ -3,12 +3,17 @@ import AppKit
 extension SessionScreen {
     public func refresh() {
         let state = reading.snapshot()
+        if observedActiveID != nil && state.active == nil { completeFromCurrentState() }
+        observedActiveID = state.active?.id
+        if let completionExpires, presentationNow() >= completionExpires, note.isHidden {
+            completionID = nil; self.completionExpires = nil; message = ""
+        }
         configuration = state.configuration
         let preview = state.active == nil ? preparedPreview : nil
         dial.minutes = preview?.minutes ?? state.configuration.minutes
         dial.active = state.active != nil
         dial.prepared = preview != nil
-        dial.stopwatch = (state.active?.mode ?? (preview != nil ? "timer" : configuration.mode)) == "stopwatch"
+        dial.stopwatch = preview == nil && (state.active?.mode ?? configuration.mode) == "stopwatch"
         if dial.active || dial.stopwatch || dial.prepared { dial.adjustment(false) }
         dial.paused = state.active?.phase == "paused"
         dial.clockText = dial.stopwatch ? DurationRules.stopwatch(milliseconds: state.elapsedMs)
@@ -22,6 +27,7 @@ extension SessionScreen {
         objective.isEnabled = state.active == nil
         objective.isHidden = state.active?.objective.isEmpty == true
         if let active = state.active { objective.stringValue = active.objective }
+        else if let onPreparedObjective { objective.stringValue = onPreparedObjective(objective.stringValue) }
         else if let preview { objective.stringValue = preview.objective }
         objective.textColor = SessionStyle.color(dark ? 0.929 : 0.086)
         objective.placeholderAttributedString = NSAttributedString(string: "¿En qué vas a trabajar?",
@@ -35,6 +41,7 @@ extension SessionScreen {
                 button.isHidden = key == "start" ? state.active != nil : state.active == nil
             } else { button.isEnabled = state.active == nil && preview == nil }
             if ["timer", "stopwatch", "25", "50", "90", "edit"].contains(key) { button.isHidden = state.active != nil || (dial.stopwatch && ["25", "50", "90", "edit"].contains(key)) }
+            if ["deep", "shallow"].contains(key), onPreparedKindChange != nil { button.isEnabled = state.active == nil }
             button.needsDisplay = true
         }
         refreshCompletion()
@@ -46,5 +53,6 @@ extension SessionScreen {
         buttons["deep"]?.isHidden = state.active != nil
         buttons["shallow"]?.isHidden = state.active != nil
         needsDisplay = true
+        onPresentationChange()
     }
 }

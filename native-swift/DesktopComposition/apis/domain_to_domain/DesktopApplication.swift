@@ -1,0 +1,62 @@
+import AppKit
+import NativeApp
+import Sessions
+import SessionUI
+import HistoryUI
+import CalendarUI
+import SoundDomain
+import SoundUI
+import AppShell
+import Progress
+
+@MainActor public final class DesktopApplication {
+    public let runtime: NativeRuntime
+    public let session: SessionScreen
+    public let history: HistoryScreen
+    public let calendar: CalendarScreen
+    public let sound: SoundController
+    public let soundPanel: SoundPanel
+    public private(set) var shell: ShellHost!
+    public var systemAction: (ShellAction) throws -> Void = { _ in }
+    let sessionContext: DesktopSessionContext
+    public let preparation: DesktopPreparation
+    public init(runtime: NativeRuntime, clock: any SessionClock, engine: any SoundEngine,
+                factories: ShellAdapterFactories, exportDestination: (any ProgressExportDestination)? = nil,
+                importFiles: @escaping (@escaping ([URL]) -> Void) -> Void = { $0([]) }) throws {
+        self.runtime = runtime
+        sound = try SoundController(storage: runtime.document.soundSettings(), engine: engine,
+            audioControl: runtime.sessions, now: { clock.now / 1000 })
+        session = try SessionScreen(commands: runtime.commands, reading: runtime.sessions, dark: false, chrome: .shellOwned,
+            presentationNow: { Date(timeIntervalSince1970: clock.now / 1000) })
+        sessionContext = DesktopSessionContext(session: session, runtime: runtime)
+        preparation = DesktopPreparation(calendar: runtime.calendar)
+        calendar = CalendarScreen(controller: runtime.calendar) { plan in
+            try runtime.commands.startPrepared(runtime.calendar.preparedSession(plan.plannedEvent, fromSchedule: true))
+        }
+        let notices = DesktopHistoryNotices()
+        history = HistoryScreen(reading: runtime.sessions, commands: runtime.history, progress: runtime.progress,
+            exportDestination: exportDestination, calendarOptions: { [weak calendar] in calendar?.settingsView() ?? NSView() },
+            transparent: true, notice: { notices.show($0, undo: $1) })
+        soundPanel = SoundPanel(controller: sound, importFiles: importFiles)
+        soundPanel.externallyHosted = true
+        let slots = ShellSlots(session: ShellContent(view: sessionContext, refresh: { [weak session] in session?.refresh() },
+            appearance: { [weak sessionContext] in sessionContext?.appearance($0) },
+            focusPrimary: { [weak session] in session?.focusPrimaryControl() },
+            command: { [weak session, weak runtime] action in
+                if action == .toggle, runtime?.sessions.snapshot().active == nil { session?.beginSession(); return true }
+                return false
+            }, pulse: { [weak session] in session?.refresh() },
+            needsPulse: { [weak session] in session?.needsPresentationPulse ?? false }), history: ShellContent(view: history, refresh: { [weak history] in history?.refresh() },
+                appearance: { [weak history] in history?.setDark($0) }),
+            calendar: ShellContent(view: calendar, refresh: { [weak calendar] in calendar?.render() },
+                appearance: { [weak calendar] in calendar?.setDark($0) }),
+            sound: ShellContent(view: soundPanel, refresh: { [weak soundPanel] in soundPanel?.refresh() },
+                appearance: { [weak soundPanel] in soundPanel?.appearance = NSAppearance(named: $0 ? .darkAqua : .aqua) }))
+        shell = try ShellHost(commands: runtime.commands, reading: runtime.sessions, clock: clock,
+            appearance: runtime.document.appearanceSettings(), slots: slots, factories: factories,
+            action: { [weak self] in try self?.route($0) })
+        notices.host = shell
+        shell.checkpointOnPulse = false // Sessions.tick owns the durable checkpoint policy.
+        connect()
+    }
+}

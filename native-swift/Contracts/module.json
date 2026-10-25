@@ -5,7 +5,9 @@
   "api": "apis/domain_to_domain",
   "consumers": [
     "Composition",
-    "Infrastructure"
+    "Infrastructure",
+    "NativeApp",
+    "DesktopComposition"
   ],
   "dependencies": [],
   "frameworks": [

@@ -20,10 +20,12 @@ public final class ShellHostView: NSView {
     let more = ShellButton("⋯") {}
     let undoButton = ShellButton("Deshacer") {}
     let notice = NSTextField(labelWithString: "")
-    let soundPopover = NSPopover()
+    let soundOverlay: ShellSoundOverlay
+    public var soundPresented: Bool { !soundOverlay.isHidden }
     public override var isFlipped: Bool { true }
     init(slots: ShellSlots) {
         self.slots = slots
+        soundOverlay = ShellSoundOverlay(content: slots.sound.view)
         super.init(frame: NSRect(x: 0, y: 0, width: 560, height: 660))
         for content in [slots.session, slots.history, slots.calendar] { addSubview(content.view) }
         header.shell = self; addSubview(header)
@@ -40,6 +42,9 @@ public final class ShellHostView: NSView {
         undoButton.invoke = { [weak self] in self?.undo() }; undoButton.isHidden = true
         notice.font = .systemFont(ofSize: 11); notice.alignment = .center
         for view in [mini, music, more, notice, undoButton] { addSubview(view) }
+        soundOverlay.isHidden = true
+        soundOverlay.dismiss = { [weak self] in self?.closeSound() }
+        addSubview(soundOverlay, positioned: .below, relativeTo: music)
         select(.session)
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
@@ -52,16 +57,17 @@ public final class ShellHostView: NSView {
         }
         needsLayout = true; needsDisplay = true
     }
+    public func closeSound() {
+        soundOverlay.isHidden = true
+        window?.makeFirstResponder(music)
+    }
     func showSound() {
-        if soundPopover.isShown { soundPopover.performClose(nil); return }
-        let controller = NSViewController(); controller.view = slots.sound.view
-        soundPopover.contentViewController = controller
-        soundPopover.behavior = .transient
-        soundPopover.contentSize = NSSize(width: min(360, bounds.width - 48), height: min(400, bounds.height - 100))
+        if soundPresented { closeSound(); return }
         slots.sound.refresh()
         soundRequested()
-        guard presentationsAllowed else { return }
-        soundPopover.show(relativeTo: music.bounds, of: music, preferredEdge: .maxY)
+        soundOverlay.isHidden = false
+        needsLayout = true
+        window?.makeFirstResponder(soundOverlay)
     }
     public override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

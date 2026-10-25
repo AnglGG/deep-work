@@ -28,6 +28,7 @@ public final class ShellHost: NSObject, ShellOutput {
     public var windowVisible = false
     public var applicationActive = false
     public var audioNeedsPulse = false { didSet { reconcilePulse() } }
+    public var checkpointOnPulse = true
     public var lifecycleSuspension: (() throws -> Void)?
     public var forceSoundPause: () throws -> Void = {}
     public var pollSound: () -> Void = {}

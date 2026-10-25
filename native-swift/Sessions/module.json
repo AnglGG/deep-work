@@ -6,7 +6,9 @@
   "consumers": [
     "SessionUI",
     "Composition",
-    "Infrastructure"
+    "Infrastructure",
+    "NativeApp",
+    "DesktopComposition"
   ],
   "dependencies": [],
   "frameworks": [

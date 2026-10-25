@@ -65,6 +65,6 @@ extension CalendarScreen {
         let review = selected.flatMap { event in controller.plans().first { $0.key == event.planKey } }
         let title = review.map { "¿Has terminado «" + ($0.expectation.isEmpty ? $0.event.title : $0.expectation) + "»?" } ?? "Elige un bloque para revisarlo"
         style.text(title,in:NSRect(x:32,y:bounds.height-footer-47,width:bounds.width-64,height:30),size:13,weight:.medium)
-        style.text(CalendarFormat.feedback(review),in:NSRect(x:32,y:bounds.height-footer+23,width:bounds.width-64,height:18),size:11,color:style.muted)
+        style.text(CalendarFormat.feedback(review),in:NSRect(x:32,y:bounds.height-26,width:bounds.width-64,height:18),size:11,color:style.muted)
     }
 }

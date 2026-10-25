@@ -23,6 +23,8 @@ import AppKit
     let tracks = NSPopUpButton(), importButton = SoundButton()
     let credit = NSTextField(wrappingLabelWithString: "")
     var isExpanded = true
+    public var externallyHosted = false { didSet { needsLayout = true } }
+    public var onDismiss: () -> Void = {}
     public init(controller: UISoundController, paste: @escaping () -> String = {
         NSPasteboard.general.string(forType: .string) ?? ""
     }, importFiles: @escaping (@escaping ([URL]) -> Void) -> Void = { $0([]) }) {
@@ -39,6 +41,7 @@ import AppKit
         return result === self ? nil : result
     }
     public override func cancelOperation(_ sender: Any?) {
+        if externallyHosted { onDismiss(); return }
         setExpanded(false); window?.makeFirstResponder(expand)
     }
     public override var isFlipped: Bool { true }
@@ -51,7 +54,7 @@ import AppKit
         do { try action() } catch { controller.report(error) }
     }
     public override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 { isExpanded = false; needsLayout = true; window?.makeFirstResponder(expand) }
+        if event.keyCode == 53 { if externallyHosted { onDismiss(); return }; isExpanded = false; needsLayout = true; window?.makeFirstResponder(expand) }
         else { super.keyDown(with: event) }
     }
 }

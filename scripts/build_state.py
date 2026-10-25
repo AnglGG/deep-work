@@ -25,9 +25,9 @@ def digest(paths, base=PROJECT):
 
 def fingerprints(project=PROJECT):
     return {
-        'native': digest([p for name in ('native', 'native-swift') for p in (project / name).rglob('*') if p.name != '.DS_Store'], project),
+        'native': digest([p for name in ('native', 'native-swift', 'native-entry') for p in (project / name).rglob('*') if p.name != '.DS_Store'], project),
         'resources': digest([p for name in ('web', 'music') for p in (project / name).rglob('*') if p.name != '.DS_Store'], project),
-        'recipe': digest([project / 'scripts/build.sh', project / 'scripts/build_state.py', project / 'scripts/icon.swift'], project),
+        'recipe': digest([project / 'scripts/build.sh', project / 'scripts/build_state.py', project / 'scripts/icon.swift', project / 'scripts/native_app_build.py', project / 'scripts/app_icon.py', project / 'scripts/swift_targets.py', project / 'scripts/swift_registry.py', project / 'scripts/swift_sources.py', project / 'scripts/build_legacy_reference.sh'], project),
     }
 
 
@@ -37,34 +37,37 @@ def build_action(current, previous, binary_exists):
     return 'resources' if current['resources'] != previous.get('resources') else 'reuse'
 
 
-def ensure_build(force=False, snapshot=None):
+def ensure_build(force=False, snapshot=None, legacy_reference=False):
+    app = PROJECT / "build/legacy-reference/Deep Work.app" if legacy_reference else APP
+    manifest = PROJECT / "build/legacy-reference-manifest.json" if legacy_reference else MANIFEST
     (PROJECT / 'build').mkdir(exist_ok=True)
     with (PROJECT / 'build/.build.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         current = fingerprints()
         try:
-            previous = json.loads(MANIFEST.read_text())
+            previous = json.loads(manifest.read_text())
         except (OSError, ValueError):
             previous = {}
-        binary = APP / 'Contents/MacOS/DeepWork'
+        binary = app / 'Contents/MacOS/DeepWork'
         action = 'compile' if force else build_action(current, previous, binary.is_file())
-        if action != 'compile' and previous.get('binary') != digest([binary]):
+        artifacts = [binary] + list((app / 'Contents/Frameworks').glob('*.dylib'))
+        if action != 'compile' and previous.get('binary') != digest(artifacts):
             action = 'compile'
         print('Build: ' + {'compile': 'compilar Swift + recursos + firma', 'resources': 'actualizar recursos + firma (sin Swift)', 'reuse': 'reutilizar; fuentes idénticas'}[action], flush=True)
         if action != 'reuse':
             command = ['zsh', str(PROJECT / 'scripts/build.sh')]
             if action == 'resources': command.append('--resources-only')
-            subprocess.run(command, env={**os.environ, 'DEEPWORK_BUILD_LOCKED': '1'}, check=True)
-            current['binary'] = digest([binary])
+            subprocess.run(command, env={**os.environ, 'DEEPWORK_BUILD_LOCKED': '1', 'DEEPWORK_LEGACY_REFERENCE': '1' if legacy_reference else '0'}, check=True)
+            current['binary'] = digest([binary] + list((app / 'Contents/Frameworks').glob('*.dylib')))
             # Record the inputs from before compilation: an edit during build remains stale.
-            with tempfile.NamedTemporaryFile(mode='w', dir=MANIFEST.parent, delete=False) as output:
+            with tempfile.NamedTemporaryFile(mode='w', dir=manifest.parent, delete=False) as output:
                 json.dump(current, output, indent=2)
                 temporary = output.name
-            os.replace(temporary, MANIFEST)
+            os.replace(temporary, manifest)
         if fingerprints() != {key: current[key] for key in ('native', 'resources', 'recipe')}:
             raise RuntimeError('Las fuentes cambiaron durante la build; ejecuta de nuevo.')
         if snapshot is not None:
-            shutil.copytree(APP, snapshot)
+            shutil.copytree(app, snapshot)
         return action
 
 

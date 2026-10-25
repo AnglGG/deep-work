@@ -36,7 +36,7 @@ public final class CalendarAgendaView:NSView {
         super.layout();disclosure.frame=NSRect(x:0,y:0,width:bounds.width,height:28)
         refreshButton.frame=NSRect(x:bounds.width-106,y:44,width:90,height:28)
         scroll.frame=NSRect(x:16,y:80,width:bounds.width-32,height:max(60,bounds.height-106))
-        let height=CGFloat(rows.count)*82+CGFloat(headers.count)*32
+        let height=max(scroll.contentSize.height, CGFloat(rows.count)*82+CGFloat(headers.count)*32)
         content.frame=NSRect(x:0,y:0,width:scroll.contentSize.width,height:height)
         var y=height,last=""
         for row in rows {

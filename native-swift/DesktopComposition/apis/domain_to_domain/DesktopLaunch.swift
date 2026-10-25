@@ -1,0 +1,25 @@
+import AppKit
+import AppShell
+
+/// Shared launch lifecycle; verification injects a composed app and a hidden window.
+@MainActor public final class DesktopLaunch: NSObject, NSApplicationDelegate {
+    public let application: DesktopApplication
+    public let window: ShellWindowController
+    public init(application: DesktopApplication, presentationAllowed: Bool = false, defaults: UserDefaults? = nil) {
+        self.application = application
+        window = ShellWindowController(host: application.shell,
+            frameAutosaveName: defaults == nil ? nil : "DeepWorkWindow", presentationAllowed: presentationAllowed)
+        super.init()
+        window.observeLifecycle()
+    }
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        do { try application.start() } catch { application.shell.notify(error.localizedDescription) }
+        NSApp.mainMenu = application.shell.makeMenu()
+        window.show()
+    }
+    public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { window.shouldTerminate() }
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        window.reopen(); return true
+    }
+}

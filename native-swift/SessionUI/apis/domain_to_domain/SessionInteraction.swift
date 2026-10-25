@@ -34,7 +34,9 @@ extension SessionScreen {
                 guard let plan = try source.revalidate(), let preparedCommands else {
                     throw SessionPreparationFailure.unavailable
                 }
-                try preparedCommands.startPrepared(plan)
+                try preparedCommands.startPrepared(PreparedSession(minutes: plan.minutes, kind: plan.kind,
+                    objective: objective.stringValue == preparedPreview?.objective ? plan.objective : objective.stringValue,
+                    metadata: plan.metadata))
             } else { try commands.start(objective: objective.stringValue) }
             preparedPreview = nil
             completionID = nil
@@ -45,7 +47,7 @@ extension SessionScreen {
     func completeFromCurrentState() {
         objective.stringValue = ""
         completionID = reading.records().first?.id
-        completionExpires = Date().addingTimeInterval(8)
+        completionExpires = presentationNow().addingTimeInterval(8)
         message = "Guardado"
     }
 }

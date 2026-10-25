@@ -18,6 +18,19 @@ class SwiftMigrationTests(unittest.TestCase):
         for path in (PROJECT / 'native-swift').rglob('*.swift'):
             self.assertIsNotNone(surface_contract(str(path.relative_to(PROJECT))), str(path))
 
+    def test_product_graph_has_only_youtube_webkit_and_native_entry(self):
+        from swift_registry import load, ordered
+        modules = load(PROJECT)
+        graph = ordered(modules, ['DesktopComposition'])
+        self.assertEqual([name for name in graph if 'WebKit' in modules[name]['frameworks']], ['SoundAdapter'])
+        entry = (PROJECT / 'native-entry/main.swift').read_text()
+        self.assertIn('DesktopProduction.launch', entry)
+        self.assertNotRegex(entry, r'WebBridge|WKWebView|AppDelegate\(')
+        recipe = (PROJECT / 'scripts/native_app_build.py').read_text()
+        self.assertIn("module='DesktopComposition'", recipe)
+        self.assertNotIn("copytree(project / 'web'", recipe)
+        self.assertIn('swift-desktop', affected_groups(['native-entry/main.swift']))
+
     def test_mutating_or_public_contract_changes_reach_actual_consumers(self):
         self.assertIn('swift-session', affected_groups(['native-swift/SessionUI/NativeDial.swift']))
         for path in ['native-swift/Infrastructure/CompatibleSessionStore.swift',

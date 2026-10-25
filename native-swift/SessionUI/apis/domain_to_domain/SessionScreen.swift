@@ -8,6 +8,7 @@ public final class SessionScreen: NSView {
     let dial: NativeDial
     let objective = SessionObjective()
     let note = SessionNote()
+    var observedActiveID: String?
     var completionID: String?
     var completionExpires: Date?
     var preparationSource: (any SessionPreparationSource)?
@@ -18,13 +19,18 @@ public final class SessionScreen: NSView {
     let chrome: SessionChrome
     var dark: Bool
     var message = ""
+    public var onPreparedObjective: ((String) -> String)?
+    public var onPreparedKindChange: ((String) throws -> Void)?
+    public var onPresentationChange: () -> Void = {}
+    let presentationNow: () -> Date
     var durationErrorTimer: Timer?
     public override var isFlipped: Bool { true }
-    public init(commands: any SessionCommands & SessionCompletionCommands, reading: any SessionsReading, dark: Bool, chrome: SessionChrome = .reference) throws {
+    public init(commands: any SessionCommands & SessionCompletionCommands, reading: any SessionsReading, dark: Bool, chrome: SessionChrome = .reference, presentationNow: @escaping () -> Date = Date.init) throws {
         self.commands = commands
         self.reading = reading
         self.dark = dark
         self.chrome = chrome
+        self.presentationNow = presentationNow
         dial = NativeDial(graphics: try DialGraphics())
         super.init(frame: NSRect(x: 0, y: 0, width: 560, height: 660))
         objective.placeholderString = "¿En qué vas a trabajar?"
@@ -54,6 +60,9 @@ public final class SessionScreen: NSView {
         return confirmed
     }
     @discardableResult func configure(minutes: Int? = nil, mode: String? = nil, kind: String? = nil) -> Bool {
+        if preparedPreview != nil, let kind, let onPreparedKindChange {
+            return perform { try onPreparedKindChange(kind) }
+        }
         let value = SessionConfiguration(minutes: minutes ?? configuration.minutes,
             mode: mode ?? configuration.mode, kind: kind ?? configuration.kind)
         return perform { try commands.configure(value) }

@@ -13,6 +13,9 @@ def run_swift_group(project, group, root, log):
         from swift_runner import run_swift_session
         return run_swift_session(project, root, log)
     binary = build(project, root / 'modules', log, module=spec['module'], test=True)
+    if group == 'swift-desktop':
+        from desktop_bundle import desktop_bundle
+        binary = desktop_bundle(project, root, binary, log)
     subprocess.run([str(binary), str(root)], check=True, stdout=log, stderr=log, timeout=120)
     report = json.loads((root / 'native-module.json').read_text())
     assert report['passed'] is True and report['checks'], report

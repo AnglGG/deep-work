@@ -17,7 +17,11 @@ public final class CompatibleSessionStore: SessionStorage {
         }
     }
     public func save(_ archive: SessionsArchive) throws {
-        try document.transaction { next in try Self.write(archive, into: &next) }
+        try document.transaction { next in
+            let before = next
+            try Self.write(archive, into: &next)
+            try SessionEffectJournal.recordChanges(from: before, into: &next)
+        }
     }
     static func write(_ archive: SessionsArchive, into next: inout [String: Any]) throws {
         var settings = next["settings"] as? [String: Any] ?? [:]

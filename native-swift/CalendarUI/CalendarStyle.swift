@@ -1,7 +1,8 @@
 import AppKit
 
-struct CalendarStyle {
-    let dark: Bool
+final class CalendarStyle {
+    var dark: Bool
+    init(dark: Bool) { self.dark = dark }
     var foreground: NSColor { dark ? NSColor(white: 0.929, alpha: 1) : NSColor(white: 0.086, alpha: 1) }
     var background: NSColor { dark ? NSColor(white: 0.067, alpha: 1) : NSColor(white: 0.98, alpha: 1) }
     var muted: NSColor { dark ? NSColor(white: 0.541, alpha: 1) : NSColor(white: 0.420, alpha: 1) }

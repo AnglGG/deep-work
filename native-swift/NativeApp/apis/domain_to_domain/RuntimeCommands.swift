@@ -1,0 +1,51 @@
+import Foundation
+import Sessions
+import Contracts
+
+public final class RuntimeCommands: SessionCommands, SessionCompletionCommands, SessionPreparedCommands, SessionLifecycleCommands {
+    let owner: any SessionsAPI
+    public var changed: () -> Void = {}
+    public var sound: (SessionSoundIntent) -> Void = { _ in }
+    public init(owner: any SessionsAPI) { self.owner = owner }
+    func commit(_ action: () throws -> Void, intent: SessionSoundIntent? = nil) throws {
+        try action()
+        // Publish confirmed identity and phase before sound effects run.
+        changed()
+        if let intent { sound(intent) }
+    }
+    public func configure(_ value: SessionConfiguration) throws { try commit { try owner.configure(value) } }
+    public func start(objective: String) throws {
+        try commit({ try owner.start(objective: objective) }, intent: .prepare); sound(.play)
+    }
+    public func startPrepared(_ value: PreparedSession) throws {
+        guard let prepared = sessionPreparation(for: owner) else { throw SessionFailure.invalidTransition }
+        try commit({ try prepared.startPrepared(value) }, intent: .prepare); sound(.play)
+    }
+    public func pause() throws { try commit({ try owner.pause() }, intent: .pause) }
+    public func resume() throws {
+        try commit { try owner.resume() }
+        if owner.snapshot().active?.audioPaused != true { sound(.play) }
+    }
+    public func finish() throws { try commit({ try owner.finish() }, intent: .finish) }
+    public func checkpoint() throws { try commit { try owner.checkpoint() } }
+    public func tick() throws {
+        let before = owner.snapshot().active
+        try owner.tick()
+        if before != owner.snapshot().active { changed() }
+        if before != nil && owner.snapshot().active == nil { sound(.finish) }
+    }
+    public func undoFinish(recordID: String) throws { try commit { try owner.undoFinish(recordID: recordID) } }
+    public func updateNote(recordID: String, note: String) throws {
+        try commit { try owner.updateNote(recordID: recordID, note: note) }
+    }
+    public func suspend() throws {
+        guard let lifecycle = sessionLifecycle(for: owner) else { throw SessionFailure.invalidTransition }
+        let active = owner.snapshot().active != nil
+        try commit { try lifecycle.suspend() }
+        sound(active && owner.snapshot().active == nil ? .finish : .pause)
+    }
+    public func recoverReview() throws {
+        guard let lifecycle = sessionLifecycle(for: owner) else { throw SessionFailure.invalidTransition }
+        try commit { try lifecycle.recoverReview() }
+    }
+}

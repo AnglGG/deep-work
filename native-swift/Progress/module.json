@@ -6,7 +6,9 @@
   "sources": "**/*.swift",
   "consumers": [
     "HistoryUI",
-    "verification"
+    "verification",
+    "NativeApp",
+    "DesktopComposition"
   ],
   "dependencies": [
     "Sessions",

@@ -14,6 +14,7 @@ public final class CalendarController {
     public internal(set) var syncError = "", conflict: CalendarEditConflict?
     public internal(set) var range: CalendarRange
     public internal(set) var week = false
+    public var beforeSynchronization: () throws -> Void = {}
     public var onChange: (CalendarChange) -> Void = { _ in }
     var dismissed: Set<String> = [], detached: String?, lastPreparation: CalendarEvent?
     var previousObjective = "", preparedKey: String?, preparedTitle = ""

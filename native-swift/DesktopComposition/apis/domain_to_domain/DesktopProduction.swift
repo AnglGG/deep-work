@@ -1,0 +1,39 @@
+import AppKit
+import Sessions
+import Infrastructure
+import NativeApp
+import SoundAdapter
+import CalendarAdapter
+import AppShell
+
+public enum DesktopProduction {
+    /// Factories are invoked only by the installed application entry, never by fixtures.
+    @MainActor public static func launch(directory: URL, resources: URL, defaults: UserDefaults) throws -> DesktopLaunch {
+        let clock = SystemSessionClock()
+        let runtime = try NativeRuntime(directory: directory, clock: clock, service: EventKitCalendarService())
+        let engine = try NativeSoundEngine(directory: directory,
+            bundledDirectory: resources.appendingPathComponent("music"), youtube: IFramePlayback())
+        let preferences = ShellDefaultsPreferences(defaults: defaults)
+        var notch: SystemNotchSurface?
+        let factories = ShellAdapterFactories(pulse: { ShellTimerPulse() }, surfaces: { action in
+            let surface = SystemNotchSurface(preferences: preferences, action: action)
+            notch = surface
+            return [SystemStatusSurface(completionFeedback: true) { action(.show) }, surface]
+        })
+        let picker = SoundFilePicker()
+        let export = DesktopExportDestination()
+        let application = try DesktopApplication(runtime: runtime, clock: clock, engine: engine,
+            factories: factories, exportDestination: export, importFiles: { picker.choose(completion: $0) })
+        application.shell.notchEnabled = { preferences.notchEnabled }
+        application.shell.toggleNotch = { notch?.setEnabled(!preferences.notchEnabled) }
+        let launch = DesktopLaunch(application: application, presentationAllowed: true, defaults: defaults)
+        export.window = launch.window.window
+        export.failed = { [weak application] in application?.shell.notify($0.localizedDescription) }
+        let actions = ShellSystemActions(host: application.shell, window: { [weak launch] in launch?.window.window },
+            directory: directory, presentationAllowed: true,
+            exportHistory: { try runtime.document.sessions().exportSessionRecords(runtime.sessions.records()) },
+            musicCredits: { engine.tracks.map { [$0.title, $0.artist, $0.license].joined(separator: " · ") }.joined(separator: "\n") })
+        application.systemAction = { _ = try actions.handle($0) }
+        return launch
+    }
+}

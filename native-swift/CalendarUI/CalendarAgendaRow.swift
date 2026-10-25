@@ -6,9 +6,10 @@ final class CalendarAgendaRow:NSView {
     let kind=NSPopUpButton(),start:CalendarButton
     override var isFlipped:Bool{true}
     init(event:CalendarEvent,owner:CalendarAgendaView){
-        self.event=event;self.owner=owner;start=CalendarButton("Empezar este bloque",action:{})
+        self.event=event;self.owner=owner;start=CalendarButton("Empezar",action:{})
         super.init(frame:.zero);start.style=owner.style;start.plain=true
         start.handler={[weak self] in self?.begin()};addSubview(start)
+        start.setAccessibilityLabel("Empezar este bloque: " + event.title)
         start.isEnabled = !owner.controller.isSessionActive
         kind.isEnabled = !owner.controller.isSessionActive
         kind.addItems(withTitles:["Profundo","Superficial","Ocultar en Deep Work"])

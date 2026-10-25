@@ -56,7 +56,7 @@ def verify(selected, options):
     source = root / 'source.app'
     if any(group != 'unit' for group in selected):
         # Copy while holding the build lock: concurrent runs get a coherent snapshot.
-        ensure_build(snapshot=source)
+        ensure_build(snapshot=source, legacy_reference=True)
         for script in (runtime.PROJECT / 'web').rglob('*.js'): runtime.run('node', '--check', script)
         runtime.run('plutil', '-lint', source / 'Contents/Info.plist')
         runtime.run('codesign', '--verify', '--deep', '--strict', source)
