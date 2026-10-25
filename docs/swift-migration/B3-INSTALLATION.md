@@ -206,3 +206,79 @@ no la experiencia personal instalada. Haptics físicos y recorrido personal
 siguen pendientes. Primera Agenda ~80 ms y modos habituales ~26–32 ms/dial
 ~9 ms proceden de carga sintética; hay picos mayores documentados en RESULTS,
 sin promesa de 60 fps ni resolución total basada en tests sintéticos.
+
+
+## Instalación Video153440 — 25/10/2026
+
+Autorización expresa actual de Ángel: «Instalalo», revocando el aplazamiento;
+cierre normal autorizado, nunca forzado y sin apertura posterior. Implementador
+único GPT-6.1 Sol, sin delegación. AGENTS, angl-development, medición y procedimiento
+R5 consultados. Binding T3 confirmado por t3_worktree_status: rama
+`t3/install-verified-build`, worktree `t3-520f17a1`; HEAD/base exacta
+`e8b57efc672b89b5f8c4555853e832dc5e711f3c`, árbol inicialmente limpio.
+Inicio de ventana UTC **17:05:24Z**; orientación previa fuera de medición.
+Instalación comprobada a **17:06:21.762562Z**.
+
+Candidata exacta: `/Users/angelgallegogueto/.t3/worktrees/deep-work/t3-ce10f9ce/build/Deep Work.app`.
+Destino: `/Users/angelgallegogueto/Applications/Deep Work.app`.
+Backup recuperable nuevo:
+`/Users/angelgallegogueto/Applications/Deep Work Backups/20261025T170621Z-5c2dc9e3/Deep Work.app`.
+Los tres backups anteriores conservan contenido, tipos, permisos y propietarios.
+
+Preflight rc 0: recibo `t3-ce10f9ce/verification/runtime/20261025-165315-297169-8216bae0/delivery.json`,
+SHA256 `667a52c8b6eed34e48b8046a82c1b0ccfea60ee88c6b2baccfbfe62b33d438a1`;
+deliveryReady:true, 41 grupos, sin grupos ausentes, summary
+passed/snapshotUnchanged/sourcesUnchanged:true. **660 inputHashes** coinciden tanto
+en fuente como en este worktree; referencias de summaries presentes. Fuente,
+receta y recursos coinciden con source-manifest. Revisión crítica y tres PNG
+transmitidos por Astra; este instalador no declara haber repetido esa revisión.
+No producto, build, suites ni puerta nueva: se conserva evidencia vigente.
+
+Manifiesto `build/video153440/candidate-manifest.json` del origen SHA256
+`79c5260c2341fa51b7745af0a43f4a9fb3c0b3b48b431d01d2b3f4d426cdf5f6`.
+Origen, staging e instalada coinciden exactamente en los 23 archivos.
+Digest agregado JSON rutas→SHA256 ordenado compacto:
+`158c511419a5885709c96ec5c3aade2b440997f44cd6eacee653ca209fabaf1f`.
+Fingerprint binario instalado/origen, normalizando las rutas como en build_state:
+`6815df9f5b91603b1c66df4d0522ac62ec5a2417294afeeeba18dc90f41685fc`.
+CDHash `fffe03f904ec8854431ba78d3f62d91feab12f0e`.
+Firma estricta/deep válida en origen, anterior, staging, instalada y backup;
+Authority `Apple Development: Ángel Gallego (FYT3CY62ZP)`, equipo `P8S62G64UF`,
+BundleID `local.angel.deepwork`.
+
+Identificación Info.plist/executable y proc_pidpath: sin procesos dentro del bundle
+instalado al inicio, antes del intercambio y al terminar. No hizo falta solicitar
+terminación normal. Copia `ditto --rsrc --extattr --acl`, comprobación de contenido,
+metadatos y firma; intercambio atómico reversible `renameatx_np(RENAME_SWAP)` en
+mismo filesystem; traslado íntegro de la anterior al backup.
+Digest de la anterior/backup:
+`de0e18760efd952fbdda1efe8ab4a8a409d72fdd679032442ce997b8e83dedcf`.
+Estado personal idéntico en SHA256/size/mtime/inode/mode inmediatamente antes y
+después del intercambio final, con app detenida. Valores solo en memoria; no
+contenido ni huella personal registrados. Sin escrituras manuales de estado,
+preferencias, permisos, servicios personales, red, sonido, foco, input global,
+llavero, tccutil, push ni PR. No se abrió la instalada.
+
+Incidente conservado: primer swap rc 1 por error del comprobador temporal al
+calcular relative_to del destino respecto al worktree fuente. Reversión automática
+realizada; digest R5 anterior y firma estricta confirmados antes de reintentar.
+Se corrigió únicamente el cálculo de fingerprint usando rutas normalizadas;
+segundo swap rc 0. Ninguna recompilación ni repetición de suites. Staging de ese
+primer intento conservado, sin limpieza ambigua:
+`/Users/angelgallegogueto/Applications/.Deep Work-stage-20261025T170600Z-ff0d6bd8.app`.
+Directorio de backup reservado en ese intento, `20261025T170600Z-ff0d6bd8`, vacío
+conservado; el backup recuperable es el de 17:06:21Z indicado arriba.
+El staging final pasó al backup. Para deshacer, seguir el intercambio inverso
+inicial de este documento con app sin procesos y conservando ambas versiones;
+no ejecutar el backup ni modificar datos. No se ejecutó esa restauración final.
+
+Evidencia y scripts locales: `build/video153440-installation/` (evidence.json,
+preflight.py, swap.py, first-attempt.json, start.json y usage-command.json).
+Se conservan fuentes, candidata, runs y cadenas transitivas; sin limpieza ni
+modificación de build/verified, build/installed-* o AGENTS ajeno.
+Medidor UNA vez, rc 0/result passed: `/tmp/deepwork-video153440-install-usage.json`,
+ventana compartida UTC 17:05:24Z–17:06:26Z; dos sesiones Codex observadas, sin
+atribución individual. Solo registros locales; inferencias activas pueden faltar,
+tokens/caché no acreditan cuota ni ahorro. Documentación y commit posteriores
+fuera de lectura; no se repite. Esta instalación acredita integridad de artefacto
+y estado durante el swap; no aceptación personal, haptics físicos ni 60 fps.

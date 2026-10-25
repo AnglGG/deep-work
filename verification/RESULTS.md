@@ -4670,3 +4670,25 @@ No sumar runner con implementación solapada. Build/perf se ejecutaron secuencia
 sin suite concurrente; no se cronometra build aisladamente. No instalación,
 ventanas visibles, foco global ni estado personal. Límites compositor/servicios
 reales descritos en B3-VIDEO-153440-IMPLEMENTATION.md.
+
+
+### Video153440 · instalación expresamente autorizada
+
+Inicio UTC 2026-10-25T17:05:24Z, base e8b57efc; un bloque sin delegación,
+sin producto/build/suites. Preflight rc 0: 660 entradas fuente/checkout iguales,
+recibo 165315-297169-8216bae0 deliveryReady:true, 23 archivos/manifiesto/firma.
+Primer swap rc 1 por cálculo de ruta del comprobador, rollback automático;
+R5 anterior comprobada intacta (digest/firma), fallo conservado. Segundo swap
+rc 0 a 17:06:21.762562Z tras normalizar fingerprint, sin cambiar candidata.
+Instalada ~/Applications/Deep Work.app, backup nuevo
+~/Applications/Deep Work Backups/20261025T170621Z-5c2dc9e3/Deep Work.app.
+Firma estricta, CDHash fffe03f904ec8854431ba78d3f62d91feab12f0e,
+23 hashes y fingerprint binario iguales. Estado personal idéntico durante swap
+final sin registrar valores. Ningún proceso: no se solicitó cierre ni apertura.
+Tres backups previos intactos; cadenas transitivas y primer staging conservados,
+sin limpieza. Evidencia local build/video153440-installation/evidence.json;
+detalle y rollback en docs/swift-migration/B3-INSTALLATION.md.
+Medidor una vez rc 0/result passed: /tmp/deepwork-video153440-install-usage.json,
+ventana compartida 17:05:24Z–17:06:26Z, sin atribución individual ni ahorro inferido.
+No se cronometra runner (no ejecutado); retrabajo del script dentro del bloque,
+ningún retrabajo de producto. No acredita experiencia personal/haptics/60 fps.
