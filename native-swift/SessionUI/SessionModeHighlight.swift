@@ -30,7 +30,7 @@ final class SessionModeHighlight: NSView {
     override func viewDidHide() { super.viewDidHide(); stopMotion() }
     override func viewDidMoveToSuperview() { super.viewDidMoveToSuperview(); stopMotion() }
     override func draw(_ dirtyRect: NSRect) {
-        let inset: CGFloat = bounds.height > 28 ? 4 : 0.5
+        let inset: CGFloat = 0.5
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset),
             xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         NSGradient(starting: SessionStyle.color(dark ? 0.282 : 1),
@@ -42,6 +42,9 @@ final class SessionModeHighlight: NSView {
 
 extension SessionScreen {
     func positionModeHighlight(animated: Bool) {
+        kindHighlight.dark = dark
+        kindHighlight.isHidden = buttons["deep"]?.isHidden ?? true
+        if let button = buttons[preparedPreview?.kind ?? configuration.kind] { kindHighlight.move(to: button.frame, animated: animated) }
         modeHighlight.dark = dark
         modeHighlight.isHidden = buttons["timer"]?.isHidden ?? true
         if let button = buttons[dial.stopwatch ? "stopwatch" : "timer"] {

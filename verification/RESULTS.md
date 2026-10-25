@@ -4535,3 +4535,14 @@ rc 0, run `20261025-151026-411581-e8015175`, 56.13 s, 227 checks.
 Primera alta real vía NativeRuntime, documento aislado, journal, sincronización fake,
 restart, retry sin efectos, undo y no laboral. Veinte minutos efectivos dentro de
 sesenta de intervalo: registro/tramo/export/Realizado conservan veinte.
+
+### B2–B5 iteración
+
+R16 repro roja independiente: `verify.sh swift-session-features --jobs 1`, rc 1,
+run `20261025-151224-017099-e193b472`, 29.77 s: WheelSample deltaY=-40
+cambiaba 37 a 42 min. No se atribuye el NSEvent del MOV a esta reproducción.
+Tras corrección, `verify.sh swift-session-features swift-calendar-ui --jobs 1`,
+run `20261025-151444-799195-e6f82a28`, rc 1 global, 47.01 s: SessionFeatures
+verde (208); CalendarUI rojo por expectativa de dos lecturas de planes en layout,
+ahora retiradas junto a bandas. Se actualiza a cota ≤2 y estado renderizado;
+no se elimina cobertura de interacción. Se conserva el verde independiente.

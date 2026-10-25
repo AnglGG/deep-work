@@ -38,13 +38,6 @@ extension SessionScreen {
                 }
             }
         }
-        if reading.snapshot().active == nil, let kind = buttons[preparedPreview?.kind ?? configuration.kind] {
-            SessionStyle.color(dark ? 0.929 : 0.086).setStroke()
-            let path = NSBezierPath()
-            path.move(to: NSPoint(x: kind.frame.minX + 6, y: kind.frame.maxY - 7))
-            path.line(to: NSPoint(x: kind.frame.maxX - 6, y: kind.frame.maxY - 7))
-            path.stroke()
-        }
     }
 
 }

@@ -13,6 +13,7 @@ extension SessionScreen {
         for key in ["timer", "stopwatch"] { buttons[key]?.externalSelection = true }
         add("deep", "Profundo") { [weak self] in self?.configure(kind: "deep") }
         add("shallow", "Superficial") { [weak self] in self?.configure(kind: "shallow") }
+        for key in ["deep", "shallow"] { buttons[key]?.externalSelection = true }
         for minutes in [25, 50, 90] {
             add(String(minutes), String(minutes)) { [weak self] in self?.configure(minutes: minutes) }
         }

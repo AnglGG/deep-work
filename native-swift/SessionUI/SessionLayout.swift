@@ -26,13 +26,13 @@ extension SessionScreen {
         objective.frame = NSRect(x: (bounds.width - 340) / 2, y: top, width: 340, height: objectiveHeight)
         let optionsTop = top + objectiveHeight + gap
         let modesWidth: CGFloat = compact ? 182 : 200
-        let optionsWidth = modesWidth + (compact ? 6 : 10) + 128
+        let optionsWidth = modesWidth + (compact ? 6 : 10) + 144
         let optionsLeft = (bounds.width - optionsWidth) / 2
         buttons["timer"]?.frame = NSRect(x: optionsLeft, y: optionsTop, width: modesWidth / 2, height: modeHeight)
         buttons["stopwatch"]?.frame = NSRect(x: optionsLeft + modesWidth / 2, y: optionsTop, width: modesWidth / 2, height: modeHeight)
+        buttons["deep"]?.frame = NSRect(x: optionsLeft + modesWidth + 10, y: optionsTop, width: 72, height: modeHeight)
+        buttons["shallow"]?.frame = NSRect(x: optionsLeft + modesWidth + 82, y: optionsTop, width: 72, height: modeHeight)
         positionModeHighlight(animated: false)
-        buttons["deep"]?.frame = NSRect(x: optionsLeft + modesWidth + 10, y: optionsTop, width: 64, height: modeHeight)
-        buttons["shallow"]?.frame = NSRect(x: optionsLeft + modesWidth + 74, y: optionsTop, width: 70, height: modeHeight)
         let contextTop = optionsTop + modeHeight + gap
         let preparationWidth = min(compact ? 260.0 : 300.0, bounds.width - 64)
         preparationContext?.frame = NSRect(x: bounds.midX - preparationWidth / 2,

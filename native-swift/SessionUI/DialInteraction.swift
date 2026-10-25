@@ -39,21 +39,7 @@ extension NativeDial {
         settle(from: angle, to: Double(minutes * 2))
         needsDisplay = true
     }
-    override func scrollWheel(with event: NSEvent) {
-        guard !active, !stopwatch, !prepared, editor.isHidden, !held,
-              event.modifierFlags.intersection([.command, .control]).isEmpty else { return }
-        if event.timestamp - lastWheel > 0.18 { wheelRemainder = 0 }
-        lastWheel = event.timestamp
-        let delta = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX)
-            ? event.scrollingDeltaY : event.scrollingDeltaX
-        wheelRemainder += min(40, max(-40, Double(delta)))
-        if abs(wheelRemainder) >= 40 {
-            let direction = wheelRemainder < 0 ? 1 : -1
-            change(DurationRules.step(minutes, direction: direction, precise: false))
-            adjustment(true, delayed: true)
-            wheelRemainder += Double(direction * 40)
-        }
-    }
+    override func scrollWheel(with event: NSEvent) { super.scrollWheel(with: event) }
     override func keyDown(with event: NSEvent) {
         keyboardFocusVisible = true
         guard !active, !stopwatch, !prepared, editor.isHidden else { return }

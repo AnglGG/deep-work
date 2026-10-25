@@ -33,7 +33,7 @@ final class SessionButton: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
     @objc func invokeAction() { invoke?() }
     override func draw(_ dirtyRect: NSRect) {
-        let inset: CGFloat = selected && !capsule && !primary && bounds.height > 28 ? 4 : 0.5
+        let inset: CGFloat = 0.5
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         if primary || capsule || (selected && !externalSelection) {
             let top: CGFloat = primary ? (dark ? 0.98 : 0.16) : selected ? (dark ? 0.282 : 1) : (dark ? 0.188 : 1)
