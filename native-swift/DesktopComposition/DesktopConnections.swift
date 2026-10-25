@@ -7,6 +7,7 @@ import SessionUI
 
 extension DesktopApplication {
     func connect() {
+        shell.view.modalContent = { [weak calendar] in calendar?.isEditing == true ? calendar:nil }
         calendar.onStarted = { [weak self] in self?.shell.navigate(.session) }
         session.onPreparedObjective = { [weak runtime] in runtime?.calendar.preparedObjective($0) ?? $0 }
         session.onPreparedKindChange = { [weak runtime] kind in

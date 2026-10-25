@@ -12,7 +12,7 @@ func modalChecks(_ screen: CalendarScreen, _ window: NSWindow, _ checks: Checks)
         let location = screen.convert(point, to: nil)
         let down = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: [], timestamp: 1,
             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-        let target = screen.hitTest(point)
+        let target = screen.hitTest(screen.convert(point,to:screen.superview))
         target?.mouseDown(with: down)
         let up = NSEvent.mouseEvent(with:.leftMouseUp,location:location,modifierFlags:[],timestamp:1.1,windowNumber:window.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:0)!
         target?.mouseUp(with: up)

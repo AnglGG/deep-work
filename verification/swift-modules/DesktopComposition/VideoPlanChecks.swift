@@ -7,7 +7,7 @@ import Sessions
 @testable import HistoryUI
 
 @MainActor func videoPlanChecks(_ app: DesktopApplication, _ service: CalendarServiceFake, _ clock: Clock,
-                               _ check: (String,Bool) throws -> Void) throws {
+                               _ personalPNG: URL, _ check: (String,Bool) throws -> Void) throws {
     let runtime = app.runtime
     let a = CalendarDates.text(Date(timeIntervalSince1970:clock.now/1000+900))
     let b = CalendarDates.text(Date(timeIntervalSince1970:clock.now/1000+2700))
@@ -15,7 +15,7 @@ import Sessions
     app.shell.navigate(.calendar); app.calendar.refresh(); app.shell.view.layoutSubtreeIfNeeded()
     let node = app.calendar.timeline.nodes.first { $0.event.eventID == plan.eventID }!
     let point = node.convert(NSPoint(x:node.bounds.midX,y:node.bounds.midY),to:nil)
-    let target = app.shell.view.hitTest(app.shell.view.convert(point,from:nil))
+    let target = app.shell.view.hitTest(app.shell.view.superview!.convert(point,from:nil))
     try check("Chosen Calendar block receives actual host hit", target === node)
     func mouse(_ type:NSEvent.EventType) -> NSEvent {
         NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:2,windowNumber:node.window!.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:1)!
@@ -40,5 +40,14 @@ import Sessions
     app.shell.view.layoutSubtreeIfNeeded(); clickLocally(stale.controls[3])
     try check("External change rejects stale start without losing draft", runtime.sessions.snapshot().active == nil && app.calendar.editor === stale && stale.title.stringValue == plan.title && !stale.message.isEmpty)
     stale.cancelOperation(nil)
-    app.shell.navigate(.session)
+    let personal = try runtime.calendar.create(title:"Chosen block",start:CalendarDates.text(Date(timeIntervalSince1970:clock.now/1000-1800)),end:CalendarDates.text(Date(timeIntervalSince1970:clock.now/1000-600)),kind:"personal")
+    app.calendar.openEditor(personal); app.shell.view.layoutSubtreeIfNeeded()
+    let detail = app.calendar.editor!
+    try check("Non-work detail has no work start action", detail.controls[3].isHidden && runtime.calendar.workKind(personal) == "personal" && runtime.calendar.workKind(plan) == "shallow")
+    detail.outcome.selectItem(at:1); clickLocally(detail.controls[0])
+    try check("Marking personal activity occurred adds no work", runtime.sessions.records().isEmpty && runtime.calendar.plans().first { $0.key == personal.planKey }?.outcome == "complete")
+    app.calendar.openEditor(personal); app.shell.view.layoutSubtreeIfNeeded()
+    try check("Saved result is unambiguous on reopening detail", app.calendar.editor?.outcome.indexOfSelectedItem == 1 && app.calendar.editor?.kind.indexOfSelectedItem == 2)
+    try snapshot(app.shell.view,personalPNG)
+    app.calendar.closeEditor(); app.shell.navigate(.session)
 }

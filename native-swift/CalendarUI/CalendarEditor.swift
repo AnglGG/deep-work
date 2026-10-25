@@ -44,6 +44,8 @@ final class CalendarEditor: NSView, NSTextFieldDelegate {
         add("Cancelar") { [weak screen] in screen?.closeEditor() }
         add("Eliminar") { [weak self] in self?.remove() }
         add("Empezar este bloque") { [weak self] in self?.startBlock() }
+        controls[0].keyEquivalent = "\r"; controls[0].keyEquivalentModifierMask = .command
+        controls[1].keyEquivalent = "\u{1b}"; controls[1].keyEquivalentModifierMask = []
         let readonly = event.map { !$0.ownedWithoutGuests } ?? false
         title.isEnabled = !readonly; start.isEnabled = !readonly; end.isEnabled = !readonly
         if !manual { controls[0].title = readonly ? "Guardar plan":"Guardar" }

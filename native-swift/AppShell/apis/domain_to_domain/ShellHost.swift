@@ -66,6 +66,7 @@ public final class ShellHost: NSObject, ShellOutput {
         refresh(status: status, render: !pulsing && renderingAllowed)
     }
     public func navigate(_ target: ShellDestination) {
+        guard view.modalContent() == nil else { return }
         destination = target; view.select(target); content(target).refresh(); refresh()
     }
     func content(_ target: ShellDestination) -> ShellContent {

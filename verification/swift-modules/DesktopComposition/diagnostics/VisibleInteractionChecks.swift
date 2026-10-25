@@ -74,10 +74,10 @@ import CalendarDomain
     try desktop.runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
     desktop.runtime.calendar.refresh(); desktop.shell.perform(.agenda)
     desktop.session.layoutSubtreeIfNeeded()
-    try check("Visible agenda expands in existing flow", find("Empezar este bloque", in: desktop.session) != nil)
-    try check("Mode capsule shares Agenda's scrolling coordinate space", desktop.session.modeHighlight.superview === desktop.session.buttons["timer"]?.superview
+    try check("Calendar shortcut reveals chosen blocks without duplicate Agenda", desktop.shell.destination == .calendar && desktop.session.contextFooter == nil)
+    try check("Mode capsule keeps the same region as its option", desktop.session.modeHighlight.superview === desktop.session.buttons["timer"]?.superview
         && desktop.session.modeHighlight.frame == desktop.session.buttons["timer"]?.frame)
-    desktop.shell.perform(.agenda)
+    desktop.shell.navigate(.session)
     try desktop.runtime.calendar.configure(enabled: false, destination: "work", visibleIDs: ["work"])
     try JSONSerialization.data(withJSONObject: ["press": pressFrames, "dial": dialFrames, "pulse": pulseFrames], options: [.prettyPrinted, .sortedKeys])
         .write(to: root.appendingPathComponent("visible-interactions.json"))

@@ -51,6 +51,14 @@ func gestures(_ screen: SessionScreen, _ checks: Checks) throws {
     dial.scrollWheel(with: WheelSample())
     try checks.expect("Vertical wheel does not change duration", screen.durationMinutes == 37)
     try checks.expect("Vertical wheel does not start adjustment", !dial.adjusting)
+    for point in [NSPoint(x:dial.bounds.midX,y:dial.bounds.midY),NSPoint(x:dial.bounds.midX,y:dial.bounds.height*0.075),NSPoint(x:-20,y:0)] {
+        let location = dial.convert(point,to:nil), sample = WheelSample()
+        sample.sampleLocation = location
+        let local = screen.convert(location,from:nil)
+        let target = screen.hitTest(screen.convert(local,to:screen.superview))
+        target?.scrollWheel(with:sample)
+        try checks.expect("Vertical scroll through actual center/ring/background hit preserves minutes", screen.durationMinutes == 37)
+    }
     let outside = NSPoint(x:dial.bounds.width+10,y:dial.bounds.midY)
     let down = NSEvent.mouseEvent(with:.leftMouseDown,location:dial.convert(outside,to:nil),modifierFlags:[],timestamp:2,windowNumber:screen.window!.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:1)!
     dial.mouseDown(with:down); dial.mouseDragged(with:mouse(.leftMouseDragged,90)); dial.mouseUp(with:mouse(.leftMouseUp,90))
@@ -63,6 +71,9 @@ func gestures(_ screen: SessionScreen, _ checks: Checks) throws {
 }
 
 private final class WheelSample: NSEvent {
+    var sampleLocation = NSPoint.zero
+    override var locationInWindow: NSPoint { sampleLocation }
+    override var type: NSEvent.EventType { .scrollWheel }
     override var scrollingDeltaY: CGFloat { -40 }
     override var scrollingDeltaX: CGFloat { 0 }
     override var timestamp: TimeInterval { 1 }

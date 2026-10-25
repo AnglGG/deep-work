@@ -92,5 +92,6 @@ public final class ShellHostView: NSView {
         if let host = host, host.handleKey(event, editingText: window?.firstResponder is NSTextView, protectsSession: host.shortcutsProtected()) { return true }
         return super.performKeyEquivalent(with: event)
     }
+    public var modalContent: () -> NSView? = { nil }
     weak var host: ShellHost?
 }

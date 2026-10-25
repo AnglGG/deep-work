@@ -34,6 +34,16 @@ import AppShell
         try check(name+" explicit effective time survives interval refresh", editor.effective.stringValue == "20")
         app.shell.view.layoutSubtreeIfNeeded()
         try snapshot(app.shell.view,root.appendingPathComponent(name+"-manual-editor.png"))
+        let navigation = find("Sesión",in:app.shell.view)!
+        let navLocation = navigation.convert(NSPoint(x:navigation.bounds.midX,y:navigation.bounds.midY),to:nil)
+        let blocked = app.shell.view.hitTest(app.shell.view.superview!.convert(navLocation,from:nil))
+        let navDown = NSEvent.mouseEvent(with:.leftMouseDown,location:navLocation,modifierFlags:[],timestamp:1,windowNumber:host.window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
+        blocked?.mouseDown(with:navDown)
+        try check(name+" host modal blocks navigation behind editor", blocked !== navigation && app.shell.destination == .calendar && calendar.editor === editor)
+        let navKey = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:1,windowNumber:host.window.windowNumber,context:nil,characters:"1",charactersIgnoringModifiers:"1",isARepeat:false,keyCode:18)!
+        try check(name+" modal rejects navigation shortcut", !app.shell.handleKey(navKey,editingText:true) && app.shell.destination == .calendar)
+        app.shell.navigate(.session)
+        try check(name+" menu navigation cannot hide a live draft", app.shell.destination == .calendar && calendar.editor === editor)
         clickLocally(editor.controls[0]); app.shell.view.layoutSubtreeIfNeeded()
         try check(name+" native manual save reaches single durable owner", calendar.editor == nil && runtime.sessions.records().count == 1 && runtime.sessions.records()[0].kind == "shallow")
         try check(name+" lane and progress consume effective time", runtime.calendar.segments.first?.elapsedMs == 1200000 && (try runtime.progress.snapshot()).totalMs == 1200000)
@@ -51,7 +61,7 @@ import AppShell
         try check(name+" history uses simple rows without objective grouping", app.history.content.subviews.compactMap { $0 as? HistoryRow }.count == 1 && !app.history.content.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Por objetivo" })
         try snapshot(app.shell.view,root.appendingPathComponent(name+"-manual-history.png"))
         _ = try runtime.history.undo(removed)
-        try videoPlanChecks(app,service,clock,check)
+        try videoPlanChecks(app,service,clock,root.appendingPathComponent(name+"-personal-result.png"),check)
         app.shell.navigate(.session); app.shell.view.layoutSubtreeIfNeeded()
         try typeObjectiveLocally(app,"Objetivo que se conserva",check)
         let background = NSEvent.mouseEvent(with:.leftMouseDown,location:app.session.convert(NSPoint(x:8,y:100),to:nil),modifierFlags:[],timestamp:1,windowNumber:host.window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!

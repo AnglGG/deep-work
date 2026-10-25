@@ -4,6 +4,7 @@ extension ShellHost {
     @discardableResult public func handleKey(_ event: NSEvent, editingText: Bool = false, protectsSession: Bool = true) -> Bool {
         guard event.type == .keyDown, !event.isARepeat, event.modifierFlags.contains(.command),
               !event.modifierFlags.contains(.option) else { return false }
+        guard view.modalContent() == nil else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if let number = Int(key), (1...3).contains(number) { navigate(ShellDestination(rawValue: number - 1)!); return true }
         if editingText && key == "z" { return false }
