@@ -583,3 +583,38 @@ Calendario conserva edición y selección nativas con foco/selección monocromos
 actualizados también al cambiar tema sin abandonar el campo; la tarjeta usa solo
 su indicador de foco dibujado. Fuente: vídeo completo de 128,05 s, ASR local y
 contraste del coordinador; sin nueva dirección visual ni cambios de motores.
+
+
+### Música y lectura activa — rediseño del 25/10/2026
+
+Modo Operate, dirección aprobada por el coordinador tras las tres capturas de
+Ángel. Sustituye la organización anterior del panel, conservando monocromo,
+AppKit, SF y cristal suave. Sonido ocupa como máximo 352 pt: cuatro fuentes
+legibles, Ruido con Marrón/Rosa/Blanco contextual y último subtipo conservado al
+cambiar de fuente. La escucha precede a la biblioteca: título real en dos líneas,
+play/pausa de alto contraste, estado confirmado, transporte y volumen. Elegir
+YouTube sin conectar no convierte el último audio local en reproducción YouTube;
+se identifica como último audio en pausa. Carga y fallo conservan recuperación.
+
+Añadir… despliega el campo multilínea; Cancelar cierra el editor conservando su
+borrador. Las filas usan dos líneas de título, estado y un único símbolo SF
+ellipsis con tinte por tema; dentro están renombrar, eliminar y el enlace exacto
+seleccionable. Los nombres ausentes son Lista/Vídeo guardado y su posición,
+sin atribuir metadatos; URL e ID no dominan la lista. Opciones reúne el ajuste de
+pausa, sin mover el anclaje ni el foco. La biblioteca conserva scroll propio;
+la combinación excepcional de editor/opciones/recuperación dispone además de
+scroll nativo acotado al viewport. No se amplía la ventana.
+
+El reloj conserva aro, marca de duración, gestos y puntos de horas. Se retiran
+solo el arco de progreso interior y el punto de marcha de la textura. El estado
+y el tipo activo se componen en dos niveles de 11 pt dentro de una circunferencia
+inscrita en el cristal inclinado, con margen lateral adicional de 8 pt por lado.
+Pausar/Continuar y las acciones dibujadas conservan press y contorno monocromo;
+se desactiva únicamente su foco nativo duplicado. Los campos siguen editables y
+seleccionables, con selección y cursor neutros en Música.
+
+Fuentes: capturas originales y revisión de renders AppKit/Metal ocultos del
+coordinador; Impeccable new-work/Operate, craft-floor, critique, audit native y
+polish. Sin referencias externas nuevas, detector web ni dependencias. No modifica
+motores, reglas de tiempo, persistencia, notch ni otras pantallas. La evidencia
+sintética y sus límites se registran en RESULTS; no acredita aceptación personal.

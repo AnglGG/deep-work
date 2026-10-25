@@ -9,10 +9,10 @@ import AppKit
     try c.expect("All sound content stays in panel " + name, visible.allSatisfy { view.content.bounds.contains($0.frame) })
     for (index, first) in visible.enumerated() {
         for second in visible.dropFirst(index + 1) {
-            try c.expect("Sound controls and text never overlap " + name,
+            try c.expect("Sound controls and text never overlap " + name + " " + String(describing: first.identifier) + " " + String(describing: second.identifier),
                 !first.frame.intersects(second.frame))
         }
     }
     try c.expect("Sound panel fits viewport and keeps library usable " + name,
-        view.bounds.contains(view.content.frame) && (view.libraryRows.isEmpty || view.scroll.isHidden || view.scroll.frame.height >= 54))
+        view.bounds.contains(view.viewport.frame) && (view.libraryRows.isEmpty || view.scroll.isHidden || view.scroll.frame.height >= 54))
 }

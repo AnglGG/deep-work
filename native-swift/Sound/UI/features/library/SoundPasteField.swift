@@ -1,12 +1,13 @@
 import AppKit
 
-@MainActor final class SoundPasteField: NSTextField, NSTextFieldDelegate {
+@MainActor final class SoundPasteField: SoundField, NSTextFieldDelegate {
     override init(frame: NSRect) {
         super.init(frame: frame)
         usesSingleLineMode = false; cell?.wraps = true; cell?.isScrollable = false; delegate = self
     }
     required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
     func controlTextDidBeginEditing(_ notification: Notification) {
+        SoundField.themeEditor(self)
         guard let editor = currentEditor() as? NSTextView else { return }
         editor.isHorizontallyResizable = false; editor.isVerticallyResizable = true
         editor.textContainer?.widthTracksTextView = true

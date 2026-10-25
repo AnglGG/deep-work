@@ -6,14 +6,23 @@ extension SoundPanel {
             button.state = UISoundKind.allCases[index] == state.sound ? .on : .off
         }
         let youtube = state.sound == .youtube, music = state.sound == .music
-        for view in [editor, editorLabel, add, scroll, shuffle] { view.isHidden = !youtube }
+        let noisy = [.brown, .pink, .white].contains(state.sound)
+        if noisy { noiseKind = state.sound }
+        noise.state = noisy ? .on : .off
+        for index in 0..<3 { choices[index].isHidden = !noisy }
+        for view in [editorLabel, addToggle, scroll, shuffle] { view.isHidden = !youtube }
+        editor.isHidden = !youtube || !adding; add.isHidden = editor.isHidden
+        addToggle.title = adding ? "Cancelar" : "Añadir…"
+        addToggle.setAccessibilityLabel(adding ? "Cerrar editor de enlaces y conservar borrador" : "Añadir enlaces de YouTube")
+        addToggle.setAccessibilityExpanded(adding); options.setAccessibilityExpanded(optionsExpanded)
+        options.title = optionsExpanded ? "Menos opciones" : "Opciones"
+        keep.isHidden = !optionsExpanded
         for view in [tracks, credit, importButton] { view.isHidden = !music }
+        credit.isHidden = !music || credit.stringValue.isEmpty
         previous.isHidden = (!youtube && !music) || (youtube && state.library.isEmpty); next.isHidden = previous.isHidden
         cancel.isHidden = !youtube || !state.playback.loading
-        current.isHidden = (!youtube && !music) || (youtube && state.library.isEmpty)
-        play.isHidden = current.isHidden
-        play.title = state.playback.playing ? "Pausar" : "Reproducir"
-        play.setAccessibilityLabel(state.playback.playing ? "Pausar sonido" : "Reproducir sonido")
+        current.isHidden = false
+        play.isHidden = state.sound == .silent
         footer.title = "♪ " +
             ([.music, .youtube, .silent].contains(state.sound) ? "Música" : state.sound.title)
         footer.setAccessibilityLabel(state.playback.playing ? "Pausar sonido" : "Reproducir sonido")
@@ -22,14 +31,11 @@ extension SoundPanel {
         shuffle.state = state.shuffle ? .on : .off
         let single = state.library.first(where: { $0.url == state.youtubeURL })?.type == "video"
         shuffle.isHidden = !youtube || state.library.isEmpty
-        shuffle.isEnabled = !single
-        previous.isEnabled = youtube ? state.playback.connected && !single : state.tracks.count > 1
+        let matches = state.playback.connected && !state.playback.sourceURL.isEmpty && state.playback.sourceURL == state.youtubeURL
+        shuffle.isEnabled = !single && matches
+        previous.isEnabled = youtube ? matches && !single : state.tracks.count > 1
         next.isEnabled = previous.isEnabled
-        current.lineBreakMode = .byTruncatingTail
-        current.maximumNumberOfLines = 2
-        current.font = .systemFont(ofSize: 11, weight: .medium)
-        current.stringValue = !state.playback.title.isEmpty ? state.playback.title : music
-            ? state.tracks.first(where: { $0.id == state.trackID })?.title ?? "Reproducción" : "Reproducción"
+        renderPlayback(state)
         feedback.stringValue = state.playback.loading ? "Comprobando… La selección actual continúa." :
             !state.playback.error.isEmpty && state.playback.errorCode == 0 ? state.playback.error : state.message
         if youtube && state.library.isEmpty && feedback.stringValue.isEmpty {
@@ -56,12 +62,16 @@ extension SoundPanel {
         for (index, item) in state.library.enumerated() {
             let row = libraryRows[item.id] ?? YouTubeRow(id: item.id, controller: controller)
             if libraryRows[item.id] == nil { libraryRows[item.id] = row; rows.addSubview(row) }
-            row.update(title: item.title, subtitle: (item.type == "list" ? "Lista" : "Vídeo") +
-                       (item.url == state.youtubeURL ? state.playback.playing ? " · Reproduciendo" : " · En pausa" : ""),
-                       active: item.url == state.youtubeURL)
+            let fallback = item.title == (item.type == "list" ? "Lista" : "Vídeo") + " · " + String(item.id.split(separator: ":").last ?? "")
+            let title = fallback ? (item.type == "list" ? "Lista guardada" : "Vídeo guardado") + " \(index + 1)" : item.title
+            let confirmed = item.url == state.playback.sourceURL && state.playback.connected
+            row.update(title: title, subtitle: confirmed ? (state.playback.playing ? "Reproduciendo" : "En pausa") :
+                item.url == state.youtubeURL ? "Seleccionado" : item.type == "list" ? "Lista" : "Vídeo", active: item.url == state.youtubeURL)
+            row.link = item.url; row.toolTip = item.url; row.select.setAccessibilityHelp(item.url)
+            row.actions.setAccessibilityLabel("Acciones de " + title)
             row.onEditingChange = { [weak self] in self?.synchronizeEditing() }
             row.onRemoved = { [weak self] in
-                guard let self else { return }; self.window?.makeFirstResponder(self.editor)
+                guard let self else { return }; self.window?.makeFirstResponder(self.addToggle)
             }
             row.tagIndex = index
         }

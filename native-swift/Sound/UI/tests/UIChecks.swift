@@ -17,7 +17,7 @@ import SoundDomain
         importFiles: { $0([root.appendingPathComponent("fixture.wav")]) })
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 660), styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false; window.contentView = view
-    click(view, "sound-youtube"); view.layoutSubtreeIfNeeded()
+    click(view, "sound-youtube"); click(view, "youtube-add-toggle"); view.layoutSubtreeIfNeeded()
     let editor = find(view, "youtube-url") as! NSTextField
     window.makeFirstResponder(editor)
     let paste = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
@@ -33,7 +33,7 @@ import SoundDomain
     let firstID = sound.snapshot.library[0].id
     let row = find(view, firstID)!
     view.layoutSubtreeIfNeeded()
-    let subtitle = row.subviews.compactMap { $0 as? NSTextField }.first { !$0.isEditable }!
+    let subtitle = row.subviews.compactMap { $0 as? NSTextField }.first { $0.identifier?.rawValue == "youtube-row-status" }!
     let point = subtitle.convert(NSPoint(x: 20, y: subtitle.bounds.midY), to: nil)
     let hit = view.hitTest(view.superview!.convert(point, from: nil))
     let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 1,
@@ -71,7 +71,7 @@ import SoundDomain
     try c.expect("Cancel button discards edit and restores actions", rename.isHidden && sound.snapshot.library[0].title == "Desde botón")
     let delete = rowButtons.first(where: { $0.title == "Eliminar" })!
     window.makeFirstResponder(delete); delete.performClick(nil)
-    try c.expect("Delete returns focus to source editor", editor.currentEditor() != nil)
+    try c.expect("Delete returns focus to library action", window.firstResponder === find(view, "youtube-add-toggle"))
     try c.expect("Real row delete handler", sound.snapshot.library.count == 1)
     click(view, "sound-undo")
     try c.expect("Real undo button restores item", sound.snapshot.library.count == 2)

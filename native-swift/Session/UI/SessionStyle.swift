@@ -29,6 +29,7 @@ final class SessionButton: NSButton {
         target = self
         self.action = #selector(invokeAction)
         isBordered = false
+        focusRingType = .none
         setAccessibilityLabel(title)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }

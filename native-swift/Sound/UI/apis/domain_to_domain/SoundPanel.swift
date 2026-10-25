@@ -5,19 +5,25 @@ import AppKit
     let paste: () -> String
     let importFiles: (@escaping ([URL]) -> Void) -> Void
     let content = SoundSurface()
+    let viewport = NSScrollView()
     let footer = SoundButton()
     let expand = SoundButton()
     var choices: [NSButton] = []
     let editor = SoundPasteField()
     let editorLabel = NSTextField(labelWithString: "Biblioteca de YouTube")
-    let sourceLabel = NSTextField(labelWithString: "Fuente")
+    let sourceLabel = NSTextField(labelWithString: "Sonido")
+    let noise = SoundButton(), addToggle = SoundButton(), options = SoundButton()
+    let playbackState = NSTextField(labelWithString: "")
+    let volumeLabel = NSTextField(labelWithString: "Volumen")
+    var adding = false, optionsExpanded = false
+    var noiseKind = UISoundKind.brown
     let play = SoundButton()
     let add = SoundButton(), cancel = SoundButton()
     let scroll = NSScrollView()
     let rows = FlippedSoundView()
     var libraryRows: [String: YouTubeRow] = [:]
     let feedback = NSTextField(wrappingLabelWithString: "")
-    let current = NSTextField(labelWithString: "")
+    let current = NSTextField(wrappingLabelWithString: "")
     let previous = SoundButton(), next = SoundButton(), retry = SoundButton(), undo = SoundButton()
     let shuffle = SoundSwitch(checkboxWithTitle: "Aleatorio", target: nil, action: nil)
     let keep = SoundCheckbox(checkboxWithTitle: "Seguir sonando al pausar la sesión", target: nil, action: nil)

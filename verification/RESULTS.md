@@ -4931,3 +4931,108 @@ Observa 2 sesiones Codex / 8 generaciones: 736151 tokens entrada (707456 caché)
 2465 salida, 738616 total. Solo registros locales; inferencias activas pueden
 faltar, tokens no equivalen a cuota ni ahorro. Documentación final/commit fuera
 de esa ventana; no se repite la medición. Tiempo de swap incluido, no se suma.
+
+
+## Música + reloj activo — 25/10/2026
+
+Inicio UTC 20:15:43Z, base bf281abe, worktree t3-284e38d3. Sol implementa;
+Astra revisa dirección y renders. Impeccable context/new-work/Operate/craft-floor,
+critique/audit native/polish y angl-development aplicados; Ponytail consultada.
+No detector web: producto AppKit/Metal. DESIGN actualiza solo estas superficies;
+PRODUCT histórico y AGENTS ajeno intactos. Sin subdelegar, instalar, push, permisos,
+activación, entrada global, sonido ni estado personal.
+
+| Alcance | Orientación | Primer flujo | Runner y repeticiones | Retrabajo tras entregar |
+|---|---|---|---|---|
+| Música completa + lectura activa y foco de acciones | Fuente → escucha → biblioteca; contexto en dos niveles sin progreso interior | Pegado múltiple → seleccionar → play/pausa → renombrar → borrar/undo con controlador real/fake externo; start/pause/resume y límite12h reales | Dirigidas por bloque y cierre por impacto; runs abajo, tiempos sin sumar solapamientos | Aún no observado |
+
+Comprobado: claro/oscuro, 420/490/560 (490 en composición), estados vacío,
+biblioteca larga, títulos largos, añadir/cancelar y borrador al cerrar/refresh,
+loading/cancel, error/retry/undo, enlace exacto en detalle, rename/import/tracks,
+shuffle, volumen, pausa independiente, ruido recordado sin inicio en pausa,
+scroll y foco. Motor local anterior y fuente YouTube elegida se distinguen;
+fallo de conexión conserva título y recuperación. Ventana oculta, motor offline.
+Reloj: timer/stopwatch, profundo/superficial, ready/running/paused/resumed,
+1440 min y 11:59:59→12h, geometría de texto contra circunferencia inscrita del
+cristal (margen extra 8 pt/lado), Reduce Motion y puntos de horas conservados.
+Se retiran arco y punto de marcha interiores; marca física de duración intacta.
+SessionButton desactiva foco nativo y conserva contorno propio/press y labels
+actualizados. El fallo rojo del tipo de foco y los renders enfocados acreditan
+la política corregida; no se fuerza una ventana key/visible para reproducir la
+composición azul del SO de la captura personal. Selección legítima de campos intacta.
+
+Runs: todos `zsh scripts/verify.sh <grupos>` salvo el marcado `check --quick`.
+Los informes y sus copias congeladas se conservan, incluidos fallos.
+
+| Run UTC | Grupos | rc | Checks | s runner | Resultado/motivo |
+|---|---|---|---:|---:|---|
+| 20261025-201815-993495-3c7f2aee | swift-sound-ui | 1 | 0 | 11.82 | aserción antigua de orden retry/volumen tras nueva jerarquía |
+| 20261025-201918-705353-4d6d9f49 | swift-sound-ui | 1 | 0 | 10.40 | solape de Opciones con selector (2 pt), corregido |
+| 20261025-201939-479705-d71af9fa | swift-session-ui | 0 | 53 | 13.10 | verde dirigido |
+| 20261025-202009-215736-08345842 | swift-sound-ui | 1 | 0 | 10.04 | misma regresión de geometría con identificadores para aislarla |
+| 20261025-202109-631040-863a4662 | swift-session-ui | 1 | 0 | 11.37 | regresión roja: SessionButton conserva foco nativo duplicado |
+| 20261025-202203-236632-8f6bf26a | swift-sound-ui, swift-session-ui, swift-session-features | 0 | 1379 | 26.77 | verde dirigido |
+| 20261025-202317-106023-ae06d0db | swift-sound-ui, swift-session-ui | 1 | 309 | 17.68 | fixture esperaba reproducción a través de conexión síncrona; escenario de ruido acotado a pausa |
+| 20261025-202431-518547-8e862859 | swift-sound-ui | 0 | 979 | 13.76 | verde dirigido |
+| 20261025-202632-734501-e83ba929 | swift-sound-ui, swift-session-ui | 1 | 381 | 89.74 | harness eligió el nuevo detalle oculto por orden de subviews y esperó mouseUp; sample conservado, solo PID de test terminado; selector estable corregido |
+| 20261025-202802-700420-83e53984 | swift-sound-ui | 0 | 979 | 13.19 | verde dirigido |
+| 20261025-202910-395544-6f2a85e4 | swift-sound-ui | 0 | 1172 | 13.79 | verde dirigido |
+| 20261025-203103-928011-95847e22 | check --quick | 1 | 2389 | 130.20 | contrato de posición antiguo en PairedSoundStates; se conserva separación/no solape en la nueva jerarquía; verdes independientes conservados |
+
+La cadena anterior de 45 grupos permanece en sus worktrees originales; enlaces
+locales a sus summaries permiten al selector acreditar contenido/entorno.
+No se borra ni modifica el origen ni artefactos de función incierta. Los cambios
+posteriores solo invalidan los grupos afectados; no hay completa adicional.
+Servicios YouTube/EventKit personales, VoiceOver real, hápticos y aceptación
+personal no comprobados. Foco/entrada son locales a fixtures ocultos.
+
+Cierre final, sin editar entradas durante la puerta:
+
+| Run | Orden | rc | Checks | s runner |
+|---|---|---|---:|---:|
+| 20261025-203355-830225-df077606 | verify unit swift-desktop swift-sound-ui | 0 | 2003 | 109.12 |
+| 20261025-203712-551408-5295debc | verify unit swift-sound-ui | 0 | 1518 | 68.57 |
+| 20261025-203933-793387-879c7a1b | check.sh sin flags | 0 | 233 | 55.06 |
+
+El primer cierre dirigido repitió únicamente unit/Desktop/SoundUI por la aserción
+antigua y las correcciones de acabado. La revisión final de capacidades detectó
+que connected local no acredita YouTube: se exige sourceURL no vacía y coincidente
+para transporte/shuffle; Escuchar carga la selección cuando difiere del audio
+vigente. PlaybackIdentityChecks prueba ambas identidades y la URL enviada al
+controlador. Esta guarda solo invalidó unit/SoundUI, repetidos verdes; Desktop,
+SessionUI, SessionFeatures, Shell y los demás grupos permanecieron acreditados.
+No hubo nueva ronda estética tras aceptación del coordinador.
+
+Revisión vigente registrada en `build/reviews/sound-clock-design-20261025.json`:
+Astra contrastó reloj, playing, combined-recovery y distinct-playback, sin bloqueos.
+PNG actuales Música: `verification/runtime/20261025-203712-551408-5295debc/swift-sound-ui/`.
+Reloj: `verification/runtime/20261025-203103-928011-95847e22/swift-session-ui/`.
+Composición/490: `verification/runtime/20261025-203355-830225-df077606/swift-desktop/video194512/`;
+la geometría anterior a la última guarda local sigue vigente según el selector.
+Recibo `verification/runtime/20261025-203933-793387-879c7a1b/delivery.json`:
+`deliveryReady:true`, 679 inputs, 45 grupos, ejecutado unit, 44 reutilizados;
+summary passed/snapshotUnchanged/sourcesUnchanged true. Inventario actual idéntico.
+Sin otra completa. La puerta registra review null al no requerir grupos costosos;
+la revisión explícita anterior permanece válida y se entrega con sus capturas.
+
+Build `zsh scripts/build.sh` rc0; `codesign --verify --deep --strict` rc0.
+`build/source-manifest.json` coincide con fuentes y binarios; manifiesto exacto
+`build/sound-clock-product-manifest.json`, 23 archivos/15 dylibs, sin instalar.
+Firma Apple Development: Ángel Gallego (FYT3CY62ZP), Team P8S62G64UF,
+local.angel.deepwork; CDHash 7c91e08ba2ec75959e612b14d1061ddd58f6e80b.
+Fingerprint binario `fed6b041e48fa136b967172f069a13f428248ef6198e7acc9a07c4a48ed98fd5`.
+Digest bundle `4b17fdec96b31c859582fd51107a71eb73e482e522040d9158e8b0ac6e0aa119`.
+SHA256 manifiesto `11b82c509cf604ff79440cbc92795d53bef94ac1ced1a4d2ee418fe8d5974e0f`.
+Helper de manifiesto falló una vez por ruta relativa frente a digest con raíz
+absoluta; corregido el helper local, sin recompilar ni cambiar producto. Sonda
+AppKit manual falló al principio por etiqueta API `for:`; corregida `forFrame:`.
+En ventana oculta no produce la máscara azul personal: ese límite sigue abierto,
+no se sustituye por una reproducción inventada. Nuevos Swift propios ≤100 líneas;
+diff sin errores de whitespace, contratos/módulos/dependencias conservados.
+
+Medidor único rc0: `/tmp/deepwork-sound-design-usage.json`,
+20:15:43Z–2026-10-25T20:41:06Z, ventana compartida sin atribución individual.
+No acredita ahorro de cuota ni tiempo de implementación aislado. Los tiempos de
+runner son los de cada run, sin sumar grupos solapados; build no se cronometró por
+separado. Documentación final y commit fuera de la ventana; no se repite medición.
+Sin aceptación personal ni retrabajo posterior observado.

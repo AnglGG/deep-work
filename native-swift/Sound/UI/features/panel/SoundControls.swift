@@ -2,7 +2,8 @@ import AppKit
 
 extension SoundPanel {
     func configure() {
-        addSubview(content)
+        configureViewport()
+        configureDisclosures()
         make(footer, title: "▷ Música", id: "sound-toggle", action: #selector(toggle))
         make(expand, title: "⌄", id: "sound-options", action: #selector(expandPanel))
         footer.removeFromSuperview(); expand.removeFromSuperview(); addSubview(footer); addSubview(expand)
@@ -26,14 +27,16 @@ extension SoundPanel {
         for label in [sourceLabel, editorLabel] {
             label.font = .systemFont(ofSize: 12, weight: .semibold); content.addSubview(label)
         }
+        sourceLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         make(play, title: "Reproducir", id: "sound-play", action: #selector(toggle))
-        add.dark = true
+        add.dark = true; play.dark = true
+        previous.plain = true; next.plain = true
         make(add, title: "Añadir", id: "youtube-save", action: #selector(addSources))
         make(cancel, title: "Cancelar carga", id: "youtube-cancel", action: #selector(cancelLoad))
         scroll.documentView = rows; scroll.hasVerticalScroller = true; scroll.drawsBackground = false
         scroll.identifier = .init("youtube-library"); scroll.setAccessibilityLabel("Biblioteca de YouTube")
         content.addSubview(scroll)
-        for label in [feedback, current, credit] {
+        for label in [feedback, current, credit, playbackState, volumeLabel] {
             label.font = .systemFont(ofSize: 11); label.textColor = .secondaryLabelColor
             content.addSubview(label)
         }
@@ -50,19 +53,29 @@ extension SoundPanel {
             control.identifier = .init(id); control.target = self; control.action = action
             control.font = .systemFont(ofSize: 11); content.addSubview(control)
         }
+        for control in [shuffle, keep, volume] { control.focusRingType = .none }
         volume.setAccessibilityLabel("Volumen")
         tracks.setAccessibilityLabel("Pista de música")
     }
     func make(_ button: NSButton, title: String, id: String, action: Selector) {
         button.title = title; button.identifier = .init(id); button.target = self; button.action = action
-        button.font = .systemFont(ofSize: 11); button.bezelStyle = .rounded
+        button.focusRingType = .none
+        button.font = .systemFont(ofSize: 12); button.bezelStyle = .rounded
         button.setAccessibilityLabel(title); content.addSubview(button)
     }
-    @objc func choose(_ sender: NSButton) { perform { try controller.choose(UISoundKind.allCases[sender.tag]) } }
+    @objc func choose(_ sender: NSButton) {
+        let kind = UISoundKind.allCases[sender.tag]
+        if [.brown, .pink, .white].contains(kind) { noiseKind = kind }
+        perform { try controller.choose(kind) }
+    }
     @objc func toggle() { perform { try controller.toggle() } }
     @objc func expandPanel() { isExpanded.toggle(); needsLayout = true }
     @objc func addSources() {
-        perform { _ = try controller.add(editor.stringValue); editor.stringValue = "" }
+        perform {
+            let count = controller.snapshot.library.count
+            _ = try controller.add(editor.stringValue)
+            if controller.snapshot.library.count > count { editor.stringValue = "" }
+        }
         window?.makeFirstResponder(editor)
     }
     @objc func movePrevious() { perform { try controller.move(-1) } }

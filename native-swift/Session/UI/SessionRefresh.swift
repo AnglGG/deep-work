@@ -58,6 +58,7 @@ extension SessionScreen {
         buttons["start"]?.setAccessibilityLabel(preview == nil ? "Empezar sesión" : "Empezar bloque del calendario")
         refreshCompletion()
         buttons["pause"]?.title = dial.paused ? "Continuar" : "Pausar"
+        buttons["pause"]?.setAccessibilityLabel(dial.paused ? "Continuar sesión" : "Pausar sesión")
         buttons["timer"]?.selected = !dial.stopwatch
         buttons["stopwatch"]?.selected = dial.stopwatch
         buttons["deep"]?.selected = (preview?.kind ?? configuration.kind) == "deep"

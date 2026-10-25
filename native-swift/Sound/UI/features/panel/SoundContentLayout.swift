@@ -1,51 +1,69 @@
 import AppKit
 
 extension SoundPanel {
-    /// Source, library and playback flow independently; optional feedback reserves its own row.
     func layoutContent(width: CGFloat, libraryHeight: CGFloat) -> CGFloat {
-        let state = controller.snapshot, inner = width - 28
+        let state = controller.snapshot, inner = width - 32
         let youtube = state.sound == .youtube, music = state.sound == .music
-        sourceLabel.frame = NSRect(x: 14, y: 12, width: inner, height: 16)
-        let column = (inner - 8) / 3
-        for (index, button) in choices.enumerated() {
-            button.frame = NSRect(x: 12 + CGFloat(index % 3) * (column + 4), y: 30 + CGFloat(index / 3) * 26, width: column, height: 26)
+        sourceLabel.frame = NSRect(x: 16, y: 14, width: inner - 120, height: 20)
+        options.frame = NSRect(x: width - 136, y: 6, width: 120, height: 28)
+        let column = inner / 4
+        for (index, button) in [noise, choices[3], choices[4], choices[5]].enumerated() {
+            button.frame = NSRect(x: 14 + CGFloat(index) * column, y: 36, width: column, height: 30)
         }
-        var y: CGFloat = 88
-        content.dividers = [84]
-        if youtube {
-            editorLabel.frame = NSRect(x: 14, y: y, width: inner, height: 18); y += 20
-            editor.frame = NSRect(x: 14, y: y, width: inner - 76, height: 40)
-            add.frame = NSRect(x: width - 80, y: y + 5, width: 66, height: 30); y += 44
-            if !cancel.isHidden { cancel.frame = NSRect(x: 12, y: y, width: 140, height: 26); y += 30 }
-            scroll.frame = NSRect(x: 14, y: y, width: inner, height: libraryHeight)
-            rows.frame = NSRect(x: 0, y: 0, width: inner, height: CGFloat(libraryRows.count) * 54)
-            for row in libraryRows.values { row.frame = NSRect(x: 0, y: CGFloat(row.tagIndex) * 54, width: inner, height: 54) }
-            y += libraryHeight + (libraryHeight > 0 ? 10 : 0)
-            if !feedback.stringValue.isEmpty {
-                feedback.frame = NSRect(x: 14, y: y, width: inner, height: 30); y += 30
+        var y: CGFloat = 72
+        if optionsExpanded { keep.frame = NSRect(x: 16, y: y, width: inner, height: 26); y += 30 }
+        if !noise.isHidden && noise.state == .on {
+            for index in 0..<3 {
+                choices[index].frame = NSRect(x: 16 + CGFloat(index) * inner / 3, y: y, width: inner / 3, height: 28)
             }
+            y += 36
+        }
+        current.frame = NSRect(x: 16, y: y, width: inner - 92, height: 40)
+        play.frame = NSRect(x: width - 104, y: y + 4, width: 90, height: 32)
+        playbackState.frame = NSRect(x: 16, y: y + 42, width: inner, height: 16)
+        y += 58
+        if (!state.library.isEmpty && youtube) || music {
+            previous.frame = NSRect(x: 14, y: y, width: 68, height: 28)
+            next.frame = NSRect(x: 82, y: y, width: 68, height: 28)
+            shuffle.frame = NSRect(x: width - 116, y: y + 2, width: 100, height: 24)
+            y += 34
+        }
+        volumeLabel.frame = NSRect(x: 16, y: y + 3, width: 54, height: 16)
+        volume.frame = NSRect(x: 74, y: y, width: inner - 58, height: 24); y += 34
+        content.dividers = youtube || music ? [y + 2] : []; y += youtube || music ? 14 : 0
+        if youtube {
+            editorLabel.frame = NSRect(x: 16, y: y + 5, width: inner - 90, height: 18)
+            addToggle.frame = NSRect(x: width - 100, y: y, width: 86, height: 28); y += 30
+            if adding {
+                editor.frame = NSRect(x: 16, y: y, width: inner - 76, height: 42)
+                add.frame = NSRect(x: width - 86, y: y + 6, width: 70, height: 30); y += 50
+            }
+            y = layoutFeedback(y: y, width: width)
+            scroll.frame = NSRect(x: 16, y: y, width: inner, height: libraryHeight)
+            rows.frame = NSRect(x: 0, y: 0, width: inner, height: CGFloat(libraryRows.count) * 64)
+            for row in libraryRows.values { row.frame = NSRect(x: 0, y: CGFloat(row.tagIndex) * 64, width: inner, height: 64) }
+            y += libraryHeight
         } else if music {
-            tracks.frame = NSRect(x: 14, y: y, width: inner, height: 28); y += 32
-            credit.frame = NSRect(x: 14, y: y, width: inner, height: 30); y += 34
-            importButton.frame = NSRect(x: 12, y: y, width: 130, height: 28); y += 34
-
+            tracks.frame = NSRect(x: 16, y: y, width: inner, height: 28); y += 34
+            importButton.frame = NSRect(x: 14, y: y, width: 142, height: 28); y += 32
+            if !credit.stringValue.isEmpty { credit.frame = NSRect(x: 16, y: y, width: inner, height: 30); y += 34 }
         }
-        if !youtube && !feedback.stringValue.isEmpty {
-            feedback.frame = NSRect(x: 14, y: y, width: inner, height: 30); y += 30
+        if !youtube { y = layoutFeedback(y: y, width: width) }
+        return y + 10
+    }
+    private func layoutFeedback(y start: CGFloat, width: CGFloat) -> CGFloat {
+        var y = start
+        let inner = width - 32
+        if !feedback.stringValue.isEmpty {
+            feedback.frame = NSRect(x: 16, y: y, width: inner, height: 32); y += 34
         }
-        if !undo.isHidden { undo.frame = NSRect(x: 12, y: y, width: 90, height: 26) }
-        if !retry.isHidden { retry.frame = NSRect(x: undo.isHidden ? 12 : 110, y: y, width: 150, height: 26) }
-        if !undo.isHidden || !retry.isHidden { y += 30 }
-        if (youtube && !state.library.isEmpty) || music {
-            content.dividers.append(y); y += 12
-            current.frame = NSRect(x: 14, y: y, width: inner - 90, height: 30)
-            play.frame = NSRect(x: width - 100, y: y, width: 86, height: 30); y += 32
-            previous.frame = NSRect(x: 12, y: y, width: 76, height: 28)
-            next.frame = NSRect(x: 92, y: y, width: 76, height: 28)
-            shuffle.frame = NSRect(x: width - 112, y: y + 2, width: 98, height: 24); y += 32
+        var x: CGFloat = 14
+        for (button, width) in [(undo, CGFloat(86)), (retry, 154), (cancel, 140)] where !button.isHidden {
+            if x + width > inner + 16 { y += 32; x = 14 }
+            button.frame = NSRect(x: x, y: y, width: width, height: 28)
+            x += width + 8
         }
-        volume.frame = NSRect(x: 14, y: y, width: inner, height: 20); y += 28
-        keep.frame = NSRect(x: 14, y: y, width: inner, height: 22)
-        return y + 34
+        if x > 14 { y += 32 }
+        return y
     }
 }

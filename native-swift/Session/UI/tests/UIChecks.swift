@@ -36,6 +36,8 @@ func uiChecks(_ root: URL, _ checks: Checks) throws {
             clock.advance(12)
             screen.refresh()
             try snapshot(screen, root.appendingPathComponent(name + "-running.png"))
+            window.makeFirstResponder(screen.buttons["pause"]!)
+            try checks.expect(name + " custom action owns focus without AppKit text mask", screen.buttons["pause"]!.focusRingType == .none)
             screen.buttons["pause"]!.performClick(nil)
             try checks.expect(name + " actual controls pause the session", sessions.snapshot().active?.phase == "paused" && sessions.snapshot().elapsedMs == 12000)
             try snapshot(screen, root.appendingPathComponent(name + "-paused.png"))

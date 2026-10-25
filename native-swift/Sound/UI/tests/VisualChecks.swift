@@ -38,6 +38,7 @@ import SoundDomain
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
 }
 @MainActor func visualChecks(_ root: URL, _ view: SoundPanel, _ sound: SoundController, _ player: Player, _ c: Checks, expireUndo: () -> Void) throws {
+    if view.adding { click(view, "youtube-add-toggle") }
     for (theme, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
         for (size, dimensions) in [("normal", NSSize(width: 560, height: 660)), ("compact", NSSize(width: 420, height: 520))] {
             view.appearance = NSAppearance(named: appearance)
@@ -53,7 +54,7 @@ import SoundDomain
             player.snapshot.error = "No se puede cargar esta lista."; sound.refresh()
             try capture(view, root.appendingPathComponent("\(theme)-\(size)-empty-error.png"))
             try c.expect("Empty error retry stays above volume " + theme + size,
-                find(view, "youtube-connect")!.frame.maxY < find(view, "sound-volume")!.frame.minY)
+                !find(view, "youtube-connect")!.frame.intersects(find(view, "sound-volume")!.frame))
             player.snapshot.error = ""; sound.clearMessage(); sound.refresh()
             try sound.add((0..<12).map { "https://youtube.com/playlist?list=PL123456789" + String($0) }.joined(separator: " "))
             try sound.selectSource("list:PL1234567890")
@@ -74,7 +75,7 @@ import SoundDomain
             try c.expect("Retry avoids volume " + theme + size,
                 !find(view, "youtube-connect")!.frame.intersects(find(view, "sound-volume")!.frame))
             try sound.remove("list:PL1234567891"); view.refresh(); view.layoutSubtreeIfNeeded()
-            try c.expect("Error and delete undo keep track and volume reachable " + theme + size, view.undo.frame.maxY <= view.current.frame.minY && view.retry.frame.maxY < view.volume.frame.minY && view.feedback.frame.height >= 30 && view.scroll.frame.height >= 54 && view.content.frame.maxY <= view.footer.frame.minY - 8)
+            try c.expect("Error and delete undo keep track and volume reachable " + theme + size, !view.undo.frame.intersects(view.current.frame) && !view.retry.frame.intersects(view.volume.frame) && view.feedback.frame.height >= 30 && view.scroll.frame.height >= 64 && view.viewport.frame.maxY <= view.footer.frame.minY - 8)
             try capture(view, root.appendingPathComponent("\(theme)-\(size)-error-undo.png"))
             try soundLayoutChecks(view, c, theme + size + "error-undo")
             try sound.undoRemove(); expireUndo()

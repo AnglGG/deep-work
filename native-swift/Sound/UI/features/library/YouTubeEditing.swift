@@ -1,8 +1,11 @@
 import AppKit
 
 extension YouTubeRow {
+    func controlTextDidBeginEditing(_ notification: Notification) {
+        if let field = notification.object as? NSTextField { SoundField.themeEditor(field) }
+    }
     @objc func beginRename() {
-        subtitle.isHidden = true
+        subtitle.isHidden = true; detail.isHidden = true
         edit.stringValue = select.title; edit.isHidden = false
         select.isHidden = true; actions.isHidden = true; rename.isHidden = true; remove.isHidden = true
         save.isHidden = false; cancel.isHidden = false; onEditingChange?()
@@ -24,6 +27,7 @@ extension YouTubeRow {
     }
     func finishRename() {
         expanded = false; edit.isHidden = true; select.isHidden = false; actions.isHidden = false
+        detail.isHidden = true
         subtitle.isHidden = false; save.isHidden = true; cancel.isHidden = true; onEditingChange?()
         window?.makeFirstResponder(actions)
     }

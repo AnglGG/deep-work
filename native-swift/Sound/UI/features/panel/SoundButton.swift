@@ -1,6 +1,8 @@
 import AppKit
 
 @MainActor class SoundButton: NSButton {
+    var multiline = false
+    var symbol: String?
     var plain = false
     var dark = false
     var onArrow: ((UInt16) -> Void)?
@@ -23,10 +25,19 @@ import AppKit
         }
         let color: NSColor = !isEnabled ? .tertiaryLabelColor : dark ? .windowBackgroundColor : .labelColor
         let paragraph = NSMutableParagraphStyle(); paragraph.alignment = alignment == .left ? .left : .center
-        paragraph.lineBreakMode = .byTruncatingTail
+        paragraph.lineBreakMode = multiline ? .byWordWrapping : .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: 11), .foregroundColor: color, .paragraphStyle: paragraph]
-        let height = title.size(withAttributes: attributes).height
-        title.draw(in: NSRect(x: 5, y: (bounds.height - height) / 2, width: bounds.width - 10, height: height), withAttributes: attributes)
+        if let symbol, let image = NSImage(systemSymbolName: symbol, accessibilityDescription: title) {
+            let height = 14 * image.size.height / image.size.width
+            let tinted = image.withSymbolConfiguration(.init(paletteColors: [color])) ?? image
+            tinted.draw(in: NSRect(x: bounds.midX - 7, y: bounds.midY - height / 2, width: 14, height: height))
+        }
+        let lineHeight = ceil((font ?? .systemFont(ofSize: 12)).ascender - (font ?? .systemFont(ofSize: 12)).descender)
+        let height = multiline ? min(bounds.height - 4, lineHeight * 2) : title.size(withAttributes: attributes).height
+        if symbol == nil {
+            let rect = NSRect(x: 5, y: (bounds.height - height) / 2, width: bounds.width - 10, height: height)
+            (title as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+        }
         if window?.firstResponder === self {
             NSColor.labelColor.withAlphaComponent(0.75).setStroke()
             let path = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5)
@@ -40,6 +51,7 @@ import AppKit
 }
 @MainActor final class SoundSlider: NSSlider {
     override func draw(_ dirtyRect: NSRect) {
+        SoundFocus.draw(self)
         NSColor.separatorColor.setFill(); NSRect(x: 2, y: bounds.midY - 1, width: bounds.width - 4, height: 2).fill()
         let x = 6 + (bounds.width - 12) * CGFloat((doubleValue - minValue) / max(1, maxValue - minValue))
         NSColor.labelColor.setFill(); NSBezierPath(ovalIn: NSRect(x: x - 6, y: bounds.midY - 6, width: 12, height: 12)).fill()

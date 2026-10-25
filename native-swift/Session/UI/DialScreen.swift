@@ -77,10 +77,7 @@ enum DialScreen {
                 value.draw(at: CGPoint(x: center - value.size(withAttributes: attributes).width / 2, y: 680), withAttributes: attributes)
             }
             NSGraphicsContext.restoreGraphicsState()
-            if running {
-                context.setFillColor(NSColor(white: paused ? 0.533 : 0.867, alpha: 1).cgColor)
-                context.fillEllipse(in: CGRect(x: 508, y: 318, width: 8, height: 8))
-            }
+
         }
         // Display UVs retain the original bottom-to-top mapping.
         return (0..<1024).reversed().flatMap { Array(pixels[($0 * 4096)..<(($0 + 1) * 4096)]) }

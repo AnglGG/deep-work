@@ -26,13 +26,15 @@ final class SessionControl: SoundSessionControl {
         switch command {
         case .connect(let url):
             sourceURL = url; snapshot.sourceURL = url; snapshot.connected = true
+            snapshot.loading = false; snapshot.error = ""
             snapshot.playlist = ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"]
         case .loadLocal(_, let id): snapshot.sourceURL = ""; snapshot.trackID = id; snapshot.duration = 120
         case .play: snapshot.playing = true
         case .pause, .stop: snapshot.playing = false
         case .seek(let value): snapshot.currentTime = value
         case .video(let id, _): snapshot.trackID = id; snapshot.ended = false; snapshot.errorCode = 0; snapshot.error = ""; snapshot.currentTime = 0
-        case .volume, .cancelConnection: break
+        case .cancelConnection: snapshot.loading = false; snapshot.error = ""
+        case .volume: break
         }
         onChange?()
     }

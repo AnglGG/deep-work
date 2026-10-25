@@ -8,6 +8,7 @@ var errorText = ""
 do {
     try hostChecks(root, checks)
     try uiChecks(root, checks)
+    try dialDesignChecks(root, checks)
 } catch { errorText = String(describing: error) }
 let report: [String: Any] = ["passed": errorText.isEmpty, "checks": checks.checks, "error": errorText,
     "verification": ["becameActive": app.isActive], "windowCountVisible": app.windows.filter(\.isVisible).count,
