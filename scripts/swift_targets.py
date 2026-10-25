@@ -7,7 +7,7 @@ from swift_registry import load, ordered
 from swift_sources import sources
 
 
-def build(project, output, log=None, module=None, test=False):
+def build(project, output, log=None, module=None, test=False, test_spec=None):
     project, output = Path(project), Path(output)
     modules = load(project)
     session_modules = [name for name, spec in modules.items() if spec['tests']['runner'] == 'session']
@@ -15,12 +15,13 @@ def build(project, output, log=None, module=None, test=False):
     if module and test and modules[module]['tests']['runner'] == 'session': selected = session_modules
     harness_modules = selected if not module or modules[module]['tests']['runner'] == 'session' else [module]
     if test or module is None:
-        selected = [*selected, *(dependency for name in harness_modules
-                                for dependency in modules[name]['tests']['dependencies'])]
+        specs = [test_spec] if test_spec else [modules[name]['tests'] for name in harness_modules]
+        selected = [*selected, *(d for spec in specs for d in spec['dependencies'])]
     names = ordered(modules, selected)
     output.mkdir(parents=True, exist_ok=True)
-    common = ['xcrun', 'swiftc', '-O', '-whole-module-optimization', '-enable-testing', '-target',
+    common = ['xcrun', 'swiftc', '-O', '-whole-module-optimization', '-target',
               platform.machine() + '-apple-macosx14.0', '-I', str(output), '-L', str(output)]
+    if test or module is None: common.append('-enable-testing')
     for name in names:
         command = common + ['-emit-library', '-emit-module', '-module-name', name,
                             '-emit-module-path', str(output / (name + '.swiftmodule')),
@@ -29,7 +30,7 @@ def build(project, output, log=None, module=None, test=False):
         command += [str(source) for source in sources(project, name, modules[name])]
         subprocess.run(command + ['-o', str(output / ('lib' + name + '.dylib'))], check=True, stdout=log, stderr=log)
     if module and not test: return output / ('lib' + module + '.dylib')
-    harness = modules[module]['tests'] if module else next(m['tests'] for m in modules.values() if m['tests']['runner'] == 'session')
+    harness = test_spec or modules[module]['tests'] if module else next(m['tests'] for m in modules.values() if m['tests']['runner'] == 'session')
     binary = output / ('NativeSession' if harness['runner'] == 'session' else module + 'Checks')
     command = common + ['-l' + name for name in names] + [
         '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',

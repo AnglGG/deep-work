@@ -8,7 +8,7 @@ import runner as runtime
 
 def run_unit(root, log):
     started = time.perf_counter()
-    result = subprocess.run(['node', '--test', '--test-reporter=tap', 'tests/unit'], cwd=runtime.PROJECT,
+    result = subprocess.run(['node', '--test', '--test-reporter=tap', *[str(p.relative_to(runtime.PROJECT)) for p in sorted((runtime.PROJECT / 'web').glob('*/tests/*.test.js'))]], cwd=runtime.PROJECT,
                             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
     elapsed = time.perf_counter() - started
     (root / 'unit.tap').write_text(result.stdout)
@@ -19,12 +19,14 @@ def run_unit(root, log):
     assert tests and elapsed < 1, ('Unit suite must finish under one second', elapsed)
     count = int(tests.group(1))
     (root / 'unit.json').write_text(json.dumps({'passed': True, 'checks': count, 'elapsedSeconds': elapsed}, indent=2))
-    tooling = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/tooling'],
-                             cwd=runtime.PROJECT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
-    log.write(tooling.stdout)
-    tooling.check_returncode()
-    tooling_tests = re.search(r'Ran (\d+) tests?', tooling.stdout)
-    assert tooling_tests, tooling.stdout
-    tooling_count = int(tooling_tests.group(1))
+    tooling_count = 0
+    for directory in ['scripts/tests', 'verification/tests']:
+        tooling = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', directory],
+                                 cwd=runtime.PROJECT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        log.write(tooling.stdout)
+        tooling.check_returncode()
+        tests = re.search(r'Ran (\d+) tests?', tooling.stdout)
+        assert tests, tooling.stdout
+        tooling_count += int(tests.group(1))
     (root / 'tooling.json').write_text(json.dumps({'passed': True, 'checks': tooling_count}, indent=2))
     return count + tooling_count

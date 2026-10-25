@@ -37,7 +37,7 @@ MODULES = {
     'native-status': {'owns': 'native/StatusBar/ and Notch/', 'state': 'derived native presentation',
                       'public': 'NativeStatus and command callbacks', 'consumers': ['composition', 'session', 'sound'],
                       'quick': ['unit'], 'integration': ['core', 'stopwatch', 'audio', 'music', 'notch-snapshots'], 'visual': []},
-    'verification': {'owns': 'verification/, scripts/, tests/ and native/Verification/',
+    'verification': {'owns': 'verification/ infrastructure, scripts/ and native/Verification/',
                      'state': 'isolated fixtures, snapshots, selection and evidence', 'public': 'check.sh / verify.sh',
                      'consumers': ['all modules'], 'quick': ['unit'], 'integration': 'all', 'visual': []},
 }
@@ -47,6 +47,10 @@ MODULES = {
 MODULES.update(swift_contracts.MODULES)
 
 SURFACES = swift_contracts.SURFACES + [
+    ('web/sound/tests/scenarios/youtube-stub.js', 'verification', ['unit'], 'all', []),
+    ('verification/tests/*', 'verification', ['unit'], ['unit'], []),
+    ('scripts/tests/*', 'verification', ['unit'], ['unit'], []),
+    ('web/*/tests/*', 'verification', ['unit'], ['unit'], []),
     ("native-entry/*", "composition", ["unit", "swift-desktop"], "all", ["swift-desktop"]),
     ('web/calendar/schedule*', 'calendar', ['unit', 'calendar-ui'], ['calendar', 'calendar-planning', 'core'], ['calendar-appearance']),
     ('web/session/segment-actions.js', 'session', ['unit', 'calendar-ui', 'session-ui'], ['calendar', 'core', 'calendar-planning'], ['calendar-appearance']),
@@ -87,6 +91,14 @@ SURFACES = swift_contracts.SURFACES + [
 
 
 def surface_contract(path):
+    # Deleted Swift files may have removed declarations; never assume private impact.
+    if path.startswith('native-swift/') and path.endswith('.swift') and '/tests/' not in path and not (swift_contracts.PROJECT / path).is_file():
+        for name, module in swift_contracts.REGISTRY.items():
+            if path.startswith(module['path'] + '/'):
+                groups = sorted(swift_contracts.consumer_groups(name))
+                return {'pattern': 'removed or unknown Swift surface', 'owner': 'swift-' + name.lower(),
+                        'quick': ['unit'] + groups, 'integration': 'all' if module['impact'] == 'all' else groups,
+                        'visual': [g for g in groups if swift_contracts.TEST_GROUPS[g]['tests']['visual']]}
     for pattern, owner, quick, integration, visual in SURFACES:
         if fnmatch(path, pattern):
             return {'pattern': pattern, 'owner': owner, 'quick': quick, 'integration': integration, 'visual': visual}
@@ -94,8 +106,9 @@ def surface_contract(path):
 
 
 def needs_visual_review(paths):
-    return any((path.startswith('native-swift/') and path.endswith('.swift') and
-                any(path.startswith('native-swift/' + name + '/') and module['kind'] == 'ui' for name, module in swift_contracts.REGISTRY.items()))
-               or (path.startswith('web/') and (path == 'web/main.js' or path.endswith(('.css', '.html', '-view.js', 'dial-renderer.js'))))
-               or (path.startswith(('native-swift/SessionUI/', 'native/Notch/', 'native/App/MainWindow', 'native/App/AppMenu')) and path.endswith('.swift'))
-               for path in paths)
+    return any((path.startswith(module['path'] + '/') and path.endswith('.swift')
+                and '/tests/' not in path and module['kind'] == 'ui')
+               for path in paths for module in swift_contracts.REGISTRY.values()) or any(
+        path.startswith('web/') and '/tests/' not in path and
+        (path == 'web/main.js' or path.endswith(('.css', '.html', '-view.js', 'dial-renderer.js')))
+        for path in paths)

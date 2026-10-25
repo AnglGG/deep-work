@@ -1,0 +1,50 @@
+{
+  "name": "Sessions",
+  "owner": "session-integrator",
+  "state": "active and closed records; single logical owner",
+  "api": "apis/domain_to_domain",
+  "consumers": [
+    "AppShell",
+    "CalendarDomain",
+    "Composition",
+    "DesktopComposition",
+    "HistoryPersistence",
+    "HistoryUI",
+    "Infrastructure",
+    "NativeApp",
+    "Progress",
+    "SessionFeatures",
+    "SessionUI",
+    "SoundDomain",
+    "verification"
+  ],
+  "dependencies": [],
+  "frameworks": [
+    "Foundation"
+  ],
+  "kind": "rules",
+  "impact": "local",
+  "extraSources": [],
+  "tests": {
+    "group": "swift-sessions",
+    "harness": "native-swift/Session/Domain/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": [
+      "Infrastructure"
+    ],
+    "suites": [
+      {
+        "group": "swift-history-persistence",
+        "harness": "native-swift/Session/Domain/tests/persistence",
+        "runner": "module",
+        "visual": false,
+        "dependencies": [
+          "Infrastructure",
+          "HistoryPersistence"
+        ]
+      }
+    ]
+  },
+  "sources": "**/*.swift"
+}

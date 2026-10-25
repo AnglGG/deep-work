@@ -7,16 +7,21 @@ from swift_targets import build
 
 def run_swift_group(project, group, root, log):
     modules = load(project)
-    name = next(name for name, module in modules.items() if module['tests']['group'] == group)
-    spec = {'module': name, 'tests': modules[name]['tests']}
+    spec = next({'module': name, 'tests': test} for name, module in modules.items()
+                for test in [module['tests'], *module['tests'].get('suites', [])] if test['group'] == group)
+    name = spec['module']
     if spec['tests']['runner'] == 'session':
         from swift_runner import run_swift_session
         return run_swift_session(project, root, log)
-    binary = build(project, root / 'modules', log, module=spec['module'], test=True)
+    binary = build(project, root / 'modules', log, module=spec['module'], test=True, test_spec=spec['tests'])
     if group == 'swift-desktop':
         from desktop_bundle import desktop_bundle
         binary = desktop_bundle(project, root, binary, log)
-    subprocess.run([str(binary), str(root)], check=True, stdout=log, stderr=log, timeout=120)
+    subprocess.run([str(binary), str(root), str(project / spec['tests']['harness'] / 'reference'), str(project)], check=True, stdout=log, stderr=log, timeout=120)
+    if name == 'Infrastructure':
+        subprocess.run([str(binary), str(root), '--restore'], check=True, stdout=log, stderr=log, timeout=120)
+        restored = json.loads((root / 'native-restore.json').read_text())
+        assert restored['passed'] and restored['checks'] and all(c['passed'] for c in restored['checks']), restored
     report = json.loads((root / 'native-module.json').read_text())
     assert report['passed'] is True and report['checks'], report
     assert all(check['passed'] is True for check in report['checks']), report

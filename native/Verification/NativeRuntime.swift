@@ -33,8 +33,8 @@ struct NativeRuntime {
         if let script, !liveYouTube {
             options.youtubeStub =
                 (try? String(
-                    contentsOf: URL(fileURLWithPath: script).deletingLastPathComponent().appendingPathComponent(
-                        "youtube-stub.js"), encoding: .utf8))
+                    contentsOf: URL(fileURLWithPath: script).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+                        "sound/tests/scenarios/youtube-stub.js"), encoding: .utf8))
                 ?? "/* Missing offline fixture; never use network in verify. */"
         }
         if script != nil, let index = arguments.firstIndex(of: "--verify-theme"), arguments.count > index + 1 {

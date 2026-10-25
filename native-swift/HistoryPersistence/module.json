@@ -1,9 +1,0 @@
-{
-  "name": "HistoryPersistence", "owner": "durable-history-integration",
-  "state": "test facade; no authoritative state", "api": "apis/domain_to_domain",
-  "sources": "**/*.swift", "consumers": ["verification"],
-  "dependencies": ["Sessions"], "frameworks": ["Foundation"], "extraSources": [],
-  "kind": "rules", "impact": "local",
-  "tests": {"group": "swift-history-persistence", "harness": "verification/swift-modules/HistoryPersistence",
-    "runner": "module", "visual": false, "dependencies": ["Infrastructure"]}
-}

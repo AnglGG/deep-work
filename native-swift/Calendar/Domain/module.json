@@ -1,0 +1,30 @@
+{
+  "name": "CalendarDomain",
+  "owner": "calendar",
+  "state": "selection, plans, queries and synchronization metadata",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "CalendarAdapter",
+    "CalendarUI",
+    "DesktopComposition",
+    "NativeApp",
+    "verification"
+  ],
+  "dependencies": [
+    "Sessions",
+    "Contracts"
+  ],
+  "frameworks": [
+    "Foundation"
+  ],
+  "extraSources": [],
+  "kind": "rules",
+  "impact": "local",
+  "tests": {
+    "group": "swift-calendar-domain",
+    "harness": "native-swift/Calendar/Domain/tests",
+    "runner": "module",
+    "visual": false
+  }
+}

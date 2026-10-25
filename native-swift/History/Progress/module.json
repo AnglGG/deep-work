@@ -1,0 +1,32 @@
+{
+  "name": "Progress",
+  "owner": "progress",
+  "state": "derived aggregates and progress settings",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "HistoryUI",
+    "NativeApp",
+    "verification"
+  ],
+  "dependencies": [
+    "Sessions",
+    "Contracts"
+  ],
+  "frameworks": [
+    "Foundation"
+  ],
+  "extraSources": [],
+  "kind": "rules",
+  "impact": "local",
+  "tests": {
+    "group": "swift-progress",
+    "harness": "native-swift/History/Progress/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": [
+      "Infrastructure"
+    ]
+  }
+}

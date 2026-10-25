@@ -1,0 +1,28 @@
+{
+  "name": "CalendarAdapter",
+  "owner": "calendar",
+  "state": "EventKit service handles and notifications",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "CalendarDomain",
+    "Infrastructure"
+  ],
+  "frameworks": [
+    "Foundation",
+    "EventKit"
+  ],
+  "extraSources": [],
+  "kind": "adapter",
+  "impact": "local",
+  "tests": {
+    "group": "swift-calendar-adapter",
+    "harness": "native-swift/Calendar/Adapter/tests",
+    "runner": "module",
+    "visual": false
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "SoundAdapter",
+  "owner": "sound",
+  "state": "isolated playback handles and local files",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "SoundDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit",
+    "AVFoundation",
+    "WebKit",
+    "UniformTypeIdentifiers"
+  ],
+  "extraSources": [],
+  "kind": "adapter",
+  "impact": "local",
+  "tests": {
+    "group": "swift-sound-adapter",
+    "harness": "native-swift/Sound/Adapter/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": [
+      "Infrastructure"
+    ]
+  }
+}

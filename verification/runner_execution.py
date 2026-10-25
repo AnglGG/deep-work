@@ -11,7 +11,8 @@ import uuid
 from groups import GROUPS, SERIAL_GROUPS
 from build_state import ensure_build, fingerprints
 from evidence import environment_signature
-from inputs import capture, inventory
+from inputs import capture, inventory, production_scripts
+from swift_contracts import TEST_GROUPS
 import runner as runtime
 
 def main(args):
@@ -25,7 +26,7 @@ def main(args):
     if options.list:
         for group, chain in GROUPS.items():
             print(group + ': ' + (', '.join(dict.fromkeys(name for name, _, _ in chain)) or
-                  {'unit': 'Node tests/unit + Python tests/tooling', 'swift-session': 'Swift rules, local AppKit events, snapshots, restore', 'native-policy': 'Foundation policies',
+                  {'unit': 'Node web/*/tests + Python scripts/tests y verification/tests', 'swift-session': 'Swift rules, local AppKit events, snapshots, restore', 'native-policy': 'Foundation policies',
                    'native-audio': 'AVAudioPlayer muted', 'notch-snapshots': 'offscreen snapshots'}.get(group, 'Declared Swift module harness')) +
                   (' [SERIE: ' + SERIAL_GROUPS[group] + ']' if group in SERIAL_GROUPS else ' [paralelo]'))
         return 0
@@ -54,10 +55,10 @@ def verify(selected, options):
     if fingerprints(frozen) != inputs:
         raise RuntimeError('Las fuentes cambiaron antes de compilar; ejecuta de nuevo.')
     source = root / 'source.app'
-    if any(group != 'unit' for group in selected):
+    if any(group != 'unit' and group not in TEST_GROUPS for group in selected):
         # Copy while holding the build lock: concurrent runs get a coherent snapshot.
         ensure_build(snapshot=source, legacy_reference=True)
-        for script in (runtime.PROJECT / 'web').rglob('*.js'): runtime.run('node', '--check', script)
+        for script in production_scripts(runtime.PROJECT): runtime.run('node', '--check', script)
         runtime.run('plutil', '-lint', source / 'Contents/Info.plist')
         runtime.run('codesign', '--verify', '--deep', '--strict', source)
         assert 'NSAppleEventsUsageDescription' not in plistlib.loads((source / 'Contents/Info.plist').read_bytes())

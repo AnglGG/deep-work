@@ -24,11 +24,12 @@ def ordered(modules, selected=None):
 def load(project):
     project = Path(project)
     modules = {}
-    for path in sorted((project / 'native-swift').glob('*/module.json')):
+    for path in sorted((project / 'native-swift').rglob('module.json')):
         value = json.loads(path.read_text())
-        if set(value) != FIELDS or value['name'] != path.parent.name:
+        if set(value) != FIELDS:
             raise ValueError('Invalid module manifest: ' + str(path))
         name = value['name']
+        if name in modules: raise ValueError('Duplicate module: ' + name)
         if not re.fullmatch(r'[A-Z][A-Za-z0-9]*', name): raise ValueError('Invalid module name')
         for field in ('owner', 'state', 'api'):
             if not isinstance(value[field], str) or not value[field].strip(): raise ValueError('Missing ' + field)
@@ -43,23 +44,15 @@ def load(project):
         if name in ('Infrastructure', 'Contracts', 'Composition') and value['impact'] != 'all':
             raise ValueError('Shared infrastructure requires broad impact')
         if value['sources'] != '**/*.swift': raise ValueError('Sources must stay inside the owned module')
-        if not list(path.parent.rglob('*.swift')): raise ValueError('Module has no sources')
-        api = project / 'native-swift' / name / value['api']
+        if not any('tests' not in p.relative_to(path.parent).parts for p in path.parent.rglob('*.swift')): raise ValueError('Module has no sources')
+        api = path.parent / value['api']
         if value['api'] != 'apis/domain_to_domain' or not api.is_dir(): raise ValueError('Missing D2D API')
         for extra in value['extraSources']:
             if extra != 'native/State/StateStore.swift' or name != 'Infrastructure':
                 raise ValueError('Unowned extra source: ' + extra)
-        test = value['tests']
-        if set(test) - {'dependencies'} != {'group', 'harness', 'runner', 'visual'} or test['runner'] not in ('session', 'module'):
-            raise ValueError('Invalid module test contract')
-        dependencies = test.setdefault('dependencies', [])
-        if not isinstance(dependencies, list) or any(not isinstance(d, str) or not d for d in dependencies):
-            raise ValueError('Invalid harness dependencies')
-        expected = 'verification/swift' if test['runner'] == 'session' else 'verification/swift-modules/' + name
-        if test['harness'] != expected or not (project / expected / 'main.swift').is_file():
-            raise ValueError('Missing owned harness')
-        if not re.fullmatch(r'swift-[a-z][a-z0-9-]*', test['group']) or type(test['visual']) is not bool:
-            raise ValueError('Invalid test group')
+        from swift_test_contracts import validate_tests
+        validate_tests(project, path.parent, value['tests'])
+        value['path'] = str(path.parent.relative_to(project))
         modules[name] = value
     for module in modules.values():
         if module['kind'] == 'rules' and any(modules.get(d, {}).get('kind') in ('adapter', 'ui', 'composition') for d in module['dependencies']):
@@ -68,7 +61,8 @@ def load(project):
     ordered(modules)
     for name, module in modules.items():
         # Harnesses consume production libraries; they do not add production edges.
-        ordered(modules, [name, *module['tests']['dependencies']])
+        for test in [module['tests'], *module['tests'].get('suites', [])]:
+            ordered(modules, [name, *test['dependencies']])
     from swift_sources import validate_sources
     validate_sources(project, modules)
     return modules

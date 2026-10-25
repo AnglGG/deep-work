@@ -10,6 +10,7 @@ import sys
 def run_swift_session(project, root, log):
     sys.path.insert(0, str(project / 'scripts'))
     from swift_targets import build
+    sys.path.insert(0, str(project / 'scripts/tests'))
     app = root / 'NativeSession.app'
     contents = app / 'Contents'
     built = build(project, root / 'modules', log)
@@ -27,15 +28,15 @@ def run_swift_session(project, root, log):
     subprocess.run(['codesign', '--force', '--sign', '-', str(app)], check=True, stdout=log, stderr=log)
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True, stdout=log, stderr=log)
     for arguments in [[], ['--restore']]:
-        subprocess.run([str(binary), str(root), str(project / 'verification/swift/reference'), *arguments], check=True, stdout=log, stderr=log, timeout=120)
+        subprocess.run([str(binary), str(root), str(project / 'native-swift/Session/UI/tests/reference'), *arguments], check=True, stdout=log, stderr=log, timeout=120)
     count = 0
     for name in ['native-session', 'native-restore']:
         data = json.loads((root / (name + '.json')).read_text())
         assert data['passed'] and data['checks'] and all(check['passed'] for check in data['checks']), data
         assert data['verification']['becameActive'] is False and data['windowCountVisible'] == 0, data
         count += len(data['checks'])
-    assert len(list(root.glob('*.png'))) == 18
-    subprocess.run(['node', str(project / 'verification/swift/compatibility.mjs'),
+    assert not list(root.glob('*.png'))  # Visual coverage belongs to SessionUI/tests.
+    subprocess.run(['node', str(project / 'native-swift/Composition/Session/tests/compatibility.mjs'),
                     str(root / 'lifecycle/state.json')], check=True, stdout=log, stderr=log)
     count += 1
     from swift_boundaries import validate_compiler_boundary

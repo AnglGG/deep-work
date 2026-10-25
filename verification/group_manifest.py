@@ -53,6 +53,7 @@ GROUPS = {
 # These groups run alone: AVAudioPlayer uses the host output device even muted;
 # calendar remains serial to keep its persistent permission/write fixture ordered.
 SERIAL_GROUPS = {
+    'swift-sound-adapter': 'real AVFoundation muted / shared host output device',
     'stopwatch': 'persistent calendar fixture and session audio',
     'core': 'session commands exercise native audio',
     'audio': 'real AVAudioPlayer / shared host audio device',

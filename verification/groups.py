@@ -1,5 +1,6 @@
 """Group chains and conservative file impact rules; restore chains stay ordered."""
 from contracts import surface_contract
+from scenarios import SCENARIOS
 
 from group_manifest import GROUPS, SERIAL_GROUPS, PARALLEL_PRIORITY, QUICK_GROUPS, VISUAL_GROUPS
 
@@ -18,9 +19,9 @@ def feedback_groups(paths, visual=False):
 
 def scenario_groups(path):
     matches = [group for group, chain in GROUPS.items()
-               if any(path == 'verification/' + name + '.js' for name, _, _ in chain)]
-    if path == 'verification/native-audio.swift': return ['native-audio']
-    if path == 'verification/native-policy.swift': return ['native-policy']
+               if any(path == SCENARIOS.get(name) for name, _, _ in chain)]
+    if path == 'native/Playback/tests/native-audio.swift': return ['native-audio']
+    if path == 'native/App/tests/native-policy.swift': return ['native-policy']
     return matches
 
 
@@ -30,10 +31,7 @@ def impact_details(paths):
         if path.startswith(('docs/', 'verification/runtime/')) or path in ('AGENTS.md', 'CLAUDE.md', 'README.md', 'DESIGN.md', 'verification/RESULTS.md'):
             details.append({'path': path, 'rule': 'documentation', 'groups': ['unit']})
             continue
-        if path.startswith('tests/'):
-            details.append({'path': path, 'rule': 'unit tests', 'groups': ['unit']})
-            continue
-        if path.startswith('verification/'):
+        if '/tests/scenarios/' in path or path.startswith('native/') and '/tests/' in path:
             matches = scenario_groups(path)
             if matches:
                 details.append({'path': path, 'rule': 'verification scenario', 'groups': matches})

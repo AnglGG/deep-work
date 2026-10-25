@@ -3,12 +3,12 @@ set -euo pipefail
 project_dir="${0:A:h:h}"
 app_dir="$project_dir/build/legacy-reference/Deep Work.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
-native_sources=("$project_dir"/native/**/*.swift(.N))
+native_sources=("${(@f)$(find "$project_dir/native" -name tests -prune -o -name '*.swift' -print)}")
 if [[ "${1:-}" != "--resources-only" ]]; then
 xcrun swiftc -O -target "$(uname -m)-apple-macosx14.0" -framework AppKit -framework WebKit -framework SwiftUI -framework AVFoundation -framework EventKit "${native_sources[@]}" -o "$app_dir/Contents/MacOS/DeepWork"
 fi
 rm -rf "$app_dir/Contents/Resources/web" "$app_dir/Contents/Resources/music"
-cp -R "$project_dir/web" "$app_dir/Contents/Resources/"
+rsync -a --exclude tests "$project_dir/web" "$app_dir/Contents/Resources/"
 cp -R "$project_dir/music" "$app_dir/Contents/Resources/"
 if [[ ! -f "$project_dir/build/AppIcon.icns" ]]; then
   mkdir -p "$project_dir/build/AppIcon.iconset"

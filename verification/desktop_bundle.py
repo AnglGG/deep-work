@@ -14,6 +14,8 @@ def desktop_bundle(project, root, binary, log):
     contents = app / 'Contents'
     resources = contents / 'Resources'
     assert not (resources / 'web').exists()
+    forbidden = {'tests', 'fixtures', 'research', 'native', 'native-swift', 'verification'}
+    assert not any(path.name in forbidden for path in contents.rglob('*'))
     assert not list(resources.rglob('*.html')) and not list(resources.rglob('*.js'))
     info_path = contents / 'Info.plist'
     info = plistlib.loads(info_path.read_bytes())

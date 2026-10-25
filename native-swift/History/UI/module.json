@@ -1,0 +1,31 @@
+{
+  "name": "HistoryUI",
+  "owner": "history",
+  "state": "presentation drafts and undo receipts",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "Sessions",
+    "Progress"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-history",
+    "harness": "native-swift/History/UI/tests",
+    "runner": "module",
+    "visual": true,
+    "dependencies": [
+      "Infrastructure"
+    ]
+  }
+}

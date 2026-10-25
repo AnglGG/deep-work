@@ -1,0 +1,31 @@
+{
+  "name": "Contracts",
+  "owner": "integrator",
+  "state": "neutral integration values and storage capabilities",
+  "api": "apis/domain_to_domain",
+  "consumers": [
+    "AppShell",
+    "CalendarDomain",
+    "Composition",
+    "DesktopComposition",
+    "Infrastructure",
+    "NativeApp",
+    "Progress",
+    "SoundDomain",
+    "verification"
+  ],
+  "dependencies": [],
+  "frameworks": [
+    "Foundation"
+  ],
+  "kind": "rules",
+  "impact": "all",
+  "extraSources": [],
+  "tests": {
+    "group": "swift-contracts",
+    "harness": "native-swift/Shared/Contracts/tests",
+    "runner": "module",
+    "visual": false
+  },
+  "sources": "**/*.swift"
+}

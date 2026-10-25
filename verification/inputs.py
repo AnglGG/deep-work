@@ -32,3 +32,7 @@ def capture(project: Path, destination: Path) -> dict[str, str]:
     if inventory(destination) != before or inventory(project) != before:
         raise RuntimeError('Las entradas cambiaron al capturarlas; termina de editar antes de verificar.')
     return before
+
+
+def production_scripts(project):
+    return [path for path in (project / 'web').rglob('*.js') if 'tests' not in path.relative_to(project).parts]

@@ -6,6 +6,7 @@ import platform
 import sys
 import time
 from groups import GROUPS, SERIAL_GROUPS
+from scenarios import scenario_path
 from swift_contracts import TEST_GROUPS
 import runner as runtime
 
@@ -36,7 +37,7 @@ def verify_group(group, root, source):
                         runtime.PROJECT / 'native/App/RuntimeClock.swift',
                         runtime.PROJECT / 'native/Protocol/BridgeProtocol.swift', runtime.PROJECT / 'native/Calendar/CalendarSession.swift', runtime.PROJECT / 'native/Calendar/CalendarOccurrence.swift',
                         *sorted((runtime.PROJECT / 'native/YouTube').glob('*.swift')),
-                        runtime.PROJECT / 'native/Verification/MemoryYouTubePlayer.swift', runtime.PROJECT / 'verification/native-policy.swift', '-o', binary)
+                        runtime.PROJECT / 'native/Verification/MemoryYouTubePlayer.swift', runtime.PROJECT / 'native/App/tests/native-policy.swift', '-o', binary)
                 execute(binary, root / 'native-policy.json')
                 report = json.loads((root / 'native-policy.json').read_text())
                 assert report['passed'] and all(check['passed'] for check in report['checks']), report
@@ -47,7 +48,7 @@ def verify_group(group, root, source):
                         '-framework', 'AVFoundation', runtime.PROJECT / 'native/Protocol/BridgeProtocol.swift',
                         runtime.PROJECT / 'native/Audio/audio.swift', *sorted((runtime.PROJECT / 'native/YouTube').glob('*.swift')),
                         runtime.PROJECT / 'native/Playback/PlaybackCoordinator.swift', runtime.PROJECT / 'native/Verification/MemoryYouTubePlayer.swift',
-                        runtime.PROJECT / 'verification/native-audio.swift', '-o', binary)
+                        runtime.PROJECT / 'native/Playback/tests/native-audio.swift', '-o', binary)
                 execute(binary, root / 'native-audio')
                 result['checks'] = runtime.validate_report(root / 'native-audio/native-audio-report.json', group)
             else:
@@ -58,7 +59,7 @@ def verify_group(group, root, source):
                     assert report['passed'] and report['verification']['becameActive'] is False, report
                     assert all((root / name).is_file() for name in report['files']), report
                     result['checks'] = len(report['checks'])
-                    execute(sys.executable, runtime.PROJECT / 'verification/notch-updates.py',
+                    execute(sys.executable, runtime.PROJECT / 'native/Notch/tests/notch-updates.py',
                             '--output', root / 'updates', '--runner-snapshot')
                     updates = json.loads((root / 'updates/result.json').read_text())
                     assert updates['checks'] and all(updates['checks'].values()), updates
@@ -67,7 +68,7 @@ def verify_group(group, root, source):
                     if group == 'music': runtime.music_fixture(root / 'music')
                     for name, directory, theme in GROUPS[group]:
                         if name == 'music-restore': (root / 'music/personal.wav').unlink()
-                        command = [binary, '--verify', runtime.PROJECT / 'verification' / (name + '.js'), root / directory]
+                        command = [binary, '--verify', runtime.PROJECT / scenario_path(name), root / directory]
                         if theme: command += ['--verify-theme', theme]
                         execute(*command, timeout=300 if name == 'youtube-shuffle' else 120)
                         result['checks'] += runtime.validate_report(root / directory / (name + '.json'), group, theme)
