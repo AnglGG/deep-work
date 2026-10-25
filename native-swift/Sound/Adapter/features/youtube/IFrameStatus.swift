@@ -4,7 +4,11 @@ import WebKit
 extension IFramePlayback {
     public func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let value = message.body as? [String: Any] else { return }
-        if message.webView === candidate {
+        receiveStatus(value, from: message.webView)
+    }
+    func receiveStatus(_ value: [String: Any], from source: WKWebView?) {
+        guard let source, source === web || source === candidate else { return }
+        if source === candidate {
             if let error = value["error"] as? String, !error.isEmpty {
                 candidate?.stopLoading(); candidate = nil
                 candidateHost?.contentView = nil; candidateHost = nil; state.loading = false; state.error = error; onChange?(); return
@@ -19,7 +23,7 @@ extension IFramePlayback {
             singleVideo = pendingURL.contains("/watch?")
             command("if(p){p.setVolume(\(volumeValue))}")
         }
-        guard message.webView === web else { return }
+        guard source === web else { return }
         state.connected = value["ready"] as? Bool ?? false
         state.loading = !state.connected
         state.playing = value["playing"] as? Bool ?? false
@@ -29,7 +33,7 @@ extension IFramePlayback {
         state.title = value["title"] as? String ?? ""
         state.playlist = value["playlist"] as? [String] ?? []
         if state.playlist.isEmpty, !state.trackID.isEmpty { state.playlist = [state.trackID] }
-        state.loading = !state.connected || state.playlist.isEmpty
+        state.loading = candidate != nil || !state.connected || state.playlist.isEmpty
         state.ended = value["ended"] as? Bool ?? false
         state.errorCode = value["errorCode"] as? Int ?? 0
         state.error = value["error"] as? String ?? ""

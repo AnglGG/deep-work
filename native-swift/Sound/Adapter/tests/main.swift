@@ -12,11 +12,13 @@ do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     try MainActor.assumeIsolated {
         if CommandLine.arguments.contains("--youtube-network") { try networkChecks(root, checks) }
+        else if CommandLine.arguments.contains("--identity") { try identityChecks(checks) }
         else if CommandLine.arguments.contains("--commands") { try commandChecks(checks) }
         else if CommandLine.arguments.contains("--iframe-document") { try iframeDocumentChecks(checks) }
         else if CommandLine.arguments.contains("--callbacks") { try callbackChecks(checks) }
         else if CommandLine.arguments.contains("--restore") { try persistenceChecks(root, checks, restore: true) }
         else {
+            try identityChecks(checks)
             try commandChecks(checks)
             try iframeDocumentChecks(checks)
             try callbackChecks(checks)
