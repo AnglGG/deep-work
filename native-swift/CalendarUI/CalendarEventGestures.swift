@@ -2,11 +2,11 @@ import AppKit
 
 extension CalendarEventControl {
     override func mouseDown(with event:NSEvent) {
-        window?.makeFirstResponder(self);anchor=convert(event.locationInWindow,from:nil);originalFrame=frame
+        guard screen?.editor == nil else { return }; window?.makeFirstResponder(self);anchor=convert(event.locationInWindow,from:nil);originalFrame=frame
         if let anchor {dragMode=anchor.y<8 ? "start":anchor.y>bounds.height-8 ? "end":"move"}
     }
     override func mouseDragged(with event:NSEvent) {
-        guard canEdit,let anchor,let parent=superview else{return}
+        guard screen?.editor == nil, canEdit,let anchor,let parent=superview else{return}
         let point=parent.convert(event.locationInWindow,from:nil),delta=point.y-originalFrame.minY-anchor.y
         if screen?.controller.week == true,dragMode=="move",let timeline=parent as? CalendarTimeline {
             let days=((point.x-originalFrame.midX)/timeline.dayWidth).rounded()
@@ -18,7 +18,7 @@ extension CalendarEventControl {
         else{frame.size.height=max(5,originalFrame.height+offset)}
     }
     override func mouseUp(with event:NSEvent) {
-        defer{anchor=nil}
+        guard anchor != nil, screen?.editor == nil else { return }; defer{anchor=nil}
         let delta=(dragMode=="end" ? frame.height-originalFrame.height:frame.minY-originalFrame.minY)/64*60
         let days=screen?.controller.week == true && dragMode=="move" ? Int(((frame.minX-originalFrame.minX)/(screen?.timeline.dayWidth ?? 1)).rounded()):0
         if abs(delta)<1 && days==0{open();return}

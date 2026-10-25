@@ -65,11 +65,12 @@ public final class CalendarScreen: NSView {
         scroll.reflectScrolledClipView(scroll.contentView); initialScrollPending = false
     }
     public override func keyDown(with event: NSEvent) {
+        if editor != nil { editor?.keyDown(with: event); return }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "z" {
             perform { try controller.undo() }; return
         }
         if event.keyCode == 53 { closeEditor(); chooser?.removeFromSuperview(); chooser = nil; return }
         super.keyDown(with: event)
     }
-    func closeEditor() { editor?.removeFromSuperview(); editor = nil; timeline.selection = nil; render() }
+    func closeEditor() { window?.makeFirstResponder(self); editor?.removeFromSuperview(); editor = nil; timeline.selection = nil; render() }
 }

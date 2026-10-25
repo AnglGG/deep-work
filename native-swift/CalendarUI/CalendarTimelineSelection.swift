@@ -2,7 +2,7 @@ import AppKit
 
 extension CalendarTimeline {
     override func mouseDown(with event:NSEvent) {
-        guard let screen, screen.controller.schedule.status=="ready" else{return}
+        guard let screen, screen.editor == nil, screen.controller.schedule.status=="ready" else{return}
         let point=convert(event.locationInWindow,from:nil)
         let local=(point.x-42).truncatingRemainder(dividingBy:dayWidth)
         guard point.y>=header, point.x>=42, screen.controller.week || local<dayWidth/2 else{return}

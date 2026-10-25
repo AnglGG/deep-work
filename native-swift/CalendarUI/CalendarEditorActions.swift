@@ -2,7 +2,7 @@ import AppKit
 
 extension CalendarScreen {
     func openEditor(_ event: CalendarEvent?, segment: CalendarSegmentEntry? = nil, draft: CalendarEvent? = nil) {
-        editor?.removeFromSuperview(); selected = event; selectedSegment = segment
+        guard editor == nil else { return }; selected = event; selectedSegment = segment
         let view = CalendarEditor(screen:self,event:event,draft:draft); editor = view; addSubview(view); render()
         window?.makeFirstResponder(view.title)
     }

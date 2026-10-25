@@ -4513,3 +4513,12 @@ posterior queda fuera de su lectura. No repetición adicional de suites/benchmar
   modos habituales ~26–32 ms/dial ~9 ms son sintéticos, con picos ya registrados.
   No acredita experiencia personal ni 60 fps. Retrabajo posterior no observado
   al cerrar esta instalación; no se declara resuelta toda la funcionalidad.
+
+## Vídeo 15:34 — B0 (2026-10-25)
+
+Base b626a67, inicio de run 15:03:58Z. `verify.sh swift-calendar-ui --jobs 1`
+rc 1, run `20261025-150518-436571-9edbd7ba`, 33.95 s: repro roja mediante
+hitTest/mouseDown/mouseUp locales; el fondo sustituía el editor/borrador.
+Mismo grupo tras aislamiento host rc 0, run `20261025-150645-147817-f6304bab`,
+33.25 s, 88 checks. Ventana oculta/inactiva, servicios fake, sin audio.
+La repetición invalida solo CalendarUI al cambiar su interacción. Aún no entrega.
