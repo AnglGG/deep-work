@@ -60,12 +60,11 @@ extension SessionScreen {
         buttons["pause"]?.title = dial.paused ? "Continuar" : "Pausar"
         buttons["timer"]?.selected = !dial.stopwatch
         buttons["stopwatch"]?.selected = dial.stopwatch
-        positionModeHighlight(animated: previousMode != dial.stopwatch)
         buttons["deep"]?.selected = (preview?.kind ?? configuration.kind) == "deep"
         buttons["shallow"]?.selected = (preview?.kind ?? configuration.kind) == "shallow"
         buttons["deep"]?.isHidden = state.active != nil
         buttons["shallow"]?.isHidden = state.active != nil
-        positionModeHighlight(animated: previousKind != buttons["deep"]?.selected)
+        positionModeHighlight(animated: previousMode != dial.stopwatch || previousKind != buttons["deep"]?.selected)
         contextBody.needsDisplay = true
         needsDisplay = true
         onPresentationChange()
