@@ -7,6 +7,7 @@ public final class CalendarController {
     let metadata: any SessionCalendarMetadata
     let deletions: any CalendarDeletionStorage
     let clock: () -> Date
+    let recording: (any CalendarWorkRecording)?
     public let segmentEditing: (any CalendarSegmentEditing)?
     public internal(set) var settings: CalendarSettings
     public internal(set) var calendars: [CalendarOption] = []
@@ -24,9 +25,9 @@ public final class CalendarController {
     public var canUndo: Bool { undoReceipt != nil }
     public init(storage: any CalendarSettingsStorage, deletions: any CalendarDeletionStorage,
                 service: any CalendarService, reading: any SessionsReading, metadata: any SessionCalendarMetadata,
-                segmentEditing: (any CalendarSegmentEditing)? = nil, clock: @escaping () -> Date = Date.init) throws {
+                segmentEditing: (any CalendarSegmentEditing)? = nil, recording: (any CalendarWorkRecording)? = nil, clock: @escaping () -> Date = Date.init) throws {
         self.storage = storage; self.deletions = deletions; self.service = service
-        self.reading = reading; self.metadata = metadata; self.segmentEditing = segmentEditing; self.clock = clock
+        self.reading = reading; self.metadata = metadata; self.segmentEditing = segmentEditing; self.recording = recording; self.clock = clock
         let loaded=try storage.load()
         settings = CalendarSettings(loaded); range = CalendarDates.range(clock())
         if loaded["calendarVisibleIDs"] == nil, !settings.destination.isEmpty {
@@ -51,7 +52,7 @@ public final class CalendarController {
     }
     public func setKind(_ kind: String, event: CalendarEvent) throws {
         guard !isSessionActive else { throw CalendarFailure.invalid("Termina la sesión actual para cambiar su clasificación.") }
-        guard ["deep", "shallow", "hidden"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
+        guard ["deep", "shallow", "personal", "hidden"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
         var next = settings.overrides; next[overrideKey(event)] = kind
         try persist(SettingsPatch(["calendarOverrides": .object(next.mapValues(StoredValue.string))]))
     }

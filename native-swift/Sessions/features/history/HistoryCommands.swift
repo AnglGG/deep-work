@@ -46,7 +46,8 @@ final class HistoryCommands: SessionHistoryCommands {
     }
     func delete(id: String) throws -> HistoryReceipt { try commit(index: position(id), after: nil, operation: .delete) }
     func undo(_ receipt: HistoryReceipt) throws -> HistoryReceipt {
-        guard receipt.ownerID == ObjectIdentifier(owner), let before = receipt.change.before else { throw HistoryFailure.unavailable }
+        guard receipt.ownerID == ObjectIdentifier(owner) else { throw HistoryFailure.unavailable }
+        guard let before = receipt.change.before else { return try undoRegistration(receipt) }
         if receipt.position == -1 { return try undoActive(receipt, before: before) }
         let index = owner.saved.firstIndex(where: { $0.id == before.id })
         var restored = before

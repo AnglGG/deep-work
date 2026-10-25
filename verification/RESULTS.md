@@ -4522,3 +4522,16 @@ hitTest/mouseDown/mouseUp locales; el fondo sustituía el editor/borrador.
 Mismo grupo tras aislamiento host rc 0, run `20261025-150645-147817-f6304bab`,
 33.25 s, 88 checks. Ventana oculta/inactiva, servicios fake, sin audio.
 La repetición invalida solo CalendarUI al cambiar su interacción. Aún no entrega.
+
+### B1 alta manual/categoría
+
+`verify.sh swift-history-persistence --jobs 1`: primer intento rc 1 por guarda
+D2D (import fuera de interfaces); corregido con alias de interfaz, sin relajar guarda.
+Run `20261025-150917-485760-f17b8704`, rc 1, 27.28 s: la prueba comparaba
+payload de compatibilidad interno nil con objeto vacío tras decode; se corrigió
+la aserción a procedencia/tiempo/tramo y se añadió retry tras reapertura.
+`verify.sh swift-history-persistence swift-integration swift-calendar-ui --jobs 1`,
+rc 0, run `20261025-151026-411581-e8015175`, 56.13 s, 227 checks.
+Primera alta real vía NativeRuntime, documento aislado, journal, sincronización fake,
+restart, retry sin efectos, undo y no laboral. Veinte minutos efectivos dentro de
+sesenta de intervalo: registro/tramo/export/Realizado conservan veinte.

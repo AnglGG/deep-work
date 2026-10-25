@@ -1,9 +1,9 @@
 import AppKit
 
 extension CalendarScreen {
-    func openEditor(_ event: CalendarEvent?, segment: CalendarSegmentEntry? = nil, draft: CalendarEvent? = nil) {
+    func openEditor(_ event: CalendarEvent?, segment: CalendarSegmentEntry? = nil, draft: CalendarEvent? = nil, manual: Bool = false) {
         guard editor == nil else { return }; selected = event; selectedSegment = segment
-        let view = CalendarEditor(screen:self,event:event,draft:draft); editor = view; addSubview(view); render()
+        let view = CalendarEditor(screen:self,event:event,draft:draft,manual:manual); editor = view; addSubview(view); render()
         window?.makeFirstResponder(view.title)
     }
 }
@@ -12,12 +12,15 @@ extension CalendarEditor {
         guard let screen else{return}
         do {
             let a = CalendarDates.text(start.dateValue), b = CalendarDates.text(end.dateValue)
-            if let segment = screen.selectedSegment { try screen.controller.editSegment(segment,title:title.stringValue,start:a,end:b) }
+            if manual {
+                guard let minutes = Double(effective.stringValue), minutes > 0 else { throw CalendarFailure.invalid("Indica los minutos efectivos.") }
+                try screen.controller.registerWork(id:registrationID,start:a,end:b,kind:["deep","shallow"][max(0,kind.indexOfSelectedItem)],title:title.stringValue,elapsedMs:minutes*60000)
+            } else if let segment = screen.selectedSegment { try screen.controller.editSegment(segment,title:title.stringValue,start:a,end:b) }
             else if let event, event.ownedWithoutGuests, event.title != title.stringValue || event.start != a || event.end != b { _ = try screen.controller.edit(event,title:title.stringValue,start:a,end:b) }
-            else if event == nil { _ = try screen.controller.create(title:title.stringValue,start:a,end:b) }
+            else if event == nil { _ = try screen.controller.create(title:title.stringValue,start:a,end:b,kind:["deep","shallow","personal","hidden"][max(0,kind.indexOfSelectedItem)]) }
             if let event, screen.selectedSegment == nil {
                 try screen.controller.updatePlan(event,priority:priority.state == .on,expectation:expectation.stringValue)
-                if !screen.controller.isSessionActive { try screen.controller.setKind(["deep","shallow","hidden"][max(0,kind.indexOfSelectedItem)],event:event) }
+                if !screen.controller.isSessionActive { try screen.controller.setKind(["deep","shallow","personal","hidden"][max(0,kind.indexOfSelectedItem)],event:event) }
             }
             screen.closeEditor()
         } catch { message=error.localizedDescription; needsDisplay=true; screen.render() }

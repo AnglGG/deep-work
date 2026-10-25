@@ -12,6 +12,7 @@ public struct SessionSegment: Codable, Equatable, Sendable {
 }
 
 public struct SessionRecord: Codable, Equatable, Sendable {
+    public internal(set) var source: String? = nil
     // UTF-8 JSON object of legacy extras; nil means empty. Data is a value, never shared mutable JSON.
     public internal(set) var compatibilityPayload: Data? = nil
     public internal(set) var id: String

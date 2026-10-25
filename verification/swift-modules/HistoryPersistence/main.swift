@@ -10,6 +10,7 @@ do {
     } else if CommandLine.arguments.contains("--reopen") {
         try reopenChecks(directory)
     } else {
+        try manualChecks(directory.appendingPathComponent("manual"))
         try configurationChecks(directory.appendingPathComponent("configuration"))
         try unchangedChecks(directory.appendingPathComponent("unchanged"))
         try compatibilityChecks(directory.appendingPathComponent("compatibility"))

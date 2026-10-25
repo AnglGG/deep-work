@@ -57,7 +57,7 @@ extension CalendarController {
         return ["focus": "deep", "meeting": "shallow"][value] ?? value
     }
     public func eventKind(_ event: CalendarEvent) -> String? {
-        guard CalendarDates.valid(event), workKind(event) != "hidden" else { return nil }
+        guard CalendarDates.valid(event), !["hidden", "personal"].contains(workKind(event)) else { return nil }
         if event.eventType == "focusTime" || ["foco", "focus"].contains(event.calendarTitle.lowercased()) || event.title.contains("🎯") { return "focus" }
         let text = [event.location, event.notes, event.url].joined(separator: " ")
         let call = text.range(of: "meet\\.google\\.com|zoom\\.us|teams\\.|\\b(Meet|Zoom|Teams)\\b", options: [.regularExpression, .caseInsensitive]) != nil

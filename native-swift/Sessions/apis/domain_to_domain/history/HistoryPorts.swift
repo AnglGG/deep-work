@@ -22,6 +22,7 @@ public struct HistoryReceipt: Sendable {
     let ownerID: ObjectIdentifier
 }
 public protocol SessionHistoryCommands: AnyObject {
+    @discardableResult func register(_ work: ManualWork) throws -> HistoryReceipt
     @discardableResult func edit(id: String, patch: HistoryPatch) throws -> HistoryReceipt
     @discardableResult func edit(id: String, patch: HistoryPatch, expected: SessionRecord?) throws -> HistoryReceipt
     @discardableResult func delete(id: String) throws -> HistoryReceipt

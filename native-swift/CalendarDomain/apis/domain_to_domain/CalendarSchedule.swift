@@ -9,11 +9,13 @@ struct CalendarUndo {
     var segment = false
 }
 extension CalendarController {
-    @discardableResult public func create(title: String, start: String, end: String) throws -> CalendarEvent {
+    @discardableResult public func create(title: String, start: String, end: String, kind: String = "deep") throws -> CalendarEvent {
         let event = CalendarEvent(calendarID: settings.destination, title: title, start: start, end: end)
         try validateFields(event)
         guard settings.enabled, permission == .fullAccess else { throw CalendarFailure.permission }
+        guard ["deep", "shallow", "personal"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
         let saved = try service.save(event, replacing: nil)
+        do { try setKind(kind, event: saved) } catch { try service.delete(saved); throw error }
         undoReceipt = CalendarUndo(before: nil, after: saved); refreshSchedule(); return saved
     }
     @discardableResult public func edit(_ expected: CalendarEvent, title: String, start: String, end: String,

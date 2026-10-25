@@ -56,3 +56,8 @@ Pendientes de implementación y evidencia; no se da cobertura por conservar el I
 - [ ] R31 Diseñar para el tamaño habitual de trabajo — pendiente.
 - [ ] R32 Cierre del feedback y cola completa — pendiente.
 - [ ] R33 Observación adicional: avisos de Calendario fuera de contexto — pendiente.
+
+B1 mínimo comprobado: run `20261025-151026-411581-e8015175`, 227 checks verdes.
+Procedencia/efectivo/tramo/export/reinicio, retry/undo y no laboral cubiertos por
+HistoryPersistence/ManualChecks y NativeApp/ManualChecks. UI manual/matrices y
+fallos adicionales pendientes de B6; no acredita EventKit real.

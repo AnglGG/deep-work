@@ -15,6 +15,7 @@ extension CalendarScreen {
             guard let self, let plan=controller.plans().first(where:{!$0.priority}) ?? controller.plans().first else{return}
             openEditor(plan.event)
         }
+        button("register", "Registrar trabajo") { [weak self] in self?.registerWork() }
         button("new", "Nuevo bloque") { [weak self] in self?.openEditor(nil) }
         button("calendars", "Calendarios") { [weak self] in self?.showCalendars() }
         button("refresh", "Actualizar") { [weak self] in self?.refresh() }

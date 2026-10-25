@@ -2,7 +2,7 @@ import Foundation
 import Sessions
 import CalendarDomain
 
-final class RuntimeSegmentEditing: CalendarSegmentEditing {
+final class RuntimeSegmentEditing: CalendarSegmentEditing, CalendarWorkRecording {
     let reading: any SessionsReading
     var history: (any SessionHistoryCommands)!
     var entries: () -> [CalendarSegmentEntry] = { [] }
@@ -21,6 +21,9 @@ final class RuntimeSegmentEditing: CalendarSegmentEditing {
     func delete(sessionID: String, index: Int, expectedVersion: String) throws {
         let record = try current(sessionID, index, expectedVersion)
         receipt = try history.deleteSegment(id: sessionID, index: index, expected: record)
+    }
+    func register(id: String, start: String, end: String, kind: String, title: String, elapsedMs: Double) throws {
+        receipt = try history.register(ManualWork(id: id, start: start, end: end, kind: kind, objective: title, elapsedMs: elapsedMs))
     }
     func undo() throws {
         guard let receipt else { throw HistoryFailure.unavailable }

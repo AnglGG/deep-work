@@ -2,6 +2,7 @@ import AppKit
 
 final class CalendarTimeline: NSView {
     weak var screen: CalendarScreen?
+    var manualSelection = false
     var selection: NSRect?, anchor: NSPoint?, dayIndex = 0
     var nodes: [CalendarEventControl] = []
     override var isFlipped: Bool { true }

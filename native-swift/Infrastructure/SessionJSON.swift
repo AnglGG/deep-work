@@ -1,7 +1,7 @@
 import Foundation
 
 enum SessionJSON {
-    static let recordKeys: Set<String> = ["id", "objective", "kind", "mode", "targetMs", "elapsedMs",
+    static let recordKeys: Set<String> = ["source", "id", "objective", "kind", "mode", "targetMs", "elapsedMs",
         "checkpointAt", "segments", "since", "startedAt", "phase", "audioPaused", "endedAt", "result",
         "quality", "interruptions", "segmentBoundary", "reviewDraft"]
     static let segmentKeys: Set<String> = ["start", "end", "elapsedMs", "provisionalEnd", "removed"]

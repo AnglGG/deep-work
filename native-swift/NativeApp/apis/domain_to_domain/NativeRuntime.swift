@@ -21,7 +21,7 @@ public final class NativeRuntime {
         sessions = try makeSessions(storage: store, clock: clock)
         let segments = RuntimeSegmentEditing(reading: sessions)
         calendar = try CalendarController(storage: document.calendarSettings(), deletions: document.calendarDeletions(),
-            service: service, reading: sessions, metadata: sessions, segmentEditing: segments,
+            service: service, reading: sessions, metadata: sessions, segmentEditing: segments, recording: segments,
             clock: { Date(timeIntervalSince1970: clock.now / 1000) })
         progress = ProgressController(reading: sessions, storage: document.progressSettings(), exporter: store,
             now: { Date(timeIntervalSince1970: clock.now / 1000) })

@@ -52,7 +52,7 @@ extension CalendarController {
         priorityProgress(in: plans())
     }
     public func priorityProgress(in plans: [CalendarPlan]) -> (completed: Int, total: Int) {
-        let priorities = plans.filter(\.priority)
+        let priorities = plans.filter { $0.priority && !["personal", "hidden"].contains(workKind($0.event)) }
         return (priorities.filter { $0.outcome == "complete" }.count, priorities.count)
     }
 }
