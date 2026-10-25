@@ -4891,3 +4891,43 @@ real, EventKit personal, VoiceOver real ni frames GPU. Los servicios no cambiaro
 | Alcance | Orientación | Primer flujo | Runner de entrega | Repeticiones y motivo | Retrabajo tras entrega |
 |---|---|---|---|---|---|
 | Vídeo 19:45, cuatro bloques AppKit | ASR completo y contactos cronológicos; patrones vigentes | Sesión/cancelación verde en 185559 | 54,92 s, unit + 44 grupos reutilizados | Dirigidas por reproducción/corrección y fixtures; contraste de tema invalidó CalendarUI/unit. Ver runs arriba, sin repetir verdes independientes | No observado al cerrar; aceptación personal pendiente |
+
+
+## Instalación autorizada vídeo 19:45 — 25/10/2026
+
+Inicio UTC 20:09:32Z (orientación previa fuera), binding `t3-c92bdfe1` /
+`t3/install-verified-video-app`, base `b19c98c6b4cf194a02bc9ece19017334a9b06f66`.
+Instalada a las 20:10:34Z la candidata exacta de `t3-46a83f13/build/Deep Work.app`
+en `~/Applications/Deep Work.app`; source `197d747`, handoff `0a04908`.
+Preflight rc 0: 672 inputs idénticos en origen y base integrada, cadena de recibos
+existente, deliveryReady true / 45 grupos, source-manifest y 23 archivos/15 dylibs.
+Recibo SHA256 `43a489170053344967e07332baf80b5dbdf7065c05c6203b170c94fd1033c20a`;
+manifiesto SHA256 `9ac7092c8aacac8392785f1cfafcc4343073b2c2a5dbe1a30d53b2baabf6e8d0`.
+
+Swap rc 0, ~2,15 s: `ditto --rsrc --extattr --acl`, staging mismo volumen e
+intercambio `renameatx_np(RENAME_SWAP)` con rollback preparado, no requerido.
+Backup recuperable `~/Applications/Deep Work Backups/20261025T201033Z-f5a79d31/Deep Work.app`;
+los cinco anteriores conservados y contrastados. Contenido, permisos, dueño, ACL
+y xattrs comprobados; solo se excluye com.apple.macl, gestionado por macOS.
+Instalada exacta: digest `ff2614f0c5820cb1183be7c70ffa5d9dd9691adba3fef3cf54b2f9f8268a467b`,
+fingerprint binario `8571c90ae1fe195d3f335717374e5fed8d34c66d6f50cbaea6bbe93492558882`,
+CDHash `7ab685469fb63d01b20e533464c62580d7e6b698`. Codesign strict/deep rc 0,
+Apple Development: Ángel Gallego (FYT3CY62ZP), Team P8S62G64UF, local.angel.deepwork.
+
+Sin procesos al inicio/final; cierre normal innecesario, sin apertura. Hash y
+size/mtime/inode/mode del estado privado idénticos antes/después del swap, solo
+en memoria, sin imprimir contenido ni escribirlo. Sin producto/build/suites/push,
+sin tocar AGENTS ajeno, build/verified, build/installed-* ni servicios personales.
+Evidencia local: `build/video194512-installation/evidence.json`, preflight.py,
+swap.py, start.json y preflight-incident.json. Primer preflight rc 1 antes de
+staging: el helper anterior asumía review no nulo; se corrigió para este recibo
+que reutiliza evidencia. Segundo preflight y único swap verdes; ningún rollback.
+No aceptación funcional nueva; reutilizada verificación acreditada. Retrabajo
+tras entrega aún no observado. No limpieza de backups, worktrees o cadenas.
+
+Medidor UNA vez rc 0/result passed: `/tmp/deepwork-video194512-install-usage.json`,
+20:09:32Z–20:10:54Z, 82 s de ventana compartida sin atribución individual.
+Observa 2 sesiones Codex / 8 generaciones: 736151 tokens entrada (707456 caché),
+2465 salida, 738616 total. Solo registros locales; inferencias activas pueden
+faltar, tokens no equivalen a cuota ni ahorro. Documentación final/commit fuera
+de esa ventana; no se repite la medición. Tiempo de swap incluido, no se suma.
