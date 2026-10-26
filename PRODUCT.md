@@ -30,7 +30,11 @@ bloque con su duración y clasificación por serie (Profundo, Superficial, Ocult
 en Deep Work). Ocultar solo retira la oferta de inicio. Las sesiones se escriben
 en directo por tramos separados para todas las sesiones nuevas; los planes
 quedan intactos, también los propios sin invitados. Los registros anteriores
-mantienen su vínculo y restauración sin una migración externa automática.
+mantienen su vínculo y restauración. Los tramos profundos usan «Deep work» y los
+superficiales «Trabajo superficial», seguido del objetivo cuando lo hay. Se corrige
+el título heredado incorrecto de tramos superficiales ya sincronizados, conservando
+su identidad, horario y notas; no se recrean eventos eliminados ni se sobrescriben
+ediciones externas, invitados, planes o decisiones de mantener lo del Calendario.
 Ediciones externas de tramos producen conflicto sin sobrescribirlas.
 Ajustar recorta la sesión ante solapes; mover el siguiente solo admite eventos
 propios sin invitados, esa ocurrencia, con confirmación y Deshacer durante 8 s.

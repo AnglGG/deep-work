@@ -5477,3 +5477,38 @@ La corrección del notch está instalada; no se acredita todavía una comprobaci
 visual sobre una app externa a pantalla completa. Sin sesiones artificiales.
 Retención comprobada tras instalar: manifiesto instalado correcto, evidencia y
 tres últimas ejecuciones conservadas, 0 bytes adicionales retirados.
+
+## 26/10/2026 — Títulos correctos para trabajo superficial
+
+Causa: desiredEvent ignoraba record.kind y prefijaba siempre «Deep work». Ahora
+usa «Trabajo superficial» para shallow, con el objetivo opcional; deep conserva
+el título anterior. Reparación acotada de eventos terminados ya sincronizados:
+requiere referencia escrita, marcador propio, sin plan/invitados/conflicto/aceptación
+externa, y coincidencia de los campos guardados. Solo cambia título y referencia;
+no recrea borrados ni sobrescribe cambios de Google. Reintento tras escritura
+externa sin ACK local queda cubierto sin duplicar. API pública y formato persistido
+intactos. PRODUCT actualizado con la excepción explícita de reparación de títulos.
+
+Recorrido: profundo/superficial con/sin objetivo, pausas y varios tramos; reparación
+normal/interrumpida, edición externa de título/notas, invitados, marcador ajeno,
+borrado, aceptación y sincronización desactivada. Fallos diagnósticos conservados:
+`20261026-112310-012296-4fda8339` rc1/14,58 s y quick
+`20261026-112357-188282-7b422307` rc1/148,97 s. Ambos fallaron por la prueba
+nueva que suponía dos tramos tras una pausa inmediata: el contrato existente
+fusiona pausas menores de 60 s. Se corrigió el reloj del fixture, no el producto.
+Grupos independientes verdes conservados de quick: unit 233, adapter 21, UI 398,
+integration 50, desktop 579. Dominio dirigido final rc0, 135 comprobaciones,
+12,34 s, `20261026-112646-871287-5012bd68`. Diff revisado y sin errores de
+whitespace. `check.sh` final rc0, unit 233/59,99 s,
+`20261026-112729-823759-6447bba5`, deliveryReady:true; reutiliza las evidencias
+independientes vigentes. No se repite una suite completa.
+
+Build incremental y preflight rc0; firma Apple Development: Ángel Gallego
+(FYT3CY62ZP), CDHash `d5f11d9994cc911eba698cb8fb6d8bc2a9721ce0`. Candidata
+y preparación vigente en `build/calendar-kind-installation-20261026/`. No usar
+los swaps de entregas anteriores contra esta nueva candidata. Instalación detenida
+al comprobar una nueva sesión running; se consulta al usuario antes de reiniciar.
+Siete referencias locales superficiales identificadas para contrastar después;
+aún no se afirma reparación real en Google ni instalación de esta corrección.
+Bundle instalado anterior verificado intacto; retención conserva evidencia,
+fallos y tres últimos runs; 0 bytes retirados. AGENTS.md ajeno fuera del commit.

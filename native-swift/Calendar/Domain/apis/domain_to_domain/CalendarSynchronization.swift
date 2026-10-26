@@ -15,7 +15,9 @@ extension CalendarController: CalendarSessionSync {
                 guard settings.enabled || record.calendarSync?.values["calendarRestore"] == .bool(true) else { continue }
                 for var item in ledgerItems(record) {
                     guard item.elapsed > 0 || item.open else { continue }
-                    if item.fields["calendarPending"] != .bool(true) && item.fields["calendarRestore"] != .bool(true) { continue }
+                    if item.fields["calendarPending"] != .bool(true) && item.fields["calendarRestore"] != .bool(true) {
+                        try repairShallowTitle(item); continue
+                    }
                     if item.fields["calendarConflict"] != nil { continue }
                     if item.fields["calendarAccepted"] == .bool(true), item.fields["calendarPending"] != .bool(true) { continue }
                     try saveLedgerItem(&item)

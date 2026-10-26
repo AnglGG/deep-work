@@ -4,7 +4,8 @@ extension CalendarController {
     func desiredEvent(_ item: CalendarLedgerItem) -> CalendarEvent {
         let reference = item.fields["calendarEvent"]?.object ?? [:]
         let target = item.fields["calendarTarget"]?.string ?? reference["calendarID"]?.string ?? settings.destination
-        var event = CalendarEvent(calendarID: target, title: item.record.objective.isEmpty ? "Deep work" : "Deep work · " + item.record.objective,
+        let prefix = item.record.kind == "shallow" ? "Trabajo superficial" : "Deep work"
+        var event = CalendarEvent(calendarID: target, title: item.record.objective.isEmpty ? prefix : prefix + " · " + item.record.objective,
             start: item.start, end: item.end)
         let suffix = item.markerSuffix
         event.url = "deepwork://session/" + item.record.id + suffix
