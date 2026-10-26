@@ -5512,3 +5512,26 @@ Siete referencias locales superficiales identificadas para contrastar después;
 aún no se afirma reparación real en Google ni instalación de esta corrección.
 Bundle instalado anterior verificado intacto; retención conserva evidencia,
 fallos y tres últimos runs; 0 bytes retirados. AGENTS.md ajeno fuera del commit.
+
+### Instalación y contraste Google de títulos — 26/10/2026
+
+Usuario autoriza «Reinicia e instala ahora». Al comprobar el estado ya no había
+sesión activa. Preflight vigente rc0; cierre normal por menú nativo, swap atómico
+rc0 y manifiesto de 23 archivos/firma strict contrastados. CDHash
+`d5f11d9994cc911eba698cb8fb6d8bc2a9721ce0`. Backup y recibo en
+`build/calendar-kind-installation-20261026/evidence.json`. Datos personales
+intactos durante la sustitución; sin permisos nuevos ni escrituras de scripts
+al estado personal. Primer acceso CUA devolvió stageManagerProcessNotRunning;
+el reintento funcionó, sin cambios del sistema.
+
+Reapertura de la versión instalada ejecutó la reparación: cinco de siete tramos
+superficiales confirmados una sola vez en Google con «Trabajo superficial»,
+comparando título y fechas con tolerancia de un segundo de EventKit. Dos eventos
+se preservan porque difieren del último registro local: uno conserva una hora
+final distinta; otro ya se titula Shallow work y también tiene otro final. No
+se atribuye el origen de esas diferencias ni se sobrescriben. Estado local final
+sin sesiones pendientes, eliminaciones ni efectos de sesión por confirmar.
+`google-title-proof.json` recoge el resultado sin títulos/IDs personales; el
+conector se usa solo para lectura, todas las reparaciones las hace Deep Work.
+Retención final verificada contra la app instalada: evidencia y tres últimos
+runs conservados; 0 bytes retirados. No se repiten suites verdes vigentes.
