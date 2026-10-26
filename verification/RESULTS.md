@@ -5355,3 +5355,32 @@ conserva su evidencia verde independiente. Los fallos originales permanecen.
 - Tras limpiar: hashes de código, recibo/revisión/capturas y aplicación instalada iguales. La aplicación instalada **no se ha sustituido ni abierto**. Cinco commits de producto/integración, sin push. AGENTS.md ajeno permanece sin incluir.
 
 ⚠️ DEGRADED: single-context (crítica nativa del coordinador sin nuevos subagentes, por restricción del proyecto). La investigación y B1/B2 proceden de tareas Sol anteriores; no se afirma revisión visual humana, VoiceOver, transición de Space visible o servicios externos reales. El timeout de tooling de B1 queda abierto como variabilidad no explicada, aunque los cierres posteriores fueron verdes.
+
+## 2026-10-26 — Instalación autorizada del rediseño Mobbin
+
+Ángel pidió instalar y autorizó después el cierre normal. Al ejecutar la solicitud,
+la app ya estaba cerrada: NSRunningApplication encontró cero procesos, sin cierre
+forzado ni activación. Se reutiliza el recibo vigente
+`20261026-004120-760461-58fd82d3/delivery.json` (`deliveryReady:true`); sus hashes
+siguen coincidiendo con el código actual. No se repiten suites sin cambios.
+
+`zsh scripts/build.sh --incremental`: rc0, producto Swift firmado con Apple
+Development: Ángel Gallego (FYT3CY62ZP), Team P8S62G64UF. El preflight contrastó
+receta/fuentes/recursos, fingerprint binario y 23 archivos/15 dylibs del bundle.
+Instalación por `renameatx_np RENAME_SWAP`, mismo filesystem, con candidata staged
+por ditto y rollback preparado. Firma strict/deep y contenido/metadatos instalados
+verificados, CDHash `c379d3a144026bc8e3b3d9db67b026264f44a36e`.
+
+Destino: `~/Applications/Deep Work.app`. Backup íntegro anterior:
+`~/Applications/Deep Work Backups/20261026T083148Z-3f59d32e/Deep Work.app`.
+Backups previos intactos. Hash y atributos del estado personal iguales antes y
+después del intercambio; contenido no registrado. Sin procesos finales ni apertura
+al terminar. No se modifica configuración, permisos ni llavero.
+
+Scripts, log de build, manifiesto firmado y evidencia en
+`build/redesign-installation-20261026/`. Preflight, solicitud normal y swap: rc0.
+Se conservan candidata firmada final, app instalada, backup, cadenas de evidencia
+y tres últimas ejecuciones; no hay otra retirada de temporales inequívocos en esta
+instalación (0 bytes adicionales). La limpieza de 501 MB anterior sigue registrada.
+La instalación acredita contenido y firma, no una nueva prueba de servicios reales.
+AGENTS.md ajeno permanece intacto y fuera del commit.
