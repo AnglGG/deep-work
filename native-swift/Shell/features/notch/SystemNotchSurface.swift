@@ -42,7 +42,7 @@ public final class SystemNotchSurface: ShellSoundSurface {
         let panel = makeWindow()
         panel.isReleasedWhenClosed = false; panel.isOpaque = false; panel.backgroundColor = .clear
         panel.hasShadow = false; panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isMovable = false; panel.hidesOnDeactivate = false; panel.contentView = view
         self.panel = panel
     }

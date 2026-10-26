@@ -9,6 +9,9 @@ func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
     defer { surface.stop() }
     let running = ShellPresentation(phase:"running",clock:"25:00",objective:String(repeating:"Long objective ",count:20),worked:"12 min",mode:"timer",today:"")
     surface.update(running); reduced = false; surface.update(running)
+    try checks.expect("Notch can join other applications in full-screen Spaces", panel.collectionBehavior.contains(.canJoinAllApplications) && panel.collectionBehavior.contains(.fullScreenAuxiliary))
+    try checks.expect("Overlay stays available across desktops without becoming a primary window", panel.collectionBehavior.contains(.canJoinAllSpaces) && !panel.collectionBehavior.contains(.primary) && !panel.collectionBehavior.contains(.fullScreenPrimary))
+    try checks.expect("Notch never hides on app deactivation or takes input focus", !panel.hidesOnDeactivate && panel.styleMask.contains(.nonactivatingPanel) && !panel.isKeyWindow && !panel.isMainWindow)
     let view = surface.view
     func event(_ type:NSEvent.EventType) -> NSEvent {
         NSEvent.enterExitEvent(with:type,location:.zero,modifierFlags:[],timestamp:1,windowNumber:panel.windowNumber,context:nil,eventNumber:1,trackingNumber:0,userData:nil)!

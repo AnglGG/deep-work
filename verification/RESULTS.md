@@ -5412,3 +5412,42 @@ sin terminar la app. No se han escrito datos personales mediante scripts ni
 creado copias de los tramos directamente en Google. Se conservan las tres
 ejecuciones de esta tarea, incluida la fallida, y toda la cadena de entrega
 anterior; sin retirada adicional de temporales (0 bytes).
+
+## 26/10/2026 — Notch sobre otras aplicaciones en pantalla completa
+
+Alcance: política del NSPanel de SystemNotchSurface; mismo diseño, estado,
+animación y controles. Se añade `canJoinAllApplications` a los comportamientos
+existentes de Spaces/fullscreen. Apple lo prescribe para overlays que se unen a
+otras aplicaciones en pantalla completa/Stage Manager:
+https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/canjoinallapplications
+El SDK local de AppKit confirma disponibilidad macOS 13+, compatible con el
+mínimo 14 del producto. Se mantiene nonactivatingPanel, hidesOnDeactivate=false,
+el nivel sobre mainMenu y la exclusión del ciclo de ventanas.
+
+Primer recorrido: configuración real del panel, actualización de sesión, hover,
+pausa y movimiento reducido con presentación inyectada oculta. Regresión roja
+conservada: `verify.sh swift-shell`, rc1, 22,51 s,
+`20261026-105132-546790-f776618c`; falla exactamente la adhesión a otras apps
+en fullscreen. Tras cambiar una línea de producto, `check.sh --quick`, rc0,
+984 comprobaciones (unit 233, Shell 172, Desktop 579), 121,46 s,
+`20261026-105203-273645-d78135dc`. Inspeccionados PNG running-expanded,
+running-collapsed y reduced-paused; diff revisado, `git diff --check` limpio.
+Revisión registrada en `build/reviews/notch-fullscreen-20261026.json`.
+
+`check.sh` final rc0, 233 comprobaciones/61,10 s,
+`20261026-105424-225989-e1c8ecbf`, `deliveryReady:true`, sourcesUnchanged y
+snapshotUnchanged. Reutiliza el resto de evidencia vigente, incluida recuperación
+de Calendario. Build incremental y preflight rc0; candidata conjunta firmada
+Apple Development: Ángel Gallego (FYT3CY62ZP), CDHash
+`8c9ed67939a2b08e6f14fa8984cadb4f40b8fc24`. Preparación vigente:
+`build/calendar-notch-installation-20261026/`, que sustituye la candidata de
+solo Calendario. No ejecutar el swap anterior contra esta candidata nueva.
+
+No instalada: el usuario pidió esperar al final de su sesión. Bundle instalado
+contrastado con el manifiesto anterior, sin cambios. No se ha activado/cerrado
+la app ni cambiado Spaces para esta prueba. No se acredita aún superposición
+visible sobre una aplicación externa en fullscreen; requiere comprobación real
+tras instalar. Calendario sigue pendiente de resolución y contraste en Google.
+Retención: tres runs recientes y toda evidencia referenciada conservados,
+`build/calendar-notch-installation-20261026/retention.json`; 0 bytes retirados.
+AGENTS.md ajeno permanece fuera del commit.
