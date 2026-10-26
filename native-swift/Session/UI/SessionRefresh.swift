@@ -36,6 +36,7 @@ extension SessionScreen {
         dial.kind = state.active?.kind == "shallow" ? "superficial" : "profundo"
         dial.needsDisplay = true
         objective.isEnabled = state.active == nil
+        objective.toolTip = state.active?.objective
         objective.isHidden = state.active?.objective.isEmpty == true
         if let active = state.active { objective.stringValue = active.objective }
         else if let onPreparedObjective { objective.stringValue = onPreparedObjective(objective.stringValue) }

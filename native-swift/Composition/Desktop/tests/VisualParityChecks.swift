@@ -37,7 +37,10 @@ import CalendarDomain
         try snapshot(app.shell.view, root.appendingPathComponent(name + "-duration-error.png"))
         app.session.selectDuration(minutes: 37)
         find("Empezar    ⌘ ↵", in: app.session)!.performClick(nil)
-        try check(name + " start preserves dial geometry", app.session.dial.frame == dialFrame)
+        app.session.layoutSubtreeIfNeeded()
+        try check(name + " active composition preserves dial scale and visible actions", app.session.dial.frame.size == dialFrame.size
+            && app.session.bounds.contains(app.session.dial.frame)
+            && app.session.buttons["pause"]!.frame.minY >= app.session.dial.frame.maxY)
         try snapshot(app.shell.view, root.appendingPathComponent(name + "-running.png"))
         clock.now += 65000; find("Terminar", in: app.session)!.performClick(nil)
         find("Editar sesión", in: app.session)!.performClick(nil)

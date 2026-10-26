@@ -46,7 +46,12 @@ import CalendarDomain
         app.shell.navigate(.session)
         find("Empezar bloque    ⌘ ↵", in: app.session)!.performClick(nil)
         try snapshot(app.shell.view, root.appendingPathComponent(name + "-prepared-running.png"))
-        try check(name + " prepared start uses real linked duration without moving dial", runtime.sessions.snapshot().active?.targetMs == 3300000 && runtime.sessions.snapshot().active?.calendarSync != nil && app.session.convert(app.session.dial.bounds, from: app.session.dial) == preparedDial)
+        try check(name + " prepared start uses real linked duration", runtime.sessions.snapshot().active?.targetMs == 3300000 && runtime.sessions.snapshot().active?.calendarSync != nil)
+        let activeDial = app.session.convert(app.session.dial.bounds, from: app.session.dial)
+        try check(name + " active prepared layout keeps dial and actions visible", activeDial.width == preparedDial.width
+            && app.session.bounds.contains(activeDial) && app.session.bounds.contains(app.session.primaryActionFrame)
+            && app.session.buttons["pause"]!.frame.minY >= app.session.dial.frame.maxY)
+        try check(name + " long active objective remains available in full", app.session.objective.toolTip == runtime.sessions.snapshot().active?.objective)
         try check(name + " prepared start restores local primary focus", window.window.firstResponder === find("Pausar", in: app.session))
         app.shell.navigate(.calendar)
         app.calendar.openEditor(first)

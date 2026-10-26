@@ -31,8 +31,10 @@ final class SessionObjective: NSTextField, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
     override func draw(_ dirtyRect: NSRect) {
         if !isEnabled {
-            SessionStyle.text(stringValue, in: bounds.insetBy(dx: 12, dy: 7), size: 14,
-                color: SessionStyle.color(dark ? 0.929 : 0.086), centered: true)
+            let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byTruncatingTail
+            (stringValue as NSString).draw(in: bounds.insetBy(dx: 12, dy: 7), withAttributes: [
+                .font: NSFont.systemFont(ofSize: 14), .foregroundColor: SessionStyle.color(dark ? 0.929 : 0.086),
+                .paragraphStyle: paragraph])
             return
         }
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)

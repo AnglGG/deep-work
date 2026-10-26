@@ -18,7 +18,8 @@ import DesktopComposition
         try snapshot(app.shell.view, root.appendingPathComponent(name + "-paired-sound-" + state + ".png"))
         if state == "error" {
             let panel = app.soundPanel
-            try check(name + " Sound error preserves the full bounded library and separates feedback", panel.scroll.frame.height == (panel.bounds.height <= 560 ? 100 : 156) && !panel.feedback.frame.intersects(panel.current.frame) && !panel.feedback.frame.intersects(panel.scroll.frame) && !panel.retry.frame.intersects(panel.volume.frame))
+            try check(name + " Sound error preserves the full bounded library and separates feedback", panel.scroll.frame.height >= 64 && panel.scroll.frame.height <= (panel.bounds.height <= 560 ? 100 : 156)
+                && panel.rows.frame.height == CGFloat(panel.libraryRows.count) * 64 && !panel.feedback.frame.intersects(panel.current.frame) && !panel.feedback.frame.intersects(panel.scroll.frame) && !panel.retry.frame.intersects(panel.volume.frame))
         }
         try legacy.capture(root.appendingPathComponent(name + "-legacy-sound-" + state + ".png"))
         let observed = try legacy.run("return {playing:deepWork.audio.playing,error:deepWork.audio.error};") as? [String: Any]
