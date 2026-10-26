@@ -5646,3 +5646,16 @@ datos personales y archivos de función incierta excluidos.
 | Tarea | Alcance y orientación | Primer recorrido comprobado | Runner | Repeticiones / retrabajo |
 | --- | --- | --- | --- | --- |
 | youtube-active-session-20261026 | Biblioteca durante sesión en ventana/notch; mapa Sound/Shell/Desktop y renders existentes; tiempos de orientación/implementación no medidos por separado | Añadir/seleccionar conserva sesión profunda y superficial, run 184226 | Duraciones por run arriba; no se suman fases solapadas | Fixtures, recorte con resize intermedio y reproducción pendiente resueltos antes de instalar; completa una vez por composición, cierre posterior solo por impacto; sin retrabajo tras entregar aún |
+
+### Instalación de música durante sesión — 26/10/2026
+
+Ángel autoriza «Sí, cerrar e instalar ahora». Cierre normal desde el menú nativo
+de la app instalada; sin sesión activa en la UI. Preflight vigente rc0, swap
+atómico rc0, firma strict y los 23 archivos contrastados con el manifiesto
+verificado. CDHash `cb2a994df8089b2317d79ea2fe380b91ca708dce`. Backup:
+`~/Applications/Deep Work Backups/20261026T213702Z-982b5dfc/Deep Work.app`.
+Recibo en `build/youtube-session-installation-20261026/evidence.json`. Estado
+personal intacto durante la sustitución; backups anteriores conservados.
+La app queda cerrada según AGENTS.md; no se inicia reproducción ni sesión de prueba.
+Evidencia de entrega y retención reconfirmadas; 0 bytes adicionales retirados.
+No se repiten suites vigentes ni se modifican permisos o datos personales.
