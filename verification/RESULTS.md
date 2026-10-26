@@ -5283,3 +5283,75 @@ el mismo directorio. Medidor único rc0:
 23:17:31 → 23:18:29.173028 UTC, compartida sin atribución individual ni ahorro causal.
 Documentación/commit posteriores fuera de esa ventana; sin volver a medir.
 Solo commit documental, sin push; no altera las entradas de producto acreditadas.
+
+## 2026-10-26 — DW-REDESIGN-PROPOSAL (investigación y boceto; sin entrega nativa)
+
+- Alcance: recuperación de los dos informes de Mobbin, contraste con cuatro capturas originales, DESIGN y código Swift; plan corregido en `docs/design-research/2026-10-26-plan-rediseno.md` y boceto `2026-10-26-propuesta.html`. Sin cambios de producto, datos personales o aplicación instalada. AGENTS.md ya tenía cambios ajenos y se conserva.
+- Hallazgos corregidos: allDay no está necesariamente filtrado en la rejilla (schedule.events se añade aparte); retirar la conversión automática de eventos de 23 h. Geometría de calendario también afecta selección/Hoy/scroll. Distinguir editor de plan de editor de tramo. Reutilizar SoundSlider/SoundSwitch; no crear una base global de controles por anticipado.
+- Verificación del documento: dos rondas de `html_preview`, cuatro renders por ronda. Primera: Sonido 728, Detalle 420, Sesión 1024, Calendario 420 en oscuro. Tras revisar: editor junto al bloque en ancho amplio, dial esquemático mayor y margen interior explícito. Final: Sonido 360 claro, Detalle 1024 claro, Sesión 1024 oscuro, Calendario 728 claro. Capturas inspeccionadas en el hilo. En los renders finales se accionan programáticamente las cuatro pestañas y el tema: una vista/selección activa, sin overflow horizontal de página, alternancia claro/oscuro correcta. Metadatos en `docs/design-research/2026-10-26-propuesta-checks.json`.
+- Detector Impeccable sobre el HTML: retorno 2, una advertencia `cramped-padding` en dial-face; texto centrado, se añadió inset de 16 px. No se repitió el detector. Esto no es una auditoría completa de accesibilidad ni una revisión independiente.
+- No hubo compilación, suite de producto, instalación ni nueva entrega nativa: runner 0 s, repeticiones amplias 0. Las comprobaciones del boceto no acreditan Metal, AppKit, VoiceOver, EventKit o audio. El plan de producto conserva cierre futuro con `check.sh` y `deliveryReady:true`.
+- Mobbin no expuesto en el proveedor de esta continuación; los enlaces no pudieron reabrirse (lector web inaccesible; navegador redirigió a portada y snapshot agotó plazo). Fuentes atribuidas a los informes previos de Sonnet, con límites explícitos. No se inventan nuevas inspecciones.
+- Conservación: no se generó una entrega verificada nueva ni bundles/runs temporales; no se retiró evidencia o compilaciones de entregas anteriores. Consumo de la fase previa ya registrado en `build/usage/dw-redesign-research-plan.json`, no sumado como consumo exclusivo de esta continuación.
+
+## 2026-10-26 — DW-REDESIGN-NATIVE (integración en curso)
+
+Base de tarea `7d99d6c90b586803473ed44f61b6fe39f2577e91`, snapshot
+`build/redesign-sol-20261026-task-baseline.json`. Mobbin quedó accesible por el
+transporte MCP existente: Sol inspeccionó seis referencias Sonido/Sesión y cinco
+Calendario (13 capturas de este último). Informes y manifiestos en docs/design-research
+y build/design-sol-{research,calendar-research}. Corrige la limitación de la fase
+anterior; sin login, refresh, configuración ni modelos Claude nuevos.
+
+| Bloque | Primer recorrido / cierre dirigido | Repeticiones y límite |
+|---|---|---|
+| B1 Sonido | Ruido → reproducir/pausar → volumen/preferencia/teclado; commit 4c5e7f1 integrado como ece4c14. Run hijo 20261026-001654-146015-616292c2: unit + swift-sound-ui rc0, 2054 checks, 134,11 s. | Fallo a11y ON/OFF corregido; timeout de tooling conservado sin causa subyacente demostrada. Historial completo en build/redesign-sound/HANDOFF.md del worktree t3-90db5a7e. |
+| B2 Editor | Tramo → cancelar/guardar → foco; commit 55f679cb integrado como 6ecb4e2. Run hijo 20261026-002234-010659-e072549e: swift-calendar-ui rc0, 290 checks, 22,31 s. | Fixtures de persistencia/identidad corregidos, mensajes largos medidos con celda nativa. Runs y fallos en build/redesign-calendar-editor/NOTES.md de t3-4e6b38df; unit 233 verde en run 001646. |
+| B3 Sesión | Inicio → señal fullscreen → pausa → compacto → terminar; edición exacta ampliada. Run raíz 20261026-002408-726847-3ec94eed: swift-session-ui + swift-session-features rc0, 757 checks, 19,45 s. | Primera pasada 002234: 725 checks/18,71 s. Segunda 002321: 753/19,83 s tras pruebas de fullscreen y cache de resolución. Última tras objetivo legible/overlay y prueba de editor. Un preflight rechazó NativeDial >100 líneas; layout movido a extensión. Sin Space visible real. |
+| B4 Calendario | Día limitado + registro + allDay → expansión → Semana → resize. Run 20261026-002957-586581-50f5fd85: swift-calendar-ui rc0, 390 checks, 22,27 s. | 002639 falló por escanear planes en layout: reutilizado displayedPlans. 002730 verde, 290/22,27 s. 002821 y diagnóstico 002905 fallaron por identidad duplicada en fixture; corregida sin cambiar política. Última pasada incorpora cabecera que cubre gutter y multi-día/final exclusivo. |
+
+El coordinador inspeccionó B1 ruido compacto, reproducción distinta y música;
+B2 tramo compacto, plan anclado y error largo; B3 fullscreen claro/oscuro,
+cronómetro y compacto; B4 Día claro compacto, Día oscuro 1440, Semana 1100 y
+editor compacto. Renders finales citados en el registro de revisión posterior.
+Impeccable critique nativo en un solo contexto por restricción de no delegar:
+jerarquía/consistencia 3–4/4; sin detector web. Audit técnico proporcional:
+accesibilidad 3/4 (sin VoiceOver), rendimiento 3/4 (sin perfil GPU), temas 4/4,
+adaptividad 3/4 y convenciones AppKit 3/4. No son resultados automáticos ni
+aceptación humana. Preguntas omitidas: dirección e implementación ya autorizadas.
+
+Todas las pruebas usan ventanas ocultas, servicios fixture y audio silenciado.
+No EventKit/Google/YouTube reales ni interacción global. No instalación, permisos,
+llavero o estado personal. Implementación no cronometrada; tiempos del runner por
+pasada, sin sumar fases solapadas. Retrabajo tras entrega aún no observado.
+Los enlaces runtime/redesign-* preservan los runs originales de los hijos; los
+prior-redesign-* conservan evidencia previa que el selector compara por contenido.
+
+B4 final dirigido `20261026-003108-351585-257e1609`: rc0, 398 checks,
+24,80 s; añade salida de Semana al reducir ancho sin depender de refresh externo.
+Feedback `check.sh --quick`, run `20261026-003239-677929-76db0649`: unit 233
+verde (58,42 s), CalendarUI 398 verde (22,43 s), Desktop falló (53,61 s) en
+expectativa antigua de posición idéntica al iniciar bloque preparado. El render
+mostró 55:00, vínculo y acciones correctos; se cambió la aserción por duración,
+vínculo, escala y límites/acciones visibles, forzando layout también en inicio normal.
+`verify.sh unit swift-desktop`, run `20261026-003519-571667-ae762a41`: unit 233
+verde/60,16 s; Desktop falló/56,10 s al exigir biblioteca de exactamente 100 pt
+con error en compacto. El layout existente permite reducirla a una fila de 64 pt
+y scroll exterior. Se conserva comprobación de límites, todas las filas en el
+documento y separación de error/volumen. No se eliminan recorridos o pruebas.
+Durante revisión de ese render se corrigió objetivo activo largo: truncado con
+elipsis y tooltip completo. Esto invalida evidencia SessionUI/Features/Desktop
+anterior; el siguiente run dirigido incluye esos tres grupos y unit. CalendarUI
+conserva su evidencia verde independiente. Los fallos originales permanecen.
+
+### Cierre verificado
+
+- Run `20261026-003747-973498-d058e527`: `verify.sh unit swift-session-ui swift-session-features swift-desktop`, rc0, **1569 checks / 133,63 s**. Unit 233/57,37 s; SessionUI 413/19,11 s; Features 344/16,49 s; Desktop 579/59,12 s. Grupos solapados, no se suman sus duraciones. Inspeccionados en esta versión el objetivo largo compacto oscuro, error de Sonido compacto claro y Calendario compuesto oscuro; sin problemas bloqueantes observados.
+- Run `20261026-004015-674168-3440342c`: `verify.sh swift-session swift-shell`, rc0, **192 checks / 36,00 s**, cubre los dos consumidores restantes seleccionados.
+- Revisión de toda la tarea desde baseline: `build/reviews/redesign-mobbin-20261026-final.json`, incluye evidencia de cuatro superficies y los ocho grupos de feedback requeridos. No es aprobación humana ni detector automático.
+- **`zsh scripts/check.sh` sin flags de feedback**, run `20261026-004120-760461-58fd82d3`: rc0, **233 checks / 60,05 s**, ejecuta unit y conserva grupos vigentes por hashes. `delivery.json`: **deliveryReady:true**, 45 grupos cubiertos, `passed`, `sourcesUnchanged`, `snapshotUnchanged`: true. Las suites legacy conservadas son referencia; los grupos Swift y Desktop acreditan el producto nativo. No se fuerza una completa redundante.
+- Galería de renders nativos: `docs/design-research/2026-10-26-resultado.html`. Preview a 728 y 360 px sin overflow, una vista activa e imágenes cargadas. Un preview de navegación tuvo un error de sintaxis al inyectar la llamada de prueba; se corrigió esa llamada y se repitió. La galería final no contenía ese error. No se usa como sustituto de las pruebas AppKit.
+- Conservación ejecutada después de terminar pruebas, con locks de build/runner. Retirados **501.083.613 bytes** de capturas, módulos y bundles temporales de nueve runs propios superados (**503.889.920 bytes asignados** según stat). No se atribuye un cambio neto global de espacio libre del sistema. Se mantienen la cadena completa del recibo/revisión, las tres últimas ejecuciones, fuentes congeladas, informes/logs de fallos y las capturas finales. Otros worktrees, investigación original, datos personales, build/verified y build/installed-* excluidos. Detalle: `build/design-sol-research/retention-summary.json`.
+- Tras limpiar: hashes de código, recibo/revisión/capturas y aplicación instalada iguales. La aplicación instalada **no se ha sustituido ni abierto**. Cinco commits de producto/integración, sin push. AGENTS.md ajeno permanece sin incluir.
+
+⚠️ DEGRADED: single-context (crítica nativa del coordinador sin nuevos subagentes, por restricción del proyecto). La investigación y B1/B2 proceden de tareas Sol anteriores; no se afirma revisión visual humana, VoiceOver, transición de Space visible o servicios externos reales. El timeout de tooling de B1 queda abierto como variabilidad no explicada, aunque los cierres posteriores fueron verdes.

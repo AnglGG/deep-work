@@ -648,3 +648,44 @@ ya iniciado. Las reglas de inicio y seguridad de Calendario siguen vigentes.
 El check final del notch confirma brevemente el guardado durante ocho segundos;
 después se oculta sin interacción y no reaparece por hover/refresco. El resorte,
 velocidad y tratamiento de Reduce Motion aprobados permanecen intactos.
+
+## Rediseño nativo basado en Mobbin — 26/10/2026
+
+Evolución aprobada: se conserva el monocromo, cristal suave y dial Metal. Fuentes
+contrastadas y límites en `docs/design-research/2026-10-26-sol-mobbin.md` y
+`2026-10-26-sol-calendario.md` (once referencias). La maqueta HTML anterior es
+solo una propuesta; la entrega se revisa sobre renders AppKit ocultos.
+
+- Sonido: pista común para cuatro fuentes; ruido en tres filas con check.
+  Estado confirmado y Reproducir/Pausar forman la primera zona; volumen con
+  porcentaje tabular y slider ancho. SoundSwitch sustituye la casilla anterior,
+  reserva espacio para texto adaptable y expone ON/OFF. Se conservan los 352 pt,
+  el anclaje inferior, la biblioteca y los estados de recuperación.
+- Sesión: fullscreen real permite un dial de hasta 520 pt dentro del espacio útil.
+  La resolución Metal sigue el tamaño y la escala de pantalla; cambiar el tamaño
+  durante una sesión no conserva una dimensión obsoleta. El objetivo activo es
+  texto de lectura, sin apariencia de campo deshabilitado. La pila activa reserva
+  solo objetivo, reloj y acciones; Pausar/Continuar y Terminar siguen visibles.
+  No hay autoocultación por inactividad ni cambios del reloj o del notch.
+- Calendario: Día centra la rejilla con máximo de 1000 pt; Semana conserva el
+  umbral real de 740 pt. La cabecera usa dos filas por debajo de 480 pt. Hora,
+  selección, arrastre y desplazamiento comparten 64 pt/h. Los planes son suaves
+  y el trabajo profundo registrado tiene mayor contraste; el tiempo efectivo
+  y las columnas explican la diferencia sin depender solo del color.
+- Todo el día: solo la bandera allDay lleva un evento a la franja fija. No se
+  reinterpretan eventos largos. Dos filas iniciales, expansión y scroll interior
+  cuando hace falta; título completo y fechas en tooltip/etiqueta accesible.
+  El final exclusivo limita las fechas cubiertas. Cancelados/rechazados quedan
+  fuera de la franja. Es información de solo lectura, sin nuevas escrituras.
+- Editor: misma tarjeta de 340 pt junto al fragmento visible del bloque; fallback
+  contenido en el calendario. Altura por campos, scroll interior y acciones fijas.
+  Plan, registro y manual conservan sus reglas distintas. Esc/Cancelar descartan
+  el borrador; clic exterior no lo descarta. Foco de vuelta por identidad. Un
+  guardado externo parcial conserva la versión confirmada y permite reintentar
+  los metadatos locales pendientes, sin prometer atomicidad entre proveedores.
+
+Las familias existentes se reutilizan; CalendarAllDayView es la única superficie
+nueva, con estado de expansión puramente visual. No hay dependencias ni API pública
+nuevas. Historial conserva sus datos y presentación: no se añaden métricas o vistas
+ajenas a las cuatro prioridades de este encargo. La prueba de fullscreen inyecta
+la señal de NSWindow sin abrir Spaces visibles; no acredita una transición humana.

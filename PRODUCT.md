@@ -3,8 +3,9 @@
 Contexto documentado a partir del encargo de Ángel, README.md, DESIGN.md y la
 implementación existente. No introduce una nueva dirección ni sustituye acuerdos.
 
-- App personal local para macOS 14 o posterior: AppKit aloja una interfaz HTML/CSS/JS
-  en WKWebView; sin servidor web de producto ni dependencias de UI externas.
+- App personal local para macOS 14 o posterior: interfaz nativa AppKit en Swift,
+  con dial Metal. WKWebView queda limitado al reproductor YouTube en SoundAdapter;
+  sin servidor web de producto ni dependencias de UI externas.
 - Trabajo principal: elegir duración/modo y empezar una sesión. El reloj y su
   estado son protagonistas; Historial y música son superficies secundarias.
 - La biblioteca musical guarda vídeos y listas enteras de YouTube a partir de
