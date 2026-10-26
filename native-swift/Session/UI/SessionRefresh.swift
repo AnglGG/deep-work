@@ -6,6 +6,7 @@ extension SessionScreen {
         let previousKind = buttons["deep"]?.selected
         let state = reading.snapshot()
         if observedActiveID != state.active?.id {
+            needsLayout = true
             if state.active == nil, let focused = window?.firstResponder as? NSView,
                [buttons["pause"], buttons["finish"]].contains(where: { $0 === focused }) {
                 window?.makeFirstResponder(nil)

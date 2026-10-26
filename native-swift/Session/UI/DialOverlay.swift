@@ -1,12 +1,13 @@
 import AppKit
 
 extension NativeDial {
+    var contextFontSize: CGFloat { bounds.width > 300 ? 13 : 11 }
     var contextLines: [String] {
         if active { return [(paused ? "En pausa" : stopwatch ? "Transcurrido" : "Quedan"), kind.capitalized] }
         return [stopwatch ? "sin límite" : adjusting ? adjustmentLabel : ""]
     }
     func contextRect(line: Int) -> NSRect {
-        let height: CGFloat = 14
+        let height: CGFloat = contextFontSize + 3
         let y = bounds.height * (active ? (line == 0 ? 0.665 : 0.725) : 0.68)
         // An inscribed circle leaves room inside the tilted Metal lens, including its optical edge.
         let radius = min(bounds.width, bounds.height) * 0.32
@@ -23,7 +24,7 @@ extension NativeDial {
             }
         }
         for (index, line) in contextLines.enumerated() {
-            SessionStyle.text(line, in: contextRect(line: index), size: 11,
+            SessionStyle.text(line, in: contextRect(line: index), size: contextFontSize,
                 color: SessionStyle.color(index == 0 ? 0.667 : 0.76), weight: index == 0 ? .regular : .medium, centered: true)
         }
     }

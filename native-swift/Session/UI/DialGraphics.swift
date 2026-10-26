@@ -10,8 +10,8 @@ final class DialGraphics {
     let depth: MTLDepthStencilState
     let buffers: [(MTLBuffer, Int)]
     let texture: MTLTexture
-    let framebuffer: DialFramebuffer
-    let size = 600
+    var framebuffer: DialFramebuffer
+    var size = 600
     init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), shaderSource: String? = nil) throws {
         guard let device, device.supportsTextureSampleCount(4), let queue = device.makeCommandQueue()
         else { throw DialGraphicsFailure.device }
@@ -35,7 +35,12 @@ final class DialGraphics {
         self.texture = texture
         framebuffer = try DialFramebuffer(device: device, size: size)
     }
-    func image(text: String, paused: Bool, running: Bool, angle: Double, held: Bool, editing: NSRange? = nil) throws -> NSImage {
+    func image(text: String, paused: Bool, running: Bool, angle: Double, held: Bool, editing: NSRange? = nil, pixelSize: Int = 600) throws -> NSImage {
+        let requestedSize = min(2048, max(600, pixelSize))
+        if size != requestedSize {
+            framebuffer = try DialFramebuffer(device: device, size: requestedSize)
+            size = requestedSize
+        }
         DialScreen.pixels(text, paused: paused, running: running, editing: editing).withUnsafeBytes {
             texture.replace(region: MTLRegionMake2D(0, 0, 1024, 1024), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: 4096)
         }

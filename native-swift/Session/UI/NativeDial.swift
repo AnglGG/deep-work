@@ -58,17 +58,15 @@ final class NativeDial: NSView, NSTextFieldDelegate {
         setAccessibilityMaxValue(1440)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
-    override func layout() {
-        super.layout()
-        editor.frame = NSRect(x: bounds.width * 0.23, y: bounds.height * 0.40, width: bounds.width * 0.54, height: 54)
-    }
     override func draw(_ dirtyRect: NSRect) {
         let text = editor.isHidden ? clockText : editor.stringValue + ":00"
         let selection = (editor.currentEditor() as? NSTextView)?.selectedRange()
-        let key = "\(text)|\(String(describing: selection))|\(paused)|\(active)|\(angle)|\(held)"
+        let desiredPixels = bounds.width * (window?.backingScaleFactor ?? 2)
+        let pixels = desiredPixels <= 600 ? 600 : Int(ceil(desiredPixels / 64)) * 64
+        let key = "\(pixels)|\(text)|\(String(describing: selection))|\(paused)|\(active)|\(angle)|\(held)"
         if imageKey != key {
             do {
-                image = try graphics.image(text: text, paused: paused, running: active, angle: angle, held: held, editing: editor.isHidden ? nil : selection)
+                image = try graphics.image(text: text, paused: paused, running: active, angle: angle, held: held, editing: editor.isHidden ? nil : selection, pixelSize: pixels)
                 renderingError = nil
             }
             catch { renderingError = error; image = nil }

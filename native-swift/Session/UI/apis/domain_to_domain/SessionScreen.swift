@@ -17,7 +17,6 @@ public final class SessionScreen: NSView {
     let contextBody = SessionContextBody()
     var contextFooter: NSView?
     var contextFooterHeight: CGFloat = 0
-    var contextDialSize: CGFloat?
     var contextReservedBottom: CGFloat?
     var preparationContext: NSView?
     var preparationContextHeight: CGFloat = 0

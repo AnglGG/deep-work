@@ -15,7 +15,8 @@ extension SessionScreen {
         // viewport. A tall preparation/agenda can scroll without covering chrome.
         for control in contextBody.subviews where control !== contextFooter { control.frame.origin.y -= header }
         let bottom = buttons["start"]?.frame.maxY ?? 0
-        contextFooter.frame = NSRect(x: 32, y: bottom + 8, width: bounds.width - 64, height: contextFooterHeight)
+        let width = min(760, bounds.width - 64)
+        contextFooter.frame = NSRect(x: (bounds.width - width) / 2, y: bottom + 8, width: width, height: contextFooterHeight)
         contextBody.frame.size = NSSize(width: bounds.width,
             height: max(contextScroll.contentSize.height, contextFooter.frame.maxY + 8))
     }
