@@ -1,6 +1,9 @@
 import AppKit
 
 @MainActor class SoundButton: NSButton {
+    var selectionRow = false
+    var selectionControl = false
+    override func accessibilityValue() -> Any? { selectionControl ? NSNumber(value: state == .on) : super.accessibilityValue() }
     var multiline = false
     var symbol: String?
     var plain = false
@@ -9,7 +12,7 @@ import AppKit
     override var acceptsFirstResponder: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 2, dy: 2)
-        if !plain || state == .on {
+        if !selectionRow && (!plain || state == .on) {
             let appearanceDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
             if dark { NSColor.labelColor.setFill(); path.fill() }
@@ -19,11 +22,15 @@ import AppKit
                 NSColor.white.withAlphaComponent(appearanceDark ? 0.08 : 0.7).setStroke(); path.lineWidth = 1; path.stroke()
             }
         }
-        if isHighlighted && isEnabled {
+        if isHighlighted && isEnabled && (!selectionControl || state == .on || selectionRow) {
             NSColor.labelColor.withAlphaComponent(0.10).setFill()
             NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
         }
         let color: NSColor = !isEnabled ? .tertiaryLabelColor : dark ? .windowBackgroundColor : .labelColor
+        if selectionRow && state == .on, let image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) {
+            let tinted = image.withSymbolConfiguration(.init(paletteColors: [color])) ?? image
+            tinted.draw(in: NSRect(x: bounds.width - 22, y: bounds.midY - 6, width: 12, height: 12))
+        }
         let paragraph = NSMutableParagraphStyle(); paragraph.alignment = alignment == .left ? .left : .center
         paragraph.lineBreakMode = multiline ? .byWordWrapping : .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [.font: font ?? .systemFont(ofSize: 11), .foregroundColor: color, .paragraphStyle: paragraph]
@@ -35,7 +42,7 @@ import AppKit
         let lineHeight = ceil((font ?? .systemFont(ofSize: 12)).ascender - (font ?? .systemFont(ofSize: 12)).descender)
         let height = multiline ? min(bounds.height - 4, lineHeight * 2) : title.size(withAttributes: attributes).height
         if symbol == nil {
-            let rect = NSRect(x: 5, y: (bounds.height - height) / 2, width: bounds.width - 10, height: height)
+            let rect = NSRect(x: 5, y: (bounds.height - height) / 2, width: bounds.width - (selectionRow ? 34 : 10), height: height)
             (title as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
         }
         if window?.firstResponder === self {

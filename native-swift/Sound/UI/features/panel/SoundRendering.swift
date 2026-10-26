@@ -16,8 +16,8 @@ extension SoundPanel {
         addToggle.setAccessibilityLabel(adding ? "Cerrar editor de enlaces y conservar borrador" : "Añadir enlaces de YouTube")
         addToggle.setAccessibilityExpanded(adding)
         let silent = state.sound == .silent
-        for view in [keep, volume, volumeLabel] as [NSView] { view.isHidden = silent }
-        for view in [current, playbackState] { view.isHidden = !youtube }
+        for view in [keep, volume, volumeLabel, volumeValue] as [NSView] { view.isHidden = silent }
+        for view in [current, playbackState] { view.isHidden = silent }
         for view in [tracks, credit, importButton] { view.isHidden = !music }
         credit.isHidden = !music || credit.stringValue.isEmpty
         previous.isHidden = (!youtube && !music) || (youtube && state.library.isEmpty); next.isHidden = previous.isHidden
@@ -27,6 +27,7 @@ extension SoundPanel {
             ([.music, .youtube, .silent].contains(state.sound) ? "Música" : state.sound.title)
         footer.setAccessibilityLabel(state.playback.playing ? "Pausar sonido" : "Reproducir sonido")
         volume.doubleValue = state.volume
+        volumeValue.stringValue = "\(Int(state.volume.rounded()))%"
         keep.state = state.pauseSound ? .off : .on
         shuffle.state = state.shuffle ? .on : .off
         let single = state.library.first(where: { $0.url == state.youtubeURL })?.type == "video"
@@ -35,6 +36,8 @@ extension SoundPanel {
         shuffle.isEnabled = !single && matches
         previous.isEnabled = youtube ? matches && !single : state.tracks.count > 1
         next.isEnabled = previous.isEnabled
+        playbackState.usesSingleLineMode = false; playbackState.cell?.wraps = true; playbackState.cell?.isScrollable = false
+        playbackState.maximumNumberOfLines = 2; playbackState.lineBreakMode = .byWordWrapping
         renderPlayback(state)
         feedback.stringValue = !youtube ? state.message : state.playback.loading ? "Comprobando… La selección actual continúa." :
             !state.playback.error.isEmpty && state.playback.errorCode == 0 ? state.playback.error : state.message
@@ -42,7 +45,8 @@ extension SoundPanel {
             feedback.stringValue = "Tu biblioteca empieza aquí. Pega una canción o una lista para guardarla."
         }
         retry.isHidden = !youtube || state.playback.error.isEmpty
-        undo.isHidden = !state.canUndo
+        undo.isHidden = !state.canUndo || silent
+        feedback.isHidden = silent
         let signature = state.tracks.map { $0.id + $0.title }.joined()
         if tracks.toolTip != signature {
             tracks.removeAllItems()

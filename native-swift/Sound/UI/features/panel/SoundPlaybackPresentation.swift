@@ -18,16 +18,16 @@ extension SoundPanel {
             current.stringValue = hasYouTube ? (playback.title.isEmpty ? "YouTube" : playback.title) :
                 local?.title ?? "Elige una canción o lista"
             playbackState.stringValue = hasYouTube ? (confirmed ? (playback.playing ? "Reproduciendo" : "En pausa") : "Sin conexión con YouTube") :
-                local != nil ? "Último audio · En pausa · «Escuchar» abre YouTube" : "Nada suena todavía"
+                local != nil ? "Último audio · En pausa · «Reproducir» abre YouTube" : "Nada suena todavía"
         } else {
             current.stringValue = state.sound == .music ? local?.title ?? "Elige una pista" : state.sound.title
             playbackState.stringValue = playback.playing ? "Reproduciendo" : "En pausa"
         }
         let startsSelection = youtube && (!confirmed || playback.sourceURL != state.youtubeURL) && !playback.playing
-        play.title = playback.playing ? "Pausar" : startsSelection ? "Escuchar" : "Reproducir"
-        play.setAccessibilityLabel(playback.playing ? "Pausar sonido" : startsSelection ? "Escuchar selección de YouTube" : "Reproducir sonido")
+        play.title = playback.playing ? "Pausar" : "Reproducir"
+        play.setAccessibilityLabel(playback.playing ? "Pausar sonido" : startsSelection ? "Reproducir selección de YouTube" : "Reproducir sonido")
         if hasYouTube && playback.sourceURL != state.youtubeURL {
-            playbackState.stringValue = (playback.playing ? "Suena otra lista" : "Otra lista en pausa") + " · «Escuchar» cambia a la elegida"
+            playbackState.stringValue = (playback.playing ? "Suena otra lista" : "Otra lista en pausa") + " · «Reproducir» cambia a la elegida"
         }
         current.toolTip = current.stringValue
         current.setAccessibilityLabel(current.stringValue)

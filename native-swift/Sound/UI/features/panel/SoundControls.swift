@@ -13,11 +13,10 @@ extension SoundPanel {
             make(button, title: titles[index], id: "sound-" + kind.rawValue, action: #selector(choose(_:)))
             button.tag = index; choices.append(button)
             button.plain = true
-            button.onArrow = { [weak self] code in
-                guard let self else { return }
-                let target = code == 115 ? 0 : code == 119 ? 5 : (index + ([123, 126].contains(code) ? 5 : 1)) % 6
-                self.choices[target].performClick(nil); self.window?.makeFirstResponder(self.choices[target])
-            }
+            button.selectionRow = index < 3; button.selectionControl = true
+            if index < 3 { button.alignment = .left }
+            button.setAccessibilityRole(.radioButton)
+            button.onArrow = { [weak self] code in self?.navigateSource(index: index, code: code) }
         }
         editor.placeholderString = "Pega enlaces de YouTube, uno por línea"
         editor.setAccessibilityLabel("Guardar canciones o listas")
@@ -34,10 +33,13 @@ extension SoundPanel {
         scroll.documentView = rows; scroll.hasVerticalScroller = true; scroll.drawsBackground = false
         scroll.identifier = .init("youtube-library"); scroll.setAccessibilityLabel("Biblioteca de YouTube")
         content.addSubview(scroll)
-        for label in [feedback, current, credit, playbackState, volumeLabel] {
+        for label in [feedback, current, credit, playbackState, volumeLabel, volumeValue] {
             label.font = .systemFont(ofSize: 12); label.textColor = .secondaryLabelColor
             content.addSubview(label)
         }
+        volumeValue.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        volumeValue.alignment = .right
+        keep.setAccessibilityLabel(keep.title)
         feedback.maximumNumberOfLines = 2; feedback.lineBreakMode = .byWordWrapping
         feedback.identifier = .init("sound-feedback")
         make(previous, title: "Anterior", id: "sound-previous", action: #selector(movePrevious))

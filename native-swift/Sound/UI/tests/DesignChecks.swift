@@ -24,7 +24,7 @@ import SoundDomain
     view.editor.stringValue = "https://youtube.com/playlist?list=PLabcdefghij"
     click(view, "youtube-save"); sound.clearMessage(); view.refresh()
     try c.expect("Transport never sends YouTube commands to a local snapshot", !view.previous.isEnabled && !view.next.isEnabled && !view.shuffle.isEnabled
-        && view.play.title == "Escuchar")
+        && view.play.title == "Reproducir")
     let row = view.libraryRows.values.first!
     try c.expect("Untitled lists have human names and exact accessible link", row.select.title == "Lista guardada 1"
         && row.select.accessibilityHelp()?.contains("PLabcdefghij") == true)

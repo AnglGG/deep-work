@@ -10,6 +10,9 @@ extension SoundPanel {
     func configureDisclosures() {
         make(noise, title: "Ruido", id: "sound-noise", action: #selector(chooseNoise))
         make(addToggle, title: "Añadir…", id: "youtube-add-toggle", action: #selector(toggleAdding))
+        noise.selectionControl = true
+        noise.setAccessibilityRole(.radioButton)
+        noise.onArrow = { [weak self] code in self?.navigateSource(index: nil, code: code) }
         noise.plain = true; addToggle.plain = true
     }
     @objc func chooseNoise() { perform { try controller.choose(noiseKind) } }

@@ -1,6 +1,7 @@
 import AppKit
 
 @MainActor final class SoundSurface: NSView {
+    var sourceTrack = NSRect.zero
     var dividers: [CGFloat] = []
     override var isFlipped: Bool { true }
     static func fill(dark: Bool) -> NSColor { NSColor(white: dark ? 29/255 : 239/255, alpha: 1) }
@@ -12,6 +13,8 @@ import AppKit
         let surface = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 14, yRadius: 14)
         surface.fill()
         NSColor.separatorColor.setStroke(); surface.lineWidth = 1; surface.stroke()
+        NSColor.labelColor.withAlphaComponent(0.05).setFill()
+        NSBezierPath(roundedRect: sourceTrack, xRadius: 15, yRadius: 15).fill()
         for y in dividers { NSColor.separatorColor.setFill(); NSRect(x: 14, y: y, width: bounds.width - 28, height: 1).fill() }
     }
 }

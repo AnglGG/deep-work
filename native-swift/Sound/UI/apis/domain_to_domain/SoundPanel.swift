@@ -14,6 +14,7 @@ import AppKit
     let editorLabel = NSTextField(labelWithString: "Biblioteca")
     let noise = SoundButton(), addToggle = SoundButton()
     let playbackState = NSTextField(labelWithString: "")
+    let volumeValue = NSTextField(labelWithString: "")
     let volumeLabel = NSTextField(labelWithString: "Volumen")
     var adding = false
     var noiseKind = UISoundKind.brown
@@ -26,7 +27,7 @@ import AppKit
     let current = NSTextField(wrappingLabelWithString: "")
     let previous = SoundButton(), next = SoundButton(), retry = SoundButton(), undo = SoundButton()
     let shuffle = SoundSwitch(checkboxWithTitle: "Aleatorio", target: nil, action: nil)
-    let keep = SoundCheckbox(checkboxWithTitle: "Seguir sonando al pausar la sesión", target: nil, action: nil)
+    let keep = SoundSwitch(checkboxWithTitle: "Seguir sonando al pausar la sesión", target: nil, action: nil)
     let volume = SoundSlider(value: 20, minValue: 0, maxValue: 100, target: nil, action: nil)
     let tracks = NSPopUpButton(), importButton = SoundButton()
     let credit = NSTextField(wrappingLabelWithString: "")
