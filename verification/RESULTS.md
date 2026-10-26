@@ -5451,3 +5451,29 @@ tras instalar. Calendario sigue pendiente de resolución y contraste en Google.
 Retención: tres runs recientes y toda evidencia referenciada conservados,
 `build/calendar-notch-installation-20261026/retention.json`; 0 bytes retirados.
 AGENTS.md ajeno permanece fuera del commit.
+
+### Instalación y recuperación real — 26/10/2026, 11:17 UTC
+
+Usuario autoriza instalar al finalizar su sesión. Preflight vigente rc0 contra
+`20261026-105424-225989-e1c8ecbf/delivery.json`; sin repetir pruebas. Cierre
+normal por menú nativo. Primer intento de swap abortó correctamente sin modificar
+el bundle al seguir el proceso abierto tras volver a consultar AX; segundo cierre
+sin reconsulta y swap rc0. Instalación atómica, firma strict/deep y 23 archivos
+contrastados; CDHash `8c9ed67939a2b08e6f14fa8984cadb4f40b8fc24`. Backup:
+`~/Applications/Deep Work Backups/20261026T111717Z-9eaefa24/Deep Work.app`.
+Estado personal intacto durante el intercambio. No cambios TCC ni llavero.
+
+Reapertura autorizada para completar sincronización. Desde la UI instalada se
+seleccionó «Mantener lo del Calendario» y se completó el reintento. El evento
+protegido permanece en Google. Siete sesiones pendientes (incluida la recién
+terminada) recuperadas: once tramos confirmados exactamente una vez en Google,
+contrastando título/inicio/fin con precisión de un segundo de EventKit. Primera
+lectura remota: 10/11; segunda: 11/11, sin crear eventos con el conector. Estado
+local final: calendarPending=0, calendarDeletions=0, sessionEffectJournal=0.
+Evidencia sin títulos/IDs personales: `google-sync-proof.json` en la carpeta de
+instalación conjunta. Lecturas remotas mediante MCP Notion Personal/Google.
+
+La corrección del notch está instalada; no se acredita todavía una comprobación
+visual sobre una app externa a pantalla completa. Sin sesiones artificiales.
+Retención comprobada tras instalar: manifiesto instalado correcto, evidencia y
+tres últimas ejecuciones conservadas, 0 bytes adicionales retirados.
