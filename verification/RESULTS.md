@@ -5384,3 +5384,31 @@ y tres últimas ejecuciones; no hay otra retirada de temporales inequívocos en 
 instalación (0 bytes adicionales). La limpieza de 501 MB anterior sigue registrada.
 La instalación acredita contenido y firma, no una nueva prueba de servicios reales.
 AGENTS.md ajeno permanece intacto y fuera del commit.
+
+## 26/10/2026 — Recuperar sincronización bloqueada por eliminación recurrente
+
+Alcance: CalendarDomain, sin cambiar API ni permisos. Una eliminación de un
+evento identificado como recurrente llegaba al adaptador y fallaba como operación
+inválida, sin ofrecer la resolución de conflictos existente. Se registra ahora
+un conflicto durable antes de intentar borrar; «Mantener lo del Calendario»
+conserva el evento y permite continuar con las sesiones pendientes. La clasificación
+de recurrencia de EventKit no cambia.
+
+Primer recorrido: eliminar un tramo protegido, conservarlo mediante la resolución
+existente, sincronizar otra sesión, reconstruir el controlador y reintentar sin
+duplicados. Fallo previo conservado en `20261026-093514-909836-7d874ea3` (rc1,
+12,93 s): el rechazo recuperable no existía. Tras corregir, `check.sh --quick`
+rc0: 340 comprobaciones (233 unit + 107 dominio), 74,70 s, run
+`20261026-093553-307270-b06d5a97`. Diff revisado y `git diff --check` limpio.
+`check.sh` final rc0: 233 comprobaciones, 61,68 s, run
+`20261026-093717-340923-1fea5358`, `deliveryReady:true`, fuentes y snapshot
+sin cambios. Reutiliza grupos verdes vigentes; no se repite la suite completa.
+
+Build incremental rc0; preflight rc0, firma Apple Development: Ángel Gallego
+(FYT3CY62ZP), CDHash `785b0b2b175c3ce420eb945f529e314fc7a64463`. Preparación en
+`build/calendar-recovery-installation-20261026/`. Instalación y comprobación
+Google pendientes: el usuario inició una sesión antes del cierre, que se detuvo
+sin terminar la app. No se han escrito datos personales mediante scripts ni
+creado copias de los tramos directamente en Google. Se conservan las tres
+ejecuciones de esta tarea, incluida la fallida, y toda la cadena de entrega
+anterior; sin retirada adicional de temporales (0 bytes).

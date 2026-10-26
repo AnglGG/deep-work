@@ -14,7 +14,12 @@ extension CalendarController {
                         if var plan = plannedEvent(item) {
                             plan.eventID = current.eventID; plan.externalID = current.externalID
                             _ = try service.save(plan, replacing: current)
-                        } else { try service.delete(current) }
+                        } else {
+                            guard !current.recurrent else {
+                                throw CalendarFailure.conflict("No se eliminará el evento recurrente. Mantén lo del Calendario para continuar sincronizando las sesiones.")
+                            }
+                            try service.delete(current)
+                        }
                     }
                     try patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])
                 } catch let error as CalendarFailure {
