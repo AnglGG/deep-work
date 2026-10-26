@@ -12,14 +12,14 @@ extension CalendarEventControl {
             let days=((point.x-originalFrame.midX)/timeline.dayWidth).rounded()
             frame.origin.x=originalFrame.minX+days*timeline.dayWidth
         }
-        let offset=(delta/64*60/5).rounded()*5/60*64
+        let offset=(delta/CalendarGeometry.hour*60/5).rounded()*5/60*CalendarGeometry.hour
         if dragMode=="move"{frame.origin.y=originalFrame.minY+offset}
         else if dragMode=="start"{frame=NSRect(x:originalFrame.minX,y:originalFrame.minY+offset,width:originalFrame.width,height:max(5,originalFrame.height-offset))}
         else{frame.size.height=max(5,originalFrame.height+offset)}
     }
     override func mouseUp(with event:NSEvent) {
         guard anchor != nil, screen?.editor == nil else { return }; defer{anchor=nil}
-        let delta=(dragMode=="end" ? frame.height-originalFrame.height:frame.minY-originalFrame.minY)/64*60
+        let delta=(dragMode=="end" ? frame.height-originalFrame.height:frame.minY-originalFrame.minY)/CalendarGeometry.hour*60
         let days=screen?.controller.week == true && dragMode=="move" ? Int(((frame.minX-originalFrame.minX)/(screen?.timeline.dayWidth ?? 1)).rounded()):0
         if abs(delta)<1 && days==0{open();return}
         mutate(minutes:Double(delta),edge:dragMode,days:days)

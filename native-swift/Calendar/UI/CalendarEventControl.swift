@@ -17,8 +17,8 @@ final class CalendarEventControl:NSButton {
     var canEdit:Bool { segment.map{!$0.open} ?? event.ownedWithoutGuests }
     override func draw(_ dirtyRect:NSRect) {
         guard let screen else{return};let style=screen.style, kind=segment?.kind ?? screen.controller.workKind(event)
-        let actual=segment != nil, readonly = !canEdit, filled = !actual && !readonly && kind=="deep"
-        let background=actual ? style.soft:filled ? style.foreground:kind=="shallow" ? style.background:style.soft
+        let actual=segment != nil, readonly = !canEdit, filled = actual && kind=="deep"
+        let background=filled ? style.foreground:style.soft
         background.setFill();NSBezierPath(roundedRect:bounds,xRadius:4,yRadius:4).fill()
         let foreground=filled ? style.background:kind=="hidden" ? style.muted:style.foreground
         (readonly || kind=="hidden" ? style.muted:actual ? style.line:style.foreground).setStroke()
@@ -38,7 +38,7 @@ final class CalendarEventControl:NSButton {
         if screen.plansByKey[event.planKey]?.outcome=="complete" || segment?.completed == true {
             let mark=NSRect(x:bounds.width-22,y:bounds.height-21,width:16,height:16)
             if !actual {NSColor(red:0.83,green:0.96,blue:0.60,alpha:1).setFill();NSBezierPath(roundedRect:mark,xRadius:3,yRadius:3).fill()}
-            NSColor(red:0.18,green:0.30,blue:0.06,alpha:1).setStroke()
+            (filled ? style.background : style.success).setStroke()
             let check=NSBezierPath();check.move(to:NSPoint(x:mark.minX+3,y:mark.minY+8))
             check.line(to:NSPoint(x:mark.minX+7,y:mark.minY+12));check.line(to:NSPoint(x:mark.minX+14,y:mark.minY+4));check.lineWidth=1.5;check.stroke()
         }

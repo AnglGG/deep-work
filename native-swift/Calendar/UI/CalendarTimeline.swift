@@ -6,7 +6,7 @@ final class CalendarTimeline: NSView {
     var selection: NSRect?, anchor: NSPoint?, dayIndex = 0
     var nodes: [CalendarEventControl] = []
     override var isFlipped: Bool { true }
-    var header: CGFloat { screen?.controller.week == true ? 28 : 50 }
+    var header: CGFloat { (screen?.controller.week == true ? 28 : 50) + (screen?.sticky.allDay.preferredHeight ?? 0) }
     var dayWidth: CGFloat { (bounds.width-42)/CGFloat(screen?.controller.week == true ? 7:1) }
     func reload(plans supplied: [CalendarPlan]? = nil) {
         guard let screen else{return}
@@ -16,6 +16,7 @@ final class CalendarTimeline: NSView {
         let controller=screen.controller, plans=supplied ?? controller.plans()
         var planned=plans.map(\.event)
         planned += controller.schedule.events.filter { event in !event.isSegment && !planned.contains(where:{$0.planKey==event.planKey}) }
+        planned.removeAll { $0.allDay }
         let actual=controller.segments
         for day in 0..<(controller.week ? 7:1) {
             let date=Calendar.current.date(byAdding:.day,value:day,to:controller.range.start)!
@@ -30,10 +31,10 @@ final class CalendarTimeline: NSView {
                         ?? CalendarEventControl(event:event,segment:segment,screen:screen)
                     let start=max(date,CalendarDates.parse(event.start) ?? date), finish=min(end,CalendarDates.parse(event.end) ?? end)
                     let minute=Calendar.current.dateComponents([.hour,.minute],from:start)
-                    let y=header+(CGFloat(minute.hour ?? 0)+CGFloat(minute.minute ?? 0)/60)*64
+                    let y=header+(CGFloat(minute.hour ?? 0)+CGFloat(minute.minute ?? 0)/60)*CalendarGeometry.hour
                     let columns:CGFloat=controller.week ? 1:2, unit=dayWidth/columns
                     node.frame=NSRect(x:42+CGFloat(day)*dayWidth+(CGFloat(column)+CGFloat(placed.lane)/CGFloat(placed.count))*unit+2,
-                        y:y,width:unit/CGFloat(placed.count)-4,height:max(28,finish.timeIntervalSince(start)/3600*64))
+                        y:y,width:unit/CGFloat(placed.count)-4,height:max(28,finish.timeIntervalSince(start)/3600*CalendarGeometry.hour))
                     used.insert(ObjectIdentifier(node)); nodes.append(node)
                     if node.superview == nil { addSubview(node) }
                     node.needsDisplay = true
@@ -47,7 +48,7 @@ final class CalendarTimeline: NSView {
         guard let screen else{return}; let style=screen.style, controller=screen.controller
         style.line.setStroke()
         for hour in 0...24 {
-            style.line.setStroke();let y=header+CGFloat(hour)*64, line=NSBezierPath(); line.move(to:NSPoint(x:42,y:y));line.line(to:NSPoint(x:bounds.width,y:y));line.stroke()
+            style.line.setStroke();let y=header+CGFloat(hour)*CalendarGeometry.hour, line=NSBezierPath(); line.move(to:NSPoint(x:42,y:y));line.line(to:NSPoint(x:bounds.width,y:y));line.stroke()
             if hour<24 { style.text(String(format:"%02d:00",hour),in:NSRect(x:0,y:y-6,width:40,height:17),size:11,color:style.muted) }
         }
         let formatter=DateFormatter();formatter.locale=Locale(identifier:"es_ES");formatter.dateFormat="EEE d"
@@ -59,7 +60,7 @@ final class CalendarTimeline: NSView {
             }
             if Calendar.current.isDate(date, inSameDayAs: screen.presentationNow()) {
                 let now=screen.presentationNow(), minute=Calendar.current.component(.hour,from:now)*60+Calendar.current.component(.minute,from:now)
-                let y=header+CGFloat(minute)/60*64
+                let y=header+CGFloat(minute)/60*CalendarGeometry.hour
                 style.foreground.setFill();NSRect(x:x,y:y,width:dayWidth,height:1).fill()
                 NSBezierPath(ovalIn:NSRect(x:x-3,y:y-3,width:7,height:7)).fill()
                 formatter.dateFormat="HH:mm"

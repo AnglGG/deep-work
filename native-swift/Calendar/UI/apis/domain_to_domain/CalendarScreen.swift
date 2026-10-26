@@ -43,7 +43,7 @@ public final class CalendarScreen: NSView {
         buttons["undo"]?.isEnabled = controller.canUndo
         buttons["new"]?.isEnabled = controller.settings.enabled && controller.schedule.status == "ready"
         let plans = controller.plans(); displayedPlans = plans; plansByKey = Dictionary(plans.map { ($0.key,$0) }, uniquingKeysWith: { a,_ in a })
-        timeline.reload(plans: plans); layoutControls(plans: plans); needsDisplay = true
+        sticky.allDay.reload(screen: self); layoutControls(plans: plans); needsDisplay = true
         let range = CalendarDates.text(controller.range.start)
         if range != lastRange {
             lastRange = range
@@ -60,13 +60,15 @@ public final class CalendarScreen: NSView {
     public override func layout() {
         super.layout()
         guard !isHiddenOrHasHiddenAncestor else { return }
+        if bounds.width < 740 && controller.week { render(); return }
+        buttons["week"]?.isHidden = bounds.width < 740; buttons["day"]?.isHidden = bounds.width < 740
         layoutControls()
         if initialScrollPending && window != nil && !isHiddenOrHasHiddenAncestor { scrollToRange() }
     }
     func scrollToRange() {
         let now = presentationNow(), same = Calendar.current.isDate(now, inSameDayAs: controller.range.start)
         let hour = Double(Calendar.current.component(.hour, from: now)) + Double(Calendar.current.component(.minute, from: now))/60
-        let requested = max(0, (same ? hour-1 : 8)*64)
+        let requested = max(0, (same ? hour-1 : 8)*Double(CalendarGeometry.hour))
         scroll.contentView.scroll(to: NSPoint(x: 0, y: min(requested, max(0, timeline.frame.height - scroll.contentSize.height))))
         scroll.reflectScrolledClipView(scroll.contentView); initialScrollPending = false
     }
