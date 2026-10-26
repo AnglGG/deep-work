@@ -29,7 +29,9 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     host.view.sessionOverlayPresented = true
     try checks.expect("Changed session overlay invalidates shell layout", host.view.needsLayout)
     host.view.sessionOverlayPresented = false
+    host.soundPresentation = ShellSoundPresentation(source: "youtube", youtube: [ShellSoundChoice(id: "saved", title: "Guardada")])
     host.start(); host.start()
+    try checks.expect("New notch receives saved library before any playback pulse", surface.sound == host.soundPresentation)
     try checks.expect("Ready shell has no idle timer", pulse.starts == 0)
     host.forceSoundPause = { forcedSoundPauses += 1 }
     host.objective = { "Primer recorrido" }

@@ -72,6 +72,7 @@ public final class ShellHostView: NSView {
         } }
         window?.makeFirstResponder(music)
     }
+    public func presentSound() { if !soundPresented { showSound() } }
     func showSound() {
         if soundPresented { closeSound(); return }
         slots.sound.refresh()

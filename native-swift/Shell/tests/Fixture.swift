@@ -30,8 +30,10 @@ final class Pulse: ShellPulseSource {
     func start(_ pulse: @escaping () -> Void) { callback = pulse; starts += 1 }
     func stop() { callback = nil; stops += 1 }
 }
-final class Surface: ShellStatusSurface {
+final class Surface: ShellSoundSurface {
     var values: [ShellPresentation] = []
+    var sound = ShellSoundPresentation()
+    func updateSound(_ value: ShellSoundPresentation) { sound = value }
     var stopped = false
     func update(_ value: ShellPresentation) { values.append(value) }
     func stop() { stopped = true }

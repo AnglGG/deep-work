@@ -52,6 +52,15 @@ confirmadas antes de efectos; cierre/suspensión fuerzan pausa. Shell posee Mús
 y dismiss; Calendario y Sonido reciben bounds completos, Historial el área reservada.
 Los adapters reales solo se construyen en DesktopProduction; fixtures inyectan externos.
 
+El notch recibe las fuentes guardadas y su identidad confirmada mediante
+ShellSoundPresentation; emite youtubeSource/musicLibrary, sin poseer biblioteca
+ni escribir sesiones. DesktopComposition revalida el ID y conecta esas intenciones
+con SoundController o con el panel existente. SoundUI posee el borrador y el scroll:
+revela el editor al abrir y la entrada guardada al añadir. Un menú obsoleto no
+selecciona un elemento eliminado; abrir la biblioteca no modifica reproducción.
+SoundDomain conserva la intención de reproducción pendiente al sustituir una
+fuente durante la conexión; pausa y cancelación la siguen desactivando.
+
 ## Referencia anterior y límites de la retirada
 
 `native/` y `web/` no forman parte del paquete actual. Infrastructure todavía compila

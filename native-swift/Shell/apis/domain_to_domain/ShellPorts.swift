@@ -4,7 +4,7 @@ public enum ShellDestination: Int, CaseIterable { case session, history, calenda
 public enum ShellAppearance: String, CaseIterable { case system, light, dark }
 public enum ShellAction: Equatable {
     case show, toggle, pause, finish, distraction, sound, previous, next, agenda, undo
-    case source(String), track(String), volume(Int), exportHistory, credits, revealData, about, quit
+    case source(String), track(String), youtubeSource(String), musicLibrary, volume(Int), exportHistory, credits, revealData, about, quit
 }
 // Views retain their domain owner. Callbacks run synchronously on the host's main executor.
 public struct ShellContent {

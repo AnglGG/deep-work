@@ -5,6 +5,7 @@ extension ShellHost {
         guard !running else { return }
         running = true
         surfaces = factories.surfaces { [weak self] in self?.perform($0) }
+        for surface in surfaces { (surface as? any ShellSoundSurface)?.updateSound(soundPresentation) }
         refresh()
         reconcilePulse()
     }

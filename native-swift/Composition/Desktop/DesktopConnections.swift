@@ -63,7 +63,11 @@ extension DesktopApplication {
         shell.soundPresentation = ShellSoundPresentation(source: value.sound.rawValue,
             title: value.playback.title.isEmpty ? value.sound.title : value.playback.title,
             playing: value.playback.playing, failed: !value.playback.error.isEmpty, volume: Int(value.volume),
-            tracks: value.tracks.map { ShellSoundChoice(id: $0.id, title: $0.title) })
+            tracks: value.tracks.map { ShellSoundChoice(id: $0.id, title: $0.title) },
+            youtube: value.library.enumerated().map { index, item in
+                let fallback = item.title == (item.type == "list" ? "Lista" : "Vídeo") + " · " + String(item.id.split(separator: ":").last ?? "")
+                return ShellSoundChoice(id: item.id, title: fallback ? (item.type == "list" ? "Lista guardada" : "Vídeo guardado") + " \(index + 1)" : item.title)
+            }, youtubeID: value.library.first { $0.url == value.youtubeURL }?.id ?? "")
         shell.audioNeedsPulse = value.playback.playing || value.playback.loading
     }
     func refreshCalendar() {

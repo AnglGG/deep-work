@@ -5535,3 +5535,114 @@ sin sesiones pendientes, eliminaciones ni efectos de sesión por confirmar.
 conector se usa solo para lectura, todas las reparaciones las hace Deep Work.
 Retención final verificada contra la app instalada: evidencia y tres últimos
 runs conservados; 0 bytes retirados. No se repiten suites verdes vigentes.
+
+### Música durante una sesión — 26/10/2026
+
+Ángel pide seleccionar/añadir YouTube desde ventana y notch. Baseline
+`build/youtube-active-session-20261026-baseline.json`. La inspección identifica
+que el notch solo ofrecía fuente genérica y transporte, sin biblioteca. En la
+ventana la acción ya funciona durante sesión, pero el scroll compacto recorta
+la biblioteca tras desplegar Añadir. Se conserva diseño y editor existentes.
+
+Primer recorrido dirigido `verify.sh swift-desktop`: run
+`20261026-184122-163271-a017fa55`, rc1, 47,93 s. Falló el fixture nuevo porque
+contaba una biblioteca vacía, pero existe una lista inicial. Estado aislado
+confirma que sí añadió el enlace. Corregido para comparar incremento e ID,
+`20261026-184226-145442-0b7abe4e`, rc0, 591 checks/63,69 s: profundo y superficial
+conservan sesión, borrador y selección. No es un fallo de producto reproducido.
+
+Implementación: Shell recibe fuentes/ID confirmado y emite intenciones;
+Composition revalida ID antes de seleccionar o abre el panel idempotentemente.
+Abrir no escribe sesión ni cambia audio; editor de Calendario abierto se conserva.
+SoundUI revela editor y entrada añadida con scroll/foco locales. Menú conserva
+nombres repetidos por identidad y selección confirmada. No se modifica motor,
+servicio externo, permisos ni estado personal.
+
+`check.sh --quick`: `20261026-184538-268221-c4a16924`, rc0, 2.883 checks,
+141,84 s (unit233, Shell178, SoundUI1815, Desktop657). Revisión de renders
+420/490/560 detectó que el foco posterior al scroll dejaba cortada parte de
+la fila nueva en compacto; se invierte el orden foco/scroll y se añade assertion
+de fila completa visible. Ese ajuste invalida SoundUI/Desktop, no Shell.
+
+Diagnóstico adicional del recorte: invertir foco/scroll no bastaba. La medición
+de SoundLayout aplica primero 100 pt y después 73 pt en compacto; el tamaño
+intermedio limita el offset a 28 aunque la fila nueva termina en 128. Por eso
+la fila volvía a cortarse tras refresh. Se conserva el anclaje inferior dentro
+del clip de biblioteca en cada medición; se usa scroll del clip interior para
+no mover el scroll manual del panel padre. Assertion de fila completa después
+de seleccionar/refrescar y de conservación del scroll exterior.
+
+También se inicia cada superficie de Shell con el snapshot de sonido vigente:
+la biblioteca pausada no depende del primer pulso de reproducción. Shell179
+verifica ese arranque y las nuevas intenciones. El doble de audio del recorrido
+compuesto confirma conexión antes de continuar y comprueba reproducción activa,
+selección, pausa, ID eliminado y bloqueo por editor de Calendario abierto.
+
+Pasadas de diagnóstico conservadas (tiempos del runner, no sumados como tiempo
+de implementación; los grupos dentro de cada pasada pueden solaparse):
+
+| Run | Resultado | Checks | Segundos | Motivo |
+| --- | --- | ---: | ---: | --- |
+| `20261026-184844-042937-559c3ff7` | rc0 | 2478 | 67.34 | SoundUI/Desktop tras foco; el render motivó ampliar la assertion |
+| `20261026-185041-158141-615875e6` | rc1 | 0 | 49.12 | Rojo de fila completa después de seleccionar |
+| `20261026-185231-940940-5c5624ea` | rc1 | 2226 | 107.57 | Hipótesis de cambio de tamaño final insuficiente; grupos verdes independientes conservados |
+| `20261026-185501-023706-9d019ec9` | rc1 | 1994 | 48.58 | Reproduce resize intermedio aunque el tamaño final coincide; Shell179 y SoundUI1815 verdes |
+| `20261026-185632-228125-0afd3d79` | rc0 | 2496 | 68.92 | Anclaje interior pasa; 681 Desktop y 1815 SoundUI |
+| `20261026-185746-023738-58a3bf0c` | rc0 | 233 | 66.58 | Unit verde anterior al ajuste final de aislamiento del scroll |
+
+Revisión visual Impeccable aplicada en contexto nativo, sin delegación ni detector
+web: seis renders profundo/oscuro y superficial/claro en 420/490/560, con pista
+activa y entrada nueva completa. Se mantienen jerarquía, controles y foco existentes;
+se corrigió el recorte detectado. Auditoría acotada: identidades de menú duplicadas,
+etiquetas nativas, borradores, pausa, scroll, editor modal y ausencia de activación.
+No se afirma VoiceOver ni apertura visual del menú nativo desplegado, red, sonido
+audible o fullscreen real. No se modifica la app instalada durante la verificación.
+
+Feedback final de interfaz: `20261026-185913-757553-ac476b8a`, rc0,
+2.735 checks/132,70 s (unit233, Desktop687, SoundUI1815). Shell179 se conserva
+del run `20261026-185501-023706-9d019ec9`. Seis PNG coinciden por SHA-256
+con los revisados; el compacto se vuelve a inspeccionar. Revisión registrada
+en `build/reviews/youtube-session-20261026-final.json`.
+
+La regla conservadora impact:all de DesktopComposition exige grupos transversales
+y legacy; los consumidores reales del nuevo flujo son Sound/Shell/Desktop. Se
+mantiene el selector y no se abre un refactor para reducir la selección. Puerta
+`check.sh` sin flags: `20261026-190148-003493-a2fa4614`, rc0, 5.551 checks,
+698,96 s, deliveryReady:true. No hubo ediciones durante esa pasada.
+
+Revisión adicional antes de compilar: cambiar directamente ruido→YouTube llama
+a choose y selectSource seguidos. choose conserva intención de reproducir mientras
+conecta, pero selectSource la reemplazaba por playing=false antes del ACK. Se
+añade primero un test de dominio: `20261026-191340-286011-2cd8b6ca`, rc1, 7,13 s,
+error «Direct YouTube selection preserves intent: playing». Una línea conserva
+la intención pendiente; se prueban reproducción, pausa, cancelación y pausa de
+sesión, además del recorrido desde notch en seis variantes.
+
+Esta corrección invalida solo unit/SoundDomain/SoundAdapter/SoundUI/Desktop;
+se conservan los otros 40 grupos. `verify.sh unit swift-sound-domain
+swift-sound-adapter swift-sound-ui swift-desktop`: `20261026-191420-485838-0eba77a6`,
+rc0, 2.832 checks/139,54 s (233/45/46/1815/693). Los seis renders actuales son
+idénticos por hash a los inspeccionados. Revisión final r2 registrada. El cierre
+posterior reutiliza evidencia; no repite la completa por esta corrección.
+
+Cierre definitivo `check.sh` sin flags: `20261026-191649-253658-883f7d20`,
+rc0, 233 checks/62,14 s; deliveryReady:true, 44 grupos reutilizados,
+sourcesUnchanged y snapshotUnchanged true. Build incremental y preflight rc0: 23
+archivos/15 dylibs, firma Apple Development: Ángel Gallego (FYT3CY62ZP), CDHash
+`cb2a994df8089b2317d79ea2fe380b91ca708dce`; manifest y recibo sin diferencias.
+Candidata preparada en `build/youtube-session-installation-20261026/`, con scripts
+de preflight/swap adaptados; todavía sin instalar. App instalada abierta, sin sesión
+activa al comprobar. Se solicita cierre normal por la restricción de AGENTS.md.
+
+Mantenimiento ejecutado sin pruebas/builds en curso y con ambos locks. Se retiran
+solo NativeProduct.app y modules de siete runs supersedidos de esta tarea:
+156.893.227 bytes lógicos y 159.064.064 bytes asignados medidos. Se conservan
+inputs, logs, reports y PNG, los tres runs más recientes y la cadena transitiva de
+recibos/revisiones de las entregas vigente e instalada, incluidos worktrees.
+`retention.json` enumera rutas y tamaños. Fuentes y hashes de la app instalada
+contrastados antes/después sin cambios. Backups, build/verified, build/installed-*,
+datos personales y archivos de función incierta excluidos.
+
+| Tarea | Alcance y orientación | Primer recorrido comprobado | Runner | Repeticiones / retrabajo |
+| --- | --- | --- | --- | --- |
+| youtube-active-session-20261026 | Biblioteca durante sesión en ventana/notch; mapa Sound/Shell/Desktop y renders existentes; tiempos de orientación/implementación no medidos por separado | Añadir/seleccionar conserva sesión profunda y superficial, run 184226 | Duraciones por run arriba; no se suman fases solapadas | Fixtures, recorte con resize intermedio y reproducción pendiente resueltos antes de instalar; completa una vez por composición, cierre posterior solo por impacto; sin retrabajo tras entregar aún |

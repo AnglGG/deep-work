@@ -71,14 +71,6 @@ extension SoundPanel {
     }
     @objc func toggle() { perform { try controller.toggle() } }
     @objc func expandPanel() { isExpanded.toggle(); needsLayout = true }
-    @objc func addSources() {
-        perform {
-            let count = controller.snapshot.library.count
-            _ = try controller.add(editor.stringValue)
-            if controller.snapshot.library.count > count { editor.stringValue = "" }
-        }
-        window?.makeFirstResponder(editor)
-    }
     @objc func movePrevious() { perform { try controller.move(-1) } }
     @objc func moveNext() { perform { try controller.move(1) } }
     @objc func cancelLoad() { perform { try controller.cancelConnection() } }

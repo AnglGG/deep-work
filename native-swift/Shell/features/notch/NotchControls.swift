@@ -22,7 +22,9 @@ extension ShellNotchView {
     @objc func volumeChanged() { action(.volume(volume.integerValue)) }
     @objc func sourceChanged() {
         guard let value = source.selectedItem?.representedObject as? String else { return }
-        if value.hasPrefix("track:") { action(.track(String(value.dropFirst(6)))) }
+        if value == "library" { action(.musicLibrary) }
+        else if value.hasPrefix("youtube:") { action(.youtubeSource(String(value.dropFirst(8)))) }
+        else if value.hasPrefix("track:") { action(.track(String(value.dropFirst(6)))) }
         else { action(.source(value)) }
         source.select(source.itemArray.first { ($0.representedObject as? String) == sound.source })
     }
@@ -38,6 +40,15 @@ extension ShellNotchView {
             source.addItem(withTitle: track.title); source.lastItem?.representedObject = "track:" + track.id
         }
         source.selectedItem?.title = sound.title
+        if !sound.youtube.isEmpty { source.menu?.addItem(.separator()) }
+        for item in sound.youtube {
+            let entry = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
+            entry.representedObject = "youtube:" + item.id; entry.toolTip = item.title
+            entry.state = sound.source == "youtube" && sound.youtubeID == item.id ? .on : .off
+            source.menu?.addItem(entry)
+        }
+        source.menu?.addItem(.separator())
+        source.addItem(withTitle: "Cambiar o añadir música…"); source.lastItem?.representedObject = "library"
         }
         volume.integerValue = sound.volume; volume.isEnabled = sound.source != "silent"
         buttons["sound"]?.isEnabled = sound.source != "silent"

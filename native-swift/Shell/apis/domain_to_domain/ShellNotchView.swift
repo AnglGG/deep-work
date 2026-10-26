@@ -4,7 +4,8 @@ public final class ShellNotchView: NSView {
     public var state: ShellNotchState { didSet { needsLayout = true; needsDisplay = true } }
     public var sound = ShellSoundPresentation() { didSet {
         guard oldValue != sound else { return }
-        updateSoundControls(rebuildMenu: oldValue.source != sound.source || oldValue.title != sound.title || oldValue.tracks != sound.tracks)
+        updateSoundControls(rebuildMenu: oldValue.source != sound.source || oldValue.title != sound.title || oldValue.tracks != sound.tracks
+            || oldValue.youtube != sound.youtube || oldValue.youtubeID != sound.youtubeID)
         needsLayout = true
     } }
     public var geometryChanged: () -> Void = {}

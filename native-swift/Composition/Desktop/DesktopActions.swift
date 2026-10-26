@@ -10,6 +10,12 @@ extension DesktopApplication {
         case .next: try sound.move(1)
         case .source(let id): if let kind = SoundKind(rawValue: id) { try sound.choose(kind) }
         case .track(let id): try sound.selectTrack(id)
+        case .youtubeSource(let id):
+            guard sound.snapshot.library.contains(where: { $0.id == id }) else { return }
+            confirmSoundSession(); try sound.choose(.youtube); try sound.selectSource(id)
+        case .musicLibrary:
+            guard shell.view.modalContent() == nil else { shell.onShow(); return }
+            shell.onShow(); shell.view.presentSound(); soundPanel.revealLibrary()
         case .volume(let value): try sound.setVolume(Double(value))
         case .undo:
             if shell.destination == .calendar { try runtime.calendar.undo(); calendar.render() }

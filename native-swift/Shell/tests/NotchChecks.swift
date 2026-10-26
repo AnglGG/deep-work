@@ -37,6 +37,15 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
             view.source.selectItem(at: 1); view.source.sendAction(view.source.action, to: view.source.target)
             try checks.expect("Unconfirmed sound selection retains owner snapshot", (view.source.selectedItem?.representedObject as? String) == "music")
             try checks.expect("Notch " + phase + " routes real controls and local hover", view.state.isOpen && actions.contains(.toggle) && actions.contains(.finish) && actions.contains(.previous) && actions.contains(.next) && actions.contains(.volume(42)) && actions.contains(.source("pink")))
+            view.sound = ShellSoundPresentation(source: "youtube", youtube: [ShellSoundChoice(id: "video:a", title: "Mismo nombre"),
+                ShellSoundChoice(id: "list:b", title: "Mismo nombre")], youtubeID: "list:b")
+            let entries = view.source.itemArray.filter { ($0.representedObject as? String)?.hasPrefix("youtube:") == true }
+            try checks.expect("Notch preserves same-title sources and marks confirmed selection", entries.count == 2 && entries[1].state == .on)
+            view.source.select(entries[0]); view.source.sendAction(view.source.action, to: view.source.target)
+            try checks.expect("Notch selects a saved YouTube source by identity", actions.last == .youtubeSource("video:a"))
+            view.source.select(view.source.itemArray.first { ($0.representedObject as? String) == "library" })
+            view.source.sendAction(view.source.action, to: view.source.target)
+            try checks.expect("Notch opens shared music library", actions.last == .musicLibrary)
         }
     }
     state.notchWidth = 0; state.expanded = false

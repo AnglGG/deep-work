@@ -13,10 +13,14 @@ public struct ShellSoundPresentation: Equatable {
     public var failed: Bool
     public var volume: Int
     public var tracks: [ShellSoundChoice]
+    public var youtube: [ShellSoundChoice]
+    public var youtubeID: String
     public init(source: String = "white", title: String = "Ruido blanco", playing: Bool = false,
-                failed: Bool = false, volume: Int = 20, tracks: [ShellSoundChoice] = []) {
+                failed: Bool = false, volume: Int = 20, tracks: [ShellSoundChoice] = [],
+                youtube: [ShellSoundChoice] = [], youtubeID: String = "") {
         self.source = source; self.title = title; self.playing = playing
         self.failed = failed; self.volume = max(0, min(100, volume)); self.tracks = tracks
+        self.youtube = youtube; self.youtubeID = youtubeID
     }
 }
 public protocol ShellSoundSurface: ShellStatusSurface { func updateSound(_ value: ShellSoundPresentation) }

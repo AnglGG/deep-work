@@ -45,7 +45,7 @@ extension SoundController {
     }
     public func selectSource(_ id: String) throws {
         guard let item = preferences.library.first(where: { $0.id == id }) else { throw SoundFailure.missingItem }
-        connecting = engine.snapshot.playing
+        connecting = engine.snapshot.playing || connecting
         resumePosition = nil
         pendingSource = item.url
         do { try engine.send(.connect(item.url)) }

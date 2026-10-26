@@ -6,6 +6,7 @@ let checks = Checks()
 var failure = ""
 do {
     try MainActor.assumeIsolated {
+    try selectionIntentChecks(checks)
     let storage = MemorySettings(), engine = Player(), session = SessionControl()
     let sound = try SoundController(storage: storage, engine: engine, audioControl: session, permute: { $0 })
     try libraryChecks(sound, storage, engine, checks)

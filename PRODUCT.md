@@ -11,6 +11,8 @@ implementación existente. No introduce una nueva dirección ni sustituye acuerd
 - La biblioteca musical guarda vídeos y listas enteras de YouTube a partir de
   enlaces pegados. Añadir no interrumpe la reproducción. Puede renombrar, eliminar
   y deshacer; conserva ajustes, biblioteca y última selección confirmada.
+  Durante sesiones profundas o superficiales se puede añadir y seleccionar música.
+  El notch ofrece las fuentes de YouTube guardadas y acceso al mismo panel editor.
 - El panel usa el sistema monocromo y los controles existentes. Debe poder
   operarse con teclado, mostrar el elemento activo y explicar errores sin ruido
   decorativo. Vacío, carga, fallo y pausa son estados reales de la misma tarea.

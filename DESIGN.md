@@ -689,3 +689,15 @@ nueva, con estado de expansión puramente visual. No hay dependencias ni API pú
 nuevas. Historial conserva sus datos y presentación: no se añaden métricas o vistas
 ajenas a las cuatro prioridades de este encargo. La prueba de fullscreen inyecta
 la señal de NSWindow sin abrir Spaces visibles; no acredita una transición humana.
+
+## Música durante la sesión — 26/10/2026
+
+Petición de Ángel para ventana y notch; refinamiento Operate del patrón actual.
+El menú nativo del notch incluye vídeos/listas guardados, selección confirmada
+y «Cambiar o añadir música…», que abre el mismo panel de Música. No se añade
+otro editor ni se cambia la geometría del notch. Abrir conserva la reproducción;
+elegir una entrada conserva la pausa y usa la validación del reproductor existente.
+En la ventana, Añadir revela el campo dentro del scroll; un guardado correcto
+cierra ese campo y muestra/enfoca la entrada nueva. Error conserva el borrador.
+Reloj, tipo y sesión siguen independientes. Fuente: controles y renders AppKit
+vigentes y petición explícita del usuario; sin nueva dirección visual.
