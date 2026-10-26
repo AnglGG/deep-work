@@ -17,6 +17,6 @@ extension CalendarScreen {
     public override func cancelOperation(_ sender: Any?) { if editor != nil { closeEditor() } }
 }
 extension CalendarEditor {
-    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(title) }
+    override func mouseDown(with event: NSEvent) {}
     override func cancelOperation(_ sender: Any?) { screen?.closeEditor() }
 }

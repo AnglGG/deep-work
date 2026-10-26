@@ -82,5 +82,8 @@ public final class CalendarScreen: NSView {
         if event.keyCode == 53 { closeEditor(); chooser?.removeFromSuperview(); chooser = nil; return }
         super.keyDown(with: event)
     }
-    func closeEditor() { window?.makeFirstResponder(self); editor?.removeFromSuperview(); editor = nil; timeline.selection = nil; render() }
+    func closeEditor() {
+        editor?.removeFromSuperview(); editor = nil; timeline.selection = nil; render()
+        window?.makeFirstResponder(editorNode() ?? self)
+    }
 }

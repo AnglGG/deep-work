@@ -1,40 +1,66 @@
 import AppKit
 
+final class CalendarEditorBody: NSView {
+    override var isFlipped: Bool { true }
+}
 extension CalendarEditor {
-    override func layout() {
-        super.layout(); let w = bounds.width
-        title.frame = NSRect(x:18,y:46,width:w-36,height:26)
-        start.frame = NSRect(x:18,y:88,width:w-36,height:26)
-        end.frame = NSRect(x:18,y:132,width:w-36,height:26)
-        kind.frame = NSRect(x:18,y:170,width:w-36,height:26)
-        expectation.frame = NSRect(x:18,y:204,width:w-36,height:26)
-        priority.frame = NSRect(x:18,y:236,width:w-36,height:24)
-        outcome.frame = NSRect(x:18,y:266,width:w-36,height:26)
-        effective.frame = NSRect(x:18,y:218,width:w-36,height:26)
-        for (index,button) in controls.enumerated() {
-            button.frame = NSRect(x:18+CGFloat(index%2)*(w-36)/2,y:bounds.height-70+CGFloat(index/2)*32,width:(w-44)/2,height:28)
+    var rows: [(String, NSControl)] {
+        [("Título",title),("Inicio · fecha y hora",start),("Final · fecha y hora",end),("Tipo de actividad",kind),
+         ("Qué quieres terminar",expectation),("",priority),("Resultado · opcional",outcome),("Minutos efectivos",effective)]
+            .filter { !$0.1.isHidden }
+    }
+    var footerHeight: CGFloat { controls[2...3].contains { !$0.isHidden } ? 88:52 }
+    func configureBody() {
+        viewport.drawsBackground = false; viewport.hasVerticalScroller = true; viewport.autohidesScrollers = true
+        viewport.documentView = body; addSubview(viewport)
+        for (_,view) in rows { body.addSubview(view) }
+        for _ in 0..<12 {
+            let label = NSTextField(wrappingLabelWithString: ""); label.isSelectable = true
+            labels.append(label); body.addSubview(label)
         }
     }
+    func configureFocus() {
+        let cycle = (rows.map { $0.1 } + controls).filter { !$0.isHidden && $0.isEnabled }
+        for index in cycle.indices { cycle[index].nextKeyView = cycle[(index+1)%cycle.count] }
+    }
+    @discardableResult func arrangeBody(width: CGFloat) -> CGFloat {
+        guard let screen else { return 0 }
+        let w = width-36; var y: CGFloat = 14, index = 0
+        func label(_ text: String, size: CGFloat = 11, heading: Bool = false) {
+            let view = labels[index]; index += 1; view.stringValue = text
+            view.font = .systemFont(ofSize:size,weight:heading ? .medium:.regular)
+            view.textColor = heading ? screen.style.foreground:screen.style.muted
+            let height = ceil(view.cell!.cellSize(forBounds:NSRect(x:0,y:0,width:w,height:2000)).height)
+            view.frame = NSRect(x:18,y:y,width:w,height:max(size+3,height)); y += view.frame.height+6
+        }
+        label(manual ? "Registrar trabajo":screen.selectedSegment != nil ? "Trabajo registrado":event == nil ? "Nuevo bloque":"Detalle del bloque",size:17,heading:true)
+        let format = DateFormatter(); format.locale = Locale(identifier:"es_ES"); format.dateFormat = "d MMM yyyy, HH:mm"
+        label(format.string(from:start.dateValue)+" → "+format.string(from:end.dateValue)); y += 6
+        if !message.isEmpty { label(message); y += 4 }
+        for (name,view) in rows {
+            if !name.isEmpty { label(name) }
+            view.frame = NSRect(x:18,y:y,width:w,height:26); y += 32
+        }
+        if !context.isEmpty { label(context); y += 4 }
+        for unused in index..<labels.count { labels[unused].stringValue = ""; labels[unused].frame = .zero }
+        return y+6
+    }
+    var preferredHeight: CGFloat { arrangeBody(width:frame.width)+footerHeight }
+    override func layout() {
+        super.layout()
+        let height = arrangeBody(width:bounds.width)
+        viewport.frame = NSRect(x:0,y:0,width:bounds.width,height:max(0,bounds.height-footerHeight))
+        body.frame = NSRect(x:0,y:0,width:bounds.width,height:height)
+        let w = (bounds.width-44)/2, y = bounds.height-42
+        controls[1].frame = NSRect(x:18,y:y,width:w,height:28)
+        controls[0].frame = NSRect(x:26+w,y:y,width:w,height:28)
+        controls[2].frame = NSRect(x:18,y:y-36,width:100,height:28)
+        controls[3].frame = NSRect(x:122,y:y-36,width:bounds.width-140,height:28)
+    }
     override func draw(_ dirtyRect:NSRect) {
-        guard let screen else { return }; let style=screen.style
+        guard let screen else { return }; let style = screen.style
         style.background.setFill(); NSBezierPath(roundedRect:bounds,xRadius:12,yRadius:12).fill()
         style.line.setStroke(); NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:0.5),xRadius:12,yRadius:12).stroke()
-        style.text(manual ? "Registrar trabajo":event == nil ? "Nuevo bloque":"Detalle del bloque",in:NSRect(x:18,y:12,width:bounds.width-36,height:24),size:17,weight:.medium)
-        for (label,y) in [("Título",30.0),("Inicio",72),("Final",116)] {
-            style.text(label,in:NSRect(x:18,y:y,width:100,height:17),size:11,color:style.muted)
-        }
-        if manual {
-            let interval = end.dateValue.timeIntervalSince(start.dateValue)/60
-            style.text("Tiempo efectivo · minutos (intervalo \(Int(interval)) min)",in:NSRect(x:18,y:200,width:bounds.width-36,height:17),size:11,color:style.muted)
-        }
-        var context = message
-        if context.isEmpty, let segment = screen.selectedSegment { context = CalendarFormat.duration(segment.elapsedMs)+" efectivos · "+(segment.kind == "shallow" ? "Superficial":"Profundo")+(segment.source == "manual" ? " · Manual":"")
-            if let key = segment.plannedKey, let plan = screen.plansByKey[key] { context += " · Previsto: "+plan.event.title } }
-        if context.isEmpty, let event, let plan = screen.displayedPlans.first(where:{$0.key == event.planKey}) {
-            context = plan.elapsedMs > 0 ? "Realizado · "+CalendarFormat.duration(plan.elapsedMs)+" efectivos vinculados" : "Sin tiempo registrado · resultado opcional"
-        }
-        if (context.isEmpty || context == "Sin tiempo registrado · resultado opcional"), let event, (CalendarDates.parse(event.start) ?? .distantPast) > screen.presentationNow(),
-           let minutes = screen.controller.plannedMinutes(event) { context = "Inicio anticipado · \(minutes) min · plan intacto" }
-        style.text(context,in:NSRect(x:18,y:298,width:bounds.width-36,height:max(28,bounds.height-370)),size:11,color:style.muted,wrap:true)
+        style.line.setFill(); NSRect(x:18,y:bounds.height-footerHeight,width:bounds.width-36,height:1).fill()
     }
 }

@@ -11,6 +11,8 @@ do{
     service.events=[event()];let calendar=try controller(storage,service,sessions,clock);calendar.refresh()
     let screen=CalendarScreen(controller:calendar),window=NSWindow(contentRect:screen.bounds,styleMask:.borderless,backing:.buffered,defer:false)
     window.isReleasedWhenClosed=false;window.contentView=screen;screen.layoutSubtreeIfNeeded()
+    try editorSegmentChecks(checks)
+    try editorRecoveryChecks(checks); try editorManualChecks(checks); try editorVisualChecks(root,checks)
     try settingsChecks(root,checks)
     try videoFocusChecks(screen,window,checks);try modalChecks(screen,window,checks);try calendarWorkChecks(checks);try interactionChecks(screen,window,service,checks);try visualChecks(root,checks);try auxiliaryChecks(root,checks);try agendaIdentityChecks(root,checks);try timelineIdentityChecks(checks)
 }catch{errorText=String(describing:error)}

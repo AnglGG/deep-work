@@ -2,14 +2,16 @@ import AppKit
 
 final class CalendarEditor: NSView, NSTextFieldDelegate {
     weak var screen: CalendarScreen?
-    let event: CalendarEvent?
+    var event: CalendarEvent?
     let manual: Bool, registrationID = UUID().uuidString
     let effective = CalendarTextField()
     let title = CalendarTextField(), start = NSDatePicker(), end = NSDatePicker(), expectation = CalendarTextField()
     let priority = NSButton(checkboxWithTitle:"Prioridad del día", target:nil, action:nil)
     let kind = NSPopUpButton(), outcome = NSPopUpButton()
     var controls: [CalendarButton] = []
-    var message = "", deleting = false, followsInterval = true
+    let viewport = NSScrollView(), body = CalendarEditorBody()
+    var labels: [NSTextField] = []
+    var message = "", deleting = false, followsInterval = true, externalSaved = false
     override var isFlipped: Bool { true }
     init(screen: CalendarScreen, event: CalendarEvent?, draft: CalendarEvent?, manual: Bool = false) {
         self.screen = screen; self.event = event; self.manual = manual; super.init(frame:.zero)
@@ -58,9 +60,14 @@ final class CalendarEditor: NSView, NSTextFieldDelegate {
         kind.isHidden = screen.selectedSegment != nil
         outcome.isHidden = expectation.isHidden
         if let event, let minutes = screen.controller.plannedMinutes(event) ?? screen.controller.plannedMinutes(event, now:CalendarDates.parse(event.start)) { controls[3].title = "Empezar · \(minutes) min" }
-        let cycle: [NSView] = [title,start,end,kind,expectation,priority,outcome,effective] + controls
-        for index in cycle.indices { cycle[index].nextKeyView = cycle[(index+1)%cycle.count] }
-        if readonly { message = "Solo lectura: evento ajeno o con invitados." }
+        configureBody()
+        if readonly { message = "Título y horario de solo lectura. Puedes editar los datos locales del plan." }
+        if screen.selectedSegment?.open == true {
+            [title,start,end].forEach { $0.isEnabled = false }; controls[0].isEnabled = false; controls[2].isHidden = true
+            message = "Tramo en curso. Pausa la sesión antes de editarlo."
+        }
+        controls[0].emphasized = true; controls[2].plain = true; controls[3].plain = true
+        configureFocus()
     }
     required init?(coder:NSCoder) { fatalError() }
     func add(_ title: String, action:@escaping ()->Void) {

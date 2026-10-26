@@ -44,6 +44,6 @@ final class CalendarEventControl:NSButton {
         }
         if segment == nil, !compact, let plan = screen.plansByKey[event.planKey], plan.elapsedMs > 0 { style.text("Vinculado · "+CalendarFormat.duration(plan.elapsedMs),in:NSRect(x:6,y:bounds.height-19,width:bounds.width-28,height:17),size:11,color:foreground) }
         if canEdit {foreground.withAlphaComponent(0.5).setFill();NSRect(x:bounds.midX-8,y:bounds.height-5,width:16,height:2).fill()}
-        if window?.firstResponder === self {foreground.setStroke();let ring=NSBezierPath(rect:bounds.insetBy(dx:3,dy:3));ring.lineWidth=2;ring.stroke()}
+        if window?.firstResponder === self || (screen.editor != nil && screen.editorNode() === self) {foreground.setStroke();let ring=NSBezierPath(rect:bounds.insetBy(dx:3,dy:3));ring.lineWidth=2;ring.stroke()}
     }
 }
