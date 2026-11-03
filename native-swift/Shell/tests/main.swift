@@ -25,6 +25,7 @@ do {
         try visualChecks(root, checks)
         try footerChecks(root, checks)
         try systemNotchMotionChecks(root, checks)
+        try systemNotchSpaceRecoveryChecks(checks)
         try notchMotionChecks(root, checks)
         try notchChecks(root, checks)
         try restorationChecks(root, checks)

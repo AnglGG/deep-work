@@ -2,6 +2,34 @@ import AppKit
 @testable import AppShell
 
 private final class NotchPreferencesFixture: ShellNotchPreferences { var notchEnabled = true }
+func systemNotchSpaceRecoveryChecks(_ checks: Checks) throws {
+    var panels: [NSPanel] = [], presented: [NSPanel] = []
+    let surface = SystemNotchSurface(preferences: NotchPreferencesFixture(), present: { presented.append($0) },
+        makeWindow: {
+            let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panels.append(panel); return panel
+        }, reduceMotion: { true }) { _ in }
+    defer { surface.stop() }
+    let running = ShellPresentation(phase: "running", clock: "25:00", objective: "Test", worked: "0 min", mode: "timer", today: "")
+    surface.update(running)
+    let view = surface.view
+    surface.spaceRecoveryNeeded = { _ in true }
+    surface.update(running); surface.update(running)
+    try checks.expect("Notch stuck on another Space replaces its panel after confirmed mismatch", panels.count == 2)
+    try checks.expect("Replacement preserves the same session view", panels.last?.contentView === view && view.state.presentation.phase == "running")
+    for _ in 0..<4 { surface.update(running) }
+    try checks.expect("Persistent mismatch does not recreate panels repeatedly", panels.count == 2)
+    surface.spaceRecoveryNeeded = { _ in false }; surface.update(running)
+    surface.spaceRecoveryNeeded = { _ in true }; surface.update(running); surface.update(running)
+    try checks.expect("A later mismatch after recovery can be repaired", panels.count == 3 && presented.last === panels.last)
+    surface.spaceRecoveryNeeded = { _ in false }
+    let paused = ShellPresentation(phase: "paused", clock: "24:00", objective: "Test", worked: "1 min", mode: "timer", today: "")
+    surface.update(paused); surface.spaceRecoveryNeeded = { _ in true }
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
+    try checks.expect("A paused session recovers after a Space change without a timer pulse", panels.count == 4 && view.state.presentation.phase == "paused")
+    try checks.expect("Space recovery never activates or displays the hidden fixture", !NSApp.isActive && panels.allSatisfy { !$0.isVisible })
+}
 func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
     var reduced = true, presented = 0, frames = 0
     let panel = NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)

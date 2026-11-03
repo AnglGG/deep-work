@@ -1,7 +1,7 @@
 import AppKit
 
 public final class SystemNotchSurface: ShellSoundSurface {
-    private var panel: NSPanel?
+    var panel: NSPanel?
     var transition: NotchTransition?
     public let view: ShellNotchView
     private let preferences: any ShellNotchPreferences
@@ -9,7 +9,12 @@ public final class SystemNotchSurface: ShellSoundSurface {
     private let present: (NSPanel) -> Void
     private let makeWindow: () -> NSPanel
     private let reduceMotion: () -> Bool
+    var spaceRecoveryNeeded: (NSPanel) -> Bool = { $0.isVisible && !$0.isOnActiveSpace }
     private var tokens: [NSObjectProtocol] = []
+    var spaceObserver: NSObjectProtocol?
+    private var updateCount = 0, presentCount = 0
+    var spaceMismatchCount = 0, spaceEpoch = 0, recoveryAttempted = false
+    private var lastUpdate: Date?
     public init(preferences: any ShellNotchPreferences, screen: @escaping () -> NSScreen? = {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
     }, present: @escaping (NSPanel) -> Void = { $0.orderFrontRegardless() },
@@ -24,17 +29,26 @@ public final class SystemNotchSurface: ShellSoundSurface {
                 self?.view.state.menuTracking = tracking
             })
         }
+        observeSpaceChanges()
     }
     public func update(_ presentation: ShellPresentation) {
+        updateCount += 1; lastUpdate = Date()
         let phaseChange = view.state.presentation.phase != presentation.phase
         view.state.update(presentation); view.state.enabled = preferences.notchEnabled
         view.state.reduceMotion = reduceMotion()
         if view.state.shown {
+            recoverPanelIfNeeded()
             if panel == nil { makePanel() }
-            layout(phaseChange: phaseChange); if let panel { present(panel) }
+            layout(phaseChange: phaseChange); if let panel { presentCount += 1; present(panel) }
         } else { layout(phaseChange: phaseChange) }
     }
     public func updateSound(_ value: ShellSoundPresentation) { view.sound = value }
+    public var diagnostics: NotchDiagnostics {
+        NotchDiagnostics(enabled: preferences.notchEnabled, shouldShow: view.state.shown, panelExists: panel != nil,
+            visible: panel?.isVisible ?? false, onActiveSpace: panel?.isOnActiveSpace ?? false,
+            applicationHidden: NSRunningApplication.current.isHidden, updates: updateCount, presentAttempts: presentCount,
+            phase: view.state.presentation.phase, alpha: panel.map { Double($0.alphaValue) }, lastUpdate: lastUpdate)
+    }
     public func setEnabled(_ enabled: Bool) {
         preferences.notchEnabled = enabled; update(view.state.presentation)
     }
@@ -70,8 +84,11 @@ public final class SystemNotchSurface: ShellSoundSurface {
             transition = animation; animation.start()
         }
     }
-    public func stop() { transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }
-    deinit { stop(); tokens.forEach { NotificationCenter.default.removeObserver($0) } }
+    public func stop() { spaceEpoch += 1; transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }
+    deinit {
+        stop(); tokens.forEach { NotificationCenter.default.removeObserver($0) }
+        if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+    }
 }
 public final class ShellDefaultsPreferences: ShellNotchPreferences {
     private let defaults: UserDefaults
