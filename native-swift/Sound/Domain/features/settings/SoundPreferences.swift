@@ -1,6 +1,6 @@
 import Foundation
 
-struct SoundPreferences {
+struct SoundPreferences: Equatable {
     var sound = SoundKind.white
     var trackID = ""
     var volume = 20.0

@@ -10,7 +10,11 @@ var failure = "", becameActive = app.isActive
 let observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: app, queue: .main) { _ in becameActive = true }
 do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    try MainActor.assumeIsolated { try noiseRedesignChecks(root, checks); try uiChecks(root, checks); try designChecks(root, checks); try playbackIdentityChecks(root, checks) }
+    try MainActor.assumeIsolated {
+        try playbackRefreshChecks(checks)
+        try noiseRedesignChecks(root, checks); try uiChecks(root, checks)
+        try designChecks(root, checks); try playbackIdentityChecks(root, checks)
+    }
 } catch { failure = String(describing: error) }
 NotificationCenter.default.removeObserver(observer)
 let report: [String: Any] = ["passed": failure.isEmpty, "checks": checks.values, "error": failure,

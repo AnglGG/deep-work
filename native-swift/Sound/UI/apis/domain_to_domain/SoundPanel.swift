@@ -32,6 +32,7 @@ import AppKit
     let tracks = NSPopUpButton(), importButton = SoundButton()
     let credit = NSTextField(wrappingLabelWithString: "")
     var isExpanded = true
+    private var lastPresentation: SoundPresentation?
     public var reservesCompletionBand = false
     public var externallyHosted = false { didSet { needsLayout = true } }
     public var onDismiss: () -> Void = {}
@@ -57,7 +58,11 @@ import AppKit
     public override var isFlipped: Bool { true }
     public override func layout() { super.layout(); arrange() }
     public func refresh() {
-        render(controller.snapshot)
+        let presentation = SoundPresentation(snapshot: controller.snapshot, adding: adding,
+            reservesCompletionBand: reservesCompletionBand)
+        guard presentation != lastPresentation else { return }
+        render(presentation.snapshot)
+        lastPresentation = presentation
         needsLayout = true; needsDisplay = true
     }
     func perform(_ action: () throws -> Void) {

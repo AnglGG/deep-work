@@ -12,6 +12,8 @@ do {
     try libraryChecks(sound, storage, engine, checks)
     try playbackChecks(sound, storage, engine, session, checks)
     try queueChecks(checks)
+    try queueReconciliationChecks(checks)
+    try duplicatePlaylistChecks(checks)
     }
 } catch { failure = String(describing: error) }
 let report: [String: Any] = ["passed": failure.isEmpty, "checks": checks.values, "error": failure,

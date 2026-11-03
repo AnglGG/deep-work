@@ -4,9 +4,11 @@ import SoundDomain
 final class MemorySettings: SoundStorage {
     var values: [String: SoundValue] = ["youtubeLibrary": .array([])]
     var fails = false
+    var writes = 0
     func load() throws -> [String: SoundValue] { values }
     func apply(_ patch: SoundPatch) throws {
         if fails { throw NSError(domain: "fixture-disk-full", code: 1) }
+        writes += 1
         for key in patch.removing { values.removeValue(forKey: key) }
         values.merge(patch.values) { _, new in new }
     }

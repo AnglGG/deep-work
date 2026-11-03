@@ -19,6 +19,16 @@ import SoundDomain
     try sound.choose(.youtube); try sound.selectSource("list:PLabcdefghij")
     sound.setSession(id: "session", running: true, review: false)
     try sound.handle(.play); sound.refresh()
+    engine.snapshot.currentTime = 10; sound.refresh()
+    let writesAtCheckpoint = storage.writes
+    engine.snapshot.currentTime = 11; sound.refresh()
+    engine.snapshot.currentTime = 12; sound.refresh()
+    try c.expect("Playback progress does not write for every update", storage.writes == writesAtCheckpoint)
+    engine.snapshot.currentTime = 15; sound.refresh()
+    try c.expect("Playback progress checkpoints periodically", storage.writes == writesAtCheckpoint + 1 && storage.values["youtubeTime"] == .number(15))
+    engine.snapshot.currentTime = 16; engine.snapshot.playing = false; sound.refresh()
+    try c.expect("Pause saves the latest playback position", storage.writes == writesAtCheckpoint + 2 && storage.values["youtubeTime"] == .number(16))
+    engine.snapshot.playing = true
     var visited: [String] = []
     for _ in 0..<3 { try sound.move(1); visited.append(engine.snapshot.trackID) }
     try c.expect("Shuffle visits one permutation without losing IDs", Set(visited).count == 3)

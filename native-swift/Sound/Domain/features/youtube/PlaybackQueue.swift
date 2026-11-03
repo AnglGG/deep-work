@@ -1,6 +1,6 @@
 import Foundation
 
-struct PlaybackQueue: Codable {
+struct PlaybackQueue: Codable, Equatable {
     var playlistID = ""
     var bag: [String] = []
     var cursor = 0
@@ -25,15 +25,21 @@ struct PlaybackQueue: Codable {
         history = try values.decodeIfPresent([String].self, forKey: .history) ?? []
         needsNext = try values.decodeIfPresent(Bool.self, forKey: .needsNext) ?? false
     }
+    static func uniqueIDs(_ list: [String]) -> [String] {
+        var seen = Set<String>()
+        return list.filter { seen.insert($0).inserted }
+    }
     mutating func reconcile(_ list: [String], permute: ([String]) -> [String]) {
-        ids = list.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+        ids = Self.uniqueIDs(list)
+        let availableIDs = Set(ids)
         if Set(bag).count != bag.count { bag = []; cursor = 0 }
         cursor = min(bag.count, max(0, cursor))
-        let consumed = bag.prefix(cursor).filter { ids.contains($0) }
-        let remaining = bag.dropFirst(cursor).filter { ids.contains($0) }
-        bag = consumed + remaining + permute(ids.filter { !bag.contains($0) })
+        let queuedIDs = Set(bag)
+        let consumed = bag.prefix(cursor).filter { availableIDs.contains($0) }
+        let remaining = bag.dropFirst(cursor).filter { availableIDs.contains($0) }
+        bag = consumed + remaining + permute(ids.filter { !queuedIDs.contains($0) })
         cursor = consumed.count
-        history = history.filter { ids.contains($0) }
+        history = history.filter { availableIDs.contains($0) }
     }
     mutating func next(shuffle: Bool, permute: ([String]) -> [String]) -> String? {
         guard !ids.isEmpty else { return nil }

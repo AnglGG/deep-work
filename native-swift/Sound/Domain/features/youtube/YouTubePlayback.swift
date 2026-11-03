@@ -5,7 +5,7 @@ extension SoundController {
         var queue = preferences.queue
         let id = delta < 0 ? queue.previous(shuffle: preferences.shuffle) :
             queue.next(shuffle: preferences.shuffle, permute: permute)
-        guard let id, let index = queue.ids.firstIndex(of: id) else { return }
+        guard let id, let index = engine.snapshot.playlist.firstIndex(of: id) else { return }
         try engine.send(.video(id, index))
         queue.played(id)
         try update { $0.queue = queue; $0.index = index; $0.time = 0 }
@@ -47,15 +47,23 @@ extension SoundController {
                 next.queue.reconcile(status.playlist, permute: permute)
                 if !connecting && !status.trackID.isEmpty { next.queue.currentID = status.trackID }
                 if !connecting && status.playing { next.queue.played(status.trackID) }
-                if !connecting { next.time = max(0, status.currentTime) }
+                if !connecting {
+                    let time = max(0, status.currentTime)
+                    // Persist progress in bounded checkpoints; pauses and track changes flush immediately.
+                    if !status.playing || status.trackID != preferences.queue.currentID || abs(time - preferences.time) >= 5 {
+                        next.time = time
+                    }
+                }
                 if !connecting, let index = status.playlist.firstIndex(of: status.trackID) { next.index = index }
                 if let index = next.library.firstIndex(where: { $0.url == next.youtubeURL }),
                    !next.library[index].renamed {
                     let title = next.library[index].type == "video" ? status.title : status.playlistTitle
                     if !title.isEmpty { next.library[index].title = String(title.prefix(500)) }
                 }
-                let patch = try next.patch()
-                if patch.values != (try preferences.patch()).values { try storage.apply(patch) }
+                if next != preferences {
+                    let patch = try next.patch()
+                    if patch.values != (try preferences.patch()).values { try storage.apply(patch) }
+                }
                 preferences = next
                 if connecting {
                     connecting = false
