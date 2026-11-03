@@ -80,6 +80,15 @@ enum DialScreen {
 
         }
         // Display UVs retain the original bottom-to-top mapping.
-        return (0..<1024).reversed().flatMap { Array(pixels[($0 * 4096)..<(($0 + 1) * 4096)]) }
+        var flipped = [UInt8](repeating: 0, count: pixels.count)
+        pixels.withUnsafeBytes { source in
+            flipped.withUnsafeMutableBytes { destination in
+                for row in 0..<1024 {
+                    destination.baseAddress!.advanced(by: row * 4096).copyMemory(
+                        from: source.baseAddress!.advanced(by: (1023 - row) * 4096), byteCount: 4096)
+                }
+            }
+        }
+        return flipped
     }
 }

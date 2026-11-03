@@ -50,7 +50,7 @@ extension CalendarScreen {
             else if anchor.minX-10-width >= area.minX { x = anchor.minX-10-width }
             y = min(max(area.minY,anchor.minY),area.maxY-height)
         }
-        editor.frame = NSRect(x:x,y:y,width:width,height:height)
+        editor.present(at: NSRect(x:x,y:y,width:width,height:height), from: anchor)
         editor.needsLayout = true; editor.needsDisplay = true
     }
 }

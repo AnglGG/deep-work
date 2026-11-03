@@ -29,6 +29,8 @@ public protocol CalendarSegmentEditing: AnyObject {
 }
 public struct PreparedCalendarStart: Sendable {
     public let minutes: Int, kind: String, plannedEvent: CalendarEvent
+    public let limitEvent: CalendarEvent?
+    public let objective: String
 }
 public struct CalendarRange: Equatable, Sendable {
     public let start: Date, end: Date

@@ -10,11 +10,13 @@ let observation = NotificationCenter.default.addObserver(forName: NSApplication.
     object: app, queue: nil) { _ in becameActive = true }
 do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try extensionUIChecks(root, checks)
     try metalChecks(checks)
     try ruleChecks(root, checks)
     try reviewRecoveryChecks(root, checks)
     try preparationChecks(checks)
     try startEditorChecks(checks)
+    try activeEditingChecks(root, checks)
     try featureUI(root, checks)
 } catch let failure { error = String(describing: failure) }
 NotificationCenter.default.removeObserver(observation)

@@ -13,7 +13,7 @@ enum SessionTime {
         return (formatter.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)).map { $0.timeIntervalSince1970 * 1000 }
     }
     static func elapsed(_ record: SessionRecord, at now: Double) -> Double {
-        let delta = record.phase == "running" ? max(0, now - (record.since ?? now)) : 0
+        let delta = record.phase == "running" ? max(0, min(now, record.deadline ?? now) - (record.since ?? now)) : 0
         return min(record.targetMs, record.elapsedMs + delta)
     }
     static func checkpoint(_ record: inout SessionRecord, at now: Double) {
@@ -38,7 +38,7 @@ enum SessionTime {
     }
     static func resume(_ record: inout SessionRecord, at now: Double) {
         let extensionMs = record.mode == "stopwatch" ? 300000 : record.targetMs - record.elapsedMs
-        let end = stamp(now + extensionMs)
+        let end = stamp(min(now + extensionMs, record.deadline ?? .greatestFiniteMagnitude))
         if record.segmentBoundary != true, let index = record.segments?.indices.last,
            record.segments?[index].removed != true, let stopped = milliseconds(record.segments?[index].end), now >= stopped, now - stopped < 60000 {
             record.segments?[index].end = nil

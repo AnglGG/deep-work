@@ -24,7 +24,7 @@ extension SessionScreen {
             contextScroll.documentView = contextBody; addSubview(contextScroll, positioned: .below, relativeTo: note)
         }
         let parent = view == nil ? self : contextBody
-        for control in [objective, dial, modeHighlight, kindHighlight] + ["timer","stopwatch","deep","shallow","25","50","90","edit","start","pause","finish"].compactMap({ buttons[$0] as NSView? }) {
+        for control in [objective, dial, modeHighlight, kindHighlight] + ["timer","stopwatch","deep","shallow","25","50","90","edit","start","pause","finish","edit-active"].compactMap({ buttons[$0] as NSView? }) {
             if control.superview !== parent { parent.addSubview(control) }
         }
         if let preparationContext, preparationContext.superview !== parent { parent.addSubview(preparationContext) }

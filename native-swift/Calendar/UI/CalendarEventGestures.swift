@@ -21,7 +21,11 @@ extension CalendarEventControl {
         guard anchor != nil, screen?.editor == nil else { return }; defer{anchor=nil}
         let delta=(dragMode=="end" ? frame.height-originalFrame.height:frame.minY-originalFrame.minY)/CalendarGeometry.hour*60
         let days=screen?.controller.week == true && dragMode=="move" ? Int(((frame.minX-originalFrame.minX)/(screen?.timeline.dayWidth ?? 1)).rounded()):0
-        if abs(delta)<1 && days==0{open();return}
+        if abs(delta)<1 && days==0 {
+            if event.clickCount > 1 { open() }
+            else { screen?.selectEvent(self.event, segment: segment) }
+            return
+        }
         mutate(minutes:Double(delta),edge:dragMode,days:days)
     }
     func mutate(minutes:Double,edge:String,days:Int=0) {
@@ -37,7 +41,7 @@ extension CalendarEventControl {
         }
     }
     override func keyDown(with event:NSEvent) {
-        if event.keyCode==36 || event.keyCode==49{open();return}
+        if event.keyCode==36 || event.keyCode==49{selectOccurrence();return}
         if event.modifierFlags.contains(.option),[125,126].contains(event.keyCode){mutate(minutes:event.keyCode==126 ? -15:15,edge:event.modifierFlags.contains(.shift) ? "end":"move");return}
         if event.keyCode==51 || event.keyCode==117{open();screen?.editor?.remove();return}
         super.keyDown(with:event)

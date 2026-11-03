@@ -4,6 +4,7 @@ extension SessionScreen {
     public override func layout() {
         super.layout()
         layoutCompletion()
+        extensionView.frame = NSRect(x: bounds.midX-180, y: bounds.midY-150, width: 360, height: 300)
         let compact = bounds.height <= 580
         let active = reading.snapshot().active != nil
         let immersive = window?.styleMask.contains(.fullScreen) == true
@@ -13,7 +14,7 @@ extension SessionScreen {
         let modeHeight: CGFloat = compact ? 28 : 35
         let controlHeight: CGFloat = compact ? 40 : 43
         let preparationHeight = active ? 0 : preparationContextHeight
-        let formHeight = active ? objectiveHeight + controlHeight + 2 * gap :
+        let formHeight = active ? objectiveHeight + controlHeight + 28 + 3 * gap :
             objectiveHeight + modeHeight + 28 + controlHeight + 4 * gap
             + (preparationHeight > 0 ? preparationHeight + gap : 0)
         let footer = contextBottomBand
@@ -51,6 +52,9 @@ extension SessionScreen {
         buttons["start"]?.frame = NSRect(x: (bounds.width - 294) / 2, y: controlsTop, width: 294, height: controlHeight)
         buttons["pause"]?.frame = NSRect(x: bounds.midX - 118, y: controlsTop + 3.5, width: 112, height: 36)
         buttons["finish"]?.frame = NSRect(x: bounds.midX + 6, y: controlsTop + 3.5, width: 112, height: 36)
+        buttons["edit-active"]?.frame = NSRect(x: bounds.midX - 60, y: controlsTop + controlHeight + gap, width: 120, height: 28)
         layoutContextFlow()
+        activeEditor.frame = NSRect(x: bounds.midX - min(180, (bounds.width - 40) / 2),
+            y: bounds.midY - 135, width: min(360, bounds.width - 40), height: 270)
     }
 }

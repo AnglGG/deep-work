@@ -21,7 +21,8 @@ final class ActiveSessions: SessionsAPI {
     func snapshot() -> SessionSnapshot {
         let elapsed = active.map { SessionTime.elapsed($0, at: clock.now) } ?? 0
         return SessionSnapshot(configuration: configuration, active: active, elapsedMs: elapsed,
-                               remainingMs: max(0, (active?.targetMs ?? Double(configuration.minutes * 60000)) - elapsed))
+                               remainingMs: max(0, min((active?.targetMs ?? Double(configuration.minutes * 60000)) - elapsed,
+                                   active?.deadline.map { $0 - clock.now } ?? .greatestFiniteMagnitude)))
     }
     func records() -> [SessionRecord] { saved }
     func archive() -> SessionsArchive {
@@ -62,7 +63,9 @@ final class ActiveSessions: SessionsAPI {
         }
     }
     func tick() throws {
-        guard let record = active, record.phase == "running" else { return }
+        guard let record = active else { return }
+        if let deadline = record.deadline, clock.now >= deadline { try finish(); return }
+        guard record.phase == "running" else { return }
         if snapshot().remainingMs == 0 { try finish() }
         else if stopwatchNeedsExtension() { try checkpoint() }
         else if clock.now - (SessionTime.milliseconds(record.checkpointAt) ?? 0) > 15000 { try checkpoint() }

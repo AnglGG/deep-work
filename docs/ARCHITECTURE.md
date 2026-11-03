@@ -104,3 +104,34 @@ Shell posee la caducidad de ocho segundos de la confirmación del notch y mantie
 su pulso hasta retirarla; no modifica el registro ni el borrador de SessionUI.
 La preparación inline de Sesión no presenta ajustes por solape; la revalidación
 y el Deshacer de un movimiento previo siguen perteneciendo a CalendarDomain.
+
+# Control local de historial
+
+DesktopComposition posee el canal local y su cliente `scripts/deep-work-history.py`;
+NativeApp valida versiones y conecta las peticiones con el dueño Session/Domain.
+El canal consulta también diagnósticos sin contenido del notch de Shell. El
+contrato, las limitaciones y el flujo están en [LOCAL-CONTROL.md](LOCAL-CONTROL.md).
+
+## Ejecución del plan y revisión diaria — 03/11/2026
+
+CalendarDomain conserva la copia original del plan, proyecta el resultado desde
+los registros de Sessions y guarda solo las correcciones manuales en calendarPlans.
+Una sesión abierta prevalece sobre cierres anteriores del mismo plan; una corrección
+explícita prevalece sobre el cálculo. Asociar/desvincular usa el puerto de metadatos
+existente, compara el vínculo esperado y conserva tiempo e identidades del proveedor.
+CalendarUI reutiliza planes ya calculados al componer tramos, selección y resumen.
+Sesiones es dueño de `deadline` (ms absolutos, opcional, compatible con archivos
+anteriores), del tiempo efectivo y de `extend`: transacción sobre un único registro,
+nuevo tramo, misma identidad, sin contar espera ni reabrir tramos sincronizados.
+Infrastructure conserva deadline en el codec; AppShell pulsa también en pausa cuando
+existe un límite. DesktopComposition conecta el conflicto de inicio y ampliación;
+ningún módulo de presentación escribe directamente persistencia o EventKit.
+Las pruebas del dueño cubren reinicio/rollback/límite; CalendarUI y SessionUI capturan
+las superficies en ventanas ocultas y Desktop comprueba el recorrido compuesto.
+
+CalendarUI posee la selección y el panel contextual, separados del documento
+desplazable. CalendarContextPanel reutiliza las acciones existentes y captura la
+ocurrencia mostrada; CalendarPopover comparte movimiento con CalendarEditor usando
+QuartzCore del sistema. El modelo de posición y la identidad de la acción cambian
+inmediatamente; un contador invalida cierres animados anteriores. No se añaden
+puertos públicos, persistencia ni escrituras del proveedor desde la presentación.

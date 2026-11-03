@@ -9,6 +9,7 @@ final class CalendarStyle {
     var muted: NSColor { dark ? NSColor(srgbRed: 170/255, green: 170/255, blue: 170/255, alpha: 1) : NSColor(srgbRed: 97/255, green: 97/255, blue: 97/255, alpha: 1) }
     var line: NSColor { gray(dark ? 51/255 : 230/255) }
     var soft: NSColor { gray(dark ? 29/255 : 239/255) }
+    var popoverLine: NSColor { gray(dark ? 0.55 : 0.5) }
     var success: NSColor { dark ? NSColor(red: 0.83, green: 0.96, blue: 0.60, alpha: 1) : NSColor(red: 0.18, green: 0.30, blue: 0.06, alpha: 1) }
     func text(_ text: String, in rect: NSRect, size: CGFloat = 12, color: NSColor? = nil, weight: NSFont.Weight = .regular, centered: Bool = false, wrap: Bool = false) {
         let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = wrap ? .byWordWrapping : .byTruncatingTail
@@ -19,18 +20,24 @@ final class CalendarStyle {
 }
 final class CalendarButton: NSButton {
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
-    var style = CalendarStyle(dark: false), emphasized = false, plain = false, completed = false, alignLeading = false
+    var style = CalendarStyle(dark: false), emphasized = false, plain = false, completed = false, alignLeading = false, wrapsTitle = false
     var handler: () -> Void = {}
     init(_ title: String, action: @escaping () -> Void) {
         super.init(frame: .zero); self.title = title; handler = action
         isBordered = false; target = self; self.action = #selector(invoke)
-        focusRingType = .exterior; setAccessibilityLabel(title)
+        focusRingType = .none; setAccessibilityLabel(title)
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { guard isEnabled else { return }; handler() }
+    func wrappedHeight(width: CGFloat) -> CGFloat {
+        let height = (title as NSString).boundingRect(with: NSSize(width: max(1, width-20), height: 1000), options: .usesLineFragmentOrigin,
+            attributes: [.font: NSFont.systemFont(ofSize: 12)]).height
+        return max(34, min(51, ceil(height))+14)
+    }
     override func draw(_ dirtyRect: NSRect) {
         if !plain {
-            let path = NSBezierPath(roundedRect: bounds, xRadius: bounds.height/2, yRadius: bounds.height/2)
+            let radius = wrapsTitle ? 8 : bounds.height/2
+            let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
             if emphasized { style.foreground.setFill();path.fill() }
             else if completed { NSColor(red:0.83,green:0.96,blue:0.60,alpha:1).setFill(); path.fill() }
             else {
@@ -43,10 +50,17 @@ final class CalendarButton: NSButton {
             style.foreground.withAlphaComponent(0.10).setFill()
             NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
         }
-        style.text(title, in: NSRect(x: 5, y: (bounds.height - 16)/2, width: bounds.width-10, height: 17),
-            color: completed ? NSColor(red:0.14,green:0.22,blue:0.05,alpha:1) : isEnabled ? (emphasized ? style.background : style.foreground) : style.muted, centered: !alignLeading)
+        let color = completed ? NSColor(red:0.14,green:0.22,blue:0.05,alpha:1) : isEnabled ? (emphasized ? style.background : style.foreground) : style.muted
+        if wrapsTitle {
+            let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byWordWrapping
+            (title as NSString).draw(with: bounds.insetBy(dx: 10, dy: 7), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: color, .paragraphStyle: paragraph])
+        } else {
+            style.text(title, in: NSRect(x: 5, y: (bounds.height - 16)/2, width: bounds.width-10, height: 17), color: color, centered: !alignLeading)
+        }
         if window?.firstResponder === self {
-            style.foreground.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 12, yRadius: 12)
+            color.setStroke(); let radius: CGFloat = wrapsTitle ? 6 : 12
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: radius, yRadius: radius)
             ring.lineWidth = 2; ring.stroke()
         }
     }

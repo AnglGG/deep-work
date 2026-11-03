@@ -4,6 +4,7 @@ public struct CalendarPlan: Sendable {
     public let key: String, event: CalendarEvent, current: CalendarEvent?
     public let priority: Bool, expectation: String, outcome: String?
     public let elapsedMs: Double, changedExternally: Bool
+    public let isOpen: Bool
 }
 extension CalendarController {
     public func updatePlan(_ event: CalendarEvent, priority: Bool? = nil, expectation: String? = nil,
@@ -34,15 +35,22 @@ extension CalendarController {
         let range = range ?? self.range
         let currentEvents = Dictionary(schedule.events.filter { !$0.isSegment && CalendarDates.valid($0) }.map { ($0.planKey, $0) }, uniquingKeysWith: { a,_ in a })
         var events = currentEvents
+        func presentation(_ original: CalendarEvent) -> CalendarEvent {
+            guard let start = CalendarDates.parse(original.start), let end = CalendarDates.parse(original.end) else { return original }
+            return end > range.start && start < range.end ? original : (currentEvents[original.planKey] ?? original)
+        }
         for value in settings.plans.values {
-            if let raw = value.object["event"], let event = try? decoded(raw, as: CalendarEvent.self), events[event.planKey] == nil { events[event.planKey] = event }
+            if let raw = value.object["event"], let event = try? decoded(raw, as: CalendarEvent.self) { events[event.planKey] = presentation(event) }
         }
         let records = reading.records() + (reading.snapshot().active.map { [$0] } ?? [])
         var elapsed: [String: Double] = [:]
+        var finished = Set<String>(), open = Set<String>()
+        let snapshot = reading.snapshot()
         for record in records.reversed() {
             guard let raw = record.calendarSync?.values["plannedEvent"], let event = try? eventValue(raw) else { continue }
-            if elapsed[event.planKey] == nil { events[event.planKey] = event }
-            elapsed[event.planKey, default: 0] += record.elapsedMs
+            if elapsed[event.planKey] == nil && settings.plans[event.planKey]?.object["event"] == nil { events[event.planKey] = presentation(event) }
+            elapsed[event.planKey, default: 0] += record.id == snapshot.active?.id ? snapshot.elapsedMs : record.elapsedMs
+            if record.phase == "finished" { finished.insert(event.planKey) } else { open.insert(event.planKey) }
         }
         return events.values.compactMap { event in
             guard CalendarDates.valid(event), settings.visibleIDs.contains(event.calendarID), workKind(event) != "hidden",
@@ -51,8 +59,8 @@ extension CalendarController {
             let current = currentEvents[event.planKey]
             let changed = current.map { [$0.title, $0.start, $0.end] != [event.title, event.start, event.end] } ?? false
             return CalendarPlan(key: event.planKey, event: event, current: current, priority: value["priority"] == .bool(true),
-                expectation: value["expectation"]?.string ?? "", outcome: value["outcome"]?.string,
-                elapsedMs: elapsed[event.planKey] ?? 0, changedExternally: changed)
+                expectation: value["expectation"]?.string ?? "", outcome: (value["reviewedAt"] != nil || value["outcome"]?.string != nil) ? value["outcome"]?.string : (finished.contains(event.planKey) && !open.contains(event.planKey) ? "complete" : nil),
+                elapsedMs: elapsed[event.planKey] ?? 0, changedExternally: changed, isOpen: open.contains(event.planKey))
         }.sorted { $0.event.start < $1.event.start }
     }
     public var priorityProgress: (completed: Int, total: Int) {

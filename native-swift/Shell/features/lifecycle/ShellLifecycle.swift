@@ -11,7 +11,7 @@ extension ShellHost {
     }
     func reconcilePulse() {
         guard running else { return }
-        let needed = reading.snapshot().active?.phase == "running" || audioNeedsPulse || noticeDeadline != nil || completionDeadline != nil || slots.session.needsPulse()
+        let needed = reading.snapshot().active?.deadline != nil || reading.snapshot().active?.phase == "running" || audioNeedsPulse || noticeDeadline != nil || completionDeadline != nil || slots.session.needsPulse()
         if needed && pulseSource == nil {
             let source = factories.pulse(); pulseSource = source
             source.start { [weak self] in self?.pulse() }
@@ -25,7 +25,7 @@ extension ShellHost {
         guard !pulsing else { return }
         pulsing = true; defer { pulsing = false }
         do {
-            if reading.snapshot().active?.phase == "running" {
+            if reading.snapshot().active?.phase == "running" || reading.snapshot().active?.deadline != nil {
                 try commands.tick()
                 if checkpointOnPulse && clock.now - lastCheckpoint >= 15000 {
                     try commands.checkpoint(); lastCheckpoint = clock.now

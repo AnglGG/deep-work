@@ -6,6 +6,7 @@ try FileManager.default.createDirectory(at: root, withIntermediateDirectories: t
 let checks = Checks()
 var errorText = ""
 do {
+    try extensionChecks(root, checks)
     try boundaryChecks(root, checks)
     try historyChecks(root, checks)
     try metadataChecks(root, checks)

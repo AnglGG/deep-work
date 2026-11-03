@@ -7,7 +7,9 @@ public struct CalendarSegmentEntry: Equatable, Sendable {
     public let elapsedMs: Double, open: Bool, pending: Bool, accepted: Bool, version: String
 }
 extension CalendarController {
-    public var segments: [CalendarSegmentEntry] {
+    public var segments: [CalendarSegmentEntry] { segmentEntries(plans: plans()) }
+    public func segmentEntries(plans: [CalendarPlan]) -> [CalendarSegmentEntry] {
+        let outcomes = Dictionary(plans.map { ($0.key, $0.outcome == "complete") }, uniquingKeysWith: { a, _ in a })
         let records = reading.records() + (reading.snapshot().active.map { [$0] } ?? [])
         return records.flatMap { record in
             (record.segments ?? []).enumerated().compactMap { index, segment in
@@ -29,7 +31,7 @@ extension CalendarController {
                 event.url = "deepwork://session/\(record.id)/\(index+1)"
                 let version = String(decoding: try! JSONEncoder().encode([segment.start, segment.end ?? "", String(segment.elapsedMs), record.objective]), as: UTF8.self)
                 return CalendarSegmentEntry(kind: record.kind, plannedKey: planned?.planKey, source: record.source, sessionID: record.id, index: index, event: event,
-                    completed: planned.flatMap { settings.plans[$0.planKey]?.object["outcome"]?.string } == "complete", elapsedMs: segment.elapsedMs,
+                    completed: planned.flatMap { outcomes[$0.planKey] } == true, elapsedMs: segment.elapsedMs,
                     open: segment.end == nil, pending: pending, accepted: accepted, version: version)
             }
         }

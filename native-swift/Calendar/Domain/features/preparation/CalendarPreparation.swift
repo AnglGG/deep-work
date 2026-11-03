@@ -3,16 +3,19 @@ import Foundation
 extension CalendarController {
     public func plannedMinutes(_ event: CalendarEvent, now: Date? = nil) -> Int? {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), CalendarDates.valid(event) else { return nil }
-        let minutes = end.timeIntervalSince(max(now ?? clock(), start)) / 60
+        let minutes = end.timeIntervalSince(start) / 60
         return minutes > 0 && minutes <= 1440 ? max(1, Int(ceil(minutes))) : nil
     }
     public var preparedEvent: CalendarEvent? {
         if reading.snapshot().active != nil { return lastPreparation }
+        let now = clock()
+        let outcomes = Dictionary(plans(in: CalendarRange(start: now, end: now.addingTimeInterval(2 * 86400))).map { ($0.key, $0.outcome) }, uniquingKeysWith: { a, _ in a })
         let candidate = upcoming.events.first { event in
-            let outcome = settings.plans[event.planKey]?.object["outcome"]?.string
+            let outcome = outcomes[event.planKey] ?? nil
             return !event.isSegment && eventKind(event) == "focus" && !dismissed.contains(event.occurrenceKey)
                 && outcome != "complete" && outcome != "missed"
                 && (CalendarDates.parse(event.start) ?? .distantFuture) <= clock().addingTimeInterval(600)
+                && (CalendarDates.parse(event.end) ?? .distantPast) > clock()
                 && plannedMinutes(event) != nil
         }
         lastPreparation = candidate; return lastPreparation
@@ -33,7 +36,7 @@ extension CalendarController {
         if preparedKey != nil { preparedKey = nil; return current == preparedTitle ? previousObjective : current }
         return current
     }
-    public func prepareStart(_ expected: CalendarEvent, fromSchedule: Bool = false) throws -> PreparedCalendarStart {
+    public func prepareStart(_ expected: CalendarEvent, fromSchedule: Bool = false, minutes chosen: Int? = nil, until limit: CalendarEvent? = nil, objective: String? = nil) throws -> PreparedCalendarStart {
         guard reading.snapshot().active == nil else { throw CalendarFailure.invalid("Termina la sesión actual para empezar otro bloque.") }
         if fromSchedule { refreshSchedule() } else { refreshUpcoming() }
         let source = fromSchedule ? schedule : upcoming
@@ -42,10 +45,18 @@ extension CalendarController {
                 == [expected.eventID, expected.externalID, expected.calendarID, expected.title, expected.start, expected.end, expected.notes],
               eventKind(current) != nil else { throw CalendarFailure.conflict("El evento ha cambiado. Revísalo antes de empezar.") }
         let config = reading.snapshot().configuration
-        let minutes = detached == current.occurrenceKey && !fromSchedule ? config.minutes
-            : plannedMinutes(current) ?? (fromSchedule ? plannedMinutes(current, now: CalendarDates.parse(current.start)) : nil)
-        guard let minutes else { throw CalendarFailure.invalid("El bloque ya no tiene tiempo disponible.") }
-        return PreparedCalendarStart(minutes: minutes, kind: workKind(current), plannedEvent: current)
+        let minutes = chosen ?? (detached == current.occurrenceKey && !fromSchedule ? config.minutes : plannedMinutes(current))
+        guard let minutes, (1...1440).contains(minutes) else { throw CalendarFailure.invalid("El bloque ya no tiene tiempo disponible.") }
+        if let limit {
+            refreshUpcoming()
+            guard upcoming.status == "ready", upcoming.events.contains(limit), nextConflict(minutes: minutes + 1, excluding: current)?.occurrenceKey == limit.occurrenceKey, let start = CalendarDates.parse(limit.start), start > clock() else {
+                throw CalendarFailure.conflict("La siguiente tarea ha cambiado. Revisa el horario.")
+            }
+            let adjusted = max(1, Int(ceil(start.timeIntervalSince(clock()) / 60)))
+            guard adjusted <= minutes else { throw CalendarFailure.conflict("El límite ya no encaja en la duración elegida.") }
+            return PreparedCalendarStart(minutes: adjusted, kind: workKind(current), plannedEvent: current, limitEvent: limit, objective: objective ?? current.title)
+        }
+        return PreparedCalendarStart(minutes: minutes, kind: workKind(current), plannedEvent: current, limitEvent: nil, objective: objective ?? current.title)
     }
     @inline(never) public var durationMinutes: Int { reading.snapshot().configuration.minutes }
     public func followingStart(minutes: Int) -> Date {

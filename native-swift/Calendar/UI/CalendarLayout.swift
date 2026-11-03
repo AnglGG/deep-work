@@ -2,7 +2,7 @@ import AppKit
 
 extension CalendarScreen {
     var top: CGFloat { bounds.height < 580 ? 54 : 64 }
-    var footer: CGFloat { (bounds.height < 580 ? 48 : 56) + (reservesCompletionBand ? 32 : 0) }
+    var footer: CGFloat { (bounds.height < 580 ? 84 : 92) + (reservesCompletionBand ? 32 : 0) }
     var hasConflict: Bool { controller.conflict != nil || !controller.syncConflicts.isEmpty }
     var contextualMessage: String {
         if !feedback.isEmpty { return feedback }
@@ -35,7 +35,17 @@ extension CalendarScreen {
         sticky.frame = NSRect(x:scroll.frame.minX,y:scroll.frame.minY,width:scroll.frame.width,height:timeline.header)
         sticky.allDay.frame = NSRect(x:CalendarGeometry.gutter,y:28,width:sticky.bounds.width-CalendarGeometry.gutter,height:sticky.allDay.preferredHeight)
         sticky.needsDisplay = true
+        buttons["summary"]?.frame = NSRect(x: gridLeft, y: bounds.height-footer+8, width: 148, height: 28)
+        buttons["summary"]?.title = daySummary == nil ? "Resumen del día" : "Volver al calendario"
+        scroll.isHidden = daySummary != nil; sticky.isHidden = daySummary != nil
+        if let daySummary {
+            summaryScroll.frame = scroll.frame
+            daySummary.frame.size.width = summaryScroll.contentSize.width
+            daySummary.reload()
+        }
         layoutEditor()
+        layoutContextPanel()
+        if let startChoice { startChoice.frame = NSRect(x: bounds.midX-170, y: max(top, bounds.midY-160), width: 340, height: 320) }
         chooser?.frame = NSRect(x:(bounds.width-320)/2,y:top+8,width:320,height:min(380,bounds.height-top-footer-16))
     }
     override public func draw(_ dirtyRect: NSRect) {
@@ -46,6 +56,6 @@ extension CalendarScreen {
         style.text(contextualMessage,in:NSRect(x:gridLeft,y:titleY+headerRows+32,width:gridWidth-(controller.canUndo ? 92:0),height:26),size:11,color:style.muted)
         if let conflict = controller.conflict?.message ?? controller.syncConflicts.first?.message { style.text(conflict,in:NSRect(x:gridLeft,y:scroll.frame.minY-76,width:gridWidth,height:26),size:11) }
         style.line.setFill(); NSRect(x:gridLeft,y:scroll.frame.minY,width:gridWidth,height:1).fill()
-        NSRect(x:gridLeft+CalendarGeometry.gutter,y:scroll.frame.minY,width:1,height:scroll.frame.height).fill()
+        if daySummary == nil { NSRect(x:gridLeft+CalendarGeometry.gutter,y:scroll.frame.minY,width:1,height:scroll.frame.height).fill() }
     }
 }

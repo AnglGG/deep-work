@@ -5,6 +5,7 @@ import AppShell
 @MainActor public final class DesktopLaunch: NSObject, NSApplicationDelegate {
     public let application: DesktopApplication
     public let window: ShellWindowController
+    public var historyMailbox: LocalHistoryMailbox?
     public init(application: DesktopApplication, presentationAllowed: Bool = false, defaults: UserDefaults? = nil) {
         self.application = application
         window = ShellWindowController(host: application.shell,
@@ -14,11 +15,13 @@ import AppShell
     }
     public func applicationDidFinishLaunching(_ notification: Notification) {
         do { try application.start() } catch { application.shell.notify(error.localizedDescription) }
+        do { try historyMailbox?.start() } catch { application.shell.notify("Control local de historial no disponible.") }
         NSApp.mainMenu = application.shell.makeMenu()
         window.show()
     }
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { window.shouldTerminate() }
+    public func applicationWillTerminate(_ notification: Notification) { historyMailbox?.stop() }
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         window.reopen(); return true
     }

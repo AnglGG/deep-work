@@ -29,6 +29,7 @@ extension SessionScreen {
             dial.endEditing()
             guard configure(minutes: minutes) else { return }
         }
+        if preparationSource != nil, onPreparedStartConflict?(objective.stringValue) == true { return }
         perform {
             if let source = preparationSource {
                 guard let plan = try source.revalidate(), let preparedCommands else {
@@ -36,7 +37,7 @@ extension SessionScreen {
                 }
                 try preparedCommands.startPrepared(PreparedSession(minutes: plan.minutes, kind: plan.kind,
                     objective: objective.stringValue == preparedPreview?.objective ? plan.objective : objective.stringValue,
-                    metadata: plan.metadata))
+                    metadata: plan.metadata, deadline: plan.deadline))
             } else { try commands.start(objective: objective.stringValue) }
             preparedPreview = nil
             completionID = nil
@@ -48,6 +49,15 @@ extension SessionScreen {
         objective.stringValue = ""
         completionID = reading.records().first?.id
         completionExpires = presentationNow().addingTimeInterval(8)
+        if let record = reading.records().first, record.mode == "timer",
+           record.elapsedMs >= record.targetMs || record.deadline.map({ $0 <= presentationNow().timeIntervalSince1970 * 1000 }) == true {
+            extensionView.recordID = record.id
+            extensionView.detail.stringValue = record.objective + "\nTrabajo guardado. El reloj está detenido."
+            extensionView.warning.stringValue = ""; extensionView.confirmedWarning = ""
+            extensionView.minutes.isHidden = true; extensionView.confirm.isHidden = true
+            extensionView.isHidden = false
+            window?.makeFirstResponder(extensionView.done)
+        }
         message = "Guardado"
     }
 }

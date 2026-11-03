@@ -3,6 +3,7 @@ import DesktopComposition
 import NativeApp
 import AppShell
 import Sessions
+@testable import SessionUI
 
 @MainActor func desktopChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     for compact in [false, true] {
@@ -21,6 +22,7 @@ import Sessions
             app.shell.chooseAppearance(dark ? .dark : .light)
             let name = (dark ? "dark" : "light") + (compact ? "-420" : "-560")
             try snapshot(app.shell.view, root.appendingPathComponent(name + "-session.png"))
+            app.session.selectDuration(minutes: 25)
             find("Empezar    ⌘ ↵", in: app.session)!.performClick(nil)
             try check("Native start through hosted control", runtime.sessions.snapshot().active?.phase == "running")
             try check("One Shell timer starts", pulse.starts >= 1 && pulse.action != nil)
@@ -47,9 +49,10 @@ import Sessions
             try check("Escape closes overlay and restores local focus", !app.shell.view.soundPresented && window.window.firstResponder === find("♪ Música      ⌄", in: app.shell.view))
             app.session.selectDuration(minutes: 1); app.session.beginSession()
             clock.now += 61000; pulse.action?()
-            try check("Single pulse automatically closes and updates note/toast", runtime.sessions.snapshot().active == nil && find("Editar sesión", in: app.session)?.isHidden == false)
+            try check("Single pulse automatically closes and updates note/toast", runtime.sessions.snapshot().active == nil && !app.session.extensionView.isHidden)
             clock.now += 9000; pulse.action?()
-            try check("Presentation pulse expires toast and releases timer", find("Editar sesión", in: app.session)?.isHidden == true && pulse.action == nil)
+            try check("Presentation pulse expires toast while extension remains idle", app.session.completionID == nil && pulse.action == nil && !app.session.extensionView.isHidden)
+            app.session.extensionView.done.performClick(nil)
         }
         app.shell.stop()
         try check("Hidden fixture never presents a window", !window.window.isVisible)

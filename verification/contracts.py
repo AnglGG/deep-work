@@ -55,6 +55,7 @@ SURFACES = swift_contracts.SURFACES + [
     ('scripts/tests/*', 'verification', ['unit'], ['unit'], []),
     ('web/*/tests/*', 'verification', ['unit'], ['unit'], []),
     ("native-entry/*", "composition", ["unit", "swift-desktop"], "all", ["swift-desktop"]),
+    ('scripts/deep-work-history.py', 'swift-desktopcomposition', ['unit', 'swift-desktop'], 'all', ['swift-desktop']),
     ('web/calendar/schedule*', 'calendar', ['unit', 'calendar-ui'], ['calendar', 'calendar-planning', 'core'], ['calendar-appearance']),
     ('web/session/segment-actions.js', 'session', ['unit', 'calendar-ui', 'session-ui'], ['calendar', 'core', 'calendar-planning'], ['calendar-appearance']),
     ('web/sound/youtube-library.css', 'sound', ['unit', 'youtube-library'], ['youtube'], ['youtube-appearance', 'motion']),

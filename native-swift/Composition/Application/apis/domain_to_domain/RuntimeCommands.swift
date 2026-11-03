@@ -34,9 +34,18 @@ public final class RuntimeCommands: SessionCommands, SessionCompletionCommands, 
         if before != owner.snapshot().active { changed() }
         if before != nil && owner.snapshot().active == nil { sound(.finish) }
     }
+    public func extend(recordID: String, minutes: Int) throws {
+        try owner.extend(recordID: recordID, minutes: minutes)
+        changed()
+        sound(.prepare)
+        if owner.snapshot().active?.audioPaused != true { sound(.play) }
+    }
     public func undoFinish(recordID: String) throws { try commit { try owner.undoFinish(recordID: recordID) } }
     public func updateNote(recordID: String, note: String) throws {
         try commit { try owner.updateNote(recordID: recordID, note: note) }
+    }
+    public func editActive(recordID: String, objective: String, kind: String, note: String) throws {
+        try commit { try owner.editActive(recordID: recordID, objective: objective, kind: kind, note: note) }
     }
     public func suspend() throws {
         guard let lifecycle = sessionLifecycle(for: owner) else { throw SessionFailure.invalidTransition }

@@ -17,7 +17,7 @@ final class CalendarTimeline: NSView {
         var planned=plans.map(\.event)
         planned += controller.schedule.events.filter { event in !event.isSegment && !planned.contains(where:{$0.planKey==event.planKey}) }
         planned.removeAll { $0.allDay }
-        let actual=controller.segments
+        let actual=controller.segmentEntries(plans: plans)
         for day in 0..<(controller.week ? 7:1) {
             let date=Calendar.current.date(byAdding:.day,value:day,to:controller.range.start)!
             let end=Calendar.current.date(byAdding:.day,value:1,to:date)!

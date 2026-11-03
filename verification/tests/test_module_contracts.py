@@ -73,5 +73,11 @@ class ModuleContractTests(unittest.TestCase):
             self.assertIn('unit', quick)
             self.assertTrue(set(quick) <= QUICK_GROUPS)
 
+    def test_local_control_client_is_owned_by_desktop_and_keeps_broad_integration(self):
+        path = 'scripts/deep-work-history.py'
+        self.assertEqual(surface_contract(path)['owner'], 'swift-desktopcomposition')
+        self.assertIn('swift-desktop', feedback_groups([path]))
+        self.assertEqual(affected_groups([path]), list(GROUPS))
+
 
 if __name__ == '__main__': unittest.main()

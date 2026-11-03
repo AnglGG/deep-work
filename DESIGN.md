@@ -701,3 +701,42 @@ En la ventana, Añadir revela el campo dentro del scroll; un guardado correcto
 cierra ese campo y muestra/enfoca la entrada nueva. Error conserva el borrador.
 Reloj, tipo y sesión siguen independientes. Fuente: controles y renders AppKit
 vigentes y petición explícita del usuario; sin nueva dirección visual.
+
+## Ejecutar y revisar el plan — 03/11/2026
+
+Dirección aprobada por Ángel en la conversación de integración del calendario:
+se conservan las dos columnas y la identidad AppKit monocroma. Un clic selecciona
+el bloque y resalta su correspondencia. Clic, Intro o Espacio abren un panel
+flotante anclado al bloque con horario, `Empezar «nombre»` y «Editar bloque»;
+Realizado ofrece «Editar trabajo». Doble clic abre directamente el editor. Realizado
+prioriza el nombre y conserva horas y minutos efectivos. Resumen del día ocupa la
+misma zona desplazable y permite corregir resultados y vínculos sin alterar tiempo.
+
+Se reutilizan CalendarButton, SessionButton, los controles nativos y sus estilos.
+CalendarStartChoice protege una decisión de duración; CalendarDaySummary presenta
+la revisión; SessionExtensionView permite continuar trabajo ya guardado. Son piezas
+de presentación sin dueño de persistencia. No hay nueva dependencia ni rediseño.
+La elección ante solape mantiene el plan y explica que el límite incluye pausas.
+La ampliación informa de coincidencias y espera una segunda acción para confirmarlas.
+La espera queda fuera del reloj. Listo conserva el cierre; no hay pregunta de
+cumplimiento obligatoria. Ventanas compacta 420×520 y normal 560×660, más 740 pt;
+no se declara soporte móvil para esta app macOS. Fuente: captura del usuario,
+patrones existentes y acuerdos del plan; no se han añadido referencias externas.
+
+Refinamiento aprobado: `build/ux-ui-context-panel-20261103/prototype.html`.
+El panel queda fuera de la rejilla desplazable, se coloca junto al bloque y cambia
+de lado según el espacio disponible. Puede ocupar la cabecera del calendario en
+compacto cuando está libre; los avisos, conflictos y Deshacer reservan la cabecera
+y sus acciones. Respeta la navegación de Shell y el pie. CalendarButton utiliza
+solo su foco monocromo, con color inverso en acciones enfatizadas, sin el segundo
+contorno de AppKit. Seleccionar, editar y cerrar
+conserva el desplazamiento. Escape/Cerrar devuelve el foco al bloque; un clic fuera
+cierra el detalle, pero no descarta el formulario. Una acción obsoleta no inicia
+otra selección. Se reutilizan CalendarButton y el editor; CalendarContextPanel
+añade solo presentación. El nombre completo sigue disponible en accesibilidad y
+tooltip si debe truncarse. El contenido desborda verticalmente dentro del panel.
+CalendarPopover comparte entrada de 220 ms, cambio de posición de 180 ms y salida
+de 100 ms mediante opacidad y 8 pt de desplazamiento. Reducir movimiento conserva
+solo una transición de opacidad de 80 ms. La salida fija el estado transparente
+antes de animar: un retraso de limpieza no puede volver a mostrar el panel.
+No se anima ni desplaza la rejilla.

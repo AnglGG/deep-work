@@ -14,6 +14,8 @@ func videoFocusChecks(_ screen: CalendarScreen, _ window: NSWindow, _ checks: Ch
             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
     }
     target?.mouseDown(with: event(.leftMouseDown)); target?.mouseUp(with: event(.leftMouseUp))
+    try checks.check("Single click selects without opening editor", screen.selected?.eventID == node.event.eventID && screen.editor == nil)
+    screen.buttons["edit-plan"]!.performClick(nil)
     screen.layoutSubtreeIfNeeded()
     let editor = screen.editor!
     try checks.check("Card text click opens real editable title", editor.title.isEditable && editor.title.isSelectable)

@@ -1,7 +1,7 @@
 {
   "name": "DesktopComposition",
   "owner": "integrator",
-  "state": "native app surfaces and ordered domain connections",
+  "state": "native app surfaces, local same-user control mailbox and ordered domain connections",
   "api": "apis/domain_to_domain",
   "consumers": [
     "verification"

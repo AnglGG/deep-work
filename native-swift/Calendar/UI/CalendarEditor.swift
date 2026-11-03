@@ -1,6 +1,6 @@
 import AppKit
 
-final class CalendarEditor: NSView, NSTextFieldDelegate {
+final class CalendarEditor: CalendarPopover, NSTextFieldDelegate {
     weak var screen: CalendarScreen?
     var event: CalendarEvent?
     let manual: Bool, registrationID = UUID().uuidString
@@ -11,6 +11,7 @@ final class CalendarEditor: NSView, NSTextFieldDelegate {
     var controls: [CalendarButton] = []
     let viewport = NSScrollView(), body = CalendarEditorBody()
     var labels: [NSTextField] = []
+    var initialOutcomeIndex = 0
     var message = "", deleting = false, followsInterval = true, externalSaved = false
     override var isFlipped: Bool { true }
     init(screen: CalendarScreen, event: CalendarEvent?, draft: CalendarEvent?, manual: Bool = false) {
@@ -38,6 +39,7 @@ final class CalendarEditor: NSView, NSTextFieldDelegate {
         if let event {
             let plan = screen.controller.plans().first { $0.key == event.planKey }
             outcome.selectItem(at: ["", "complete", "partial", "missed"].firstIndex(of:plan?.outcome ?? "") ?? 0)
+            initialOutcomeIndex = outcome.indexOfSelectedItem
             expectation.stringValue = plan?.expectation ?? ""; priority.state = plan?.priority == true ? .on:.off
             kind.selectItem(at: ["deep","shallow","personal","hidden"].firstIndex(of:screen.controller.workKind(event)) ?? 0)
         }

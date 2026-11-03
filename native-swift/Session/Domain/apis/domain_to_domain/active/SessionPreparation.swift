@@ -6,7 +6,9 @@ public struct PreparedSession: Sendable {
     public let kind: String
     public let objective: String
     public let metadata: CalendarSyncFields
-    public init(minutes: Int, kind: String, objective: String, metadata: CalendarSyncFields) {
+    public let deadline: Double?
+    public init(minutes: Int, kind: String, objective: String, metadata: CalendarSyncFields, deadline: Double? = nil) {
+        self.deadline = deadline
         self.minutes = minutes
         self.kind = kind
         self.objective = objective

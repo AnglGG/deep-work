@@ -14,7 +14,11 @@ do {
         checks.append(["name": name, "passed": passed])
         if !passed { throw NSError(domain: name, code: 1) }
         }
+        try calendarExecutionChecks(root.appendingPathComponent("calendar-execution"), check)
+        try calendarContextStartChecks(root.appendingPathComponent("calendar-context"), check)
+        try backgroundRefreshChecks(root.appendingPathComponent("background-refresh"), check)
         try calendarLatencyChecks(root.appendingPathComponent("calendar-latency"), check)
+        try historyMailboxChecks(root.appendingPathComponent("history-mailbox"), check)
         try latencyChecks(root.appendingPathComponent("latency"), check)
         if !CommandLine.arguments.contains("--latency-only") {
             try activeMusicChecks(root.appendingPathComponent("active-music"), check)

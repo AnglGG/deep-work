@@ -21,8 +21,9 @@ import Sessions
         NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:2,windowNumber:node.window!.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:1)!
     }
     target?.mouseDown(with:mouse(.leftMouseDown)); target?.mouseUp(with:mouse(.leftMouseUp))
-    let editor = app.calendar.editor!; app.shell.view.layoutSubtreeIfNeeded()
-    clickLocally(editor.controls[3])
+    try check("Calendar selection exposes start without an editor", app.calendar.editor == nil && app.calendar.selected?.eventID == plan.eventID)
+    app.shell.view.layoutSubtreeIfNeeded()
+    clickLocally(app.calendar.buttons["start-plan"]!)
     try check("Calendar detail starts one linked shallow session and opens Session", app.shell.destination == .session && runtime.sessions.snapshot().active?.kind == "shallow" && runtime.sessions.snapshot().active?.targetMs == 1800000)
     try check("Chosen start keeps original plan unchanged", service.events.contains { $0.eventID == plan.eventID && $0.start == a && $0.end == b && $0.title == "Chosen block" })
     app.shell.navigate(.calendar); app.calendar.registerWork()

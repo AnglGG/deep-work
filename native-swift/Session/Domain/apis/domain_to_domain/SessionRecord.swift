@@ -12,12 +12,13 @@ public struct SessionSegment: Codable, Equatable, Sendable {
 }
 
 public struct SessionRecord: Codable, Equatable, Sendable {
+    public internal(set) var deadline: Double? = nil
     public internal(set) var source: String? = nil
     private enum CodingKeys: String, CodingKey {
         case source = "deepWorkRegistrationSource"
         case compatibilityPayload, id, objective, kind, mode, targetMs, elapsedMs, checkpointAt, segments
         case since, startedAt, phase, audioPaused, endedAt, reviewDraft, result, quality, interruptions
-        case segmentBoundary, calendarSync
+        case segmentBoundary, calendarSync, deadline
     }
     // UTF-8 JSON object of legacy extras; nil means empty. Data is a value, never shared mutable JSON.
     public internal(set) var compatibilityPayload: Data? = nil

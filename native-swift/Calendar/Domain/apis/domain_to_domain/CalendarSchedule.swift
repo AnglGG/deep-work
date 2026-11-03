@@ -23,6 +23,7 @@ extension CalendarController {
         try validateScope(scope); try validateEditable(expected)
         var fields = expected; fields.title = title; fields.start = start; fields.end = end
         try validateFields(fields)
+        if start != expected.start || end != expected.end { try updatePlan(expected) }
         do {
             let saved = try service.save(fields, replacing: expected)
             undoReceipt = CalendarUndo(before: expected, after: saved); conflict = nil; refreshSchedule(); return saved

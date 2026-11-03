@@ -27,6 +27,9 @@ public enum DesktopProduction {
         application.shell.notchEnabled = { preferences.notchEnabled }
         application.shell.toggleNotch = { notch?.setEnabled(!preferences.notchEnabled) }
         let launch = DesktopLaunch(application: application, presentationAllowed: true, defaults: defaults)
+        let controlDirectory = directory.deletingLastPathComponent().appendingPathComponent("Deep Work Control", isDirectory: true)
+        launch.historyMailbox = LocalHistoryMailbox(directory: controlDirectory, runtime: runtime)
+        launch.historyMailbox?.notchDiagnostics = { notch?.diagnostics }
         export.window = launch.window.window
         export.failed = { [weak application] in application?.shell.notify($0.localizedDescription) }
         let actions = ShellSystemActions(host: application.shell, window: { [weak launch] in launch?.window.window },

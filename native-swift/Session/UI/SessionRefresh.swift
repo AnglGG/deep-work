@@ -5,6 +5,10 @@ extension SessionScreen {
         let previousMode = dial.stopwatch
         let previousKind = buttons["deep"]?.selected
         let state = reading.snapshot()
+        if let editingActiveID, editingActiveID != state.active?.id {
+            activeEditor.save.isEnabled = false
+            activeEditor.error.stringValue = "La sesión terminó. Copia el texto antes de cerrar."
+        }
         if observedActiveID != state.active?.id {
             needsLayout = true
             if state.active == nil, let focused = window?.firstResponder as? NSView,
@@ -51,6 +55,7 @@ extension SessionScreen {
             button.dark = dark
             if ["start", "pause", "finish"].contains(key) {
                 button.isHidden = key == "start" ? state.active != nil : state.active == nil
+                button.isEnabled = true
             } else { button.isEnabled = state.active == nil && (preview == nil || onDurationChange != nil) }
             if ["timer", "stopwatch", "25", "50", "90", "edit"].contains(key) { button.isHidden = state.active != nil || (dial.stopwatch && ["25", "50", "90", "edit"].contains(key)) }
             if ["deep", "shallow"].contains(key), onPreparedKindChange != nil { button.isEnabled = state.active == nil }
@@ -59,6 +64,15 @@ extension SessionScreen {
         buttons["start"]?.title = preview == nil ? "Empezar    ⌘ ↵" : "Empezar bloque    ⌘ ↵"
         buttons["start"]?.setAccessibilityLabel(preview == nil ? "Empezar sesión" : "Empezar bloque del calendario")
         refreshCompletion()
+        buttons["edit-active"]?.isHidden = state.active == nil || !activeEditor.isHidden
+        buttons["edit-active"]?.isEnabled = state.active != nil
+        if !activeEditor.isHidden {
+            for key in ["start", "pause", "finish"] { buttons[key]?.isEnabled = false }
+        }
+        activeEditor.dark = dark
+        if state.active != nil { extensionView.isHidden = true }
+        extensionView.applyAppearance(dark)
+        if !extensionView.isHidden { for button in buttons.values { button.isEnabled = false } }
         buttons["pause"]?.title = dial.paused ? "Continuar" : "Pausar"
         buttons["pause"]?.setAccessibilityLabel(dial.paused ? "Continuar sesión" : "Pausar sesión")
         buttons["timer"]?.selected = !dial.stopwatch
@@ -68,6 +82,11 @@ extension SessionScreen {
         buttons["deep"]?.isHidden = state.active != nil
         buttons["shallow"]?.isHidden = state.active != nil
         positionModeHighlight(animated: previousMode != dial.stopwatch || previousKind != buttons["deep"]?.selected)
+        dial.isHidden = !extensionView.isHidden
+        if !extensionView.isHidden {
+            objective.isHidden = true; modeHighlight.isHidden = true; kindHighlight.isHidden = true
+            for button in buttons.values { button.isHidden = true }
+        }
         contextBody.needsDisplay = true
         needsDisplay = true
         onPresentationChange()

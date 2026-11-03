@@ -9,6 +9,20 @@ extension DesktopApplication {
     func connect() {
         shell.view.modalContent = { [weak calendar] in calendar?.isEditing == true ? calendar:nil }
         calendar.onRefresh = { [weak runtime] in try runtime?.replay() }
+        session.extensionWarning = { [weak runtime] minutes in
+            guard let calendar = runtime?.calendar else { return "" }
+            calendar.refreshUpcoming()
+            if calendar.upcoming.status == "error" { return "No se pudo comprobar el siguiente bloque." }
+            guard let next = calendar.nextConflict(minutes: minutes) else { return "" }
+            let format = DateFormatter(); format.dateFormat = "HH:mm"
+            return "Coincide con «\(next.title)» a las " + (CalendarDates.parse(next.start).map(format.string) ?? "") + "."
+        }
+        session.onPreparedStartConflict = { [weak self] objective in
+            guard let self, let event = runtime.calendar.preparedEvent,
+                  let plan = try? runtime.calendar.prepareStart(event),
+                  runtime.calendar.nextConflict(minutes: plan.minutes, excluding: event) != nil else { return false }
+            shell.navigate(.calendar); calendar.requestStart(event, minutes: plan.minutes, objective: objective); return true
+        }
         calendar.onStarted = { [weak self] in self?.shell.navigate(.session) }
         session.onPreparedObjective = { [weak runtime] in runtime?.calendar.preparedObjective($0) ?? $0 }
         session.onPreparedKindChange = { [weak runtime] kind in
@@ -34,7 +48,7 @@ extension DesktopApplication {
         soundPanel.onDismiss = { [weak self] in self?.shell.view.closeSound() }
         shell.lifecycleSuspension = { [weak runtime] in try runtime?.commands.suspend() }
         shell.forceSoundPause = { [weak sound] in try sound?.forcePause() }
-        shell.pollSound = { [weak self] in self?.sound.refresh(); self?.refreshSound() }
+        shell.pollSound = { [weak self] in self?.sound.refresh() }
         shell.shortcutsProtected = { [weak session, weak calendar] in (session?.protectsShortcuts ?? false) || (calendar?.isEditing ?? false) }
         shell.onForeground = { [weak self] in
             guard let self else { return }; runtime.calendar.handleChange(.foreground); try? runtime.replay()

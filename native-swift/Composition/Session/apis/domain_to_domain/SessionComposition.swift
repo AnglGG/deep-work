@@ -56,12 +56,22 @@ public final class SessionComposition: SessionCommands, SessionCompletionCommand
         if wasActive && owner.snapshot().active == nil { sound(.finish) }
         publish()
     }
+    public func extend(recordID: String, minutes: Int) throws {
+        try owner.extend(recordID: recordID, minutes: minutes)
+        publish()
+        sound(.prepare)
+        if owner.snapshot().active?.audioPaused != true { sound(.play) }
+    }
     public func undoFinish(recordID: String) throws {
         try owner.undoFinish(recordID: recordID)
         publish()
     }
     public func updateNote(recordID: String, note: String) throws {
         try owner.updateNote(recordID: recordID, note: note)
+        publish()
+    }
+    public func editActive(recordID: String, objective: String, kind: String, note: String) throws {
+        try owner.editActive(recordID: recordID, objective: objective, kind: kind, note: note)
         publish()
     }
     private func publish() {

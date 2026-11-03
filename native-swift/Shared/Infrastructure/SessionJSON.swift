@@ -3,7 +3,7 @@ import Foundation
 enum SessionJSON {
     static let recordKeys: Set<String> = ["deepWorkRegistrationSource", "id", "objective", "kind", "mode", "targetMs", "elapsedMs",
         "checkpointAt", "segments", "since", "startedAt", "phase", "audioPaused", "endedAt", "result",
-        "quality", "interruptions", "segmentBoundary", "reviewDraft"]
+        "quality", "interruptions", "segmentBoundary", "reviewDraft", "deadline"]
     static let segmentKeys: Set<String> = ["start", "end", "elapsedMs", "provisionalEnd", "removed"]
     static func prepare(_ original: [String: Any], keys: Set<String>) throws -> [String: Any] {
         var data = original

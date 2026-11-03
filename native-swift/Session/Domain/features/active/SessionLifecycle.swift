@@ -22,6 +22,7 @@ extension ActiveSessions {
     }
     func resume() throws {
         guard var record = active, record.phase == "paused" else { throw SessionFailure.invalidTransition }
+        if let deadline = record.deadline, clock.now >= deadline { try finish(); return }
         materializeLegacySegments(&record)
         SessionTime.resume(&record, at: clock.now)
         try transaction { active = record }
@@ -34,7 +35,7 @@ extension ActiveSessions {
         SessionTime.pause(&record, at: now)
         record.phase = "finished"
         record.since = nil
-        record.endedAt = record.endedAt ?? SessionTime.stamp(now - overrun)
+        record.endedAt = record.endedAt ?? SessionTime.stamp(min(now - overrun, record.deadline ?? .greatestFiniteMagnitude))
         record.result = (record.reviewDraft ?? record.result ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             try transaction {

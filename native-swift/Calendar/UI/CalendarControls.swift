@@ -6,9 +6,17 @@ extension CalendarScreen {
         buttons[key] = control; addSubview(control)
     }
     func buildControls() {
+        button("summary", "Resumen del día") { [weak self] in self?.toggleSummary() }
+        button("start-plan", "Empezar") { [weak self] in
+            guard let self, let event = selected, selectedSegment == nil else { return }; requestStart(event)
+        }
+        button("edit-plan", "Editar") { [weak self] in
+            guard let self, let event = selected else { return }; openEditor(event, segment: selectedSegment)
+        }
+
         button("previous", "‹") { [weak self] in self?.navigate(-1) }
         button("next", "›") { [weak self] in self?.navigate(1) }
-        button("today", "Hoy") { [weak self] in guard let self else { return }; controller.setRange(presentationNow(), week: controller.week); refresh() }
+        button("today", "Hoy") { [weak self] in guard let self else { return }; dismissContext(restoreFocus: false, animated: false); controller.setRange(presentationNow(), week: controller.week); refresh() }
         button("day", "Día") { [weak self] in self?.setWeek(false) }
         button("week", "Semana") { [weak self] in self?.setWeek(true) }
         button("choose", "Elegir") { [weak self] in
@@ -26,8 +34,19 @@ extension CalendarScreen {
         button("keep", "Mantener lo del Calendario") { [weak self] in self?.resolve(true) }
         button("apply", "Aplicar lo de Deep Work") { [weak self] in self?.resolve(false) }
     }
-    func navigate(_ count: Int) { controller.shiftRange(count); refresh() }
-    func setWeek(_ week: Bool) { controller.setRange(controller.range.start, week: week, wide: bounds.width >= 740); refresh() }
+    func toggleSummary() {
+        dismissContext(restoreFocus: false, animated: false)
+        if daySummary != nil { summaryScroll.removeFromSuperview(); daySummary = nil }
+        else {
+            if controller.week { controller.setRange(controller.range.start, week: false); controller.refreshSchedule() }
+            let summary = CalendarDaySummary(screen: self); daySummary = summary
+            summaryScroll.documentView = summary; summaryScroll.hasVerticalScroller = true; summaryScroll.drawsBackground = false
+            addSubview(summaryScroll)
+        }
+        render()
+    }
+    func navigate(_ count: Int) { dismissContext(restoreFocus: false, animated: false); controller.shiftRange(count); refresh() }
+    func setWeek(_ week: Bool) { dismissContext(restoreFocus: false, animated: false); controller.setRange(controller.range.start, week: week, wide: bounds.width >= 740); refresh() }
     func outcome(_ value: String) {
         guard let event = reviewPlan?.event, selectedSegment == nil else { return }
         perform { try controller.updatePlan(event, outcome: value == "review" ? nil : value, clearOutcome: value == "review") }

@@ -53,8 +53,20 @@ el inicio y la clasificación de series y el ajuste/restauración de planes anti
 
 Día compara Previsto y Realizado en columnas. Cada bloque puede marcarse como
 prioridad, describir qué se quiere terminar y registrar Completado, Parcial o No
-hecho, incluso sin usar el reloj (sin inventar tiempo). Terminar una sesión guarda
-solo tiempo; Revisar bloque es opcional y el resultado se puede corregir o devolver
-a Por revisar. Los resultados y prioridades son locales y persisten al reiniciar.
-El avance cuenta solo prioridades completadas explícitamente. El diseño conserva
+hecho, incluso sin usar el reloj (sin inventar tiempo). Terminar una sesión marca su bloque como hecho automáticamente; pausar lo deja
+abierto. El resultado se puede corregir o devolver a Por revisar desde Resumen del día. Los resultados y prioridades son locales y persisten al reiniciar.
+El avance cuenta las prioridades completadas, por cierre de sesión o corrección explícita. El diseño conserva
 monocromo/cristal y usa lima en avance/confirmación con celebración finita.
+
+Al empezar tarde se conserva la duración completa y el horario previsto. Si coincide
+con la siguiente tarea, se elige duración efectiva o límite horario absoluto, también
+en pausa. Al agotarse el temporizador, Listo / +5 / +15 / Otra duración conserva la
+misma sesión y no contabiliza la espera. Resumen del día compara plan y tiempo,
+muestra Sin registrar cuando falta trabajo y permite asociar sesiones a un plan.
+Reprogramar conserva la referencia del día original.
+
+Seleccionar un bloque abre sus acciones junto a él, sin desplazar el calendario.
+«Empezar» incluye el nombre del bloque seleccionado, también si su hora ya pasó;
+el editor se abre desde ese mismo contexto. Escape o un clic fuera cierra las
+acciones; el formulario conserva su borrador hasta guardar o cancelar. El panel
+respeta Reducir movimiento y mantiene navegación y cierre por teclado.

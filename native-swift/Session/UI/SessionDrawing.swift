@@ -23,6 +23,7 @@ extension SessionScreen {
         return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
     }
     func drawFormDecorations() {
+        guard extensionView.isHidden else { return }
         let muted = SessionStyle.color(dark ? 0.667 : 0.38)
         if reading.snapshot().active == nil, let mode = buttons["timer"] {
             SessionStyle.color(dark ? 0.14 : 0.97).setFill()

@@ -9,6 +9,10 @@ public final class SessionScreen: NSView {
     let modeHighlight = SessionModeHighlight(), kindHighlight = SessionModeHighlight()
     let objective = SessionObjective()
     let note = SessionNote()
+    let activeEditor = ActiveSessionEditor()
+    lazy var extensionView = SessionExtensionView(screen: self)
+    public var extensionWarning: ((Int) -> String)?
+    var editingActiveID: String?
     var observedActiveID: String?
     var completionID: String?
     var completionExpires: Date?
@@ -21,6 +25,7 @@ public final class SessionScreen: NSView {
     var preparationContext: NSView?
     var preparationContextHeight: CGFloat = 0
     public var onDurationChange: (() -> Void)?
+    public var onPreparedStartConflict: ((String) -> Bool)?
     var preparedPreview: PreparedSession?
     var preparedCommands: (any SessionPreparedCommands)?
     var buttons: [String: SessionButton] = [:]
@@ -58,6 +63,8 @@ public final class SessionScreen: NSView {
         dial.invalidDuration = { [weak self] in self?.showDurationError() }
         buildControls()
         buildCompletionControls()
+        buildActiveEditor()
+        addSubview(extensionView)
         refresh()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }

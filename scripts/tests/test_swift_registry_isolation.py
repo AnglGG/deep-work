@@ -40,7 +40,8 @@ class SwiftRegistryIsolationTests(unittest.TestCase):
         value = fixtures.add_module(clone)
         self.assertNotIn(value['name'], load(self.project))
         self.assertIn(value['name'], load(clone))
-        self.assertEqual({key: contents(clone)[key] for key in self.original}, self.original)
+        cloned = contents(clone)
+        self.assertEqual({key: cloned[key] for key in self.original}, self.original)
         self.assertEqual(contents(self.project), self.original)
 
     def test_smoke_preserves_fronts_and_checks_selection_with_real_registry(self):
@@ -49,7 +50,8 @@ class SwiftRegistryIsolationTests(unittest.TestCase):
         with patch('swift_module_runner.run_swift_group', return_value=1) as run:
             self.assertEqual(validate_registry_extensions(self.project, output, None), 5)
         sandbox = output / 'extension-project'
-        self.assertEqual({key: contents(sandbox)[key] for key in self.original}, self.original)
+        extended = contents(sandbox)
+        self.assertEqual({key: extended[key] for key in self.original}, self.original)
         self.assertEqual(contents(self.project), self.original)
         modules = load(sandbox)
         groups = {module['tests']['group'] for name, module in modules.items()

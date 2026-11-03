@@ -12,7 +12,7 @@ func interactionChecks(_ screen:CalendarScreen,_ window:NSWindow,_ service:Servi
     screen.buttons["undo"]!.performClick(nil)
     try checks.check("Native undo action removes created event",!service.events.contains{$0.title=="From native action"})
     let node=screen.timeline.nodes.first{$0.event.eventID=="essay"}!
-    node.performClick(nil);let edit=screen.editor!
+    node.performClick(nil);screen.buttons["edit-plan"]!.performClick(nil);let edit=screen.editor!
     edit.priority.state = .on;edit.expectation.stringValue="Finish writing";edit.controls[0].performClick(nil)
     try checks.check("Native editor persists local priority",screen.controller.plans().first{$0.event.eventID=="essay"}?.priority==true)
     screen.buttons["complete"]!.performClick(nil)
@@ -31,6 +31,7 @@ func interactionChecks(_ screen:CalendarScreen,_ window:NSWindow,_ service:Servi
     screen.openEditor(guest)
     try checks.check("Readonly event fields disabled",screen.editor?.title.isEnabled==false && screen.editor?.controls[0].isEnabled==true)
     screen.closeEditor()
+    screen.dismissContext()
     let point=screen.timeline.convert(NSPoint(x:70,y:screen.timeline.header+12*64),to:nil)
     let down=NSEvent.mouseEvent(with:.leftMouseDown,location:point,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)!
     screen.timeline.mouseDown(with:down);screen.timeline.mouseUp(with:down)

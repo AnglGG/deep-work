@@ -37,7 +37,7 @@ import Progress
                 return event.planKey
             })
         }) { plan in
-            try runtime.commands.startPrepared(runtime.calendar.preparedSession(plan.plannedEvent, fromSchedule: true))
+            try runtime.commands.startPrepared(runtime.calendar.preparedSession(plan.plannedEvent, fromSchedule: true, minutes: plan.minutes, until: plan.limitEvent, objective: plan.objective))
         }
         let notices = DesktopHistoryNotices()
         var openCalendarSettings: () -> Void = {}
@@ -52,7 +52,10 @@ import Progress
             command: { [weak session, weak runtime] action in
                 if action == .toggle, runtime?.sessions.snapshot().active == nil { session?.beginSession(); return true }
                 return false
-            }, pulse: { [weak session] in session?.refresh() },
+            }, pulse: { [weak session] in
+                // The shell schedules clock rendering; this pulse only expires transient UI.
+                if session?.needsPresentationPulse == true { session?.refresh() }
+            },
             needsPulse: { [weak session] in session?.needsPresentationPulse ?? false }), history: ShellContent(view: history, refresh: { [weak history] in history?.refresh() },
                 appearance: { [weak history] in history?.setDark($0) }),
             calendar: ShellContent(view: calendar, refresh: { [weak calendar] in calendar?.render() },

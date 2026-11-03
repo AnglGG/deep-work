@@ -1,0 +1,42 @@
+# Control local de historial
+
+La aplicación instalada debe incorporar esta versión y estar ejecutándose. El
+cliente `scripts/deep-work-history.py` intercambia archivos con el proceso de
+Deep Work en `~/Library/Application Support/Deep Work Control/`; no abre ni
+escribe el documento de sesiones. El proceso propietario procesa cada petición
+en el hilo principal mediante los comandos de historial y su journal normal.
+No instala un servicio, agente persistente, MCP ni programación.
+
+Para una edición autorizada, leer primero el identificador exacto:
+
+```sh
+python3 scripts/deep-work-history.py read ID-DE-SESION
+python3 scripts/deep-work-history.py edit ID-DE-SESION --version VERSION-RECIBIDA --kind shallow --objective 'Objetivo' --note 'Nota'
+```
+
+La versión es efímera y se invalida al cambiar el registro o reiniciar. La
+edición solo admite objetivo, tipo y nota; preserva los tiempos. Un conflicto
+rechaza la escritura: leer de nuevo y revisar antes de decidir. Si el cliente
+agota el plazo, la operación podría haberse guardado; leer antes de reintentar.
+La respuesta acredita el guardado local, no la sincronización de Google. Los
+campos `calendarConflicts` y `pendingHistory` señalan problemas conocidos, no
+certifican el estado remoto. Para conservar un evento de Calendar ya corregido,
+`keep_calendar ID-DE-SESION --version VERSION-RECIBIDA` usa el mecanismo de
+resolución existente solo si hay exactamente un conflicto de esa sesión y el
+evento todavía existe. No envía una edición del evento. Varios conflictos o un
+evento ausente se rechazan para revisarlos; un fallo puede ocurrir después de
+resolverlo, por lo que debe consultarse de nuevo antes de reintentar.
+
+`python3 scripts/deep-work-history.py notch` devuelve si el panel existe, si
+debería mostrarse, su visibilidad, espacio activo y contadores de presentación,
+sin incluir objetivo ni contenido de la sesión. No altera ventanas.
+
+El directorio es privado para el usuario local (0700); el archivo de acceso y
+las solicitudes usan 0600 y un token de cada proceso. Un lock impide que dos
+instancias del canal compartan dueño. Esto evita acceso de otras cuentas y
+peticiones accidentales, pero **no es una frontera frente a procesos maliciosos
+de la misma cuenta**, que tienen acceso a los archivos del usuario. No exponer el
+directorio en red ni registrar los tokens. Si el proceso cae tras reclamar una
+petición, no se repite automáticamente; pueden quedar archivos temporales con
+datos del pedido, que deben retirarse únicamente cuando se haya aclarado su
+resultado. La app anterior a esta interfaz no responde a estas solicitudes.
