@@ -5659,3 +5659,745 @@ personal intacto durante la sustitución; backups anteriores conservados.
 La app queda cerrada según AGENTS.md; no se inicia reproducción ni sesión de prueba.
 Evidencia de entrega y retención reconfirmadas; 0 bytes adicionales retirados.
 No se repiten suites vigentes ni se modifican permisos o datos personales.
+
+## 28/10/2026 — edición de sesión activa y diagnóstico del notch
+
+Inicio UTC `2026-10-28T10:27:38Z`; responsable y medidor: agente principal, sin delegación. Objetivo: permitir corregir objetivo, tipo y nota de una sesión activa, manteniendo identidad, tiempo, pausa y sincronización; diagnosticar el notch sin controlar la app instalada. Dueño: Session/Domain; consumidores: Session/UI, Composition, Shell, Historial y Calendario. Feedback: `check.sh --quick` y grupos Swift afectados; entrega: `check.sh` sin flags, con revisión y renders vigentes. Baseline `build/active-edit-notch-baseline.json`. Estado real y app instalada fuera de las pruebas. Integración T3: análisis, sin programación.
+
+Primer recorrido: editar sesión activa en marcha y en pausa con almacenamiento aislado; se conservan identidad y reloj, se guardan objetivo/tipo/nota, cancelación y fallo conservan estado, y el vencimiento mantiene el borrador visible para copiar. `swift-session-features` y `swift-integration`, run `20261028-103030-114769-c77c6289`, rc0, 404 checks/17,47 s; Calendario simulado conserva identidad del evento, aplica título y recarga. No acredita EventKit real.
+
+Feedback `20261028-103103-566877-d03b351d`: 4693 checks verdes/368,39 s en snapshot; comando rc1 por editar el borrador durante la pasada, por lo que se repitieron los seis grupos afectados. `20261028-103724-515669-13543520` rc1: Node 176 verdes; Python tooling excedió 120 s. Diagnóstico detallado: 22 tests verdes/142,18 s; dos comprensiones releían el árbol completo por cada clave. Se mantienen las comparaciones con una lectura por árbol. Repetición `20261028-104220-707201-2f75a9dc`, rc0, 1894 checks/345,75 s, unit + Desktop + Session + SessionUI + Features + Shell. Renders compactos claro/oscuro revisados en ese run. Revisión `build/reviews/active-edit-20261028.json`.
+
+Notch real: preferencia activada; pantalla física con safe area 32 pt; ventana de la app instalada en capa 27, alfa 1 y geometría 235×32, pero ausente de la lista de ventanas en pantalla consultada. La causa no está demostrada; no se modifica su política ni se acredita presentación en pantalla completa. No se tocó la app instalada ni el estado personal. El editor de Historial ofrece cambios por su dueño; no hay canal externo existente para invocarlo en el proceso instalado sin interacción.
+
+| Tarea | Alcance y orientación | Primer recorrido comprobado | Runner | Repeticiones / retrabajo |
+| --- | --- | --- | --- | --- |
+| active-edit-notch-20261028 | Sesión activa, sincronización y diagnóstico notch; análisis T3 separado | Edición y fallo con estado aislado; evento de calendario simulado | Tiempos y runs arriba, sin sumar fases solapadas | Feedback invalidado por ajuste durante pasada; timeout de unit diagnosticado y corregido; sin retrabajo tras entrega |
+
+Cierre `check.sh` sin flags: `20261028-104834-703071-2d51f320`, rc0,
+3797 checks/662,29 s; 44 grupos reutilizados, `deliveryReady`,
+`snapshotUnchanged` y `sourcesUnchanged` true. No se instala la aplicación ni
+se cambia la sesión real. El notch sigue pendiente de diagnóstico causal.
+
+Mantenimiento con locks y sin pruebas ni builds activos: retirados 7.399.642
+bytes lógicos (7.606.272 asignados) de módulos temporales antiguos, con rutas en
+`build/active-edit-notch-retention-20261028.json`. Se conservaron las tres
+ejecuciones más recientes, las referencias del recibo, capturas e informes; la
+app instalada y las fuentes no cambiaron. Otros runs antiguos quedan excluidos
+por falta de auditoría, así como `build/verified`, `build/installed-*` y datos
+personales; la limpieza no cubre todos los restos antiguos.
+
+Medición local UTC `2026-10-28T10:27:38Z`–`2026-10-28T11:01:07Z`:
+`build/active-edit-notch-usage-20261028.json`, resultado incompleto. La ventana
+incluye otras sesiones simultáneas y no permite atribuir consumo a esta tarea;
+el medidor solo refleja registros locales y puede omitir inferencias activas.
+
+## 28/10/2026 — interfaz local de historial y nueva investigación del notch
+
+Inicio UTC `2026-10-28T11:12:07Z`, responsable y medidor: agente principal,
+sin delegación. Primer bloque: lectura y edición por identificador y versión,
+ejecutada en el proceso dueño mediante SessionHistoryCommands, sin escribir el
+documento desde el cliente; aislamiento, conflicto, fallo y calendario a probar.
+Segundo bloque: diagnosticar la visibilidad real del notch sin activar la app,
+cambiar Space ni tomar entrada. Consumidores: composición Desktop/Application,
+Session, historial y calendario; pruebas dirigidas y puerta `check.sh` por impacto.
+Baseline `build/history-bridge-notch-baseline-20261028.json`. Mantener aplicación
+instalada y estado personal intactos; la aplicación actualmente ejecutada no
+dispone de un canal que admita este comando.
+
+La app de prueba expone lectura y edición por versión, y conservación de un
+único conflicto de Calendar mediante los comandos del dueño. Canal local por
+directorio privado, token y lock; no es frontera contra otros procesos de la
+misma cuenta. Cliente real, token inválido, segundo propietario, repetición,
+reinicio, persistencia, calendario externo alterado y resolución sin sobrescribir
+probados con datos y servicio aislados. La respuesta distingue conflicto y
+journal pendiente; no acredita Google real. Diagnóstico de notch desde el dueño
+incluye visibilidad, espacio y contadores, sin contenido personal.
+
+Observación real de solo lectura: sesión activa en el proceso y preferencia de
+notch habilitada; su ventana no aparece en la lista de ventanas en pantalla.
+Consulta privada de espacios de WindowServer: cero asignados a esa ventana,
+frente a uno y espacio activo en una ventana visible de comparación. La app no
+estaba oculta. Esto localiza la ausencia de presentación, pero no demuestra su
+causa ni acredita solución visual. No se activó ni interrumpió la app instalada.
+
+Primer recorrido dueño: `20261028-111433-042862-6ae4f71f`, integración rc0,
+58 checks/54,95 s. Canal y cliente: `20261028-112947-375087-a93836a7`,
+integración y Desktop rc0, 762 checks/65,94 s. Caso completo de cliente y
+Calendar: `20261028-113102-901433-bdcaa8f1`, feedback rc0, 1179 checks/101 s.
+Tras actualizar el mapa y su prueba, feedback final `20261028-113312-903188-6a5dc95f`,
+rc0, 1180 checks/89,03 s; revisión y capturas en
+`build/reviews/history-bridge-notch-20261028.json`. Puerta sin flags
+`20261028-113500-024959-b6caed96`, rc0, 7334 checks/743,43 s, cuatro grupos
+reutilizados y `deliveryReady:true`; la selección amplia se debe al cambio del
+registro de contratos. Fuente y snapshot sin cambios, no se suman fases.
+
+Build incremental rc0, firma strict `Apple Development: Ángel Gallego
+(FYT3CY62ZP)`, CDHash `d0cb3d189a845f21f8a69d9912bbf3df55f8d045`, candidata
+`build/Deep Work.app`, fuente de build y recibo final coinciden con el árbol.
+La app instalada continúa sin sustituir, y la sesión de las 10:33 sigue sin
+corregir en el historial real. La instalación y el uso del canal requieren
+cerrar y volver a abrir esa app, operaciones prohibidas en las instrucciones
+actuales salvo que Ángel autorice expresamente una excepción.
+
+Retención con locks: 27 carpetas de módulos temporales antiguos retiradas,
+103.357.977 bytes lógicos y 106.106.880 asignados; detalle en
+`build/history-bridge-retention-20261028.json`. Se conservaron tres runs
+recientes, recibos y referencias, capturas, informes, otros runs no auditados,
+build/verified, installed-* y datos personales; hashes de ambas apps sin cambios
+y referencias de entrega existentes.
+
+Medición local UTC `2026-10-28T11:12:07Z`–`2026-10-28T11:50:32Z`, resultado
+incompleto: `build/history-bridge-notch-usage-20261028.json`. La ventana incluye
+sesiones simultáneas y no permite atribuir consumo individual; son solo registros
+locales y pueden faltar inferencias activas.
+
+| Tarea | Alcance y orientación | Primer recorrido comprobado | Runner | Repeticiones / retrabajo |
+| --- | --- | --- | --- | --- |
+| history-bridge-notch-20261028 | Canal de historial por dueño, Calendar protegido y diagnóstico notch; propuesta T3 | Lectura→edición→conflicto en almacenamiento aislado | Runs y tiempos arriba; sin sumar solapamientos | Repetidos grupos por agregar conservación de Calendar, cliente real y mapa; instalación, sesión real y causa del notch pendientes |
+
+Continuación 28/10: Ángel autorizó cerrar, actualizar y reabrir la aplicación.
+Sin sesión activa, se solicitó cierre normal; se verificaron copia anterior,
+candidata firmada y entrega vigente, se intercambió atómicamente y se reabrió
+en segundo plano. El recibo y la copia están en
+`build/history-bridge-installation-20261028.json`. Sin escritura directa del
+estado, el canal de la app corrigió la sesión solicitada y resolvió un conflicto
+manteniendo el evento de Calendar. Una lectura posterior del canal y otra del
+estado persistido confirmaron contenido, horario y ausencia de conflicto o
+mutación pendiente. No se verificó el contenido remoto de Calendar.
+
+El diagnóstico de notch nuevo indica habilitado y fase de reposo, sin panel ni
+sesión activa; no reproduce el fallo. La causa y corrección del fallo observado
+en la sesión anterior siguen pendientes; los tests ocultos no acreditan el
+comportamiento real de la ventana en pantalla. Medición UTC 12:11:28–12:12:39,
+`build/history-bridge-install-usage-20261028.json`: incompleta por el notch,
+ventana compartida con otros procesos y cobertura limitada a registros locales.
+
+## 28/10/2026 — Recuperación del notch fuera del espacio activo
+
+Durante una sesión real, el panel de la app instalada tenía `visible=true`,
+`onActiveSpace=false`, alfa 1 y miles de intentos de presentación; WindowServer
+lo situaba en el escritorio 1 mientras el espacio activo a pantalla completa
+era 1047. No se ha determinado qué transición original provocó esa pertenencia.
+En AppKit, una fixture fuera de pantalla cuya pertenencia se forzó al otro
+espacio reproduce el síntoma: volver a presentar, ocultar/reabrir y restaurar
+flags no lo corrigen; sustituir el panel sí. La prueba de la superficie real
+con estado sintético comprobó recuperación, misma vista y app no activada:
+`build/notch-diagnosis-20261028/surface-probe.swift`. No modifica la ventana
+real ni prueba un cambio natural de espacio o composición visible real.
+
+Se detectan dos consultas consecutivas fuera de espacio y se recrea una vez el
+panel, conservando la vista y limitando reintentos; un cambio de espacio o una
+recuperación exitosa habilita un nuevo intento. Se comprueba también en pausa.
+Primera regresión roja esperada `20261028-151300-205287-368720ce`; grupo Shell
+verde `20261028-151409-242019-400c4326`, 184 checks. Feedback final
+`20261028-151510-496803-d06ca435`, 1125 checks/81 s, revisado diff y PNG.
+Puerta `20261028-151652-561194-fff7c7e9`, rc0, 234 checks/17,52 s, reutilizó
+evidencias vigentes y `deliveryReady:true`. Build incremental y firma strict
+rc0, CDHash `9d0feede7418f5a28b53a10cda7ab1d59a2ac9a9`. La sesión real seguía
+en marcha: no se instaló ni se afirma que el notch real esté reparado.
+
+Retención: tres ejecuciones más recientes y evidencias referenciadas
+conservadas; retirada una carpeta de módulos de la regresión roja antigua,
+3.616.768 bytes asignados, comprobadas ambas apps y recibo;
+`build/notch-space-retention-20261028.json`. Medición UTC 15:09:19–15:18:24,
+`build/notch-space-usage-20261028.json`, resultado incompleto por faltar
+instalación y prueba real. Ventana compartida; no atribuye consumo individual.
+
+| Tarea | Alcance y orientación | Primer recorrido comprobado | Runner | Repeticiones / retrabajo |
+| --- | --- | --- | --- | --- |
+| notch-space-recovery-20261028 | Recuperación acotada del panel fuera de espacio | Desplazamiento sintético y nueva presentación en AppKit fuera de pantalla | 81 s feedback; 17,52 s entrega, sin sumar solapamientos | Roja inicial; grupos afectados verdes; instalación y verificación real pendientes |
+
+Instalación posterior por petición expresa: la sesión activa estaba pausada;
+se cerró normalmente la app, se conservaron copia y recibo
+`build/notch-space-installation-20261028.json`, se intercambió atómicamente la
+candidata firmada y se reabrió en segundo plano. Los campos y tiempos de la
+sesión permanecieron idénticos y en pausa. El estado no cambió durante el swap.
+El proceso instalado notificó notch habilitado, visible y en espacio activo;
+CoreGraphics confirmó la ventana en pantalla, capa 27 y alfa 1. Esto verifica el
+estado tras reiniciar, no demuestra que haya actuado la recuperación automática
+ni equivale a inspección visual humana. Medición UTC 15:32:38–15:33:18 en
+`build/notch-space-install-usage-20261028.json`; ventana compartida.
+## CPU YouTube — 02/11/2026
+
+Profundización desde 11:12:59 UTC, responsable principal (sin delegación por
+restricción expresa). Contrato: Desktop compone el pulso de presentación y
+SoundController publica cada refresh; SessionUI mantiene la textura del dial.
+Se conserva el pulso de caducidad, reloj visible, fin automático, pausa, audio,
+imagen y controles. Quick: `check.sh --since build/cpu-deep-20261102-baseline.json
+--quick`; cierre: `check.sh` con deliveryReady. No modificar app instalada.
+Base: módulos verdes de `20261102-110604-622663-357d4cf4` y baseline nuevo.
+Resultado de composición: 70→10 refreshes en 60 pulsos ocultos, conserva 60 s
+contabilizados y refresco visible por segundo; quick verde
+`20261102-111816-218609-a1744347`, 1711 checks/85,06 s.
+Panel de sonido: comparación de presentación excluye solo datos no representados
+(tiempo/duración/cola del motor), incluye edición local, reserva de banda, errores,
+fuente, controles, biblioteca y undo. Prueba KVO sobre el campo real: falla en
+módulos originales y pasa en nuevos; los primeros tres intentos midieron flags
+de layout/dibujo que AppKit conserva en ventana oculta y fueron descartados como
+señal (runs 112122, 112249, 112341; informes conservados). El primer enlace del
+harness omitía Sessions/Contracts; corregido, no era un fallo de producto.
+Feedback final dirigido `20261102-112506-547855-66c34a54`: 2765 checks/82,46 s,
+incluye unit, SoundUI y Desktop. SessionUI/features verdes previos siguen válidos.
+Benchmark de 1000 callbacks en `build/cpu-deep-20261102/sound-benchmark.json`:
+CPU de proceso con motor simulado y cuatro pares intercalados, sin suite simultánea;
+el ensayo exploratorio concurrente se conserva aparte y no se usa. Costes absolutos
+pequeños; no extrapolar porcentajes al proceso instalado o a energía del sistema.
+Revisados PNG oscuro compacto YouTube y dial en marcha: sin cambios de diseño,
+geometría y texto legibles; textura con igualdad byte a byte. Sin detector web:
+UI nativa. No se ha medido CPU instalada después: requiere instalar/reiniciar,
+prohibido por AGENTS sin excepción expresa. Helium instalado expone execute
+JavaScript en scripting.sdef, leído sin lanzar ni controlar el navegador.
+Regresión real con composición: callback de sesión oculto elude el límite del
+Shell. Prueba original falla en `build/cpu-deep-20261102/background-before.log`.
+Cambios: pulso de Sesión reservado a caducidad; sonido no refresca dos veces
+en el mismo poll; inversión de filas de textura por copia contigua. Benchmark
+intercalado de píxeles: `build/cpu-deep-20261102/pixels.json`, 20 casos idénticos
+byte a byte. Mide esa preparación únicamente, no CPU total ni YouTube/Helium.
+Investigación: YouTube IFrame API (developers.google.com/youtube/iframe_api_reference)
+controla play/pause/seek/volumen/listas. Helium usa Chromium (github.com/imputnet/helium).
+Abrir un enlace no conserva por sí mismo esos controles: requeriría puente de
+automatización/extensión y medir procesos completos con el mismo vídeo. No hay
+evidencia de que trasladarlo reduzca consumo total. Sin cambiar navegador ni
+extraer audio/streams de YouTube. Fuentes consultadas 02/11/2026 vía Agent Reach
+y documentación oficial.
+
+Inicio UTC 11:01:59; responsable: agente principal. Contrato: SoundDomain guarda
+posición y cola; consumidores SoundAdapter, SoundUI y Desktop. Primer bloque:
+checkpoint de progreso cada 5 s de reproducción, inmediato al pausar o cambiar
+de pista; búsqueda explícita sigue guardándose. Un cierre inesperado puede
+restaurar hasta 5 s antes. No cambia el tiempo mostrado por el reproductor.
+En la app instalada, sesión y YouTube activos: 10 muestras cada 2 s, proceso
+principal 7,6–12,3 % visible y 9,0–12,1 % con ventana oculta. Es observación,
+no comparación controlada del consumo total ni de helpers. Perfil de 10 s en
+`/tmp/deep-work-cpu-oculto-20261102.sample.txt`: aparecen dibujo del dial y
+serialización de preferencias al recibir estado. No demuestra porcentajes CPU.
+Baseline `build/cpu-youtube-20261102-baseline.json`. Regresión inicial falló
+por escrituras repetidas en run `20261102-110256-617038-6e37682f`; quick verde
+`20261102-110339-937221-3e1b22a2`, 2849 checks/96,06 s. Se reforzó después
+la aserción de valores guardados: dirigido verde `20261102-110540-613518-ca3b23ad`,
+48 checks/6,93 s. No hay medición después del cambio ni instalación. Pendiente
+puerta de entrega y seguimiento del coste de redibujado; no atribuir ahorro CPU.
+
+Cierre ampliado: `check.sh` sin flags completó `20261102-112954-177658-a6010f5b`
+con 3798 checks/516,79 s y deliveryReady:true, reutilizando grupos Swift verdes.
+Los 27 grupos restantes los exigió el mapa conservador por los cambios de
+Composition, no una completa adicional por rutina. Producto compilado y firma
+Apple Development: Ángel Gallego (FYT3CY62ZP) verificada con codesign --deep --strict.
+
+La revisión posterior localizó conversiones JSON repetidas en `receivePlayback`
+aun cuando las preferencias eran idénticas. Se añadió igualdad tipada como filtro;
+cuando hay cambios se conserva la comparación original del patch, incluidas las
+propiedades transitorias de cola que no se guardan. Sin cambiar formato persistido.
+`verify.sh swift-sound-domain`: 48 checks/7,52 s, run
+`20261102-113928-377137-fd6105d3`. Benchmark de 500 callbacks, lista simulada de
+100 pistas y progreso cada 0,5 s: cuatro pares intercalados, medianas de CPU del
+proceso 0,356847 s antes y 0,233282 s después; estado guardado idéntico y 50 escrituras
+en ambos casos. Evidencia: `build/cpu-deep-20261102/preferences-benchmark/results.json`.
+Es solo ese recorrido sintético, sin WebKit, disco, dibujo ni decodificación;
+no acredita una reducción equivalente de CPU total. Esta última modificación
+invalida únicamente unit y consumidores Swift Desktop/SoundAdapter/SoundUI según
+`check.sh --dry-run`; se repiten esos grupos, se actualiza revisión y se cierra
+con `check.sh`. El resto de la evidencia verde se conserva. Tiempos de runner
+citados por pasada; no sumados con implementación o compilación concurrentes.
+Registro final de recibo, compilación y mantenimiento en
+`build/cpu-deep-20261102/final-report.json`; medidor local en `usage.json` del mismo
+directorio. No se ha sustituido, abierto ni detenido la aplicación instalada.
+
+Instalación CPU — 02/11/2026, inicio 12:13:04 UTC; responsable agente principal.
+Autorización expresa de Ángel: «INstala la version». App ya cerrada. Preflight
+reutilizado: fuentes idénticas al recibo 20261102-114357-455533-d71ee22a,
+deliveryReady:true, manifiesto/binario/producto firmados coincidentes con el
+candidato aprobado. Sin recompilar ni repetir pruebas vigentes. Instalación
+mediante ditto y renameatx_np RENAME_SWAP; retorno 0. Firma estricta y contenido
+instalado comprobados; backup íntegro de la anterior y backups previos intactos.
+Estado personal sin cambios durante la instalación (hash y metadatos; sin volcar
+contenido). No se ha abierto la app. Evidencia y rollback:
+`build/cpu-deep-installation-20261102/evidence.json`.
+Mantenimiento de cierre: cadena de evidencias y últimas tres ejecuciones
+conservadas; 0 bytes nuevos retirados, compilaciones descartadas ya limpiadas en
+el bloque anterior. Fuentes, candidata e instalada intactas por mantenimiento;
+`retention.json` del mismo directorio. Medidor local `usage.json`, ventana compartida;
+no acredita ahorro de CPU de la aplicación. CPU real posterior aún pendiente.
+
+## CPU listas — revisión adicional 02/11/2026
+
+Inicio 18:11:58 UTC; responsable principal, sin delegación. Alcance: dueño
+SoundDomain, estado PlaybackQueue, consumidores SoundAdapter/SoundUI/Desktop.
+Hipótesis: (1) reconciliación con búsquedas lineales anidadas aumenta CPU con
+listas largas; (2) dibujo Metal, ya cacheado por imagen, afecta sobre todo a
+reloj visible e interacción; (3) sondeo IFrame puede añadir trabajo, pero reducirlo
+requiere conservar cambios de título/lista y no se asumirá seguro sin evidencia.
+Base `build/cpu-followup-20261102/baseline.json`. Primer recorrido: benchmark del
+SoundController real con motor simulado, 200 callbacks y listas de 100/1000 pistas;
+comparar CPU y estado persistido antes/después. Mantener orden, duplicados,
+reparación de cola, historial y permutaciones. Feedback `verify.sh swift-sound-domain`;
+cierre `check.sh` sin flags, reutilizando evidencia vigente por impacto.
+Muestra instalada PID 58017, 10 intervalos de 2 s después de descartar la primera
+muestra: 0–0,3 % CPU principal, sin actividad de reproducción/dial en el perfil.
+No acredita sesión YouTube activa, consumo de helpers ni comparación con la mañana.
+No se controla ni interrumpe la aplicación del usuario.
+
+Resultado: se sustituyen búsquedas anidadas de pertenencia por Sets locales, sin
+iterar los Sets para producir el orden. Arrays, cursor, historial, parámetros de
+permutación y formato persistido conservados. Sin caché, estado adicional ni API
+nueva. Casos previos y nuevos pasan antes del cambio (54 checks, 8,25 s,
+20261102-181527-214444-1d3233a6) y después (54 checks, 7,31 s,
+20261102-181621-568814-a6859892). Comparación diferencial contra el archivo original
+con semilla fija: 5000 escenarios idénticos, incluyendo listas duplicadas/vacías,
+colas dañadas, cursor, siguiente/anterior e historial. Primer intento de compilar
+el harness falló por `try` dentro del autoclosure de precondition; corregido en
+el harness, sin cambiar producto. Evidencia en `equivalence/results.json`.
+
+Benchmark final: 3 pares intercalados por tamaño, 200 callbacks de SoundController,
+listas simuladas de 100 y 1000 pistas, progreso cada 0,5 s. Medianas CPU de proceso:
+100 pistas 0,087881 → 0,013651 s; 1000 pistas 8,129168 → 0,110955 s. Estado guardado
+idéntico y 20 escrituras por escenario en ambas versiones. No incluye WebKit,
+decodificación, disco ni UI: no extrapolar a reducción total de CPU. Metadatos
+del baseline exploratorio decían 100 pistas en scope para ambos tamaños; el campo
+playlistItems registra el tamaño correcto. Corregido el texto para el benchmark
+final. Artefactos `build/cpu-followup-20261102/benchmark/results.json` y fuentes.
+Dibujo: NativeDial ya cachea por texto/ángulo/tamaño; bajar frecuencia o resolución
+cambiaría el reloj visible o calidad. Shell ya limita el render oculto y tiene
+tolerancia de timer. IFrame reporta cada 500 ms y al cambiar estado; reducirlo puede
+retrasar metadatos/listas o posición, sin medición que justifique ese cambio hoy.
+Revisión del diff: cambio interno de cola únicamente; sin cambios visuales ni de
+responsabilidad, estado persistido o contratos. `check.sh --dry-run` requiere solo
+unit; SoundDomain verde vigente y resto de grupos reutilizados por el selector.
+Cierre con `check.sh` sin flags y recibo en `build/cpu-followup-20261102/final-report.json`.
+La app instalada no se sustituye durante esta revisión ni se interrumpe su sesión.
+
+Cierre: `check.sh` sin flags, run 20261102-181835-654421-044ed307,
+234 checks/18,11 s, deliveryReady:true con cobertura vigente reutilizada.
+Build incremental y codesign --verify --deep --strict: retorno 0; firma habitual,
+manifiesto de fuentes/binario y recibo coinciden. Equivalencia y benchmark verdes
+antes de la puerta final; sin cambios visuales. Conservadas dependencias de
+benchmarks, entrega instalada y candidata, y tres últimas ejecuciones. Limpieza:
+0 bytes adicionales retirados; no había compilaciones descartadas nuevas fuera
+del conjunto protegido. Código, candidata y aplicación instalada intactos por
+el mantenimiento. `build/cpu-followup-20261102/retention.json` recoge exclusiones.
+Medidor local `build/cpu-followup-20261102/usage.json`, ventana compartida, sin
+atribuir tokens/cuota individual ni ahorro CPU a esa auditoría. No se instala ni
+se reinicia la app en esta revisión.
+
+## Listas YouTube no reproducen — 02/11/2026
+
+Inicio 20:06:12 UTC; responsable principal, sin delegación. Contrato: SoundDomain
+coordina cola/intención; SoundAdapter conserva índices y estado del IFrame real.
+Base `build/youtube-playlist-fix-20261102/baseline.json`. Reproducción aislada en red,
+volumen cero, host oculto y datos propios; no controlar app instalada. Vídeo público
+M7lc1UVf-VE y lista predeterminada conectan/reproducen a través de IFramePlayback.
+La lista real trae 200 entradas, con IDs duplicados. Inspeccionar la composición
+SoundController + NativeSoundEngine: la cola deduplica IDs pero el IFrame conserva
+posiciones originales. Hipótesis pendientes de regresión: comparación permanente
+de lista deduplicada contra lista original; índice deduplicado usado para seleccionar
+una pista en la lista original; restricciones de una lista concreta aún por conocer.
+Feedback de dueños afectados y cierre `check.sh` sin flags; preservar evidencia
+vigente. Enlace/síntoma concretos pedidos al usuario, sin detener exploración.
+
+Regresión confirmada: nuevo IndexedPlaylistPlayer conserva el índice original
+(como IFrame.playVideoAt); el fake previo seleccionaba por ID e ignoraba el índice.
+Run rojo 20261102-201140-712961-2eac0c16: «Next skips duplicate using the original
+YouTube index». Corrección: normalizar ambos lados al detectar cambio de lista y
+resolver cada ID de cola en la lista original al enviar el comando. Helper de
+IDs únicos compartido con reconciliación, Sets locales y orden conservado.
+
+Primer feedback 20261102-201249-658857-25149c9a: SoundAdapter verde 46 checks;
+SoundDomain detectó que el contador del test incluía el primer acuse de reproducción
+(que sí guarda historial). Se estabiliza ese acuse antes de medir actualizaciones
+idénticas; no se cambia producto por esa corrección del test. Se añaden inicio de
+sesión aleatorio y pista no disponible a los casos de siguiente/anterior, avance
+al acabar, reordenación real, progreso y escrituras estables. Verde final de dominio
+20261102-201347-895552-19e6cedc: 62 checks/7,13 s.
+
+Composición real previa con lista predeterminada: 200 entradas, 197 IDs únicos,
+reproduce pero tras 25 s de observación snapshot de tiempo 6,095 s y posición
+persistida 0, con 29 escrituras. No es prueba de la lista concreta del usuario:
+el enlace solicitado sigue pendiente. Se repite con SoundController + NativeSoundEngine
++ IFramePlayback corregidos, volumen 0, host oculto, memoria y directorio propios.
+Evidencias en `build/youtube-playlist-fix-20261102/controller-before` y `controller-after`.
+Selector final requiere unit, swift-desktop y swift-sound-ui; conserva dominio y
+adaptador verdes, resto de evidencia vigente. Comandos y resultado final en
+`build/youtube-playlist-fix-20261102/final-report.json`.
+
+Cierre verde: consumidores 20261102-201446-953704-f9b2ff74, 2765 checks/78,33 s;
+PNG de SoundUI idéntico byte a byte al ya revisado. Revisión registrada en
+build/reviews/youtube-playlist-fix-20261102.json. `check.sh` sin flags:
+20261102-201651-131282-850089ec, 234 checks/17,32 s, deliveryReady:true, reutiliza
+cobertura vigente. Build incremental y firma estricta rc 0, manifiesto/binario
+coinciden. Inspección adicional de red justificada porque el estado emitido por
+el IFrame oculto dejaba de actualizarse: getPlayerState=1, tiempo=7,481 s,
+volumen=0 y posición guardada=5,109 s, 0 ventanas visibles/activaciones.
+No acredita reproducción continua durante los 25 s ni todas las pistas.
+Consulta de solo lectura a configuración: una lista guardada, coincide con la
+predeterminada probada; fuente actualmente confirmada es un vídeo individual.
+No se leen objetivos ni historial ni se escribe state.json. Síntoma/interacción
+exactos del usuario siguen pendientes de confirmar. Aplicación instalada intacta.
+Mantenimiento: recibo instalado y candidato, referencias, rojo y 3 runs recientes
+conservados; 0 bytes adicionales retirados (módulos de red necesarios). Fuentes,
+candidata e instalada sin cambios por mantenimiento; retention.json contiene
+exclusiones. Auditoría local en build/youtube-playlist-fix-20261102/usage.json,
+ventana compartida, resultado incomplete respecto al caso concreto del usuario.
+
+## Lista bloqueada al iniciar sesión — 02/11/2026
+
+Inicio 22:31:27 UTC, responsable principal, sin delegación. El usuario confirma
+que tampoco funciona Reproducir. Alcance: reproducir la interacción con la lista
+predeterminada y su configuración de sonido guardada, sin copiar sesiones ni
+objetivos. SoundDomain posee selección/cola; IFrame conserva posiciones originales.
+Criterio: arranque y avance real desde DesktopApplication/SoundPanel ocultos,
+volumen cero, y regresión que detecte recargas repetidas durante buffering.
+Base build/youtube-ui-repro-20261102/baseline.json; feedback swift-sound-domain,
+cierre check.sh sin flags, conservar grupos vigentes y aplicación instalada.
+
+Prueba inicial de seleccionar + Reproducir en reposo sí arranca con la versión
+instalada. Vídeo guardado también arranca directamente: esa prueba no reproduce
+el fallo. Al iniciar sesión con la misma configuración aleatoria, código instalado
+queda en estado IFrame 3/time 0 con 5323 callbacks; mismo recorrido con corrección
+previa estado 1/time 7,358 y 22 callbacks. Ambas observaciones ~20 s, sin activación
+ni ventanas visibles; no acredita audio audible ni reproducción continua 20 s
+(el host silenciado oculto deja de avanzar tras unos segundos). Se conserva la
+traza completa en build/youtube-ui-repro-20261102/{installed-session,fixed-session}.
+
+Causa: el motor informa ID vacío mientras cambia de pista. La comparación entre
+cola deduplicada y playlist original detecta continuamente un cambio inexistente
+y vuelve a seleccionar la pista; cada selección reinicia la carga. La corrección
+anterior normaliza la comparación y resuelve índices originales. No hace falta
+otro cambio de producto. Se añade regresión de callbacks durante buffering y
+reintento de Play; el fake inmediato previo ocultaba esta transición. El harness
+Swift de diagnóstico falló al compilar con Swift 6 y bibliotecas .a inexistentes;
+se usaron el modo Swift 5 y dylibs del proyecto, sin editar producto para ello.
+
+Regresión offline contra SoundDomain de la instalada: rc 1, «Buffering a duplicate
+playlist never restarts the selected video». Green 20261102-223927-589377-3ed4e12b:
+unit 234/17,19 s, swift-sound-domain 65/6,65 s, total 24,32 s. Solo cambian pruebas;
+no se repiten consumidores ni renders ya vigentes. Diff/test revisados: el fake
+conserva índices originales y simula ID vacío sin responder inmediatamente a la
+selección; Play no vuelve a elegir mientras carga y el acuse final inicia avance.
+
+Puerta check.sh rc 0, 20261102-224023-963914-91bf2c39: 234 checks/17,59 s,
+deliveryReady:true, evidencia restante reutilizada y entradas actuales idénticas.
+Preflight de candidata confirma manifiesto de fuentes/binario, 23 archivos,
+15 dylibs y firma estricta Apple Development FYT3CY62ZP, CDHash
+f5fe627565c8964f8d79ec3681984cda448ccb5c. Aplicación instalada sigue abierta,
+CDHash previo da5cb18b7f39eb5934210bac5515330847a9de94. Se pide al usuario cerrar
+porque AGENTS.md prohíbe hacerlo al agente; actualización preparada, sin cierre,
+reinicio ni intercambio mientras haya proceso. Evidencia adicional y scripts
+reversibles de instalación en build/youtube-ui-repro-20261102/.
+
+Retención completada: 0 bytes adicionales retirados; se conservan cadenas de
+recibos instalada/candidata, módulos de la comparación, rojo y tres runs más
+recientes. Huellas de fuentes y ambos bundles intactas. Auditoría local cerrada
+en build/youtube-ui-repro-20261102/usage.json; ventana compartida, no atribuible
+por tarea. Informe final en el mismo directorio, final-report.json. Pendiente
+solo instalar cuando la app esté cerrada; no se ha tocado su estado privado.
+
+## Instalación de corrección de listas — 03/11/2026 (Europe/Madrid)
+
+Inicio 2026-11-02T23:32:37Z; responsable principal, sin delegación. Usuario confirma
+«Ya está cerrada». Sin procesos antes de instalar. Preflight rc 0: 720 entradas
+idénticas al recibo vigente, 45 grupos acreditados, firma y paquete coincidentes.
+Se reutiliza entrega 20261102-224023-963914-91bf2c39 sin repetir pruebas.
+Intercambio atómico rc 0, firma estricta y contenido instalado comprobados; backup
+íntegro y anteriores conservados. State.json idéntico por huella/metadatos antes
+y después, sin escribirlo ni registrar contenido. No se abre la app.
+Evidencia: build/youtube-ui-repro-20261102/evidence.json; log install.log.
+Mantenimiento posterior rc 0: 0 bytes retirados; evidencia final, tres
+runs recientes y dependencias conservados. Fuentes, candidata e instalada
+intactas tras mantenimiento. Auditoría: build/youtube-ui-repro-20261102/installation-usage.json;
+ventana local compartida, sin atribución individual de consumo.
+
+## Revisión estricta de calidad / Symmetry — 03/11/2026
+
+Inicio 2026-11-02T23:36:38Z. Responsable principal, sin delegación por restricción
+del proyecto. Encargo: revisar conformidad con angl-development, calidad-codigo,
+clean-code y RULES.md original de Symmetry; comprobar vigencia funcional sin
+interrumpir la app recién aceptada por el usuario. Revisión estructural del grafo
+Swift completo y herramientas mantenidas; lectura profunda de optimizaciones
+CPU/YouTube, sus consumidores y pruebas. Cambios ajenos de sesión/historial/notch
+se inventarían pero no se consideran completamente auditados por este alcance.
+Criterio: hallazgos con regla y línea, diferencias entre deuda estructural y bugs,
+recibo vigente frente a fuentes y paquete instalado. Feedback: registro/contratos
+y checks de arquitectura existentes; puerta check.sh sin flags reutilizando
+los grupos vigentes. No refactorizar globalmente ni instalar otra versión durante
+esta revisión. Medidor local a cargo del principal al cierre.
+
+Hallazgos de revisión: Q1 responsabilidades mezcladas en receivePlayback y múltiples
+operaciones en YouTubeLibrary (FUNC-001/FILE-002); Q2 pruebas planas por recorridos
+sin espejo por fuente, incluidas las nuevas (TEST-001); Q3 try? replay y catch
+silencioso del canal local (ERR-004); Q4 seis archivos Python de verificación
+con más de 100 líneas (FILE-001); Q5 alias a/b/x/y en el comparador nuevo
+(NAME-001/008). Son incumplimientos contrastados, no fallos de YouTube nuevos
+reproducidos. Datos completos y plan de tres bloques en
+build/quality-symmetry-20261103/review.json; inventario en inventory.json.
+Registro Swift y --contracts rc 0. Diff de producto revisado sin modificaciones;
+recibo instalado y manifiesto coinciden. Solo se renueva puerta por impacto,
+conservando pruebas funcionales vigentes y aceptación del usuario.
+
+Cierre review: check.sh rc 0, run 20261102-234032-752596-4c8b09f6,
+234 checks nuevos/17,50 s, deliveryReady:true; grupos funcionales reutilizados
+por entradas idénticas. Esto acredita la puerta actual, no cumplimiento total
+de Symmetry. Retención rc 0: 0 bytes adicionales retirados; cadena instalada,
+evidencia de comparación y tres runs recientes intactos. Ningún cambio de producto.
+Informe de hallazgos y propuesta: build/quality-symmetry-20261103/review.json.
+Auditoría local: build/quality-symmetry-20261103/usage.json, ventana compartida.
+
+## Calendario: plan → ejecución → revisión — 03/11/2026
+
+Petición: implementar directamente los cuatro bloques aprobados. Sin delegación.
+Base única: `build/calendar-execution-20261103-base.json`; se conservan los cambios
+previos sin commit. Dirección: dos columnas, nombre de actividad real, selección y
+acciones fuera del editor, resumen con correcciones/vínculos, duración efectiva o
+límite absoluto, ampliación de la misma sesión sin contar espera.
+
+Primer flujo: `20261102-234644-370266-0cda2963`, swift-calendar-domain, rc 0,
+145 checks, 12.35 s de runner; cierre temprano, pausa, reinicio, vínculo y traslado.
+Primera pasada `20261102-234609-605942-a36426ba` rc 1, 13.74 s: guardar snapshot en
+un simple cambio de título añadía un plan fantasma tras recrearlo el fake; la
+conservación previa al CRUD se limita a un cambio de horario.
+`20261102-234740-941815-affc6c9f` rc 0, 164 checks, 12.86 s: deadline/extend y plan.
+`20261102-235016-575042-1de6fbf2` rc 1, 70.47 s: las pruebas antiguas daban por
+hecho que un clic abría el editor; ahora selecciona y expone Empezar/Editar.
+`20261102-235157-169397-eac18a02` rc 1, 80.11 s: lectura redundante de planes al
+componer tramos y expectativa vieja de caducidad del nuevo ofrecimiento. Se
+reutilizan planes suministrados; la confirmación breve caduca, la oferta no cuenta
+como actividad del reloj y Listo la cierra.
+`20261102-235342-406091-cdc54403` rc 1, 30.34 s: resolución del plan congelado
+sustituía también un evento readonly proporcionado; se restringe a snapshot
+realmente cambiado. Se conservan grupos verdes independientes.
+`20261102-235507-806273-e97bdd7d` feedback quick rc 1, 4118 checks verdes,
+171.92 s; el test desktop iniciaba con el minuto guardado del ciclo anterior y
+agotaba el reloj en una prueba de cierre temprano. Ahora configura 25 min para
+ese caso y comprueba por separado la oferta al agotarse. No se elimina cobertura.
+`20261102-235837-268637-ee7ce7c8` rc 0, 1682 checks, 66.60 s: calendar-ui,
+calendar-domain, session-features y desktop. Incluye límite en pausa por Shell,
+objetivo personalizado a través de la elección, ampliación y reinicio real del runtime.
+
+Feedback complementario `20261103-000040-174086-d2fd7163` rc 1, 3115 checks
+verdes, 117.77 s. Fallo en SoundAdapter/CommandChecks: «IFrame command executes
+against the actual hidden WKWebView». Reproducción aislada del mismo binario con
+`--commands`, rc 0, cuatro checks: `build/calendar-execution-20261103/sound-repro`.
+El harness limita la carga y evaluación y descarta errores JS; el informe original
+no permite atribuir la causa a una espera o a producto. Intermitencia ABIERTA,
+no se cambia sonido ni se declara resuelta por un pase posterior.
+
+Revisión visual posterior encuentra colisión potencial con Música en 420 pt;
+se reserva una fila encima del pie de Shell y se añade comprobación geométrica
+420/560 en el recorrido compuesto. También se retira una cápsula de modo vacía
+bajo la oferta de ampliación. Esas ediciones invalidan presentación y consumidores,
+no todos los grupos del feedback anterior. Evidencia visual/comentarios de crítica
+nativa en `build/calendar-execution-20261103/review.txt`. Sin detector web, nuevos
+servicios, permisos ni activación; no se acredita VoiceOver o EventKit real.
+
+Registro de funcionalidad: alcance=los cuatro bloques del calendario;
+orientación=contratos/mapa, captura proporcionada y componentes existentes;
+primer flujo=run 234644; tiempo del runner=por pasada arriba (solapado con edición,
+no sumado como tiempo de implementación); repeticiones=causas documentadas;
+retrabajo después de entregar=ninguno observado todavía.
+
+`20261103-000359-986520-0a4b2a48` rc 0, 2206 checks, 105.22 s: presentación
+corregida, composición 727 checks con toolbar/Música sin intersección en 420/560,
+y adaptador de sonido. El pase posterior del adaptador no cierra su intermitencia.
+La revisión de reprogramación añadió un caso: conservar la copia original no debe
+ocultar el bloque en Resumen de su nueva fecha. La proyección usa el original en
+su día y el evento actual en el nuevo; visitar el nuevo día no reescribe el snapshot.
+Esta corrección invalida CalendarDomain y sus consumidores reales, no sonido ni
+Sesión. Se vuelven a comprobar seis grupos indicados por el verificador, no todos.
+
+`20261103-000637-998536-b8f58a5f` rc 0: seis grupos de cierre del caso de
+reprogramación (incluye dos aserciones nuevas). Último ajuste visual: las etiquetas
+nativas de la elección estaban configuradas para truncar en una línea pese a tener
+altura multilínea; el render oscuro lo mostró. Se activa word-wrapping y se repiten
+solo unit + CalendarUI + Desktop; no se repite dominio ni persistencia.
+
+`20261103-000857-368867-4c0cffae` rc 0: unit + CalendarUI + Desktop, renders
+multilínea inspeccionados y diff sin errores. Revisión registrada con rc 0 en
+`build/reviews/calendar-execution-20261103.json`: tres PNG vigentes, evidencia
+rápida por contenido y entorno; atestación propia, no aprobación humana nueva.
+A las 00:10 UTC comienza `zsh scripts/check.sh` sin flags de feedback, con código
+congelado y log `build/calendar-execution-delivery.log`. Cobertura restante por
+impacto tras cambios compartidos, sin completa adicional ordenada manualmente.
+
+Puerta `20261103-001058-567915-9603960d` rc 0: 3798 checks ejecutados,
+511.31 s, 17 grupos Swift reutilizados, deliveryReady:true. Después se añade una
+regresión de teclado al resumen: `20261103-001955-289177-f12000e3` rc 1,
+18.48 s, reproduce pérdida de foco tras una corrección. Se conservan controles
+por identidad semántica al refrescar y se aplaza la reconstrucción mientras el
+menú nativo está abierto. `20261103-002047-418874-9169ce57` rc 0, 453 checks,
+22.42 s: foco, menú estable y actualización al cerrarlo, 420/560/740 y ambos temas.
+El render compacto se revisa de nuevo. Esta edición invalida CalendarUI y el
+recibo anterior como entrega del árbol completo; no los otros grupos válidos.
+Se verifica además composición para comprobar el contexto de la ventana real.
+
+Cierre definitivo: `20261103-002117-908752-44b62d82` rc 0, 961 checks,
+79.36 s (unit + desktop); revisión actualizada sin sobrescribir la anterior en
+`build/reviews/calendar-execution-focus-20261103.json`. Compilación incremental
+rc 0; `codesign --verify --deep --strict` rc 0 y autoridad Apple Development:
+Ángel Gallego (FYT3CY62ZP). Huellas del producto coinciden con las fuentes actuales.
+
+`zsh scripts/check.sh` rc 0, run `20261103-002341-234371-52c0d444`: 234 checks
+nuevos, 17.81 s, resto conservado por contenido; 45 grupos acreditados en
+`delivery.json`, deliveryReady:true, passed/snapshotUnchanged/sourcesUnchanged:true.
+No cambios de fuentes durante la puerta. Paquete en `build/Deep Work.app`, sin
+instalar ni abrir. Intermitencia de SoundAdapter descrita arriba sigue abierta;
+no se acredita EventKit con datos reales ni VoiceOver físico.
+
+Retención local rc 0: `build/calendar-execution-20261103/retention.json`.
+Se retiraron 39 directorios de binarios temporales conocidos de esta tarea:
+157182511 bytes lógicos (160010240 asignados). Espacio libre observado aumentó
+160452608 bytes; los bloques compartidos de APFS no se equiparan a tamaño lógico.
+Conservados 51 runs referenciados, las tres ejecuciones más recientes y toda la
+evidencia necesaria del recibo actual. Se excluyen otras tareas/worktrees, backups,
+verified/installed-*, archivos desconocidos y diagnósticos de fallos. Cinco referencias
+históricas ya ausentes quedan enumeradas; ninguna pertenece a la cadena actual.
+Hashes de fuentes, candidato e instalada idénticos antes/después de limpiar;
+la limpieza no modifica la aplicación instalada ni datos personales.
+
+## Instalación del calendario — 03/11/2026
+
+Petición expresa «Instalalo». App cerrada, sin procesos; no se solicita cierre
+ni se abre. Preflight y swap rc 0, instalado a 2026-11-03T08:33:20.168728+00:00.
+Se reutiliza recibo vigente 20261103-002341-234371-52c0d444: entradas actuales
+idénticas, 45 grupos acreditados y huella del paquete compilado coincidente.
+No se recompila ni se repite evidencia válida. Firma estricta/deep, metadatos y
+contenido del destino comprobados tras renameatx_np RENAME_SWAP.
+Backup íntegro: `/Users/angelgallegogueto/Applications/Deep Work Backups/20261103T083319Z-c6312bd9/Deep Work.app`; copias anteriores intactas. Estado privado
+idéntico por huella/metadatos antes/después, sin escribirlo ni registrar contenido.
+Evidencia y manifiesto: `build/calendar-execution-installation-20261103/`.
+
+Retención posterior rc 0: 0 bytes adicionales retirados. Conservadas cadenas de
+evidencia y tres runs más recientes; backups, verified/installed-*, otras tareas,
+worktrees, datos personales y archivos desconocidos excluidos. Fuentes, candidata
+e instalada idénticas antes/después de este mantenimiento. Registro retention.json.
+
+## 2026-11-03 — Panel contextual nativo de Calendario
+
+Petición: integrar el panel animado aprobado en `build/ux-ui-context-panel-20261103/prototype.html`.
+Alcance: CalendarUI, variante de CalendarButton y editor existente. Acciones junto
+al bloque, nombre explícito en Empezar, scroll estable, cierre y retorno del foco,
+movimiento finito/reducido y reentrada. Sin cambios de dominio, datos personales
+ni nuevos servicios. Baseline: `build/calendar-context-native-20261103-baseline.json`;
+diff propio y copia anterior en `build/calendar-context-native-20261103/`.
+
+Verificación secuencial, sin modificar entradas durante cada pasada:
+
+| Comando / run | Resultado | Duración | Motivo y evidencia |
+| --- | --- | --- | --- |
+| `verify.sh swift-calendar-ui`, preflight | rc 1 | sin medición | Faltaba declarar QuartzCore y CalendarScreen superaba 100 líneas; framework del sistema declarado y manejo modal movido a su dueño existente |
+| `20261103-161321-016649-7d9ff6d0` | rc 1 | 23,16 s | Panel compacto tapaba el bloque; se permite usar la cabecera propia, respetando Shell |
+| `20261103-161450-103868-309d9c4f` | rc 1 | 10,07 s | Selector `select` ambiguo con AppKit; renombrado `selectOccurrence` |
+| `20261103-161552-217341-e1c37d9f` | rc 0, 548 checks | 28,81 s | Primer flujo del panel verde; matrices 420/560/740 claro/oscuro |
+| `check.sh --since <baseline> --quick`, `20261103-162058-691553-9361eec2` | rc 1 | 60,55 s | Unit 234 y CalendarUI 548 verdes; fixture nuevo de Desktop leía un miembro inexistente. Corregido para comparar el metadato público del plan |
+| mismo quick, `20261103-162228-790941-6f0eae3b` | rc 0, 1.520 checks | 101,71 s | 234 unit + 548 CalendarUI + 738 Desktop. Se repite el alcance afectado porque también se corrigió el tema de Cerrar |
+| `check.sh` sin flags, `20261103-162430-973174-0a75e787` | rc 0, deliveryReady true | 21,97 s | Ejecuta unit 234; conserva evidencia compatible para 45 grupos, sin grupos pendientes |
+
+Revisión: `build/reviews/calendar-context-native-20261103.json`; diff sin errores de
+espacios. Inspección visual de paneles y títulos largos en ambos temas y tres anchos;
+renders finales compuestos 420 oscuro y 560 claro. `design-review.json` registra la
+crítica/auditoría nativa: jerarquía, contraste, adaptación, foco y reutilización.
+El flujo compuesto inicia el plan anterior seleccionado, preserva ambos eventos y
+restaura su vínculo y el minuto medido. Fuentes estables en los runs; ventanas
+ocultas, app inactiva y audio simulado. Sin prueba física de VoiceOver, reproducción
+visible de la animación ni EventKit personal; no se atribuye esa cobertura a stubs.
+
+| Alcance | Orientación | Primer recorrido | Tiempo runner | Repeticiones / retrabajo |
+| --- | --- | --- | --- | --- |
+| Panel contextual nativo | Prototipo aprobado, componentes existentes | Seleccionar anterior → acción con nombre → editar/cerrar, run 161552; inicio/restauración compuestos en 162228 | Duraciones individuales arriba; ejecución secuencial | Fallos y correcciones explícitos arriba; implementación sin cronómetro separado; retrabajo posterior a entrega todavía no observado |
+
+`zsh scripts/build.sh --incremental` rc 0. Preflight rc 0: 23 archivos, 15 bibliotecas,
+fuentes y huellas coincidentes con el recibo; firma estricta/deep
+`Apple Development: Ángel Gallego (FYT3CY62ZP)`, CDHash
+`cec187954f0b6e22f935bf6f3dffe3f561aec3e1`. Candidata: `build/Deep Work.app`;
+manifiesto y preflight en `build/calendar-context-native-20261103/`.
+Instalación pendiente: proceso instalado PID 15035 en uso; no se intenta sustituir,
+cerrar ni activar. Se solicita a Ángel que cierre la app cuando le convenga.
+
+Retención rc 0: retirados 8.818.035 bytes lógicos de compilaciones temporales propias
+no referenciadas (8.974.336 bytes asignados; no equivale a reclamación física APFS).
+Conservadas todas las cadenas de recibos, los tres últimos runs y las evidencias
+de fallos/renders/entradas. Fuentes, candidata e instalada permanecen idénticas.
+Excluidos backups, verified/installed-*, otras tareas/worktrees, datos personales
+y archivos desconocidos. Detalle: `build/calendar-context-native-20261103/retention.json`.
+
+### Instalación del panel contextual — 03/11/2026
+
+Ángel confirma que Deep Work está cerrado. Se comprueban ausencia de proceso,
+entradas y entorno idénticos al recibo vigente; se reutilizan sus 45 grupos sin
+repetir pruebas ni compilación. Preflight y swap rc 0. Instalada la candidata
+firmada mediante renameatx_np RENAME_SWAP, sin abrir la aplicación.
+Contenido, metadatos, firma estricta/deep y huella binaria del destino coinciden.
+Estado privado idéntico por hash/metadatos antes y después; contenido no registrado.
+Backup íntegro: `/Users/angelgallegogueto/Applications/Deep Work Backups/20261103T164145Z-210a5f15/Deep Work.app`. Backups anteriores intactos.
+Evidencia: `build/calendar-context-native-20261103/evidence.json` e `install.log`.
+
+Retención posterior rc 0: 0 bytes adicionales retirados. Se conservan todas las
+cadenas de evidencia y los tres últimos runs; excluidos backups, verified/installed-*,
+otras tareas/worktrees, datos personales y archivos desconocidos. Fuentes, candidata
+e instalada sin cambios por la limpieza. La retirada previa de 8.818.035 bytes se
+conserva en `retention-before-install.json`; resultado actual en `retention.json`.
+
+## 2026-11-03 — Correcciones del panel: avisos, foco y cierre
+
+Retrabajo tras la entrega `20261103-162430-973174-0a75e787`: la captura de Ángel
+muestra foco nativo azul duplicado y panel sobre controles de conflicto. Añade
+tirón al cerrar. Baseline: `build/calendar-context-bugs-20261103-baseline.json`.
+Dueño CalendarUI; sin cambios de dominio, persistencia ni APIs. Diff propio, probes
+y revisión en `build/calendar-context-bugs-20261103/`; se conservan cambios anteriores.
+
+Causas y correcciones: CalendarButton combinaba `.exterior` con dibujo propio;
+ahora conserva un único foco monocromo, inverso sobre acciones enfatizadas. El
+panel consideraba libre la cabecera pese a avisos/conflictos/Deshacer; su área
+respeta esos controles sin consultar de nuevo el proveedor al desplazarse. El
+cierre dejaba opacidad modelo 1: al expirar la animación antes del callback, podía
+reaparecer. Probe oculto reproduce 1 antes y 0 después de corregir; salida 100 ms,
+Reduce Motion 80 ms, cleanup protegido ante reapertura. No se atribuye el tirón
+percibido a una medición visible de FPS: esa reproducción permanece sin realizar.
+
+| Comando / run | Resultado | Duración | Evidencia / repetición |
+| --- | --- | --- | --- |
+| `verify.sh swift-calendar-ui`, `20261103-165452-078322-c0a4cb76` | rc 1 esperado | 32,77 s | Reproduce solapamiento: panel y=130, rejilla y=186; captura conservada |
+| quick desde baseline, `20261103-165634-080735-97504260` | rc 1 | 40,51 s | Geometría y foco únicos pasan; falla Tab en ventana oculta. Unit 234 verde |
+| dirigido UI, `20261103-165848-560463-4ed5177b` | rc 1 diagnóstico | 23,52 s | nextKeyView correcto, nextValidKeyView nil; probe de AppKit con ventanas ocultas y Full Keyboard Access desactivado reproduce también en botones ajenos al producto |
+| quick final, `20261103-170318-836177-2ad8954a` | rc 0, 910 checks | 45,11 s | 234 unit + 676 CalendarUI. Foco/ciclo programáticos; regresión de salida transparente y reapertura incluidas |
+| `check.sh` sin flags, `20261103-170457-900463-a5f75ed1` | rc 0, deliveryReady true | 18,70 s | Unit 234; 45 grupos acreditados, sin pendientes; evidencia no afectada reutilizada |
+
+La prueba de foco se ajusta al contrato comprobable del host oculto (ciclo declarado
+y makeFirstResponder), sin modificar preferencias del usuario ni afirmar Tab físico.
+Inspección final: 420 oscuro con foco en Empezar, 560 claro con conflicto y 740 oscuro
+con Deshacer. Avisos y recuperación visibles/clicables; scroll estable; foco visible
+con contraste en CTA. En compacto el panel puede cubrir parte del bloque cuando
+no cabe junto a él, conservando título y horario del contexto; nunca el aviso.
+Revisión registrada: `build/reviews/calendar-context-bugs-20261103.json`.
+Sin ventanas visibles, activación, sonido ni EventKit personal. No se prueba VoiceOver
+ni reproducción física de la animación; los stubs no acreditan servicios reales.
+
+| Alcance | Orientación | Primer flujo | Tiempo runner | Retrabajo |
+| --- | --- | --- | --- | --- |
+| Avisos/foco/cierre del panel | Restaurar diseño aprobado a partir de captura real | Reproducción de solapamiento y probe de expiración; flujo completo verde en 170318 | Duraciones individuales arriba, secuenciales; implementación sin cronómetro separado | Dos defectos visibles y cierre reportados tras instalar; se conserva evidencia fallida y se corrige solo CalendarUI |
+
+Build incremental y preflight rc 0: candidata firmada, 23 archivos y 15 bibliotecas,
+fuentes/huellas coincidentes con el recibo. CDHash `d9f82aa3f64e7c2e12ace86945aa19942f3e36a3`.
+Instalación preparada en `build/calendar-context-bugs-20261103/`; pendiente de
+cierre de la app instalada (PID 86976). No se cierra, activa ni sustituye en uso.
+Retención rc 0: 7075664 bytes lógicos retirados (7192576 asignados;
+no se interpreta como reclamación física APFS). Fuentes, candidata e instalada
+intactas. Conservadas cadenas de evidencia y tres últimos runs; excluidos backups,
+verified/installed-*, otras tareas/worktrees, datos personales y archivos desconocidos.
+
+### Instalación de correcciones de foco, avisos y cierre — 03/11/2026
+
+Ángel confirma el cierre. Preflight de entrada y entorno vigentes: recibo
+`20261103-170457-900463-a5f75ed1` deliveryReady, 45 grupos acreditados, sin repetir
+pruebas ni compilación. App instalada sin proceso antes de sustituir.
+Preflight y swap rc 0; renameatx_np RENAME_SWAP. Contenido, metadatos, huella
+binaria y firma estricta/deep coinciden con la candidata verificada.
+Backup íntegro: `/Users/angelgallegogueto/Applications/Deep Work Backups/20261103T171001Z-eceb2f6d/Deep Work.app`. Copias previas conservadas.
+Estado privado idéntico por hash/metadatos antes y después, sin registrar contenido.
+App permanece cerrada. Evidencia: `build/calendar-context-bugs-20261103/evidence.json`
+e `install.log`.
+
+Retención posterior rc 0: 0 bytes adicionales retirados; las fuentes, candidata y
+app instalada permanecen iguales. Conservadas cadenas de evidencia y tres últimos
+runs; excluidos backups, verified/installed-*, otras tareas/worktrees, datos personales
+y archivos desconocidos. La retirada previa de 7.075.664 bytes lógicos permanece
+registrada en `retention-before-install.json`; cierre actual en `retention.json`.

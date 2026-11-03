@@ -166,3 +166,26 @@ siguen abiertas aunque varias repeticiones pasen.
 - Conserva la firma de build `Apple Development: Ángel Gallego (FYT3CY62ZP)`.
   Las copias aisladas de verificación se firman ad-hoc, nunca se instalan.
 - No delegues a otros agentes.
+
+## Conservación local de pruebas y compilaciones — Ángel, 24/10/2026
+
+Al cerrar cada entrega verificada, aplica esta regla de mantenimiento local:
+
+- Conserva la aplicación final instalada, su código y toda la evidencia que
+  acredita esa entrega; conserva además las tres ejecuciones de prueba más
+  recientes. Una entrega fallida no sustituye la última entrega válida.
+- Antes de retirar una ejecución antigua, resuelve las referencias de los
+  recibos e informes conservados, incluidas evidencias reutilizadas desde
+  otros runs o worktrees. Conserva la cadena completa de archivos necesarios.
+- Retira audios sintéticos, capturas, bundles de prueba y compilaciones
+  temporales antiguos que queden fuera de ese conjunto. Guarda un resumen
+  pequeño de rutas y tamaños retirados, sin contenido personal.
+- No limpies mientras haya pruebas, builds o instalaciones en curso, ni
+  elimines fuentes, cambios pendientes, datos del usuario o archivos cuya
+  función no esté clara. Respeta las exclusiones obligatorias de este proyecto.
+- Comprueba después que la evidencia final sigue existiendo y que el código
+  y la aplicación instalada no han cambiado por la limpieza. Informa del
+  espacio recuperado medido y de cualquier exclusión.
+
+Es una obligación del cierre ejecutado por el agente; este documento no
+instala un proceso periódico ni un limpiador que funcione con la app cerrada.
