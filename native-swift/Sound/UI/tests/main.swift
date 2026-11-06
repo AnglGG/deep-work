@@ -11,7 +11,7 @@ let observer = NotificationCenter.default.addObserver(forName: NSApplication.did
 do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     try MainActor.assumeIsolated {
-        try playbackRefreshChecks(checks)
+        try test_shouldRefreshVisibleFields_whenPresentationChanges(checks)
         try noiseRedesignChecks(root, checks); try uiChecks(root, checks)
         try designChecks(root, checks); try playbackIdentityChecks(root, checks)
     }

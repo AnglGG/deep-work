@@ -68,7 +68,7 @@ class SwiftRegistryTests(unittest.TestCase):
         (ghost / 'Source.swift').write_text('import Foundation\n')
         with self.assertRaisesRegex(ValueError, 'Unowned'): load(self.root)
 
-    def test_frameworks_in_rules_size_and_test_contract_are_guarded(self):
+    def test_framework_and_harness_contracts_are_guarded_without_a_line_limit(self):
         value = add_module(self.root)
         name = value['name']
         write_manifest(self.root, name, dict(value, kind='rules', frameworks=['AppKit']))
@@ -76,12 +76,12 @@ class SwiftRegistryTests(unittest.TestCase):
         write_manifest(self.root, name, value)
         path = self.root / 'native-swift' / name / 'apis/domain_to_domain/Feature.swift'
         path.write_text('\n' * 101)
-        with self.assertRaisesRegex(ValueError, '100 lines'): load(self.root)
+        self.assertIn(name, load(self.root))
         path.write_text('import Foundation\n')
         harness = self.root / value['tests']['harness'] / 'main.swift'
         original = harness.read_text()
         harness.write_text('\n' * 101)
-        with self.assertRaisesRegex(ValueError, '100 lines'): load(self.root)
+        self.assertIn(name, load(self.root))
         harness.write_text(original)
         value['tests']['harness'] = 'verification/swift'
         write_manifest(self.root, name, value)

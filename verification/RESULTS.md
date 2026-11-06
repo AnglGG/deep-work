@@ -6401,3 +6401,254 @@ app instalada permanecen iguales. Conservadas cadenas de evidencia y tres últim
 runs; excluidos backups, verified/installed-*, otras tareas/worktrees, datos personales
 y archivos desconocidos. La retirada previa de 7.075.664 bytes lógicos permanece
 registrada en `retention-before-install.json`; cierre actual en `retention.json`.
+
+## Reorganización de calidad / Symmetry — 03/11/2026
+
+Base f62605f, árbol limpio al inicio. Encargo autorizado tras los cambios de Ángel:
+revisar el estado actual y corregir Q1–Q5 de quality-symmetry-20261103/review.json.
+Principal único, sin delegación. Alcance: Sonido (operaciones YouTube, cola,
+comparación de presentación y tests espejo), errores Desktop/mailbox y tooling
+mantenido de verificación. La integración nueva de Calendario/sesión/notch se
+conserva y se comprueba como consumidora; no se rediseña su interfaz.
+Bloques: (1) Sonido y pruebas; (2) fallos Desktop; (3) runner y guardas. API pública,
+orden de efectos, checkpoints y selección se conservan. Las mejoras de diagnóstico
+son cambios de comportamiento explícitos, separados de las extracciones.
+Feedback: swift-sound-domain/ui, swift-desktop, unit según bloque. Cierre:
+check.sh sin flags y deliveryReady:true; runner/guardas amplían transversalmente.
+Criterio: Q1–Q5 corregidos en su alcance, regresiones conservadas, errores con
+contexto sin datos privados, guardas probadas y evidencia actual. Sin instalación.
+
+Bloque Sonido: verify swift-sound-domain swift-sound-ui, run
+20261103-173810-385256-081fe502: UI verde 1820 checks/16,02 s; dominio falló al
+compilar dos tests nuevos con try en autoclosure no throwing (6,69 s). Corregidos
+solo los tests y repetido dominio: 20261103-173838-477190-6210e7a6, 94 checks/7,44 s.
+Bloque Desktop: run 20261103-174033-871571-62c26213, 748 checks/68,90 s, verde.
+La posterior reorganización del tooling invalida esa evidencia para la entrega;
+se conserva como feedback del bloque. Pruebas: replay falla sobre archivo aislado
+bloqueado y luego drena; respuesta mailbox perdida tras commit conserva cambio,
+diagnóstico sin payload y relectura posible. Sin app instalada ni servicios reales.
+Tooling: scripts/tests primer intento 23 tests/17,686 s, un error por fixture con
+ruta PlaybackChecks antigua; corregida a tests/integration. Segundo 28/17,541 s
+verde. verification/tests 37/1,365 s verde antes del acabado de nombres/imports.
+
+Preparación final: check --prepare rc 0, run 20261103-174736-489600-9afdaba3,
+18 grupos/444,07 s, entradas y copia sin cambios. Vistos PNG de Sonido/Desktop en
+420/490/560 claro/oscuro, carga, error/deshacer, edición y reproducción. Los 52 PNG
+Sonido son byte a byte iguales a la entrega previa. Revisión registrada en
+build/reviews/quality-organization-20261103.json.
+
+Primera puerta: check rc 1, run 20261103-175534-068841-08fd2809, 330,41 s,
+27 de 28 grupos nuevos verdes; music falla al restaurar. Se conservan todos los
+informes. Diagnóstico: music-restore.js espera 1250 ms desde la orden; el arranque
+observado tardó ~344 ms y el pulso publica cada segundo. La foto web tenía tiempo
+0 y el reproductor real avanzaba a 0,886 s: se comprobó antes del siguiente estado.
+Regresión determinista con reloj virtual reproduce el mismo fallo con arranque
+334 ms + publicación 1 s. Antes: 1/2 tests; después: 2/2, incluyendo rechazo si
+nunca avanza. Se sustituyen esperas fijas por condiciones acotadas a 5 s sin
+eliminar ninguna aserción. Cambio exclusivamente en prueba de referencia legacy;
+no modifica reproducción Swift ni servicios reales. Nueva revisión de diff verde.
+Feedback tras corrección: check --group music rc 0, run
+20261103-180230-835792-0bcdd1e4, unit 244/21,10 s + music 25/31,90 s;
+pared 54,91 s. La modificación invalida solo unit/music. El cierre conservará los
+demás grupos de la pasada parcialmente fallida; no se requiere otra completa.
+
+Cierre: check.sh rc 0, run 20261103-180346-704456-021cb31b, unit 244/20,80 s;
+pared 21,42 s, deliveryReady:true y 45 grupos acreditados para las entradas actuales.
+Última corrección solo test: el selector conservó 44 grupos y no repitió la completa.
+Retención rc 0: 26809809 bytes lógicos / 27230208 bytes asignados retirados de compilaciones supersedidas de esta tarea.
+Espacio libre medido antes/después: 7075414016 / 7102607360 bytes; APFS y otras tareas pueden afectar esa diferencia.
+Código, app instalada, candidata previa, evidencia transitiva y últimos tres runs
+comprobados intactos. Conservados originales históricos, worktrees, capturas/logs,
+inputs y exclusiones build/verified e installed-*. Detalle: build/quality-organization-20261103/retention.json.
+Informe final: build/quality-organization-20261103/review.json. Medidor a cargo del
+principal: usage.json en ese directorio; ventana desde baseline, sin atribución individual.
+
+| Alcance | Orientación | Primer recorrido | Tiempo del runner | Repeticiones / motivo | Retrabajo tras entrega |
+| --- | --- | --- | --- | --- | --- |
+| Q1–Q5 Sonido/Desktop/tooling | Base f62605f, contratos y consumidores actuales; revisión previa leída | Sonido 94 + UI 1820, con error de compilación de test corregido | Preparación 444,07 s; entrega parcial 330,41 s; música 54,91 s; cierre 21,42 s (pasadas sucesivas, sin sumar tiempos de grupos) | Dominio por autoclosures; fixture por ruta movida; música por espera fija reproducida; evidencia independiente conservada | Ninguno observado aún; correcciones anteriores al cierre |
+
+Tiempo de implementación y orientación no medido separadamente; no se suma a
+pruebas porque parte del trabajo se solapó. Sin instalación, CPU benchmark nuevo,
+YouTube de red ni EventKit real. No se certifica conformidad semántica exhaustiva
+de todo el repositorio; Q1–Q5 quedan resueltos en el alcance documentado.
+
+Retención: las cinco referencias históricas ausentes ya figuraban en la retención
+anterior; no pertenecen a la cadena vigente ni instalada comprobadas estrictamente.
+No se retiró evidencia que las causara. usage.json generado rc 0 y recibo aún vigente.
+
+## Instalación de la reorganización — 03/11/2026
+
+Petición explícita «Instalala». Compilación `zsh scripts/build.sh --incremental`
+rc 0: producto Swift firmado con Apple Development FYT3CY62ZP. Preflight rc 0:
+23 archivos/15 bibliotecas, firma strict/deep válida, sin recursos web legacy,
+inputs idénticos al recibo 20261103-180346-704456-021cb31b (45 grupos).
+Preparación y manifiesto: build/quality-organization-install-20261103/.
+La app instalada seguía ejecutándose (PID 15505). No se ha cerrado ni reemplazado:
+AGENTS.md lo prohíbe; se solicita que el usuario la cierre o autorice un cierre
+normal como excepción concreta. Intercambio y rollback atómicos preparados,
+sin abrir la aplicación después. Pendiente de que deje de ejecutarse.
+
+Cierre de instalación: el usuario confirma «Ya la he cerrado». Se comprueba que
+no quedan procesos de la app antes de reemplazarla; no se envía ninguna orden
+de cierre. swap.py rc 0, instalada a las 2026-11-03T18:32:27.447905+00:00 mediante intercambio
+atómico renameatx_np. Firma strict/deep, 23 archivos/15 bibliotecas, fingerprint,
+metadatos y CDHash coinciden con la candidata verificada. Estado personal
+comprobado sin cambios, sin registrar su contenido; app no abierta.
+Copia anterior: /Users/angelgallegogueto/Applications/Deep Work Backups/20261103T183227Z-2bf912a6/Deep Work.app.
+Todas las copias anteriores permanecen intactas. Sin rollback necesario.
+Recibo vigente: 20261103-180346-704456-021cb31b, deliveryReady:true, 45 grupos;
+no se repiten pruebas porque no cambian sus entradas.
+
+Retención rc 0: 0 bytes adicionales retirados; la limpieza de
+esta entrega ya había retirado 26.809.809 bytes en la fase de reorganización.
+Se conservan evidencia transitiva, últimas tres ejecuciones, backups,
+exclusiones build/verified e installed-*, fuentes y archivos de función incierta.
+App instalada, candidata y código comprobados intactos tras mantenimiento.
+Detalle: build/quality-organization-install-20261103/retention.json.
+Medidor local ejecutado por el principal, rc 0: usage.json en ese directorio.
+Ventana desde preparación/preflight hasta instalación, incluida la espera al
+usuario; no separa tiempo activo. No detecta sesiones en los registros locales:
+no acredita consumo nulo ni ahorro. Evidencia final: evidence.json e install.log.
+
+
+## Primera prueba T3: reposo del canal local y retirada de cuotas — 05/11/2026
+
+Alcance: rendimiento antes de animaciones. Se conserva el árbol pendiente previo;
+la base de tarea está en `build/theo-perf-20261105/task-baseline.json` y las copias
+anteriores de cada archivo tocado, incluido el diff previo, en `before/` del mismo
+directorio. `task.diff` separa esta tarea de los cambios anteriores sin commit.
+No se instala, abre, cierra ni modifica la aplicación personal o sus datos.
+
+Diagnóstico: muestreo de solo lectura del PID instalado 5053 durante 5 segundos
+(`installed-idle.sample.txt`) encontró la llamada periódica de LocalHistoryMailbox.
+No es una comparación de CPU entre versiones: el binario instalado y este árbol
+no son equivalentes. En el harness oculto/aislado, el contador de exploraciones
+reprodujo 4 lecturas en 2 segundos de reposo y 2 en el segundo posterior a una
+ráfaga. Informe previo: `before-evidence/mailbox-wakeups/mailbox-work.json`;
+la ejecución falló deliberadamente en la aserción de ausencia de sondeo (rc 1).
+Se recompiló únicamente el harness de esa base para usar una lectura autenticada
+de un registro sintético; bibliotecas intactas, comando conservado en el directorio.
+
+Cambio: el canal observa escrituras del directorio con DispatchSource, registra
+la observación antes de explorar pendientes, invalida callbacks al parar/reiniciar
+y deja de observar si se mueve/elimina/revoca el directorio. Conserva propietario,
+lock, permisos, token, versiones y protocolo atómico. Las pruebas usan archivos
+reales en un directorio aislado: ráfaga de 72 lecturas, solicitudes acumuladas en
+parada, reinicio, reposo antes/después y liberación de lock tras mover el directorio.
+No acredita consumo global, GPU, reproducción de YouTube ni sincronización EventKit.
+
+Se retiran las guardas de 100 líneas y espejo por fuente/nombre y sus tests
+exclusivos; se mantienen los tests de comportamiento existentes, límites reales
+de módulos/imports, propiedad de harnesses y verificación por impacto. Los tres
+manifiestos eliminan solo `tests.mirrors`; no hay migración de arquitectura.
+Documentación vigente: `docs/ARCHITECTURE.md` y `docs/TESTING.md`.
+Esto aplica los criterios T3 seleccionados: no instala las skills originales
+`full-stop`, `sol-loop` o `council` ni activa delegación prohibida por este proyecto.
+
+Feedback inicial: `20261105-005130-174550-a23f9888`, rc 0, 3026 comprobaciones,
+100.61 s de runner. Reposo del canal: cero exploraciones en ambos intervalos.
+La revisión añadió el caso de directorio movido y retiró una línea en blanco al
+final del validador. La modificación del tooling invalida conservadoramente el
+feedback previo; se vuelve a ejecutar la selección quick antes del cierre.
+Los tiempos de las fases no se suman con trabajos solapados.
+
+Prompt Motion: https://prompt-motion.com/ es una colección de referencias,
+prompts y skills. Las entradas revisadas https://prompt-motion.com/mengto-a7f4679
+(demo HTML) y https://prompt-motion.com/anthonyriera-9b1b2a (vídeo Remotion) no
+implementan animaciones AppKit. No se instaló una dependencia ni se convirtió
+el producto a web. La búsqueda local en X no añadió evidencia relevante; quedan
+como referencias visuales para una fase posterior con diseño acordado.
+
+El segundo feedback (`20261105-005342-133072-d1f69308`) conserva unit y Sonido
+verdes, pero Desktop falla al mover el directorio observado. La comprobación
+adicional detecta la ventana entre una notificación pendiente y el aviso de rename.
+Se corrige comprobando dispositivo/inodo del descriptor observado frente a lstat
+del path antes de procesar cualquier notificación; no se sigue una carpeta
+sustituta. El fallo se conserva. Repetición dirigida: unit + swift-desktop;
+la composición tiene `impact: all` en el selector, por lo que su cambio invalida
+conservadoramente otros resultados y no permite reutilizarlos para la entrega.
+No se cambia esa política para obtener un verde más rápido.
+
+Cierre definitivo:
+- `check.sh --group swift-desktop`: `20261105-005613-628404-20bba2ef`, rc 0,
+  1068 comprobaciones, 84.21 s; incluye la regresión de traslado y 826 checks Desktop.
+- Feedback de los tres grupos Sonido: `20261105-005809-678596-5f394cab`, rc 0,
+  2202 comprobaciones, 44.69 s. Revisión registrada en
+  `build/reviews/theo-perf-20261105.json`; renders reales fuera de pantalla de
+  Sesión clara 560 y panel de sonido oscuro 490 inspeccionados, sin editar diseño.
+- `zsh scripts/check.sh` sin flags: `20261105-005914-419653-568a4593`, rc 0,
+  6002 comprobaciones ejecutadas en 620.16 s de runner;
+  41 grupos ejecutados y cuatro reutilizados, cobertura completa de 45 grupos.
+  `delivery.json`: deliveryReady=true, missingGroups=[];
+  `summary.json`: passed=true, snapshotUnchanged=true, sourcesUnchanged=true.
+- Ninguna suite adicional después del recibo. `git diff --check` sin errores.
+  Fixture Desktop: becameActive=false, windowCountVisible=0, outputMuted=true.
+- Conservación bajo locks de verificación/build: retirados 27878343 bytes
+  lógicos (28336128 bytes asignados) de compilaciones descartables del
+  feedback fallido; fuentes congeladas, fallo, informes y pruebas finales conservados.
+  Se conserva la cadena de recibos y tres últimas ejecuciones. La app instalada,
+  candidato y fuentes mantienen hashes. No se atribuye ese tamaño a espacio físico
+  liberado de APFS. Detalle y exclusiones: `build/theo-perf-20261105/retention.json`.
+
+| Tarea | Alcance y orientación | Primer flujo comprobado | Verificación | Repeticiones / retrabajo |
+|---|---|---|---|---|
+| theo-perf-20261105 | Rendimiento primero; medir trabajo evitable, retirar cuotas y espejos | Petición autenticada por archivo, lote de 72, parada/reinicio, reposo y carpeta movida | Baseline rojo, feedback dirigido y entrega por impacto arriba; no sumar fases solapadas | Ajuste del fixture antes del baseline; caso de traslado detectó notificación pendiente y exigió comprobar identidad. Selector conservador invalidó grupos de composición/tooling. Sin instalación ni retrabajo posterior a entregar. |
+
+## workflow-a-totals-20261105 — experimento local
+
+Base `2b0ef0ec2f1cb5c3c3bb5c25f9c2fe097b95ebd4`, procedimiento angl-development congelado.
+Sessions conserva dueño de registros y expone revisión opcional; Shell conserva agregados cerrados por revisión/día/calendario/identidad activa. Lectores sin revisión recalculan. Sin cambios de diseño, persistencia ni calendario real.
+Baseline: `verification/runtime/20261105-022341-748680-db64ad82`, swift-shell 186 checks, 1.000.000 evaluaciones / 1,3687 s. Regresión inicial: `20261105-022428-421755-9a1e9fe4`, Shell+Sessions 310 checks, 10.000 evaluaciones / 0,01334 s para idénticos 100 refrescos y 10.000 registros. Tiempos de cálculo, no duración total del runner; muestra sintética única.
+Comandos, retornos, fallos y tiempos: `build/workflow-benchmark/commands.jsonl`; informe final y recibos: `build/workflow-benchmark/report.md` y `result.json`.
+Un check concurrente fue rechazado por bloqueo: conservado, no acredita pruebas. La ampliación de regresión tras revisión invalida Shell/unit del feedback anterior; se conserva la evidencia independiente cuando el selector lo acredita. El fallo esperado de presupuesto se evaluó sobre el log del baseline después de implementar, no se presenta como TDD previo.
+
+| Tarea | Alcance y orientación | Primer flujo comprobado | Verificación | Repeticiones / retrabajo |
+|---|---|---|---|---|
+| workflow-a-totals-20261105 | Sessions/Shell; propietarios y consumidores antes de implementación | Baseline oculto y cálculo comparado con oracle original | Medidor en cada runner; entrega por impacto referenciada en result.json | Bloqueo por solapamiento; revisión propia amplía lifecycle/zona/recarga, repite evidencia invalidada; sin instalación ni limpieza por conservación experimental |
+
+## Integración e instalación preparada del piloto — 05/11/2026
+
+Petición explícita de instalar la mejora. Integrada variante A sobre el repositorio
+original tras cotejar sus 10 hashes con la candidata auditada y sus entradas con
+la fotografía `2b0ef0ec2f1cb5c3c3bb5c25f9c2fe097b95ebd4`. No se han perdido archivos
+de la fotografía; las diferencias ajenas permanecen intactas. Copias previas,
+delta real (incluidos archivos sin seguimiento) y scripts en
+`build/workflow-install-20261105/`. Se documentó `recordsRevision` en el mapa.
+
+Extendido el recorrido existente de HistoryMailbox en DesktopComposition con siete
+comprobaciones del header ya utilizado: edición externa, replay, borrado/deshacer,
+edición CLI y reapertura desde persistencia. Las siete pasan; no acreditan lectura
+arbitraria de cambios directos en state.json ni EventKit real. Código de producto
+idéntico a la variante A auditada; solo documentación y prueba integrada añadidas.
+
+`check.sh --quick` rc0, run `20261105-100651-864962-61bdcbff`: 5.350 comprobaciones,
+18 grupos, fuentes y snapshot vigentes. Revisados diff, dueño/consumidores y renders
+Shell claro 420/oscuro 560; registro `build/reviews/workflow-install-20261105.json`.
+`check.sh` sin flags rc0: `20261105-101025-031324-c56dbda1/delivery.json`,
+deliveryReady=true, 45 grupos acreditados, solo unit ejecutado en cierre y el resto
+reutilizado por el selector. No hubo fallos ni repeticiones por cambios de entradas.
+
+Build incremental rc0, preflight rc0: 23 archivos/15 bibliotecas, firma Apple
+Development FYT3CY62ZP verificada strict/deep y binarios coincidentes con fuentes.
+CDHash `0e957da22de865e9b369abc94a304d5816b1d2c1`. Conservación ejecutada: 0 bytes
+retirados, cadena de evidencia y últimas tres ejecuciones conservadas; instalada,
+candidata y fuentes sin alteración por mantenimiento.
+
+Instalación pendiente al preparar: app personal ejecutándose, PID 5053. No se ha
+cerrado, sustituido ni reabierto; se solicita cierre por el usuario o autorización
+específica de cierre normal por la prohibición explícita de AGENTS. Intercambio
+atómico con backup y rollback preparado en `swap.py`; `evidence.json` todavía
+acredita preparación, no instalación. No se modificó el estado personal.
+
+Cierre de instalación: Ángel autoriza explícitamente «un cierre normal para
+instalar, sin reabrirla». NSRunningApplication.terminate sobre la ruta exacta
+cierra PID 5053, rc0, sin force quit ni activación. `swap.py` rc0; instalada el
+05/11/2026 a las 10:16:52 UTC mediante intercambio atómico. Firma strict/deep,
+contenido, metadatos y fingerprint coinciden con la candidata verificada. Estado
+personal idéntico antes/después del reemplazo, comprobado tras el cierre normal.
+No se ha reabierto la app; cero procesos al finalizar. Backup anterior íntegro:
+`/Users/angelgallegogueto/Applications/Deep Work Backups/20261105T101652Z-8b345dcb/Deep Work.app`.
+`build/workflow-install-20261105/evidence.json` y `status.json` acreditan instalación
+completa. Conservación posterior rc0, 0 bytes retirados; evidencia, fuentes,
+candidata, instalada y backups preservados. No hubo cambios que exigieran repetir
+las pruebas de entrega ni recompilar.

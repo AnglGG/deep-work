@@ -6,7 +6,8 @@ final class ActiveSessions: SessionsAPI {
     let identify: () -> String
     var configuration: SessionConfiguration
     var active: SessionRecord?
-    var saved: [SessionRecord]
+    private(set) var recordsRevision: UUID? = UUID()
+    var saved: [SessionRecord] { didSet { recordsRevision = UUID() } }
 
     init(storage: SessionStorage, clock: SessionClock, identify: @escaping () -> String) throws {
         self.storage = storage

@@ -18,7 +18,6 @@ def validate_sources(project, modules):
         name, module = owners[0]
         relative = path.relative_to(project / module['path'])
         text = path.read_text()
-        if len(text.splitlines()) > 100: raise ValueError('Swift source exceeds 100 lines: ' + str(path))
         if relative.parts[0] == 'tests': continue
         # Strip comments/literals, then inspect every import (also same-line/modifier forms).
         code = source_code(text)

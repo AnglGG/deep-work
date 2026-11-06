@@ -27,7 +27,7 @@ class ColocatedModulesTests(unittest.TestCase):
     def test_selection_distinguishes_private_test_contract_shared_and_unknown(self):
         self.assertEqual(affected_groups(['native-swift/Sound/Domain/features/settings/SoundPreferences.swift']),
                          ['unit', 'swift-sound-domain'])
-        self.assertEqual(affected_groups(['native-swift/Sound/Domain/tests/PlaybackChecks.swift']),
+        self.assertEqual(affected_groups(['native-swift/Sound/Domain/tests/integration/PlaybackChecks.swift']),
                          ['unit', 'swift-sound-domain'])
         groups = set(affected_groups(['native-swift/Sound/Domain/apis/domain_to_domain/SoundPorts.swift']))
         self.assertTrue({'unit', 'swift-sound-domain', 'swift-sound-adapter', 'swift-sound-ui', 'swift-desktop'} <= groups)
@@ -59,7 +59,7 @@ class ColocatedModulesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = fixture(Path(directory) / 'project')
             before = fingerprints(root)
-            path = root / 'native-swift/Sound/Domain/tests/PlaybackChecks.swift'
+            path = root / 'native-swift/Sound/Domain/tests/integration/PlaybackChecks.swift'
             old = inventory(root)
             path.write_text(path.read_text() + '\n// fixture change\n')
             self.assertEqual(fingerprints(root), before)

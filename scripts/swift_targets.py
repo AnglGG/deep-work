@@ -5,6 +5,7 @@ import platform
 import subprocess
 from swift_registry import load, ordered
 from swift_sources import sources
+from swift_harness_sources import harness_sources
 
 
 def build(project, output, log=None, module=None, test=False, test_spec=None):
@@ -35,7 +36,7 @@ def build(project, output, log=None, module=None, test=False, test_spec=None):
     command = common + ['-l' + name for name in names] + [
         '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
         '-Xlinker', '-rpath', '-Xlinker', str(output)]
-    command += [str(path) for path in sorted((project / harness['harness']).glob('*.swift'))]
+    command += [str(path) for path in harness_sources(project / harness['harness'])]
     subprocess.run(command + ['-o', str(binary)], check=True, stdout=log, stderr=log)
     return binary
 

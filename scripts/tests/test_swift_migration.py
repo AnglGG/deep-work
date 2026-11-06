@@ -11,7 +11,7 @@ from groups import affected_groups
 
 
 class SwiftMigrationTests(unittest.TestCase):
-    def test_every_swift_file_is_owned_small_and_has_no_hidden_cross_domain_import(self):
+    def test_every_swift_file_is_owned_and_has_no_hidden_cross_domain_import(self):
         from swift_registry import load
         modules = load(PROJECT)
         self.assertTrue(modules)
@@ -40,10 +40,10 @@ class SwiftMigrationTests(unittest.TestCase):
 
     def test_native_fixture_has_no_external_effect_adapters_or_foreground_operations(self):
         from swift_registry import load
+        from swift_harness_sources import harness_sources
         harnesses = {module['tests']['harness'] for module in load(PROJECT).values()}
-        for path in (path for harness in harnesses for path in (PROJECT / harness).glob('*.swift')):
+        for path in (path for harness in harnesses for path in harness_sources(PROJECT / harness)):
             text = path.read_text()
-            self.assertLessEqual(len(text.splitlines()), 100, str(path))
             self.assertNotRegex(text, r'orderFront|makeKeyAndOrderFront|activate\(|CGEvent|AVAudioPlayer|EKEventStore')
         self.assertIn('setActivationPolicy(.prohibited)', (PROJECT / 'native-swift/Composition/Session/tests/main.swift').read_text())
 

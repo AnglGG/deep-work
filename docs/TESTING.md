@@ -126,3 +126,23 @@ SystemNotchSurface real con presentador oculto: cierre manual/automático,
 cronómetro, pausa, undo/reanudación, fallo de escritura, Reduce Motion y notch
 deshabilitado, caducidad sin interacción y no resurrección del registro terminado.
 No se solicitan permisos EventKit reales ni se abren Ajustes del Sistema.
+
+## Guardas y pruebas de comportamiento
+
+Los harnesses pertenecen a su módulo y prueban resultados y contratos, sin exigir
+un archivo de test por fuente, nombres `test_shouldX_whenY` ni un límite de líneas.
+Se conservan los escenarios existentes, incluidos los reorganizados previamente;
+retirar la regla de espejo no elimina pruebas de comportamiento.
+
+El compilador incluye pruebas anidadas; un subdirectorio con `main.swift` delimita
+otra suite y se excluye. La misma enumeración alimenta la guarda de aislamiento.
+Siguen activos dueños, dependencias, imports, separación de producción/tests y
+prohibición de efectos externos o activación del escritorio en los fixtures.
+Argumentos, delta de tarea y certificación conservan `check.sh` como entrada;
+las tablas legacy se componen con los contratos Swift sin cambiar su prioridad.
+
+`MailboxWakeupChecks` prueba recepción asíncrona real por archivos, lotes que
+superan el máximo de una pasada, parada/reinicio y ausencia de sondeo en reposo.
+`mailbox-work.json` cuenta exploraciones del directorio, no porcentaje de CPU
+de toda la app. Los casos existentes siguen cubriendo autorización, edición
+durable, versiones obsoletas, respuesta perdida y el cliente Python real.

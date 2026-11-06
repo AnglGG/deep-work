@@ -14,15 +14,4 @@ extension SoundController {
         }
         return true
     }
-    func reconcileChangedPlaylist(_ status: SoundPlayback) throws -> Bool {
-        guard !connecting, !preferences.queue.ids.isEmpty,
-              preferences.queue.ids != PlaybackQueue.uniqueIDs(status.playlist) else { return false }
-        let id = preferences.queue.currentID
-        try update { $0.queue.reconcile(status.playlist, permute: permute) }
-        if let index = status.playlist.firstIndex(of: id) {
-            if status.trackID != id { try engine.send(.video(id, index)) }
-            try update { $0.index = index }
-        } else { try moveYouTube(1) }
-        return true
-    }
 }
