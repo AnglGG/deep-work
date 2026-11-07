@@ -8,7 +8,7 @@ extension ShellHost {
     }
     public func refresh(status: ShellStatus? = nil, render: Bool = true) {
         let snapshot = reading.snapshot(), active = snapshot.active, records = reading.records()
-        let totals = ShellFormatting.totals(records, active: snapshot, now: clock.now)
+        let totals = dailyTotals.totals(records, revision: reading.recordsRevision, active: snapshot, now: clock.now)
         if active != nil { completionID = nil; completionDeadline = nil }
         else if ["running", "paused"].contains(presentation.phase) || status?.phase == "finished" {
             if completionID != records.first?.id {

@@ -12,7 +12,7 @@ float3 studio(float3 r) {
   return float3(.13,.145,.16)+float3(.91)*key+float3(.65)*strip+float3(.23)*fill;
 }
 fragment float4 dialFragment(DialOut input [[stage_in]], texture2d<float> display [[texture(0)]],
-                             constant float2 &parameters [[buffer(0)]]) {
+                             constant float4 &parameters [[buffer(0)]]) {
   constexpr sampler linearSampler(coord::normalized, address::clamp_to_edge, filter::linear);
   float3 P=input.P,N=input.N,local=input.local;
   float material=input.material,grip=parameters.y;
@@ -56,7 +56,8 @@ fragment float4 dialFragment(DialOut input [[stage_in]], texture2d<float> displa
     col+=pearl*edgeBand*arc*opticalDepth*.68;
     float upper=exp(-pow(abs((local.x+.5)/.75),2.)-pow(abs((local.y-.86)/.38),2.));
     col+=float3(.027,.034,.036)*upper;
-    float4 ink=display.sample(linearSampler,local.xy/2.52+.5);
+    // The display texture is uploaded top row first, as drawn; v grows downwards.
+    float4 ink=display.sample(linearSampler,float2(local.x/2.52+.5,.5-local.y/2.52));
     col=mix(col,ink.rgb,ink.a);
     // Surface reflections sit above the recessed display, in the same illumination as the bezel.
     float2 pane=local.xy-float2(-.62,.57);
@@ -68,7 +69,14 @@ fragment float4 dialFragment(DialOut input [[stage_in]], texture2d<float> displa
   else {
     col=float3(.7,.72,.67)*(.7+diffuse*.25);
   }
-  return float4(pow(max(col,float3(0.)),float3(.9)),1.);
+  float3 shade=min(pow(max(col,float3(0.)),float3(.9)),float3(1.));
+  if (parameters.z>.5) {
+    // The same colour expressed in Display P3, the window's backing store, so composing it needs no CPU conversion.
+    float3 lin=select(pow((shade+.055)/1.055,float3(2.4)),shade/12.92,shade<=float3(.04045));
+    lin=float3(dot(lin,float3(.822462,.177538,0.)),dot(lin,float3(.033194,.966806,0.)),dot(lin,float3(.017083,.072397,.910520)));
+    shade=select(1.055*pow(lin,float3(1./2.4))-.055,lin*12.92,lin<=float3(.0031308));
+  }
+  return float4(shade,1.);
 }
 """
 }

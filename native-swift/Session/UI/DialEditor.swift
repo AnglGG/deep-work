@@ -39,7 +39,8 @@ extension NativeDial {
     func finishEditing(restoreFocus: Bool) {
         let value = DurationRules.parse(editor.stringValue)
         endEditing(restoreFocus: restoreFocus)
-        if let value { changed?(value) } else { invalidDuration?() }
+        // Confirming before the next frame is drawn still changes in place, like any typed duration.
+        if let value { changeInPlace(value) } else { invalidDuration?() }
     }
     func endEditing(restoreFocus: Bool = true) {
         if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }

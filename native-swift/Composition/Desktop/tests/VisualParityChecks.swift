@@ -23,6 +23,20 @@ import CalendarDomain
         try app.start(); app.shell.chooseAppearance(dark ? .dark : .light)
         app.session.dial.feedback = { _ in } // no physical feedback, even if verification is interrupted
         try snapshot(app.shell.view, root.appendingPathComponent(name + "-ready.png"))
+        // The main window draws in Display P3: each tab, seen in sRGB, must look as it does in an sRGB window (every
+        // colour is named, so only the backing store changes), not merely be close in one place.
+        var colourShift: [String: Int] = [:]
+        for destination in ShellDestination.allCases {
+            app.shell.navigate(destination)
+            let inP3 = srgbPixels(app.shell.view)
+            window.window.colorSpace = .sRGB
+            let inSRGB = srgbPixels(app.shell.view)
+            window.window.colorSpace = .displayP3
+            colourShift["\(destination)"] = zip(inP3, inSRGB).map { abs(Int($0) - Int($1)) }.max() ?? 255
+        }
+        app.shell.navigate(.session)
+        try check(name + " every tab looks the same in the Display P3 main window as in sRGB (max channel shift \(colourShift.sorted { $0.key < $1.key }))",
+            colourShift.count == 3 && colourShift.values.allSatisfy { $0 <= 3 })
         app.shell.navigate(.history)
         try snapshot(app.shell.view, root.appendingPathComponent(name + "-history-reference.png"))
         app.shell.navigate(.session)

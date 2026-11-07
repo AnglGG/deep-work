@@ -19,6 +19,7 @@ do {
         try completionLifecycleChecks(root, checks)
         try legacySpringChecks(checks)
         try formattingChecks(checks)
+        try totalsBenchmark(checks)
         try hostChecks(root, checks)
         try menuLifecycleChecks(root, checks)
         try systemActionsChecks(root, checks)

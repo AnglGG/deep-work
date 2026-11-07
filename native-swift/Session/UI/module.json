@@ -9,7 +9,8 @@
     "verification"
   ],
   "dependencies": [
-    "Sessions"
+    "Sessions",
+    "MotionSystem"
   ],
   "frameworks": [
     "Foundation",

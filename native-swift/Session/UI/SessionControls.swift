@@ -18,7 +18,7 @@ extension SessionScreen {
             add(String(minutes), String(minutes)) { [weak self] in self?.configure(minutes: minutes) }
         }
         add("edit", "Editar minutos") { [weak self] in self?.dial.edit() }
-        add("start", "Empezar    ⌘ ↵") { [weak self] in self?.beginSession() }
+        add("start", "Empezar    ⌘ ↵") { [weak self] in self?.switchRequestedAt = ProcessInfo.processInfo.systemUptime; self?.beginSession() }
         buttons["start"]?.primary = true
         buttons["start"]?.keyEquivalent = "\r"
         buttons["start"]?.keyEquivalentModifierMask = .command
@@ -29,6 +29,7 @@ extension SessionScreen {
         }
         add("finish", "Terminar") { [weak self] in
             guard let self else { return }
+            self.switchRequestedAt = ProcessInfo.processInfo.systemUptime
             do {
                 try self.commands.finish()
                 completeFromCurrentState()

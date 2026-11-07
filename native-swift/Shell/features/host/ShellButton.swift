@@ -6,6 +6,8 @@ final class ShellButton: NSButton {
     var capsule = false
     var dark = false
     var music = false
+    /// Navigation buttons leave the selected capsule to ShellSelection so it can travel between them.
+    var drawsSelection = true
     init(_ title: String, invoke: @escaping () -> Void) {
         self.invoke = invoke
         super.init(frame: .zero)
@@ -16,7 +18,7 @@ final class ShellButton: NSButton {
     @objc func clicked() { invoke() }
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
-        if selected || capsule {
+        if (selected && drawsSelection) || capsule {
             NSGradient(starting: ShellStyle.gray(dark ? 0.188 : 1), ending: ShellStyle.gray(dark ? 0.141 : 0.94))!.draw(in: path, angle: 90)
         }
         if music {

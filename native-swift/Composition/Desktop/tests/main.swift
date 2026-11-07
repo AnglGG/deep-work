@@ -14,6 +14,11 @@ do {
         checks.append(["name": name, "passed": passed])
         if !passed { throw NSError(domain: name, code: 1) }
         }
+        try mailboxWakeupChecks(root.appendingPathComponent("mailbox-wakeups"), check)
+        try test_shouldReportReplayFailure_whenForegroundReturns(root.appendingPathComponent("foreground-failure"), check)
+        try test_shouldDiagnoseReadFailure_whenMailboxDirectoryIsMissing(root.appendingPathComponent("mailbox-list-failure"), check)
+        try test_shouldRejectUnknownOperation_whenMailboxRequestIsAuthenticated(root.appendingPathComponent("mailbox-operation"), check)
+        try test_shouldPreserveCommittedEdit_whenMailboxResponseIsLost(root.appendingPathComponent("mailbox-response-failure"), check)
         try calendarExecutionChecks(root.appendingPathComponent("calendar-execution"), check)
         try calendarContextStartChecks(root.appendingPathComponent("calendar-context"), check)
         try backgroundRefreshChecks(root.appendingPathComponent("background-refresh"), check)

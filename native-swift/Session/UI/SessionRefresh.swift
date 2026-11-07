@@ -5,6 +5,10 @@ extension SessionScreen {
         let previousMode = dial.stopwatch
         let previousKind = buttons["deep"]?.selected
         let state = reading.snapshot()
+        contextRevealPending = false
+        let switching = refreshedOnce && (observedActiveID == nil) != (state.active == nil)
+        let hiddenBefore = buttons.values.filter(\.isHidden)
+        let transition = beginTransition(to: state.active != nil)
         if let editingActiveID, editingActiveID != state.active?.id {
             activeEditor.save.isEnabled = false
             activeEditor.error.stringValue = "La sesión terminó. Copia el texto antes de cerrar."
@@ -85,10 +89,22 @@ extension SessionScreen {
         dial.isHidden = !extensionView.isHidden
         if !extensionView.isHidden {
             objective.isHidden = true; modeHighlight.isHidden = true; kindHighlight.isHidden = true
+            modeTrack.isHidden = true; presetDots.isHidden = true
             for button in buttons.values { button.isHidden = true }
+        }
+        // Controls hidden by this refresh were captured for their departure already; end any entrance or blur
+        // still running on them (a quick reversal, or switching to the stopwatch while presets enter).
+        for view in Array(buttons.values) + [modeTrack, presetDots, modeHighlight, kindHighlight, objective]
+            where view.isHidden && (view.layer?.animationKeys()?.isEmpty == false || !view.contentFilters.isEmpty) { Motion.settle(view) }
+        if switching {
+            let now = ProcessInfo.processInfo.systemUptime
+            transitionStartedAt = switchRequestedAt.map { now - $0 < 1 } == true ? now : nil
+            switchRequestedAt = nil
+            arrivedControls = hiddenBefore.filter { !$0.isHidden }
         }
         contextBody.needsDisplay = true
         needsDisplay = true
+        finishTransition(transition)
         onPresentationChange()
     }
 }

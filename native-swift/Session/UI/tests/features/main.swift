@@ -18,6 +18,7 @@ do {
     try startEditorChecks(checks)
     try activeEditingChecks(root, checks)
     try featureUI(root, checks)
+    try motionTransitionChecks(root, checks)
 } catch let failure { error = String(describing: failure) }
 NotificationCenter.default.removeObserver(observation)
 let report: [String: Any] = ["passed":error == nil, "checks":checks.values, "error":error ?? "",

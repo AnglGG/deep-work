@@ -15,6 +15,7 @@ extension ShellHostView {
             button.frame = NSRect(x: left + 2 + widths.prefix(index).reduce(0, +) + CGFloat(index * 2),
                 y: top + 2, width: widths[index], height: 28)
         }
+        selection.move(to: buttons[selected.rawValue].frame, animated: false); selection.dark = dark
         more.frame = NSRect(x: bounds.width - 56, y: top, width: 32, height: 32)
         slots.session.view.frame = bounds // SessionScreen reserves exactly these chrome bands.
         let miniHeight: CGFloat = mini.isHidden ? 0 : 46

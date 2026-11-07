@@ -15,6 +15,7 @@ No hay servidor ni web de producto en el paquete.
 | `native-swift/Shell` | AppShell | Navegación, pulso, menú, estado y notch; no posee registros |
 | `native-swift/Composition/{Session,Application,Desktop}` | Composition, NativeApp, DesktopComposition | Efectos ordenados, documento único y conexiones de producción |
 | `native-swift/Shared/{Contracts,Infrastructure}` | Contracts, Infrastructure | Valores/capacidades comunes y documento persistido transaccional |
+| `native-swift/Shared/Motion` | MotionSystem | Resortes y política de movimiento de presentación. Solo guarda un registro transitorio de presentación (referencias débiles a animaciones, imágenes de salida y relojes en curso) y una política global que solo inyectan las pruebas; ningún estado de dominio. Shell, SessionUI e HistoryUI lo importan desde `interfaces/Motion.swift` |
 
 Las agrupaciones físicas no fusionan bibliotecas. `module.json` conserva nombres,
 dependencias, dueño, estado, consumidores y suites; `scripts/swift_registry.py`
@@ -22,7 +23,10 @@ descubre manifests anidados. Cada unidad conserva `apis/domain_to_domain`,
 `interfaces`, implementación y `tests`. No se permiten módulos solapados, imports
 no declarados, imports entre dominios fuera de interfaces (excepto composición),
 ni acceso de producción a internals. Swift mantiene internals privados por biblioteca.
-Los archivos mantenidos y D2D permanecen ≤100 líneas.
+Se aplican los criterios de ingeniería de T3: responsabilidades claras y pruebas
+del comportamiento, sin límite de líneas, función única por archivo ni espejos
+obligatorios. Los contratos e imports reales se conservan; esta retirada no exige
+reorganizar el árbol ni renombrar APIs que ya tienen consumidores.
 
 `tests.dependencies` enlaza proveedores exclusivos del harness y no crea aristas
 de producción. Los tests que usan internals de Sessions viven en
@@ -37,6 +41,11 @@ Composition, NativeApp y DesktopComposition; los manifiestos son la fuente ejecu
 NativeApp abre un CompatibleDocument y crea un SessionsAPI. Progress exporta desde
 el mismo store. Sessions conserva transacciones/rollback, segmentos, checkpoints y
 cierre. Infrastructure confirma registros y recibos de efectos en una transacción.
+Sessions publica `recordsRevision`, una identidad nueva al modificar o restaurar
+registros cerrados. AppShell conserva los totales derivados por revisión, día,
+calendario e identidad activa; el tiempo de la sesión activa se calcula en cada
+refresco. Los lectores sin revisión recalculan. No hay segundo dueño de registros
+ni cambios en persistencia; edición, borrado, deshacer y rollback invalidan el caché.
 El drainer serial sigue reconcileHistoryMutation → ACK del mismo ID → synchronize;
 Calendar.beforeSynchronization impide saltarse ese orden. Journals/outbox durables
 reproducen efectos tras crash sin duplicar registros.
@@ -135,3 +144,31 @@ ocurrencia mostrada; CalendarPopover comparte movimiento con CalendarEditor usan
 QuartzCore del sistema. El modelo de posición y la identidad de la acción cambian
 inmediatamente; un contador invalida cierres animados anteriores. No se añaden
 puertos públicos, persistencia ni escrituras del proveedor desde la presentación.
+
+### Operaciones YouTube y diagnósticos de composición
+
+`SoundController` conserva la API y el estado de Sonido. Las operaciones de
+biblioteca/conexión viven en `Sound/Domain/features/manage_youtube_feature/api`;
+`services/ReceivePlayback` ordena confirmación, reconciliación, checkpoint,
+reanudación y fin. `SavePlayback` publica preferencias solo después del guardado;
+`PlaybackQueue` es el valor compartido del dominio. Se conserva el índice original
+del IFrame aunque la cola deduplique IDs. El panel sigue invalidándose únicamente
+por los campos representados, no por cada avance del tiempo.
+
+Desktop conecta foreground con `ResumeForeground` y el canal `runtime.onError`.
+El mailbox separa listado, procesamiento de archivo y despacho de operación;
+los diagnósticos incluyen operación fija y código numérico, nunca petición,
+credencial, ruta o descripción arbitraria. Si se pierde la respuesta después de
+un edit confirmado, no se revierte ni se reintenta: el cliente relee la versión.
+El canal observa cambios de su directorio privado mediante DispatchSource, sin
+temporizador de sondeo. Registra la observación antes de explorar peticiones
+pendientes; los cambios generados al consumir un lote despiertan el siguiente.
+Parar invalida las notificaciones encoladas, cierra el observador y libera el lock.
+Una sustitución o eliminación del directorio detiene el canal con diagnóstico;
+el protocolo de petición atómica, credenciales y control de versiones no cambia.
+
+## Render de la esfera durante el giro
+
+Dueño: `NativeDial` (estado de render, hilo principal) y `DialGraphics` (Metal, depósito de píxeles). Consumidores: la pantalla de sesión; las decisiones perceptibles están en `DESIGN.md` (movimiento, «Rendimiento»).
+
+Un fotograma de la esfera con giro dibuja las cifras en CPU (unos 0,1 ms) en un búfer reutilizado que se sube tal cual (el shader lo muestrea de arriba abajo, sin copia volteada); el resto es el render de Metal y la lectura de la imagen. En una ventana visible, ese render espera a la GPU y lee la imagen fuera del hilo principal: el fotograma anterior sigue en pantalla hasta que llega el nuevo, solo hay uno en curso, uno tardío no sustituye al fotograma final ya asentado ni al de un giro redirigido después, y lo que cuenta como dibujado (de donde parte un giro redirigido) es lo que el siguiente dibujo ya ha puesto en pantalla. Mientras un fotograma está en la GPU, el giro no vuelve a pintar la misma imagen: su llegada pide el siguiente dibujo, que solicita el fotograma más reciente, así que una GPU lenta baja la frecuencia del giro sin cambiar su duración. El fotograma final que cierra un giro se dibuja por la misma vía: el hilo principal no espera a la GPU al terminar un giro, y el último fotograma del giro sigue en pantalla hasta que llega el final. Al terminar o cancelarse un giro (Reducir movimiento, vista oculta), el fotograma intermedio que aún estuviera en la GPU o esperando dibujo se descarta y no retiene su imagen. Un cambio directo justo después de un giro (arrastrar, teclado, VoiceOver) no descarta el fotograma asentado que va a mostrarlo, así que la esfera sigue al arrastre aunque los cambios lleguen más rápido que un render; al ocultarse o con Reducir movimiento, el primer dibujo al volver ya es el asentado. Si falla un fotograma de giro fuera del hilo principal, el giro termina y el fotograma asentado se intenta una vez por la misma vía, así que un fallo aislado no deja aviso; si falla el fotograma asentado, la esfera muestra su aviso de error una vez, como en el hilo principal, y no lo reintenta, tampoco en el hilo principal, hasta que cambie lo que muestra. Si se abre el editor con un fotograma aún en curso, ese fotograma se descarta y la imagen anterior se mantiene hasta que no queda nada en curso, sin esperar dos renders seguidos; los demás cambios (arrastrar, editar, el reloj en marcha) se dibujan al momento en el hilo principal. Mientras la esfera se desliza (Empezar, Terminar), su fotograma nuevo sigue la misma vía que el fotograma final de un giro. La ventana principal dibuja en Display P3 (`ShellWindowController` fija su espacio de color; WindowServer convierte al perfil real de la pantalla en GPU). Por eso en ella no se dibuja en RGB del dispositivo, que se leería como P3: los fondos degradados de Shell, Sesión, Historial y Calendario usan sRGB. En esa ventana el shader expresa el color en Display P3 y la imagen se etiqueta así, de modo que componerla en el almacén de la capa es una copia y no una conversión de color por fotograma en el hilo principal; en otras ventanas se mantiene RGB del dispositivo. Shell es dueño de esa elección y Session la consume a través de la ventana de la esfera; ambos lados tienen su comprobación. Qué hace cada dibujo con el fotograma que quiere (renderizarlo fuera del hilo principal, descartar el que está en curso, renderizarlo al momento, darlo por dibujado o esperar) lo decide una función pura, `DialFrames.step`, comprobada como tabla sin vista ni Metal. El estado de render y todas sus transiciones (imagen mostrada y lo que cuenta como dibujado, fotograma en la GPU, fotograma que espera un dibujo, generación, fallo) son de `DialFrames`, un tipo de valor sin vista ni Metal con sus propias comprobaciones; `NativeDial.draw` le pregunta qué hacer, lanza el render y pinta. Dibujar la esfera también avanza ese estado (adopta o descarta fotogramas), así que solo se dibuja en su propio ciclo: ninguna salida captura la esfera ni un contenedor suyo (el sistema de movimiento lo rechaza), y su ajuste propio de Reducir movimiento asienta igual que el del sistema. Las imágenes devuelven sus píxeles a un pequeño depósito al liberarse, así que el giro no reserva un búfer nuevo por fotograma; el depósito guarda como mucho 16 MB en reposo (un búfer a 2048 px, tres al tamaño de la ventana).

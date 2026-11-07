@@ -10,11 +10,13 @@
   ],
   "dependencies": [
     "Sessions",
-    "Progress"
+    "Progress",
+    "MotionSystem"
   ],
   "frameworks": [
     "Foundation",
-    "AppKit"
+    "AppKit",
+    "QuartzCore"
   ],
   "extraSources": [],
   "kind": "ui",

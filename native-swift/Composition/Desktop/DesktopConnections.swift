@@ -50,9 +50,7 @@ extension DesktopApplication {
         shell.forceSoundPause = { [weak sound] in try sound?.forcePause() }
         shell.pollSound = { [weak self] in self?.sound.refresh() }
         shell.shortcutsProtected = { [weak session, weak calendar] in (session?.protectsShortcuts ?? false) || (calendar?.isEditing ?? false) }
-        shell.onForeground = { [weak self] in
-            guard let self else { return }; runtime.calendar.handleChange(.foreground); try? runtime.replay()
-        }
+        shell.onForeground = { [weak self] in self?.resumeForeground() }
         runtime.calendar.onChange = { [weak self] _ in self?.refreshCalendar() }
         refresh(); refreshSound(); refreshCalendar()
     }

@@ -165,7 +165,7 @@ siguen abiertas aunque varias repeticiones pasen.
 - No uses `tccutil`, no modifiques permisos ni aceptes avisos del llavero.
 - Conserva la firma de build `Apple Development: Ángel Gallego (FYT3CY62ZP)`.
   Las copias aisladas de verificación se firman ad-hoc, nunca se instalan.
-- No delegues a otros agentes.
+- El principal implementa. Se permiten revisores de solo lectura cuando corresponda sol-loop o Council según las skills originales de Theo y la petición de Ángel; no delegan a su vez. Council no es obligatorio. Conserva el resto de restricciones y la verificación por impacto.
 
 ## Conservación local de pruebas y compilaciones — Ángel, 24/10/2026
 

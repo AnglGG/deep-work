@@ -1,7 +1,7 @@
 import Foundation
 @testable import SoundDomain
 
-func queueReconciliationChecks(_ c: Checks) throws {
+func test_shouldReconcileMembership_whenPlaylistChanges(_ c: Checks) throws {
     var queue = PlaybackQueue()
     queue.bag = ["a", "b", "c"]; queue.cursor = 2
     queue.history = ["x", "a", "b", "a"]; queue.currentID = "a"

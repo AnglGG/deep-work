@@ -30,9 +30,14 @@ func selectionTimelineChecks(_ screen: SessionScreen, _ root: URL, _ name: Strin
         CATransaction.flush(); RunLoop.current.run(until: Date().addingTimeInterval(0.04))
         let before = highlight.layer!.presentation()!.position
         screen.buttons[second]!.performClick(nil)
-        let retarget = highlight.layer!.animation(forKey: "selection") as! CABasicAnimation
-        let from = (retarget.fromValue as! NSValue).pointValue
-        try checks.expect("Reverse retarget starts at current presentation", abs(from.x - before.x) < 1)
+        let retarget = highlight.layer!.animation(forKey: "selection") as! CAAnimationGroup
+        let edge = retarget.animations!.compactMap { $0 as? CAKeyframeAnimation }.first { $0.keyPath == "position.x" }!
+        let from = (edge.values!.first as! NSNumber).doubleValue
+        try checks.expect("Reverse retarget starts at current presentation", abs(from - before.x) < 1)
+        let widths = retarget.animations!.compactMap { $0 as? CAKeyframeAnimation }.first { $0.keyPath == "bounds.size.width" }!
+            .values!.map { ($0 as! NSNumber).doubleValue }
+        try checks.expect("Capsule stretches between edges and settles at the button width",
+            widths.max()! > Double(highlight.frame.width) + 2 && abs(widths.last! - Double(highlight.frame.width)) < 0.01)
         highlight.reduceMotion = { true }; screen.refresh()
         try checks.expect("Reduced Motion cancels in-flight motion without hiding selection", highlight.layer!.animation(forKey: "selection") == nil && !highlight.isHidden)
         screen.buttons[first]!.performClick(nil)

@@ -53,6 +53,7 @@ extension SessionScreen {
         buttons["pause"]?.frame = NSRect(x: bounds.midX - 118, y: controlsTop + 3.5, width: 112, height: 36)
         buttons["finish"]?.frame = NSRect(x: bounds.midX + 6, y: controlsTop + 3.5, width: 112, height: 36)
         buttons["edit-active"]?.frame = NSRect(x: bounds.midX - 60, y: controlsTop + controlHeight + gap, width: 120, height: 28)
+        positionFormDecorations() // after the presets are placed, before the context flow shifts everything together
         layoutContextFlow()
         activeEditor.frame = NSRect(x: bounds.midX - min(180, (bounds.width - 40) / 2),
             y: bounds.midY - 135, width: min(360, bounds.width - 40), height: 270)

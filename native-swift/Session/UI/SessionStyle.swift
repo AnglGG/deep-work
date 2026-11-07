@@ -21,7 +21,7 @@ final class SessionButton: NSButton {
     var emphasized = false
     var dark = false
     var textSize: CGFloat = 11
-    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var reduceMotion: () -> Bool = { Motion.reduced }
     init(_ title: String, action: @escaping () -> Void) {
         super.init(frame: .zero)
         self.title = title

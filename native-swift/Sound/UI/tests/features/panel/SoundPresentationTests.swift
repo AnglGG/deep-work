@@ -2,7 +2,7 @@ import AppKit
 import SoundDomain
 @testable import SoundUI
 
-@MainActor func playbackRefreshChecks(_ c: Checks) throws {
+@MainActor func test_shouldRefreshVisibleFields_whenPresentationChanges(_ c: Checks) throws {
     let player = Player()
     let sound = try SoundController(storage: MemorySettings(), engine: player, audioControl: SessionControl())
     try sound.choose(.youtube)

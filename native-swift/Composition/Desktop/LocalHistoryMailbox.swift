@@ -12,10 +12,17 @@ import AppShell
     struct Response: Encodable { let ok: Bool; let error: String?; let record: HistoryBridge.Snapshot?; var notch: NotchDiagnostics? = nil }
     let directory: URL, bridge: HistoryBridge, token = UUID().uuidString + UUID().uuidString
     public var notchDiagnostics: () -> NotchDiagnostics? = { nil }
-    private var timer: Timer?
+    var onDiagnostic: (String, Int) -> Void = { operation, code in
+        // Error descriptions can contain paths, tokens or user-entered text.
+        NSLog("DeepWork.LocalHistoryMailbox %@ failed (code %ld)", operation, code)
+    }
+    private var watcher: DispatchSourceFileSystemObject?
+    private var watchGeneration = 0
+    var requestScanCount = 0
     private var lockFD: Int32 = -1
     public init(directory: URL, runtime: NativeRuntime) { self.directory = directory; bridge = HistoryBridge(runtime: runtime) }
     public func start() throws {
+        guard lockFD < 0 else { return }
         let manager = FileManager.default
         try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let attrs = try manager.attributesOfItem(atPath: directory.path)
@@ -32,10 +39,38 @@ import AppShell
             close(fd); throw NSError(domain: "DeepWork.LocalHistoryMailbox.lock", code: 2)
         }
         lockFD = fd
-        do { try publishEndpoint() } catch { stop(); throw error }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.process() }
+        do {
+            try watchDirectory()
+            try publishEndpoint()
+        } catch { stop(); throw error }
+        // Watch before scanning so requests arriving during startup cannot be lost.
+        process()
+    }
+    private func watchDirectory() throws {
+        let descriptor = open(directory.path, O_EVTONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw NSError(domain: "DeepWork.LocalHistoryMailbox.watch", code: Int(errno)) }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor,
+            eventMask: [.write, .delete, .rename, .revoke], queue: .main)
+        watchGeneration += 1
+        let generation = watchGeneration
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.watchGeneration == generation, let watcher = self.watcher else { return }
+                // A queued write can arrive before the rename event. Never follow a replacement path.
+                var observed = stat(), current = stat()
+                let sameDirectory = fstat(descriptor, &observed) == 0 && lstat(self.directory.path, &current) == 0
+                    && observed.st_dev == current.st_dev && observed.st_ino == current.st_ino
+                if !sameDirectory || !watcher.data.intersection([.delete, .rename, .revoke]).isEmpty {
+                    self.onDiagnostic("watch_directory", Int(ESTALE))
+                    self.stop()
+                    return
+                }
+                self.process()
+            }
         }
+        source.setCancelHandler { close(descriptor) }
+        watcher = source
+        source.resume()
     }
     private func publishEndpoint() throws {
         let manager = FileManager.default
@@ -45,7 +80,8 @@ import AppShell
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: endpoint.path)
     }
     public func stop() {
-        timer?.invalidate(); timer = nil
+        watchGeneration += 1
+        watcher?.cancel(); watcher = nil
         let endpoint = directory.appendingPathComponent("endpoint.json")
         if let data = try? Data(contentsOf: endpoint),
            let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any], value["token"] as? String == token {
@@ -53,15 +89,8 @@ import AppShell
         }
         if lockFD >= 0 { flock(lockFD, LOCK_UN); close(lockFD); lockFD = -1 }
     }
-    public func process() {
-        guard let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
-        let requests = files.filter { name in
-            name.hasSuffix(".request") && UUID(uuidString: String(name.dropLast(".request".count))) != nil
-        }
-        for name in requests.sorted().prefix(64) {
-            let id = String(name.dropLast(".request".count))
-            guard UUID(uuidString: id) != nil else { continue }
-            processRequest(name: name, id: id)
-        }
+    deinit {
+        watcher?.cancel()
+        if lockFD >= 0 { flock(lockFD, LOCK_UN); close(lockFD) }
     }
 }

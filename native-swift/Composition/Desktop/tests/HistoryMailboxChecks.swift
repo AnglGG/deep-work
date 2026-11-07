@@ -13,6 +13,10 @@ private final class MailboxNotchPreferences: ShellNotchPreferences { var notchEn
     try runtime.commands.start(objective: "Antes")
     clock.now += 60000; try runtime.commands.pause(); try runtime.commands.finish()
     let before = runtime.sessions.records()[0]
+    let desktop = try DesktopApplication(runtime: runtime, clock: clock, engine: Engine(),
+        factories: ShellAdapterFactories(pulse: { Pulse() }))
+    desktop.refresh()
+    try check("Warm composed header includes the finished deep minute", desktop.shell.presentation.today == "Hoy 1 min profundo · 1 min total")
     let path = root.appendingPathComponent("control")
     let mailbox = LocalHistoryMailbox(directory: path, runtime: runtime)
     let notch = SystemNotchSurface(preferences: MailboxNotchPreferences(), present: { _ in }, action: { _ in })
@@ -40,6 +44,13 @@ private final class MailboxNotchPreferences: ShellNotchPreferences { var notchEn
     let stale = try send(request)
     let updated = runtime.sessions.records()[0]
     try check("Mailbox edits owner and rejects replay", edit["ok"] as? Bool == true && stale["error"] as? String == "conflict" && updated.objective == "Organización" && updated.elapsedMs == before.elapsedMs)
+    try check("External mailbox edit invalidates the warm composed header", desktop.shell.presentation.today == "Hoy 0 min profundo · 1 min total")
+    desktop.shell.onForeground()
+    try check("Foreground replay preserves refreshed totals", desktop.shell.presentation.today == "Hoy 0 min profundo · 1 min total")
+    let deleted = try runtime.history.delete(id: before.id)
+    try check("Delete invalidates the warm composed header", desktop.shell.presentation.today == "Hoy 0 min profundo · 0 min total")
+    _ = try runtime.history.undo(deleted)
+    try check("Undo restores the warm composed header", desktop.shell.presentation.today == "Hoy 0 min profundo · 1 min total")
     let attrs = try FileManager.default.attributesOfItem(atPath: path.path)
     try check("Mailbox directory is private", (attrs[.posixPermissions] as? NSNumber)?.intValue == 0o700)
     let other = LocalHistoryMailbox(directory: path, runtime: runtime)
@@ -65,6 +76,7 @@ private final class MailboxNotchPreferences: ShellNotchPreferences { var notchEn
     let cliVersion = (cliRead["record"] as! [String: Any])["version"] as! String
     _ = try invoke(["edit", before.id, "--version", cliVersion, "--kind", "deep", "--objective", "Revisado", "--note", "Nota ñ"])
     try check("CLI edit reaches durable history owner", runtime.sessions.records()[0].objective == "Revisado" && runtime.sessions.records()[0].result == "Nota ñ")
+    try check("CLI edit refreshes header without reopening the desktop", desktop.shell.presentation.today == "Hoy 1 min profundo · 1 min total")
     service.events[0].title = "Edición externa"
     let latest = try invoke(["read", before.id])
     let latestVersion = (latest["record"] as! [String: Any])["version"] as! String
@@ -74,4 +86,9 @@ private final class MailboxNotchPreferences: ShellNotchPreferences { var notchEn
     try check("CLI detects external Calendar conflict", conflictRecord["calendarConflicts"] as? Int == 1)
     let kept = try invoke(["keep_calendar", before.id, "--version", conflictVersion])
     try check("CLI preserves the external event and resolves the conflict", service.events[0].title == "Edición externa" && (kept["record"] as? [String: Any])?["calendarConflicts"] as? Int == 0)
+    let reloaded = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: service)
+    let reopened = try DesktopApplication(runtime: reloaded, clock: clock, engine: Engine(),
+        factories: ShellAdapterFactories(pulse: { Pulse() }))
+    try reloaded.replay()
+    try check("Reopened composition restores edited totals without stale cache", reopened.shell.presentation.today == "Hoy 0 min profundo · 1 min total")
 }

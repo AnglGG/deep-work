@@ -35,13 +35,14 @@ enum ShellFormatting {
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60) h" + (minutes % 60 > 0 ? String(format: " %02d", minutes % 60) : "")
     }
-    static func totals(_ records: [ShellRecord], active: ShellSnapshot, now: Double) -> (Int, Int) {
+    static func totals(_ records: [ShellRecord], active: ShellSnapshot, now: Double, visit: () -> Void = {}) -> (Int, Int) {
         let calendar = Calendar.current, date = Date(timeIntervalSince1970: now / 1000)
         let iso = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
         let plain = Date.ISO8601FormatStyle()
         let values = records + (active.active.map { [$0] } ?? [])
         var total = 0.0, deep = 0.0
         for record in values {
+            visit()
             guard let start = (try? iso.parse(record.startedAt)) ?? (try? plain.parse(record.startedAt)),
                   calendar.isDate(start, inSameDayAs: date) else { continue }
             let time = record.id == active.active?.id ? active.elapsedMs : record.elapsedMs

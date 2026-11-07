@@ -6,7 +6,6 @@ extension SessionScreen {
         let muted = SessionStyle.color(dark ? 0.667 : 0.38)
         let compact = bounds.height <= 580
         if chrome == .reference { drawReferenceChrome(muted: muted, compact: compact) }
-        if contextFooter == nil { drawFormDecorations() }
         let saved = completionID.flatMap { id in reading.records().first { $0.id == id } }
         let notice = !note.isHidden && message == "Guardado" ? "" : message == "Guardado"
             ? "Guardado · " + completionDuration(saved?.elapsedMs ?? 0) : message
@@ -21,24 +20,6 @@ extension SessionScreen {
         if ms < 60000 { return "\(Int((ms / 1000).rounded())) s" }
         let minutes = Int(ms / 60000)
         return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
-    }
-    func drawFormDecorations() {
-        guard extensionView.isHidden else { return }
-        let muted = SessionStyle.color(dark ? 0.667 : 0.38)
-        if reading.snapshot().active == nil, let mode = buttons["timer"] {
-            SessionStyle.color(dark ? 0.14 : 0.97).setFill()
-            NSBezierPath(roundedRect: NSRect(x: mode.frame.minX, y: mode.frame.minY,
-                width: mode.frame.width * 2, height: mode.frame.height), xRadius: 18, yRadius: 18).fill()
-            SessionStyle.color(dark ? 0.18 : 0.93).setStroke()
-            NSBezierPath(roundedRect: NSRect(x: mode.frame.minX, y: mode.frame.minY,
-                width: mode.frame.width * 2, height: mode.frame.height), xRadius: 18, yRadius: 18).stroke()
-            if !dial.stopwatch, let first = buttons["25"], let second = buttons["50"], let third = buttons["90"] {
-                for pair in [(first, second), (second, third)] {
-                    SessionStyle.text("·", in: NSRect(x: pair.0.frame.maxX, y: first.frame.minY + 5,
-                        width: pair.1.frame.minX - pair.0.frame.maxX, height: 18), size: 11, color: muted, centered: true)
-                }
-            }
-        }
     }
 
 }

@@ -10,8 +10,13 @@ extension SessionScreen {
             (contextFooter == nil ? self : contextBody).addSubview(view)
         }
         preparationContextHeight = height
+        preparationContextChanges(view, hidden: hidden)
+        // Hidden views never keep motion: its departure is already captured, so an unfinished entrance ends now.
+        if hidden && !view.isHidden { Motion.settle(view) }
+        let appearing = view.isHidden && !hidden
         view.isHidden = hidden
         needsLayout = true
+        if appearing { revealPreparationContext(view) }
     }
     /// The primary form and the secondary disclosure share one scrolling flow.
     /// Completion controls stay outside it, in the reserved toast/note band.
@@ -24,7 +29,7 @@ extension SessionScreen {
             contextScroll.documentView = contextBody; addSubview(contextScroll, positioned: .below, relativeTo: note)
         }
         let parent = view == nil ? self : contextBody
-        for control in [objective, dial, modeHighlight, kindHighlight] + ["timer","stopwatch","deep","shallow","25","50","90","edit","start","pause","finish","edit-active"].compactMap({ buttons[$0] as NSView? }) {
+        for control in [objective, dial, modeTrack, presetDots, modeHighlight, kindHighlight] + ["timer","stopwatch","deep","shallow","25","50","90","edit","start","pause","finish","edit-active"].compactMap({ buttons[$0] as NSView? }) {
             if control.superview !== parent { parent.addSubview(control) }
         }
         if let preparationContext, preparationContext.superview !== parent { parent.addSubview(preparationContext) }
@@ -43,6 +48,5 @@ extension SessionScreen {
 final class SessionContextBody: NSView {
     weak var owner: SessionScreen?
     override var isFlipped: Bool { true }
-    override func draw(_ dirtyRect: NSRect) { owner?.drawFormDecorations() }
     override func mouseDown(with event: NSEvent) { owner?.mouseDown(with: event) }
 }

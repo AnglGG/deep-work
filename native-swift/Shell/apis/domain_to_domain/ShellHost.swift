@@ -21,6 +21,7 @@ public final class ShellHost: NSObject, ShellOutput {
     var calendarPopover: NSPopover?
     var completionDeadline: Double?
     var completionID: String?
+    var dailyTotals = ShellDailyTotals()
     var pulsing = false
     public var soundPresentation = ShellSoundPresentation() { didSet {
         for surface in surfaces { (surface as? any ShellSoundSurface)?.updateSound(soundPresentation) }
