@@ -29,6 +29,7 @@ do {
         try systemNotchSpaceRecoveryChecks(checks)
         try notchMotionChecks(root, checks)
         try notchChecks(root, checks)
+        try workNudgeChecks(root, checks)
         try restorationChecks(root, checks)
     }
 } catch { failure = String(describing: error) }

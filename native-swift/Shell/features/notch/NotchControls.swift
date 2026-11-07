@@ -14,6 +14,15 @@ extension ShellNotchView {
             handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
             buttons[key] = button; addSubview(button)
         }
+        let snooze = NSButton(title: "No es trabajo", target: nil, action: nil)
+        snooze.isBordered = false; snooze.font = .systemFont(ofSize: 11, weight: .medium)
+        snooze.contentTintColor = NSColor.white.withAlphaComponent(0.6)
+        snooze.attributedTitle = NSAttributedString(string: "No es trabajo", attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.6)])
+        snooze.setAccessibilityLabel("No es trabajo: silenciar el aviso una hora"); snooze.toolTip = "Silenciar el aviso una hora"
+        let snoozeHandler = NotchHandler { [weak self] in self?.snoozeNudge() }
+        handlers.append(snoozeHandler); snooze.target = snoozeHandler; snooze.action = #selector(NotchHandler.clicked)
+        buttons["snooze"] = snooze; addSubview(snooze)
         volume.minValue = 0; volume.maxValue = 100; volume.target = self; volume.action = #selector(volumeChanged)
         volume.setAccessibilityLabel("Volumen del sonido"); addSubview(volume)
         source.target = self; source.action = #selector(sourceChanged); source.isBordered = false
@@ -70,7 +79,11 @@ extension ShellNotchView {
         buttons["previous"]?.frame = NSRect(x: bounds.width - 208, y: state.notchHeight + 116, width: 28, height: 24)
         buttons["next"]?.frame = NSRect(x: bounds.width - 174, y: state.notchHeight + 116, width: 28, height: 24)
         volume.frame = NSRect(x: bounds.width - 112, y: state.notchHeight + 118, width: 80, height: 20)
-        for (key, button) in buttons { button.isHidden = !open || (["previous", "next"].contains(key) && !["music", "youtube"].contains(sound.source)) }
+        buttons["snooze"]?.frame = NSRect(x: bounds.width - ShellNotchState.nudgeWing + 8, y: (state.notchHeight - 22) / 2, width: ShellNotchState.nudgeWing - 22, height: 22)
+        for (key, button) in buttons {
+            if key == "snooze" { button.isHidden = !(state.shown && state.nudging); continue }
+            button.isHidden = !open || (["previous", "next"].contains(key) && !["music", "youtube"].contains(sound.source))
+        }
         source.isHidden = !open; volume.isHidden = !open
     }
 }
