@@ -7,6 +7,10 @@ final class HistoryChart: NSView {
     var selected: (Int?) -> Void = { _ in }
     var hoveredIndex: Int?
     var focusedIndex: Int?
+    /// Per-bar height factor while bars grow in on entering Historial; empty when settled.
+    var growth: [Double] = []
+    let growthClock = MotionClock()
+    private var placed = false
     func updateSelection() { selected(hoveredIndex ?? focusedIndex) }
     override var isFlipped: Bool { true }
     init(days: [HistoryProgressDay], dark: Bool, goal: Int?) {
@@ -40,7 +44,8 @@ final class HistoryChart: NSView {
         NSRect(x: 0, y: 109, width: bounds.width, height: 1).fill()
         for (index, day) in days.enumerated() {
             let x = CGFloat(index) * (width + 14), barWidth = min(width, 28)
-            let deep = max(0, day.deepMs / maximum * 109), shallow = max(0, day.shallowMs / maximum * 109)
+            let factor = growth.indices.contains(index) ? growth[index] : 1
+            let deep = max(0, day.deepMs / maximum * 109 * factor), shallow = max(0, day.shallowMs / maximum * 109 * factor)
             NSGraphicsContext.saveGraphicsState()
             let total = max(2, deep + shallow)
             let bar = NSRect(x: x + (width - barWidth) / 2, y: 109 - total, width: barWidth, height: total + 3)
@@ -60,6 +65,36 @@ final class HistoryChart: NSView {
             (HistoryStyle.goal(goal) as NSString).draw(at: NSPoint(x: bounds.width - 28, y: y - 7),
                 withAttributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: HistoryStyle.muted(dark)])
         }
+    }
+    /// Entering Historial: the shell shows its tab content by unhiding it (AppKit also reports an ancestor's unhide
+    /// here). Contract: anything else that hid and showed Historial's content again would count as entering it too.
+    override func viewDidUnhide() { super.viewDidUnhide(); grow() }
+    /// Historial builds its chart lazily: one created while the tab is already shown grows in too.
+    /// Only the first placement counts: re-adding it (closing a record editor) is not entering Historial.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, !placed else { return }
+        placed = true
+        if !isHiddenOrHasHiddenAncestor { grow() }
+    }
+    /// Bars rise from the baseline in a short left-to-right stagger; data and accessibility are final at once.
+    func grow() {
+        growthClock.cancel(); growth = []
+        needsDisplay = true
+        // Data may arrive just after the tab is shown (the shell refreshes after selecting): the clock runs either
+        // way, so freshly loaded bars still grow; frames are drawn only while there is something to grow.
+        guard Motion.canAnimate(self) else { return }
+        let spring = MotionSpring.smooth, stagger = Motion.Stagger.bars
+        func total(_ count: Int) -> Double { spring.settlingDuration + stagger * Double(max(0, count - 1)) }
+        func factors(_ elapsed: Double, _ count: Int) -> [Double] { (0..<count).map { spring.value(at: elapsed - Double($0) * stagger) } }
+        growth = factors(0, days.count)
+        // The clock stops (and the bars settle) as soon as the window hides, minimises or Reduce Motion turns on.
+        growthClock.start(for: self, frame: { [weak self] elapsed in
+            guard let self, elapsed < total(self.days.count) else { return false }
+            self.growth = factors(elapsed, self.days.count)
+            if self.days.contains(where: { $0.totalMs > 0 }) { self.needsDisplay = true }
+            return true
+        }, stop: { [weak self] in self?.growth = []; self?.needsDisplay = true })
     }
     override func keyDown(with event: NSEvent) {
         let current = subviews.firstIndex { $0 === window?.firstResponder } ?? 0

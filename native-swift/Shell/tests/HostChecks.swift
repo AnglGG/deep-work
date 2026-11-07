@@ -2,6 +2,8 @@ import AppKit
 import Sessions
 import SessionUI
 import Infrastructure
+import MotionSystem
+import QuartzCore
 @testable import AppShell
 
 func hostChecks(_ root: URL, _ checks: Checks) throws {
@@ -22,6 +24,8 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     proxy.published = { [weak host] in host?.update(ShellStatus(phase: "running", clock: "", objective: "")) }
     let window = ShellWindowController(host: host)
     host.view.layoutSubtreeIfNeeded()
+    try checks.expect("The main window draws in Display P3, the space the session dial renders its frames in",
+        window.window.colorSpace?.cgColorSpace?.name == CGColorSpace.displayP3)
     try checks.expect("Host factories create no status item, pulse or visible window automatically", pulse.starts == 0 && surface.values.isEmpty && !window.window.isVisible)
     host.view.needsLayout = false
     host.view.sessionOverlayPresented = false
@@ -48,6 +52,80 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Mini clock returns to Session", host.destination == .session)
     host.view.music.performClick(nil)
     try checks.expect("Music action loads Sound slot without presenting a fixture window", sounds == 1 && host.view.soundPresented && host.slots.sound.view.superview === host.view.soundOverlay && !window.window.isVisible)
+    let savedMotion = MotionSystem.Motion.policy
+    MotionSystem.Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
+    host.view.closeSound()
+    host.view.select(.history)
+    let stretch = host.view.selection.layer?.animation(forKey: "selection") as? CAAnimationGroup
+    try checks.expect("Navigation capsule stretches to the chosen tab while the content enters",
+        stretch != nil && host.view.slots.history.view.layer?.animation(forKey: MotionSystem.Motion.revealKey) != nil
+        && host.view.buttons.allSatisfy { !$0.drawsSelection })
+    host.view.select(.history)
+    try checks.expect("Selecting the tab already shown keeps its entrance",
+        host.view.slots.history.view.layer?.animation(forKey: MotionSystem.Motion.revealKey) != nil)
+    host.view.select(.session)
+    let entering = NSView(frame: NSRect(x: 0, y: 0, width: 40, height: 20)); host.slots.session.view.addSubview(entering)
+    MotionSystem.Motion.reveal(entering, delay: 0.3)
+    host.view.select(.history)
+    try checks.expect("Leaving a screen settles the entrances still running in it", entering.layer?.animation(forKey: MotionSystem.Motion.revealKey) == nil)
+    entering.removeFromSuperview(); host.view.select(.session)
+    host.view.showSound()
+    let sound = host.view.soundOverlay.layer?.animation(forKey: MotionSystem.Motion.revealKey) as? CAAnimationGroup
+    try checks.expect("Sound panel grows out of Music with final model opacity", sound != nil && host.view.soundOverlay.alphaValue == 1
+        && sound?.animations?.contains { ($0 as? CAPropertyAnimation)?.keyPath == "transform" } == true)
+    // Open → close → reopen mid-flight: each fade continues from what is drawn, never from a jump.
+    func spin(_ seconds: Double) { CATransaction.flush(); RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+    func parts(_ layer: CALayer?) -> [String: CABasicAnimation] {
+        let group = layer?.animation(forKey: MotionSystem.Motion.fadeKey) as? CAAnimationGroup
+        return Dictionary((group?.animations ?? []).compactMap { $0 as? CABasicAnimation }.map { ($0.keyPath ?? "", $0) }, uniquingKeysWith: { a, _ in a })
+    }
+    // Poll in small steps so a loaded machine still samples a frame that is genuinely mid-entrance.
+    func drawnBlurRadius() -> Double {
+        let midway = host.view.soundOverlay.layer?.presentation()
+        return (midway?.value(forKeyPath: "filters.\(MotionSystem.Motion.blurFilterName).inputRadius") as? NSNumber)?.doubleValue ?? 0
+    }
+    var drawnBlur = 0.0
+    for _ in 0..<20 where drawnBlur <= 0.1 { spin(0.005); drawnBlur = drawnBlurRadius() }
+    host.view.transition(host.view.soundOverlay, to: 0, duration: 0.4) // long enough to stay mid-fade on a loaded machine
+    let closing = parts(host.view.soundOverlay.layer)
+    let held = (closing["transform"]?.fromValue as? NSValue)?.caTransform3DValue
+    try checks.expect("Closing during the entrance hands over to a single fade", host.view.soundOverlay.layer?.animation(forKey: MotionSystem.Motion.revealKey) == nil
+        && host.view.soundOverlay.alphaValue == 0 && closing["opacity"] != nil)
+    try checks.expect("Closing mid-entrance holds the drawn offset and clears the drawn blur with the fade",
+        drawnBlur > 0.1 && held.map { !CATransform3DIsIdentity($0) } == true && closing["transform"]?.toValue as? NSValue == closing["transform"]?.fromValue as? NSValue
+        && abs(((closing["filters.\(MotionSystem.Motion.blurFilterName).inputRadius"]?.fromValue as? NSNumber)?.doubleValue ?? 0) - drawnBlur) < 1.5
+        && (closing["filters.\(MotionSystem.Motion.blurFilterName).inputRadius"]?.toValue as? NSNumber)?.doubleValue == 0
+        && !host.view.soundOverlay.contentFilters.isEmpty)
+    spin(0.02)
+    try checks.expect("The replaced entrance does not clear the blur the closing fade is still animating",
+        !host.view.soundOverlay.contentFilters.isEmpty)
+    spin(0.01)
+    host.view.transition(host.view.soundOverlay, to: 1, duration: 0.14)
+    let reopening = parts(host.view.soundOverlay.layer)
+    let reopenFrom = (reopening["opacity"]?.fromValue as? NSNumber)?.doubleValue ?? -1
+    try checks.expect("Reopening mid-close fades up from the drawn opacity and glides the offset home",
+        reopenFrom > 0 && reopenFrom < 1 && host.view.soundOverlay.alphaValue == 1
+        && reopening["transform"].map { ($0.toValue as? NSValue).map { CATransform3DIsIdentity($0.caTransform3DValue) } == true } == true)
+    MotionSystem.Motion.settle(host.view)
+    try checks.expect("Settling ends a handed-over fade at once (Reduce Motion, minimise, leaving)",
+        host.view.soundOverlay.layer?.animation(forKey: MotionSystem.Motion.fadeKey) == nil && host.view.soundOverlay.contentFilters.isEmpty)
+    host.view.transition(host.view.soundOverlay, to: 1, duration: 0.14)
+    spin(0.3)
+    try checks.expect("The handed-over blur is removed once the fade completes", host.view.soundOverlay.contentFilters.isEmpty)
+    host.view.closeSound()
+    try checks.expect("Closing the sound panel clears its entrance and blur", host.view.soundOverlay.isHidden
+        && host.view.soundOverlay.layer?.animation(forKey: MotionSystem.Motion.revealKey) == nil && host.view.soundOverlay.contentFilters.isEmpty)
+    host.view.finishSoundDismissal(generation: host.view.soundGeneration)
+    // Opened and closed in one turn (a double press): the panel was never drawn, so its close cannot flash it in.
+    // (The test window is never shown, so closeSound would end at once; drive the fade it starts directly.)
+    host.view.showSound(); host.view.transition(host.view.soundOverlay, to: 0, duration: 0.1)
+    let unseenClose = ((host.view.soundOverlay.layer?.animation(forKey: MotionSystem.Motion.fadeKey) as? CAAnimationGroup)?.animations?
+        .compactMap { $0 as? CABasicAnimation }.first { $0.keyPath == "opacity" }?.fromValue as? NSNumber)?.floatValue
+    try checks.expect("Closing the sound panel before its first frame never shows it", unseenClose == 0)
+    host.view.closeSound()
+    MotionSystem.Motion.policy = savedMotion
+    host.view.finishSoundDismissal(generation: host.view.soundGeneration)
+    host.view.showSound()
     host.view.performKeyEquivalent(with: key("3", window: window.window))
     try checks.expect("Local shortcut selects Calendar slot", host.destination == .calendar)
     host.view.performKeyEquivalent(with: key("d", window: window.window))

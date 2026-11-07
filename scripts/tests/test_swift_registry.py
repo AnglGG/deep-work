@@ -68,6 +68,16 @@ class SwiftRegistryTests(unittest.TestCase):
         (ghost / 'Source.swift').write_text('import Foundation\n')
         with self.assertRaisesRegex(ValueError, 'Unowned'): load(self.root)
 
+    def test_device_colour_spaces_are_rejected_in_production(self):
+        name = add_module(self.root)['name']
+        path = self.root / 'native-swift' / name / 'apis/domain_to_domain/Feature.swift'
+        for source in ['let s = CGColorSpaceCreateDeviceRGB()', 'let c = NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1)',
+                       'let c = NSColor(deviceWhite: 0.5, alpha: 1)', 'let c = color.usingColorSpace(.deviceRGB)']:
+            path.write_text('import Foundation\n' + source + '\n')
+            with self.assertRaisesRegex(ValueError, 'Device colour space'): load(self.root)
+        path.write_text('import Foundation\n// CGColorSpaceCreateDeviceRGB() is not used\nlet s = CGColorSpace(name: CGColorSpace.sRGB)\n')
+        load(self.root)
+
     def test_framework_and_harness_contracts_are_guarded_without_a_line_limit(self):
         value = add_module(self.root)
         name = value['name']

@@ -1,0 +1,28 @@
+{
+  "name": "MotionSystem",
+  "owner": "design",
+  "state": "transient presentation registry (weak references to running animations, ghosts and clocks) and a global motion policy injected only by tests; no domain state",
+  "api": "apis/domain_to_domain",
+  "consumers": [
+    "AppShell",
+    "HistoryUI",
+    "SessionUI",
+    "verification"
+  ],
+  "dependencies": [],
+  "frameworks": [
+    "AppKit",
+    "QuartzCore"
+  ],
+  "kind": "ui",
+  "impact": "all",
+  "extraSources": [],
+  "tests": {
+    "group": "swift-motion",
+    "harness": "native-swift/Shared/Motion/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  },
+  "sources": "**/*.swift"
+}

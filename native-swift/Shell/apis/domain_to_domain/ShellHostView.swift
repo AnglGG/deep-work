@@ -12,7 +12,6 @@ public final class ShellHostView: NSView {
 
     public var sessionOverlayPresented = false { didSet { if sessionOverlayPresented != oldValue { needsLayout = true } } }
     var selected: ShellDestination = .session
-    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var soundGeneration = 0, soundClosing = false
     var dark = false
     var deepTotal = 0, total = 0
@@ -23,6 +22,7 @@ public final class ShellHostView: NSView {
     let undoButton = ShellButton("Deshacer") {}
     let notice = NSTextField(labelWithString: "")
     let soundOverlay: ShellSoundOverlay
+    let selection = ShellSelection()
     public var soundPresented: Bool { !soundOverlay.isHidden && !soundClosing }
     public override var isFlipped: Bool { true }
     init(slots: ShellSlots) {
@@ -30,9 +30,10 @@ public final class ShellHostView: NSView {
         soundOverlay = ShellSoundOverlay(content: slots.sound.view)
         super.init(frame: NSRect(x: 0, y: 0, width: 560, height: 660))
         for content in [slots.session, slots.history, slots.calendar] { addSubview(content.view) }
-        header.shell = self; addSubview(header)
+        header.shell = self; addSubview(header); addSubview(selection)
         for (index, title) in ["Sesión", "Historial", "Calendario"].enumerated() {
             let button = ShellButton(title) { [weak self] in self?.navigate(ShellDestination(rawValue: index)!) }
+            button.drawsSelection = false
             button.identifier = NSUserInterfaceItemIdentifier("shell-" + title)
             buttons.append(button); addSubview(button)
         }
@@ -55,18 +56,26 @@ public final class ShellHostView: NSView {
         releaseHiddenFocus(target)
         selected = target
         for (index, content) in [slots.session, slots.history, slots.calendar].enumerated() {
-            content.view.layer?.removeAnimation(forKey: "reveal")
+            // Selecting the tab already shown keeps its entrance; any other tab ends its motion.
+            if changed || index != target.rawValue {
+                content.view.layer?.removeAnimation(forKey: Motion.fadeKey); content.view.layer?.removeAnimation(forKey: Motion.revealKey)
+            }
+            if index != target.rawValue, !content.view.isHidden { Motion.settle(content.view) }
             content.view.isHidden = index != target.rawValue; buttons[index].selected = index == target.rawValue
             buttons[index].setAccessibilityValue(index == target.rawValue)
-            if changed && index == target.rawValue { transition(content.view, to: 1, duration: 0.12) }
+            if changed && index == target.rawValue { Motion.reveal(content.view, blur: 4, rise: 3) }
         }
+        if changed { selection.move(to: buttons[target.rawValue].frame, animated: true) }
         needsLayout = true; needsDisplay = true
     }
     public func closeSound() {
         soundGeneration += 1; soundClosing = true; soundOverlay.closing = true
         let generation = soundGeneration
         transition(soundOverlay, to: 0, duration: 0.1)
-        if reduceMotion() || window?.isVisible != true { finishSoundDismissal(generation: generation) }
+        // Closing waits for the fade only when the fade animates (the shared motion policy also counts occlusion).
+        // Reduce Motion and visibility come from the shared motion policy (`canAnimate`); the window check also
+        // covers a window that is not on screen while the policy says visible (the shell checks' window).
+        if window?.isVisible != true || !Motion.canAnimate(soundOverlay) { finishSoundDismissal(generation: generation) }
         else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             self?.finishSoundDismissal(generation: generation)
         } }
@@ -78,8 +87,18 @@ public final class ShellHostView: NSView {
         slots.sound.refresh()
         soundRequested()
         soundGeneration += 1; soundClosing = false; soundOverlay.closing = false
+        // Reopening while the close fade runs continues from the drawn opacity; a fresh open grows out of the music button.
+        let interrupted = soundOverlay.layer?.animation(forKey: Motion.fadeKey) != nil
         soundOverlay.isHidden = false
-        transition(soundOverlay, to: 1, duration: 0.14)
+        layoutSubtreeIfNeeded()
+        if interrupted { transition(soundOverlay, to: 1, duration: 0.14) }
+        else {
+            soundOverlay.alphaValue = 1
+            // Grows out of Music; when a notice hides Music (opened from the notch or a shortcut), from the centre.
+            let anchor = music.isHidden || bounds.width <= 0 || bounds.height <= 0 ? CGPoint(x: 0.5, y: 0.5)
+                : CGPoint(x: music.frame.midX / bounds.width, y: music.frame.midY / bounds.height)
+            Motion.reveal(soundOverlay, blur: 6, rise: 6, scale: 0.96, anchor: anchor, spring: .smooth)
+        }
         needsLayout = true
         window?.makeFirstResponder(soundOverlay)
     }

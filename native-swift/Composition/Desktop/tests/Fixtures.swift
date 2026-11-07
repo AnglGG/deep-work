@@ -52,6 +52,18 @@ func find(_ title: String, in view: NSView) -> NSButton? {
     for child in view.subviews { if let result = find(title, in: child) { return result } }
     return nil
 }
+/// The view as its window draws it (in the window's colour space), converted to sRGB RGBA bytes.
+func srgbPixels(_ view: NSView) -> [UInt8] {
+    view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
+    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return [] }
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    guard let image = bitmap.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    guard let data = context.data else { return [] }
+    return Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: image.width * image.height * 4))
+}
 func snapshot(_ view: NSView, _ url: URL) throws {
     view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
     guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }

@@ -13,6 +13,10 @@ public final class ShellWindowController: NSObject, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init()
         window.title = "Deep Work"; window.isReleasedWhenClosed = false
+        // Backing stores in Display P3: the session dial renders its frames in that space, so composing a rolling frame
+        // is a copy, and the conversion to the actual display profile happens once, on the GPU, in the window server.
+        // Colours drawn in other spaces are still matched as before.
+        window.colorSpace = .displayP3
         window.contentMinSize = NSSize(width: 420, height: 520)
         host.view.presentationsAllowed = presentationAllowed
         window.contentView = host.view; window.delegate = self

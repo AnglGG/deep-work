@@ -4,27 +4,14 @@ import QuartzCore
 /// One moving capsule; the buttons retain their immediate semantic selection and hit regions.
 final class SessionModeHighlight: NSView {
     var dark = false { didSet { needsDisplay = true } }
-    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var reduceMotion: () -> Bool = { Motion.reduced }
     var animationVisible: () -> Bool = { false }
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     func move(to target: NSRect, animated: Bool) {
         if reduceMotion() { stopMotion() }
-        guard frame != target else { return }
-        wantsLayer = true
-        let start = layer?.presentation()?.position ?? layer?.position
-        let animate = animated && !reduceMotion() && animationVisible() && frame.width > 0
-        layer?.removeAnimation(forKey: "selection")
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        frame = target
-        CATransaction.commit()
-        if animate, let start, let layer {
-            let motion = CABasicAnimation(keyPath: "position")
-            motion.fromValue = start; motion.toValue = layer.position
-            motion.duration = 0.2
-            motion.timingFunction = CAMediaTimingFunction(controlPoints: 0.16, 1, 0.3, 1)
-            layer.add(motion, forKey: "selection")
-        }
+        // Retargets begin from the edges currently drawn, not from the last model frame.
+        Motion.stretchIndicator(self, to: target, animated: animated && !reduceMotion() && animationVisible())
     }
     func stopMotion() { layer?.removeAnimation(forKey: "selection") }
     override func viewDidHide() { super.viewDidHide(); stopMotion() }
@@ -42,6 +29,7 @@ final class SessionModeHighlight: NSView {
 
 extension SessionScreen {
     func positionModeHighlight(animated: Bool) {
+        positionFormDecorations()
         kindHighlight.dark = dark
         kindHighlight.isHidden = buttons["deep"]?.isHidden ?? true
         if let button = buttons[preparedPreview?.kind ?? configuration.kind] { kindHighlight.move(to: button.frame, animated: animated) }

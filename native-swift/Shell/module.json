@@ -10,7 +10,8 @@
   ],
   "dependencies": [
     "Sessions",
-    "Contracts"
+    "Contracts",
+    "MotionSystem"
   ],
   "frameworks": [
     "Foundation",

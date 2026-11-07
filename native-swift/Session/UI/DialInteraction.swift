@@ -44,6 +44,11 @@ extension NativeDial {
         keyboardFocusVisible = true
         guard !active, !stopwatch, !prepared, editor.isHidden else { return }
         guard !held, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return }
+        // Keys are direct manipulation: the change they cause updates the digits in place (marked for the call only, as
+        // VoiceOver's), and the adjustment overlay shows for a moment; neither outlasts the key for a later change.
+        if [123, 125, 124, 126, 115, 119].contains(event.keyCode) { adjustment(true, delayed: true, delay: 0.65) }
+        changingInPlace = true
+        defer { changingInPlace = false }
         switch event.keyCode {
         case 123, 125: change(DurationRules.step(minutes, direction: -1, precise: event.modifierFlags.contains(.shift)), fine: event.modifierFlags.contains(.shift))
         case 124, 126: change(DurationRules.step(minutes, direction: 1, precise: event.modifierFlags.contains(.shift)), fine: event.modifierFlags.contains(.shift))
@@ -52,16 +57,22 @@ extension NativeDial {
         case 36, 49: edit()
         default: super.keyDown(with: event)
         }
-        if [123, 125, 124, 126, 115, 119].contains(event.keyCode) { adjustment(true, delayed: true, delay: 0.65) }
     }
     override func accessibilityPerformIncrement() -> Bool {
         guard !active, !stopwatch, !prepared, editor.isHidden else { return false }
-        changed?(min(1440, minutes + 5))
+        changeInPlace(min(1440, minutes + 5))
         return true
     }
     override func accessibilityPerformDecrement() -> Bool {
         guard !active, !stopwatch, !prepared, editor.isHidden else { return false }
-        changed?(max(1, minutes - 5))
+        changeInPlace(max(1, minutes - 5))
         return true
+    }
+    /// Direct manipulation (VoiceOver ±5, a typed duration): the change it causes does not roll. Only the call itself
+    /// is marked, so a value the domain rejects or that changes nothing cannot make a later discrete change unrolled.
+    func changeInPlace(_ value: Int) {
+        changingInPlace = true
+        defer { changingInPlace = false }
+        changed?(value)
     }
 }

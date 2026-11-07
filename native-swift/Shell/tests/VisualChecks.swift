@@ -21,6 +21,8 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             let window = ShellWindowController(host: host, size: size)
             let refWindow = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
             refWindow.isReleasedWhenClosed = false; refWindow.appearance = host.view.appearance
+            // Same backing colour space as the main window, so only the nesting differs between the two.
+            refWindow.colorSpace = window.window.colorSpace
             refWindow.contentView = reference; reference.frame.size = size
             host.view.frame.size = size
             try rasterDiagnostics(reference, host.view, root, name, checks)

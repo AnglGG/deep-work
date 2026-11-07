@@ -9,7 +9,7 @@ enum SessionBackdrop {
         let colors = [dark ? rgb(37, 37, 38) : rgb(255, 255, 255),
                       dark ? rgb(17, 17, 17) : rgb(250, 250, 250),
                       dark ? rgb(9, 9, 10) : rgb(233, 233, 233)] as CFArray
-        let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.53, 1])!
+        let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.53, 1])!
         context.saveGState()
         context.translateBy(x: bounds.width * 0.5, y: bounds.height * 0.12)
         context.scaleBy(x: bounds.width * 0.95, y: bounds.height * 0.65)

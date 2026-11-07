@@ -6652,3 +6652,15 @@ No se ha reabierto la app; cero procesos al finalizar. Backup anterior íntegro:
 completa. Conservación posterior rc0, 0 bytes retirados; evidencia, fuentes,
 candidata, instalada y backups preservados. No hubo cambios que exigieran repetir
 las pruebas de entrega ni recompilar.
+
+## Movimiento premium (motion-premium) — 07/11/2026
+
+Rama `motion-premium` sobre `e85f8ac`, sin commit, push ni instalación. Seis transiciones del prototipo aprobado (selectores con indicador de dos bordes, cifras de la esfera, Empezar/Terminar, Guardado/Deshacer, panel de sonido, entrada a Historial) sobre el módulo compartido `MotionSystem`, evaluadas por Council (Claude Opus y GPT Sol) en 46 rondas. Entrega por impacto `verification/runtime/20261107-105653-953538-6e952aa7` (`deliveryReady: true`), revisión `build/reviews/motion-premium-r46.json`, pasada rápida `20261107-105340-442095-95320fcf` (3186 comprobaciones). Medición: `build/motion-premium/usage.json` (ventana 2026-11-06T18:04:21Z–2026-11-07T11:07:20Z compartida con otros proyectos; no atribuye consumo exclusivo).
+
+| Alcance | Orientación | Primer recorrido | Tiempo del runner | Repeticiones / motivo | Retrabajo tras entrega |
+| --- | --- | --- | --- | --- | --- |
+| Toda la app, intensidad «sutil y preciso» | Prototipo HTML aprobado; dueños Motion/Session/Shell/History documentados en `docs/ARCHITECTURE.md` | Empezar/Terminar con tiras de fotogramas fuera de pantalla | Rápida ~170 s; entrega por impacto ~4 min por ronda | Una puerta completa por ronda de Council; mutaciones dirigidas por hallazgo | Ronda final: flechas solo marcan su propio cambio, escudo de doble clic solo tras clic en Empezar/Terminar, comprobación de color P3/sRGB por pestaña |
+
+Incidencias: el disco llegó al 100 % y se borraron carpetas de `verification/runtime` con autorización; después un borrado con variable vacía eliminó `verification/` entero. Lo versionado se restauró desde Git (idéntico a HEAD); las evidencias ignoradas anteriores se perdieron y las citadas por revisiones antiguas ya no existen. Pendiente de decisión del dueño: el escudo de doble clic (añadido fuera de las seis transiciones) y la ventana principal en Display P3.
+
+Instalación 07/11/2026 por petición explícita de Ángel: commit, build incremental firmado Apple Development FYT3CY62ZP (strict/deep), recibo `deliveryReady:true` vigente para las entradas actuales, app sin procesos, intercambio atómico en `~/Applications/Deep Work.app` con estado personal idéntico antes/después y sin reabrir. Por orden expresa de Ángel se retiraron sin copia las copias de seguridad de la app, `build/verified`, `build/installed-*`, compilaciones y evidencias antiguas, incluidas las de esta entrega (~1,2 GB), y dos worktrees limpios. Las rutas de evidencia citadas arriba ya no existen.
