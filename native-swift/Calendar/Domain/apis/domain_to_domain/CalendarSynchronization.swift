@@ -9,21 +9,28 @@ extension CalendarController: CalendarSessionSync {
                 if settings.enabled || !pendingDeletions.isEmpty || (reading.records()+(reading.snapshot().active.map{[$0]} ?? [])).contains(where:{$0.calendarSync?.values["calendarRestore"] == .bool(true)}) { throw CalendarFailure.permission }
                 return
             }
-            try drainDeletions()
+            // Each deletion and each session item is isolated: a failure is kept on its own
+            // record and reported after the whole pass instead of stopping the rest.
+            var failures = try drainDeletions()
             let records = reading.records() + (reading.snapshot().active.map { [$0] } ?? [])
             for record in records {
                 guard settings.enabled || record.calendarSync?.values["calendarRestore"] == .bool(true) else { continue }
                 for var item in ledgerItems(record) {
                     guard item.elapsed > 0 || item.open else { continue }
-                    if item.fields["calendarPending"] != .bool(true) && item.fields["calendarRestore"] != .bool(true) {
-                        try repairShallowTitle(item); continue
-                    }
-                    if item.fields["calendarConflict"] != nil { continue }
-                    if item.fields["calendarAccepted"] == .bool(true), item.fields["calendarPending"] != .bool(true) { continue }
-                    try saveLedgerItem(&item)
+                    do {
+                        if item.fields["calendarPending"] != .bool(true) && item.fields["calendarRestore"] != .bool(true) {
+                            try repairShallowTitle(item); continue
+                        }
+                        if item.fields["calendarConflict"] != nil { continue }
+                        if item.fields["calendarAccepted"] == .bool(true), item.fields["calendarPending"] != .bool(true) { continue }
+                        try saveLedgerItem(&item)
+                    } catch { failures.append(error) }
                 }
-                if record.segments?.isEmpty == false { try updateRecordPending(record.id) }
+                if record.segments?.isEmpty == false {
+                    do { try updateRecordPending(record.id) } catch { failures.append(error) }
+                }
             }
+            if let failure = failures.first { throw failure }
             syncError = ""; onChange(.synchronized)
         } catch { syncError = error.localizedDescription; throw error }
     }

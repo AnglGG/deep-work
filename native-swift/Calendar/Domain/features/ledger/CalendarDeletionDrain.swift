@@ -1,12 +1,17 @@
 import Foundation
 
 extension CalendarController {
-    func drainDeletions() throws {
+    /// Drains every queued deletion item independently: a conflict or failure stays on its
+    /// own record and is returned, so the remaining deletions and session writes continue.
+    func drainDeletions() throws -> [Error] {
+        var failures: [Error] = []
         for raw in try deletions.loadDeletions() {
-            let record = try deletionRecord(raw), operationID = raw.object["calendarOperationID"]?.string
+            let record: SessionRecord, operationID = raw.object["calendarOperationID"]?.string
+            do { record = try deletionRecord(raw) } catch { failures.append(error); continue }
+            var blocked = false
             for item in ledgerItems(record) {
                 guard item.fields["calendarDeleted"] != .bool(true), item.fields["calendarEvent"] != nil || item.fields["calendarPending"] == .bool(true) else { continue }
-                if let conflict = item.fields["calendarConflict"]?.string { throw CalendarFailure.conflict(conflict) }
+                if let conflict = item.fields["calendarConflict"]?.string { failures.append(CalendarFailure.conflict(conflict)); blocked = true; continue }
                 let desired = desiredEvent(item)
                 do {
                     if let current = try findLedgerEvent(item, desired: desired) {
@@ -22,15 +27,17 @@ extension CalendarController {
                         }
                     }
                     try patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])
-                } catch let error as CalendarFailure {
-                    if case .conflict = error { try patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(error.localizedDescription)]) }
-                    throw error
+                } catch {
+                    if case CalendarFailure.conflict = error { try patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(error.localizedDescription)]) }
+                    failures.append(error); blocked = true
                 }
             }
+            guard !blocked else { continue }
             try deletions.saveDeletions(deletions.loadDeletions().filter { value in
                 operationID.map { value.object["calendarOperationID"]?.string != $0 } ?? (value.object["id"]?.string != record.id)
             })
         }
+        return failures
     }
     func patchDeletion(recordID: String, operationID: String? = nil, index: Int?, values: [String: StoredValue], removing: Set<String> = []) throws {
         var queue = try deletions.loadDeletions()

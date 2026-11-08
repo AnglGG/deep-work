@@ -1,0 +1,137 @@
+# Deep Work como sistema central de organización — funcionalidades
+
+Estado: lista de funcionalidades acordada con Ángel el 08/11/2026. Aún no hay diseño
+ni tareas: siguientes pasos, diseño → pre-council → council. Este documento no
+autoriza implementar, instalar ni cambiar permisos.
+
+## Problema y objetivo
+
+Ángel tiene tareas, calendario y registro de actividad repartidos en varios sitios
+(Todoist, Notion —personal, Budgy…—, Google Calendar, Deep Work). Budgy es un
+espacio de Notion propio (otra integración de Notion), no la API del producto Budgy. Quiere un único
+sistema en el Mac (solo macOS) para: apuntar tareas de cualquier proyecto,
+priorizarlas, reservarles tiempo con un temporizador asociado, registrar lo que
+realmente hace y compararlo con lo previsto. Interfaz bonita, uniforme y muy simple.
+Solo entran funcionalidades extremadamente útiles.
+
+Ciclo: **apuntar → priorizar → reservar tiempo → ejecutar con el temporizador →
+registrar → revisar lo previsto frente a lo real**.
+
+## Versión 1
+
+### Tareas
+- Bandeja única con las tareas de Todoist, de varias bases de datos de Notion y de
+  otras fuentes que se añadan (ref. Morgen, Akiflow).
+- Sincronización bidireccional: completar o cambiar la fecha en Deep Work se
+  refleja en el origen (ref. Morgen).
+- Proyectos, prioridades, etiquetas y subtareas tomados del origen, sin crear un
+  sistema paralelo (ref. Super Productivity, Woday).
+- Captura rápida con un atajo global ⌥Espacio que abre ⌘K encima de cualquier app
+  (ref. Open Sunsama, Woday). ⌘K también crea rutinas («gimnasio cada día 8:00»).
+- Editar una tarea (título, fecha, estimación, prioridad, subtareas) en la propia
+  fila, sin panel de detalle; se guarda en el origen.
+- Organización con IA en lugar de listas (decisión del 08/11/2026): la columna de
+  tareas tiene Hoy, Mañana y Bandeja; en la bandeja la IA propone el destino de cada
+  tarea (un día, esperar a alguien o Algún día) y Ángel lo aplica. Algún día queda
+  dentro de la bandeja, separado de lo comprometido. Sustituye a las listas GTD y al
+  Kanban. Diseño en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md).
+- Hábitos como rutinas: bloques recurrentes en el calendario con check y racha, sin
+  pantalla propia (ref. Routines de Morgen). Las rutinas viven en Deep Work; no se
+  escriben en Google (el código actual no toca eventos recurrentes).
+
+### Planificación
+- Arrastrar una tarea al calendario crea un bloque vinculado a ella (ref. todas).
+- Estimación de duración por tarea (ref. Sunsama).
+- Capacidad del día: horas comprometidas frente a huecos libres (ref. Morgen).
+- Planificación diaria guiada en la que la IA propone el plan y Ángel lo revisa,
+  ajusta o deshace (ref. Sunsama Autoplan, planificador IA de Morgen).
+- Lo no terminado pasa al día siguiente solo como propuesta del Cierre o de
+  Organizar mañana, que Ángel confirma tarea a tarea (ref. Sunsama, Open Sunsama).
+- Replanificar el resto del día con un clic y aviso de tareas en riesgo: vencen y no
+  tienen hueco (ref. Morgen).
+- La IA divide tareas largas en sesiones, deja descansos y coloca lo profundo en las
+  horas en que Ángel rinde más según lo real, sin plantillas de semana (ref. Morgen,
+  que lo hace con Frames).
+
+### Calendario
+- Google Calendar bidireccional mediante la API de Google, con vistas Día, 3 días y
+  Semana.
+- Los bloques de tareas también aparecen en Google (Open Sunsama no lo hace y es una
+  de sus críticas).
+- Varias cuentas de calendario en una sola vista (ref. Morgen).
+
+### Ejecución
+- Se conservan el temporizador actual (dial) y sus modos existentes: cuenta atrás y
+  cronómetro. ▶ en una fila o un bloque empieza con la duración prevista.
+- Descansos con su recordatorio (ref. Super Productivity).
+- Al empezar se declara Profundo o Superficial, como ahora; no se añade otro modo
+  foco.
+- Ayuda contra la procrastinación: cuando una tarea se aplaza mucho, se pregunta por
+  qué y se sugiere dividirla o empezar 5 minutos (ref. Super Productivity, según
+  su descripción; no se ha probado). Se ve como «aplazada N veces» en la fila y como
+  propuesta de la IA en la bandeja.
+
+### Registro automático
+- Uso de apps en el Mac, con detección de inactividad (ref. ActivityWatch, Timing).
+  Sin webs por decisión del 08/11/2026: evita el permiso de Automatización.
+- Tiempo de uso del iPhone leído en el Mac gracias a «Compartir entre
+  dispositivos» de Screen Time (ref. Timing, screentime de nichtlegacy,
+  aw-import-screentime). Requiere Acceso total al disco, que concede Ángel. Usa un
+  formato no documentado de Apple (knowledgeC / Biome App.InFocus) que puede dejar
+  de funcionar. Antes de construirlo hay que comprobar en su Mac (macOS 27) que los
+  datos del iPhone llegan con intervalos de inicio y fin por app; si no, el iPhone
+  sale de la versión 1. No se usa Atajos.
+
+### Revisión e IA
+- Previsto frente a real por tarea y por bloque (ya existe en parte).
+- Cierre del día como conversación con la IA: resumen breve de lo previsto frente a
+  lo hecho, pasar lo pendiente (también lo atrasado) y organizar el día siguiente.
+- Tareas atrasadas (día ya pasado en el origen) en «Hoy», grupo «Atrasadas».
+- Repaso semanal o mensual en la vista Semana: profundo previsto frente a real,
+  tareas hechas, tiempo de iPhone, horas por proyecto y comentario de la IA
+  (adelantado desde la siguiente versión el 08/11/2026).
+- La IA vive en un chat dentro de Deep Work que usa el Claude Code instalado
+  (como Dayflow), sin claves de API.
+- Servidor MCP propio para que los agentes lean el día, creen tareas y
+  planifiquen (ref. Open Sunsama, Woday). Lo que un agente crea o cambia por MCP
+  llega como propuesta en Deep Work y Ángel la confirma; nunca escribe directamente
+  en Google, Todoist o Notion. Exige un token propio, no solo el canal local.
+- Preguntas al historial, del tipo «¿cuánto dediqué a Budgy este mes?»
+  (ref. Dayflow).
+
+## Siguiente versión
+- Modos Pomodoro y Flowtime del temporizador (aplazado el 08/11/2026).
+- Vista Mes del calendario (aplazado el 08/11/2026; el repaso mensual sí está).
+- Webs visitadas en el registro del Mac.
+- Línea temporal generada por IA a partir de la pantalla (ref. Dayflow). Requiere
+  permiso de grabación de pantalla y una IA.
+
+## Descartadas
+Matriz de Eisenhower; notas o documentos tipo Notion; temas por día y objetivos
+semanales; franjas fijas por tipo de trabajo; enlaces de reserva y reuniones con
+invitados; bloqueo de webs o apps; hojas de horas y exportación; registro de otros
+ordenadores; versiones móvil y web, equipos y autoalojamiento.
+
+## Punto de partida comprobado (código, 08/11/2026)
+- Calendario mediante EventKit; Google llega a través de la cuenta configurada en
+  macOS. El 26/10 se comprobó que las escrituras llegaban a Google
+  (verification/RESULTS.md).
+- Ya existen: Día y Semana, Previsto/Realizado, inicio desde un bloque, ampliar y
+  Resumen del día.
+- Fallo abierto: un borrado recurrente en conflicto detiene toda la sincronización
+  (`Calendar/Domain/features/ledger/CalendarDeletionDrain.swift`).
+- La puerta de entrega está bloqueada por un fallo de Shell («Actual surface hover
+  settles with original spring») cuya causa no se ha probado.
+
+## Fuentes revisadas (08/11/2026; no se ha probado ninguna app)
+- Morgen: https://www.morgen.so/todoist-notion-integration
+- Sunsama: https://help.sunsama.com/docs/usage-guides/daily-planning/
+- Open Sunsama: https://github.com/kaijiabo/open-sunsama ·
+  https://www.makeuseof.com/replaced-todoist-google-calendar-notion-one-app/
+- Super Productivity: https://github.com/super-productivity/super-productivity
+- Dayflow: https://github.com/JerryZLiu/Dayflow
+- ActivityWatch: https://github.com/ActivityWatch/activitywatch
+- Woday: https://www.woday.app/
+- Screen Time en el Mac: https://timingapp.com/help/screen-time ·
+  https://screentime.nichtlegacy.com/ ·
+  https://boazsobrado.com/blog/2026/02/03/how-i-built-a-personal-screen-time-tracker-for-mac-and-iphone-using-claude/

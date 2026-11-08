@@ -17,7 +17,11 @@ func deletionRecoveryChecks(_ checks: Checks) throws {
     let protected = service.events[0]
     try sessions.start(objective: "Pending work"); clock.now += 60000; try sessions.finish()
     try checks.rejects("Recurring deletion exposes a recoverable conflict") { try reconcileSessions(calendar, reading) }
-    try checks.check("Recurring event remains unchanged", service.events == [protected])
+    try checks.check("Recurring event remains unchanged", service.events.first == protected)
+    try checks.check("Deletion conflict does not stop pending session writes", service.events.count == 2 && sessions.records()[0].calendarSync?.values["calendarPending"] == .bool(false))
+    let isolatedWrites = service.writes
+    try checks.rejects("Unresolved deletion conflict keeps being reported") { try reconcileSessions(calendar, reading) }
+    try checks.check("Retry with unresolved conflict never duplicates other work", service.writes == isolatedWrites && service.events.count == 2)
     try checks.check("Blocked deletion is available in existing conflict controls", calendar.syncConflicts.count == 1 && calendar.syncConflicts[0].deleting)
     let restored = try CalendarController(storage: settings, deletions: settings, service: service,
         reading: reading, metadata: sessions, clock: { Date(timeIntervalSince1970: clock.now / 1000) })
