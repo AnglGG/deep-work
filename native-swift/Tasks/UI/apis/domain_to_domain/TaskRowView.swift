@@ -30,7 +30,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     private(set) var subtasksButton: TaskButton?
     private(set) var keepButton: TaskButton?
     private(set) var childBoxes: [TaskButton] = []
-    struct Editor { let title: NSTextField, due: NSTextField, duration: NSTextField; var error: String? }
+    /// `base` is the task as it was when editing began: only fields the user changed are emitted, so a refresh
+    /// that arrives meanwhile is never reverted.
+    struct Editor { let title: NSTextField, due: NSTextField, duration: NSTextField; let base: TaskItem; var error: String? }
     private(set) var editor: Editor?
     private(set) var hovered = false { didSet { if hovered != oldValue { syncPlay(); needsDisplay = true } } }
     private var dragStart: NSPoint?
@@ -330,7 +332,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         }
         let editor = Editor(title: field(item.title, "Título", "Título", size: 13),
                             due: field(TaskText.editableDue(item.due, today: today, calendar: calendar), "Fecha", "Fecha: hoy 9:30, 12/11", size: 12),
-                            duration: field(item.estimateMinutes.map(TaskText.duration) ?? "", "Duración", "Duración: 45 min", size: 12))
+                            duration: field(item.estimateMinutes.map(TaskText.duration) ?? "", "Duración", "Duración: 45 min", size: 12),
+                            base: item)
         editor.title.nextKeyView = editor.due; editor.due.nextKeyView = editor.duration; editor.duration.nextKeyView = editor.title
         self.editor = editor
         frame.size.height = preferredHeight; syncPlay(); needsLayout = true; needsDisplay = true
@@ -342,7 +345,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     func commitEditing() {
         guard var editor else { return }
         do {
-            let changes = try TaskText.changes(item, title: editor.title.stringValue, due: editor.due.stringValue,
+            let changes = try TaskText.changes(editor.base, title: editor.title.stringValue, due: editor.due.stringValue,
                                                duration: editor.duration.stringValue, today: today, calendar: calendar)
             endEditing()
             if !changes.isEmpty { onEdit(item.id, changes) }

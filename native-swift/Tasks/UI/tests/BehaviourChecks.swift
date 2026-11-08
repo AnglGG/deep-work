@@ -192,6 +192,17 @@ func interactionChecks(_ checks: Checks) throws {
     command(essay.editor!.title, #selector(NSResponder.insertNewline(_:)))
     try checks.check("Intro without changes closes without a callback", essay.editor == nil && recorder.edits.isEmpty)
 
+    essay.beginEditing()
+    var refreshed = dayItems(); let at = refreshed.firstIndex { $0.id == "essay" }!
+    refreshed[at].estimateMinutes = (refreshed[at].estimateMinutes ?? 0) + 15
+    column.update(items: refreshed, today: today, states: [:], capacity: column.capacity)
+    type(essay.editor!.title, "Ensayo revisado")
+    command(essay.editor!.title, #selector(NSResponder.insertNewline(_:)))
+    try checks.check("A refresh during editing is not reverted: only the edited field is emitted",
+                     recorder.edits.count == 1 && recorder.edits[0].1 == [.setTitle("Ensayo revisado")])
+    recorder.edits.removeAll()
+    column.update(items: dayItems(), today: today, states: [:], capacity: column.capacity)
+
     window.makeFirstResponder(essay); key(essay, 49, " ")
     key(essay, 125, "")
     try checks.check("Space completes the focused row; arrows move between rows",
