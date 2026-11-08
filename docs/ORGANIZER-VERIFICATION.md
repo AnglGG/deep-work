@@ -196,8 +196,10 @@ Orden: cada bloque termina con sus criterios en verde antes del siguiente.
   Reintentos de una unidad a medias: solo ante red, 5xx o 429, con espera creciente
   (respetando `Retry-After`). Antes de cada reintento se lee el campo y su versión
   (`updated_at`, `last_edited_time`). Si el campo ya tiene el valor de destino, o una
-  creación con el id de Deep Work devuelve 409, cuenta como aplicada (se lee y entra en
-  la lista de aplicadas que Deshacer revierte). Si ese mismo campo cambió a otro valor
+  creación con el id de Deep Work devuelve 409 y al leerla no está cancelada, cuenta
+  como aplicada (se lee y entra en la lista de aplicadas que Deshacer revierte). Si
+  está cancelada (alguien la borró en Google), es un conflicto, no una aplicación:
+  Google conserva el id borrado y vuelve a responder 409 (medido en el bloque 0). Si ese mismo campo cambió a otro valor
   desde la confirmación (otro campo no cuenta, igual que en «conflicto») o la fecha de
   destino ya pasó, no se envía y queda «conflicto» o «caducada» con «Replanificar».
   En Notion, cualquier respuesta de una creación que no sea 2xx ni un rechazo claro
@@ -225,6 +227,33 @@ Orden: cada bloque termina con sus criterios en verde antes del siguiente.
   algo que depende de él (p. ej. «Diseño» no vuelve a su hora si «Práctica 4» no se
   pudo deshacer porque cambió en Google); queda «no se puede deshacer: depende de …»,
   también tras un fallo o un reinicio. Prueba con ese caso.
+
+### Bloque 0: escritura y sincronización medidas (08/11/2026)
+Con datos de prueba (calendario «Deep Work pruebas», sección «Deep Work pruebas» de
+Todoist); scripts del sondeo fuera del repositorio.
+- **Google:** `If-Match` con etag antiguo → 412 en PATCH y DELETE; con etag vigente → 200
+  / 204. Crear con el mismo id → 409. `extendedProperties.private` se conserva y se puede
+  buscar (`privateExtendedProperty`). Lectura incremental con `syncToken` ve el cambio
+  en 0,25 s; escritura 0,46–0,52 s.
+- **Todoist:** sin escritura condicionada (la API v1 no documenta `If-Match`). Un
+  comando repetido con el mismo `uuid` devuelve «ok» y no duplica (1 copia). La
+  versión utilizable es `updated_at`, que cambia en cada edición. Lectura incremental
+  con `sync_token` ve el cambio en 0,28 s; escritura 0,51–0,55 s.
+- **Notion:** sin escritura condicionada según su documentación (`conflict_error` 409
+  es un choque transitorio, no una comprobación de versión); se mide con la base de
+  pruebas en el bloque de Notion.
+- **iPhone (Tiempo de uso): pasa.** Con Acceso total al disco, Biome
+  (`streams/restricted/App.InFocus/remote/<dispositivo>`) guarda intervalos por app del
+  iPhone con inicio y fin (4 semanas, ~10.000 eventos); el último llegó al Mac 8 min
+  después de ocurrir (objetivo ≤ 1 h). `knowledgeC.db` solo tiene el Mac. Riesgo: el
+  formato (SEGB + protobuf) no está documentado y puede cambiar con macOS; el lector
+  debe fallar de forma visible («iPhone no disponible») y nunca bloquear el resto.
+  Deep Work necesitará su propio Acceso total al disco.
+- **Rendimiento:** sin medir. La copia de desarrollo solo arranca en modo producción:
+  usa el `state.json` y las preferencias reales, abre ventana y notch encima de lo que
+  haya en pantalla y accede al calendario real. Hace falta un modo de medición (estado
+  en carpeta temporal, sin ventana, calendario simulado) antes de medir; mientras,
+  vale la línea base anotada (CPU 0,0 % en reposo, ~33 MB).
 
 ### IA local aislada (medido el 08/11/2026)
 `claude -p --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
