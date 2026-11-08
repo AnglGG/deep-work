@@ -6708,3 +6708,9 @@ S6/S8/S11 fuera de alcance. Sin servicios reales, instalación ni interfaz visib
   restauradas. Sin retrabajo tras entrega dentro de esta ronda. Los tiempos de grupos
   concurrentes no se suman como duración de implementación.
 - Medidor solicitado: `/Users/angelgallegogueto/.t3/usage-audits/deep-work-integration-fixes-r2.json`.
+
+## Organizador integrado — instalación (09/11/2026)
+
+Merge `0715df7` (`t3/deep-work-app-integration` → `motion-premium`). sol-loop 3 rondas gpt-6.1-sol: r1 CHANGES (S1–S11), r2 CHANGES (S1, S9 abiertos), r3 APPROVE sobre `fccdfe6`. Declinados como seguimiento: S6 carrera del recibo de deshacer, S8 duración con creación incierta, S11 token requiere relanzar.
+Rápida OK; revisión `build/reviews/organizer-integration-0715df7.json`; entrega por impacto `20261108-231620-934746-38ad8a04` (10197 comprobaciones, `deliveryReady: true`).
+Build incremental firmado Apple Development FYT3CY62ZP, strict/deep válido. Instalación con permiso explícito de Ángel: app sin procesos, `build/organizer-install/swap.py` rc0 (contenido = candidata, firma válida, estado personal idéntico, sin abrir). Backup: `~/Applications/Deep Work Backups/20261108T233440Z-fdda57d4/Deep Work.app`.
