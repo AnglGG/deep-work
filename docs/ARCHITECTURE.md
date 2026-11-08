@@ -9,7 +9,10 @@ No hay servidor ni web de producto en el paquete.
 | Área física | Unidades Swift conservadas | Estado y contrato |
 |---|---|---|
 | `native-swift/Sound/{Domain,Adapter,UI}` | SoundDomain, SoundAdapter, SoundUI | Preferencias/cola, motores externos y presentación respectivamente |
-| `native-swift/Calendar/{Domain,Adapter,UI}` | CalendarDomain, CalendarAdapter, CalendarUI | Planes/sincronización, EventKit y presentación |
+| `native-swift/Calendar/{Domain,Adapter,UI}` | CalendarDomain, CalendarAdapter, CalendarUI | Planes/sincronización, EventKit o Google Calendar API (si existe `~/.config/deep-work/google-oauth-client.json`; token en el llavero) y presentación |
+| `native-swift/Tasks/{Domain,Adapter}` | TasksDomain, TasksAdapter | Caché local de tareas y escritura bidireccional con Todoist y Notion (versión antes de escribir, deshacer); secretos en el llavero |
+| `native-swift/Activity/{Domain,Adapter}` | ActivityDomain, ActivityAdapter | Uso del Mac por app (archivos locales por día, 90 días, sin títulos), lectura solo lectura del uso del iPhone en Biome y atribución a sesiones/bloques |
+| `native-swift/Assistant/{Domain,Adapter}` | AssistantDomain, AssistantAdapter | Contexto por flujo, propuestas validadas (la IA solo propone) y CLI local de Claude Code aislado, sin herramientas ni MCP |
 | `native-swift/Session/{Domain,UI}` | Sessions, SessionUI | Ciclo/segmentos y presentación/preparación |
 | `native-swift/History/{UI,Progress}` | HistoryUI, Progress | Vista y agregación; persistencia en Sessions/Infrastructure |
 | `native-swift/Shell` | AppShell | Navegación, pulso, menú, estado y notch; no posee registros |

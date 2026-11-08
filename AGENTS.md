@@ -10,6 +10,7 @@ como referencia de caracterización, fuera del paquete de producto.
 Producto: native-entry/main.swift → Composition/Desktop → Composition/Application.
 Unidades Swift y manifiestos anidados bajo native-swift/:
 - Sound/{Domain,Adapter,UI}; Calendar/{Domain,Adapter,UI}.
+- Tasks/{Domain,Adapter}; Activity/{Domain,Adapter}; Assistant/{Domain,Adapter}.
 - Session/{Domain,UI}; History/{UI,Progress}.
 - Shell; Composition/{Session,Application,Desktop}; Shared/{Contracts,Infrastructure}.
 Cada unidad conserva nombre Swift, dueño/estado/API, dependencias y tests propios.
