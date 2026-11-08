@@ -100,6 +100,13 @@ let chainedCloseReply = reply(.closeDay, closeText, """
 {"id":"p3","kind":"setLabel","taskID":"t-practica","label":"esperando","dependsOn":["p2"],"summary":"«Práctica 4» espera la nota","destination":"Notion"}
 """)
 
+/// Cierre whose folded moves depend on each other next to an independent visible change.
+let independentCloseReply = reply(.closeDay, closeText, """
+{"id":"p1","kind":"setDue","taskID":"t-compra","due":"2026-11-09","summary":"Pasar «Comprar regalo» a mañana","destination":"Todoist"},
+{"id":"p2","kind":"setDue","taskID":"t-correo","due":"2026-11-09","dependsOn":["p1"],"summary":"Pasar «Responder a Lucía» a mañana","destination":"Todoist"},
+{"id":"p3","kind":"setLabel","taskID":"t-practica","label":"esperando","summary":"«Práctica 4» espera la nota","destination":"Notion"}
+""")
+
 /// Cierre with only a folded move: no visible change.
 let foldedCloseReply = reply(.closeDay, closeText, """
 {"id":"p1","kind":"setDue","taskID":"t-compra","due":"2026-11-09","summary":"Pasar «Comprar regalo» a mañana","destination":"Todoist"}

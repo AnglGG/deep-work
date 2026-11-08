@@ -163,6 +163,17 @@ func listChecks(_ checks: Checks) throws {
                       chainMoved == [["t-correo", "t-compra"]] && chainSaved.count == 1 && chainSaved[0].first == "p3"
                         && Set(chainSaved[0]).isSuperset(of: chain.foldedItems.values.map(\.id)), String(describing: chainSaved))
 
+    let independent = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
+    independent.show(independentCloseReply.proposal, context: context(.closeDay), places: places)
+    independent.setPending("t-correo", true); independent.setPending("t-compra", false)
+    var independentSaved = 0; independent.onSave = { _ in independentSaved += 1 }; independent.save()
+    try checks.expect("«Guardar» is blocked when a folded change in its batch misses its requirement",
+                      !independent.canSave && independentSaved == 0, String(describing: independent.blocked))
+    let unfolded = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
+    unfolded.show(closeReply.proposal, context: context(.closeDay), places: places)
+    unfolded.setPending("t-memoria", true); unfolded.save()
+    try checks.expect("a ticked pending task with no folded change is not reported as sent by «Guardar»",
+                      !unfolded.sent.contains("t-memoria"), String(describing: unfolded.sent))
     // «Guardar» sends a change with the folded requirements it was validated with; results cover only what was sent.
     let sentOnly = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
     sentOnly.show(closeReply.proposal, context: context(.closeDay), places: places)

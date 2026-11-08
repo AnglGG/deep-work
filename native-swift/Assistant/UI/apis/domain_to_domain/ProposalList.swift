@@ -72,7 +72,10 @@ public final class ProposalList: NSView {
         let folded = foldedItems
         return proposal?.blocked(checked: checked.union(pendingChecked.compactMap { folded[$0]?.id })) ?? [:]
     }
-    public var canSave: Bool { saving == .editing && !checked.isEmpty && !checked.contains { blocked[$0] != nil } }
+    public var canSave: Bool {
+        let blocked = blocked
+        return saving == .editing && !checked.isEmpty && !saveBatch.contains { blocked[$0.id] != nil }
+    }
     /// Why «Guardar» is disabled, naming what depends on what.
     public var saveExplanation: String? {
         guard saving == .editing else { return nil }
@@ -97,10 +100,14 @@ public final class ProposalList: NSView {
     /// change never leaves without the requirements it was validated with.
     func save() {
         guard canSave else { return }
-        let folded = foldedItems
-        let batch = visibleItems.filter { checked.contains($0.id) } + moving.compactMap { folded[$0] }
-        sent = Set(batch.map(\.id)).union(moving)
+        let folded = foldedItems, batch = saveBatch
+        sent = Set(batch.map(\.id)).union(moving.filter { folded[$0] != nil })
         onSave(batch)
+    }
+    /// What «Guardar» sends and validates: ticked changes plus the folded changes of ticked pending tasks.
+    var saveBatch: [ProposalItem] {
+        let folded = foldedItems
+        return visibleItems.filter { checked.contains($0.id) } + moving.compactMap { folded[$0] }
     }
     /// Ticked pending tasks, in list order.
     var moving: [String] { pending.map(\.id).filter(pendingChecked.contains) }
