@@ -17,6 +17,7 @@ zsh scripts/verify.sh swift-sound-domain
 zsh scripts/verify.sh swift-assistant-domain swift-assistant-adapter # IA: contexto por flujo, propuestas y claude aislado (proceso simulado, nunca el CLI real)
 zsh scripts/verify.sh swift-activity-domain swift-activity-adapter # uso Mac/iPhone; Biome sintético
 zsh scripts/verify.sh swift-tasks-domain swift-tasks-adapter # Todoist/Notion stub HTTP, sin red ni llavero
+zsh scripts/verify.sh swift-planner-ui # calendario del organizador: capas plan/real, interacciones y renders Día/3 días/Semana
 zsh scripts/verify.sh swift-integration swift-desktop
 python3 -m unittest discover -s scripts/tests -p test_colocated_modules.py
 zsh scripts/check.sh --contracts
