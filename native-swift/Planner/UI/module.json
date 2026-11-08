@@ -1,0 +1,29 @@
+{
+  "name": "PlannerUI",
+  "owner": "planner",
+  "state": "presentation only: visible range and mode, hover, drag and drop drafts, review period and panel visibility; items, figures and writes belong to the callers",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "MotionSystem"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit",
+    "QuartzCore"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-planner-ui",
+    "harness": "native-swift/Planner/UI/tests",
+    "runner": "module",
+    "visual": true,
+    "dependencies": []
+  }
+}

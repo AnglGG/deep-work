@@ -21,6 +21,7 @@ zsh scripts/verify.sh swift-tasks-domain swift-tasks-adapter # Todoist/Notion st
 zsh scripts/verify.sh swift-routines-domain swift-capture-domain swift-capture-ui # rutinas locales, parser ⌘K y panel offscreen; ⌥Space se registra y libera una vez
 zsh scripts/verify.sh swift-mcp # MCP local: HTTP real por 127.0.0.1, token, Origin/Host, límites y solo propuestas
 zsh scripts/verify.sh swift-tasks-ui # columna Hoy/Mañana/Bandeja, fila y edición en línea; PNG claro/oscuro fuera de pantalla
+zsh scripts/verify.sh swift-planner-ui # calendario del organizador: capas plan/real, interacciones y renders Día/3 días/Semana
 zsh scripts/verify.sh swift-integration swift-desktop
 python3 -m unittest discover -s scripts/tests -p test_colocated_modules.py
 zsh scripts/check.sh --contracts
