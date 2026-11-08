@@ -1,0 +1,74 @@
+import AppKit
+import TasksDomain
+@testable import TasksUI
+
+final class Checks {
+    var values: [[String: Any]] = []
+    func check(_ name: String, _ result: @autoclosure () throws -> Bool) throws {
+        fputs(name + "\n", stderr)
+        let value = try result(); values.append(["name": name, "passed": value])
+        if !value { throw NSError(domain: name, code: 1) }
+    }
+}
+
+let calendar: Calendar = {
+    var value = Calendar(identifier: .gregorian); value.timeZone = TimeZone(identifier: "Europe/Madrid")!; value.locale = Locale(identifier: "es_ES")
+    return value
+}()
+/// Monday 9 November 2026, 10:00 in Madrid.
+let today = calendar.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 10))!
+
+let budgy = TaskOrigin.notion(workspace: "budgy", database: "db-budgy")
+let personal = TaskOrigin.notion(workspace: "personal", database: "db-uni")
+
+func task(_ id: String, _ title: String, _ origin: TaskOrigin = .todoist, project: String = "", due: String? = nil, time: String? = nil,
+          minutes: Int? = nil, priority: Int = 4, labels: [String] = [], parent: String? = nil, done: Bool = false, postponed: Int = 0) -> TaskItem {
+    TaskItem(id: id, origin: origin, originID: "o-" + id, title: title, project: project, priority: priority, labels: labels,
+             due: due.map { TaskDue(date: $0, time: time) }, estimateMinutes: minutes, parentID: parent, completed: done,
+             version: "1", postponedCount: postponed)
+}
+
+/// A day with every group and every row state the column draws.
+func dayItems() -> [TaskItem] {
+    [
+        task("invoice", "Enviar factura de octubre", project: "CutMax", due: "2026-11-06", minutes: 20, priority: 2, postponed: 3),
+        task("practice", "Revisar práctica 2 de SEM", personal, project: "Universidad", due: "2026-11-08", time: "17:00", minutes: 60),
+        task("essay", "Escribir el ensayo de historia económica", project: "Universidad", due: "2026-11-09", time: "09:30", minutes: 90, priority: 1),
+        task("outline", "Esquema", parent: "essay", done: true),
+        task("sources", "Buscar fuentes", minutes: 30, parent: "essay"),
+        task("draft", "Primer borrador", minutes: 60, parent: "essay"),
+        task("meeting", "Preparar reunión de producto", budgy, project: "Producto", due: "2026-11-09", time: "11:00", minutes: 45),
+        task("gestor", "Llamar al gestor", project: "Personal", due: "2026-11-09", minutes: 15),
+        task("roadmap", "Actualizar roadmap del trimestre", budgy, project: "Producto", due: "2026-11-09", minutes: 30, priority: 3),
+        task("mail", "Responder correos", project: "CutMax", due: "2026-11-09", time: "08:30", minutes: 20, done: true),
+        task("gym", "Gimnasio", project: "Personal", due: "2026-11-10", time: "08:00", minutes: 60),
+        task("slides", "Diapositivas para la defensa", personal, project: "Universidad", due: "2026-11-10", minutes: 120, priority: 2),
+        task("later", "Revisar contrato", due: "2026-11-20"),
+        task("gift", "Comprar regalo para Lucía", project: "Personal"),
+        task("article", "Leer artículo sobre planificación", personal, project: "Lecturas", minutes: 25),
+        task("quote", "Presupuesto del diseñador", budgy, project: "Marca", labels: [TaskLabels.waiting]),
+        task("rust", "Aprender Rust", project: "Personal", labels: [TaskLabels.someday], postponed: 6),
+        task("done-inbox", "Archivar recibos", done: true),
+    ]
+}
+
+let dayStates: [String: TaskRowState] = [
+    "meeting": .pending, "gestor": .failed("sin conexión"), "roadmap": .conflict, "mail": .undoRefused,
+]
+
+/// Hidden borderless window: the column needs one for first responders, never shown.
+func host(_ view: NSView, dark: Bool) -> NSWindow {
+    let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); window.contentView = view
+    view.layoutSubtreeIfNeeded()
+    return window
+}
+
+func snapshot(_ view: NSView, _ url: URL) throws {
+    view.layoutSubtreeIfNeeded()
+    let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+}
+
+func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
