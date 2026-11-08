@@ -93,6 +93,18 @@ let closeReply = reply(.closeDay, closeText, """
 {"id":"p3","kind":"setLabel","taskID":"t-correo","label":"esperando","summary":"«Responder a Lucía» espera su respuesta","destination":"Todoist"}
 """)
 
+/// Cierre whose folded moves depend on each other, and a visible change that depends on a folded one.
+let chainedCloseReply = reply(.closeDay, closeText, """
+{"id":"p1","kind":"setDue","taskID":"t-compra","due":"2026-11-09","summary":"Pasar «Comprar regalo» a mañana","destination":"Todoist"},
+{"id":"p2","kind":"setDue","taskID":"t-correo","due":"2026-11-09","dependsOn":["p1"],"summary":"Pasar «Responder a Lucía» a mañana","destination":"Todoist"},
+{"id":"p3","kind":"setLabel","taskID":"t-practica","label":"esperando","dependsOn":["p2"],"summary":"«Práctica 4» espera la nota","destination":"Notion"}
+""")
+
+/// Cierre with only a folded move: no visible change.
+let foldedCloseReply = reply(.closeDay, closeText, """
+{"id":"p1","kind":"setDue","taskID":"t-compra","due":"2026-11-09","summary":"Pasar «Comprar regalo» a mañana","destination":"Todoist"}
+""")
+
 let inboxReply = reply(.inbox, "«Llamar al banco» lleva 4 aplazamientos: ¿qué lo frena? Te propongo empezar 5 minutos mañana.", """
 {"id":"p1","kind":"createBlock","taskID":"t-banco","start":"2026-11-09T11:00:00+01:00","end":"2026-11-09T11:15:00+01:00","summary":"Empezar «Llamar al banco» 15 min mañana","destination":"Google"},
 {"id":"p2","kind":"split","taskID":"t-banco","into":[{"title":"Buscar el número","minutes":5},{"title":"Llamar","minutes":15}],"summary":"Dividir «Llamar al banco»","destination":"Todoist"},

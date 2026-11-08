@@ -45,6 +45,17 @@ func wordingChecks(_ checks: Checks) throws {
                       lines("d1", in: removal, .replan) == ["Todoist · Personal  no cambia",
                         "Google · Personal  quita el bloque «Responder a Lucía» de hoy 18:00–18:30 (creado por Deep Work)"],
                       lines("d1", in: removal, .replan).joined(separator: " | "))
+    // S4: «Organizar mañana» only sends tomorrow's blocks; the list still learns today's from `places.blocks`.
+    let tomorrowMove = ProposalParser.parse("""
+        {"items":[{"id":"m1","kind":"setDue","taskID":"t-correo","due":"2026-11-09","summary":"Pasar «Responder a Lucía» a mañana","destination":"Todoist"}]}
+        """, context: context(.organizeTomorrow))
+    var allBlocks = places; allBlocks.blocks = fixtureInput().blocks
+    let moveLines = ProposalWording(context: context(.organizeTomorrow), places: allBlocks)
+        .targets(tomorrowMove.proposal!.items[0]).map { $0.place + "  " + $0.text }
+    try checks.expect("moving a task to tomorrow names today's blocks it removes even when the context only has tomorrow's",
+                      moveLines == ["Todoist · Personal  día → mañana", "Google · Personal  quita el bloque sin empezar de hoy 18:00–18:30"]
+                        && lines("m1", in: tomorrowMove, .organizeTomorrow) == ["Todoist · Personal  día → mañana", "Google Calendar  no cambia"],
+                      moveLines.joined(separator: " | "))
     let wording = ProposalWording(context: context(.organizeTomorrow), places: places)
     try checks.expect("days far away use the Spanish short date", wording.day(text: "2026-11-12") == "jue 12 nov",
                       wording.day(text: "2026-11-12"))
@@ -124,6 +135,52 @@ func listChecks(_ checks: Checks) throws {
     close.buttons["tomorrow"]!.performClick(nil)
     try checks.expect("Pasar a mañana hands over the ticked tasks", moved == [["t-correo", "t-compra"]], String(describing: moved))
     try checks.expect("the Cierre list has no table: only stacked rows", !hasTable(close))
+
+    // S1 + S3: folded moves keep their dependencies and say what they write.
+    let chained = chainedCloseReply
+    let chain = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
+    var chainMoved: [[String]] = [], chainSaved: [[String]] = []
+    chain.onMoveToTomorrow = { chainMoved.append($0) }
+    chain.onSave = { chainSaved.append($0.map(\.id)) }
+    chain.show(chained.proposal, context: context(.closeDay), places: places)
+    try checks.expect("a visible change whose requirement is ticked in the pending list can be saved",
+                      chain.visibleItems.map(\.id) == ["p3"] && chain.blocked.isEmpty && chain.canSave
+                        && chain.buttons["tomorrow"]!.isEnabled, String(describing: chain.blocked))
+    try checks.expect("a ticked folded move says what it writes in its origin and in Google",
+                      chain.texts.contains("Todoist · Personal  día → mañana")
+                        && chain.texts.contains("Google · Personal  quita el bloque sin empezar de hoy 18:00–18:30"),
+                      chain.texts.joined(separator: " | "))
+    chain.checks["pending:t-compra"]!.performClick(nil)
+    chain.buttons["tomorrow"]!.performClick(nil); chain.moveToTomorrow()
+    try checks.expect("Pasar a mañana validates folded and visible changes together",
+                      chainMoved.isEmpty && !chain.buttons["tomorrow"]!.isEnabled && !chain.canSave
+                        && chain.texts.contains("Pasar a mañana desactivado — Pasar «Responder a Lucía» a mañana: depende de «Pasar «Comprar regalo» a mañana»"),
+                      chain.texts.joined(separator: " | "))
+    chain.checks["pending:t-compra"]!.performClick(nil)
+    chain.buttons["tomorrow"]!.performClick(nil); chain.buttons["save"]!.performClick(nil)
+    try checks.expect("once the requirement is ticked again both actions go through",
+                      chainMoved == [["t-correo", "t-compra"]] && chainSaved == [["p3"]], String(describing: chainMoved))
+
+    // S2: a Cierre with only folded changes still locks, reports and undoes.
+    let only = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
+    var onlyMoved = 0, onlyUndone = 0
+    only.onMoveToTomorrow = { _ in onlyMoved += 1 }
+    only.onUndo = { onlyUndone += 1 }
+    only.show(foldedCloseReply.proposal, context: context(.closeDay), places: places)
+    try checks.expect("only folded changes still offer Descartar", only.visibleItems.isEmpty && only.buttons["discard"] != nil
+                        && only.buttons["save"] == nil)
+    only.saving = .saving
+    only.checks["pending:t-correo"]!.performClick(nil); only.setPending("t-correo", true)
+    only.buttons["tomorrow"]!.performClick(nil); only.moveToTomorrow()
+    try checks.expect("while saving the pending list cannot be ticked or sent again",
+                      onlyMoved == 0 && only.pendingChecked == ["t-compra"] && !only.checks["pending:t-compra"]!.isEnabled
+                        && !only.buttons["tomorrow"]!.isEnabled)
+    only.saving = .saved(["t-compra": .failed("Todoist no responde")])
+    only.buttons["tomorrow"]!.performClick(nil)
+    only.buttons["undo"]?.performClick(nil)
+    try checks.expect("after saving only folded changes the list reports the error and offers Deshacer",
+                      onlyMoved == 0 && onlyUndone == 1 && only.texts.contains("Guardado a medias: 0 de 1")
+                        && only.texts.contains("Error: Todoist no responde"), only.texts.joined(separator: " | "))
 }
 
 func hasTable(_ view: NSView) -> Bool { view is NSTableView || view.subviews.contains(where: hasTable) }

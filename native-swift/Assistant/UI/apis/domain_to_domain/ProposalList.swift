@@ -55,9 +55,20 @@ public final class ProposalList: NSView {
     public var isEmpty: Bool { visibleItems.isEmpty && (proposal?.rejected.isEmpty ?? true) && pending.isEmpty }
     var pending: [PendingTask] { wording.map { $0.context.flow == .closeDay ? $0.pending(proposal) : [] } ?? [] }
 
-    /// Ticked items blocked by an unticked requirement, with «depende de …».
-    public var blocked: [String: String] { proposal?.blocked(checked: checked) ?? [:] }
-    public var canSave: Bool { saving == .editing && !checked.isEmpty && blocked.isEmpty }
+    /// Cierre: the folded proposal item behind each pending task, by task id.
+    var foldedItems: [String: ProposalItem] {
+        guard let proposal, let wording else { return [:] }
+        let folded = wording.folded(proposal)
+        return Dictionary(proposal.items.filter { folded.contains($0.id) }.map { ($0.taskID ?? "", $0) },
+                          uniquingKeysWith: { first, _ in first })
+    }
+    /// Ticked items blocked by an unticked requirement, with «depende de …». The ticked changes and the folded
+    /// changes of the ticked pending tasks are validated together.
+    public var blocked: [String: String] {
+        let folded = foldedItems
+        return proposal?.blocked(checked: checked.union(pendingChecked.compactMap { folded[$0]?.id })) ?? [:]
+    }
+    public var canSave: Bool { saving == .editing && !checked.isEmpty && !checked.contains { blocked[$0] != nil } }
     /// Why «Guardar» is disabled, naming what depends on what.
     public var saveExplanation: String? {
         guard saving == .editing else { return nil }
@@ -73,6 +84,7 @@ public final class ProposalList: NSView {
         rebuild()
     }
     public func setPending(_ id: String, _ value: Bool) {
+        guard saving == .editing, pending.contains(where: { $0.id == id }) else { return }
         if value { pendingChecked.insert(id) } else { pendingChecked.remove(id) }
         rebuild()
     }
@@ -81,9 +93,23 @@ public final class ProposalList: NSView {
         guard canSave else { return }
         onSave(visibleItems.filter { checked.contains($0.id) })
     }
+    /// Ticked pending tasks, in list order.
+    var moving: [String] { pending.map(\.id).filter(pendingChecked.contains) }
+    /// The first ticked pending task whose folded change is blocked, with why.
+    var moveBlock: (item: ProposalItem, reason: String)? {
+        let folded = foldedItems, blocked = blocked
+        for id in moving { if let item = folded[id], let reason = blocked[item.id] { return (item, reason) } }
+        return nil
+    }
+    var canMove: Bool { saving == .editing && !moving.isEmpty && moveBlock == nil }
+    /// Why «Pasar a mañana» is disabled, naming what depends on what.
+    var moveExplanation: String? {
+        guard saving == .editing, let block = moveBlock else { return nil }
+        return "Pasar a mañana desactivado — " + block.item.summary + ": " + block.reason
+    }
     func moveToTomorrow() {
-        let ids = pending.map(\.id).filter(pendingChecked.contains)
-        if !ids.isEmpty { onMoveToTomorrow(ids) }
+        guard canMove else { return }
+        onMoveToTomorrow(moving)
     }
 
     // MARK: Layout
@@ -153,18 +179,8 @@ public final class ProposalList: NSView {
             lines += wording.targets(item).map { target($0, width: inner) }
             if let reason { lines.append(text(reason, inner, size: 11.5, weight: .medium)) }
             if saved {
-                let status: (String, NSColor) = {
-                    guard checked.contains(item.id) else { return ("No se guarda", AssistantStyle.muted) }
-                    switch results[item.id] {
-                    case .applied, nil: return ("Guardado", AssistantStyle.muted)
-                    case .failed(let message): return ("Error: " + message, AssistantStyle.error)
-                    case .waiting(let id):
-                        let name = proposal?.items.first { $0.id == id }?.summary ?? id
-                        return ("En espera de «" + name + "»", AssistantStyle.foreground)
-                    case .cannotUndo(let origin): return ("No se puede deshacer: cambió en " + origin, AssistantStyle.error)
-                    }
-                }()
-                lines.append(text(status.0, inner, size: 11.5, weight: .medium, color: status.1))
+                let line = checked.contains(item.id) ? status(results[item.id]) : ("No se guarda", AssistantStyle.muted)
+                lines.append(text(line.0, inner, size: 11.5, weight: .medium, color: line.1))
             }
             let body = stack([check, stack(lines, spacing: 4)], vertical: false, spacing: 6, alignment: .top)
             let card = Card(body, dashed: true)
@@ -177,27 +193,54 @@ public final class ProposalList: NSView {
 
     private var context: AssistantFlow? { wording?.context.flow }
 
+    /// Line under a sent change once Sync reports it.
+    private func status(_ result: ProposalItemResult?) -> (String, NSColor) {
+        switch result {
+        case .applied, nil: return ("Guardado", AssistantStyle.muted)
+        case .failed(let message): return ("Error: " + message, AssistantStyle.error)
+        case .waiting(let id):
+            let name = proposal?.items.first { $0.id == id }?.summary ?? pending.first { $0.id == id }?.title ?? id
+            return ("En espera de «" + name + "»", AssistantStyle.foreground)
+        case .cannotUndo(let origin): return ("No se puede deshacer: cambió en " + origin, AssistantStyle.error)
+        }
+    }
+
     private func pendingSection() -> NSView? {
         let tasks = pending
         guard !tasks.isEmpty else { return nil }
         let inner = width - AssistantStyle.control - 6
+        let folded = foldedItems, blocked = blocked
+        var results: [String: ProposalItemResult] = [:], saved = false
+        if case .saved(let values) = saving { results = values; saved = true }
         var rows: [NSView] = [header("Pendiente de hoy", "\(tasks.count)")]
         for task in tasks {
-            let check = AssistantCheck("Pasar «" + task.title + "» a mañana", checked: pendingChecked.contains(task.id))
+            let ticked = pendingChecked.contains(task.id)
+            let check = AssistantCheck("Pasar «" + task.title + "» a mañana", checked: ticked)
+            check.isEnabled = saving == .editing
             check.handler = { [weak self] value in self?.setPending(task.id, value) }
             checks["pending:" + task.id] = check
             let meta = ProposalTarget(place: task.source + " · " + task.project, color: AssistantStyle.origin(task.source),
                                       change: task.note)
-            rows.append(stack([check, stack([text(task.title, inner, size: 12.5), target(meta, width: inner)], spacing: 2)],
-                              vertical: false, spacing: 6, alignment: .top))
+            var lines: [NSView] = [text(task.title, inner, size: 12.5), target(meta, width: inner)]
+            // What moving it writes in its origin and Google, as the other changes say.
+            if ticked, let item = folded[task.id] {
+                lines += wording?.targets(item).map { target($0, width: inner) } ?? []
+                if let reason = blocked[item.id] { lines.append(text(reason, inner, size: 11.5, weight: .medium)) }
+            }
+            if saved, ticked {
+                let line = status(results[task.id])
+                lines.append(text(line.0, inner, size: 11.5, weight: .medium, color: line.1))
+            }
+            rows.append(stack([check, stack(lines, spacing: 2)], vertical: false, spacing: 6, alignment: .top))
         }
-        let count = pending.filter { pendingChecked.contains($0.id) }.count
+        let count = moving.count
         let move = AssistantButton(count == 0 ? "Pasar a mañana" : "Pasar \(count) a mañana", kind: .secondary) { [weak self] in
             self?.moveToTomorrow()
         }
-        move.isEnabled = count > 0
+        move.isEnabled = canMove
         buttons["tomorrow"] = move
         rows.append(stack([move], vertical: false))
+        if let reason = moveExplanation { rows.append(text(reason, width, size: 11.5, weight: .medium)) }
         return stack(rows, spacing: 6)
     }
 
@@ -210,7 +253,8 @@ public final class ProposalList: NSView {
     }
 
     private func footer() -> NSView? {
-        guard !visibleItems.isEmpty else { return nil }
+        // The Cierre may hold only folded changes: its pending list still saves, reports and undoes here.
+        guard !visibleItems.isEmpty || (proposal != nil && !pending.isEmpty) else { return nil }
         var rows: [NSView] = []
         switch saving {
         case .editing, .saving:
@@ -224,12 +268,17 @@ public final class ProposalList: NSView {
             }
             save.isEnabled = canSave
             discard.isEnabled = saving == .editing
-            buttons["discard"] = discard; buttons["save"] = save
-            rows.append(stack([discard, save], vertical: false, spacing: 8))
+            buttons["discard"] = discard
+            if visibleItems.isEmpty {
+                rows.append(stack([discard], vertical: false, spacing: 8))
+            } else {
+                buttons["save"] = save
+                rows.append(stack([discard, save], vertical: false, spacing: 8))
+            }
         case .saved(let results):
-            let saved = visibleItems.filter { checked.contains($0.id) }
-            let applied = saved.filter { value in
-                switch results[value.id] { case .applied, .cannotUndo, nil: return true; default: return false }
+            let saved = visibleItems.map(\.id).filter(checked.contains) + moving
+            let applied = saved.filter { id in
+                switch results[id] { case .applied, .cannotUndo, nil: return true; default: return false }
             }.count
             let whole = applied == saved.count
             rows.append(text(whole ? "Guardado · Se puede deshacer" : "Guardado a medias: \(applied) de \(saved.count)",

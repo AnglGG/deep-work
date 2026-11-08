@@ -15,9 +15,13 @@ public struct ProposalPlaces {
     public var newBlocks: ProposalCalendar
     public var now: Date
     public var timeZone: TimeZone
+    /// Blocks a change of day may remove (a task's own blocks on any day; their calendars go in `blockCalendars`).
+    /// Not sent to the AI: «Organizar mañana» only sends tomorrow's blocks. `nil` uses the context's blocks.
+    public var blocks: [AssistantBlock]?
     public init(blockCalendars: [String: ProposalCalendar] = [:], newBlocks: ProposalCalendar, now: Date,
-                timeZone: TimeZone = .current) {
+                timeZone: TimeZone = .current, blocks: [AssistantBlock]? = nil) {
         self.blockCalendars = blockCalendars; self.newBlocks = newBlocks; self.now = now; self.timeZone = timeZone
+        self.blocks = blocks
     }
 }
 
@@ -35,7 +39,7 @@ public enum ProposalItemResult: Equatable {
 public enum ProposalSaving: Equatable {
     case editing
     case saving
-    /// Results of the items that were ticked when «Guardar» was pressed.
+    /// Results of what was sent: by item id for «Guardar», by task id for «Pasar a mañana».
     case saved([String: ProposalItemResult])
 }
 
@@ -157,14 +161,11 @@ struct ProposalWording {
             let due = item.due ?? ""
             add(origin: "día → " + day(text: due))
             // A list that changes a task's day also removes its own unstarted blocks of the old day.
-            let stale = (context.blocks ?? []).filter { value in
-                guard value.taskID == item.taskID, value.own, let (start, _) = interval(value) else { return false }
-                return start > places.now && dayString(start) != due
-            }
+            let stale = ownBlocks(of: item.taskID).filter { $0.start > places.now && dayString($0.start) != due }
             if stale.isEmpty { result.append(google(nil, nil)) }
             for (_, blocks) in Dictionary(grouping: stale, by: { places.blockCalendars[$0.id]?.name ?? "" })
                 .sorted(by: { $0.key < $1.key }) {
-                let spans = blocks.compactMap(interval).map { dated($0.0, $0.1) }.joined(separator: ", ")
+                let spans = blocks.map { dated($0.start, $0.end) }.joined(separator: ", ")
                 let what = blocks.count == 1 ? "quita el bloque sin empezar de " : "quita \(blocks.count) bloques sin empezar: "
                 result.append(google(places.blockCalendars[blocks[0].id], what + spans))
             }
@@ -187,6 +188,16 @@ struct ProposalWording {
             result.append(google(nil, nil))
         }
         return result
+    }
+
+    /// A task's blocks created by Deep Work: from `places.blocks` when given, else from the context.
+    func ownBlocks(of taskID: String?) -> [(id: String, start: Date, end: Date)] {
+        if let blocks = places.blocks {
+            return blocks.filter { $0.taskID == taskID && $0.own }.map { ($0.id, $0.start, $0.end) }
+        }
+        return (context.blocks ?? []).filter { $0.taskID == taskID && $0.own }.compactMap { value in
+            interval(value).map { (value.id, $0.0, $0.1) }
+        }
     }
 
     func dayString(_ date: Date) -> String {

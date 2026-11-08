@@ -31,6 +31,8 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
                                 "p3": .cannotUndo(origin: "Todoist"), "p4": .applied])
         }
         try list(.closeDay, closeReply, "close")
+        try list(.closeDay, chainedCloseReply, "close-blocked") { $0.setPending("t-compra", false) }
+        try list(.closeDay, foldedCloseReply, "close-saved") { $0.saving = .saved(["t-compra": .failed("Todoist no responde")]) }
         try list(.inbox, inboxReply, "inbox")
 
         func composer(_ tag: String, _ prepare: (AIComposer) -> Void) throws {
@@ -71,5 +73,5 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             view.fail(.timedOut)
         }
     } }
-    try checks.expect("rendered \(written.count) PNGs", written.count == 48)
+    try checks.expect("rendered \(written.count) PNGs", written.count == 56)
 }

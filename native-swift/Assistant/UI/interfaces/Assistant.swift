@@ -3,6 +3,7 @@ import MotionSystem
 
 public typealias AssistantFlow = AssistantDomain.AssistantFlow
 public typealias AssistantContext = AssistantDomain.AssistantContext
+public typealias AssistantBlock = AssistantDomain.AssistantBlock
 public typealias AssistantMessage = AssistantDomain.AssistantMessage
 public typealias AssistantReply = AssistantDomain.AssistantReply
 public typealias AssistantUnavailable = AssistantDomain.AssistantUnavailable
