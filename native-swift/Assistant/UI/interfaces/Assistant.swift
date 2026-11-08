@@ -1,0 +1,13 @@
+import AssistantDomain
+import MotionSystem
+
+public typealias AssistantFlow = AssistantDomain.AssistantFlow
+public typealias AssistantContext = AssistantDomain.AssistantContext
+public typealias AssistantMessage = AssistantDomain.AssistantMessage
+public typealias AssistantReply = AssistantDomain.AssistantReply
+public typealias AssistantUnavailable = AssistantDomain.AssistantUnavailable
+public typealias Proposal = AssistantDomain.Proposal
+public typealias ProposalItem = AssistantDomain.ProposalItem
+public typealias ProposalRejection = AssistantDomain.ProposalRejection
+typealias AssistantPrompt = AssistantDomain.AssistantPrompt
+typealias Motion = MotionSystem.Motion
