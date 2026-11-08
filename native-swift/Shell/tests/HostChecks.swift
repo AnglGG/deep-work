@@ -176,6 +176,10 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("«Descanso» pauses through the session commands and counts the break down in the notch",
         owner.snapshot().active?.phase == "paused" && resting.rest == "quedan 5:00" && host.presentation.rest == "quedan 4:00"
             && host.presentation.progress.contains(" de ") && host.presentation.progressMinutes.hasSuffix(" min"))
+    clock.now += 4 * 60000 + 1; host.pulse()
+    try checks.expect("An elapsed break clears its deadline and pulse while leaving the session paused with resume available",
+        host.restUntil == nil && host.presentation.rest == nil && owner.snapshot().active?.phase == "paused"
+            && host.presentation.phase == "paused" && pulse.callback == nil && owner.snapshot().elapsedMs == paused)
     host.perform(.toggle)
     try checks.expect("«Seguir» ends the break", owner.snapshot().active?.phase == "running" && host.presentation.rest == nil)
     clock.now += 1000; host.perform(.finish)

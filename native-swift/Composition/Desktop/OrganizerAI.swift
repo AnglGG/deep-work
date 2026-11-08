@@ -13,6 +13,7 @@ enum OrganizerUndoStep {
     case edited(saved: CalendarEvent, before: CalendarEvent)
     case deleted(CalendarEvent, kind: String)
     case unit(String)
+    case dayChange(String)
 }
 
 /// The AI panel of the organizer: gathers each flow's context from the same data the planner draws, streams the
@@ -242,6 +243,10 @@ extension DesktopOrganizer {
                     case let .created(event): try runtime.calendar.delete(event)
                     case let .edited(saved, before): try runtime.calendar.edit(saved, title: before.title, start: before.start, end: before.end)
                     case let .deleted(event, kind): try runtime.calendar.create(title: event.title, start: event.start, end: event.end, kind: kind, url: event.url)
+                    case let .dayChange(id):
+                        let remaining = revert(dayChangeSteps[id] ?? [])
+                        dayChangeSteps[id] = remaining
+                        if !remaining.isEmpty { failed = true }
                     case let .unit(id):
                         let unit = await tasks.undo(unitID: id)
                         if let status = unit?.status, status != .undone, status != .undoing { failed = true }
@@ -295,8 +300,7 @@ extension DesktopOrganizer {
                       let old = CalendarDates.parse(event.start), !calendar.isDate(old, inSameDayAs: start), task.due?.date == RoutineDays.key(old, calendar)
                 else { return (.applied, [edit]) }
                 let (result, unit) = await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setDue(TaskDue(date: RoutineDays.key(start, calendar), time: task.due?.time)), taskID: taskID)]), task)
-                if Self.reached(result) { return (result, [edit] + unit) }
-                return (await revert([edit]) ? result : .failed("No se pudo devolver el bloque a su hora; revisa Google Calendar."), unit)
+                return finishDayChange(result, blocks: [edit], unit: unit)
             case .createBlock:
                 guard let start = item.start, let end = item.end else { return (.failed("Falta la hora."), []) }
                 if item.taskID == nil, let title = item.title {
@@ -352,14 +356,14 @@ extension DesktopOrganizer {
             let kind = runtime.calendar.workKind(event)
             do { try runtime.calendar.delete(event); removed.append(.deleted(event, kind: kind)) }
             catch {
-                let back = await revert(removed)
+                let remaining = revert(removed)
+                let back = remaining.isEmpty
                 return (.failed("No se pudo quitar el bloque de " + (CalendarDates.parse(event.start).map(CalendarDates.text) ?? event.start)
-                    + (back ? "; nada cambió." : "; revisa Google Calendar.")), back ? [] : removed)
+                    + (back ? "; nada cambió." : "; revisa Google Calendar.")), remaining)
             }
         }
         let (result, unit) = await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setDue(TaskDue(date: day, time: task.due?.time)), taskID: taskID)]), task)
-        if Self.reached(result) { return (result, removed + unit) }
-        return (await revert(removed) ? result : .failed("No cambió el día y no se pudieron recuperar sus bloques; revisa Google Calendar."), unit)
+        return finishDayChange(result, blocks: removed, unit: unit)
     }
 
     /// The block is still in the version the proposal was built from (unknown blocks count as changed).
@@ -373,20 +377,45 @@ extension DesktopOrganizer {
         }
     }
 
-    /// Reverts calendar steps already applied in this unit, newest first. False when one could not be reverted.
-    func revert(_ steps: [OrganizerUndoStep]) async -> Bool {
-        var ok = true
+    /// Keeps calendar receipts tied to their origin unit until its retry has a definite outcome.
+    func finishDayChange(_ result: ProposalItemResult, blocks: [OrganizerUndoStep], unit: [OrganizerUndoStep]) -> (ProposalItemResult, [OrganizerUndoStep]) {
+        if Self.reached(result), case let .unit(id)? = unit.first {
+            dayChangeSteps[id] = blocks
+            if result != .applied { waitingDayChanges.insert(id) }
+            return (result, [.dayChange(id)] + unit)
+        }
+        let remaining = revert(blocks)
+        return (remaining.isEmpty ? result : .failed("No cambió el día y no se pudieron recuperar sus bloques; revisa Google Calendar."), remaining + unit)
+    }
+
+    /// A retry rejected by the origin restores Google once; undo retains only unrecovered steps.
+    func reconcileDayChanges() {
+        for id in waitingDayChanges {
+            guard let unit = tasks.units.first(where: { $0.id == id }) else { continue }
+            switch unit.status {
+            case .conflict, .failed, .expired, .undone:
+                dayChangeSteps[id] = revert(dayChangeSteps[id] ?? [])
+                waitingDayChanges.remove(id)
+            case .applied: waitingDayChanges.remove(id)
+            default: break
+            }
+        }
+    }
+
+    /// Reverts applied calendar steps newest first and returns only those still applied, in original order.
+    func revert(_ steps: [OrganizerUndoStep]) -> [OrganizerUndoStep] {
+        var remaining: [OrganizerUndoStep] = []
         for step in steps.reversed() {
             do {
                 switch step {
                 case let .created(event): try runtime.calendar.delete(event)
                 case let .edited(saved, before): try runtime.calendar.edit(saved, title: before.title, start: before.start, end: before.end)
                 case let .deleted(event, kind): try runtime.calendar.create(title: event.title, start: event.start, end: event.end, kind: kind, url: event.url)
-                case .unit: break
+                case .unit, .dayChange: remaining.append(step)
                 }
-            } catch { ok = false }
+            } catch { remaining.append(step) }
         }
-        return ok
+        return remaining.reversed()
     }
 
     /// Two subtasks in the origin, then one block per part in the task's day's free time.

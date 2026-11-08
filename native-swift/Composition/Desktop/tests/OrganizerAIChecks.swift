@@ -147,6 +147,35 @@ import PlannerUI
     composer.onHide(); screen.layoutSubtreeIfNeeded()
     try check("«Ocultar IA» closes the panel and gives the planner back", !screen.aiOpen && screen.aiPanel.isHidden && !screen.planner.isHidden)
 
+    // A delayed origin rejection restores Google; a failed restore remains undoable without duplicates.
+    let delayed = try OrganizerFixture(root.appendingPathComponent("delayed-day"))
+    _ = try delayed.start()
+    let owner = delayed.organizer, taskID = delayed.taskID("t4")
+    for (title, hour) in [("First", 10), ("Second", 12)] {
+        _ = try delayed.runtime.calendar.create(title: title, start: at(hour), end: at(hour + 1), kind: "deep", url: OrganizerPlan.blockURL(taskID: taskID))
+    }
+    owner.proposalVersions = Dictionary(delayed.service.events.map { ($0.eventID, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
+    delayed.source.offline = ["t4"]
+    var pendingResult: ProposalItemResult?
+    Task { @MainActor in
+        let (result, steps) = await owner.setDue(taskID, day: OrganizerFixture.day(delayed.today, 2))
+        owner.finishSaving([taskID: result], steps: steps); pendingResult = result
+    }
+    try check("A waiting origin keeps the calendar changes pending", spin { pendingResult != nil }
+        && pendingResult == .waiting(on: "Todoist") && delayed.service.events.isEmpty)
+    delayed.source.offline = []; delayed.source.rejected = ["t4"]
+    delayed.service.rejectedCreates = ["Second"]
+    delayed.clock.now += 60000
+    var retried = false
+    Task { @MainActor in await owner.tasks.refresh(now: Date(timeIntervalSince1970: delayed.clock.now / 1000)); retried = true }
+    try check("A later rejected origin write restores each recoverable block", spin { retried }
+        && owner.tasks.units.last?.status == .failed && delayed.service.events.map(\.title) == ["First"])
+    delayed.service.rejectedCreates = []
+    owner.undoProposal()
+    try check("Undo after partial rollback restores only the remaining block, without duplicating the recovered one",
+        spin { owner.composer.proposals.saving == .editing } && delayed.service.events.count == 2
+            && Set(delayed.service.events.map(\.title)) == ["First", "Second"])
+
     let missing = AssistantFake(unavailable: .tokenMissing)
     let other = try OrganizerFixture(root.appendingPathComponent("unavailable"), assistant: missing)
     _ = try other.start()

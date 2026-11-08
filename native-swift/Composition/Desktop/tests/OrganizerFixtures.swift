@@ -16,6 +16,7 @@ final class TaskSourceFake: TaskSource {
     var writes: [TaskSourceWrite] = []
     var failPull = false, pulls = 0
     var rejected: Set<String> = []
+    var offline: Set<String> = []
     private var created = 0
     var idempotentCreates: Bool { true }
     init(origin: TaskOrigin = .todoist, key: String = "todoist", items: [TaskItem]) {
@@ -31,6 +32,7 @@ final class TaskSourceFake: TaskSource {
     func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { items[originID] }
     func apply(_ write: TaskSourceWrite) async throws -> String? {
         writes.append(write)
+        if let id = write.originID, offline.contains(id) { throw TaskSourceError.network("offline") }
         if let id = write.originID, rejected.contains(id) { throw TaskSourceError.rejected(status: 403, message: "forbidden") }
         if case let .create(title, due, origin, _) = write.change {
             created += 1

@@ -54,6 +54,8 @@ struct OrganizerState: Codable, Equatable {
     var aiPlaces: ProposalPlaces?
     /// What «Deshacer» reverts after the last saved proposal.
     var proposalUndo: [OrganizerUndoStep] = []
+    var dayChangeSteps: [String: [OrganizerUndoStep]] = [:]
+    var waitingDayChanges: Set<String> = []
     /// Context of the proposals on screen (an AI flow's, or the inbox-shaped one of an MCP proposal).
     var aiContext: AssistantContext?
     /// Google versions (`CalendarEvent.fingerprint`) of the events that context was built from: a proposal only
@@ -96,7 +98,7 @@ struct OrganizerState: Codable, Equatable {
         screen = OrganizerScreen(column: column, planner: planner, dark: dark)
         capture = CapturePanelView(context: CaptureContext(now: anchor, calendar: services.calendar, projects: [],
             defaultDestination: CaptureDestination(id: "", label: "")))
-        tasks.onChange = { [weak self] in self?.render() }
+        tasks.onChange = { [weak self] in self?.reconcileDayChanges(); self?.render() }
         connectActions()
         connectAssistant()
         connectCapture()

@@ -21,7 +21,7 @@ extension ShellHost {
         let phase = active?.phase ?? (completion != nil ? "finished" : "ready")
         let mode = active?.mode ?? snapshot.configuration.mode
         let ms = mode == "stopwatch" ? snapshot.elapsedMs : snapshot.remainingMs
-        if active?.phase != "paused" { restUntil = nil }
+        if active?.phase != "paused" || restUntil.map({ clock.now >= $0 }) == true { restUntil = nil }
         presentation = ShellPresentation(phase: phase, clock: ShellFormatting.clock(ms, stopwatch: mode == "stopwatch"),
             objective: active?.objective.isEmpty == false ? active!.objective : "Deep work",
             worked: ShellFormatting.worked(completion?.elapsedMs ?? snapshot.elapsedMs), mode: mode,
@@ -30,7 +30,7 @@ extension ShellHost {
             let worked = ShellFormatting.clock(snapshot.elapsedMs, stopwatch: true), minutes = Int(snapshot.elapsedMs / 60000)
             presentation.progress = mode == "stopwatch" ? worked : worked + " de " + ShellFormatting.clock(active.targetMs, stopwatch: true)
             presentation.progressMinutes = mode == "stopwatch" ? "\(minutes) min" : "\(minutes) / \(Int(active.targetMs / 60000)) min"
-            presentation.rest = restUntil.map { $0 > clock.now ? "quedan " + ShellFormatting.miniClock($0 - clock.now) : "fin del descanso" }
+            presentation.rest = restUntil.map { "quedan " + ShellFormatting.miniClock($0 - clock.now) }
         }
         if render {
             view.deepTotal = totals.0; view.total = totals.1
