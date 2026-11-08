@@ -125,6 +125,16 @@ func systemProcessChecks(_ root: URL, _ checks: Checks) async throws {
     let timeout = await throwsUnavailable { _ = try await runner(home, SystemAssistantProcess(), temporary: temporary, timeout: 0.3).send(flow: .organizeTomorrow, context: context(), messages: []) { _ in } }
     try checks.expect("A hanging real process is terminated on timeout", timeout == .timedOut && Date().timeIntervalSince(started) < 5)
 
+    // The trap is inherited, so the descendant sleep ignores SIGTERM too and holds stdout.
+    try script("trap '' TERM\nsleep 30\n")
+    let stubbornStart = Date()
+    let stubborn = await throwsUnavailable { _ = try await runner(home, SystemAssistantProcess(), temporary: temporary, timeout: 0.3).send(flow: .organizeTomorrow, context: context(), messages: []) { _ in } }
+    try checks.expect("A real process that ignores SIGTERM is killed with its group on timeout", stubborn == .timedOut && Date().timeIntervalSince(stubbornStart) < 5)
+    try script("sleep 6 &\nexit 0\n")
+    let orphanStart = Date()
+    let orphan = await throwsUnavailable { _ = try await runner(home, SystemAssistantProcess(), temporary: temporary, timeout: 0.3).send(flow: .organizeTomorrow, context: context(), messages: []) { _ in } }
+    try checks.expect("A descendant that outlives the process and keeps stdout open does not hold the timeout", orphan == .timedOut && Date().timeIntervalSince(orphanStart) < 3)
+
     try script("exit 0\n")
     let early = await throwsUnavailable { _ = try await runner(home, SystemAssistantProcess(), temporary: temporary).send(flow: .organizeTomorrow, context: context(), messages: [AssistantMessage(role: .user, text: String(repeating: "x", count: 300_000))]) { _ in } }
     try checks.expect("A process that exits without reading stdin or answering fails cleanly (no SIGPIPE)", early == .failed("código 0"))
