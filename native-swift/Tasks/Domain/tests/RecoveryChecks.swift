@@ -12,6 +12,7 @@ func recoveryChecks(_ checks: Checks, _ root: URL) async throws {
     try await uncertainUndoChecks(checks, root)
     try await unconfirmedResendChecks(checks, root)
     try await lostAnswerContinuityChecks(checks, root)
+    try await lostAnswerPriorityChecks(checks, root)
     try await retriedUndoChecks(checks, root)
     try await statusTargetChecks(checks, root)
 }
@@ -150,6 +151,18 @@ private func lostAnswerContinuityChecks(_ checks: Checks, _ root: URL) async thr
     try checks.check("A lost answer followed by an outside edit is not adopted as Deep Work's version",
                      refused?.status == .undoConflict && refused?.writes[0].changedOutside == true
                      && h.source.remote["a"]!.title == "B" && h.source.remote["a"]!.due == TaskDue(date: "2026-11-12"))
+}
+
+private func lostAnswerPriorityChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "lost-answer-priority")
+    h.source.seed("a", title: "A"); await h.engine.refresh()
+    h.source.lostResponses = [.network("lost")]
+    h.source.beforeApply = { h.source.readErrors = offline }
+    let rename = await h.engine.confirm(units: [unit("B", [TaskWrite(.setTitle("B"), taskID: h.local("a").id)])])
+    h.source.edit("a") { $0.priority = 1 }
+    let refused = await h.engine.undo(unitID: rename[0].id)
+    try checks.check("A lost answer followed by an outside priority change is not adopted as Deep Work's version",
+                     refused?.status == .undoConflict && h.source.remote["a"]!.title == "B" && h.source.remote["a"]!.priority == 1)
 }
 
 private func retriedUndoChecks(_ checks: Checks, _ root: URL) async throws {
