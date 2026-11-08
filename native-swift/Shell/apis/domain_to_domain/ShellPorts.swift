@@ -4,6 +4,8 @@ public enum ShellDestination: Int, CaseIterable { case session, history, calenda
 public enum ShellAppearance: String, CaseIterable { case system, light, dark }
 public enum ShellAction: Equatable {
     case show, toggle, pause, finish, distraction, sound, previous, next, agenda, undo
+    /// «Descanso»: pauses the running session for `ShellHost.restMinutes` with a countdown in the notch.
+    case rest
     case source(String), track(String), youtubeSource(String), musicLibrary, volume(Int), exportHistory, credits, revealData, about, quit
 }
 // Views retain their domain owner. Callbacks run synchronously on the host's main executor.

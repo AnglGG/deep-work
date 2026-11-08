@@ -170,7 +170,15 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     let paused = owner.snapshot().elapsedMs
     clock.now += 3600000; host.foreground()
     try checks.expect("Wake never resumes or counts suspension time", owner.snapshot().elapsedMs == paused && owner.snapshot().active?.phase == "paused")
-    host.perform(.toggle); clock.now += 1000; host.perform(.finish)
+    host.perform(.toggle); host.perform(.rest)
+    let resting = host.presentation
+    clock.now += 60000; host.refresh()
+    try checks.expect("«Descanso» pauses through the session commands and counts the break down in the notch",
+        owner.snapshot().active?.phase == "paused" && resting.rest == "quedan 5:00" && host.presentation.rest == "quedan 4:00"
+            && host.presentation.progress.contains(" de ") && host.presentation.progressMinutes.hasSuffix(" min"))
+    host.perform(.toggle)
+    try checks.expect("«Seguir» ends the break", owner.snapshot().active?.phase == "running" && host.presentation.rest == nil)
+    clock.now += 1000; host.perform(.finish)
     try checks.expect("Finish publishes native completion without another record owner", owner.records().count == 1 && host.presentation.phase == "finished" && host.presentation.statusTitle.hasPrefix("✓"))
     try checks.expect("Successful termination stops sole timer and surfaces", window.shouldTerminate() == .terminateNow && surface.stopped && pulse.callback == nil)
     let json = try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("state.json"))) as! [String: Any]

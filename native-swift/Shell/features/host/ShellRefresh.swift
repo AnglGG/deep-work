@@ -21,10 +21,17 @@ extension ShellHost {
         let phase = active?.phase ?? (completion != nil ? "finished" : "ready")
         let mode = active?.mode ?? snapshot.configuration.mode
         let ms = mode == "stopwatch" ? snapshot.elapsedMs : snapshot.remainingMs
+        if active?.phase != "paused" { restUntil = nil }
         presentation = ShellPresentation(phase: phase, clock: ShellFormatting.clock(ms, stopwatch: mode == "stopwatch"),
             objective: active?.objective.isEmpty == false ? active!.objective : "Deep work",
             worked: ShellFormatting.worked(completion?.elapsedMs ?? snapshot.elapsedMs), mode: mode,
             today: "Hoy \(totals.0) min profundo · \(totals.1) min total")
+        if let active {
+            let worked = ShellFormatting.clock(snapshot.elapsedMs, stopwatch: true), minutes = Int(snapshot.elapsedMs / 60000)
+            presentation.progress = mode == "stopwatch" ? worked : worked + " de " + ShellFormatting.clock(active.targetMs, stopwatch: true)
+            presentation.progressMinutes = mode == "stopwatch" ? "\(minutes) min" : "\(minutes) / \(Int(active.targetMs / 60000)) min"
+            presentation.rest = restUntil.map { $0 > clock.now ? "quedan " + ShellFormatting.miniClock($0 - clock.now) : "fin del descanso" }
+        }
         if render {
             view.deepTotal = totals.0; view.total = totals.1
             view.mini.title = "\(phase == "paused" ? "En pausa · " : "")\(ShellFormatting.miniClock(ms))  \(presentation.objective)     Pausar →"
@@ -66,6 +73,9 @@ extension ShellHost {
                 else if reading.snapshot().active?.phase == "running" { try commands.pause() }
                 else { try commands.resume() }
             case .pause: if reading.snapshot().active?.phase == "running" { try commands.pause() }
+            case .rest:
+                if reading.snapshot().active?.phase == "running" { try commands.pause() }
+                if reading.snapshot().active?.phase == "paused" { restUntil = clock.now + Double(Self.restMinutes) * 60000 }
             case .finish: try commands.finish(); onShow()
             default: try action(intent)
             }

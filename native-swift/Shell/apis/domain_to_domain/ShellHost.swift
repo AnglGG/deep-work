@@ -25,6 +25,9 @@ public final class ShellHost: NSObject, ShellOutput {
     var completionID: String?
     var dailyTotals = ShellDailyTotals()
     var pulsing = false
+    /// End of the current «Descanso» (clock ms); nil when not on a break.
+    var restUntil: Double?
+    public static let restMinutes = 5
     public var soundPresentation = ShellSoundPresentation() { didSet {
         for surface in surfaces { (surface as? any ShellSoundSurface)?.updateSound(soundPresentation) }
     } }
