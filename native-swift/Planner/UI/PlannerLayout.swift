@@ -174,7 +174,25 @@ struct PlannerGeometry {
         return (0..<mode.days).map { calendar.date(byAdding: .day, value: $0, to: first)! }
     }
     func columnX(_ day: Int) -> CGFloat { Self.gutter + CGFloat(day) * columnWidth }
-    func y(_ date: Date, day: Int) -> CGFloat { CGFloat(date.timeIntervalSince(days[day]) / 3600) * Self.hourHeight }
+    /// Lines are wall-clock hours, so y follows the local clock (DST days have 23 or 25 elapsed hours);
+    /// outside the day it continues by elapsed time.
+    func y(_ date: Date, day: Int) -> CGFloat {
+        let start = days[day], end = dayEnd(day), hours: Double
+        if date <= start { hours = date.timeIntervalSince(start) / 3600 }
+        else if date >= end { hours = 24 + date.timeIntervalSince(end) / 3600 }
+        else {
+            let c = calendar.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
+            hours = Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60 + (Double(c.second ?? 0) + Double(c.nanosecond ?? 0) / 1e9) / 3600
+        }
+        return CGFloat(hours) * Self.hourHeight
+    }
+    /// Inverse of `y`: the local wall-clock time `minutes` after midnight (a skipped time gives the next valid one).
+    func date(day: Int, minutes: Int) -> Date {
+        if minutes >= 24 * 60 { return dayEnd(day) }
+        let value = max(0, minutes)
+        return calendar.date(bySettingHour: value / 60, minute: value % 60, second: 0, of: days[day], matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
+            ?? days[day].addingTimeInterval(TimeInterval(value * 60))
+    }
     func dayIndex(_ date: Date) -> Int? { days.firstIndex(of: calendar.startOfDay(for: date)) }
     /// Day column and snapped time under a point, nil over the hour gutter.
     func time(at point: NSPoint) -> (day: Int, date: Date)? {
@@ -182,10 +200,10 @@ struct PlannerGeometry {
         let day = min(days.count - 1, max(0, Int((point.x - Self.gutter) / columnWidth)))
         return (day, snap(day: day, y: point.y))
     }
-    func snap(day: Int, y: CGFloat) -> Date {
+    func snap(day: Int, y: CGFloat, rule: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> Date {
         let step = Double(Self.snapMinutes)
-        let minutes = (Double(min(max(0, y), height) / Self.hourHeight) * 60 / step).rounded() * step
-        return days[day].addingTimeInterval(minutes * 60)
+        let minutes = (Double(min(max(0, y), height) / Self.hourHeight) * 60 / step).rounded(rule) * step
+        return date(day: day, minutes: Int(minutes))
     }
     func dayEnd(_ day: Int) -> Date { calendar.date(byAdding: .day, value: 1, to: days[day])! }
 

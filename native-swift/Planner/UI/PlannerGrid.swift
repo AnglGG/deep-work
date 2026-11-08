@@ -81,7 +81,9 @@ final class PlannerItemView: NSView {
         }
         setAccessibilityCustomActions(actions)
         let side: CGFloat = placement.outline.height >= 32 && placement.outline.width >= 60 ? 28 : 24
-        play?.frame = NSRect(x: max(0, placement.outline.maxX - side - 2), y: placement.outline.minY + 2, width: side, height: min(side, max(24, placement.outline.height - 2)))
+        // Covered by a later lane: ▶ sits at the end of the strip left uncovered, never under the other block.
+        let visibleEnd = min(placement.outline.maxX, placement.uncovered ?? placement.outline.maxX)
+        play?.frame = NSRect(x: max(0, visibleEnd - side - 2), y: placement.outline.minY + 2, width: side, height: min(side, max(24, placement.outline.height - 2)))
         play?.setAccessibilityLabel("Empezar «\(item.title)»")
         check?.frame = NSRect(x: 2, y: placement.outline.minY + max(0, min(4, (placement.outline.height - 24) / 2)), width: 24, height: 24)
         check?.done = item.done
@@ -263,9 +265,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         }
         if event.clickCount == 2 {
             gesture = nil
-            let step = TimeInterval(PlannerGeometry.snapMinutes * 60)
-            let minutes = Double(point.y / PlannerGeometry.hourHeight) * 3600
-            let start = geometry.days[slot.day].addingTimeInterval((minutes / step).rounded(.down) * step)
+            let start = geometry.snap(day: slot.day, y: point.y, rule: .down)
             onCreateBlock(start, min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
             return
         }

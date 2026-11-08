@@ -65,6 +65,17 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("three days from the anchor",three.days==[at(0),at(0,day:1),at(0,day:2)])
     var sunday=state(.week);sunday.anchor=at(10,day:6)
     try checks.check("week starts on Monday",PlannerGeometry(state:sunday,width:900).days.first==at(0))
+    // DST in Europe/Madrid: the lines are wall-clock hours, so drawing, snapping and drops follow the local clock.
+    var madrid=Calendar(identifier:.gregorian);madrid.timeZone=TimeZone(identifier:"Europe/Madrid")!;madrid.firstWeekday=2
+    for (name,month,day) in [("DST start 29/03/2026",3,29),("DST end 25/10/2026",10,25)]{
+        func local(_ hour:Int)->Date{madrid.date(from:DateComponents(year:2026,month:month,day:day,hour:hour))!}
+        let item=PlannerItem(id:"dst",kind:.block,title:"Bloque",start:local(9),end:local(10),depth:.deep,editable:true)
+        var dst=state(.day,items:[item]);dst.calendar=madrid;dst.anchor=local(12)
+        let g=PlannerGeometry(state:dst,width:648),p=g.placements([item],mode:.day)[0],line=9*PlannerGeometry.hourHeight
+        try checks.check(name+": 09:00 sits on the 9:00 line and a drop there returns 09:00",g.days==[local(0)] && g.y(local(9),day:0)==line && g.y(local(4),day:0)==4*PlannerGeometry.hourHeight &&
+            p.frame.minY==line && p.frame.height==PlannerGeometry.hourHeight && g.snap(day:0,y:line)==local(9) && g.time(at:NSPoint(x:100,y:line+5))?.date==local(9) &&
+            g.snap(day:0,y:line+10,rule:.down)==local(9) && g.snap(day:0,y:g.height)==g.dayEnd(0))
+    }
     try checks.check("snapping to 15 minutes",geometry.snap(day:0,y:48*9+20)==at(9.5) && geometry.time(at:NSPoint(x:20,y:100))==nil)
     try checks.check("range titles",PlannerDates.rangeTitle(mode:.day,anchor:at(0),calendar:utc)=="Lunes, 9 de noviembre" &&
         PlannerDates.rangeTitle(mode:.week,anchor:at(0),calendar:utc)=="9 – 15 de noviembre" &&

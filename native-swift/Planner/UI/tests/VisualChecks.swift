@@ -51,6 +51,23 @@ func visualChecks(_ root:URL,_ checks:Checks)throws{
         }
         try checks.check(name+" hidden",!window.isVisible && !NSApp.isActive)
     }}}
+    // Two simultaneous blocks cascaded in a narrow Semana: each ▶ sits where its own block shows and starts that block.
+    let first=PlannerItem(id:"first",kind:.block,title:"Primero",start:at(9),end:at(10),depth:.deep,editable:true)
+    let second=PlannerItem(id:"second",kind:.block,title:"Segundo",start:at(9),end:at(10),depth:.shallow,editable:true)
+    let view=PlannerView(state:state(.week,items:[first,second]));view.frame=NSRect(x:0,y:0,width:640,height:520)
+    let window=host(view);view.scroll(toHour:7)
+    var started:[String]=[];view.onStart={started.append($0)}
+    let grid=view.grid,a=grid.itemViews["first"]!,b=grid.itemViews["second"]!
+    func press(_ item:PlannerItemView)->PlannerIconButton?{
+        let center=item.convert(NSPoint(x:item.play!.frame.midX,y:item.play!.frame.midY),to:grid)
+        grid.hover(at:center)
+        let hit=window.contentView!.hitTest(grid.convert(center,to:nil)) as? PlannerIconButton
+        hit?.performClick(nil);return hit
+    }
+    let firstHit=press(a)
+    try snapshot(view,root.appendingPathComponent("light-compact-week-cascade-play.png"))
+    try checks.check("cascaded simultaneous blocks: each ▶ starts its own block",a.placement.cascaded && b.placement.lane>a.placement.lane &&
+        firstHit===a.play && !a.play!.isHidden && b.play!.isHidden && press(b)===b.play && started==["first","second"])
 }
 
 /// Items whose figure is not drawn whole inside its text area.
