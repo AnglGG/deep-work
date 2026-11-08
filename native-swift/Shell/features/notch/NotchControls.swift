@@ -20,7 +20,9 @@ extension ShellNotchView {
         snooze.attributedTitle = NSAttributedString(string: "No es trabajo", attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.6)])
         snooze.setAccessibilityLabel("No es trabajo: silenciar el aviso una hora"); snooze.toolTip = "Silenciar el aviso una hora"
-        let snoozeHandler = NotchHandler { [weak self] in self?.snoozeNudge() }
+        let snoozeHandler = NotchHandler { [weak self] in
+            if self?.state.notice != nil { self?.foldNotice() } else { self?.snoozeNudge() }
+        }
         handlers.append(snoozeHandler); snooze.target = snoozeHandler; snooze.action = #selector(NotchHandler.clicked)
         buttons["snooze"] = snooze; addSubview(snooze)
         volume.minValue = 0; volume.maxValue = 100; volume.target = self; volume.action = #selector(volumeChanged)
@@ -81,10 +83,21 @@ extension ShellNotchView {
         volume.frame = NSRect(x: bounds.width - 112, y: state.notchHeight + 118, width: 80, height: 20)
         buttons["snooze"]?.frame = NSRect(x: bounds.width - ShellNotchState.nudgeWing + 8, y: (state.notchHeight - 22) / 2, width: ShellNotchState.nudgeWing - 22, height: 22)
         for (key, button) in buttons {
-            if key == "snooze" { button.isHidden = !(state.shown && state.nudging); continue }
+            if key == "snooze" { button.isHidden = !(state.shown && state.nudging); updateSnoozeTitle(button); continue }
             button.isHidden = !open || (["previous", "next"].contains(key) && !["music", "youtube"].contains(sound.source))
         }
         source.isHidden = !open; volume.isHidden = !open
+    }
+}
+extension ShellNotchView {
+    /// The right-wing button folds the host notice or silences the nudge.
+    func updateSnoozeTitle(_ button: NSButton) {
+        let title = state.notice == nil ? "No es trabajo" : state.noticeFold
+        guard button.title != title else { return }
+        button.attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.6)])
+        button.setAccessibilityLabel(state.notice == nil ? "No es trabajo: silenciar el aviso una hora" : title)
+        button.toolTip = state.notice == nil ? "Silenciar el aviso una hora" : title
     }
 }
 final class NotchHandler: NSObject {

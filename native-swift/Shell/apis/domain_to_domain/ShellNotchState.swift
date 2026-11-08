@@ -10,11 +10,14 @@ public struct ShellNotchState {
     public var reduceMotion = false
     /// No session and the work nudge is due: show the question instead of the clock.
     public var nudge = false
+    /// A host notice (close the day) shown in the same wings as the nudge, before it; nil when none.
+    public var notice: String?
+    public var noticeFold = "Más tarde"
     public var presentation: ShellPresentation
     public init(notchWidth: Double = 0, notchHeight: Double = 32, presentation: ShellPresentation) {
         self.notchWidth = notchWidth; self.notchHeight = notchHeight; self.presentation = presentation
     }
-    public var nudging: Bool { nudge && presentation.phase == "ready" }
+    public var nudging: Bool { (nudge || notice != nil) && presentation.phase == "ready" }
     public var shown: Bool { enabled && (presentation.phase != "ready" || nudging) }
     public var isOpen: Bool { expanded && presentation.phase != "finished" && presentation.phase != "ready" }
     /// Each side of the physical notch holds one half of the nudge (question left, dismissal right).

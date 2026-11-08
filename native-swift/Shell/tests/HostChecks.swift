@@ -143,6 +143,26 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Notice Undo executes its actual handler once", undone && host.undoAction == nil)
     host.offerUndo("Caduca", action: { undone = false }); clock.now += 8000; host.pulse()
     try checks.expect("Undo expires on the single injected clock", host.undoAction == nil && host.view.undoButton.isHidden)
+    var marked = 0
+    host.offer("Sesión terminada", button: "Marcar hecha", action: { marked += 1 })
+    host.view.layoutSubtreeIfNeeded()
+    try checks.expect("An offered action titles the notice button with what it does",
+        host.view.undoButton.title == "Marcar hecha" && !host.view.undoButton.isHidden && host.view.undoButton.frame.width >= 76)
+    _ = host.handleKey(key("z", window: window.window))
+    try checks.expect("⌘Z never runs an offered action that is not undo", marked == 0 && host.undoAction != nil)
+    host.view.undoButton.performClick(nil)
+    try checks.expect("The offered button runs its action once", marked == 1 && host.undoAction == nil)
+    host.offerUndo("Otra", action: {})
+    try checks.expect("A later undo notice restores the «Deshacer» title", host.view.undoButton.title == "Deshacer")
+    host.notify("")
+    try checks.expect("⌘K stays unhandled without a command panel", !host.handleKey(key("k", window: window.window)))
+    var commandK = 0; host.onCommandK = { commandK += 1 }
+    try checks.expect("⌘K opens the content's command panel", host.handleKey(key("k", window: window.window)) && commandK == 1)
+    host.onCommandK = nil
+    host.settingsTitle = "Ajustes…"
+    try checks.expect("The settings menu item uses the host's title", host.makeOptionsMenu().items.contains { $0.title == "Ajustes…" }
+        && host.makeMenu().items[0].submenu!.items.contains { $0.title == "Ajustes…" && $0.keyEquivalent == "," })
+    host.settingsTitle = "Calendario…"
     store.fails = true
     try checks.expect("Failed close keeps app alive and does not acknowledge termination", !host.close() && window.shouldTerminate() == .terminateCancel)
     store.fails = false

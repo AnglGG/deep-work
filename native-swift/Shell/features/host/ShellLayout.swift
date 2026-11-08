@@ -29,8 +29,9 @@ extension ShellHostView {
         music.frame = NSRect(x: bounds.midX - 56, y: bounds.height - (completion ? (compact ? 67 : 73) : (compact ? 35 : 41)), width: 112, height: 34)
         notice.isHidden = notice.stringValue.isEmpty
         music.isHidden = !notice.isHidden || (selected == .session && sessionOverlayPresented)
-        notice.frame = NSRect(x: 24, y: music.frame.minY + 8, width: bounds.width - 48 - (undoButton.isHidden ? 0 : 80), height: 18)
-        undoButton.frame = NSRect(x: bounds.width - 100, y: music.frame.minY + 5, width: 76, height: 24)
+        let undoWidth = max(76, ceil((undoButton.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width) + 24)
+        notice.frame = NSRect(x: 24, y: music.frame.minY + 8, width: bounds.width - 48 - (undoButton.isHidden ? 0 : undoWidth + 4), height: 18)
+        undoButton.frame = NSRect(x: bounds.width - 24 - undoWidth, y: music.frame.minY + 5, width: undoWidth, height: 24)
         for button in buttons + [more, music, mini, undoButton] { button.dark = dark; button.needsDisplay = true }
         notice.textColor = ShellStyle.gray(dark ? 0.667 : 0.38)
         slots.session.view.layoutSubtreeIfNeeded()

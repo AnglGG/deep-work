@@ -15,8 +15,9 @@ extension ShellHost {
         case "d": perform(.distraction)
         case ".": guard reading.snapshot().active != nil else { return false }; navigate(.session); perform(.finish)
         case "j": perform(.agenda)
-        case "z": if undoAction != nil { undoNotice() } else { perform(.undo) }
+        case "z": if undoAction != nil && noticeUndoes { undoNotice() } else { perform(.undo) }
         case "0": reopen()
+        case "k": guard let onCommandK else { return false }; onCommandK()
         default: return false
         }
         return true
@@ -30,7 +31,7 @@ extension ShellHost {
         }
         let appearanceItem = NSMenuItem(title: "Apariencia", action: nil, keyEquivalent: "")
         appearanceItem.submenu = appearanceMenu; menu.addItem(appearanceItem)
-        menu.addItem(ShellMenuItem("Calendario…") { [weak self] in self?.showCalendarSettings() })
+        menu.addItem(ShellMenuItem(settingsTitle) { [weak self] in self?.showCalendarSettings() })
         menu.addItem(ShellMenuItem("Exportar historial…") { [weak self] in self?.perform(.exportHistory) })
         menu.addItem(ShellMenuItem("Créditos de la música…") { [weak self] in self?.perform(.credits) })
         return menu
@@ -49,7 +50,7 @@ extension ShellHost {
             ("Abrir carpeta de datos", "", .revealData), ("Salir de Deep Work", "q", .quit)] {
             appMenu.addItem(ShellMenuItem(title, key: key) { [weak self] in self?.perform(intent) })
         }
-        appMenu.insertItem(ShellMenuItem("Calendario…", key: ",") { [weak self] in self?.showCalendarSettings() }, at: 1)
+        appMenu.insertItem(ShellMenuItem(settingsTitle, key: ",") { [weak self] in self?.showCalendarSettings() }, at: 1)
         let notch = ShellMenuItem("Contador en el notch") {}
         notch.invoke = { [weak self, weak notch] in
             self?.toggleNotch(); notch?.state = self?.notchEnabled() == true ? .on : .off
@@ -60,7 +61,7 @@ extension ShellHost {
         let edit = NSMenu(title: "Edición"); editItem.submenu = edit
         edit.addItem(ShellMenuItem("Deshacer", key: "z") { [weak self] in
             if let text = self?.view.window?.firstResponder as? NSTextView { text.undoManager?.undo() }
-            else if self?.undoAction != nil { self?.undoNotice() } else { self?.perform(.undo) }
+            else if self?.undoAction != nil && self?.noticeUndoes == true { self?.undoNotice() } else { self?.perform(.undo) }
         })
         for (title, selector, key) in [("Cortar", "cut:", "x"), ("Copiar", "copy:", "c"),
             ("Pegar", "paste:", "v"), ("Seleccionar todo", "selectAll:", "a")] {

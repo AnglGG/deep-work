@@ -36,12 +36,17 @@ extension ShellHost {
         reconcilePulse()
     }
     public func notify(_ text: String, expiresAfter seconds: Double? = nil) {
-        noticeDeadline = seconds.map { clock.now + $0 * 1000 }; undoAction = nil
+        noticeDeadline = seconds.map { clock.now + $0 * 1000 }; undoAction = nil; noticeUndoes = true
         view.notice.stringValue = text; view.undoButton.isHidden = true; view.needsLayout = true
         reconcilePulse()
     }
     public func offerUndo(_ message: String, action: @escaping () throws -> Void) {
-        notify(message); undoAction = action; noticeDeadline = clock.now + 8000
+        offer(message, button: "Deshacer", seconds: 8, action: action)
+    }
+    /// A notice with one action button other than undo («Marcar hecha»). ⌘Z never runs it.
+    public func offer(_ message: String, button: String, seconds: Double = 12, action: @escaping () throws -> Void) {
+        notify(message); undoAction = action; noticeUndoes = button == "Deshacer"; noticeDeadline = clock.now + seconds * 1000
+        view.undoButton.title = button; view.undoButton.setAccessibilityLabel(button)
         view.undoButton.isHidden = false; view.needsLayout = true; reconcilePulse()
     }
     public func undoNotice() {

@@ -12,6 +12,9 @@ public final class ShellNotchView: NSView {
     /// "No es trabajo" on the nudge. Opening Deep Work goes through the regular `.show` intention.
     public var snoozeNudge: () -> Void = {}
     public var openedFromNudge: () -> Void = {}
+    /// The host notice's two answers: open it (click on the wings) and fold it (right-wing button).
+    public var openNotice: () -> Void = {}
+    public var foldNotice: () -> Void = {}
     let action: (ShellAction) -> Void
     var buttons: [String: NSButton] = [:]
     var handlers: [NotchHandler] = []
@@ -35,7 +38,8 @@ public final class ShellNotchView: NSView {
     public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
     public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
     public override func mouseDown(with event: NSEvent) {
-        if state.shown && state.nudging { openedFromNudge(); action(.show) }
+        if state.shown && state.nudging && state.notice != nil { openNotice() }
+        else if state.shown && state.nudging { openedFromNudge(); action(.show) }
         else if state.presentation.phase == "finished" { action(.show) }
     }
     public override func draw(_ dirtyRect: NSRect) {
@@ -52,7 +56,7 @@ public final class ShellNotchView: NSView {
         let p = state.presentation
         if state.nudging {
             // Left wing: the question. Right wing: the "No es trabajo" button (see layoutControls).
-            drawText("¿Qué estás haciendo?", rect: NSRect(x: 14, y: (bounds.height - 16) / 2, width: ShellNotchState.nudgeWing - 18, height: 18), size: 12)
+            drawText(state.notice ?? "¿Qué estás haciendo?", rect: NSRect(x: 14, y: (bounds.height - 16) / 2, width: ShellNotchState.nudgeWing - 18, height: 18), size: 12)
         } else if !state.isOpen {
             let width = state.clockWidth
             let x = state.notchWidth > 0 ? bounds.width - width : (bounds.width - width) / 2

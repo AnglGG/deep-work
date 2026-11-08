@@ -1,6 +1,6 @@
 import AppKit
 
-public final class SystemNotchSurface: ShellSoundSurface {
+public final class SystemNotchSurface: ShellSoundSurface, ShellNoticeSurface {
     var panel: NSPanel?
     var transition: NotchTransition?
     public let view: ShellNotchView
@@ -59,6 +59,13 @@ public final class SystemNotchSurface: ShellSoundSurface {
         } else { layout(phaseChange: phaseChange) }
     }
     public func updateSound(_ value: ShellSoundPresentation) { view.sound = value }
+    public func showNotice(_ notice: ShellNotchNotice?) {
+        view.state.notice = notice?.text
+        view.state.noticeFold = notice?.fold ?? "Más tarde"
+        view.openNotice = { notice?.onOpen() }
+        view.foldNotice = { notice?.onFold() }
+        update(view.state.presentation)
+    }
     public var diagnostics: NotchDiagnostics {
         NotchDiagnostics(enabled: preferences.notchEnabled, shouldShow: view.state.shown, panelExists: panel != nil,
             visible: panel?.isVisible ?? false, onActiveSpace: panel?.isOnActiveSpace ?? false,
