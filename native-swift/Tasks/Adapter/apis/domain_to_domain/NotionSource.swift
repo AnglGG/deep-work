@@ -44,9 +44,15 @@ public final class NotionSource: TaskSource {
     let base = URL(string: "https://api.notion.com/v1/")!
     var botID: String?
     var relationTitles: [String: String] = [:]
+    /// Archived pages leave query results without a trace, so a full read replaces the cache this often.
+    let fullReadInterval: TimeInterval
+    let now: () -> Date
+    static let fullReadKey = "*full"
 
-    public init(workspace: String, token: String, databases: [NotionDatabaseMapping], transport: TaskTransport = URLSessionTaskTransport()) {
+    public init(workspace: String, token: String, databases: [NotionDatabaseMapping], transport: TaskTransport = URLSessionTaskTransport(),
+                fullReadInterval: TimeInterval = 15 * 60, now: @escaping () -> Date = Date.init) {
         self.workspace = workspace; self.token = token; self.databases = databases; self.transport = transport
+        self.fullReadInterval = fullReadInterval; self.now = now
     }
 
     public func handles(_ origin: TaskOrigin) -> Bool {
@@ -55,10 +61,13 @@ public final class NotionSource: TaskSource {
 
     public func pull(cursor: String?) async throws -> TaskPull {
         var since = cursor.flatMap { try? JSONDecoder().decode([String: String].self, from: Data($0.utf8)) } ?? [:]
+        let lastFull = since[Self.fullReadKey].flatMap { ISO8601DateFormatter().date(from: $0) }
+        let full = lastFull.map { now().timeIntervalSince($0) >= fullReadInterval } ?? true
+        if full { since[Self.fullReadKey] = ISO8601DateFormatter().string(from: now()) }
         var items: [TaskItem] = []
         for mapping in databases {
             var filter: [String: Any]?
-            if let last = since[mapping.databaseID] {
+            if !full, let last = since[mapping.databaseID] {
                 filter = ["timestamp": "last_edited_time", "last_edited_time": ["on_or_after": last]]
             }
             for page in try await query(mapping, filter: filter) {
@@ -67,8 +76,8 @@ public final class NotionSource: TaskSource {
                 if item.version > since[mapping.databaseID] ?? "" { since[mapping.databaseID] = item.version }
             }
         }
-        // Archived pages leave query results; they are found as deleted by the read before a write.
-        return TaskPull(items: items, cursor: String(decoding: try JSONEncoder().encode(since), as: UTF8.self), replacesAll: cursor == nil)
+        // Archived pages leave query results: the periodic full read drops them (and the read before a write).
+        return TaskPull(items: items, cursor: String(decoding: try JSONEncoder().encode(since), as: UTF8.self), replacesAll: full)
     }
 
     public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? {
@@ -187,6 +196,7 @@ public final class NotionSource: TaskSource {
             let value = label == TaskLabels.someday ? mapping.somedayValue : label == TaskLabels.waiting ? mapping.waitingValue : nil
             guard let value else { throw TaskSourceError.rejected(status: 0, message: "label not mapped in Notion") }
             return status(add ? value : mapping.openValue)
+        case let .setStatus(name): return status(name)
         case .create: throw TaskSourceError.rejected(status: 0, message: "create is not a property change")
         }
     }
@@ -204,7 +214,7 @@ public final class NotionSource: TaskSource {
         return TaskItem(origin: .notion(workspace: workspace, database: mapping.databaseID), originID: id, title: title,
                         project: await project(properties, mapping), labels: labels,
                         due: start.map { TaskDue(date: String($0.prefix(10)), time: $0.count > 10 ? String($0.dropFirst(11).prefix(5)) : nil) },
-                        estimateMinutes: estimate, completed: status == mapping.doneValue,
+                        estimateMinutes: estimate, completed: status == mapping.doneValue, status: status,
                         version: page["last_edited_time"] as? String ?? "", url: page["url"] as? String ?? "")
     }
 

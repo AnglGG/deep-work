@@ -37,12 +37,16 @@ public final class TaskStore {
     public func item(id: String) -> TaskItem? { items.first { $0.id == id } }
 
     /// Keeps the local id, counts a later due as a postponement and keeps known names a partial read lacks.
+    /// `newID` (a create's own local id) wins over the id a pull gave the same task first.
     @discardableResult
     func merge(_ incoming: TaskItem, id newID: String? = nil) -> TaskItem {
         var item = incoming
         if let index = items.firstIndex(where: { $0.origin == incoming.origin && $0.originID == incoming.originID }) {
             let existing = items[index]
             item.id = existing.id
+            if let newID, newID != existing.id, !items.contains(where: { $0.id == newID }) {
+                item.id = newID; rekey(existing.id, to: newID)
+            }
             item.postponedCount = existing.postponedCount + (TaskDates.isLater(incoming.due, than: existing.due) ? 1 : 0)
             if item.project.isEmpty { item.project = existing.project }
             if item.url.isEmpty { item.url = existing.url }
@@ -52,6 +56,20 @@ public final class TaskStore {
             items.append(item)
         }
         return item
+    }
+
+    /// Moves every reference to a local id (writes, create parents, own versions, parents) to another one.
+    func rekey(_ old: String, to new: String) {
+        for unit in units.indices {
+            for index in units[unit].writes.indices {
+                if units[unit].writes[index].taskID == old { units[unit].writes[index].taskID = new }
+                if case let .create(title, due, origin, parent?) = units[unit].writes[index].change, parent == old {
+                    units[unit].writes[index].change = .create(title: title, due: due, origin: origin, parent: new)
+                }
+            }
+        }
+        if let version = ownVersions.removeValue(forKey: old), ownVersions[new] == nil { ownVersions[new] = version }
+        for index in items.indices where items[index].parentID == old { items[index].parentID = new }
     }
 
     func remove(originIDs: Set<String>, where handles: (TaskOrigin) -> Bool) {

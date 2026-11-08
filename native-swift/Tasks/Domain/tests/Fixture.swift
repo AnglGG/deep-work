@@ -28,6 +28,8 @@ final class FakeSource: TaskSource {
     var beforeApply: (() -> Void)?
     /// Accepts estimate writes without storing them (Todoist durations on this account, measured live).
     var ignoreEstimates = false
+    /// Todoist semantics by default; false models Notion, where a second create with the same id is a second copy.
+    var idempotentCreates = true
 
     func handles(_ origin: TaskOrigin) -> Bool { origin == .todoist }
 
@@ -56,7 +58,7 @@ final class FakeSource: TaskSource {
         if !applyErrors.isEmpty { throw applyErrors.removeFirst() }
         beforeApply?(); beforeApply = nil
         var result: String? = nil
-        if let done = appliedOps[write.operationID] {
+        if let done = appliedOps[write.operationID], idempotentCreates || write.originID != nil {
             result = done
         } else if case let .create(title, due, _, parent) = write.change {
             let id = "r\(remote.count + deleted.count + 1)"
@@ -73,6 +75,7 @@ final class FakeSource: TaskSource {
             case let .setEstimate(minutes): if !ignoreEstimates { remote[id]!.estimateMinutes = minutes }
             case let .setLabel(label, add):
                 remote[id]!.labels.removeAll { $0 == label }; if add { remote[id]!.labels.append(label) }
+            case let .setStatus(status): remote[id]!.status = status
             case .create: break
             }
             touch(id); appliedOps[write.operationID] = id
@@ -96,6 +99,8 @@ final class Harness {
     let source = FakeSource()
     var now = Harness.date("2026-11-08T10:00:00Z")
     var delays: [TimeInterval] = []
+    /// Runs during a retry wait (an edit on the phone between two attempts).
+    var onSleep: (() -> Void)?
     var engine: TaskSyncEngine!
     static var calendar: Calendar = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
 
@@ -109,7 +114,7 @@ final class Harness {
     func restart() throws -> TaskSyncEngine {
         let store = TaskStore(directory: directory); try store.load()
         engine = TaskSyncEngine(store: store, sources: [source], now: { [unowned self] in now }, calendar: Harness.calendar,
-                                sleep: { [unowned self] in delays.append($0) })
+                                sleep: { [unowned self] in delays.append($0); onSleep?() })
         return engine
     }
 

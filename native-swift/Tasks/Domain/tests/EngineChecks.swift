@@ -8,6 +8,7 @@ func engineChecks(_ checks: Checks, _ root: URL) async throws {
     try await uncertainChecks(checks, root)
     try await undoChecks(checks, root)
     try await restartChecks(checks, root)
+    try await recoveryChecks(checks, root)
 }
 
 private func unit(_ title: String, _ writes: [TaskWrite], dependsOn: [String] = []) -> TaskWriteUnit {

@@ -7,6 +7,8 @@ public enum TaskChange: Codable, Hashable {
     case setTitle(String)
     case setEstimate(Int?)
     case setLabel(String, add: Bool)
+    /// Restores an exact origin status (`TaskItem.status`): the undo of a status write in Notion.
+    case setStatus(String)
     /// `parent` is the local id of an existing task.
     case create(title: String, due: TaskDue?, origin: TaskOrigin, parent: String?)
 }
@@ -19,6 +21,7 @@ public enum TaskFieldValue: Codable, Hashable {
     case estimate(Int?)
     case label(String, present: Bool)
     case exists(Bool)
+    case status(String?)
 }
 
 extension TaskChange {
@@ -30,6 +33,7 @@ extension TaskChange {
         case let .setTitle(title): .title(title)
         case let .setEstimate(minutes): .estimate(minutes)
         case let .setLabel(label, add): .label(label, present: add)
+        case let .setStatus(status): .status(status)
         case .create: .exists(true)
         }
     }
@@ -42,6 +46,7 @@ extension TaskChange {
         case .setTitle: return .title(item.title)
         case .setEstimate: return .estimate(item.estimateMinutes)
         case let .setLabel(label, _): return .label(label, present: item.labels.contains(label))
+        case .setStatus: return .status(item.status)
         case .create: return .exists(true)
         }
     }
@@ -54,6 +59,7 @@ extension TaskChange {
         case .setTitle: "title"
         case .setEstimate: "estimate"
         case let .setLabel(label, _): "label:" + label
+        case .setStatus: "status"
         case .create: "exists"
         }
     }
@@ -66,6 +72,7 @@ extension TaskChange {
         case let .title(title): .setTitle(title)
         case let .estimate(minutes): .setEstimate(minutes)
         case let .label(label, present): .setLabel(label, add: present)
+        case let .status(status): status.map { .setStatus($0) }
         case .exists: nil
         }
     }
@@ -81,6 +88,7 @@ extension TaskChange {
         case let .setLabel(label, add):
             item.labels.removeAll { $0 == label }
             if add { item.labels.append(label) }
+        case let .setStatus(status): item.status = status
         case .create: break
         }
         return item

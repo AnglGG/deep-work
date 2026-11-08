@@ -4,6 +4,8 @@ import Foundation
 /// is the operation id, so a retry is answered «ok» without a second copy (measured in block 0).
 public final class TodoistSource: TaskSource {
     public let cursorKey = "todoist"
+    /// A command with a `uuid` the server already processed is answered «ok» without a second copy (block 0).
+    public let idempotentCreates = true
     let token: String
     let transport: TaskTransport
     let base = URL(string: "https://api.todoist.com/api/v1/")!
@@ -70,6 +72,7 @@ public final class TodoistSource: TaskSource {
             labels.removeAll { $0 == label }
             if add { labels.append(label) }
             args["labels"] = labels
+        case .setStatus: throw TaskSourceError.rejected(status: 0, message: "status is a Notion property")
         case let .create(title, due, _, _):
             type = "item_add"
             args["content"] = title

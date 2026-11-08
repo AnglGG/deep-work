@@ -43,6 +43,10 @@ public struct TaskWrite: Codable, Hashable {
     public var lastError: String?
     public var undo: TaskUndoState?
     public var undoOperationID: String?
+    /// Set before the undo request first leaves: a later pass knows it may already have reached the origin.
+    public var undoSentAt: Date?
+    /// Someone edited the task outside Deep Work after this write: its undo is refused from then on.
+    public var changedOutside: Bool?
 
     /// `taskID` is ignored for `.create`, which mints a new local id.
     public init(_ change: TaskChange, taskID: String? = nil) {
