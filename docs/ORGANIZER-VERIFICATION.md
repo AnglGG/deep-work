@@ -285,7 +285,9 @@ tabla):
 propuesta que no cambia nada no cuenta ni se aplica.
 
 ### MCP propio
-Token propio en el llavero; solo lectura y creación de **propuestas** que aparecen en
+Token propio en un archivo `0600` de la carpeta de datos de la app
+(`Organizer/mcp-token`), por decisión: así arrancar el servidor nunca pide el
+llavero. Solo lectura y creación de **propuestas** que aparecen en
 Deep Work para confirmar; nunca escribe en los orígenes.
 
 ## Criterios por categoría
@@ -366,7 +368,7 @@ Política de consultas: rápida con la ventana abierta o una sesión en marcha; 
 | Uso del iPhone | Screen Time compartido, base local de macOS | Acceso total al disco, que concede Ángel | Solo lo que se pregunta a la IA (abajo) |
 | Calendarios de otras cuentas | EventKit, solo lectura | Permiso de Calendarios (ya concedido) | No |
 | IA | `claude -p` aislado | Sesión de Claude Code de Ángel | **Sí, a Anthropic**: lo de «Qué recibe la IA» |
-| MCP propio | Canal local | Token propio en el llavero | No |
+| MCP propio | Canal local | Token propio en un archivo 0600 de la carpeta de datos (por decisión) | No |
 | Almacenamiento | Archivo local de Deep Work | — | No |
 
 No se usan Accesibilidad, Automatización, grabación de pantalla ni notificaciones del

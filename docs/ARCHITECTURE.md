@@ -13,6 +13,10 @@ No hay servidor ni web de producto en el paquete.
 | `native-swift/Tasks/{Domain,Adapter}` | TasksDomain, TasksAdapter | Caché local de tareas y escritura bidireccional con Todoist y Notion (versión antes de escribir, deshacer); secretos en el llavero |
 | `native-swift/Activity/{Domain,Adapter}` | ActivityDomain, ActivityAdapter | Uso del Mac por app (archivos locales por día, 90 días, sin títulos), lectura solo lectura del uso del iPhone en Biome y atribución a sesiones/bloques |
 | `native-swift/Assistant/{Domain,Adapter}` | AssistantDomain, AssistantAdapter | Contexto por flujo, propuestas validadas (la IA solo propone) y CLI local de Claude Code aislado, sin herramientas ni MCP |
+| `native-swift/{Tasks,Assistant}/UI`, `Planner/UI` | TasksUI, AssistantUI, PlannerUI | Columna de tareas, panel de IA con propuestas y planificador Día/3 días/Semana; solo presentación |
+| `native-swift/Routines/Domain` | RoutinesDomain | Rutinas, hechas y rachas |
+| `native-swift/Capture/{Domain,UI}` | CaptureDomain, CaptureUI | Interpretación de ⌘K/⌥Espacio y panel de captura con su atajo global |
+| `native-swift/MCP/Adapter` | DeepWorkMCP | Servidor MCP local (127.0.0.1:52731): leer el día y proponer; token en un archivo 0600 |
 | `native-swift/Session/{Domain,UI}` | Sessions, SessionUI | Ciclo/segmentos y presentación/preparación |
 | `native-swift/History/{UI,Progress}` | HistoryUI, Progress | Vista y agregación; persistencia en Sessions/Infrastructure |
 | `native-swift/Shell` | AppShell | Navegación, pulso, menú, estado y notch; no posee registros |
@@ -116,6 +120,34 @@ Shell posee la caducidad de ocho segundos de la confirmación del notch y mantie
 su pulso hasta retirarla; no modifica el registro ni el borrador de SessionUI.
 La preparación inline de Sesión no presenta ajustes por solape; la revalidación
 y el Deshacer de un movimiento previo siguen perteneciendo a CalendarDomain.
+
+## Organizador — 08/11/2026
+
+`DesktopOrganizer` (Composition/Desktop) compone una sola ventana: columna de
+tareas, PlannerView como protagonista y panel de IA que se cierra con «Ocultar IA».
+Dueños: TaskSyncEngine posee caché, escrituras y deshacer de tareas (refresco cada
+60 s y al volver al primer plano); CalendarDomain los bloques; RoutinesDomain las
+rutinas; AssistantDomain valida propuestas (la IA nunca borra ni archiva). El
+organizador guarda solo su estado de vista, vínculos sesión→tarea y «Cerrar el día»
+en `<datos>/Organizer/organizer-state.json`; nunca escribe state.json.
+
+- `OrganizerTasks`/`OrganizerPlan`: acciones de columna y planificador con deshacer.
+- `OrganizerAI`: flujos con streaming; aplicar pasa por el motor y el calendario.
+- `OrganizerCapture`: ⌘K (Shell `onCommandK`) y ⌥Espacio abren CapturePanel; crear
+  tarea → motor, rutina → RoutinesDomain, buscar abre el elemento, preguntar abre la IA.
+- `OrganizerCloseDay`: máquina de estados pura (`waiting/pending/folded/done/skipped`).
+  Pasa a pendiente a la hora configurada o al terminar la sesión que corría entonces;
+  aviso en el notch (`ShellNotchNotice`), plegar deja punto en la barra, «Saltar hoy»
+  con deshacer y caduca cuando empieza el horario del día siguiente (8:00). Al terminar
+  una sesión vinculada a una tarea, Shell ofrece «Marcar hecha» (`offer`; ⌘Z no lo ejecuta).
+- `OrganizerMCP`: `readDay` construye `MCPDay` desde los datos del planificador y las
+  propuestas llegan a ProposalList; lo no soportado aparece rechazado.
+- `OrganizerSettingsView`: «Ajustes…» reutiliza el popover de Calendario y añade tokens
+  (solo al pulsar Guardar, vía `saveToken`), hora de cierre y comando `claude mcp add`.
+- `OrganizerProduction`: único lugar con servicios reales (TaskCredentials, Notion desde
+  `~/.config/deep-work/organizer.json` —si falta, «Notion: sin configurar»—,
+  MacUsageRecorder con registro en `<datos>/Organizer/Activity`, CaptureHotKey y
+  MCPServer). Solo `DesktopProduction` lo construye; fixtures y tests usan fakes.
 
 # Control local de historial
 
