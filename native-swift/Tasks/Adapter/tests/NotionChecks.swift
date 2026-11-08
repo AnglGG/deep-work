@@ -90,6 +90,48 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     let lookup = transport.requests.last { $0.path.hasSuffix("/query") }!.json["filter"] as? [String: Any]
     try checks.check("Uncertain create is confirmed only by a page this integration created in the window",
                      found?.originID == "mine" && lookup?["property"] as? String == "Deep Work id")
+    try await statusChecks(checks, root, mapping)
+    try await archivedChecks(checks, mapping)
+}
+
+/// Completing a waiting task changes the one status that also holds «Esperando»: applied, and undo restores it exactly.
+private func statusChecks(_ checks: Checks, _ root: URL, _ mapping: NotionDatabaseMapping) async throws {
+    let transport = StubTransport()
+    var status = "Esperando", edits = 10
+    func current() -> [String: Any] { page("w1", title: "Respuesta", status: status, edited: "2026-11-08T09:\(edits):00.000Z") }
+    transport.handler = { request in
+        if request.path.hasSuffix("/query") { return Reply(json: ["results": [current()], "has_more": false]) }
+        guard request.path == "/v1/pages/w1" else { return Reply(status: 404) }
+        if request.httpMethod == "PATCH" {
+            let properties = request.json["properties"] as? [String: Any]
+            if let name = ((properties?["Estado"] as? [String: Any])?["status"] as? [String: Any])?["name"] as? String { status = name }
+            edits += 1
+        }
+        return Reply(json: current())
+    }
+    let tasks = try engine(root, "notion-status", [NotionSource(workspace: "personal", token: "secret", databases: [mapping], transport: transport)])
+    await tasks.refresh()
+    let done = TaskWriteUnit(title: "Hecho", writes: [TaskWrite(.complete, taskID: tasks.store.items[0].id)])
+    let applied = await tasks.confirm(units: [done])
+    let completedStatus = status
+    let undone = await tasks.undo(unitID: done.id)
+    try checks.check("Completing a waiting Notion task is applied and its undo restores the exact previous status",
+                     applied[0].status == .applied && completedStatus == "Hecho" && undone?.status == .undone && status == "Esperando")
+}
+
+/// A page archived in Notion leaves incremental queries; the periodic full read removes it from the cache.
+private func archivedChecks(_ checks: Checks, _ mapping: NotionDatabaseMapping) async throws {
+    let transport = StubTransport()
+    transport.handler = { _ in Reply(json: ["results": [], "has_more": false]) }
+    var now = ISO8601DateFormatter().date(from: "2026-11-08T10:00:00Z")!
+    let source = NotionSource(workspace: "personal", token: "secret", databases: [mapping], transport: transport, now: { now })
+    let first = try await source.pull(cursor: nil)
+    now = now.addingTimeInterval(60)
+    let soon = try await source.pull(cursor: first.cursor)
+    now = now.addingTimeInterval(15 * 60)
+    let later = try await source.pull(cursor: soon.cursor)
+    try checks.check("Notion reads everything again every 15 min so archived pages leave the cache",
+                     !soon.replacesAll && later.replacesAll && transport.requests.last!.json["filter"] == nil)
 }
 
 func credentialChecks(_ checks: Checks) throws {

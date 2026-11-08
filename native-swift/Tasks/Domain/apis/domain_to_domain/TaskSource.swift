@@ -16,6 +16,13 @@ public protocol TaskSource: AnyObject {
     func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws
     /// Finds a create by its operation id, trusting only tasks this integration created after `since`.
     func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem?
+    /// The origin ignores a second create with the same operation id (Todoist `uuid`), so a create whose answer was
+    /// lost may be sent again. False (Notion): it stays uncertain until found by its operation id.
+    var idempotentCreates: Bool { get }
+}
+
+extension TaskSource {
+    public var idempotentCreates: Bool { false }
 }
 
 public struct TaskPull {

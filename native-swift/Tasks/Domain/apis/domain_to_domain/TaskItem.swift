@@ -42,6 +42,9 @@ public struct TaskItem: Codable, Hashable, Identifiable {
     public var parentID: String?
     public var parentOriginID: String?
     public var completed: Bool
+    /// Raw value of the one origin property that holds completion and the someday/waiting buckets together
+    /// (Notion status); nil where they are separate fields (Todoist). Conflicts and undo treat it as one field.
+    public var status: String?
     /// Origin version: Todoist `updated_at`, Notion `last_edited_time`.
     public var version: String
     public var postponedCount: Int
@@ -49,10 +52,11 @@ public struct TaskItem: Codable, Hashable, Identifiable {
 
     public init(id: String = "", origin: TaskOrigin, originID: String, title: String, project: String = "", priority: Int = 4,
                 labels: [String] = [], due: TaskDue? = nil, estimateMinutes: Int? = nil, parentID: String? = nil,
-                parentOriginID: String? = nil, completed: Bool = false, version: String, postponedCount: Int = 0, url: String = "") {
+                parentOriginID: String? = nil, completed: Bool = false, status: String? = nil, version: String, postponedCount: Int = 0,
+                url: String = "") {
         self.id = id; self.origin = origin; self.originID = originID; self.title = title; self.project = project
         self.priority = priority; self.labels = labels; self.due = due; self.estimateMinutes = estimateMinutes
-        self.parentID = parentID; self.parentOriginID = parentOriginID; self.completed = completed
+        self.parentID = parentID; self.parentOriginID = parentOriginID; self.completed = completed; self.status = status
         self.version = version; self.postponedCount = postponedCount; self.url = url
     }
 }

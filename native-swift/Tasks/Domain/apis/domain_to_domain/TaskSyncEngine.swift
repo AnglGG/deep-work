@@ -63,7 +63,7 @@ public final class TaskSyncEngine {
             unit.confirmedAt = now()
             for index in unit.writes.indices where !unit.writes[index].isCreate {
                 if let item = store.item(id: unit.writes[index].taskID) {
-                    unit.writes[index].before = unit.writes[index].change.value(of: item)
+                    unit.writes[index].before = observed(unit.writes[index].change, item)
                 } else {
                     unit.writes[index].state = .failed("unknown task")
                 }
@@ -89,6 +89,7 @@ public final class TaskSyncEngine {
         guard let unitIndex = index(of: unitID) else { return nil }
         for index in store.units[unitIndex].writes.indices where store.units[unitIndex].writes[index].state == .unconfirmed {
             store.units[unitIndex].writes[index].state = .pending
+            store.units[unitIndex].writes[index].sentAt = nil
         }
         persist()
         await process(unitID: unitID)
@@ -117,18 +118,20 @@ public final class TaskSyncEngine {
         // Pre-check everything the unit touches; if any write cannot go, nothing of the unit is sent.
         var pendingIndices = unit.writes.indices.filter { unit.writes[$0].state == .pending }
         guard unit.writes.allSatisfy({ $0.state == .pending || $0.state == .applied }) else { return }
-        var stopped = false
+        var stopped = false, lastChecked: Int?
         for index in pendingIndices where !unit.writes[index].isCreate {
             switch await check(unitID: unitID, index: index) {
             case .send: break
             case .done: pendingIndices.removeAll { $0 == index }
             case .stop: stopped = true
             }
+            lastChecked = index
         }
         if stopped { persist(); return }
 
-        for index in pendingIndices {
-            guard await send(unitID: unitID, index: index) else { return }
+        // Every write is read again right before it leaves, except one whose pre-check was the last request.
+        for (position, index) in pendingIndices.enumerated() {
+            guard await send(unitID: unitID, index: index, fresh: position == 0 && index == lastChecked) else { return }
         }
     }
 
@@ -150,22 +153,38 @@ public final class TaskSyncEngine {
         let merged = store.merge(current)
         let value = write.change.value(of: merged)
         if value == write.change.target {
+            if write.sentAt == nil { noteOutsideEdit(merged) }
             store.ownVersions[merged.id] = merged.version
             update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }; return .done
         }
-        if value != write.before { update(unitID, index) { $0.state = .conflict(value) }; return .stop }
+        if observed(write.change, merged) != write.before { update(unitID, index) { $0.state = .conflict(value) }; return .stop }
         if case let .setDue(due?) = write.change, TaskDates.passed(due, now: now(), calendar: calendar) {
             update(unitID, index) { $0.state = .expired }; return .stop
         }
+        noteOutsideEdit(merged)
         return .send
     }
 
+    /// A version Deep Work did not leave means the task was edited elsewhere since its last write: the earlier
+    /// writes to it can no longer be undone, even after a later write of Deep Work moves the version again.
+    func noteOutsideEdit(_ item: TaskItem) {
+        guard let own = store.ownVersions[item.id], own != item.version else { return }
+        for unit in store.units.indices {
+            for index in store.units[unit].writes.indices {
+                let write = store.units[unit].writes[index]
+                guard write.taskID == item.id, write.state == .applied, write.undo == nil else { continue }
+                store.units[unit].writes[index].changedOutside = true
+            }
+        }
+        persist()
+    }
+
     /// Sends one write with retries, then reads it back. Returns false when the unit must stop here.
-    func send(unitID: String, index: Int) async -> Bool {
+    func send(unitID: String, index: Int, fresh: Bool = false) async -> Bool {
         var attempt = 0
         while true {
             attempt += 1
-            if attempt > 1, !store.units[self.index(of: unitID)!].writes[index].isCreate {
+            if attempt > 1 || !fresh, !store.units[self.index(of: unitID)!].writes[index].isCreate {
                 switch await check(unitID: unitID, index: index) {
                 case .send: break
                 case .done: return true
@@ -176,9 +195,17 @@ public final class TaskSyncEngine {
             guard let request = sourceWrite(write), let source = source(for: request.origin) else {
                 update(unitID, index) { $0.state = .failed("unknown task or parent") }; return false
             }
+            // A create that left in an earlier pass (the app quit before its answer was stored) may exist: only an
+            // origin that ignores a second copy gets it again; otherwise it is looked up by its operation id.
+            if attempt == 1, write.isCreate, write.sentAt != nil, !source.idempotentCreates {
+                update(unitID, index) { $0.state = .uncertain }; return false
+            }
             update(unitID, index) { if $0.sentAt == nil { $0.sentAt = self.now() } }
-            // The operation id must be on disk before the request leaves.
-            guard persistError == nil else { return false }
+            // The operation id must be on disk before the request leaves; nothing leaves if it is not.
+            guard persistError == nil else {
+                if write.sentAt == nil { store.units[self.index(of: unitID)!].writes[index].sentAt = nil }
+                return false
+            }
             do {
                 let createdID = try await source.apply(request)
                 await readBack(unitID: unitID, index: index, source: source, request: request, createdID: createdID)
@@ -219,9 +246,8 @@ public final class TaskSyncEngine {
         }
         let merged = store.merge(current, id: write.isCreate ? write.taskID : nil)
         store.resolveParents()
-        if merged.id != write.taskID { update(unitID, index) { $0.taskID = merged.id } }
         // Any other field moving means someone edited between the read and the write.
-        let moved = expected.map { !sameFields(merged, $0, except: write.change.field) } ?? false
+        let moved = expected.map { !sameFields(merged, $0, except: field(write.change, $0)) } ?? false
         let value = write.change.value(of: merged)
         if value == write.change.target && !moved {
             store.ownVersions[merged.id] = merged.version
@@ -235,9 +261,29 @@ public final class TaskSyncEngine {
     }
 
     func sameFields(_ lhs: TaskItem, _ rhs: TaskItem, except field: String) -> Bool {
-        (field == "title" || lhs.title == rhs.title) && (field == "due" || lhs.due == rhs.due)
-            && (field == "estimate" || lhs.estimateMinutes == rhs.estimateMinutes) && (field == "completed" || lhs.completed == rhs.completed)
-            && Set(lhs.labels.filter { "label:" + $0 != field }) == Set(rhs.labels.filter { "label:" + $0 != field })
+        let status = field == "status", buckets = status ? [TaskLabels.someday, TaskLabels.waiting] : []
+        func labels(_ item: TaskItem) -> Set<String> { Set(item.labels.filter { "label:" + $0 != field && !buckets.contains($0) }) }
+        return (field == "title" || lhs.title == rhs.title) && (field == "due" || lhs.due == rhs.due)
+            && (field == "estimate" || lhs.estimateMinutes == rhs.estimateMinutes)
+            && (field == "completed" || status || lhs.completed == rhs.completed) && (status || lhs.status == rhs.status)
+            && labels(lhs) == labels(rhs)
+    }
+
+    /// Where the origin keeps completion and the someday/waiting buckets in one status (Notion), a change to any
+    /// of them is a change to that status: one field for conflicts, read-backs and undo.
+    func field(_ change: TaskChange, _ item: TaskItem?) -> String {
+        guard item?.status != nil else { return change.field }
+        switch change {
+        case .complete, .uncomplete, .setStatus: return "status"
+        case let .setLabel(label, _) where label == TaskLabels.someday || label == TaskLabels.waiting: return "status"
+        default: return change.field
+        }
+    }
+
+    /// The value compared against the one seen at confirmation: the exact status when the change touches it.
+    func observed(_ change: TaskChange, _ item: TaskItem?) -> TaskFieldValue {
+        if let item, field(change, item) == "status" { return .status(item.status) }
+        return change.value(of: item)
     }
 
     func sourceWrite(_ write: TaskWrite) -> TaskSourceWrite? {
@@ -267,6 +313,7 @@ public final class TaskSyncEngine {
                 catch { continue }
                 if let found {
                     let merged = store.merge(found, id: write.taskID)
+                    store.resolveParents()
                     store.ownVersions[merged.id] = merged.version
                     update(unit.id, index) { $0.state = .applied; $0.appliedVersion = merged.version; $0.originID = found.originID }
                 } else {
@@ -281,8 +328,9 @@ public final class TaskSyncEngine {
 
     // MARK: Undo
 
-    /// Reverts the unit's applied writes in reverse order, only where the task is still at the version Deep Work
-    /// wrote. Blocked while an applied unit depends on it. Pending writes are cancelled first.
+    /// Reverts the unit's writes in reverse order, only where the task is still at the version Deep Work wrote.
+    /// Blocked while an applied unit depends on it. A write never sent is cancelled; one sent without a known result
+    /// is reconciled first (read for an update, looked up by operation id for a create) and then reverted.
     @discardableResult
     public func undo(unitID: String) async -> TaskWriteUnit? {
         guard let unitIndex = index(of: unitID) else { return nil }
@@ -295,15 +343,15 @@ public final class TaskSyncEngine {
         store.units[unitIndex].waitingOn = []
         for index in store.units[unitIndex].writes.indices.reversed() {
             let write = store.units[unitIndex].writes[index]
+            guard write.undo != .undone else { continue }
             switch write.state {
-            case .pending, .unconfirmed: update(unitID, index) { $0.state = .cancelled }
-            case .uncertain: update(unitID, index) { $0.undo = .pending }
-            case .applied:
+            case .pending where write.sentAt == nil, .unconfirmed: update(unitID, index) { $0.state = .cancelled }
+            case .pending, .uncertain, .applied:
+                // The undo's operation id is on disk before anything is read or sent for it.
                 update(unitID, index) {
                     $0.undo = .pending
                     if $0.undoOperationID == nil { $0.undoOperationID = UUID().uuidString }
                 }
-                await undoWrite(unitID: unitID, index: index)
             default: break
             }
         }
@@ -314,48 +362,148 @@ public final class TaskSyncEngine {
 
     func resumeUndos() async {
         for unit in store.units where unit.undoBlockedBy.isEmpty {
-            for (index, write) in unit.writes.enumerated().reversed() where write.undo == .pending && write.state == .applied {
-                await undoWrite(unitID: unit.id, index: index)
+            for (index, write) in unit.writes.enumerated().reversed() where write.undo == .pending {
+                switch write.state {
+                case .applied: await undoWrite(unitID: unit.id, index: index)
+                case .pending: await reconcileSent(unitID: unit.id, index: index)
+                default: break // uncertain: `reconcileUncertain` decides after the request window
+                }
             }
         }
     }
 
+    /// A write that left without a known result, now being undone: find out whether it reached the origin.
+    func reconcileSent(unitID: String, index: Int) async {
+        let write = store.units[self.index(of: unitID)!].writes[index]
+        if write.isCreate {
+            guard let origin = writeOrigin(write), let source = source(for: origin) else {
+                update(unitID, index) { $0.undo = .failed("unknown task") }; return
+            }
+            guard source.idempotentCreates else { update(unitID, index) { $0.state = .uncertain }; return }
+            // Same operation id: the origin answers with the copy it already has, or creates it to be discarded.
+            if await send(unitID: unitID, index: index, fresh: true) { await undoWrite(unitID: unitID, index: index) }
+            return
+        }
+        guard let cached = store.item(id: write.taskID), let source = source(for: cached.origin) else {
+            update(unitID, index) { $0.undo = .failed("unknown task") }; return
+        }
+        let current: TaskItem?
+        do { current = try await withRetries { try await source.read(cached.origin, originID: cached.originID) } }
+        catch { undoStop(unitID, index, error); return }
+        guard let current else {
+            store.remove(originIDs: [cached.originID], where: { $0 == cached.origin })
+            update(unitID, index) { $0.state = .failed("deleted"); $0.undo = .failed("deleted") }; return
+        }
+        let merged = store.merge(current)
+        guard write.change.value(of: merged) == write.change.target else {
+            update(unitID, index) { $0.state = .cancelled; $0.undo = .undone }; return
+        }
+        store.ownVersions[merged.id] = merged.version
+        update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }
+        await undoWrite(unitID: unitID, index: index)
+    }
+
+    /// Each attempt reads the task and checks it is still as Deep Work left it before sending the revert; the result
+    /// is read back before it counts as undone.
     func undoWrite(unitID: String, index: Int) async {
         let write = store.units[self.index(of: unitID)!].writes[index]
         guard let origin = writeOrigin(write), let originID = write.originID ?? store.item(id: write.taskID)?.originID,
               let source = source(for: origin), let undoID = write.undoOperationID else {
             update(unitID, index) { $0.undo = .failed("unknown task") }; return
         }
-        do {
-            guard let current = try await withRetries({ try await source.read(origin, originID: originID) }) else {
-                update(unitID, index) { $0.undo = .failed("deleted") }; return
+        let restore = write.isCreate ? nil : write.before.flatMap(write.change.inverse(restoring:))
+        if !write.isCreate, restore == nil { update(unitID, index) { $0.undo = .failed("nothing to restore") }; return }
+        var seen: TaskItem?
+        var attempt = 0
+        while true {
+            attempt += 1
+            let current: TaskItem?
+            do { current = try await withRetries { try await source.read(origin, originID: originID) } }
+            catch { undoStop(unitID, index, error); return }
+            let sent = store.units[self.index(of: unitID)!].writes[index].undoSentAt != nil
+            guard let current else {
+                if write.isCreate && sent {
+                    store.remove(originIDs: [originID], where: { $0 == origin }); update(unitID, index) { $0.undo = .undone }
+                } else {
+                    update(unitID, index) { $0.undo = .failed("deleted") }
+                }
+                return
             }
-            let expected = expectedVersion(unitID: unitID, index: index)
-            let unchanged = expected.map { $0 == current.version } ?? (write.change.value(of: current) == write.change.target)
-            guard unchanged else { store.merge(current); update(unitID, index) { $0.undo = .conflict }; return }
-            if write.isCreate {
-                try await withRetries { try await source.discard(origin, originID: originID, operationID: undoID) }
-                store.remove(originIDs: [originID], where: { $0 == origin })
+            if let restore, sent, restore.value(of: current) == restore.target {
+                // An earlier attempt reached the origin and its answer was lost.
+                finishRestore(unitID, index, restore, back: current, before: seen); return
+            }
+            guard undoable(unitID: unitID, index: index, current: current) else {
+                store.merge(current); update(unitID, index) { $0.undo = .conflict }; return
+            }
+            seen = current
+            update(unitID, index) { if $0.undoSentAt == nil { $0.undoSentAt = self.now() } }
+            guard persistError == nil else {
+                if !sent { store.units[self.index(of: unitID)!].writes[index].undoSentAt = nil }
+                return
+            }
+            do {
+                if let restore {
+                    _ = try await source.apply(TaskSourceWrite(operationID: undoID, change: restore, origin: origin,
+                                                               originID: originID, localID: write.taskID, current: current))
+                } else {
+                    try await source.discard(origin, originID: originID, operationID: undoID)
+                }
+            } catch let error as TaskSourceError where error.isRetryable {
+                update(unitID, index) { $0.lastError = String(describing: error) }
+                guard attempt < maxAttempts else { return } // «deshaciendo…»; the next pass reads first
+                await sleep(delay(attempt, error)); continue
+            } catch {
+                undoStop(unitID, index, error); return
+            }
+            let back: TaskItem?
+            do { back = try await withRetries { try await source.read(origin, originID: originID) } } catch {
+                // Not confirmed: stays «deshaciendo…» and the next pass reads it again.
+                update(unitID, index) { $0.lastError = "read-back unavailable" }; return
+            }
+            if let restore {
+                guard let back else { update(unitID, index) { $0.undo = .failed("deleted") }; return }
+                finishRestore(unitID, index, restore, back: back, before: current)
+            } else if back == nil {
+                store.remove(originIDs: [originID], where: { $0 == origin }); update(unitID, index) { $0.undo = .undone }
             } else {
-                guard let before = write.before, let inverse = write.change.inverse(restoring: before) else {
-                    update(unitID, index) { $0.undo = .failed("nothing to restore") }; return
-                }
-                let request = TaskSourceWrite(operationID: undoID, change: inverse, origin: origin, originID: originID,
-                                              localID: write.taskID, current: current)
-                _ = try await withRetries { try await source.apply(request) }
-                if let back = try? await withRetries({ try await source.read(origin, originID: originID) }) {
-                    store.ownVersions[store.merge(back).id] = back.version
-                }
+                store.merge(back!); update(unitID, index) { $0.undo = .failed("ignored by origin") }
             }
+            return
+        }
+    }
+
+    /// Undone only when the read shows the restored value; the version becomes Deep Work's own only when nothing
+    /// else moved since the read before the revert.
+    func finishRestore(_ unitID: String, _ index: Int, _ restore: TaskChange, back: TaskItem, before: TaskItem?) {
+        let write = store.units[self.index(of: unitID)!].writes[index]
+        let merged = store.merge(back)
+        let moved = before.map { !sameFields(merged, restore.applied(to: $0), except: field(restore, $0)) }
+        if restore.value(of: merged) == restore.target {
+            if moved == false { store.ownVersions[merged.id] = merged.version }
             update(unitID, index) { $0.undo = .undone }
-        } catch let error as TaskSourceError {
-            switch error {
-            case .network, .retryable: update(unitID, index) { $0.lastError = String(describing: error) }
-            case let .rejected(status, message): update(unitID, index) { $0.undo = .failed("\(status) \(message)") }
-            case .uncertain: update(unitID, index) { $0.undo = .conflict }
-            }
-        } catch {
-            update(unitID, index) { $0.undo = .failed(String(describing: error)) }
+        } else if moved != true, write.change.value(of: merged) == write.change.target {
+            update(unitID, index) { $0.undo = .failed("ignored by origin") }
+        } else {
+            update(unitID, index) { $0.undo = .conflict }
+        }
+    }
+
+    /// Still as Deep Work left it: no outside edit since this write, the field still holds what it wrote, and the
+    /// version is the one Deep Work last left.
+    func undoable(unitID: String, index: Int, current: TaskItem) -> Bool {
+        let write = store.units[self.index(of: unitID)!].writes[index]
+        if write.changedOutside == true { return false }
+        if !write.isCreate, write.change.value(of: current) != write.change.target { return false }
+        return expectedVersion(unitID: unitID, index: index).map { $0 == current.version } ?? true
+    }
+
+    func undoStop(_ unitID: String, _ index: Int, _ error: Error) {
+        switch error as? TaskSourceError {
+        case .network?, .retryable?: update(unitID, index) { $0.lastError = String(describing: error) }
+        case let .rejected(status, message)?: update(unitID, index) { $0.undo = .failed("\(status) \(message)") }
+        case .uncertain?: update(unitID, index) { $0.undo = .conflict }
+        default: update(unitID, index) { $0.undo = .failed(String(describing: error)) }
         }
     }
 
@@ -363,10 +511,11 @@ public final class TaskSyncEngine {
     /// that is still applied and touches the same field (any field, for a create) blocks the revert.
     func expectedVersion(unitID: String, index: Int) -> String? {
         let unitIndex = self.index(of: unitID)!, write = store.units[unitIndex].writes[index]
+        let item = store.item(id: write.taskID)
         for (position, unit) in store.units.enumerated() where position >= unitIndex {
             for (other, later) in unit.writes.enumerated() where position > unitIndex || other > index {
                 guard later.taskID == write.taskID, later.state == .applied, later.undo != .undone else { continue }
-                if write.isCreate || later.change.field == write.change.field { return "superseded by \(later.operationID)" }
+                if write.isCreate || field(later.change, item) == field(write.change, item) { return "superseded by \(later.operationID)" }
             }
         }
         return store.ownVersions[write.taskID] ?? write.appliedVersion
