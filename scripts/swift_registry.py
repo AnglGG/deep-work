@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import re
 
-FRAMEWORKS = {'Metal', 'Foundation', 'AppKit', 'SwiftUI', 'OpenGL', 'QuartzCore', 'AVFoundation', 'EventKit', 'WebKit', 'UniformTypeIdentifiers', 'Network', 'Security'}
+FRAMEWORKS = {'Metal', 'Foundation', 'AppKit', 'SwiftUI', 'OpenGL', 'QuartzCore', 'AVFoundation', 'EventKit', 'WebKit', 'UniformTypeIdentifiers', 'Network', 'Security', 'Carbon'}
 FIELDS = {'name', 'owner', 'state', 'api', 'consumers', 'dependencies', 'frameworks', 'extraSources', 'sources', 'tests', 'impact', 'kind'}
 
 
