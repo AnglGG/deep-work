@@ -107,7 +107,8 @@ public enum CaptureParser {
     static func project(_ name: String, _ projects: [CaptureProject]) -> CaptureProject? {
         func key(_ value: String) -> String { fold(value).filter { $0.isLetter || $0.isNumber } }
         let wanted = key(name)
-        if let exact = projects.first(where: { key($0.name) == wanted }) { return exact }
+        let exact = projects.filter { key($0.name) == wanted }
+        if !exact.isEmpty { return exact.count == 1 ? exact[0] : nil }
         let prefixed = projects.filter { key($0.name).hasPrefix(wanted) }
         return wanted.count >= 3 && prefixed.count == 1 ? prefixed[0] : nil
     }

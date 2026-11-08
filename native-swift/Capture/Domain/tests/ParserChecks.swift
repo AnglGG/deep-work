@@ -129,6 +129,9 @@ func parserChecks(_ checks: Checks) throws {
     try checks.check("routine details", routine.details == [.recurrence(.daily), .time("08:00"), .duration(30, assumed: true)])
     let unknown = CaptureParser.parse("plan #bud", context: base)
     try checks.check("ambiguous project is reported", unknown.details == [.unknownProject("bud")])
+    let twice = [CaptureProject(name: "Budgy", destination: todoist), CaptureProject(name: "Budgy", destination: budgyNotion)]
+    try checks.check("same project name in two sources is ambiguous in either order",
+        [twice, twice.reversed()].allSatisfy { CaptureParser.project("budgy", $0) == nil })
     let timed = CaptureParser.parse("café a las 8:00", context: base)
     try checks.check("resolved day leads the chips", timed.details == [.day("2026-11-09"), .time("08:00")])
     try checks.check("questions carry their detail", CaptureParser.parse("?hola", context: base).details == [.question])
