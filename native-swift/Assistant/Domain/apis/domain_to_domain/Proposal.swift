@@ -110,24 +110,34 @@ public enum ProposalParser {
     }
 
     /// Time conflicts: events and routines, blocks the list does not move or remove, and earlier proposals.
+    /// A moved or removed block keeps its slot for the proposal that frees it and the ones depending on that
+    /// proposal, so unticking or rejecting it also blocks or rejects whatever reuses the slot.
     static func rejectingOverlaps(_ items: [ProposalItem], context: AssistantContext, dates: ISO8601DateFormatter,
                                   rejected: inout [ProposalRejection]) -> [ProposalItem] {
         func interval(_ start: String, _ end: String) -> (Date, Date)? {
             guard let from = dates.date(from: start), let until = dates.date(from: end) else { return nil }
             return (from, until)
         }
-        let released = Set(items.filter { [.moveBlock, .deleteOwnBlock].contains($0.kind) }.compactMap(\.blockID))
-        var occupied = context.fixedSlots.compactMap { interval($0.start, $0.end) }
+        let releasers = Dictionary(items.filter { [.moveBlock, .deleteOwnBlock].contains($0.kind) }
+            .compactMap { item in item.blockID.map { ($0, item.id) } }, uniquingKeysWith: { first, _ in first })
+        var occupied: [(start: Date, end: Date, holder: String?)] = context.fixedSlots
+            .compactMap { interval($0.start, $0.end).map { ($0.0, $0.1, nil) } }
         let fixedCount = occupied.count
-        let staying = context.blockByID.values.filter { !released.contains($0.id) }
-        occupied += staying.compactMap { interval($0.start, $0.end) }
+        occupied += context.blockByID.values.compactMap { block in
+            interval(block.start, block.end).map { ($0.0, $0.1, releasers[block.id]) }
+        }
         return items.filter { item in
             guard let start = item.start, let end = item.end else { return true }
-            guard let hit = occupied.firstIndex(where: { start < $0.1 && end > $0.0 }) else {
-                occupied.append((start, end))
+            guard let hit = occupied.firstIndex(where: { slot in
+                guard start < slot.end && end > slot.start else { return false }
+                guard let holder = slot.holder else { return true }
+                return holder != item.id && !depends(item.id, on: holder, items)
+            }) else {
+                occupied.append((start, end, nil))
                 return true
             }
             let reason = hit < fixedCount ? "cae encima de un evento o una rutina"
+                : occupied[hit].holder != nil ? "usa el hueco que libera otra propuesta sin depender de ella"
                 : "se solapa con otro bloque o propuesta"
             rejected.append(ProposalRejection(id: item.id, reason: reason))
             return false
@@ -226,6 +236,12 @@ public enum ProposalParser {
 
     static func check(_ item: ProposalItem, context: AssistantContext) throws {
         if let taskID = item.taskID, !context.taskIDs.contains(taskID) { throw Invalid(reason: "tarea desconocida") }
+        // Outside the coverage the events and routines that could overlap are unknown.
+        if let start = item.start, let end = item.end,
+           !context.coverage.contains(where: { $0.start <= start && end <= $0.end }) {
+            throw Invalid(reason: context.flow == .inbox ? "no cabe en un hueco libre recibido"
+                          : "fuera del día que cubre el contexto")
+        }
         guard let blockID = item.blockID else { return }
         if context.fixedSlots.contains(where: { $0.id == blockID }) {
             throw Invalid(reason: "las propuestas no cambian eventos ni rutinas")
@@ -234,11 +250,14 @@ public enum ProposalParser {
         guard block.own else { throw Invalid(reason: "solo se cambian bloques creados por Deep Work") }
     }
 
-    static func cycles(_ id: String, _ items: [ProposalItem]) -> Bool {
+    static func cycles(_ id: String, _ items: [ProposalItem]) -> Bool { depends(id, on: id, items) }
+
+    /// Whether `id` requires `target`, directly or through other items.
+    static func depends(_ id: String, on target: String, _ items: [ProposalItem]) -> Bool {
         let byID = Dictionary(items.map { ($0.id, $0.dependsOn) }, uniquingKeysWith: { first, _ in first })
         var seen: Set<String> = [], pending = byID[id] ?? []
         while let next = pending.popLast() {
-            if next == id { return true }
+            if next == target { return true }
             if seen.insert(next).inserted { pending += byID[next] ?? [] }
         }
         return false

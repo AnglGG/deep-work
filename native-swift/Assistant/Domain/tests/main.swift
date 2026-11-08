@@ -8,6 +8,7 @@ do {
     try contextChecks(checks)
     try parserChecks(checks)
     try dependencyChecks(checks)
+    try slotChecks(checks)
     try promptChecks(checks)
 } catch { failure = String(describing: error) }
 let report: [String: Any] = ["passed": failure.isEmpty, "checks": checks.values, "error": failure,

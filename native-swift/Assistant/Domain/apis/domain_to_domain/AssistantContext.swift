@@ -126,6 +126,9 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     public private(set) var appIntervals: [AppUse]?
     public private(set) var freeSlots: [Interval]?
     public private(set) var periods: [Period]?
+    /// Where a proposed time can be checked against everything it could overlap (not sent to the AI): the target
+    /// day for planning flows, the received free slots for the inbox, nothing for the others.
+    private(set) var coverage: [DateInterval] = []
 
     /// `period` is the span a history question asks about; other flows ignore it.
     public init(flow: AssistantFlow, input: AssistantInput, period: DateInterval? = nil) {
@@ -140,6 +143,7 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
             events = build.slots(input.events, in: range)
             routines = build.slots(input.routines, in: range)
             deepRealByHour = input.deepRealByHour
+            coverage = [range]
         case .closeDay:
             let range = build.dayRange(offset: 0)
             day = build.today
@@ -151,7 +155,10 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
                 InboxTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source,
                           postponedCount: $0.postponedCount)
             }
-            freeSlots = build.freeSlotsThisWeek()
+            let free = build.freeSlotsThisWeek()
+            freeSlots = free.map { AssistantContext.Interval(start: build.format.string(from: $0.start),
+                                                             end: build.format.string(from: $0.end)) }
+            coverage = free
         case .review:
             periods = input.periods.prefix(4).map(build.period)
         case .question:
@@ -245,11 +252,10 @@ private struct ContextBuilder {
         }
     }
 
-    func freeSlotsThisWeek() -> [AssistantContext.Interval] {
+    func freeSlotsThisWeek() -> [DateInterval] {
         let weekEnd = calendar.date(byAdding: .day, value: 7, to: todayStart) ?? input.now
         let week = DateInterval(start: input.now, end: max(weekEnd, input.now))
         return input.freeSlots.filter { overlaps($0.start, $0.end, week) }
-            .map { AssistantContext.Interval(start: format.string(from: $0.start), end: format.string(from: $0.end)) }
     }
 
     func period(_ value: AssistantPeriod) -> AssistantContext.Period {

@@ -111,3 +111,43 @@ func promptChecks(_ checks: Checks) throws {
                           system.contains("no tienes herramientas") && system.contains("Nunca propongas borrar ni archivar") && system.contains("\"items\""))
     }
 }
+
+func slotChecks(_ checks: Checks) throws {
+    let context = AssistantContext(flow: .organizeTomorrow, input: fixtureInput())
+    func parse(_ value: String, _ scope: AssistantContext) -> Proposal? { ProposalParser.parse(value, context: scope).proposal }
+
+    // A freed slot belongs to the proposal that frees it.
+    let overEvent = parse(items(item("m", "moveBlock", #""blockID":"b-diseno","# + times("14:00", "15:00")),
+                                item("c", "createBlock", #""taskID":"t-practica","# + times("09:00", "10:30"))), context)
+    try checks.expect("A move rejected over an event frees nothing for another block",
+                      overEvent?.items == [] && overEvent?.rejected.map(\.id) == ["m", "c"])
+    let undeclared = parse(items(item("m", "moveBlock", #""blockID":"b-diseno","# + times("10:30", "12:00")),
+                                 item("c", "createBlock", #""taskID":"t-practica","# + times("09:00", "10:30"))), context)
+    try checks.expect("Reusing a freed slot without depending on the proposal that frees it is rejected",
+                      undeclared?.items.map(\.id) == ["m"]
+                      && undeclared?.rejected.map(\.id) == ["c"]
+                      && undeclared?.rejected.map(\.reason) == ["usa el hueco que libera otra propuesta sin depender de ella"])
+    let transitive = parse(items(item("m", "deleteOwnBlock", #""blockID":"b-diseno""#),
+                                 item("s", "split", #""taskID":"t-diseno","into":[{"title":"A","minutes":45},{"title":"B","minutes":45}]"#, dependsOn: ["m"]),
+                                 item("c", "createBlock", #""taskID":"t-practica","# + times("09:00", "10:30"), dependsOn: ["s"])), context)
+    try checks.expect("A transitive dependency on the freeing proposal is enough, and unticking it blocks the reuse",
+                      transitive?.items.map(\.id) == ["m", "s", "c"] && transitive?.blocked(checked: ["s", "c"])["c"] != nil)
+    let shifted = parse(items(item("m", "moveBlock", #""blockID":"b-diseno","# + times("09:30", "11:00"))), context)
+    try checks.expect("A block can move over its own old slot", shifted?.items.map(\.id) == ["m"])
+
+    // Times are accepted only where the context lets them be checked.
+    func reasons(_ value: String, _ scope: AssistantContext) -> [String] { parse(items(value), scope)?.rejected.map(\.reason) ?? ["no proposal"] }
+    let dayAfter = #""taskID":"t-practica","start":"2026-11-10T09:00:00+01:00","end":"2026-11-10T10:00:00+01:00""#
+    try checks.expect("Organizing tomorrow rejects times outside tomorrow",
+                      reasons(item("x", "createBlock", dayAfter), context) == ["fuera del día que cubre el contexto"])
+    try checks.expect("Closing the day, which carries no events or routines, rejects any time",
+                      reasons(item("x", "createBlock", #""taskID":"t-practica","# + times("11:00", "12:00")), AssistantContext(flow: .closeDay, input: fixtureInput()))
+                      == ["fuera del día que cubre el contexto"])
+    let inbox = AssistantContext(flow: .inbox, input: fixtureInput())
+    try checks.expect("An inbox block inside a received free slot is accepted",
+                      parse(items(item("x", "createBlock", #""taskID":"t-bandeja","# + times("11:00", "12:00"))), inbox)?.items.map(\.id) == ["x"])
+    for (start, end) in [("15:00", "16:00"), ("13:30", "14:30")] {
+        try checks.expect("An inbox block not contained in a received free slot is rejected: \(start)–\(end)",
+                          reasons(item("x", "createBlock", #""taskID":"t-bandeja","# + times(start, end)), inbox) == ["no cabe en un hueco libre recibido"])
+    }
+}
