@@ -14,6 +14,7 @@ python3 scripts/swift_targets.py build/calendar-module --module CalendarDomain
 python3 scripts/swift_targets.py build/calendar-checks --module CalendarDomain --test
 zsh scripts/verify.sh swift-calendar-domain
 zsh scripts/verify.sh swift-sound-domain
+zsh scripts/verify.sh swift-tasks-domain swift-tasks-adapter # Todoist/Notion stub HTTP, sin red ni llavero
 zsh scripts/verify.sh swift-integration swift-desktop
 python3 -m unittest discover -s scripts/tests -p test_colocated_modules.py
 zsh scripts/check.sh --contracts

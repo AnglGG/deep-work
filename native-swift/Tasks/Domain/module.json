@@ -1,0 +1,25 @@
+{
+  "name": "TasksDomain",
+  "owner": "tasks",
+  "state": "task cache, sync cursors and confirmed write units with their ledger",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "TasksAdapter",
+    "verification"
+  ],
+  "dependencies": [],
+  "frameworks": [
+    "Foundation"
+  ],
+  "extraSources": [],
+  "kind": "rules",
+  "impact": "local",
+  "tests": {
+    "group": "swift-tasks-domain",
+    "harness": "native-swift/Tasks/Domain/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}

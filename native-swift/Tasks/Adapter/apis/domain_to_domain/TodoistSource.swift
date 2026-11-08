@@ -1,0 +1,150 @@
+import Foundation
+
+/// Todoist API v1. Reads with the incremental Sync endpoint (`sync_token`); writes are Sync commands whose `uuid`
+/// is the operation id, so a retry is answered «ok» without a second copy (measured in block 0).
+public final class TodoistSource: TaskSource {
+    public let cursorKey = "todoist"
+    let token: String
+    let transport: TaskTransport
+    let base = URL(string: "https://api.todoist.com/api/v1/")!
+    let createProjectID: String?
+    let createSectionID: String?
+    /// Project and section names, carried in the cursor so an incremental read after a restart still has them.
+    var names = Names()
+
+    struct Names: Codable {
+        var token = "*"
+        var projects: [String: String] = [:]
+        var sections: [String: String] = [:]
+    }
+
+    /// New tasks go to `createProjectID`/`createSectionID` (Todoist's Inbox when both are nil).
+    public init(token: String, transport: TaskTransport = URLSessionTaskTransport(), createProjectID: String? = nil, createSectionID: String? = nil) {
+        self.token = token; self.transport = transport; self.createProjectID = createProjectID; self.createSectionID = createSectionID
+    }
+
+    public func handles(_ origin: TaskOrigin) -> Bool { origin == .todoist }
+
+    public func pull(cursor: String?) async throws -> TaskPull {
+        names = cursor.flatMap { try? JSONDecoder().decode(Names.self, from: Data($0.utf8)) } ?? Names()
+        let full = names.token == "*"
+        let response = try await sync(["sync_token": names.token, "resource_types": "[\"items\",\"projects\",\"sections\"]"])
+        for project in response["projects"] as? [[String: Any]] ?? [] {
+            guard let id = project["id"] as? String else { continue }
+            names.projects[id] = project["is_deleted"] as? Bool == true ? nil : project["name"] as? String
+        }
+        for section in response["sections"] as? [[String: Any]] ?? [] {
+            guard let id = section["id"] as? String else { continue }
+            names.sections[id] = section["is_deleted"] as? Bool == true ? nil : section["name"] as? String
+        }
+        var items: [TaskItem] = [], removed: [String] = []
+        for object in response["items"] as? [[String: Any]] ?? [] {
+            if object["is_deleted"] as? Bool == true { (object["id"] as? String).map { removed.append($0) }; continue }
+            if let item = item(object) { items.append(item) }
+        }
+        names.token = response["sync_token"] as? String ?? names.token
+        let cursor = String(decoding: try JSONEncoder().encode(names), as: UTF8.self)
+        return TaskPull(items: items, removed: removed, cursor: cursor, replacesAll: full || response["full_sync"] as? Bool == true)
+    }
+
+    public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? {
+        let request = HTTP.request(base.appendingPathComponent("tasks/\(originID)"), method: "GET", token: token)
+        let (data, response) = try await transport.send(request)
+        if response.statusCode == 404 { return nil }
+        let object = try HTTP.json(HTTP.checked(data, response))
+        if object["is_deleted"] as? Bool == true { return nil }
+        return item(object)
+    }
+
+    public func apply(_ write: TaskSourceWrite) async throws -> String? {
+        var args: [String: Any] = [:], type = "item_update"
+        if let id = write.originID { args["id"] = id }
+        switch write.change {
+        case .complete: type = "item_close"
+        case .uncomplete: type = "item_uncomplete"
+        case let .setDue(due): args["due"] = Self.due(due)
+        case let .setTitle(title): args["content"] = title
+        case let .setEstimate(minutes): args["duration"] = minutes.map { ["amount": $0, "unit": "minute"] } ?? NSNull()
+        case let .setLabel(label, add):
+            var labels = write.current?.labels ?? []
+            labels.removeAll { $0 == label }
+            if add { labels.append(label) }
+            args["labels"] = labels
+        case let .create(title, due, _, _):
+            type = "item_add"
+            args["content"] = title
+            if let due { args["due"] = Self.due(due) }
+            if let parent = write.parentOriginID { args["parent_id"] = parent }
+            else { createProjectID.map { args["project_id"] = $0 }; createSectionID.map { args["section_id"] = $0 } }
+        }
+        let temp = write.originID == nil ? write.localID : nil
+        let mapping = try await command(type, args, uuid: write.operationID, tempID: temp)
+        return temp.flatMap { mapping[$0] } ?? write.originID
+    }
+
+    public func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws {
+        _ = try await command("item_delete", ["id": originID], uuid: operationID, tempID: nil)
+    }
+
+    /// Creates retry with the same `uuid`/`temp_id`, so Todoist never leaves one uncertain.
+    public func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
+
+    // MARK: Wire format
+
+    func command(_ type: String, _ args: [String: Any], uuid: String, tempID: String?) async throws -> [String: String] {
+        var command: [String: Any] = ["type": type, "uuid": uuid, "args": args]
+        if let tempID { command["temp_id"] = tempID }
+        let response = try await sync(["commands": String(decoding: HTTP.body([command]), as: UTF8.self)])
+        let status = (response["sync_status"] as? [String: Any])?[uuid]
+        if status as? String == "ok" { return response["temp_id_mapping"] as? [String: String] ?? [:] }
+        let error = status as? [String: Any]
+        let code = error?["http_code"] as? Int ?? 0
+        let text = error?["error"] as? String ?? "missing sync status"
+        if code == 429 || code >= 500 { throw TaskSourceError.retryable(status: code, retryAfter: nil) }
+        throw TaskSourceError.rejected(status: code, message: text)
+    }
+
+    func sync(_ form: [String: String]) async throws -> [String: Any] {
+        let body = form.sorted { $0.key < $1.key }.map { "\($0.key)=\(Self.encode($0.value))" }.joined(separator: "&")
+        let request = HTTP.request(base.appendingPathComponent("sync"), method: "POST", token: token,
+                                   headers: ["Content-Type": "application/x-www-form-urlencoded"], body: Data(body.utf8))
+        let (data, response) = try await transport.send(request)
+        return try HTTP.json(HTTP.checked(data, response))
+    }
+
+    static func encode(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._~")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed)!
+    }
+
+    static func due(_ due: TaskDue?) -> Any {
+        guard let due else { return NSNull() }
+        return ["date": due.time.map { "\(due.date)T\($0):00" } ?? due.date]
+    }
+
+    func item(_ object: [String: Any]) -> TaskItem? {
+        guard let id = object["id"] as? String, let title = object["content"] as? String else { return nil }
+        var project = (object["project_id"] as? String).flatMap { names.projects[$0] } ?? ""
+        if let section = (object["section_id"] as? String).flatMap({ names.sections[$0] }) { project += " / " + section }
+        let duration = object["duration"] as? [String: Any]
+        let amount = duration?["amount"] as? Int
+        return TaskItem(origin: .todoist, originID: id, title: title, project: project,
+                        priority: 5 - (object["priority"] as? Int ?? 1), labels: object["labels"] as? [String] ?? [],
+                        due: Self.due((object["due"] as? [String: Any])?["date"] as? String),
+                        estimateMinutes: amount.map { duration?["unit"] as? String == "day" ? $0 * 1440 : $0 },
+                        parentOriginID: object["parent_id"] as? String, completed: object["checked"] as? Bool ?? false,
+                        version: object["updated_at"] as? String ?? "", url: "https://app.todoist.com/app/task/\(id)")
+    }
+
+    /// "2026-11-08", floating "2026-11-08T10:00:00" or UTC "2026-11-08T09:00:00Z" (shown in local time).
+    static func due(_ text: String?) -> TaskDue? {
+        guard let text else { return nil }
+        if text.hasSuffix("Z"), let date = ISO8601DateFormatter().date(from: text) {
+            let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            return TaskDue(date: String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!),
+                           time: String(format: "%02d:%02d", parts.hour!, parts.minute!))
+        }
+        let parts = text.split(separator: "T")
+        return TaskDue(date: String(parts[0]), time: parts.count > 1 ? String(parts[1].prefix(5)) : nil)
+    }
+}
