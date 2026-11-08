@@ -15,6 +15,7 @@ python3 scripts/swift_targets.py build/calendar-checks --module CalendarDomain -
 zsh scripts/verify.sh swift-calendar-domain
 zsh scripts/verify.sh swift-sound-domain
 zsh scripts/verify.sh swift-assistant-domain swift-assistant-adapter # IA: contexto por flujo, propuestas y claude aislado (proceso simulado, nunca el CLI real)
+zsh scripts/verify.sh swift-assistant-ui # panel de la IA y lista de propuestas: bloqueo, destinos, Cierre y renders claro/oscuro 400/300
 zsh scripts/verify.sh swift-activity-domain swift-activity-adapter # uso Mac/iPhone; Biome sintético
 zsh scripts/verify.sh swift-tasks-domain swift-tasks-adapter # Todoist/Notion stub HTTP, sin red ni llavero
 zsh scripts/verify.sh swift-routines-domain swift-capture-domain swift-capture-ui # rutinas locales, parser ⌘K y panel offscreen; ⌥Space se registra y libera una vez
