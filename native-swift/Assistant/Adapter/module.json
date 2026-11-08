@@ -1,0 +1,26 @@
+{
+  "name": "AssistantAdapter",
+  "owner": "assistant",
+  "state": "none persisted: isolated claude CLI launches (temporary empty working directory per call), read-only OAuth token file",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "verification"
+  ],
+  "dependencies": [
+    "AssistantDomain"
+  ],
+  "frameworks": [
+    "Foundation"
+  ],
+  "extraSources": [],
+  "kind": "adapter",
+  "impact": "local",
+  "tests": {
+    "group": "swift-assistant-adapter",
+    "harness": "native-swift/Assistant/Adapter/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}
