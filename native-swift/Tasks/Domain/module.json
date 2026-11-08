@@ -6,6 +6,7 @@
   "sources": "**/*.swift",
   "consumers": [
     "TasksAdapter",
+    "TasksUI",
     "verification"
   ],
   "dependencies": [],
