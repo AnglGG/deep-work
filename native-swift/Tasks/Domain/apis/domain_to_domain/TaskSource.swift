@@ -1,0 +1,69 @@
+import Foundation
+
+/// One origin client (Todoist, or one Notion workspace with its databases). The engine owns retries,
+/// conflicts and the ledger; a source only translates and classifies HTTP outcomes into `TaskSourceError`.
+public protocol TaskSource: AnyObject {
+    /// Stable key for this source's incremental cursor.
+    var cursorKey: String { get }
+    func handles(_ origin: TaskOrigin) -> Bool
+    /// Changes since `cursor` (nil = full read). Items carry `parentOriginID`; local ids are assigned by the engine.
+    func pull(cursor: String?) async throws -> TaskPull
+    /// Current state right before or after a write; nil when the task no longer exists (deleted or archived).
+    func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem?
+    /// Sends one write carrying the persisted operation id. Returns the origin id for a create.
+    func apply(_ write: TaskSourceWrite) async throws -> String?
+    /// Undo of a create made by Deep Work.
+    func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws
+    /// Finds a create by its operation id, trusting only tasks this integration created after `since`.
+    func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem?
+}
+
+public struct TaskPull {
+    public var items: [TaskItem]
+    /// Origin ids reported as deleted.
+    public var removed: [String]
+    public var cursor: String
+    /// A full read: cached tasks of this source missing from `items` no longer exist.
+    public var replacesAll: Bool
+    public init(items: [TaskItem], removed: [String] = [], cursor: String, replacesAll: Bool = false) {
+        self.items = items; self.removed = removed; self.cursor = cursor; self.replacesAll = replacesAll
+    }
+}
+
+public struct TaskSourceWrite {
+    public var operationID: String
+    public var change: TaskChange
+    public var origin: TaskOrigin
+    /// nil only for a create.
+    public var originID: String?
+    public var parentOriginID: String?
+    /// Local id of a task being created (Todoist `temp_id`, Notion «Deep Work id»).
+    public var localID: String
+    /// The task as read right before this write (nil for a create), e.g. for Todoist's full label list.
+    public var current: TaskItem?
+    public init(operationID: String, change: TaskChange, origin: TaskOrigin, originID: String?, parentOriginID: String? = nil,
+                localID: String, current: TaskItem? = nil) {
+        self.operationID = operationID; self.change = change; self.origin = origin
+        self.originID = originID; self.parentOriginID = parentOriginID; self.localID = localID; self.current = current
+    }
+}
+
+public enum TaskSourceError: Error, Equatable {
+    /// No response (offline, timeout): retried with the same operation id.
+    case network(String)
+    /// 5xx or 429; `retryAfter` from the `Retry-After` header.
+    case retryable(status: Int, retryAfter: TimeInterval?)
+    /// Any other 4xx (deleted, forbidden, missing property, revoked token): per-item error, never retried.
+    case rejected(status: Int, message: String)
+    /// The origin may or may not have applied it (Notion create without a clear answer): never retried automatically.
+    case uncertain(String)
+}
+
+extension TaskSourceError {
+    var isRetryable: Bool {
+        switch self {
+        case .network, .retryable: true
+        case .rejected, .uncertain: false
+        }
+    }
+}

@@ -1,0 +1,88 @@
+import Foundation
+
+public enum TaskChange: Codable, Hashable {
+    case complete
+    case uncomplete
+    case setDue(TaskDue?)
+    case setTitle(String)
+    case setEstimate(Int?)
+    case setLabel(String, add: Bool)
+    /// `parent` is the local id of an existing task.
+    case create(title: String, due: TaskDue?, origin: TaskOrigin, parent: String?)
+}
+
+/// The one field a change touches, as observed or as targeted. Conflicts compare only this field.
+public enum TaskFieldValue: Codable, Hashable {
+    case completed(Bool)
+    case due(TaskDue?)
+    case title(String)
+    case estimate(Int?)
+    case label(String, present: Bool)
+    case exists(Bool)
+}
+
+extension TaskChange {
+    public var target: TaskFieldValue {
+        switch self {
+        case .complete: .completed(true)
+        case .uncomplete: .completed(false)
+        case let .setDue(due): .due(due)
+        case let .setTitle(title): .title(title)
+        case let .setEstimate(minutes): .estimate(minutes)
+        case let .setLabel(label, add): .label(label, present: add)
+        case .create: .exists(true)
+        }
+    }
+
+    public func value(of item: TaskItem?) -> TaskFieldValue {
+        guard let item else { return .exists(false) }
+        switch self {
+        case .complete, .uncomplete: return .completed(item.completed)
+        case .setDue: return .due(item.due)
+        case .setTitle: return .title(item.title)
+        case .setEstimate: return .estimate(item.estimateMinutes)
+        case let .setLabel(label, _): return .label(label, present: item.labels.contains(label))
+        case .create: return .exists(true)
+        }
+    }
+
+    /// Which field the change touches; two writes conflict only on the same field.
+    var field: String {
+        switch self {
+        case .complete, .uncomplete: "completed"
+        case .setDue: "due"
+        case .setTitle: "title"
+        case .setEstimate: "estimate"
+        case let .setLabel(label, _): "label:" + label
+        case .create: "exists"
+        }
+    }
+
+    /// The change that restores `before`; nil for a create (undone by discarding the created task).
+    func inverse(restoring before: TaskFieldValue) -> TaskChange? {
+        switch before {
+        case let .completed(done): done ? .complete : .uncomplete
+        case let .due(due): .setDue(due)
+        case let .title(title): .setTitle(title)
+        case let .estimate(minutes): .setEstimate(minutes)
+        case let .label(label, present): .setLabel(label, add: present)
+        case .exists: nil
+        }
+    }
+
+    func applied(to item: TaskItem) -> TaskItem {
+        var item = item
+        switch self {
+        case .complete: item.completed = true
+        case .uncomplete: item.completed = false
+        case let .setDue(due): item.due = due
+        case let .setTitle(title): item.title = title
+        case let .setEstimate(minutes): item.estimateMinutes = minutes
+        case let .setLabel(label, add):
+            item.labels.removeAll { $0 == label }
+            if add { item.labels.append(label) }
+        case .create: break
+        }
+        return item
+    }
+}
