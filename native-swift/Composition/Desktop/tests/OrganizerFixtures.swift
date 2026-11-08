@@ -13,7 +13,7 @@ final class TaskSourceFake: TaskSource {
     let cursorKey: String, origin: TaskOrigin
     var items: [String: TaskItem] = [:]
     var writes: [TaskSourceWrite] = []
-    var failPull = false
+    var failPull = false, pulls = 0
     var rejected: Set<String> = []
     private var created = 0
     var idempotentCreates: Bool { true }
@@ -23,6 +23,7 @@ final class TaskSourceFake: TaskSource {
     }
     func handles(_ origin: TaskOrigin) -> Bool { origin == self.origin }
     func pull(cursor: String?) async throws -> TaskPull {
+        pulls += 1
         if failPull { throw TaskSourceError.network("offline") }
         return TaskPull(items: items.values.sorted { $0.originID < $1.originID }, cursor: "c", replacesAll: true)
     }
