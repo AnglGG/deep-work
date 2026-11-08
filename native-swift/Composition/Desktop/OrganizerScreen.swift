@@ -99,13 +99,25 @@ final class OrganizerScreen: NSView {
         if !overlay.isHidden, subviews.last !== overlay { addSubview(overlay, positioned: .above, relativeTo: nil) }
     }
     var onTalk: () -> Void = {}
+    var onSkip: () -> Void = {}
+    /// «Cerrar el día» is offered: the talk button closes the day (with a dot) and «Saltar hoy» appears.
+    var closeDayOpen = false {
+        didSet {
+            guard closeDayOpen != oldValue else { return }
+            talk.title = closeDayOpen ? "Cerrar el día" : "Hablar con la IA"; talk.dot = closeDayOpen
+            skip.isHidden = !closeDayOpen; needsLayout = true
+        }
+    }
+    let skip: OrganizerButton
 
     init(column: TaskColumnView, planner: PlannerView, dark: Bool) {
         self.column = column; self.planner = planner; style = OrganizerStyle(dark: dark)
         talk = OrganizerButton(title: "Hablar con la IA", style: style) {}
         status = OrganizerButton(title: "Al día", style: style) {}
+        skip = OrganizerButton(title: "Saltar hoy", style: style) {}
         super.init(frame: NSRect(x: 0, y: 0, width: 1100, height: 720))
         talk.handler = { [weak self] in self?.onTalk() }
+        skip.handler = { [weak self] in self?.onSkip() }; skip.isHidden = true
         status.handler = { [weak self] in self?.detailOpen.toggle() }
         status.dot = true
         detail.font = .systemFont(ofSize: 12); detail.isSelectable = true
@@ -114,7 +126,7 @@ final class OrganizerScreen: NSView {
         detailBox.contentViewMargins = NSSize(width: 12, height: 10); detailBox.isHidden = true
         detailBox.contentView?.addSubview(detail)
         aiPanel.isHidden = true; aiPanel.wantsLayer = true
-        for view in [column, planner, aiPanel, talk, status, detailBox] as [NSView] { addSubview(view) }
+        for view in [column, planner, aiPanel, talk, skip, status, detailBox] as [NSView] { addSubview(view) }
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Organizador")
         applyStyle()
     }
@@ -125,7 +137,7 @@ final class OrganizerScreen: NSView {
         style.dark = dark; column.setDark(dark); planner.setDark(dark); applyStyle()
     }
     private func applyStyle() {
-        talk.style = style; status.style = style
+        talk.style = style; skip.style = style; status.style = style
         detail.textColor = style.foreground; detail.drawsBackground = false
         detailBox.fillColor = style.panel; detailBox.borderColor = style.line
         aiPanel.layer?.backgroundColor = style.background.cgColor
@@ -153,6 +165,7 @@ final class OrganizerScreen: NSView {
         let compactHeight = bounds.height <= 580, compact = bounds.width < Self.compactWidth
         let barHeight: CGFloat = compactHeight ? 34 : 40, inset: CGFloat = 16
         talk.frame = NSRect(x: inset, y: header + (barHeight - 28) / 2, width: talk.preferredWidth, height: 28)
+        skip.frame = NSRect(x: talk.frame.maxX + 8, y: talk.frame.minY, width: skip.preferredWidth, height: 28)
         let statusWidth = min(status.preferredWidth, bounds.width / 2)
         status.frame = NSRect(x: bounds.width - inset - statusWidth, y: talk.frame.minY, width: statusWidth, height: 28)
         let top = header + barHeight, height = max(0, bounds.height - top - footer)

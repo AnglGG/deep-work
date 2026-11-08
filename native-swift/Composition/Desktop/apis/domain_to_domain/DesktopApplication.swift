@@ -78,13 +78,24 @@ import Progress
             calendar: calendarContent,
             sound: ShellContent(view: soundPanel, refresh: { [weak soundPanel] in soundPanel?.refresh() },
                 appearance: { [weak soundPanel] in soundPanel?.appearance = NSAppearance(named: $0 ? .darkAqua : .aqua) }))
-        slots.calendarSettings = { [weak calendar] dismiss in calendar?.settingsView(onDismiss: dismiss) ?? NSView() }
+        if let organizer {
+            slots.calendarSettings = { [weak calendar, weak organizer] dismiss in
+                guard let calendar, let organizer else { return NSView() }
+                return organizer.settingsView(calendar: calendar.settingsView(onDismiss: dismiss))
+            }
+        } else {
+            slots.calendarSettings = { [weak calendar] dismiss in calendar?.settingsView(onDismiss: dismiss) ?? NSView() }
+        }
         shell = try ShellHost(commands: runtime.commands, reading: runtime.sessions, clock: clock,
             appearance: runtime.document.appearanceSettings(), slots: slots, factories: factories,
             action: { [weak self] in try self?.route($0) })
         openCalendarSettings = { [weak shell] in shell?.showCalendarSettings() }
         notices.host = shell
         organizer?.shell = shell; organizer?.session = session
+        if let organizer {
+            shell.settingsTitle = "Ajustes…"
+            shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
+        }
         shell.checkpointOnPulse = false // Sessions.tick owns the durable checkpoint policy.
         connect()
     }

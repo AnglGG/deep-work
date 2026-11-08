@@ -63,6 +63,7 @@ extension DesktopApplication {
         shell.refresh()
         if shell.destination == .history { history.refresh() }
         if shell.destination == .calendar { renderCalendar() }
+        organizer?.sessionChanged()
     }
     func renderCalendar() {
         if let organizer { if calendar.isEditing { calendar.render() }; organizer.render() } else { calendar.render() }

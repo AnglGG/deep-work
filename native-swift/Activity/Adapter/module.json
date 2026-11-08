@@ -5,6 +5,7 @@
   "api": "apis/domain_to_domain",
   "sources": "**/*.swift",
   "consumers": [
+    "DesktopComposition",
     "verification"
   ],
   "dependencies": [

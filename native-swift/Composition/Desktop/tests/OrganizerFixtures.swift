@@ -81,6 +81,9 @@ final class AssistantFake: @unchecked Sendable {
     }
 }
 
+/// Tokens «Ajustes» saved (the keychain is never touched in tests).
+final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
+
 /// Runs the main run loop until `condition` holds (async organizer work resumes on the main queue).
 @MainActor @discardableResult func spin(timeout: TimeInterval = 5, until condition: () -> Bool) -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
@@ -90,7 +93,7 @@ final class AssistantFake: @unchecked Sendable {
 
 /// A composed app whose organizer reads fakes: tasks, Google events, a finished session, routines and usage.
 @MainActor struct OrganizerFixture {
-    let clock = Clock(), service = CalendarServiceFake(), source: TaskSourceFake
+    let clock = Clock(), service = CalendarServiceFake(), source: TaskSourceFake, tokens = TokenRecorder()
     let runtime: NativeRuntime, app: DesktopApplication, window: ShellWindowController
     let today: Date, directory: URL
     var organizer: DesktopOrganizer { app.organizer! }
@@ -123,10 +126,12 @@ final class AssistantFake: @unchecked Sendable {
         let start = Calendar.current.startOfDay(for: now)
         let phone = usage ?? [UsageInterval(device: .iphone, bundleID: "com.burbn.instagram", appName: "Instagram",
             start: start.addingTimeInterval(9 * 3600 + 40 * 60), end: start.addingTimeInterval(9 * 3600 + 50 * 60))]
-        let services = OrganizerServices(directory: directory, sources: [source],
+        var services = OrganizerServices(directory: directory, sources: [source],
             origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist"), OrganizerOrigin(name: "Notion", off: "sin configurar")],
             macUsage: { _, _ in [] }, iPhoneUsage: { _ in .success(phone) }, refreshInterval: 3600,
             assistant: (assistant ?? AssistantFake()).service)
+        services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
+        services.saveToken = { [tokens] in tokens.saved.append(($0, $1)) }
         let pulse = Pulse()
         app = try DesktopApplication(runtime: runtime, clock: clock, engine: Engine(), factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
         window = ShellWindowController(host: app.shell)

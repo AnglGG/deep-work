@@ -29,6 +29,12 @@ public struct OrganizerServices {
     public var refreshInterval: TimeInterval
     /// The local AI (isolated Claude Code CLI in production).
     public var assistant: OrganizerAssistant
+    /// Where ⌘K creates tasks; nil when no origin is connected.
+    public var createIn: OrganizerDestination?
+    /// Notion workspaces of `organizer.json` (one token field each in Ajustes); empty when Notion is not configured.
+    public var notionWorkspaces: [String] = []
+    /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
+    public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
                 macUsage: @escaping @Sendable (Date, Date) -> [UsageInterval] = { _, _ in [] },
                 iPhoneUsage: @escaping @Sendable (Date) -> Result<[UsageInterval], OrganizerUnavailable> = { _ in .success([]) },
@@ -38,6 +44,19 @@ public struct OrganizerServices {
         self.iPhoneUsage = iPhoneUsage; self.calendar = calendar; self.refreshInterval = refreshInterval
         self.assistant = assistant
     }
+}
+
+/// The origin new tasks go to, with the label ⌘K shows.
+public struct OrganizerDestination {
+    public var origin: TaskOrigin
+    public var label: String
+    public init(origin: TaskOrigin, label: String) { self.origin = origin; self.label = label }
+}
+
+/// Which token a settings field saves.
+public enum OrganizerToken: Equatable {
+    case todoist
+    case notion(workspace: String)
 }
 
 /// A reading that is not available, with the text the status detail shows.

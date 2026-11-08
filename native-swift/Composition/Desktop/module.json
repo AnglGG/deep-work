@@ -27,7 +27,13 @@
     "RoutinesDomain",
     "ActivityDomain",
     "AssistantDomain",
-    "AssistantUI"
+    "AssistantUI",
+    "CaptureDomain",
+    "CaptureUI",
+    "DeepWorkMCP",
+    "TasksAdapter",
+    "ActivityAdapter",
+    "AssistantAdapter"
   ],
   "frameworks": [
     "Foundation",

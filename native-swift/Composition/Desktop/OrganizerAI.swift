@@ -30,12 +30,15 @@ extension DesktopOrganizer {
         composer.proposals.onMoveToTomorrow = { [weak self] ids in self?.moveToTomorrow(ids) }
         composer.proposals.onUndo = { [weak self] in self?.undoProposal() }
         composer.proposals.onDiscard = { [weak self] in
-            guard let self, let context = composer.context, let places = aiPlaces else { return }
+            guard let self, let context = aiContext ?? composer.context, let places = aiPlaces else { return }
             composer.proposals.show(nil, context: context, places: places); render()
         }
         screen.aiPanel.addSubview(composer)
-        // The panel closes with its own «Ocultar IA»; the bar button only opens it.
-        screen.onTalk = { [weak self] in self?.setAIOpen(true) }
+        // The panel closes with its own «Ocultar IA»; the bar button only opens it, or closes the day while offered.
+        screen.onTalk = { [weak self] in
+            guard let self else { return }
+            if state.closeDay.open { openCloseDay() } else { setAIOpen(true) }
+        }
         screen.planner.onReplan = { [weak self] in self?.openFlow(.replan) }
         screen.planner.onAskHistory = { [weak self] text in self?.openFlow(.question, ask: text) }
     }
@@ -72,7 +75,7 @@ extension DesktopOrganizer {
             let input = assistantInput(usage: usage)
             let context = AssistantContext(flow: flow, input: input, period: flow == .question ? span : nil)
             let places = proposalPlaces(input)
-            aiPlaces = places
+            aiPlaces = places; aiContext = context
             composer.begin(flow: flow, context: context, places: places)
             if let question { composer.send(question) }
             render()

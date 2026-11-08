@@ -25,8 +25,11 @@ public enum DesktopProduction {
         })
         let picker = SoundFilePicker()
         let export = DesktopExportDestination()
+        // Organizer: tasks (Todoist/Notion), Mac and iPhone usage, the local AI, ⌥Space and the local MCP server.
+        let organizer = OrganizerProduction(directory: directory)
         let application = try DesktopApplication(runtime: runtime, clock: clock, engine: engine,
-            factories: factories, exportDestination: export, importFiles: { picker.choose(completion: $0) })
+            factories: factories, exportDestination: export, importFiles: { picker.choose(completion: $0) },
+            organizer: organizer.services)
         application.shell.notchEnabled = { preferences.notchEnabled }
         application.shell.toggleNotch = { notch?.setEnabled(!preferences.notchEnabled) }
         let launch = DesktopLaunch(application: application, presentationAllowed: true, defaults: defaults)
@@ -40,6 +43,11 @@ public enum DesktopProduction {
             exportHistory: { try runtime.document.sessions().exportSessionRecords(runtime.sessions.records()) },
             musicCredits: { engine.tracks.map { [$0.title, $0.artist, $0.license].joined(separator: " · ") }.joined(separator: "\n") })
         application.systemAction = { _ = try actions.handle($0) }
+        launch.onLaunch = { [weak launch, weak application] in
+            guard let window = launch?.window, let owner = application?.organizer else { return }
+            organizer.start(owner, showWindow: { [weak window] in window?.reopen() })
+        }
+        launch.onTerminate = { organizer.stop() }
         return launch
     }
 }

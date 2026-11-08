@@ -5,4 +5,5 @@ import Foundation
     try organizerWindowChecks(root.appendingPathComponent("window"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
     try organizerAIChecks(root.appendingPathComponent("ai"), check)
+    try organizerDayChecks(root.appendingPathComponent("day"), check)
 }

@@ -11,11 +11,21 @@ import AppShell
 import SessionUI
 import AssistantDomain
 import AssistantUI
+import CaptureDomain
+import CaptureUI
 
 /// Organizer state that is neither a task, a routine nor a session: lives in `Organizer/organizer-state.json`.
 struct OrganizerState: Codable, Equatable {
     /// Session id → task id for sessions started from a task row or a task block.
     var sessionTasks: [String: String] = [:]
+    var closeDay = CloseDay()
+    init() {}
+    /// Fields added later decode to their defaults, so an older file keeps its session links.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        sessionTasks = try values.decodeIfPresent([String: String].self, forKey: .sessionTasks) ?? [:]
+        closeDay = try values.decodeIfPresent(CloseDay.self, forKey: .closeDay) ?? CloseDay()
+    }
 }
 
 /// Composes the organizer window: tasks (engine), planner (calendar runtime, session ledger, routines, usage) and
@@ -31,7 +41,7 @@ struct OrganizerState: Codable, Equatable {
     weak var session: SessionScreen?
     var mode: PlannerMode = .day
     var anchor: Date
-    private(set) var state = OrganizerState()
+    var state = OrganizerState()
     private(set) var usage: [UsageInterval] = []
     private(set) var iPhoneMessage: String?
     private(set) var refreshing = false
@@ -44,7 +54,24 @@ struct OrganizerState: Codable, Equatable {
     var aiPlaces: ProposalPlaces?
     /// What «Deshacer» reverts after the last saved proposal.
     var proposalUndo: [OrganizerUndoStep] = []
+    /// Context of the proposals on screen (an AI flow's, or the inbox-shaped one of an MCP proposal).
+    var aiContext: AssistantContext?
+    /// ⌘K / ⌥Space content. `presentCapture` shows it; only the installed app sets a presenting closure.
+    let capture: CapturePanelView
+    var presentCapture: (CapturePanelView) -> Void = { _ in }
+    /// Brings the window forward after an explicit request (notch notice, ⌘K result). No-op in fixtures.
+    var showWindow: () -> Void = {}
+    /// Copies the MCP command; the installed app writes the general pasteboard.
+    var copyText: (String) -> Void = { _ in }
+    /// The MCP command for Claude Code once the local server listens, or why it does not.
+    var mcp: (command: String, token: String)?
+    var mcpProblem: String?
+    /// The session being watched to offer «Marcar hecha» when it ends.
+    var watchedSession: String?
+    /// The organizer state file has been read: nothing writes it before (it would overwrite the saved links).
+    private(set) var stateLoaded = false
     private var timer: Timer?
+    private var closeTimer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
     var calendar: Calendar { services.calendar }
@@ -58,9 +85,13 @@ struct OrganizerState: Codable, Equatable {
         let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 300, height: 600), today: anchor, calendar: services.calendar, dark: dark)
         let planner = PlannerView(state: PlannerState(mode: .day, anchor: anchor, now: anchor, calendar: services.calendar), dark: dark)
         screen = OrganizerScreen(column: column, planner: planner, dark: dark)
+        capture = CapturePanelView(context: CaptureContext(now: anchor, calendar: services.calendar, projects: [],
+            defaultDestination: CaptureDestination(id: "", label: "")))
         tasks.onChange = { [weak self] in self?.render() }
         connectActions()
         connectAssistant()
+        connectCapture()
+        screen.onSkip = { [weak self] in self?.skipCloseDay() }
     }
 
     // MARK: Lifecycle
@@ -73,12 +104,16 @@ struct OrganizerState: Codable, Equatable {
             let state = (try? Data(contentsOf: stateURL)).flatMap { try? JSONDecoder().decode(OrganizerState.self, from: $0) } ?? OrganizerState()
             do { try routines.load(); return (state, nil) } catch { return (state, String(describing: error)) }
         }.value
-        state = loaded.0
+        state = loaded.0; stateLoaded = true
         if let error = loaded.1 { shell?.notify("No se pudieron leer las rutinas: " + error) }
+        sessionChanged()
         render()
         await refresh()
         timer = Timer.scheduledTimer(withTimeInterval: services.refreshInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
+        }
+        closeTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.advanceCloseDay() }
         }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -86,7 +121,7 @@ struct OrganizerState: Codable, Equatable {
     }
 
     func stop() {
-        timer?.invalidate(); timer = nil
+        timer?.invalidate(); timer = nil; closeTimer?.invalidate(); closeTimer = nil
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
     }
 
@@ -190,6 +225,7 @@ struct OrganizerState: Codable, Equatable {
         lines.append("Google Calendar: " + runtime.calendar.queryText(calendarQuery))
         if calendarQuery.status == "error" { warning = true }
         if let iPhoneMessage { lines.append("iPhone: " + iPhoneMessage) }
+        if let mcpProblem { lines.append("MCP: " + mcpProblem); warning = true }
         if let error = tasks.persistError ?? tasks.loadError { lines.append("Registro local de tareas: " + error); warning = true }
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía") }
@@ -349,7 +385,8 @@ struct OrganizerCapacity {
 
     /// Free gaps of `day` from now: working hours minus events, routines and blocks, each at least 30 min.
     static func gaps(items: [PlannerItem], day: Date, now: Date, calendar: Calendar) -> [DateInterval] {
-        let open = calendar.date(byAdding: .hour, value: workStart, to: day)!, close = calendar.date(byAdding: .hour, value: workEnd, to: day)!
+        // Wall-clock hours (by setting, not adding): days with a DST change have 23 or 25 hours.
+        let open = calendar.date(bySettingHour: workStart, minute: 0, second: 0, of: day)!, close = calendar.date(bySettingHour: workEnd, minute: 0, second: 0, of: day)!
         let busy = items.filter { $0.kind != .session && $0.kind != .proposal }
             .map { DateInterval(start: max($0.start, open), end: max(max($0.start, open), min($0.end, close))) }
             .sorted { $0.start < $1.start }
