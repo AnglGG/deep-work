@@ -31,7 +31,7 @@ struct OrganizerState: Codable, Equatable {
 /// Composes the organizer window: tasks (engine), planner (calendar runtime, session ledger, routines, usage) and
 /// their actions. Owns only presentation state and the small organizer state file.
 @MainActor final class DesktopOrganizer {
-    let services: OrganizerServices
+    var services: OrganizerServices
     let screen: OrganizerScreen
     let tasks: OrganizerTasks
     let routines: RoutineStore
@@ -56,6 +56,11 @@ struct OrganizerState: Codable, Equatable {
     var proposalUndo: [OrganizerUndoStep] = []
     /// Context of the proposals on screen (an AI flow's, or the inbox-shaped one of an MCP proposal).
     var aiContext: AssistantContext?
+    /// Google versions (`CalendarEvent.fingerprint`) of the events that context was built from: a proposal only
+    /// writes a block still in the version it saw.
+    var proposalVersions: [String: String] = [:]
+    /// Origin of each «Crear tarea» item of an MCP proposal (its project's origin, or the default one).
+    var proposalOrigins: [String: TaskOrigin] = [:]
     /// ⌘K / ⌥Space content. `presentCapture` shows it; only the installed app sets a presenting closure.
     let capture: CapturePanelView
     var presentCapture: (CapturePanelView) -> Void = { _ in }
@@ -68,6 +73,10 @@ struct OrganizerState: Codable, Equatable {
     var mcpProblem: String?
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
+    /// What ⌥+▶ prepared in the session panel; the next start consumes it (task link and the block's plan).
+    var pendingStart: OrganizerPendingStart?
+    /// Re-applies the session panel's preparation (the app's calendar refresh), after `pendingStart` changes.
+    var onPreparationChange: () -> Void = {}
     /// The organizer state file has been read: nothing writes it before (it would overwrite the saved links).
     private(set) var stateLoaded = false
     private var timer: Timer?
@@ -98,6 +107,9 @@ struct OrganizerState: Codable, Equatable {
 
     /// Loads local files and the first refresh off the main thread; the window shows cached data meanwhile.
     func start() async {
+        if let load = services.configure {
+            configure(await withCheckedContinuation { done in Self.configuration.async { done.resume(returning: load()) } })
+        }
         let directory = services.directory, stateURL = stateURL, routines = routines
         let loaded = await Task.detached { () -> (OrganizerState, String?) in
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -118,6 +130,16 @@ struct OrganizerState: Codable, Equatable {
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         })
+    }
+
+    private static let configuration = DispatchQueue(label: "deepwork.organizer.configuration", qos: .userInitiated)
+
+    /// Origins read at start: the engine keeps its store and the order of its chain.
+    func configure(_ value: OrganizerConfigured) {
+        services.sources = value.sources; services.origins = value.origins
+        services.createIn = value.createIn; services.notionWorkspaces = value.notionWorkspaces
+        tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar))
+        renderStatus()
     }
 
     func stop() {
@@ -295,14 +317,27 @@ struct OrganizerState: Codable, Equatable {
         startSession(title: item.title, minutes: duration, kind: kind, taskID: id, option: option)
     }
 
-    func startSession(title: String, minutes: Int, kind: String, taskID: String?, option: Bool) {
+    func startSession(title: String, minutes: Int, kind: String, taskID: String?, option: Bool, block: CalendarEvent? = nil) {
         do {
             guard runtime.sessions.snapshot().active == nil else { shell?.notify("Termina la sesión actual antes de empezar otra."); return }
             try runtime.commands.configure(SessionConfiguration(minutes: max(1, min(minutes, 480)), mode: "timer", kind: kind))
+            setPendingStart(option ? OrganizerPendingStart(taskID: taskID, block: block, title: title, calendar: runtime.calendar) : nil)
             if option { session?.setObjective(title); shell?.navigate(.session); return }
             try runtime.commands.start(objective: title)
             linkActiveSession(taskID)
         } catch { shell?.notify(error.localizedDescription) }
+    }
+
+    func setPendingStart(_ pending: OrganizerPendingStart?) {
+        guard pending != nil || pendingStart != nil else { return }
+        pendingStart = pending; onPreparationChange()
+    }
+
+    /// A session started from the panel after ⌥+▶ takes the prepared task link.
+    func consumePendingStart() {
+        guard let pending = pendingStart, let active = runtime.sessions.snapshot().active, active.phase != "finished" else { return }
+        if let taskID = pending.taskID, state.sessionTasks[active.id] == nil { state.sessionTasks[active.id] = taskID; saveState() }
+        setPendingStart(nil)
     }
 
     func linkActiveSession(_ taskID: String?) {
@@ -320,9 +355,10 @@ struct OrganizerState: Codable, Equatable {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         let taskID = OrganizerPlan.taskID(url: event.url), title = taskID.flatMap { tasks.item(id: $0)?.title } ?? event.title
         let kind = runtime.calendar.workKind(event) == "shallow" ? "shallow" : "deep"
-        guard !option else { startSession(title: title, minutes: blockMinutes(event) ?? 45, kind: kind, taskID: taskID, option: true); return }
+        guard !option else { startSession(title: title, minutes: blockMinutes(event) ?? 45, kind: kind, taskID: taskID, option: true, block: event); return }
         do {
             guard runtime.sessions.snapshot().active == nil else { shell?.notify("Termina la sesión actual antes de empezar otra."); return }
+            setPendingStart(nil)
             try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, objective: title))
             linkActiveSession(taskID)
         } catch { shell?.notify(error.localizedDescription) }
@@ -373,6 +409,19 @@ struct OrganizerState: Codable, Equatable {
                 shell?.offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
             }
         } catch { shell?.notify(error.localizedDescription); render() }
+    }
+}
+
+/// ⌥+▶'s preparation of the session panel: the task to link and, from a block, the block's plan, revalidated at
+/// start like the calendar's own preparation.
+final class OrganizerPendingStart: SessionPreparationSource {
+    let taskID: String?, block: CalendarEvent?, title: String
+    let calendar: CalendarController
+    init(taskID: String?, block: CalendarEvent?, title: String, calendar: CalendarController) {
+        self.taskID = taskID; self.block = block; self.title = title; self.calendar = calendar
+    }
+    func revalidate() throws -> PreparedSession? {
+        try block.map { try calendar.preparedSession($0, fromSchedule: true, objective: title) }
     }
 }
 

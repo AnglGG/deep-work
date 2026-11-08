@@ -15,6 +15,8 @@ struct CloseDay: Codable, Equatable {
 
     /// The close is offered: the notch notice while pending, a dot in the bar while pending or folded.
     var open: Bool { status == .pending || status == .folded }
+    /// ⌘K still offers it after «Saltar hoy», until it expires.
+    var available: Bool { open || status == .skipped }
 
     static func closingDay(at now: Date, calendar: Calendar) -> Date {
         let today = calendar.startOfDay(for: now)
@@ -62,7 +64,7 @@ extension DesktopOrganizer {
     func presentCloseDay() {
         let close = state.closeDay
         screen.closeDayOpen = close.open
-        capture.closeDayAvailable = close.open
+        capture.closeDayAvailable = close.available
         let pending = close.status == .pending
         guard (shell?.notchNotice != nil) != pending else { return }
         shell?.showNotchNotice(pending ? ShellNotchNotice(text: "¿Cerramos el día?", fold: "Más tarde",
@@ -70,11 +72,17 @@ extension DesktopOrganizer {
             onFold: { [weak self] in self?.foldCloseDay() }) : nil)
     }
 
-    /// «Cerrar el día» (bar, notch or ⌘K): opens the close flow of the AI panel; the close counts as answered.
+    /// «Cerrar el día» (bar, notch or ⌘K): opens the close flow of the AI panel. The notice folds; the close is
+    /// answered only when its proposal list is saved or dismissed (`closeDayAnswered`).
     func openCloseDay() {
-        setCloseDay(.done)
+        if state.closeDay.status == .pending { setCloseDay(.folded) }
         shell?.navigate(.calendar)
         openFlow(.closeDay)
+    }
+
+    /// The close flow's list was saved or dismissed.
+    func closeDayAnswered() {
+        if aiContext?.flow == .closeDay, state.closeDay.available { setCloseDay(.done) }
     }
 
     /// «Más tarde» on the notch: the notice goes away and the bar keeps its dot until the close expires.
@@ -106,6 +114,7 @@ extension DesktopOrganizer {
 
     /// A session linked to a task ended: offer to mark the task done in its origin (the write has its own undo).
     func sessionChanged() {
+        consumePendingStart()
         let active = runtime.sessions.snapshot().active
         if let watched = watchedSession, active?.id != watched || active?.phase == "finished" {
             let finished = active?.id == watched && active?.phase == "finished"

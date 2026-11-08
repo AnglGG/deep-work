@@ -140,14 +140,20 @@ en `<datos>/Organizer/organizer-state.json`; nunca escribe state.json.
   aviso en el notch (`ShellNotchNotice`), plegar deja punto en la barra, «Saltar hoy»
   con deshacer y caduca cuando empieza el horario del día siguiente (8:00). Al terminar
   una sesión vinculada a una tarea, Shell ofrece «Marcar hecha» (`offer`; ⌘Z no lo ejecuta).
-- `OrganizerMCP`: `readDay` construye `MCPDay` desde los datos del planificador y las
-  propuestas llegan a ProposalList; lo no soportado aparece rechazado.
+- `OrganizerMCP`: `readDay` construye `MCPDay` desde los datos del planificador (sesiones
+  desde el registro, filtradas por el día) y las propuestas llegan a ProposalList: cambios
+  de fecha, tareas nuevas (en el origen de su proyecto) y bloques con tarea o título propio;
+  nada se escribe antes de «Guardar».
 - `OrganizerSettingsView`: «Ajustes…» reutiliza el popover de Calendario y añade tokens
   (solo al pulsar Guardar, vía `saveToken`), hora de cierre y comando `claude mcp add`.
 - `OrganizerProduction`: único lugar con servicios reales (TaskCredentials, Notion desde
   `~/.config/deep-work/organizer.json` —si falta, «Notion: sin configurar»—,
   MacUsageRecorder con registro en `<datos>/Organizer/Activity`, CaptureHotKey y
-  MCPServer). Solo `DesktopProduction` lo construye; fixtures y tests usan fakes.
+  MCPServer). Solo `DesktopProduction` lo construye; fixtures y tests usan fakes. Su
+  constructor no lee archivos ni el llavero: `organizer.json` y los tokens se leen en una
+  cola de fondo al arrancar el organizador (`OrganizerServices.configure`, que sustituye el
+  motor manteniendo su almacén), y `OrganizerUsageLog` abre, escribe y lee el registro de
+  uso del Mac en su propia cola serie.
 
 # Control local de historial
 

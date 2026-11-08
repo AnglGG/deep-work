@@ -42,6 +42,14 @@ import DeepWorkMCP
     try check("The created task joins the column", spin { organizer.tasks.items.contains { $0.title == "Comprar pilas" } })
     shell.undoNotice()
     try check("Undo removes the created task from its origin", spin { !source.items.values.contains { $0.title == "Comprar pilas" } })
+    try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "CutMax", "Personal"])
+        && capture.context.projects.allSatisfy { $0.destination.label == "Todoist" })
+    capture.text = "Comprar cables mañana #cutmax 45 min"
+    capture.confirm()
+    try check("⌘K creates in the project's origin and saves its duration through the engine", spin {
+        source.items.values.contains { $0.title == "Comprar cables" && $0.estimateMinutes == 45 && $0.due?.date == tomorrowKey } })
+    shell.undoNotice()
+    try check("One undo removes the task created with its duration", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
     capture.text = "Meditar cada día 7:30"
     capture.confirm()
     try check("⌘K creates a routine in RoutinesDomain", organizer.routines.routines.contains { $0.title == "Meditar" && $0.startMinutes == 7 * 60 + 30 })
@@ -61,7 +69,8 @@ import DeepWorkMCP
         && screen.talk.title == "Hablar con la IA" && screen.skip.isHidden)
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60, option: false)
-    try check("A task session shows the task title in the notch", shell.presentation.objective == "Práctica 4 de Redes"
+    try check("A task session shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
+        && shell.presentation.progressMinutes == "0 / 60 min"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
     setClock(fixture.at(20, 5))
     organizer.advanceCloseDay()
@@ -93,6 +102,9 @@ import DeepWorkMCP
         && shell.notchNotice == nil && screen.talk.title == "Cerrar el día" && screen.talk.dot)
     screen.skip.handler()
     try check("«Saltar hoy» answers today's close", organizer.state.closeDay.status == .skipped && screen.talk.title == "Hablar con la IA" && screen.skip.isHidden)
+    let present = organizer.presentCapture
+    capture.closeDayAvailable = false; organizer.presentCapture = { _ in }; organizer.openCapture(); organizer.presentCapture = present
+    try check("After «Saltar hoy», ⌘K still offers «Cerrar el día»", capture.closeDayAvailable)
     shell.undoNotice()
     try check("«Saltar hoy» has undo", organizer.state.closeDay.status == .folded && screen.talk.title == "Cerrar el día")
     let stateFile = fixture.directory.appendingPathComponent("organizer-state.json")
@@ -104,12 +116,15 @@ import DeepWorkMCP
     try check("After midnight the close is still the previous day's", organizer.state.closeDay.status == .folded)
     setClock(calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow)!); organizer.advanceCloseDay()
     try check("The close expires when the next day's schedule starts", organizer.state.closeDay.status == .waiting
-        && organizer.state.closeDay.day == tomorrowKey && screen.talk.title == "Hablar con la IA")
+        && organizer.state.closeDay.day == tomorrowKey && screen.talk.title == "Hablar con la IA"
+        && { organizer.presentCapture = { _ in }; organizer.openCapture(); organizer.presentCapture = present; return !capture.closeDayAvailable }())
     setClock(calendar.date(bySettingHour: 20, minute: 30, second: 0, of: tomorrow)!); organizer.advanceCloseDay()
     try check("At the configured time with no session, the notch asks", organizer.state.closeDay.status == .pending && shell.notchNotice != nil)
     screen.talk.handler()
-    try check("«Cerrar el día» in the bar opens the close flow and answers the close", organizer.state.closeDay.status == .done
-        && spin { ai.turns.last?.0 == .closeDay } && shell.notchNotice == nil && screen.talk.title == "Hablar con la IA")
+    try check("«Cerrar el día» in the bar opens the close flow and keeps the close open until it is answered", organizer.state.closeDay.status == .folded
+        && spin { ai.turns.last?.0 == .closeDay } && shell.notchNotice == nil && screen.talk.title == "Cerrar el día")
+    composer(organizer).proposals.onDiscard()
+    try check("Dismissing the close-day list answers the close", organizer.state.closeDay.status == .done && screen.talk.title == "Hablar con la IA")
     organizer.setAIOpen(false)
     try check("A wrong close-day time is refused", !organizer.setCloseDayTime("25:00") && organizer.state.closeDay.minutes == 20 * 60)
     let late = calendar.date(byAdding: .day, value: 2, to: fixture.today)!
@@ -120,15 +135,27 @@ import DeepWorkMCP
     capture.closeDayAvailable = false; organizer.presentCapture = { _ in }; organizer.openCapture()
     try check("⌘K offers «Cerrar el día» while the close is open", capture.closeDayAvailable)
     capture.onCloseDay()
-    try check("«Cerrar el día» from ⌘K opens the same flow", organizer.state.closeDay.status == .done && spin { ai.turns.last?.0 == .closeDay })
+    try check("«Cerrar el día» from ⌘K opens the same flow", spin { ai.turns.last?.0 == .closeDay && organizer.aiContext?.flow == .closeDay }
+        && organizer.state.closeDay.status == .folded)
+    organizer.finishSaving([:], steps: [])
+    try check("Saving the close-day list answers the close", organizer.state.closeDay.status == .done)
     organizer.setAIOpen(false)
     setClock(fixture.at(14)); organizer.anchor = fixture.today; organizer.render()
 
     // MCP: read_day from the planner data, proposals into ProposalList (nothing written before «Guardar»).
     let mcp = organizer.mcpHandlers
-    var day: MCPDay?
+    let worked = try fixture.runtime.calendar.create(title: "Llamar al gestor", start: CalendarDates.text(fixture.at(10)), end: CalendarDates.text(fixture.at(10, 30)),
+        kind: "deep", url: OrganizerPlan.blockURL(taskID: t3))
+    try fixture.finishedSession(from: worked, fixture.at(10), fixture.at(10, 25))
+    fixture.service.events.removeAll { $0.eventID == worked.eventID }
+    var day: MCPDay?, next: MCPDay?
     Task { day = try await mcp.readDay(MCPDate(fixture.today, timeZone: .current)) }
     spin { day != nil }
+    Task { next = try await mcp.readDay(MCPDate(tomorrow, timeZone: .current)) }
+    spin { next != nil }
+    try check("MCP read_day lists the day's sessions from the ledger, those of a block too, and only that day's",
+        day?.sessions.contains { $0.start == fixture.at(10) } == true && day?.sessions.contains { $0.taskID == t1 && $0.title == "Práctica 4 de Redes" } == true
+        && next?.sessions.isEmpty == true)
     try check("MCP read_day lists the day's and overdue tasks, blocks, events, routines and sessions", Set(day?.tasks.map(\.id) ?? []).isSuperset(of: [t1, t2, t3])
         && !(day?.tasks.contains { $0.id == t4 } ?? true) && day?.routines.contains { $0.title == "Caminar" } == true
         && day?.tasks.first { $0.id == t2 }?.source == "Todoist")
@@ -140,14 +167,15 @@ import DeepWorkMCP
         sent = true
     }
     try check("An MCP proposal arrives in ProposalList, in the AI panel", spin { sent } && screen.aiOpen
-        && composer(organizer).proposals.proposal?.items.map(\.kind) == [.setDue] && composer(organizer).proposals.proposal?.rejected.count == 1
+        && composer(organizer).proposals.proposal?.items.map(\.kind) == [.setDue, .createTask] && composer(organizer).proposals.proposal?.rejected.isEmpty == true
         && source.writes.count == writes)
-    try check("The MCP notice says what cannot be saved from there", shell.view.notice.stringValue.contains("Propuesta recibida por MCP"))
+    try check("The MCP notice says it arrived", shell.view.notice.stringValue.contains("Propuesta recibida por MCP"))
     composer(organizer).proposals.save()
-    try check("Saving the MCP proposal writes the new day through the engine", spin { if case .saved = composer(organizer).proposals.saving { true } else { false } }
-        && spin { source.items["t2"]?.due?.date == tomorrowKey })
+    try check("Saving the MCP proposal writes the new day and creates the task through the engine", spin { if case .saved = composer(organizer).proposals.saving { true } else { false } }
+        && spin { source.items["t2"]?.due?.date == tomorrowKey && source.items.values.contains { $0.title == "Nueva" } })
     composer(organizer).proposals.onUndo()
-    try check("Its undo reverts the day", spin { source.items["t2"]?.due?.date == OrganizerFixture.day(fixture.today, -3) })
+    try check("Its undo reverts the day and removes the new task", spin { source.items["t2"]?.due?.date == OrganizerFixture.day(fixture.today, -3)
+        && !source.items.values.contains { $0.title == "Nueva" } })
     sent = false
     Task {
         try await mcp.propose(MCPProposal(id: UUID(), receivedAt: Date(), summary: nil,
@@ -159,6 +187,18 @@ import DeepWorkMCP
     try check("Saving it creates the task's block in Google", spin { fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == t4 } })
     composer(organizer).proposals.onUndo()
     spin { !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == t4 } }
+    sent = false
+    Task {
+        try await mcp.propose(MCPProposal(id: UUID(), receivedAt: Date(), summary: nil,
+            content: .plan(date: MCPDate(tomorrow, timeZone: .current), blocks: [MCPPlannedBlock(title: "Repaso semanal", start: MCPTime(minutes: 12 * 60)!, end: MCPTime(minutes: 13 * 60)!, taskID: nil)])))
+        sent = true
+    }
+    try check("A planned block without a task becomes a block proposal with its own title", spin { sent }
+        && composer(organizer).proposals.proposal?.items.first.map { $0.kind == .createBlock && $0.taskID == nil && $0.title == "Repaso semanal" } == true)
+    composer(organizer).proposals.save()
+    try check("Saving it creates that block in Google", spin { fixture.service.events.contains { $0.title == "Repaso semanal" && $0.url.isEmpty } })
+    composer(organizer).proposals.onUndo()
+    try check("…with undo", spin { !fixture.service.events.contains { $0.title == "Repaso semanal" } })
     organizer.setAIOpen(false)
 
     // «Ajustes»: the calendar chooser plus tokens (saved only on «Guardar»), the close-day time and the MCP command.

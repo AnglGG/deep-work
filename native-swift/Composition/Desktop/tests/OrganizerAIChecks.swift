@@ -90,9 +90,39 @@ import PlannerUI
     _ = spin { composer.proposals.saving == .editing && blocks().isEmpty }
     fixture.source.rejected = []
 
+    // One unit per item: blocks are checked against the version the proposal saw, and a later failure reverts them.
+    let seeded = try fixture.runtime.calendar.create(title: "Preparar demo", start: at(10), end: at(11), kind: "deep", url: OrganizerPlan.blockURL(taskID: t4))
+    fixture.source.rejected = ["t4"]
+    ai.answer("""
+    {"message": "Paso la demo.", "items": [{"id": "d1", "kind": "setDue", "taskID": "\(t4)", "due": "\(OrganizerFixture.day(fixture.today, 2))", "summary": "Preparar demo pasado mañana", "destination": "Todoist"}]}
+    """)
+    composer.onChooseFlow(.organizeTomorrow)
+    _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.first?.id == "d1" }
+    composer.proposals.save()
+    try check("A new day refused by the origin puts back the task's blocks it had removed from Google", spin { saved() != nil }
+        && saved()?["d1"].map { if case .failed = $0 { true } else { false } } == true
+        && blocks().contains { OrganizerPlan.taskID(url: $0.url) == t4 && CalendarDates.parse($0.start) == CalendarDates.parse(seeded.start) })
+    composer.proposals.onUndo()
+    _ = spin { composer.proposals.saving == .editing }
+    fixture.source.rejected = []
+    let block = blocks().first { OrganizerPlan.taskID(url: $0.url) == t4 }!
+    ai.answer("""
+    {"message": "Muevo la demo.", "items": [{"id": "b1", "kind": "moveBlock", "blockID": "\(block.eventID)", "start": "\(at(15))", "end": "\(at(16))", "summary": "Demo a las 15", "destination": "Google Calendar"}]}
+    """)
+    composer.onChooseFlow(.organizeTomorrow)
+    _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.first?.id == "b1" }
+    if let index = fixture.service.events.firstIndex(where: { $0.eventID == block.eventID }) { fixture.service.events[index].title = "Preparar demo (con notas)" }
+    composer.proposals.save()
+    try check("A block edited in Google after the proposal is left as it is", spin { saved() != nil }
+        && saved()?["b1"] == .failed("El bloque cambió en Google desde la propuesta; no se tocó.")
+        && fixture.service.events.first { $0.eventID == block.eventID }.map { CalendarDates.parse($0.start) == CalendarDates.parse(block.start) } == true)
+    composer.proposals.onUndo()
+    _ = spin { composer.proposals.saving == .editing }
+    fixture.service.events.removeAll { OrganizerPlan.taskID(url: $0.url) == t4 }
+
     ai.answer("Hoy hiciste la práctica. ¿Qué te frenó con el gestor?")
     composer.onChooseFlow(.closeDay)
-    _ = spin { composer.phase == .idle && ai.turns.count == 3 }
+    _ = spin { composer.phase == .idle && ai.turns.count == 5 }
     composer.proposals.onMoveToTomorrow([t3])
     try check("Cierre «Pasar a mañana» moves the task's day and reports by task id", spin { saved() != nil }
         && saved() == [t3: .applied] && fixture.source.items["t3"]?.due == TaskDue(date: tomorrowKey, time: "17:30"))

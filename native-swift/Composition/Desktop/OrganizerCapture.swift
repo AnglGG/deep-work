@@ -3,12 +3,11 @@ import TasksDomain
 import RoutinesDomain
 import CaptureDomain
 import CaptureUI
+import AssistantUI
 
 /// ⌘K inside the window and ⌥Space anywhere: one CapturePanel whose answers go through the same paths as the
 /// window (task engine, routines, the AI panel, «Cerrar el día»).
 extension DesktopOrganizer {
-    static let todoistDestination = "todoist"
-
     func connectCapture() {
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
         capture.onCreateRoutine = { [weak self] in self?.createRoutine($0) }
@@ -17,10 +16,42 @@ extension DesktopOrganizer {
         capture.onCloseDay = { [weak self] in self?.showWindow(); self?.openCloseDay() }
     }
 
+    /// Capture destination id of an origin («todoist», «notion/<workspace>/<database>»).
+    static func destinationID(_ origin: TaskOrigin) -> String {
+        switch origin {
+        case .todoist: "todoist"
+        case let .notion(workspace, database): "notion/" + workspace + "/" + database
+        }
+    }
+
+    /// The projects of the open tasks whose origin is connected, each pointing at that origin.
+    func captureProjects() -> [CaptureProject] {
+        var seen: Set<String> = [], projects: [CaptureProject] = []
+        for item in tasks.items where !item.completed && !item.project.isEmpty && services.sources.contains(where: { $0.handles(item.origin) }) {
+            let id = Self.destinationID(item.origin)
+            guard seen.insert(item.project + "|" + id).inserted else { continue }
+            projects.append(CaptureProject(name: item.project, destination: CaptureDestination(id: id, label: OrganizerText.source(origin: item.origin))))
+        }
+        return projects
+    }
+
+    /// Where a project's new tasks go: its origin; nil when no open task of a connected origin has that project.
+    func destination(project: String?) -> OrganizerDestination? {
+        guard let project else { return nil }
+        return captureProjects().first { $0.name.compare(project, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+            .flatMap { found in destination(id: found.destination.id) }
+    }
+
+    func destination(id: String) -> OrganizerDestination? {
+        if let createIn = services.createIn, Self.destinationID(createIn.origin) == id { return createIn }
+        return tasks.items.first { item in Self.destinationID(item.origin) == id && services.sources.contains { $0.handles(item.origin) } }
+            .map { OrganizerDestination(origin: $0.origin, label: OrganizerText.source(origin: $0.origin)) }
+    }
+
     func captureContext() -> CaptureContext {
-        let destination = services.createIn.map { CaptureDestination(id: Self.todoistDestination, label: $0.label) }
+        let destination = services.createIn.map { CaptureDestination(id: Self.destinationID($0.origin), label: $0.label) }
             ?? CaptureDestination(id: "", label: "Sin origen conectado")
-        return CaptureContext(now: now(), calendar: calendar, projects: [], defaultDestination: destination)
+        return CaptureContext(now: now(), calendar: calendar, projects: captureProjects(), defaultDestination: destination)
     }
 
     /// Search rows: open tasks with their origin and project.
@@ -34,15 +65,41 @@ extension DesktopOrganizer {
     func openCapture() {
         capture.context = captureContext()
         capture.rows = captureRows()
-        capture.closeDayAvailable = state.closeDay.open
+        capture.closeDayAvailable = state.closeDay.available
         presentCapture(capture)
     }
 
+    /// ⌘K «Crear tarea»: in the project's origin (or the default one) with its day and duration, one undo for all.
     func createTask(_ task: CaptureTask) {
-        guard let destination = services.createIn else { shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return }
-        let due = task.day.map { TaskDue(date: $0, time: task.time) }
-        write(TaskWriteUnit(title: task.title, writes: [TaskWrite(.create(title: task.title, due: due, origin: destination.origin, parent: nil))]),
-              notice: "Creada en \(destination.label).")
+        guard let destination = destination(id: task.destination.id) ?? services.createIn else {
+            shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return
+        }
+        Task {
+            let (result, steps) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0, time: task.time) },
+                origin: destination.origin, minutes: task.durationMinutes)
+            render()
+            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
+            guard !steps.isEmpty else { return }
+            shell?.offerUndo("Creada en \(destination.label).") { [weak self] in
+                Task { await self?.undoUnits(steps) }
+            }
+        }
+    }
+
+    /// A new task in `origin`; its estimate follows in the next engine unit (the engine only writes tasks it
+    /// knows). Both units are returned for undo, newest last.
+    func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?) async -> (ProposalItemResult, [OrganizerUndoStep]) {
+        let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil))
+        let (result, steps) = await confirm(TaskWriteUnit(title: title, writes: [create]), source: OrganizerText.source(origin: origin))
+        guard result == .applied, let minutes, let item = tasks.item(id: create.taskID) else { return (result, steps) }
+        let (estimate, more) = await confirm(TaskWriteUnit(title: title, writes: [TaskWrite(.setEstimate(minutes), taskID: item.id)]), item)
+        return (estimate, steps + more)
+    }
+
+    /// Undoes engine units, newest first.
+    func undoUnits(_ steps: [OrganizerUndoStep]) async {
+        for case let .unit(id) in steps.reversed() { _ = await tasks.undo(unitID: id) }
+        render()
     }
 
     func createRoutine(_ draft: RoutineDraft) {

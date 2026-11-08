@@ -31,7 +31,7 @@ extension DesktopOrganizer {
         composer.proposals.onUndo = { [weak self] in self?.undoProposal() }
         composer.proposals.onDiscard = { [weak self] in
             guard let self, let context = aiContext ?? composer.context, let places = aiPlaces else { return }
-            composer.proposals.show(nil, context: context, places: places); render()
+            composer.proposals.show(nil, context: context, places: places); closeDayAnswered(); render()
         }
         screen.aiPanel.addSubview(composer)
         // The panel closes with its own «Ocultar IA»; the bar button only opens it, or closes the day while offered.
@@ -75,7 +75,7 @@ extension DesktopOrganizer {
             let input = assistantInput(usage: usage)
             let context = AssistantContext(flow: flow, input: input, period: flow == .question ? span : nil)
             let places = proposalPlaces(input)
-            aiPlaces = places; aiContext = context
+            aiPlaces = places; aiContext = context; proposalOrigins = [:]
             composer.begin(flow: flow, context: context, places: places)
             if let question { composer.send(question) }
             render()
@@ -93,6 +93,7 @@ extension DesktopOrganizer {
         let now = now(), span = assistantSpan()
         var reading = read(span)
         reading.usage = usage
+        proposalVersions = Dictionary(reading.events.map { ($0.eventID, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
         let items = OrganizerPlan.items(reading, now: now)
         var input = AssistantInput(now: now, timeZone: calendar.timeZone)
         input.tasks = tasks.items.map { item in
@@ -226,6 +227,7 @@ extension DesktopOrganizer {
     func finishSaving(_ results: [String: ProposalItemResult], steps: [OrganizerUndoStep]) {
         proposalUndo = steps
         composer.proposals.saving = .saved(results)
+        closeDayAnswered()
         render()
     }
 
@@ -279,26 +281,39 @@ extension DesktopOrganizer {
 
     func apply(_ item: ProposalItem) async -> (ProposalItemResult, [OrganizerUndoStep]) {
         let gone = ProposalItemResult.failed("El bloque ya no está o no lo creó Deep Work.")
+        let changed = ProposalItemResult.failed("El bloque cambió en Google desde la propuesta; no se tocó.")
         do {
             switch item.kind {
             case .moveBlock:
+                // Google first (it frees or takes the slot), then the origin; a definite origin failure reverts Google.
                 guard let event = ownBlock(item.blockID, in: freshEvents()), let start = item.start, let end = item.end else { return (gone, []) }
+                guard unchanged(event) else { return (changed, []) }
                 let saved = try runtime.calendar.edit(event, title: event.title, start: CalendarDates.text(start), end: CalendarDates.text(end))
-                var steps: [OrganizerUndoStep] = [.edited(saved: saved, before: event)]
+                let edit = OrganizerUndoStep.edited(saved: saved, before: event)
                 // A task's block moved to another day carries the task's day in its origin.
-                if let taskID = OrganizerPlan.taskID(url: event.url), let task = tasks.item(id: taskID),
-                   let old = CalendarDates.parse(event.start), !calendar.isDate(old, inSameDayAs: start), task.due?.date == RoutineDays.key(old, calendar) {
-                    let (result, unit) = await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setDue(TaskDue(date: RoutineDays.key(start, calendar), time: task.due?.time)), taskID: taskID)]), task)
-                    steps += unit
-                    if result != .applied { return (result, steps) }
-                }
-                return (.applied, steps)
+                guard let taskID = OrganizerPlan.taskID(url: event.url), let task = tasks.item(id: taskID),
+                      let old = CalendarDates.parse(event.start), !calendar.isDate(old, inSameDayAs: start), task.due?.date == RoutineDays.key(old, calendar)
+                else { return (.applied, [edit]) }
+                let (result, unit) = await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setDue(TaskDue(date: RoutineDays.key(start, calendar), time: task.due?.time)), taskID: taskID)]), task)
+                if Self.reached(result) { return (result, [edit] + unit) }
+                return (await revert([edit]) ? result : .failed("No se pudo devolver el bloque a su hora; revisa Google Calendar."), unit)
             case .createBlock:
-                guard let taskID = item.taskID, let task = tasks.item(id: taskID), let start = item.start, let end = item.end else { return (.failed("La tarea ya no está."), []) }
+                guard let start = item.start, let end = item.end else { return (.failed("Falta la hora."), []) }
+                if item.taskID == nil, let title = item.title {
+                    let saved = try runtime.calendar.create(title: title, start: CalendarDates.text(start), end: CalendarDates.text(end), kind: "deep", url: "")
+                    return (.applied, [.created(saved)])
+                }
+                guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
                 let saved = try runtime.calendar.create(title: task.title, start: CalendarDates.text(start), end: CalendarDates.text(end), kind: "deep", url: OrganizerPlan.blockURL(taskID: taskID))
                 return (.applied, [.created(saved)])
+            case .createTask:
+                guard let title = item.title, let origin = proposalOrigins[item.id] ?? services.createIn?.origin else {
+                    return (.failed("Conecta Todoist o Notion en Ajustes para crear tareas."), [])
+                }
+                return await createTask(title: title, due: item.due.map { TaskDue(date: $0) }, origin: origin, minutes: item.minutes)
             case .deleteOwnBlock:
                 guard let event = ownBlock(item.blockID, in: freshEvents()) else { return (gone, []) }
+                guard unchanged(event) else { return (changed, []) }
                 let kind = runtime.calendar.workKind(event)
                 try runtime.calendar.delete(event)
                 return (.applied, [.deleted(event, kind: kind)])
@@ -319,20 +334,59 @@ extension DesktopOrganizer {
         }
     }
 
-    /// A new day for a task; its own unstarted blocks of another day are removed, as the proposal list says.
+    /// A new day for a task; its own unstarted blocks of another day are removed, as the proposal list says. One unit:
+    /// every block is checked against the version the proposal saw before anything is written; Google goes first and
+    /// a later failure (another block, or a definite origin failure) reverts what was already removed.
     func setDue(_ taskID: String, day: String) async -> (ProposalItemResult, [OrganizerUndoStep]) {
         guard let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
-        var (result, steps) = await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setDue(TaskDue(date: day, time: task.due?.time)), taskID: taskID)]), task)
-        guard result == .applied else { return (result, steps) }
         let now = now()
-        for event in freshEvents() where OrganizerPlan.taskID(url: event.url) == taskID {
-            guard let start = CalendarDates.parse(event.start), start > now, RoutineDays.key(start, calendar) != day,
-                  ownBlock(event.eventID, in: [event]) != nil else { continue }
-            let kind = runtime.calendar.workKind(event)
-            do { try runtime.calendar.delete(event); steps.append(.deleted(event, kind: kind)) }
-            catch { result = .failed("Día cambiado; no se pudo quitar el bloque de " + CalendarDates.text(start) + ".") }
+        let stale = freshEvents().filter { event in
+            guard OrganizerPlan.taskID(url: event.url) == taskID, let start = CalendarDates.parse(event.start) else { return false }
+            return start > now && RoutineDays.key(start, calendar) != day
         }
-        return (result, steps)
+        if stale.contains(where: { ownBlock($0.eventID, in: [$0]) == nil || !unchanged($0) }) {
+            return (.failed("Un bloque de la tarea cambió en Google o no lo creó Deep Work; la tarea no cambia de día."), [])
+        }
+        var removed: [OrganizerUndoStep] = []
+        for event in stale {
+            let kind = runtime.calendar.workKind(event)
+            do { try runtime.calendar.delete(event); removed.append(.deleted(event, kind: kind)) }
+            catch {
+                let back = await revert(removed)
+                return (.failed("No se pudo quitar el bloque de " + (CalendarDates.parse(event.start).map(CalendarDates.text) ?? event.start)
+                    + (back ? "; nada cambió." : "; revisa Google Calendar.")), back ? [] : removed)
+            }
+        }
+        let (result, unit) = await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setDue(TaskDue(date: day, time: task.due?.time)), taskID: taskID)]), task)
+        if Self.reached(result) { return (result, removed + unit) }
+        return (await revert(removed) ? result : .failed("No cambió el día y no se pudieron recuperar sus bloques; revisa Google Calendar."), unit)
+    }
+
+    /// The block is still in the version the proposal was built from (unknown blocks count as changed).
+    func unchanged(_ event: CalendarEvent) -> Bool { proposalVersions[event.eventID] == event.fingerprint }
+
+    /// Applied, or left for the engine to finish on its own («a medias»): Google stays as written.
+    static func reached(_ result: ProposalItemResult) -> Bool {
+        switch result {
+        case .applied, .waiting: true
+        default: false
+        }
+    }
+
+    /// Reverts calendar steps already applied in this unit, newest first. False when one could not be reverted.
+    func revert(_ steps: [OrganizerUndoStep]) async -> Bool {
+        var ok = true
+        for step in steps.reversed() {
+            do {
+                switch step {
+                case let .created(event): try runtime.calendar.delete(event)
+                case let .edited(saved, before): try runtime.calendar.edit(saved, title: before.title, start: before.start, end: before.end)
+                case let .deleted(event, kind): try runtime.calendar.create(title: event.title, start: event.start, end: event.end, kind: kind, url: event.url)
+                case .unit: break
+                }
+            } catch { ok = false }
+        }
+        return ok
     }
 
     /// Two subtasks in the origin, then one block per part in the task's day's free time.
@@ -361,9 +415,12 @@ extension DesktopOrganizer {
         return (result, steps)
     }
 
-    /// One engine unit, reported as the list's per-item result.
     func confirm(_ unit: TaskWriteUnit, _ task: TaskItem) async -> (ProposalItemResult, [OrganizerUndoStep]) {
-        let source = OrganizerText.source(task)
+        await confirm(unit, source: OrganizerText.source(task))
+    }
+
+    /// One engine unit, reported as the list's per-item result.
+    func confirm(_ unit: TaskWriteUnit, source: String) async -> (ProposalItemResult, [OrganizerUndoStep]) {
         guard let stored = await tasks.confirm(unit) else { return (.failed("No se guardó en \(source)."), []) }
         let steps: [OrganizerUndoStep] = [.unit(stored.id)]
         switch stored.status {

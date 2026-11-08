@@ -33,8 +33,9 @@ extension DesktopOrganizer {
         }
         day.blocks = items.filter { $0.kind == .block }.map { MCPBlock(id: $0.id, title: $0.title, start: $0.start, end: $0.end, taskID: $0.taskID) }
         day.routines = items.filter { $0.kind == .routine }.map { MCPRoutine(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
-        day.sessions = items.filter { $0.kind == .session }.map {
-            MCPSession(id: String($0.id.dropFirst("session:".count)), title: $0.title, start: $0.start, end: $0.end, taskID: $0.taskID)
+        // From the ledger: the planner folds sessions started from a block into that block's item.
+        day.sessions = OrganizerPlan.sessions(reading, now: now, blockIDs: [:]).filter { $0.end > range.start && $0.start < range.end }.map {
+            MCPSession(id: $0.id, title: $0.taskID.flatMap { tasks.item(id: $0)?.title } ?? $0.title, start: $0.start, end: $0.end, taskID: $0.taskID)
         }
         let blockIDs = Set(day.blocks.map(\.id))
         day.events = reading.events.filter { !blockIDs.contains($0.eventID) && !$0.cancelled && !$0.declined && !$0.isSegment }.compactMap { event in
@@ -44,8 +45,8 @@ extension DesktopOrganizer {
         return day
     }
 
-    /// An MCP proposal shown in ProposalList. Moves and postponements become «Fecha» changes and planned blocks of a
-    /// task become blocks; creating tasks or free blocks is not a change the list can save, so it shows as rejected.
+    /// An MCP proposal shown in ProposalList. Moves and postponements become «Fecha» changes, new tasks go to their
+    /// project's origin (or the default one) and planned blocks become blocks, of a task or with their own title.
     func receive(_ proposal: MCPProposal) {
         var input = assistantInput(usage: usage)
         // Every open task is addressable: the inbox context validates task ids and checks times against free slots.
@@ -53,6 +54,7 @@ extension DesktopOrganizer {
         let context = AssistantContext(flow: .inbox, input: input)
         let dates = ISO8601DateFormatter(); dates.timeZone = calendar.timeZone
         var items: [[String: Any]] = []
+        proposalOrigins = [:]
         func task(_ id: String) -> TaskItem? { tasks.item(id: id) }
         func add(_ kind: String, _ fields: [String: Any], summary: String, destination: String) {
             items.append(fields.merging(["id": "m\(items.count + 1)", "kind": kind, "summary": summary, "destination": destination]) { a, _ in a })
@@ -61,8 +63,12 @@ extension DesktopOrganizer {
         case let .tasks(changes):
             for change in changes {
                 switch change {
-                case let .create(title, _, _, _):
-                    add("createTask", [:], summary: "Crear «\(title)»", destination: "Origen")
+                case let .create(title, due, estimate, project):
+                    let destination = destination(project: project) ?? services.createIn
+                    destination.map { proposalOrigins["m\(items.count + 1)"] = $0.origin }
+                    var fields: [String: Any] = ["title": title]
+                    fields["due"] = due?.description; fields["minutes"] = estimate
+                    add("createTask", fields, summary: "Crear «\(title)»", destination: destination?.label ?? "Sin origen conectado")
                 case let .move(taskID, date, _), let .postpone(taskID, date):
                     let title = task(taskID)?.title ?? taskID
                     add("setDue", ["taskID": taskID, "due": date.description], summary: "«\(title)» para el \(date.description)",
@@ -79,7 +85,8 @@ extension DesktopOrganizer {
                     add("createBlock", times.merging(["taskID": taskID]) { a, _ in a },
                         summary: "Bloque «\(task(taskID)?.title ?? block.title)» \(block.start)–\(block.end)", destination: "Google Calendar")
                 } else {
-                    add("createEvent", [:], summary: "Bloque «\(block.title)» sin tarea", destination: "Google Calendar")
+                    add("createBlock", times.merging(["title": block.title]) { a, _ in a },
+                        summary: "Bloque «\(block.title)» \(block.start)–\(block.end)", destination: "Google Calendar")
                 }
             }
         }
@@ -92,9 +99,7 @@ extension DesktopOrganizer {
         composer.proposals.saving = .editing
         composer.proposals.show(parsed.proposal, context: context, places: places)
         render()
-        let unsupported = items.filter { ["createTask", "createEvent"].contains($0["kind"] as? String) }.count
-        shell?.notify("Propuesta recibida por MCP" + (proposal.summary.map { ": " + $0 } ?? ".")
-            + (unsupported == 0 ? "" : " Crear tareas o bloques sin tarea no se guarda desde aquí: usa ⌘K."), expiresAfter: 10)
+        shell?.notify("Propuesta recibida por MCP" + (proposal.summary.map { ": " + $0 } ?? "."), expiresAfter: 10)
     }
 }
 

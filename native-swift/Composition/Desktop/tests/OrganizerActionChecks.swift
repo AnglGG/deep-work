@@ -65,6 +65,31 @@ import TasksDomain
     } ?? false)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
 
+    // ⌥▶ keeps what it prepared until the session starts from the panel, even across a calendar refresh.
+    column.onStart(call, nil, true)
+    fixture.app.refreshCalendar()
+    try check("⌥▶ on a task opens the panel with its title and minutes, without starting", fixture.runtime.sessions.snapshot().active == nil
+        && shell.destination == .session && fixture.app.session.objective.stringValue == "Llamar al gestor")
+    fixture.app.session.beginSession()
+    let optioned = fixture.runtime.sessions.snapshot().active
+    try check("Starting after ⌥▶ on a task keeps its minutes and links the session to the task", optioned.map {
+        $0.objective == "Llamar al gestor" && $0.targetMs == 30 * 60000 && organizer.state.sessionTasks[$0.id] == call } ?? false
+        && organizer.pendingStart == nil)
+    try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+    shell.navigate(.calendar)
+    let planned = try fixture.runtime.calendar.create(title: "Revisar presupuesto", start: CalendarDates.text(fixture.at(16)), end: CalendarDates.text(fixture.at(16, 50)),
+        kind: "deep", url: OrganizerPlan.blockURL(taskID: budget))
+    organizer.render()
+    planner.onOpenSession(planned.eventID)
+    fixture.app.refreshCalendar()
+    fixture.app.session.beginSession()
+    let fromPrepared = fixture.runtime.sessions.snapshot().active
+    try check("Starting after ⌥▶ on a task's block keeps the block's plan and the task link", fromPrepared.map {
+        $0.targetMs == 50 * 60000 && $0.calendarSync?.values["plannedEvent"] != nil && organizer.state.sessionTasks[$0.id] == budget } ?? false)
+    try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+    fixture.service.events.removeAll { $0.eventID == planned.eventID }
+    shell.navigate(.calendar); organizer.render()
+
     // Complete → one engine write to the origin, with undo through the engine.
     column.onComplete(budget)
     spin { fixture.source.items["t2"]?.completed == true && organizer.tasks.item(id: budget)?.completed == true }

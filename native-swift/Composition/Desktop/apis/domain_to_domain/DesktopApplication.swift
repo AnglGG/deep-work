@@ -92,6 +92,7 @@ import Progress
         openCalendarSettings = { [weak shell] in shell?.showCalendarSettings() }
         notices.host = shell
         organizer?.shell = shell; organizer?.session = session
+        organizer?.onPreparationChange = { [weak self] in self?.refreshCalendar() }
         if let organizer {
             shell.settingsTitle = "Ajustes…"
             shell.onCommandK = { [weak organizer] in organizer?.openCapture() }

@@ -42,7 +42,20 @@ enum OrganizerPlan {
         return text.range(of: "meet\\.google\\.com|zoom\\.us|teams\\.", options: [.regularExpression, .caseInsensitive]) == nil
     }
 
-    struct Session { var id: String; var blockID: String?; var taskID: String?; var start: Date; var end: Date; var kind: String; var title: String; var elapsed: TimeInterval; var plan: DateInterval? }
+    /// `worked` are the ledger's effective segments (pauses and deleted segments left out); `start`–`end` is the
+    /// whole span the planner draws.
+    struct Session { var id: String; var blockID: String?; var taskID: String?; var start: Date; var end: Date; var kind: String; var title: String; var elapsed: TimeInterval; var plan: DateInterval?; var worked: [DateInterval] }
+
+    /// Effective worked intervals of a record: its live segments, the running one up to now. A record without
+    /// segments (older ledgers) counts its whole span.
+    static func worked(_ record: SessionRecord, start: Date, end: Date, now: Date) -> [DateInterval] {
+        guard let segments = record.segments, !segments.isEmpty else { return [DateInterval(start: start, end: end)] }
+        return segments.compactMap { segment in
+            guard segment.removed != true, let from = CalendarDates.parse(segment.start) else { return nil }
+            let until = segment.end.flatMap(CalendarDates.parse) ?? (record.phase == "running" ? now : from.addingTimeInterval(segment.elapsedMs / 1000))
+            return until > from ? DateInterval(start: from, end: until) : nil
+        }
+    }
 
     static func sessions(_ reading: OrganizerReading, now: Date, blockIDs: [String: String]) -> [Session] {
         reading.records.compactMap { record in
@@ -50,6 +63,7 @@ enum OrganizerPlan {
             let running = record.endedAt == nil && ["running", "paused"].contains(record.phase)
             let end = running ? now : (record.endedAt ?? record.checkpointAt).flatMap(CalendarDates.parse) ?? start
             guard end > start else { return nil }
+            let worked = worked(record, start: start, end: end, now: now)
             var blockID: String?, plan: DateInterval?
             if let raw = record.calendarSync?.values["plannedEvent"], let data = try? JSONEncoder().encode(raw),
                let event = try? JSONDecoder().decode(CalendarEvent.self, from: data) {
@@ -57,7 +71,8 @@ enum OrganizerPlan {
                 if let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > start { plan = DateInterval(start: start, end: end) }
             }
             return Session(id: record.id, blockID: blockID, taskID: reading.sessionTasks[record.id], start: start, end: end,
-                kind: record.kind, title: record.objective, elapsed: running ? end.timeIntervalSince(start) : record.elapsedMs / 1000, plan: plan)
+                kind: record.kind, title: record.objective, elapsed: running ? worked.reduce(0) { $0 + $1.duration } : record.elapsedMs / 1000,
+                plan: plan, worked: worked)
         }
     }
 
@@ -80,7 +95,8 @@ enum OrganizerPlan {
             }
         }
         let sessions = sessions(reading, now: now, blockIDs: planKeys)
-        let attribution = UsageAttribution(sessions: sessions.map { UsageSession(id: $0.id, blockID: $0.blockID, start: $0.start, end: $0.end) },
+        let attribution = UsageAttribution(sessions: sessions.flatMap { session in
+                session.worked.map { UsageSession(id: session.id, blockID: session.blockID, start: $0.start, end: $0.end) } },
             blocks: blocks, intervals: reading.usage)
         let usage = Dictionary(attribution.blocks.map { ($0.blockID, $0) }, uniquingKeysWith: { a, _ in a })
         let blockIDs = Set(blocks.map(\.id))
@@ -102,7 +118,8 @@ enum OrganizerPlan {
         }
         for session in sessions where session.blockID.map({ !blockIDs.contains($0) }) ?? true {
             let span = DateInterval(start: session.start, end: session.end)
-            let phone = clip(iphone, span), phoneSeconds = phone.reduce(0) { $0 + $1.duration }
+            // Phone time counts only inside worked segments; pauses are not the session's.
+            let phone = clip(iphone, span), phoneSeconds = session.worked.flatMap { clip(iphone, $0) }.reduce(0) { $0 + $1.duration }
             let task = session.taskID.flatMap { tasks[$0] }
             items.append(PlannerItem(id: "session:" + session.id, kind: .session, title: task?.title ?? session.title,
                 start: session.start, end: session.end, depth: session.kind == "shallow" ? .shallow : .deep, session: span,
@@ -148,8 +165,9 @@ enum OrganizerPlan {
 
 enum OrganizerText {
     /// Origin named with text, as the task column names it.
-    static func source(_ task: TaskItem) -> String {
-        switch task.origin {
+    static func source(_ task: TaskItem) -> String { source(origin: task.origin) }
+    static func source(origin: TaskOrigin) -> String {
+        switch origin {
         case .todoist: "Todoist"
         case let .notion(workspace, _):
             ["personal", ""].contains(workspace.lowercased()) ? "Notion"
