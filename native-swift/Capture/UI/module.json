@@ -1,0 +1,29 @@
+{
+  "name": "CaptureUI",
+  "owner": "capture",
+  "state": "presentation of the ⌘K panel (field text and selected row) and the ⌥Space hot key registration",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "verification"
+  ],
+  "dependencies": [
+    "CaptureDomain",
+    "RoutinesDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit",
+    "Carbon"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-capture-ui",
+    "harness": "native-swift/Capture/UI/tests",
+    "runner": "module",
+    "visual": true,
+    "dependencies": []
+  }
+}

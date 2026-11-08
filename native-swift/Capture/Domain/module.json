@@ -1,0 +1,27 @@
+{
+  "name": "CaptureDomain",
+  "owner": "capture",
+  "state": "none: pure parsing of the ⌘K field and ranking of search rows",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "CaptureUI",
+    "verification"
+  ],
+  "dependencies": [
+    "RoutinesDomain"
+  ],
+  "frameworks": [
+    "Foundation"
+  ],
+  "extraSources": [],
+  "kind": "rules",
+  "impact": "local",
+  "tests": {
+    "group": "swift-capture-domain",
+    "harness": "native-swift/Capture/Domain/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}
