@@ -40,6 +40,9 @@ public struct TaskWrite: Codable, Hashable {
     public var originID: String?
     public var appliedVersion: String?
     public var sentAt: Date?
+    /// The task as read right before the update last left: a target seen after a lost answer is Deep Work's own
+    /// only if nothing else moved since.
+    public var sentFrom: TaskItem?
     public var lastError: String?
     public var undo: TaskUndoState?
     public var undoOperationID: String?

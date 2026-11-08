@@ -10,6 +10,10 @@ func recoveryChecks(_ checks: Checks, _ root: URL) async throws {
     try await undoRetryChecks(checks, root)
     try await undoVerifyChecks(checks, root)
     try await uncertainUndoChecks(checks, root)
+    try await unconfirmedResendChecks(checks, root)
+    try await lostAnswerContinuityChecks(checks, root)
+    try await retriedUndoChecks(checks, root)
+    try await statusTargetChecks(checks, root)
 }
 
 private func unit(_ title: String, _ writes: [TaskWrite]) -> TaskWriteUnit { TaskWriteUnit(title: title, writes: writes) }
@@ -120,4 +124,61 @@ private func uncertainUndoChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Undo of an uncertain create keeps its own operation id and discards the create once found",
                      undoing?.status == .undoing && undoing?.writes[0].undoOperationID != nil
                      && h.engine.status(of: made[0].id) == .undone && h.source.remote.isEmpty)
+}
+
+private func unconfirmedResendChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "unconfirmed-resend"); h.source.idempotentCreates = false
+    h.source.applyErrors = [.uncertain("502")]
+    let create = TaskWrite(.create(title: "Notion", due: nil, origin: .todoist, parent: nil))
+    let made = await h.engine.confirm(units: [unit("Crear", [create])])
+    h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
+    let resent = await h.engine.resendUnconfirmed(unitID: made[0].id)
+    try checks.check("An unconfirmed create is not resent to an origin without idempotent creates",
+                     resent?.status == .unconfirmed && h.source.applyCalls == 1 && h.source.remote.isEmpty
+                     && resent?.writes[0].sentAt != nil && resent?.writes[0].taskID == create.taskID
+                     && resent?.writes[0].operationID == create.operationID)
+}
+
+private func lostAnswerContinuityChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "lost-answer-continuity")
+    h.source.seed("a", title: "A"); await h.engine.refresh()
+    // The rename reaches the origin, its answer is lost, and then the date changes elsewhere.
+    h.source.lostResponses = [.network("lost")]
+    h.source.beforeApply = { h.source.readErrors = offline }
+    let rename = await h.engine.confirm(units: [unit("B", [TaskWrite(.setTitle("B"), taskID: h.local("a").id)])])
+    h.source.edit("a") { $0.due = TaskDue(date: "2026-11-12") }
+    let refused = await h.engine.undo(unitID: rename[0].id)
+    try checks.check("A lost answer followed by an outside edit is not adopted as Deep Work's version",
+                     refused?.status == .undoConflict && refused?.writes[0].changedOutside == true
+                     && h.source.remote["a"]!.title == "B" && h.source.remote["a"]!.due == TaskDue(date: "2026-11-12"))
+}
+
+private func retriedUndoChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "retried-undo")
+    let create = TaskWrite(.create(title: "nueva", due: nil, origin: .todoist, parent: nil))
+    let createUnit = unit("Crear", [create]); await h.engine.confirm(units: [createUnit])
+    let created = h.engine.store.item(id: create.taskID)!.originID
+    h.source.edit(created) { $0.title = "nueva (móvil)" }
+    let first = await h.engine.undo(unitID: createUnit.id)
+    let move = unit("Mover", [TaskWrite(.setDue(TaskDue(date: "2026-11-12")), taskID: create.taskID)])
+    await h.engine.confirm(units: [move]); await h.engine.undo(unitID: move.id)
+    let retried = await h.engine.undo(unitID: createUnit.id)
+    try checks.check("A retried undo stays refused after an outside edit seen while its first undo was in conflict",
+                     first?.status == .undoConflict && retried?.status == .undoConflict
+                     && h.source.remote[created]?.title == "nueva (móvil)")
+}
+
+private func statusTargetChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "status-target")
+    h.source.seed("a", title: "a", labels: [TaskLabels.waiting]); h.source.edit("a") { $0.status = "Esperando" }
+    await h.engine.refresh()
+    // Confirmed while «Esperando»; the read before the send fails, and the status moves to «Algún día» elsewhere.
+    h.source.readErrors = offline
+    let clear = await h.engine.confirm(units: [unit("Quitar", [TaskWrite(.setLabel(TaskLabels.waiting, add: false), taskID: h.local("a").id)])])
+    h.source.edit("a") { $0.status = "Algún día"; $0.labels = [TaskLabels.someday] }
+    await h.engine.resume()
+    await h.engine.undo(unitID: clear[0].id)
+    try checks.check("A status reached elsewhere is a conflict, not a write of Deep Work that undo would revert",
+                     h.engine.status(of: clear[0].id) == .conflict && h.source.remote["a"]!.status == "Algún día"
+                     && h.source.applyCalls == 0)
 }

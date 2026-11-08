@@ -88,6 +88,10 @@ public final class TaskSyncEngine {
     public func resendUnconfirmed(unitID: String) async -> TaskWriteUnit? {
         guard let unitIndex = index(of: unitID) else { return nil }
         for index in store.units[unitIndex].writes.indices where store.units[unitIndex].writes[index].state == .unconfirmed {
+            // An origin without idempotent creates (Notion) may already hold it: a second POST could duplicate it, so
+            // it stays «sin confirmar», with its id and send evidence, for Ángel to resolve by hand.
+            guard let origin = writeOrigin(store.units[unitIndex].writes[index]),
+                  source(for: origin)?.idempotentCreates == true else { continue }
             store.units[unitIndex].writes[index].state = .pending
             store.units[unitIndex].writes[index].sentAt = nil
         }
@@ -153,7 +157,16 @@ public final class TaskSyncEngine {
         let merged = store.merge(current)
         let value = write.change.value(of: merged)
         if value == write.change.target {
-            if write.sentAt == nil { noteOutsideEdit(merged) }
+            if write.sentAt == nil {
+                noteOutsideEdit(merged)
+                // Moved since confirmation with nothing sent: reached elsewhere, maybe through another state (Notion
+                // «Esperando» → «Algún día»). Not Deep Work's transition, so nothing of it is undone.
+                if observed(write.change, merged) != write.before { update(unitID, index) { $0.state = .conflict(value) }; return .stop }
+            } else if !sentContinuously(write, merged) {
+                // The answer was lost and something else moved since the send: the version is not provably ours.
+                noteOutsideEdit(merged)
+                update(unitID, index) { $0.state = .applied; $0.changedOutside = true }; return .done
+            }
             store.ownVersions[merged.id] = merged.version
             update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }; return .done
         }
@@ -172,7 +185,8 @@ public final class TaskSyncEngine {
         for unit in store.units.indices {
             for index in store.units[unit].writes.indices {
                 let write = store.units[unit].writes[index]
-                guard write.taskID == item.id, write.state == .applied, write.undo == nil else { continue }
+                // Includes writes whose undo failed or ended in conflict: a retried undo must still refuse.
+                guard write.taskID == item.id, write.state == .applied, write.undo != .undone else { continue }
                 store.units[unit].writes[index].changedOutside = true
             }
         }
@@ -200,7 +214,10 @@ public final class TaskSyncEngine {
             if attempt == 1, write.isCreate, write.sentAt != nil, !source.idempotentCreates {
                 update(unitID, index) { $0.state = .uncertain }; return false
             }
-            update(unitID, index) { if $0.sentAt == nil { $0.sentAt = self.now() } }
+            update(unitID, index) {
+                if $0.sentAt == nil { $0.sentAt = self.now() }
+                if !$0.isCreate { $0.sentFrom = request.current }
+            }
             // The operation id must be on disk before the request leaves; nothing leaves if it is not.
             guard persistError == nil else {
                 if write.sentAt == nil { store.units[self.index(of: unitID)!].writes[index].sentAt = nil }
@@ -258,6 +275,12 @@ public final class TaskSyncEngine {
         } else {
             update(unitID, index) { $0.state = .conflict(value); $0.originID = originID }
         }
+    }
+
+    /// Nothing but the written field moved since the read right before the send.
+    func sentContinuously(_ write: TaskWrite, _ item: TaskItem) -> Bool {
+        guard let from = write.sentFrom else { return false }
+        return sameFields(item, write.change.applied(to: from), except: field(write.change, from))
     }
 
     func sameFields(_ lhs: TaskItem, _ rhs: TaskItem, except field: String) -> Bool {
@@ -397,6 +420,11 @@ public final class TaskSyncEngine {
         let merged = store.merge(current)
         guard write.change.value(of: merged) == write.change.target else {
             update(unitID, index) { $0.state = .cancelled; $0.undo = .undone }; return
+        }
+        guard sentContinuously(write, merged) else {
+            // Another field moved since the send: the target may be ours, but the version is not; nothing is reverted.
+            noteOutsideEdit(merged)
+            update(unitID, index) { $0.state = .applied; $0.changedOutside = true; $0.undo = .conflict }; return
         }
         store.ownVersions[merged.id] = merged.version
         update(unitID, index) { $0.state = .applied; $0.appliedVersion = merged.version }
