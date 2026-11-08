@@ -12,6 +12,9 @@ public final class ProposalList: NSView {
     public private(set) var proposal: Proposal?
     public private(set) var checked: Set<String> = []
     public private(set) var pendingChecked: Set<String> = []
+    /// What the last «Guardar» or «Pasar a mañana» handed over (proposal ids and pending task ids): results
+    /// are shown only for these.
+    public private(set) var sent: Set<String> = []
     public var saving: ProposalSaving = .editing { didSet { rebuild() } }
     /// Width the rows are built for; the composition or the composer sets it.
     public var width: CGFloat = 360 { didSet { if width != oldValue { rebuild() } } }
@@ -44,6 +47,7 @@ public final class ProposalList: NSView {
         self.wording = wording
         checked = Set(visibleItems.map(\.id))
         pendingChecked = context.flow == .closeDay ? Set(wording.pending(proposal).filter(\.checked).map(\.id)) : []
+        sent = []
         saving = .editing
     }
 
@@ -89,15 +93,20 @@ public final class ProposalList: NSView {
         rebuild()
     }
 
+    /// «Guardar» sends the ticked changes together with the folded changes of the ticked pending tasks, so a
+    /// change never leaves without the requirements it was validated with.
     func save() {
         guard canSave else { return }
-        onSave(visibleItems.filter { checked.contains($0.id) })
+        let folded = foldedItems
+        let batch = visibleItems.filter { checked.contains($0.id) } + moving.compactMap { folded[$0] }
+        sent = Set(batch.map(\.id)).union(moving)
+        onSave(batch)
     }
     /// Ticked pending tasks, in list order.
     var moving: [String] { pending.map(\.id).filter(pendingChecked.contains) }
     /// The first ticked pending task whose folded change is blocked, with why.
     var moveBlock: (item: ProposalItem, reason: String)? {
-        let folded = foldedItems, blocked = blocked
+        let folded = foldedItems, blocked = proposal?.blocked(checked: Set(moving.compactMap { folded[$0]?.id })) ?? [:]
         for id in moving { if let item = folded[id], let reason = blocked[item.id] { return (item, reason) } }
         return nil
     }
@@ -109,6 +118,7 @@ public final class ProposalList: NSView {
     }
     func moveToTomorrow() {
         guard canMove else { return }
+        sent = Set(moving)
         onMoveToTomorrow(moving)
     }
 
@@ -179,7 +189,7 @@ public final class ProposalList: NSView {
             lines += wording.targets(item).map { target($0, width: inner) }
             if let reason { lines.append(text(reason, inner, size: 11.5, weight: .medium)) }
             if saved {
-                let line = checked.contains(item.id) ? status(results[item.id]) : ("No se guarda", AssistantStyle.muted)
+                let line = sent.contains(item.id) ? status(results[item.id]) : ("No se guarda", AssistantStyle.muted)
                 lines.append(text(line.0, inner, size: 11.5, weight: .medium, color: line.1))
             }
             let body = stack([check, stack(lines, spacing: 4)], vertical: false, spacing: 6, alignment: .top)
@@ -227,8 +237,8 @@ public final class ProposalList: NSView {
                 lines += wording?.targets(item).map { target($0, width: inner) } ?? []
                 if let reason = blocked[item.id] { lines.append(text(reason, inner, size: 11.5, weight: .medium)) }
             }
-            if saved, ticked {
-                let line = status(results[task.id])
+            if saved, sent.contains(task.id) {
+                let line = status(results[task.id] ?? folded[task.id].flatMap { results[$0.id] })
                 lines.append(text(line.0, inner, size: 11.5, weight: .medium, color: line.1))
             }
             rows.append(stack([check, stack(lines, spacing: 2)], vertical: false, spacing: 6, alignment: .top))
@@ -276,9 +286,10 @@ public final class ProposalList: NSView {
                 rows.append(stack([discard, save], vertical: false, spacing: 8))
             }
         case .saved(let results):
-            let saved = visibleItems.map(\.id).filter(checked.contains) + moving
+            let folded = foldedItems
+            let saved = visibleItems.map(\.id).filter(sent.contains) + pending.map(\.id).filter(sent.contains)
             let applied = saved.filter { id in
-                switch results[id] { case .applied, .cannotUndo, nil: return true; default: return false }
+                switch results[id] ?? folded[id].flatMap({ results[$0.id] }) { case .applied, .cannotUndo, nil: return true; default: return false }
             }.count
             let whole = applied == saved.count
             rows.append(text(whole ? "Guardado · Se puede deshacer" : "Guardado a medias: \(applied) de \(saved.count)",

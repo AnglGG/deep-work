@@ -27,12 +27,12 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         try list(.organizeTomorrow, tomorrowReply, "tomorrow")
         try list(.organizeTomorrow, tomorrowReply, "tomorrow-blocked") { $0.setChecked("p1", false) }
         try list(.replan, replanReply, "replan-partial") {
-            $0.saving = .saved(["p1": .failed("Google no responde (sin conexión)"), "p2": .waiting(on: "p1"),
+            $0.save(); $0.saving = .saved(["p1": .failed("Google no responde (sin conexión)"), "p2": .waiting(on: "p1"),
                                 "p3": .cannotUndo(origin: "Todoist"), "p4": .applied])
         }
         try list(.closeDay, closeReply, "close")
         try list(.closeDay, chainedCloseReply, "close-blocked") { $0.setPending("t-compra", false) }
-        try list(.closeDay, foldedCloseReply, "close-saved") { $0.saving = .saved(["t-compra": .failed("Todoist no responde")]) }
+        try list(.closeDay, foldedCloseReply, "close-saved") { $0.moveToTomorrow(); $0.saving = .saved(["t-compra": .failed("Todoist no responde")]) }
         try list(.inbox, inboxReply, "inbox")
 
         func composer(_ tag: String, _ prepare: (AIComposer) -> Void) throws {

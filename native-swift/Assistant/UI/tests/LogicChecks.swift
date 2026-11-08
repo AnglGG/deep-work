@@ -106,6 +106,7 @@ func listChecks(_ checks: Checks) throws {
     let replan = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
     replan.onUndo = { undone += 1 }
     replan.show(replanReply.proposal, context: context(.replan), places: places)
+    replan.save()
     replan.saving = .saved(["p1": .failed("Google no responde (sin conexión)"), "p2": .waiting(on: "p1"),
                             "p3": .cannotUndo(origin: "Todoist"), "p4": .applied])
     try checks.expect("half-saved list reports counts, errors, waits and lost undo",
@@ -159,7 +160,18 @@ func listChecks(_ checks: Checks) throws {
     chain.checks["pending:t-compra"]!.performClick(nil)
     chain.buttons["tomorrow"]!.performClick(nil); chain.buttons["save"]!.performClick(nil)
     try checks.expect("once the requirement is ticked again both actions go through",
-                      chainMoved == [["t-correo", "t-compra"]] && chainSaved == [["p3"]], String(describing: chainMoved))
+                      chainMoved == [["t-correo", "t-compra"]] && chainSaved.count == 1 && chainSaved[0].first == "p3"
+                        && Set(chainSaved[0]).isSuperset(of: chain.foldedItems.values.map(\.id)), String(describing: chainSaved))
+
+    // «Guardar» sends a change with the folded requirements it was validated with; results cover only what was sent.
+    let sentOnly = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
+    sentOnly.show(closeReply.proposal, context: context(.closeDay), places: places)
+    sentOnly.moveToTomorrow()
+    sentOnly.saving = .saved(["t-compra": .failed("error")])
+    try checks.expect("after only «Pasar a mañana» the visible changes are not reported as saved",
+                      sentOnly.texts.contains("No se guarda") && !sentOnly.texts.contains("Guardado")
+                        && sentOnly.texts.contains { $0.hasPrefix("Guardado a medias: ") && $0.hasSuffix(" de \(sentOnly.pending.filter { sentOnly.sent.contains($0.id) }.count)") },
+                      sentOnly.texts.joined(separator: " | "))
 
     // S2: a Cierre with only folded changes still locks, reports and undoes.
     let only = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
@@ -175,11 +187,12 @@ func listChecks(_ checks: Checks) throws {
     try checks.expect("while saving the pending list cannot be ticked or sent again",
                       onlyMoved == 0 && only.pendingChecked == ["t-compra"] && !only.checks["pending:t-compra"]!.isEnabled
                         && !only.buttons["tomorrow"]!.isEnabled)
+    only.saving = .editing; only.moveToTomorrow()
     only.saving = .saved(["t-compra": .failed("Todoist no responde")])
     only.buttons["tomorrow"]!.performClick(nil)
     only.buttons["undo"]?.performClick(nil)
     try checks.expect("after saving only folded changes the list reports the error and offers Deshacer",
-                      onlyMoved == 0 && onlyUndone == 1 && only.texts.contains("Guardado a medias: 0 de 1")
+                      onlyMoved == 1 && onlyUndone == 1 && only.texts.contains("Guardado a medias: 0 de 1")
                         && only.texts.contains("Error: Todoist no responde"), only.texts.joined(separator: " | "))
 }
 
