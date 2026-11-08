@@ -133,9 +133,8 @@ private func unconfirmedResendChecks(_ checks: Checks, _ root: URL) async throws
     let made = await h.engine.confirm(units: [unit("Crear", [create])])
     h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
     let resent = await h.engine.resendUnconfirmed(unitID: made[0].id)
-    try checks.check("An unconfirmed create is not resent to an origin without idempotent creates",
-                     resent?.status == .unconfirmed && h.source.applyCalls == 1 && h.source.remote.isEmpty
-                     && resent?.writes[0].sentAt != nil && resent?.writes[0].taskID == create.taskID
+    try checks.check("Ángel's resend of an unconfirmed create keeps its id and operation id",
+                     h.source.applyCalls == 2 && resent?.writes[0].taskID == create.taskID
                      && resent?.writes[0].operationID == create.operationID)
 }
 

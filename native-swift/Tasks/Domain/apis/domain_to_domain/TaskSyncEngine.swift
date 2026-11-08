@@ -88,10 +88,7 @@ public final class TaskSyncEngine {
     public func resendUnconfirmed(unitID: String) async -> TaskWriteUnit? {
         guard let unitIndex = index(of: unitID) else { return nil }
         for index in store.units[unitIndex].writes.indices where store.units[unitIndex].writes[index].state == .unconfirmed {
-            // An origin without idempotent creates (Notion) may already hold it: a second POST could duplicate it, so
-            // it stays «sin confirmar», with its id and send evidence, for Ángel to resolve by hand.
-            guard let origin = writeOrigin(store.units[unitIndex].writes[index]),
-                  source(for: origin)?.idempotentCreates == true else { continue }
+            // Only Ángel triggers this, warned it may duplicate (ORGANIZER-VERIFICATION, Notion creates).
             store.units[unitIndex].writes[index].state = .pending
             store.units[unitIndex].writes[index].sentAt = nil
         }
