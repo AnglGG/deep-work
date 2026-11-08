@@ -3,6 +3,8 @@ import Foundation
 public struct ProposalItem: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
         case moveBlock, createBlock, deleteOwnBlock, setDue, setLabel, split, complete
+        /// A new task in its origin (MCP proposals); never proposed for an existing task.
+        case createTask
     }
     public enum Label: String, Sendable { case someday = "algun-dia", waiting = "esperando" }
     public struct Part: Equatable, Sendable { public let title: String, minutes: Int }
@@ -14,6 +16,10 @@ public struct ProposalItem: Equatable, Sendable {
     public let due: String?
     public let label: Label?
     public let into: [Part]
+    /// Title of a new task, or of a block without a task.
+    public let title: String?
+    /// Estimate of a new task.
+    public let minutes: Int?
     public let dependsOn: [String]
     /// What changes, in Ángel's words.
     public let summary: String
@@ -147,12 +153,14 @@ public enum ProposalParser {
     struct Invalid: Error { let reason: String }
 
     static let fields: Set<String> = ["id", "kind", "taskID", "blockID", "start", "end", "due", "label", "into",
-                                      "dependsOn", "summary", "destination"]
+                                      "title", "minutes", "dependsOn", "summary", "destination"]
     static let required: [ProposalItem.Kind: Set<String>] = [
-        .moveBlock: ["blockID", "start", "end"], .createBlock: ["taskID", "start", "end"],
+        .moveBlock: ["blockID", "start", "end"], .createBlock: ["start", "end"],
         .deleteOwnBlock: ["blockID"], .setDue: ["taskID", "due"], .setLabel: ["taskID", "label"],
-        .split: ["taskID", "into"], .complete: ["taskID"]]
-    static let optional: [ProposalItem.Kind: Set<String>] = [.moveBlock: ["taskID"], .deleteOwnBlock: ["taskID"]]
+        .split: ["taskID", "into"], .complete: ["taskID"], .createTask: ["title"]]
+    /// A block names its task, or has its own title when it has none.
+    static let optional: [ProposalItem.Kind: Set<String>] = [.moveBlock: ["taskID"], .deleteOwnBlock: ["taskID"],
+                                                             .createBlock: ["taskID", "title"], .createTask: ["due", "minutes"]]
 
     /// Reads one item field by field; null counts as absent, any other unexpected shape rejects the item.
     struct Fields {
@@ -198,11 +206,16 @@ public enum ProposalParser {
             return label
         }
         let parts = fields.present.contains("into") ? try parts(object["into"]) : []
+        let title = try fields.text("title")
+        if kind == .createBlock, (title == nil) == !fields.present.contains("taskID") {
+            throw Invalid(reason: "un bloque nuevo lleva su tarea o su título")
+        }
+        let minutes = try fields.present.contains("minutes") ? positive(object["minutes"]) : nil
         guard !fields.present.contains("dependsOn") || object["dependsOn"] is [String] else {
             throw Invalid(reason: "dependencias no válidas")
         }
         return ProposalItem(id: id, kind: kind, taskID: try fields.text("taskID"), blockID: try fields.text("blockID"),
-                            start: start, end: end, due: due, label: label, into: parts,
+                            start: start, end: end, due: due, label: label, into: parts, title: title, minutes: minutes,
                             dependsOn: object["dependsOn"] as? [String] ?? [], summary: summary,
                             destination: destination)
     }
@@ -214,6 +227,12 @@ public enum ProposalParser {
             throw Invalid(reason: "la IA no borra ni archiva tareas")
         }
         throw Invalid(reason: "tipo de cambio no permitido")
+    }
+
+    static func positive(_ value: Any?) throws -> Int {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let minutes = Int(exactly: number.doubleValue), minutes > 0 else { throw Invalid(reason: "minutos no válidos") }
+        return minutes
     }
 
     static func parts(_ value: Any?) throws -> [ProposalItem.Part] {

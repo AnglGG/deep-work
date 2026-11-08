@@ -150,8 +150,15 @@ struct ProposalWording {
         case .createBlock:
             add(origin: nil)
             if let start = item.start, let end = item.end {
-                result.append(google(places.newBlocks, "crea un bloque " + dated(start, end)))
+                let title = item.taskID == nil ? item.title.map { " «" + $0 + "» sin tarea" } ?? "" : ""
+                result.append(google(places.newBlocks, "crea un bloque" + title + " " + dated(start, end)))
             }
+        case .createTask:
+            let when = item.due.map { ", día " + day(text: $0) } ?? ""
+            let estimate = item.minutes.map { ", \($0) min" } ?? ""
+            result.append(ProposalTarget(place: item.destination, color: AssistantStyle.origin(item.destination),
+                change: "crea la tarea «" + (item.title ?? "") + "»" + when + estimate))
+            result.append(google(nil, nil))
         case .deleteOwnBlock:
             add(origin: nil)
             let when = block.flatMap(interval).map { " de " + dated($0.0, $0.1) } ?? ""
