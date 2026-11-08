@@ -135,6 +135,15 @@ cronómetro, pausa, undo/reanudación, fallo de escritura, Reduce Motion y notch
 deshabilitado, caducidad sin interacción y no resurrección del registro terminado.
 No se solicitan permisos EventKit reales ni se abren Ajustes del Sistema.
 
+Organizador (`Composition/Desktop/tests/Organizer*Checks.swift`, modo
+`--organizer-only` del harness): ventana compuesta, acciones de tareas y planificador,
+IA/propuestas y `OrganizerDayChecks` (⌘K, «Marcar hecha» tras la sesión, «Cerrar el
+día» con reloj inyectado y cambio de hora, MCP `readDay`/propuestas, «Ajustes» y
+organizer.json ausente/por defecto/no válido). Todo con fakes (`OrganizerFixtures`):
+sin red, llavero ni servidor real; las ventanas siguen ocultas. PNG revisados:
+`organizer-closeday-{normal,compact}-{light,dark}.png` y
+`organizer-settings-{light,dark}.png`; Shell añade `notch-notice.png`.
+
 ## Guardas y pruebas de comportamiento
 
 Los harnesses pertenecen a su módulo y prueban resultados y contratos, sin exigir

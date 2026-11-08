@@ -10,6 +10,8 @@ extension CalendarController {
         agenda = query(CalendarRange(start: today.start, end: Calendar.current.date(byAdding: .day, value: 2, to: today.start)!))
     }
     public func refreshSchedule() { schedule = query(range) }
+    /// Visible calendars' events of any range (the organizer's planner and review), without moving `range`.
+    public func events(in range: CalendarRange) -> CalendarQuery { query(range) }
     func query(_ range: CalendarRange) -> CalendarQuery {
         var result = CalendarQuery()
         guard settings.enabled else { return result }

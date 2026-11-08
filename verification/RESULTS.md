@@ -6671,3 +6671,40 @@ Commit `4cbfffb` sobre `df17b9d` (`motion-premium`). Si T3 Code (`com.t3tools.t3
 sol-loop: 2 rondas gpt-6.1-sol (alto); S1 [blocker] suspensión sumaba 60 s → corregido con test de regresión; APPROVE.
 Rápida `--base df17b9d --quick` `20261107-135137-337117-de9f39dd` (1416 comprobaciones); revisión `build/reviews/t3-work-nudge.json` con `notch-nudge.png`; entrega por impacto `20261107-135324-421142-b95c79ac` (7975 comprobaciones, `deliveryReady: true`).
 Build incremental firmado Apple Development FYT3CY62ZP, strict/deep válido. Ángel cerró la app; `build/t3-nudge-install/swap.py` rc0 (renamex_np RENAME_SWAP): contenido = candidata, firma válida, estado personal idéntico, sin reabrir. Backup: `~/Applications/Deep Work Backups/20261107T140958Z-cacd9376/Deep Work.app`. Pendiente: verlo en el notch real.
+
+
+## Organizer integration — review fixes r2 (09/11/2026)
+
+Responsable: GPT Sol, implementación directa sin subagentes. Inicio UTC:
+2026-11-08T23:03:36Z. Rama `t3/deep-work-app-integration`, base `6cfa0b3`.
+Alcance exclusivo S1/S9: los cambios de día enlazan sus recibos de Google a la
+unidad del origen y reconcilian un rechazo/conflicto posterior; una recuperación
+parcial conserva solo pasos todavía aplicados para no duplicar al deshacer.
+Al vencer los cinco minutos de descanso se limpia el plazo y su presentación,
+se detiene el pulso si no tiene otra demanda y la sesión sigue pausada.
+S6/S8/S11 fuera de alcance. Sin servicios reales, instalación ni interfaz visible.
+
+- `zsh scripts/verify.sh swift-desktop swift-shell`: rc0, run
+  `20261108-230526-005437-b2e1276c`, 1333 checks, 129.95 s
+  (Desktop 979/128.77 s; Shell 354/38.72 s).
+- Prueba contrafactual con las tres fuentes de producto de HEAD y los tests nuevos:
+  misma orden, rc1 esperado, run `20261108-230747-105771-de3bfbc6`, 101.00 s.
+  Shell falla en «An elapsed break clears its deadline and pulse while leaving the
+  session paused with resume available»; Desktop falla en «A later rejected origin
+  write restores each recoverable block». Se restauraron las correcciones completas
+  antes de la siguiente pasada; ningún cambio de producto durante las ejecuciones.
+- Cierre `zsh scripts/check.sh --quick`: rc0, run
+  `20261108-230937-908666-76e0b125`, 1576 checks, 179.89 s
+  (unit 243/47.65 s; Shell 354/37.91 s; Desktop 979/130.97 s).
+  Esta es evidencia de feedback; el coordinador ejecutará la puerta sin flags.
+- Diff revisado y `git diff --check` limpio. PNG inspeccionados en el primer run:
+  `swift-desktop/organizer/ai/organizer-ai-normal-light.png` y
+  `swift-desktop/organizer/ai/organizer-ai-compact-dark.png`; sin cambios de diseño.
+  Se conservan los tres runs de esta ronda y las evidencias anteriores del coordinador;
+  no se ha limpiado evidencia ajena ni las rutas excluidas.
+- Primer recorrido nuevo: origen sin conexión → rechazo tardío → recuperación
+  parcial de dos bloques → Deshacer restaura solo el pendiente, sin duplicados.
+  La repetición contrafactual demuestra regresiones; la final acredita fuentes
+  restauradas. Sin retrabajo tras entrega dentro de esta ronda. Los tiempos de grupos
+  concurrentes no se suman como duración de implementación.
+- Medidor solicitado: `/Users/angelgallegogueto/.t3/usage-audits/deep-work-integration-fixes-r2.json`.

@@ -30,5 +30,6 @@ extension DesktopApplication {
         runtime.calendar.refresh()
         refreshCalendar(); refresh()
         shell.start()
+        if let organizer { Task { await organizer.start() } }
     }
 }

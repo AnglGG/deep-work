@@ -20,7 +20,20 @@
     "AppShell",
     "Infrastructure",
     "SoundAdapter",
-    "CalendarAdapter"
+    "CalendarAdapter",
+    "TasksDomain",
+    "TasksUI",
+    "PlannerUI",
+    "RoutinesDomain",
+    "ActivityDomain",
+    "AssistantDomain",
+    "AssistantUI",
+    "CaptureDomain",
+    "CaptureUI",
+    "DeepWorkMCP",
+    "TasksAdapter",
+    "ActivityAdapter",
+    "AssistantAdapter"
   ],
   "frameworks": [
     "Foundation",

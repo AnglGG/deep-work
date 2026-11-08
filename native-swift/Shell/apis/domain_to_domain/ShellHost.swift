@@ -17,12 +17,17 @@ public final class ShellHost: NSObject, ShellOutput {
     var lastRender = -Double.infinity
     var noticeDeadline: Double?
     var undoAction: (() throws -> Void)?
+    /// False while the notice button runs another action (`offer`): ⌘Z never runs it.
+    var noticeUndoes = true
     var running = false
     var calendarPopover: NSPopover?
     var completionDeadline: Double?
     var completionID: String?
     var dailyTotals = ShellDailyTotals()
     var pulsing = false
+    /// End of the current «Descanso» (clock ms); nil when not on a break.
+    var restUntil: Double?
+    public static let restMinutes = 5
     public var soundPresentation = ShellSoundPresentation() { didSet {
         for surface in surfaces { (surface as? any ShellSoundSurface)?.updateSound(soundPresentation) }
     } }
@@ -44,6 +49,16 @@ public final class ShellHost: NSObject, ShellOutput {
     public var notchEnabled: () -> Bool = { true }
     public var toggleNotch: () -> Void = {}
     public var objective: () -> String = { "" }
+    /// ⌘K, when a content offers a command panel (the organizer's capture). nil leaves the key unhandled.
+    public var onCommandK: (() -> Void)?
+    /// Title of the menu item that opens `slots.calendarSettings`.
+    public var settingsTitle = "Calendario…"
+    /// The host notice shown in the notch while no session is open (close the day), if any.
+    public private(set) var notchNotice: ShellNotchNotice?
+    public func showNotchNotice(_ notice: ShellNotchNotice?) {
+        notchNotice = notice
+        for surface in surfaces { (surface as? any ShellNoticeSurface)?.showNotice(notice) }
+    }
     public init(commands: any ShellCommands, reading: any ShellReading, clock: any ShellClock,
                 appearance: any ShellAppearanceStorage, slots: ShellSlots,
                 factories: ShellAdapterFactories, action: @escaping (ShellAction) throws -> Void = { _ in }) throws {

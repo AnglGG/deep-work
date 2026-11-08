@@ -4,7 +4,8 @@ import AppKit
 ///
 /// Needs no Accessibility permission: it reads only the frontmost app's bundle ID and name and
 /// the seconds since the last input event. Idle is polled every 30 s, only while recording and
-/// awake; sleep, screen sleep, screen lock and session switches suspend the log.
+/// awake; sleep, screen sleep, screen lock and session switches suspend the log. With a `queue`, every
+/// log write runs there (the queue that also reads the log); the system values are taken on the caller.
 public final class MacUsageRecorder {
     public static let pollInterval: TimeInterval = 30
 
@@ -20,14 +21,16 @@ public final class MacUsageRecorder {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var pauses: Set<Pause> = []
     private var timer: Timer?
+    private let queue: DispatchQueue?
 
     public init(log: MacUsageLog,
                 clock: @escaping () -> Date = Date.init,
                 secondsSinceInput: @escaping () -> TimeInterval = MacUsageRecorder.systemSecondsSinceInput,
                 frontmostApp: @escaping () -> UsageApp? = MacUsageRecorder.systemFrontmostApp,
                 workspaceNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
-                systemNotifications: NotificationCenter = DistributedNotificationCenter.default()) {
-        self.log = log
+                systemNotifications: NotificationCenter = DistributedNotificationCenter.default(),
+                queue: DispatchQueue? = nil) {
+        self.log = log; self.queue = queue
         self.clock = clock
         self.secondsSinceInput = secondsSinceInput
         self.frontmostApp = frontmostApp
@@ -44,7 +47,7 @@ public final class MacUsageRecorder {
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { [unowned self] note in
             let running = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let app = running.map(Self.usageApp) ?? self.frontmostApp()
-            self.record { try self.log.frontmostChanged(app, at: $0, lastInput: $1) }
+            self.record { log, now, input in try log.frontmostChanged(app, at: now, lastInput: input) }
         }
         let pairs: [Pause: (pause: Notification.Name, resume: Notification.Name)] = [
             .sleep: (NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification),
@@ -57,8 +60,8 @@ public final class MacUsageRecorder {
             observe(center, names.pause) { [unowned self] _ in self.pause(reason) }
             observe(center, names.resume) { [unowned self] _ in self.resume(reason) }
         }
-        let now = clock()
-        attempt { try log.resume(frontmostApp(), at: now) }
+        let now = clock(), app = frontmostApp()
+        attempt { try $0.resume(app, at: now) }
         schedule()
     }
 
@@ -68,14 +71,14 @@ public final class MacUsageRecorder {
         observers = []
         timer?.invalidate()
         timer = nil
-        if pauses.isEmpty { record { try log.suspend(at: $0, lastInput: $1) } }
+        if pauses.isEmpty { record { log, now, input in try log.suspend(at: now, lastInput: input) } }
         pauses = []
     }
 
     /// One idle check now; the timer calls it every `pollInterval` seconds.
     public func poll() {
         guard isRecording, pauses.isEmpty else { return }
-        record { try log.tick(at: $0, lastInput: $1) }
+        record { log, now, input in try log.tick(at: now, lastInput: input) }
     }
 
     public static func systemSecondsSinceInput() -> TimeInterval {
@@ -93,7 +96,7 @@ public final class MacUsageRecorder {
 
     private func pause(_ reason: Pause) {
         if pauses.isEmpty {
-            record { try log.suspend(at: $0, lastInput: $1) }
+            record { log, now, input in try log.suspend(at: now, lastInput: input) }
             timer?.invalidate()
             timer = nil
         }
@@ -102,8 +105,8 @@ public final class MacUsageRecorder {
 
     private func resume(_ reason: Pause) {
         guard pauses.remove(reason) != nil, pauses.isEmpty else { return }
-        let now = clock()
-        attempt { try log.resume(frontmostApp(), at: now) }
+        let now = clock(), app = frontmostApp()
+        attempt { try $0.resume(app, at: now) }
         schedule()
     }
 
@@ -120,12 +123,21 @@ public final class MacUsageRecorder {
         observers.append((center, center.addObserver(forName: name, object: nil, queue: nil, using: handler)))
     }
 
-    private func record(_ work: (Date, Date) throws -> Void) {
-        let now = clock()
-        attempt { try work(now, now.addingTimeInterval(-max(0, secondsSinceInput()))) }
+    private func record(_ work: @escaping (MacUsageLog, Date, Date) throws -> Void) {
+        let now = clock(), input = now.addingTimeInterval(-max(0, secondsSinceInput()))
+        attempt { try work($0, now, input) }
     }
 
-    private func attempt(_ work: () throws -> Void) {
-        do { try work(); lastError = nil } catch { lastError = error }
+    private func attempt(_ work: @escaping (MacUsageLog) throws -> Void) {
+        let log = self.log
+        guard let queue else {
+            do { try work(log); lastError = nil } catch { lastError = error }
+            return
+        }
+        queue.async { [weak self] in
+            var failure: Error?
+            do { try work(log) } catch { failure = error }
+            DispatchQueue.main.async { self?.lastError = failure }
+        }
     }
 }

@@ -9,11 +9,12 @@ final class CalendarServiceFake: CalendarService {
     var permission = CalendarPermission.fullAccess
     var onChange: (CalendarChange) -> Void = { _ in }
     var events: [CalendarEvent] = [], fails = false, requests = 0
+    var rejectedCreates: Set<String> = []
     func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { requests += 1; if permission == .unknown { permission = .fullAccess }; completion(permission) }
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] { events }
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
-        if fails { throw CocoaError(.fileWriteUnknown) }
+        if fails || (expected == nil && rejectedCreates.contains(fields.title)) { throw CocoaError(.fileWriteUnknown) }
         var value = fields; value.eventID = expected?.eventID ?? UUID().uuidString
         events.removeAll { $0.eventID == value.eventID }; events.append(value); return value
     }

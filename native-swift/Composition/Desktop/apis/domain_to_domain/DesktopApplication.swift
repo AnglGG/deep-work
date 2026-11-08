@@ -20,9 +20,12 @@ import Progress
     public var systemAction: (ShellAction) throws -> Void = { _ in }
     let sessionContext: DesktopSessionContext
     public let preparation: DesktopPreparation
+    /// The organizer window content (tasks, planner, AI) when its services are given; the calendar screen otherwise.
+    let organizer: DesktopOrganizer?
     public init(runtime: NativeRuntime, clock: any SessionClock, engine: any SoundEngine,
                 factories: ShellAdapterFactories, exportDestination: (any ProgressExportDestination)? = nil,
-                importFiles: @escaping (@escaping ([URL]) -> Void) -> Void = { $0([]) }) throws {
+                importFiles: @escaping (@escaping ([URL]) -> Void) -> Void = { $0([]) },
+                organizer services: OrganizerServices? = nil) throws {
         self.runtime = runtime
         sound = try SoundController(storage: runtime.document.soundSettings(), engine: engine,
             audioControl: runtime.sessions, now: { clock.now / 1000 })
@@ -46,6 +49,20 @@ import Progress
             transparent: true, notice: { notices.show($0, undo: $1, kind: $2) })
         soundPanel = SoundPanel(controller: sound, importFiles: importFiles)
         soundPanel.externallyHosted = true
+        organizer = services.map { DesktopOrganizer(services: $0, runtime: runtime, now: { Date(timeIntervalSince1970: clock.now / 1000) }) }
+        let calendarContent: ShellContent
+        if let organizer {
+            let screen = organizer.screen
+            screen.overlay = calendar
+            screen.overlayVisible = { [weak calendar] in calendar?.isEditing ?? false }
+            calendarContent = ShellContent(view: screen, refresh: { [weak organizer] in organizer?.render() },
+                appearance: { [weak screen, weak calendar] in screen?.setDark($0); calendar?.setDark($0) },
+                pulse: { [weak screen] in screen?.refreshOverlay() },
+                needsPulse: { [weak screen, weak calendar] in (calendar?.isEditing ?? false) || screen?.overlay?.isHidden == false })
+        } else {
+            calendarContent = ShellContent(view: calendar, refresh: { [weak calendar] in calendar?.render() },
+                appearance: { [weak calendar] in calendar?.setDark($0) })
+        }
         var slots = ShellSlots(session: ShellContent(view: sessionContext, refresh: { [weak session] in session?.refresh() },
             appearance: { [weak sessionContext] in sessionContext?.appearance($0) },
             focusPrimary: { [weak session] in session?.focusPrimaryControl() },
@@ -58,16 +75,28 @@ import Progress
             },
             needsPulse: { [weak session] in session?.needsPresentationPulse ?? false }), history: ShellContent(view: history, refresh: { [weak history] in history?.refresh() },
                 appearance: { [weak history] in history?.setDark($0) }),
-            calendar: ShellContent(view: calendar, refresh: { [weak calendar] in calendar?.render() },
-                appearance: { [weak calendar] in calendar?.setDark($0) }),
+            calendar: calendarContent,
             sound: ShellContent(view: soundPanel, refresh: { [weak soundPanel] in soundPanel?.refresh() },
                 appearance: { [weak soundPanel] in soundPanel?.appearance = NSAppearance(named: $0 ? .darkAqua : .aqua) }))
-        slots.calendarSettings = { [weak calendar] dismiss in calendar?.settingsView(onDismiss: dismiss) ?? NSView() }
+        if let organizer {
+            slots.calendarSettings = { [weak calendar, weak organizer] dismiss in
+                guard let calendar, let organizer else { return NSView() }
+                return organizer.settingsView(calendar: calendar.settingsView(onDismiss: dismiss))
+            }
+        } else {
+            slots.calendarSettings = { [weak calendar] dismiss in calendar?.settingsView(onDismiss: dismiss) ?? NSView() }
+        }
         shell = try ShellHost(commands: runtime.commands, reading: runtime.sessions, clock: clock,
             appearance: runtime.document.appearanceSettings(), slots: slots, factories: factories,
             action: { [weak self] in try self?.route($0) })
         openCalendarSettings = { [weak shell] in shell?.showCalendarSettings() }
         notices.host = shell
+        organizer?.shell = shell; organizer?.session = session
+        organizer?.onPreparationChange = { [weak self] in self?.refreshCalendar() }
+        if let organizer {
+            shell.settingsTitle = "Ajustes…"
+            shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
+        }
         shell.checkpointOnPulse = false // Sessions.tick owns the durable checkpoint policy.
         connect()
     }

@@ -4,6 +4,8 @@ public enum ShellDestination: Int, CaseIterable { case session, history, calenda
 public enum ShellAppearance: String, CaseIterable { case system, light, dark }
 public enum ShellAction: Equatable {
     case show, toggle, pause, finish, distraction, sound, previous, next, agenda, undo
+    /// «Descanso»: pauses the running session for `ShellHost.restMinutes` with a countdown in the notch.
+    case rest
     case source(String), track(String), youtubeSource(String), musicLibrary, volume(Int), exportHistory, credits, revealData, about, quit
 }
 // Views retain their domain owner. Callbacks run synchronously on the host's main executor.
@@ -35,6 +37,20 @@ public struct ShellSlots {
 public protocol ShellStatusSurface: AnyObject {
     func update(_ presentation: ShellPresentation)
     func stop()
+}
+/// A short question the host shows in the notch wings while no session is open; it never takes focus.
+public struct ShellNotchNotice {
+    public var text: String
+    /// Label of the right-wing button (folds the notice).
+    public var fold: String
+    public var onOpen: () -> Void
+    public var onFold: () -> Void
+    public init(text: String, fold: String, onOpen: @escaping () -> Void, onFold: @escaping () -> Void) {
+        self.text = text; self.fold = fold; self.onOpen = onOpen; self.onFold = onFold
+    }
+}
+public protocol ShellNoticeSurface: AnyObject {
+    func showNotice(_ notice: ShellNotchNotice?)
 }
 public protocol ShellPulseSource: AnyObject {
     func start(_ pulse: @escaping () -> Void)

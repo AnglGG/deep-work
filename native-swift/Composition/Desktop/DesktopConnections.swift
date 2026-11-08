@@ -18,7 +18,7 @@ extension DesktopApplication {
             return "Coincide con «\(next.title)» a las " + (CalendarDates.parse(next.start).map(format.string) ?? "") + "."
         }
         session.onPreparedStartConflict = { [weak self] objective in
-            guard let self, let event = runtime.calendar.preparedEvent,
+            guard let self, organizer?.pendingStart == nil, let event = runtime.calendar.preparedEvent,
                   let plan = try? runtime.calendar.prepareStart(event),
                   runtime.calendar.nextConflict(minutes: plan.minutes, excluding: event) != nil else { return false }
             shell.navigate(.calendar); calendar.requestStart(event, minutes: plan.minutes, objective: objective); return true
@@ -62,7 +62,11 @@ extension DesktopApplication {
         sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
         shell.refresh()
         if shell.destination == .history { history.refresh() }
-        if shell.destination == .calendar { calendar.render() }
+        if shell.destination == .calendar { renderCalendar() }
+        organizer?.sessionChanged()
+    }
+    func renderCalendar() {
+        if let organizer { if calendar.isEditing { calendar.render() }; organizer.render() } else { calendar.render() }
     }
     func confirmSoundSession() {
         let active = runtime.sessions.snapshot().active
@@ -83,10 +87,14 @@ extension DesktopApplication {
         shell.audioNeedsPulse = value.playback.playing || value.playback.loading
     }
     func refreshCalendar() {
-        if shell.destination == .calendar { calendar.render() }
+        if shell.destination == .calendar { renderCalendar() }
         sessionContext.refresh()
         let controller = runtime.calendar
-        if let event = controller.preparedEvent, !controller.isSessionActive {
+        if let pending = organizer?.pendingStart, !controller.isSessionActive {
+            // ⌥+▶ in the organizer: its block's plan (or the configured task timer) until the next start.
+            session.connectPreparation(pending.block == nil ? nil : pending, commands: pending.block == nil ? nil : runtime.commands)
+            session.showPreparation(try? pending.revalidate())
+        } else if let event = controller.preparedEvent, !controller.isSessionActive {
             session.connectPreparation(preparation, commands: runtime.commands)
             // Preview is read-only; actual start always revalidates.
             session.showPreparation(try? controller.preparedSession(event))
