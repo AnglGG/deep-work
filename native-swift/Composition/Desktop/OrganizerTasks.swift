@@ -5,7 +5,7 @@ import TasksUI
 /// Runs the task engine one operation at a time, off the main thread (the engine reads files and the network),
 /// and publishes a snapshot on the main thread after each operation. The UI reads only the snapshot.
 @MainActor final class OrganizerTasks {
-    private let engine: TaskSyncEngine
+    private var engine: TaskSyncEngine
     private var tail: Task<Void, Never>?
     private(set) var items: [TaskItem] = []
     private(set) var units: [TaskWriteUnit] = []
@@ -17,6 +17,10 @@ import TasksUI
     var onChange: () -> Void = {}
 
     init(engine: TaskSyncEngine) { self.engine = engine }
+    var store: TaskStore { engine.store }
+
+    /// Swaps the engine (same store) once origins are configured; later operations still wait for earlier ones.
+    func replace(_ engine: TaskSyncEngine) { self.engine = engine }
 
     /// Appends `work` after every earlier operation; resolves after the snapshot is published.
     @discardableResult

@@ -27,7 +27,8 @@ ventana con columna de tareas (TaskSyncEngine), PlannerView y panel de IA;
 OrganizerTasks/Plan/AI/Capture/CloseDay/MCP/SettingsView son sus partes.
 Servicios reales solo en `OrganizerProduction` (desde DesktopProduction):
 llavero vía TaskCredentials, `~/.config/deep-work/organizer.json`
-(OrganizerConfiguration; si falta, Notion apagado), registro de uso del Mac,
+(OrganizerConfiguration; si falta, Notion apagado; ambos leídos en una cola de fondo
+al arrancar), registro de uso del Mac (cola serie propia, `OrganizerUsageLog`),
 ⌥Espacio y servidor MCP 127.0.0.1:52731 con token 0600 en `<datos>/Organizer`.
 Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales

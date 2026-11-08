@@ -81,6 +81,14 @@ final class AssistantFake: @unchecked Sendable {
     }
 }
 
+/// Where `OrganizerServices.configure` ran.
+final class ConfigurationProbe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Bool?
+    func ran(onMain: Bool) { lock.lock(); value = onMain; lock.unlock() }
+    var onMain: Bool? { lock.lock(); defer { lock.unlock() }; return value }
+}
+
 /// Tokens «Ajustes» saved (the keychain is never touched in tests).
 final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
 
@@ -103,7 +111,9 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
     }
     func at(_ hour: Int, _ minute: Int = 0) -> Date { Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: today)! }
 
-    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil, assistant: AssistantFake? = nil) throws {
+    /// `configured`: origins arrive through `OrganizerServices.configure` (read off the main thread at start) instead
+    /// of up front; it records whether it ran on the main thread.
+    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil, assistant: AssistantFake? = nil, configured: ConfigurationProbe? = nil) throws {
         let now = Date(timeIntervalSince1970: clock.now / 1000)
         today = Calendar.current.startOfDay(for: now)
         let key = Self.day(now)
@@ -131,6 +141,11 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
             macUsage: { _, _ in [] }, iPhoneUsage: { _ in .success(phone) }, refreshInterval: 3600,
             assistant: (assistant ?? AssistantFake()).service)
         services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
+        if let configured {
+            let configuration = OrganizerConfigured(sources: services.sources, origins: services.origins, createIn: services.createIn)
+            services.sources = []; services.origins = [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")]; services.createIn = nil
+            services.configure = { configured.ran(onMain: Thread.isMainThread); return configuration }
+        }
         services.saveToken = { [tokens] in tokens.saved.append(($0, $1)) }
         let pulse = Pulse()
         app = try DesktopApplication(runtime: runtime, clock: clock, engine: Engine(), factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)

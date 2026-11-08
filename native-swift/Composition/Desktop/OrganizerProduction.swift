@@ -12,19 +12,56 @@ import DeepWorkMCP
 /// MCP server). Built only by `DesktopProduction`, which only the installed app entry calls.
 @MainActor final class OrganizerProduction {
     let services: OrganizerServices
-    private let recorder: MacUsageRecorder?
+    private var recorder: MacUsageRecorder?
+    private var recording = false
+    private var usage: OrganizerUsageLog?
     private let tokens: MCPTokenStore
     private var hotKey: CaptureHotKey?
     private var panel: CapturePanel?
     private var server: MCPServer?
 
     /// `directory` is the app data dir; organizer files go in its `Organizer` folder (never in `state.json`).
+    /// Nothing here reads a file or the keychain: `organizer.json`, the tokens and the usage log load on
+    /// background queues once the organizer starts.
     init(directory: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let folder = directory.appendingPathComponent("Organizer", isDirectory: true)
         tokens = MCPTokenStore(directory: folder)
         let credentials = TaskCredentials()
+        let reader = LockedIPhoneReader()
+        let runner = ClaudeRunner()
+        let usage = OrganizerUsageLog(directory: folder.appendingPathComponent("Activity", isDirectory: true))
+        var services = OrganizerServices(directory: folder, sources: [],
+            origins: [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")],
+            macUsage: { usage.intervals($0, $1) },
+            iPhoneUsage: { reader.read(since: $0) },
+            assistant: OrganizerAssistant(unavailable: {
+                if case let .unavailable(reason) = runner.availability() { return reason }
+                return nil
+            }, send: { flow, context, messages, onToken in
+                try await runner.send(flow: flow, context: context, messages: messages, onToken: onToken)
+            }))
+        let file = home.appendingPathComponent(OrganizerConfiguration.path)
+        services.configure = { [credentials = UncheckedCredentials(credentials)] in Self.configuration(file, credentials.value) }
+        services.saveToken = { target, token in
+            switch target {
+            case .todoist: try credentials.setTodoistToken(token)
+            case let .notion(workspace): try credentials.setNotionToken(token, workspace: workspace)
+            }
+        }
+        self.services = services
+        self.usage = usage
+        usage.onOpen { [weak self] log in
+            guard let self, let usage = self.usage else { return }
+            let recorder = MacUsageRecorder(log: log, queue: usage.queue)
+            self.recorder = recorder
+            if self.recording { recorder.start() }
+        }
+    }
+
+    /// `organizer.json` and the keychain, read on the organizer's configuration queue.
+    nonisolated static func configuration(_ file: URL, _ credentials: TaskCredentials) -> OrganizerConfigured {
         var sources: [TaskSource] = [], origins: [OrganizerOrigin] = [], createIn: OrganizerDestination?
-        let configuration = OrganizerConfiguration.load(home.appendingPathComponent(OrganizerConfiguration.path))
+        let configuration = OrganizerConfiguration.load(file)
         var settings = OrganizerConfiguration()
         if case let .loaded(value) = configuration { settings = value }
 
@@ -56,35 +93,12 @@ import DeepWorkMCP
                 }
             }
         }
-
-        // Mac usage: a local log in the organizer folder, read on the main thread where the recorder writes it.
-        let log = try? MacUsageLog(directory: folder.appendingPathComponent("Activity", isDirectory: true), now: Date())
-        recorder = log.map { MacUsageRecorder(log: $0) }
-        let reader = LockedIPhoneReader()
-        let runner = ClaudeRunner()
-        var services = OrganizerServices(directory: folder, sources: sources, origins: origins,
-            macUsage: { [log = UncheckedLog(log)] start, end in log.intervals(start, end) },
-            iPhoneUsage: { reader.read(since: $0) },
-            assistant: OrganizerAssistant(unavailable: {
-                if case let .unavailable(reason) = runner.availability() { return reason }
-                return nil
-            }, send: { flow, context, messages, onToken in
-                try await runner.send(flow: flow, context: context, messages: messages, onToken: onToken)
-            }))
-        services.createIn = createIn
-        services.notionWorkspaces = settings.notion.map(\.workspace)
-        services.saveToken = { target, token in
-            switch target {
-            case .todoist: try credentials.setTodoistToken(token)
-            case let .notion(workspace): try credentials.setNotionToken(token, workspace: workspace)
-            }
-        }
-        self.services = services
+        return OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
     }
 
     /// At launch: usage recording, ⌥Space and the MCP server on 127.0.0.1:52731.
     func start(_ organizer: DesktopOrganizer, showWindow: @escaping () -> Void) {
-        recorder?.start()
+        recording = true; recorder?.start()
         organizer.showWindow = showWindow
         organizer.copyText = { text in
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
@@ -119,22 +133,17 @@ import DeepWorkMCP
     }
 
     func stop() {
-        recorder?.stop()
+        recording = false; recorder?.stop()
         hotKey?.unregister(); hotKey = nil
         server?.stop(); server = nil
         panel?.hide()
     }
 }
 
-/// The Mac usage log is not thread-safe and the recorder writes it on the main thread: reads hop there.
-private struct UncheckedLog: @unchecked Sendable {
-    let log: MacUsageLog?
-    init(_ log: MacUsageLog?) { self.log = log }
-    func intervals(_ start: Date, _ end: Date) -> [UsageInterval] {
-        guard let log else { return [] }
-        let read = { (try? log.intervals(from: start, to: end)) ?? [] }
-        return Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
-    }
+/// The keychain wrapper captured by the configuration closure; it is only used on the configuration queue.
+private struct UncheckedCredentials: @unchecked Sendable {
+    let value: TaskCredentials
+    init(_ value: TaskCredentials) { self.value = value }
 }
 
 /// One iPhone read at a time (the reader caches parsed files), with the status text of «Al día».

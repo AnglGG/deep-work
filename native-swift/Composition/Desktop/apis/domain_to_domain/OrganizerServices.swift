@@ -33,6 +33,9 @@ public struct OrganizerServices {
     public var createIn: OrganizerDestination?
     /// Notion workspaces of `organizer.json` (one token field each in Ajustes); empty when Notion is not configured.
     public var notionWorkspaces: [String] = []
+    /// Reads `organizer.json` and the keychain. The organizer calls it once at start on a background queue and then
+    /// replaces `sources`, `origins`, `createIn` and `notionWorkspaces`; nil when they are given up front.
+    public var configure: (@Sendable () -> OrganizerConfigured)?
     /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
@@ -43,6 +46,17 @@ public struct OrganizerServices {
         self.directory = directory; self.sources = sources; self.origins = origins; self.macUsage = macUsage
         self.iPhoneUsage = iPhoneUsage; self.calendar = calendar; self.refreshInterval = refreshInterval
         self.assistant = assistant
+    }
+}
+
+/// The origins one configuration read gives.
+public struct OrganizerConfigured: @unchecked Sendable {
+    public var sources: [TaskSource]
+    public var origins: [OrganizerOrigin]
+    public var createIn: OrganizerDestination?
+    public var notionWorkspaces: [String]
+    public init(sources: [TaskSource], origins: [OrganizerOrigin], createIn: OrganizerDestination? = nil, notionWorkspaces: [String] = []) {
+        self.sources = sources; self.origins = origins; self.createIn = createIn; self.notionWorkspaces = notionWorkspaces
     }
 }
 
