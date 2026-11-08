@@ -1,0 +1,65 @@
+import AppKit
+@testable import DesktopComposition
+import NativeApp
+import CalendarDomain
+import TasksDomain
+@testable import TasksUI
+@testable import PlannerUI
+@testable import AppShell
+
+/// One organizer window from fakes: tasks column, planner with Google events and blocks, the real session with its
+/// iPhone time, routines and the «Al día» detail; rendered light/dark × normal/compact.
+@MainActor func organizerWindowChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let fixture = try OrganizerFixture(root)
+    try check("Organizer replaces the calendar slot in the same window", fixture.app.shell.view.subviews.contains(fixture.organizer.screen)
+        && fixture.organizer.screen.subviews.contains(fixture.app.calendar))
+    try check("Organizer first refresh reads the task origin off the main thread", try fixture.start())
+    let block = fixture.event("Práctica 4 de Redes", fixture.at(9), fixture.at(10, 30), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t1")))
+    let meeting = fixture.event("Reunión de equipo", fixture.at(11), fixture.at(12), account: "CutMax", guests: true)
+    let focus = fixture.event("Escribir memoria", fixture.at(16), fixture.at(17, 30))
+    fixture.service.events = [block, meeting, focus]
+    try fixture.finishedSession(from: block, fixture.at(9, 5), fixture.at(10, 20))
+    fixture.organizer.render()
+    let items = fixture.organizer.screen.planner.state.items
+    let planned = items.first { $0.kind == .block && $0.taskID == fixture.taskID("t1") }
+    try check("Task block keeps its plan outline and the real session inside it", planned.map {
+        $0.start == fixture.at(9) && $0.end == fixture.at(10, 30) && $0.session == DateInterval(start: fixture.at(9, 5), end: fixture.at(10, 20))
+    } ?? false)
+    try check("Real minutes are the session minus iPhone time (UsageAttribution)", planned?.realMinutes == 65 && planned?.iPhoneMinutes == 10
+        && planned?.iPhone == [DateInterval(start: fixture.at(9, 40), end: fixture.at(9, 50))])
+    try check("Task block names its origin and project", planned?.source == "Todoist" && planned?.project == "Universidad")
+    try check("Foreign event is grey and read-only with its account", items.contains { $0.kind == .event && $0.title == "Reunión de equipo" && !$0.editable && $0.account == "CutMax" })
+    try check("Own Deep Work block without a task is an editable block", items.contains { $0.kind == .block && $0.title == "Escribir memoria" && $0.editable && $0.taskID == nil })
+    let routines = items.filter { $0.kind == .routine }
+    try check("Routines come from RoutinesDomain with done state and streak", routines.count == 2
+        && routines.contains { $0.title == "Caminar" && $0.done && $0.streak == 2 } && routines.contains { $0.title == "Leer" && !$0.done })
+    let column = fixture.organizer.screen.column
+    try check("Column lists the origin's tasks with overdue in Hoy · «Atrasadas»", column.items.count == 5
+        && column.listing.sections.first?.title == "Atrasadas" && column.listing.sections.first?.items.map(\.title) == ["Revisar presupuesto"])
+    try check("Day capacity counts today's estimates against free time", column.capacity?.committedMinutes == 180 && (column.capacity?.freeMinutes ?? 0) > 0)
+    let detail = fixture.organizer.screen.detail.stringValue
+    try check("«Al día» status with detail per origin and Notion off", fixture.organizer.screen.status.title == "Al día"
+        && detail.contains("Todoist: al día") && detail.contains("Notion: sin configurar") && detail.contains("Google Calendar:"))
+    fixture.organizer.mode = .week; fixture.organizer.render()
+    let review = fixture.organizer.screen.planner.state.review
+    try check("Semana · Repaso uses blocks, the session ledger and usage totals", review.map {
+        $0.week.deepPlanned == 180 && $0.week.deepReal == 65 && $0.week.iPhone == 10 && $0.week.routinesDone >= 1
+            && $0.week.projects.first?.name == "Universidad"
+    } ?? false)
+    fixture.organizer.mode = .day; fixture.organizer.render()
+
+    fixture.organizer.screen.detailOpen = true
+    for dark in [false, true] {
+        for (name, size) in [("normal", NSSize(width: 1180, height: 760)), ("compact", NSSize(width: 820, height: 560))] {
+            let url = root.appendingPathComponent("organizer-\(name)-\(dark ? "dark" : "light").png")
+            try fixture.render(size, dark: dark, to: url)
+            let screen = fixture.organizer.screen
+            try check("Organizer \(name) \(dark ? "dark" : "light") lays out column, planner and bar inside the window",
+                screen.column.frame.maxX < screen.planner.frame.minX && screen.planner.frame.maxX <= screen.bounds.width
+                && screen.talk.frame.minY >= screen.chrome.header && screen.column.frame.maxY <= screen.bounds.height - screen.chrome.footer
+                && FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+    fixture.organizer.screen.detailOpen = false
+    try check("Organizer fixture stays hidden", !fixture.window.window.isVisible && !NSApp.isActive)
+}

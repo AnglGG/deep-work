@@ -6,6 +6,7 @@
   "sources": "**/*.swift",
   "consumers": [
     "ActivityAdapter",
+    "DesktopComposition",
     "verification"
   ],
   "dependencies": [],

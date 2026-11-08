@@ -9,8 +9,10 @@ struct CalendarUndo {
     var segment = false
 }
 extension CalendarController {
-    @discardableResult public func create(title: String, start: String, end: String, kind: String = "deep") throws -> CalendarEvent {
-        let event = CalendarEvent(calendarID: settings.destination, title: title, start: start, end: end)
+    /// `url` links the block to its task (Google keeps it in `extendedProperties.private`).
+    @discardableResult public func create(title: String, start: String, end: String, kind: String = "deep", url: String = "") throws -> CalendarEvent {
+        var event = CalendarEvent(calendarID: settings.destination, title: title, start: start, end: end)
+        event.url = url
         try validateFields(event)
         guard settings.enabled, permission == .fullAccess else { throw CalendarFailure.permission }
         guard ["deep", "shallow", "personal"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }

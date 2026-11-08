@@ -62,7 +62,10 @@ extension DesktopApplication {
         sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
         shell.refresh()
         if shell.destination == .history { history.refresh() }
-        if shell.destination == .calendar { calendar.render() }
+        if shell.destination == .calendar { renderCalendar() }
+    }
+    func renderCalendar() {
+        if let organizer { if calendar.isEditing { calendar.render() }; organizer.render() } else { calendar.render() }
     }
     func confirmSoundSession() {
         let active = runtime.sessions.snapshot().active
@@ -83,7 +86,7 @@ extension DesktopApplication {
         shell.audioNeedsPulse = value.playback.playing || value.playback.loading
     }
     func refreshCalendar() {
-        if shell.destination == .calendar { calendar.render() }
+        if shell.destination == .calendar { renderCalendar() }
         sessionContext.refresh()
         let controller = runtime.calendar
         if let event = controller.preparedEvent, !controller.isSessionActive {

@@ -14,6 +14,8 @@ do {
         checks.append(["name": name, "passed": passed])
         if !passed { throw NSError(domain: name, code: 1) }
         }
+        try organizerChecks(root.appendingPathComponent("organizer"), check)
+        if CommandLine.arguments.contains("--organizer-only") { return }
         try mailboxWakeupChecks(root.appendingPathComponent("mailbox-wakeups"), check)
         try test_shouldReportReplayFailure_whenForegroundReturns(root.appendingPathComponent("foreground-failure"), check)
         try test_shouldDiagnoseReadFailure_whenMailboxDirectoryIsMissing(root.appendingPathComponent("mailbox-list-failure"), check)
