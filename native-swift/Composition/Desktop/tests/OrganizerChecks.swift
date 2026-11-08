@@ -4,4 +4,5 @@ import Foundation
 @MainActor func organizerChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try organizerWindowChecks(root.appendingPathComponent("window"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
+    try organizerAIChecks(root.appendingPathComponent("ai"), check)
 }

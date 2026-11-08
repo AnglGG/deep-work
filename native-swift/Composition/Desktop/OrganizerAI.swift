@@ -1,0 +1,388 @@
+import AppKit
+import CalendarDomain
+import TasksDomain
+import ActivityDomain
+import PlannerUI
+import RoutinesDomain
+import AssistantDomain
+import AssistantUI
+
+/// One step «Deshacer» reverts after a saved proposal, newest first.
+enum OrganizerUndoStep {
+    case created(CalendarEvent)
+    case edited(saved: CalendarEvent, before: CalendarEvent)
+    case deleted(CalendarEvent, kind: String)
+    case unit(String)
+}
+
+/// The AI panel of the organizer: gathers each flow's context from the same data the planner draws, streams the
+/// local AI's reply and applies the ticked proposals through the task engine and the calendar runtime. The AI only
+/// proposes: it never deletes or archives tasks, and blocks are removed only when Deep Work created them.
+extension DesktopOrganizer {
+    static let blockColor = OrganizerStyle.rgb(0x6F86E3)
+
+    func connectAssistant() {
+        composer.onChooseFlow = { [weak self] flow in self?.openFlow(flow) }
+        composer.onSend = { [weak self] flow, context, messages in self?.sendToAssistant(flow, context, messages) }
+        composer.onCancel = { [weak self] in self?.cancelAssistant() }
+        composer.onHide = { [weak self] in self?.setAIOpen(false) }
+        composer.proposals.onSave = { [weak self] items in self?.saveProposal(items) }
+        composer.proposals.onMoveToTomorrow = { [weak self] ids in self?.moveToTomorrow(ids) }
+        composer.proposals.onUndo = { [weak self] in self?.undoProposal() }
+        composer.proposals.onDiscard = { [weak self] in
+            guard let self, let context = composer.context, let places = aiPlaces else { return }
+            composer.proposals.show(nil, context: context, places: places); render()
+        }
+        screen.aiPanel.addSubview(composer)
+        // The panel closes with its own «Ocultar IA»; the bar button only opens it.
+        screen.onTalk = { [weak self] in self?.setAIOpen(true) }
+        screen.planner.onReplan = { [weak self] in self?.openFlow(.replan) }
+        screen.planner.onAskHistory = { [weak self] text in self?.openFlow(.question, ask: text) }
+    }
+
+    func setAIOpen(_ open: Bool) {
+        screen.aiOpen = open
+        if open {
+            let check = services.assistant.unavailable
+            Task { [weak self] in
+                let reason = await Task.detached { check() }.value
+                guard let self else { return }
+                if case .unavailable = composer.phase, reason == nil { composer.setUnavailable(nil) }
+                else if let reason { composer.setUnavailable(reason) }
+            }
+        }
+        render()
+    }
+
+    // MARK: Context
+
+    /// Opens a flow: reads usage and the AI's availability off the main thread, then hands the composer the flow's
+    /// context. A history question is sent as typed.
+    func openFlow(_ flow: AssistantFlow, ask question: String? = nil) {
+        if !screen.aiOpen { screen.aiOpen = true; render() }
+        let span = assistantSpan(), mac = services.macUsage, phone = services.iPhoneUsage, check = services.assistant.unavailable
+        Task { [weak self] in
+            let (reason, usage) = await Task.detached { () -> (AssistantUnavailable?, [UsageInterval]) in
+                var all = mac(span.start, span.end)
+                if case let .success(values) = phone(span.start) { all += values.filter { $0.end > span.start && $0.start < span.end } }
+                return (check(), all)
+            }.value
+            guard let self else { return }
+            composer.setUnavailable(reason)
+            let input = assistantInput(usage: usage)
+            let context = AssistantContext(flow: flow, input: input, period: flow == .question ? span : nil)
+            let places = proposalPlaces(input)
+            aiPlaces = places
+            composer.begin(flow: flow, context: context, places: places)
+            if let question { composer.send(question) }
+            render()
+        }
+    }
+
+    /// What the AI may see: four weeks back (history, hours of deep work) to a week ahead (free slots).
+    func assistantSpan() -> DateInterval {
+        let today = calendar.startOfDay(for: now())
+        let week = calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? today
+        return DateInterval(start: calendar.date(byAdding: .day, value: -28, to: week)!, end: calendar.date(byAdding: .day, value: 8, to: today)!)
+    }
+
+    func assistantInput(usage: [UsageInterval]) -> AssistantInput {
+        let now = now(), span = assistantSpan()
+        var reading = read(span)
+        reading.usage = usage
+        let items = OrganizerPlan.items(reading, now: now)
+        var input = AssistantInput(now: now, timeZone: calendar.timeZone)
+        input.tasks = tasks.items.map { item in
+            AssistantTask(id: item.id, title: item.title, project: item.project, source: OrganizerText.source(item),
+                day: item.due?.date, estimateMinutes: item.estimateMinutes, done: item.completed, postponedCount: item.postponedCount)
+        }
+        input.blocks = items.filter { $0.kind == .block }.map {
+            AssistantBlock(id: $0.id, taskID: $0.taskID, title: $0.title, start: $0.start, end: $0.end, deep: $0.depth == .deep,
+                own: $0.editable, realMinutes: $0.realMinutes, iphoneMinutes: $0.iPhoneMinutes)
+        }
+        input.events = items.filter { $0.kind == .event }.map { AssistantSlot(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
+        input.routines = items.filter { $0.kind == .routine }.map { AssistantSlot(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
+        input.deepRealByHour = Self.deepByHour(items, since: calendar.date(byAdding: .day, value: -21, to: calendar.startOfDay(for: now))!, calendar: calendar)
+        input.appIntervals = usage.map {
+            AssistantAppInterval(device: $0.device == .iphone ? .iphone : .mac, app: $0.appName ?? $0.bundleID, start: $0.start, end: $0.end)
+        }
+        let today = calendar.startOfDay(for: now)
+        input.freeSlots = (0..<7).flatMap { offset -> [DateInterval] in
+            let day = calendar.date(byAdding: .day, value: offset, to: today)!
+            let dayItems = items.filter { $0.end > day && $0.start < calendar.date(byAdding: .day, value: 1, to: day)! }
+            return OrganizerCapacity.gaps(items: dayItems, day: day, now: now, calendar: calendar)
+        }
+        input.periods = (0..<5).compactMap { back -> AssistantPeriod? in
+            guard let start = calendar.date(byAdding: .weekOfYear, value: -back, to: calendar.dateInterval(of: .weekOfYear, for: today)?.start ?? today),
+                  let end = calendar.date(byAdding: .day, value: 7, to: start) else { return nil }
+            return period(items, reading: reading, range: DateInterval(start: start, end: end), now: now)
+        }
+        return input
+    }
+
+    /// Real deep minutes by hour of day over the recent sessions (where Ángel works best).
+    static func deepByHour(_ items: [PlannerItem], since: Date, calendar: Calendar) -> [AssistantHourMinutes] {
+        var minutes: [Int: Double] = [:]
+        for item in items where (item.kind == .block || item.kind == .session) && item.depth == .deep {
+            guard let span = item.session, span.start >= since else { continue }
+            var cursor = span.start
+            while cursor < span.end {
+                let hourEnd = calendar.dateInterval(of: .hour, for: cursor)?.end ?? span.end
+                let slice = min(hourEnd, span.end)
+                minutes[calendar.component(.hour, from: cursor), default: 0] += slice.timeIntervalSince(cursor) / 60
+                cursor = slice
+            }
+        }
+        return minutes.keys.sorted().map { AssistantHourMinutes(hour: $0, minutes: Int(minutes[$0]!)) }.filter { $0.minutes > 0 }
+    }
+
+    func period(_ items: [PlannerItem], reading: OrganizerReading, range: DateInterval, now: Date) -> AssistantPeriod {
+        let figures = OrganizerPlan.figures(reading, range: range, now: now, completed: completed(in: range))
+        let shallow = items.filter { ($0.kind == .block || $0.kind == .session) && $0.depth == .shallow && $0.start >= range.start && $0.start < range.end }
+        var byHour: [Int: Double] = [:]
+        for use in reading.usage where use.device == .iphone {
+            guard let part = DateInterval(start: use.start, end: max(use.start, use.end)).intersection(with: range) else { continue }
+            byHour[calendar.component(.hour, from: part.start), default: 0] += part.duration / 60
+        }
+        let format = DateFormatter(); format.locale = Locale(identifier: "es_ES"); format.timeZone = calendar.timeZone; format.dateFormat = "d MMM"
+        return AssistantPeriod(label: "Semana del " + format.string(from: range.start).replacingOccurrences(of: ".", with: ""),
+            start: range.start, end: range.end, deepPlannedMinutes: figures.deepPlanned, deepRealMinutes: figures.deepReal,
+            shallowRealMinutes: shallow.reduce(0) { $0 + $1.realMinutes }, tasksDone: figures.tasksDone, iphoneMinutes: figures.iPhone,
+            projectMinutes: Dictionary(figures.projects.map { ($0.name, $0.minutes) }, uniquingKeysWith: +),
+            iphoneByHour: byHour.keys.sorted().map { AssistantHourMinutes(hour: $0, minutes: Int(byHour[$0]!)) })
+    }
+
+    func proposalPlaces(_ input: AssistantInput) -> ProposalPlaces {
+        let titles = Dictionary(reading.events.map { ($0.eventID, $0.calendarTitle) }, uniquingKeysWith: { a, _ in a })
+        var calendars: [String: ProposalCalendar] = [:]
+        for block in input.blocks { calendars[block.id] = ProposalCalendar(name: titles[block.id].flatMap { $0.isEmpty ? nil : $0 } ?? "Bloques", color: Self.blockColor) }
+        let destination = runtime.calendar.settings.destination
+        let name = reading.events.first { $0.calendarID == destination && !$0.calendarTitle.isEmpty }?.calendarTitle ?? "Bloques"
+        let today = calendar.startOfDay(for: now())
+        return ProposalPlaces(blockCalendars: calendars, newBlocks: ProposalCalendar(name: name, color: Self.blockColor), now: now(),
+            timeZone: calendar.timeZone, blocks: input.blocks.filter { $0.taskID != nil && $0.end > today })
+    }
+
+    // MARK: Conversation
+
+    /// One turn: tokens reach the composer in order on the main queue; the reply is parsed by `ProposalParser`.
+    func sendToAssistant(_ flow: AssistantFlow, _ context: AssistantContext, _ messages: [AssistantMessage]) {
+        aiTurn?.cancel()
+        let send = services.assistant.send, composer = composer
+        aiTurn = Task { [weak self] in
+            do {
+                let reply = try await send(flow, context, messages) { token in
+                    DispatchQueue.main.async { if !Task.isCancelled { MainActor.assumeIsolated { composer.receive(token: token) } } }
+                }
+                // Tokens queued before the reply land first.
+                await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+                guard !Task.isCancelled else { return }
+                composer.finish(reply)
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled else { return }
+                composer.fail(error as? AssistantUnavailable ?? .failed(error.localizedDescription))
+            }
+            self?.aiTurn = nil
+            self?.render()
+        }
+    }
+
+    func cancelAssistant() { aiTurn?.cancel(); aiTurn = nil }
+
+    // MARK: Saving
+
+    /// «Guardar»: applies the ticked items in dependency order. An item whose requirement did not apply is not sent.
+    func saveProposal(_ items: [ProposalItem]) {
+        composer.proposals.saving = .saving
+        Task {
+            var results: [String: ProposalItemResult] = [:], steps: [OrganizerUndoStep] = []
+            for item in Self.ordered(items) {
+                if let missing = item.dependsOn.first(where: { results[$0] != .applied }) { results[item.id] = .waiting(on: missing); continue }
+                let (result, done) = await apply(item)
+                results[item.id] = result; steps += done
+            }
+            finishSaving(results, steps: steps)
+        }
+    }
+
+    /// «Pasar a mañana» in the Cierre: the ticked tasks' day becomes tomorrow; results by task id.
+    func moveToTomorrow(_ taskIDs: [String]) {
+        composer.proposals.saving = .saving
+        let tomorrow = RoutineDays.key(calendar.date(byAdding: .day, value: 1, to: now())!, calendar)
+        Task {
+            var results: [String: ProposalItemResult] = [:], steps: [OrganizerUndoStep] = []
+            for id in taskIDs {
+                let (result, done) = await setDue(id, day: tomorrow)
+                results[id] = result; steps += done
+            }
+            finishSaving(results, steps: steps)
+        }
+    }
+
+    func finishSaving(_ results: [String: ProposalItemResult], steps: [OrganizerUndoStep]) {
+        proposalUndo = steps
+        composer.proposals.saving = .saved(results)
+        render()
+    }
+
+    /// «Deshacer»: reverts what the last save applied, newest first (calendar writes and engine units).
+    func undoProposal() {
+        let steps = proposalUndo; proposalUndo = []
+        Task {
+            var failed = false
+            for step in steps.reversed() {
+                do {
+                    switch step {
+                    case let .created(event): try runtime.calendar.delete(event)
+                    case let .edited(saved, before): try runtime.calendar.edit(saved, title: before.title, start: before.start, end: before.end)
+                    case let .deleted(event, kind): try runtime.calendar.create(title: event.title, start: event.start, end: event.end, kind: kind, url: event.url)
+                    case let .unit(id):
+                        let unit = await tasks.undo(unitID: id)
+                        if let status = unit?.status, status != .undone, status != .undoing { failed = true }
+                    }
+                } catch { failed = true }
+            }
+            composer.proposals.saving = .editing
+            render()
+            shell?.notify(failed ? "Algunos cambios no se pudieron deshacer; revisa Estados." : "Cambios de la IA deshechos.")
+        }
+    }
+
+    static func ordered(_ items: [ProposalItem]) -> [ProposalItem] {
+        var done: Set<String> = [], result: [ProposalItem] = []
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        func visit(_ item: ProposalItem, _ path: Set<String>) {
+            guard !done.contains(item.id), !path.contains(item.id) else { return }
+            for id in item.dependsOn { if let dependency = byID[id] { visit(dependency, path.union([item.id])) } }
+            done.insert(item.id); result.append(item)
+        }
+        items.forEach { visit($0, []) }
+        return result
+    }
+
+    /// Fresh calendar events around the proposal (writes must use the current etag).
+    func freshEvents() -> [CalendarEvent] {
+        let today = calendar.startOfDay(for: now())
+        return runtime.calendar.events(in: CalendarRange(start: calendar.date(byAdding: .day, value: -1, to: today)!,
+            end: calendar.date(byAdding: .day, value: 15, to: today)!)).events
+    }
+
+    func ownBlock(_ id: String?, in events: [CalendarEvent]) -> CalendarEvent? {
+        guard let id, let event = events.first(where: { $0.eventID == id }), event.ownedWithoutGuests,
+              OrganizerPlan.isBlock(event, kind: runtime.calendar.workKind(event)) else { return nil }
+        return event
+    }
+
+    func apply(_ item: ProposalItem) async -> (ProposalItemResult, [OrganizerUndoStep]) {
+        let gone = ProposalItemResult.failed("El bloque ya no está o no lo creó Deep Work.")
+        do {
+            switch item.kind {
+            case .moveBlock:
+                guard let event = ownBlock(item.blockID, in: freshEvents()), let start = item.start, let end = item.end else { return (gone, []) }
+                let saved = try runtime.calendar.edit(event, title: event.title, start: CalendarDates.text(start), end: CalendarDates.text(end))
+                var steps: [OrganizerUndoStep] = [.edited(saved: saved, before: event)]
+                // A task's block moved to another day carries the task's day in its origin.
+                if let taskID = OrganizerPlan.taskID(url: event.url), let task = tasks.item(id: taskID),
+                   let old = CalendarDates.parse(event.start), !calendar.isDate(old, inSameDayAs: start), task.due?.date == RoutineDays.key(old, calendar) {
+                    let (result, unit) = await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setDue(TaskDue(date: RoutineDays.key(start, calendar), time: task.due?.time)), taskID: taskID)]), task)
+                    steps += unit
+                    if result != .applied { return (result, steps) }
+                }
+                return (.applied, steps)
+            case .createBlock:
+                guard let taskID = item.taskID, let task = tasks.item(id: taskID), let start = item.start, let end = item.end else { return (.failed("La tarea ya no está."), []) }
+                let saved = try runtime.calendar.create(title: task.title, start: CalendarDates.text(start), end: CalendarDates.text(end), kind: "deep", url: OrganizerPlan.blockURL(taskID: taskID))
+                return (.applied, [.created(saved)])
+            case .deleteOwnBlock:
+                guard let event = ownBlock(item.blockID, in: freshEvents()) else { return (gone, []) }
+                let kind = runtime.calendar.workKind(event)
+                try runtime.calendar.delete(event)
+                return (.applied, [.deleted(event, kind: kind)])
+            case .setDue:
+                guard let taskID = item.taskID, let due = item.due else { return (.failed("Falta la fecha."), []) }
+                return await setDue(taskID, day: due)
+            case .setLabel:
+                guard let taskID = item.taskID, let task = tasks.item(id: taskID), let label = item.label else { return (.failed("La tarea ya no está."), []) }
+                return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setLabel(label.rawValue, add: true), taskID: taskID)]), task)
+            case .complete:
+                guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
+                return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.complete, taskID: taskID)]), task)
+            case .split:
+                return await split(item)
+            }
+        } catch {
+            return (.failed(error.localizedDescription), [])
+        }
+    }
+
+    /// A new day for a task; its own unstarted blocks of another day are removed, as the proposal list says.
+    func setDue(_ taskID: String, day: String) async -> (ProposalItemResult, [OrganizerUndoStep]) {
+        guard let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
+        var (result, steps) = await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.setDue(TaskDue(date: day, time: task.due?.time)), taskID: taskID)]), task)
+        guard result == .applied else { return (result, steps) }
+        let now = now()
+        for event in freshEvents() where OrganizerPlan.taskID(url: event.url) == taskID {
+            guard let start = CalendarDates.parse(event.start), start > now, RoutineDays.key(start, calendar) != day,
+                  ownBlock(event.eventID, in: [event]) != nil else { continue }
+            let kind = runtime.calendar.workKind(event)
+            do { try runtime.calendar.delete(event); steps.append(.deleted(event, kind: kind)) }
+            catch { result = .failed("Día cambiado; no se pudo quitar el bloque de " + CalendarDates.text(start) + ".") }
+        }
+        return (result, steps)
+    }
+
+    /// Two subtasks in the origin, then one block per part in the task's day's free time.
+    func split(_ item: ProposalItem) async -> (ProposalItemResult, [OrganizerUndoStep]) {
+        guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
+        let writes = item.into.map { TaskWrite(.create(title: $0.title, due: task.due, origin: task.origin, parent: taskID)) }
+        var (result, steps) = await confirm(TaskWriteUnit(title: task.title, writes: writes), task)
+        guard result == .applied else { return (result, steps) }
+        let now = now(), today = calendar.startOfDay(for: now)
+        let dayKey = task.due?.date ?? RoutineDays.key(today, calendar)
+        let day = max(today, RoutineDays.date(dayKey, calendar) ?? today)
+        let dayItems = OrganizerPlan.items(read(DateInterval(start: day, end: calendar.date(byAdding: .day, value: 1, to: day)!)), now: now)
+        var gaps = OrganizerCapacity.gaps(items: dayItems, day: day, now: now, calendar: calendar), missing = 0
+        for (part, write) in zip(item.into, writes) {
+            let length = TimeInterval(part.minutes * 60)
+            guard let index = gaps.firstIndex(where: { $0.duration >= length }) else { missing += 1; continue }
+            let start = gaps[index].start, end = start.addingTimeInterval(length)
+            do {
+                let saved = try runtime.calendar.create(title: part.title, start: CalendarDates.text(start), end: CalendarDates.text(end),
+                    kind: "deep", url: OrganizerPlan.blockURL(taskID: write.taskID))
+                steps.append(.created(saved))
+                gaps[index] = DateInterval(start: end, end: max(end, gaps[index].end))
+            } catch { missing += 1 }
+        }
+        if missing > 0 { result = .failed("Subtareas creadas; sin hueco para \(missing == 1 ? "1 bloque" : "\(missing) bloques").") }
+        return (result, steps)
+    }
+
+    /// One engine unit, reported as the list's per-item result.
+    func confirm(_ unit: TaskWriteUnit, _ task: TaskItem) async -> (ProposalItemResult, [OrganizerUndoStep]) {
+        let source = OrganizerText.source(task)
+        guard let stored = await tasks.confirm(unit) else { return (.failed("No se guardó en \(source)."), []) }
+        let steps: [OrganizerUndoStep] = [.unit(stored.id)]
+        switch stored.status {
+        case .applied: return (.applied, steps)
+        case .pending, .partial, .waiting: return (.waiting(on: source), steps)
+        case .conflict: return (.failed("Cambió en \(source); revisa la tarea."), steps)
+        case .expired: return (.failed("La hora ya pasó; no se envió."), steps)
+        case .uncertain, .unconfirmed: return (.failed("No se sabe si llegó a \(source); revisa Estados."), steps)
+        default:
+            let gone = stored.writes.contains { if case let .failed(message) = $0.state { message == "deleted" } else { false } }
+            return (.failed(gone ? "Ya no existe en \(source)." : "No se guardó en \(source)."), steps)
+        }
+    }
+
+    /// Dashed planner outlines of the ticked changes with a time, while they are still being decided.
+    func proposalItems() -> [PlannerItem] {
+        guard screen.aiOpen, composer.proposals.saving == .editing, let proposal = composer.proposals.proposal else { return [] }
+        let checked = composer.proposals.checked
+        return proposal.items.filter { checked.contains($0.id) }.compactMap { item in
+            guard let start = item.start, let end = item.end else { return nil }
+            let title = item.taskID.flatMap { tasks.item(id: $0)?.title } ?? item.summary
+            return PlannerItem(id: "proposal:" + item.id, kind: .proposal, title: title, start: start, end: end, editable: false, taskID: item.taskID)
+        }
+    }
+}

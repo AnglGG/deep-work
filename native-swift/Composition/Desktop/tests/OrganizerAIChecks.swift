@@ -1,0 +1,127 @@
+import AppKit
+@testable import DesktopComposition
+import NativeApp
+import CalendarDomain
+import TasksDomain
+import AssistantDomain
+@testable import AssistantUI
+import PlannerUI
+@testable import AppShell
+
+/// The AI panel in the organizer window with a fake local AI: streamed reply, proposal → «Guardar» → applied in
+/// Todoist and Google → «Deshacer», per-item errors and dependencies, «Pasar a mañana», unavailable and cancel.
+@MainActor func organizerAIChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let ai = AssistantFake()
+    let fixture = try OrganizerFixture(root.appendingPathComponent("flows"), assistant: ai)
+    try check("AI fixture starts", try fixture.start())
+    let organizer = fixture.organizer, composer = organizer.composer, screen = organizer.screen
+    let iso = ISO8601DateFormatter(); iso.timeZone = .current
+    let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: fixture.today)!
+    let tomorrowKey = OrganizerFixture.day(fixture.today, 1)
+    func at(_ hour: Int, _ minute: Int = 0) -> String { iso.string(from: Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: tomorrow)!) }
+    let t2 = fixture.taskID("t2"), t3 = fixture.taskID("t3"), t4 = fixture.taskID("t4"), t5 = fixture.taskID("t5")
+    let reply = """
+    {"message": "Te propongo esto.", "items": [
+      {"id": "i1", "kind": "createBlock", "taskID": "\(t4)", "start": "\(at(10))", "end": "\(at(11))", "summary": "Preparar demo mañana a las 10", "destination": "Google Calendar"},
+      {"id": "i2", "kind": "setDue", "taskID": "\(t2)", "due": "\(tomorrowKey)", "summary": "Revisar presupuesto pasa a mañana", "destination": "Todoist"},
+      {"id": "i3", "kind": "createBlock", "taskID": "\(t2)", "start": "\(at(12))", "end": "\(at(12, 30))", "dependsOn": ["i2"], "summary": "Revisar presupuesto a las 12", "destination": "Google Calendar"},
+      {"id": "x", "kind": "archiveTask", "taskID": "\(t5)", "summary": "Archivar ideas", "destination": "Todoist"}
+    ]}
+    """
+    func blocks() -> [CalendarEvent] { fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) != nil } }
+    func saved() -> [String: ProposalItemResult]? { if case let .saved(results) = composer.proposals.saving { results } else { nil } }
+
+    screen.talk.handler()
+    try check("«Hablar con la IA» opens the AI panel in the same window (closed by the panel's own «Ocultar IA»)", screen.aiOpen
+        && !screen.aiPanel.isHidden && composer.superview === screen.aiPanel && screen.column.aiMode)
+    screen.talk.handler()
+    try check("The bar button never closes the open panel", screen.aiOpen)
+
+    ai.answer(reply, tokens: ["Te ", "propongo"], hold: true)
+    composer.onChooseFlow(.organizeTomorrow)
+    let streamed = spin { composer.phase == .streaming && composer.draft == "Te propongo" }
+    try check("Organizar mañana sends its context and streams the tokens in order", streamed && ai.turns.count == 1
+        && ai.turns[0].0 == .organizeTomorrow && ai.turns[0].1.day == tomorrowKey
+        && Set(ai.turns[0].1.tasks?.map(\.id) ?? []).isSuperset(of: [t2, t4])
+        && ai.turns[0].1.tasks?.first { $0.id == t2 }?.overdue == true)
+    try check("The context never carries routines as changeable blocks", ai.turns[0].1.routines?.contains { $0.title == "Caminar" } == true
+        && !(ai.turns[0].1.blocks ?? []).contains { $0.title == "Caminar" })
+    ai.release()
+    try check("The reply ends the turn and shows the parsed proposal", spin { composer.phase == .idle && composer.proposals.proposal != nil }
+        && composer.messages.last?.text == "Te propongo esto." && composer.proposals.proposal?.items.map(\.id) == ["i1", "i2", "i3"])
+    try check("A proposal to archive a task is refused: the AI never deletes or archives", composer.proposals.proposal?.rejected
+        .contains { $0.id == "x" && $0.reason == "la IA no borra ni archiva tareas" } == true)
+    try check("Ticked changes with a time show as dashed proposals in the planner", screen.planner.state.items
+        .contains { $0.id == "proposal:i1" && $0.kind == .proposal && $0.taskID == t4 })
+
+    for dark in [false, true] {
+        for (name, size) in [("normal", NSSize(width: 1180, height: 760)), ("compact", NSSize(width: 820, height: 560))] {
+            let url = root.appendingPathComponent("organizer-ai-\(name)-\(dark ? "dark" : "light").png")
+            try fixture.render(size, dark: dark, to: url)
+            try check("AI panel \(name) \(dark ? "dark" : "light") fits next to (or instead of) the planner",
+                screen.aiPanel.frame.maxX <= screen.bounds.width + 0.5 && composer.frame == screen.aiPanel.bounds
+                && (name == "compact" ? screen.planner.isHidden : screen.planner.frame.maxX <= screen.aiPanel.frame.minX)
+                && FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
+    composer.proposals.save()
+    try check("«Guardar» applies every item through the engine and the calendar", spin { saved() != nil }
+        && saved() == ["i1": .applied, "i2": .applied, "i3": .applied])
+    try check("Created blocks are linked to their tasks in Google", blocks().count == 2
+        && blocks().contains { OrganizerPlan.taskID(url: $0.url) == t4 && $0.start == CalendarDates.text(iso.date(from: at(10))!) }
+        && blocks().contains { OrganizerPlan.taskID(url: $0.url) == t2 })
+    try check("The new day is written in the task's origin", fixture.source.items["t2"]?.due?.date == tomorrowKey
+        && fixture.source.writes.allSatisfy { if case .create = $0.change { false } else { true } })
+
+    composer.proposals.onUndo()
+    try check("«Deshacer» reverts the blocks and the origin", spin { composer.proposals.saving == .editing && fixture.source.items["t2"]?.due?.date == OrganizerFixture.day(fixture.today, -3) }
+        && blocks().isEmpty)
+
+    fixture.source.rejected = ["t2"]
+    ai.answer(reply)
+    composer.onChooseFlow(.organizeTomorrow)
+    _ = spin { composer.phase == .idle && composer.proposals.proposal != nil && ai.turns.count == 2 }
+    composer.proposals.save()
+    try check("An origin error stays on its item and its dependent waits; the rest applies", spin { saved() != nil }
+        && saved()?["i1"] == .applied && saved()?["i2"].map { if case .failed = $0 { true } else { false } } == true
+        && saved()?["i3"] == .waiting(on: "i2") && blocks().count == 1)
+    composer.proposals.onUndo()
+    _ = spin { composer.proposals.saving == .editing && blocks().isEmpty }
+    fixture.source.rejected = []
+
+    ai.answer("Hoy hiciste la práctica. ¿Qué te frenó con el gestor?")
+    composer.onChooseFlow(.closeDay)
+    _ = spin { composer.phase == .idle && ai.turns.count == 3 }
+    composer.proposals.onMoveToTomorrow([t3])
+    try check("Cierre «Pasar a mañana» moves the task's day and reports by task id", spin { saved() != nil }
+        && saved() == [t3: .applied] && fixture.source.items["t3"]?.due == TaskDue(date: tomorrowKey, time: "17:30"))
+    composer.proposals.onUndo()
+    _ = spin { composer.proposals.saving == .editing }
+
+    ai.answer("Vale.", hold: true)
+    screen.planner.onReplan()
+    _ = spin { ai.turns.last?.0 == .replan }
+    try check("«Replanificar» on the risk notice opens the replan flow", composer.flow == .replan && ai.turns.last?.0 == .replan)
+    composer.cancel()
+    ai.release()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    try check("Cancel stops the turn: the late reply is dropped and nothing is saved", composer.phase == .idle
+        && composer.messages.last?.role == .user && organizer.aiTurn == nil)
+
+    ai.answer("Rindes más por la mañana.")
+    screen.planner.onAskHistory("¿Cuándo rindo más?")
+    try check("A history question from the review goes to the question flow as typed", spin { composer.phase == .idle && ai.turns.last?.0 == .question }
+        && ai.turns.last?.2.last?.text == "¿Cuándo rindo más?" && !(ai.turns.last?.1.periods ?? []).isEmpty)
+
+    composer.onHide(); screen.layoutSubtreeIfNeeded()
+    try check("«Ocultar IA» closes the panel and gives the planner back", !screen.aiOpen && screen.aiPanel.isHidden && !screen.planner.isHidden)
+
+    let missing = AssistantFake(unavailable: .tokenMissing)
+    let other = try OrganizerFixture(root.appendingPathComponent("unavailable"), assistant: missing)
+    _ = try other.start()
+    other.organizer.screen.talk.handler()
+    try check("Without the Claude Code token the panel says why and sends nothing", spin { other.organizer.composer.phase == .unavailable(AssistantUnavailable.tokenMissing.message) }
+        && { other.organizer.composer.onChooseFlow(.organizeTomorrow); return spin(timeout: 0.3) { false } || missing.turns.isEmpty }())
+    try check("AI fixtures stay hidden", !fixture.window.window.isVisible && !other.window.window.isVisible && !NSApp.isActive)
+}

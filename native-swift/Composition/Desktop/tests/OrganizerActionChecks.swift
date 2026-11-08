@@ -105,7 +105,7 @@ import TasksDomain
 
     // Refresh on window focus (and every interval while running).
     let pulls = fixture.source.pulls
-    NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: nil) // the harness watches NSApp activations; this only simulates one for the organizer
     spin { fixture.source.pulls > pulls && !organizer.refreshing }
     try check("Returning to the app refreshes the tasks", fixture.source.pulls > pulls)
     fixture.source.failPull = true

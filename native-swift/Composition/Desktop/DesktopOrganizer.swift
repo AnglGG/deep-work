@@ -9,6 +9,8 @@ import RoutinesDomain
 import ActivityDomain
 import AppShell
 import SessionUI
+import AssistantDomain
+import AssistantUI
 
 /// Organizer state that is neither a task, a routine nor a session: lives in `Organizer/organizer-state.json`.
 struct OrganizerState: Codable, Equatable {
@@ -36,6 +38,12 @@ struct OrganizerState: Codable, Equatable {
     private(set) var reading = OrganizerReading()
     /// Google status of the last planner read (the calendar screen's own schedule is not refreshed here).
     private(set) var calendarQuery = CalendarQuery()
+    /// The AI panel (conversation and proposals), inside `screen.aiPanel`.
+    let composer = AIComposer(frame: NSRect(x: 0, y: 0, width: 380, height: 600))
+    var aiTurn: Task<Void, Never>?
+    var aiPlaces: ProposalPlaces?
+    /// What «Deshacer» reverts after the last saved proposal.
+    var proposalUndo: [OrganizerUndoStep] = []
     private var timer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
@@ -52,6 +60,7 @@ struct OrganizerState: Codable, Equatable {
         screen = OrganizerScreen(column: column, planner: planner, dark: dark)
         tasks.onChange = { [weak self] in self?.render() }
         connectActions()
+        connectAssistant()
     }
 
     // MARK: Lifecycle
@@ -139,7 +148,7 @@ struct OrganizerState: Codable, Equatable {
     func render() {
         let now = now(), range = visibleRange()
         reading = read(range)
-        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: OrganizerPlan.items(reading, now: now), calendar: calendar)
+        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: OrganizerPlan.items(reading, now: now) + proposalItems(), calendar: calendar)
         if mode == .week {
             let month = calendar.dateInterval(of: .month, for: anchor) ?? range
             let monthReading = read(month)
@@ -338,18 +347,23 @@ struct OrganizerCapacity {
     var committed = 0, free = 0
     var risk: [String] = []
 
-    init(items: [PlannerItem], tasks: [TaskItem], now: Date, calendar: Calendar) {
-        let day = calendar.startOfDay(for: now)
-        let open = calendar.date(byAdding: .hour, value: Self.workStart, to: day)!, close = calendar.date(byAdding: .hour, value: Self.workEnd, to: day)!
-        let busy = items.filter { $0.kind != .session }.map { DateInterval(start: max($0.start, open), end: max(max($0.start, open), min($0.end, close))) }
+    /// Free gaps of `day` from now: working hours minus events, routines and blocks, each at least 30 min.
+    static func gaps(items: [PlannerItem], day: Date, now: Date, calendar: Calendar) -> [DateInterval] {
+        let open = calendar.date(byAdding: .hour, value: workStart, to: day)!, close = calendar.date(byAdding: .hour, value: workEnd, to: day)!
+        let busy = items.filter { $0.kind != .session && $0.kind != .proposal }
+            .map { DateInterval(start: max($0.start, open), end: max(max($0.start, open), min($0.end, close))) }
             .sorted { $0.start < $1.start }
-        var cursor = max(now, open), gaps: [TimeInterval] = []
+        var cursor = max(now, open), gaps: [DateInterval] = []
         for interval in busy where interval.end > cursor {
-            if interval.start > cursor { gaps.append(interval.start.timeIntervalSince(cursor)) }
+            if interval.start > cursor { gaps.append(DateInterval(start: cursor, end: interval.start)) }
             cursor = max(cursor, interval.end)
         }
-        if close > cursor { gaps.append(close.timeIntervalSince(cursor)) }
-        free = Int(gaps.filter { $0 >= Self.minimumGap }.reduce(0, +) / 60)
+        if close > cursor { gaps.append(DateInterval(start: cursor, end: close)) }
+        return gaps.filter { $0.duration >= minimumGap }
+    }
+
+    init(items: [PlannerItem], tasks: [TaskItem], now: Date, calendar: Calendar) {
+        free = Int(Self.gaps(items: items, day: calendar.startOfDay(for: now), now: now, calendar: calendar).reduce(0) { $0 + $1.duration } / 60)
         let todayKey = RoutineDays.key(now, calendar)
         let due = tasks.filter { !$0.completed && ($0.due?.date ?? "9999") <= todayKey }
         committed = due.compactMap(\.estimateMinutes).reduce(0, +)

@@ -1,6 +1,7 @@
 import Foundation
 import TasksDomain
 import ActivityDomain
+import AssistantDomain
 
 /// One origin line of the «Al día» detail («Todoist: conectado», «Notion: sin configurar»).
 public struct OrganizerOrigin: Equatable {
@@ -26,12 +27,16 @@ public struct OrganizerServices {
     public var calendar: Calendar
     /// Seconds between task refreshes while the app runs.
     public var refreshInterval: TimeInterval
+    /// The local AI (isolated Claude Code CLI in production).
+    public var assistant: OrganizerAssistant
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
                 macUsage: @escaping @Sendable (Date, Date) -> [UsageInterval] = { _, _ in [] },
                 iPhoneUsage: @escaping @Sendable (Date) -> Result<[UsageInterval], OrganizerUnavailable> = { _ in .success([]) },
-                calendar: Calendar = .current, refreshInterval: TimeInterval = 60) {
+                calendar: Calendar = .current, refreshInterval: TimeInterval = 60,
+                assistant: OrganizerAssistant = OrganizerAssistant(unavailable: { .cliMissing }, send: { _, _, _, _ in throw AssistantUnavailable.cliMissing })) {
         self.directory = directory; self.sources = sources; self.origins = origins; self.macUsage = macUsage
         self.iPhoneUsage = iPhoneUsage; self.calendar = calendar; self.refreshInterval = refreshInterval
+        self.assistant = assistant
     }
 }
 
@@ -39,4 +44,14 @@ public struct OrganizerServices {
 public struct OrganizerUnavailable: Error, Equatable {
     public var message: String
     public init(_ message: String) { self.message = message }
+}
+
+/// The AI: a cheap availability check and one streamed turn. Its reply is untrusted data parsed by `ProposalParser`.
+public struct OrganizerAssistant {
+    public var unavailable: @Sendable () -> AssistantUnavailable?
+    public var send: @Sendable (AssistantFlow, AssistantContext, [AssistantMessage], @escaping @Sendable (String) -> Void) async throws -> AssistantReply
+    public init(unavailable: @escaping @Sendable () -> AssistantUnavailable?,
+                send: @escaping @Sendable (AssistantFlow, AssistantContext, [AssistantMessage], @escaping @Sendable (String) -> Void) async throws -> AssistantReply) {
+        self.unavailable = unavailable; self.send = send
+    }
 }

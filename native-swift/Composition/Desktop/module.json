@@ -25,7 +25,9 @@
     "TasksUI",
     "PlannerUI",
     "RoutinesDomain",
-    "ActivityDomain"
+    "ActivityDomain",
+    "AssistantDomain",
+    "AssistantUI"
   ],
   "frameworks": [
     "Foundation",

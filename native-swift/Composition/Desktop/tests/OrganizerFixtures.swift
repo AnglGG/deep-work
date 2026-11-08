@@ -6,6 +6,7 @@ import CalendarDomain
 import TasksDomain
 import ActivityDomain
 import RoutinesDomain
+import AssistantDomain
 @testable import AppShell
 
 /// Todoist-like origin in memory: answers reads and writes, records every write it receives.
@@ -56,6 +57,30 @@ final class TaskSourceFake: TaskSource {
     func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
 }
 
+/// The local AI in memory: records each turn, streams `tokens` and answers `reply` (parsed like the real CLI's).
+final class AssistantFake: @unchecked Sendable {
+    private let lock = NSLock()
+    private var state: (turns: [(AssistantFlow, AssistantContext, [AssistantMessage])], tokens: [String], reply: String, unavailable: AssistantUnavailable?, hold: Bool)
+        = ([], [], "", nil, false)
+    init(unavailable: AssistantUnavailable? = nil) { state.unavailable = unavailable }
+    func with<T>(_ body: (inout (turns: [(AssistantFlow, AssistantContext, [AssistantMessage])], tokens: [String], reply: String, unavailable: AssistantUnavailable?, hold: Bool)) -> T) -> T {
+        lock.lock(); defer { lock.unlock() }; return body(&state)
+    }
+    var turns: [(AssistantFlow, AssistantContext, [AssistantMessage])] { with { $0.turns } }
+    /// Streams these tokens, then waits while `hold` is true, then answers `reply`.
+    func answer(_ reply: String, tokens: [String] = [], hold: Bool = false) { with { $0.reply = reply; $0.tokens = tokens; $0.hold = hold } }
+    func release() { with { $0.hold = false } }
+    var service: OrganizerAssistant {
+        OrganizerAssistant(unavailable: { [self] in with { $0.unavailable } }, send: { [self] flow, context, messages, onToken in
+            let tokens = with { state -> [String] in state.turns.append((flow, context, messages)); return state.tokens }
+            if let reason = with({ $0.unavailable }) { throw reason }
+            tokens.forEach(onToken)
+            while with({ $0.hold }) { try await Task.sleep(nanoseconds: 5_000_000) }
+            return ProposalParser.parse(with { $0.reply }, context: context)
+        })
+    }
+}
+
 /// Runs the main run loop until `condition` holds (async organizer work resumes on the main queue).
 @MainActor @discardableResult func spin(timeout: TimeInterval = 5, until condition: () -> Bool) -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
@@ -75,7 +100,7 @@ final class TaskSourceFake: TaskSource {
     }
     func at(_ hour: Int, _ minute: Int = 0) -> Date { Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: today)! }
 
-    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil) throws {
+    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil, assistant: AssistantFake? = nil) throws {
         let now = Date(timeIntervalSince1970: clock.now / 1000)
         today = Calendar.current.startOfDay(for: now)
         let key = Self.day(now)
@@ -100,7 +125,8 @@ final class TaskSourceFake: TaskSource {
             start: start.addingTimeInterval(9 * 3600 + 40 * 60), end: start.addingTimeInterval(9 * 3600 + 50 * 60))]
         let services = OrganizerServices(directory: directory, sources: [source],
             origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist"), OrganizerOrigin(name: "Notion", off: "sin configurar")],
-            macUsage: { _, _ in [] }, iPhoneUsage: { _ in .success(phone) }, refreshInterval: 3600)
+            macUsage: { _, _ in [] }, iPhoneUsage: { _ in .success(phone) }, refreshInterval: 3600,
+            assistant: (assistant ?? AssistantFake()).service)
         let pulse = Pulse()
         app = try DesktopApplication(runtime: runtime, clock: clock, engine: Engine(), factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
         window = ShellWindowController(host: app.shell)
