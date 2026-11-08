@@ -14,19 +14,17 @@ public enum ActivityUnavailable: Error, Equatable, Sendable {
 /// (`streams/restricted/App.InFocus/remote/<device>/`).
 ///
 /// Read-only: segment files are opened for reading and `sync.db` is queried from a temporary
-/// copy, so nothing under Biome is ever written. Incremental: each file's size, modification
-/// date and processed record count are remembered, and only new records are parsed; open
-/// starts are paired with their end across files and reads.
+/// copy, so nothing under Biome is ever written. Each file's parsed events are cached by size and
+/// modification date; a changed file is parsed again whole (records can be marked deleted later),
+/// and intervals are paired again from the cached events, so memory follows Biome's own retention.
 public final class IPhoneUsageReader {
-    private struct Cursor: Equatable { var size: Int; var modified: Date; var records: Int }
+    private struct Cursor { var size: Int; var modified: Date; var events: [InFocusEvent] }
 
     private let biome: URL
     private let fileManager = FileManager.default
     private var device: String?
     private var cursors: [String: Cursor] = [:]
-    private var pending: [String: Date] = [:]
     private var intervals: [UsageInterval] = []
-    private var seen: Set<String> = []
 
     public init(biomeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Biome")) {
@@ -45,7 +43,7 @@ public final class IPhoneUsageReader {
         } catch {
             return .failure(Self.unavailable(error))
         }
-        var events: [InFocusEvent] = [], newRecords = 0, recognized = false
+        var changed = false, recognized = false, unparsed = false
         for name in names.sorted(by: Self.segmentOrder) {
             let url = directory.appendingPathComponent(name)
             guard let attributes = try? fileManager.attributesOfItem(atPath: url.path),
@@ -63,21 +61,22 @@ public final class IPhoneUsageReader {
             }
             guard let records = SEGB.records([UInt8](data)) else { continue }
             recognized = true
-            let processed = cursors[name].map { $0.size <= size ? $0.records : 0 } ?? 0
-            let fresh = records.dropFirst(min(processed, records.count))
-            newRecords += fresh.count
-            events += fresh.compactMap(InFocusEvent.parse)
-            cursors[name] = Cursor(size: size, modified: modified, records: records.count)
+            let events = records.compactMap(InFocusEvent.parse)
+            if !records.isEmpty && events.isEmpty { unparsed = true }
+            cursors[name] = Cursor(size: size, modified: modified, events: events)
+            changed = true
         }
+        let before = cursors.count
         cursors = cursors.filter { names.contains($0.key) }
-        if !names.isEmpty && intervals.isEmpty && pending.isEmpty && (!recognized || newRecords > 0 && events.isEmpty) {
-            return .failure(.unrecognizedFormat)
-        }
-        pair(events)
+        if cursors.count != before { changed = true }
+        let total = cursors.values.reduce(0) { $0 + $1.events.count }
+        if !names.isEmpty && (!recognized || unparsed && total == 0) { return .failure(.unrecognizedFormat) }
+        if changed { intervals = Self.pair(cursors.values.flatMap(\.events)) }
         return .success(intervals.filter { $0.end > since }.sorted { $0.start < $1.start })
     }
 
-    private func pair(_ events: [InFocusEvent]) {
+    private static func pair(_ events: [InFocusEvent]) -> [UsageInterval] {
+        var pending: [String: Date] = [:], seen: Set<String> = [], intervals: [UsageInterval] = []
         let ordered = events.sorted { $0.time != $1.time ? $0.time < $1.time : !$0.starting && $1.starting }
         for event in ordered {
             if event.starting {
@@ -90,20 +89,16 @@ public final class IPhoneUsageReader {
             guard duration > 0, duration <= 12 * 3600, seen.insert(key).inserted else { continue }
             intervals.append(UsageInterval(device: .iphone, bundleID: event.bundleID, start: start, end: event.time))
         }
+        return intervals
     }
 
-    /// The iOS peer from `sync.db` (DevicePeer, platform 2) when it has a stream; else the most
-    /// recently updated remote device.
+    /// The iOS peer from `sync.db` (DevicePeer, platform 2) that has a stream; another Mac's
+    /// stream is never read as the iPhone.
     private func resolveDevice(_ devices: [String], in remote: URL) -> String? {
         if let device, devices.contains(device) { return device }
         let peers = Self.iOSPeers(biome.appendingPathComponent("sync/sync.db"))
         device = devices.first { name in peers.contains(name.lowercased()) }
-            ?? devices.max { modified(remote.appendingPathComponent($0)) < modified(remote.appendingPathComponent($1)) }
         return device
-    }
-
-    private func modified(_ url: URL) -> Date {
-        (try? fileManager.attributesOfItem(atPath: url.path)[.modificationDate] as? Date) ?? .distantPast
     }
 
     private func visible(_ directory: URL) throws -> [String] {

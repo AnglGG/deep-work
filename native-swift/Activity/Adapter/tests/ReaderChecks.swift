@@ -44,8 +44,26 @@ func readerChecks(_ root:URL,_ checks:Checks)throws{
 
     try FileManager.default.removeItem(at:biome.appendingPathComponent("sync"))
     try FileManager.default.removeItem(at:mac)
-    guard case .success(let fallback)=IPhoneUsageReader(biomeDirectory:biome).read(since:.distantPast) else{throw NSError(domain:"reader failed",code:5)}
-    try checks.check("Without sync.db any remote device directory is read",fallback.count==6)
+    try checks.check("Without a confirmed iOS peer nothing is read as iPhone",IPhoneUsageReader(biomeDirectory:biome).read(since:.distantPast) == .failure(.noDevice))
+
+    let revised=root.appendingPathComponent("revised");try? FileManager.default.removeItem(at:revised)
+    let directory=try stream(revised,"PHONE-3")
+    try FileManager.default.createDirectory(at:revised.appendingPathComponent("sync"),withIntermediateDirectories:true)
+    try sqlite(revised.appendingPathComponent("sync/sync.db"),"CREATE TABLE DevicePeer(device_identifier TEXT, platform INTEGER); INSERT INTO DevicePeer VALUES ('PHONE-3',2);")
+    let pairA=[Event(starting:true,minute:0,bundle:"com.example.phone.a"),Event(starting:false,minute:5,bundle:"com.example.phone.a")]
+    try segb2(pairA).write(to:directory.appendingPathComponent("1"))
+    let revisions=IPhoneUsageReader(biomeDirectory:revised)
+    _ = revisions.read(since:.distantPast)
+    try segb2([Event(starting:true,minute:0,bundle:"com.example.phone.a",deleted:true),Event(starting:false,minute:5,bundle:"com.example.phone.a",deleted:true),
+               Event(starting:true,minute:6,bundle:"com.example.phone.b"),Event(starting:false,minute:9,bundle:"com.example.phone.b")]).write(to:directory.appendingPathComponent("1"))
+    try FileManager.default.setAttributes([.modificationDate:Date(timeIntervalSinceNow:60)],ofItemAtPath:directory.appendingPathComponent("1").path)
+    guard case .success(let after)=revisions.read(since:.distantPast) else{throw NSError(domain:"reader failed",code:6)}
+    try checks.check("Records deleted after a read disappear and later records are kept",spans(after)==["com.example.phone.b:6-9"])
+}
+
+func peer(_ biome:URL)throws{
+    try FileManager.default.createDirectory(at:biome.appendingPathComponent("sync"),withIntermediateDirectories:true)
+    try sqlite(biome.appendingPathComponent("sync/sync.db"),"CREATE TABLE DevicePeer(device_identifier TEXT, platform INTEGER); INSERT INTO DevicePeer VALUES ('PHONE',2);")
 }
 
 func unavailableChecks(_ root:URL,_ checks:Checks)throws{
@@ -65,7 +83,7 @@ func unavailableChecks(_ root:URL,_ checks:Checks)throws{
     if let locked{try FileManager.default.setAttributes([.posixPermissions:0o755],ofItemAtPath:locked.path)}
     try checks.check("A permission error (no Full Disk Access) is typed, not a crash",denied == .failure(.noPermission))
     let garbage=try result("garbage"){biome in
-        let directory=try stream(biome,"PHONE")
+        let directory=try stream(biome,"PHONE");try peer(biome)
         try Data("not a segment".utf8).write(to:directory.appendingPathComponent("1"))
         try Data(Array("SEGB".utf8)+le32(0x7fffffff)+[UInt8](repeating:0xFF,count:40)).write(to:directory.appendingPathComponent("2"))
         try Data(segb2([Event(starting:true,minute:0,bundle:"com.example.x")]).prefix(50)).write(to:directory.appendingPathComponent("3"))
@@ -74,7 +92,7 @@ func unavailableChecks(_ root:URL,_ checks:Checks)throws{
     let foreign=try result("foreign"){biome in
         let header:[UInt8]=Array("SEGB".utf8)+le32(1)+[UInt8](repeating:0,count:24)
         let record:[UInt8]=[0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF],trailer:[UInt8]=le32(8)+le32(1)+le64(0)
-        try Data(header+record+trailer).write(to:try stream(biome,"PHONE").appendingPathComponent("1"))
+        try Data(header+record+trailer).write(to:try stream(biome,"PHONE").appendingPathComponent("1"));try peer(biome)
     }
     try checks.check("Valid SEGB without App.InFocus fields is «unrecognized format»",foreign == .failure(.unrecognizedFormat))
 }
