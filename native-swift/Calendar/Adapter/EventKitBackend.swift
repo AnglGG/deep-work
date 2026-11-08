@@ -45,3 +45,7 @@ final class EventKitBackend: CalendarBackend {
     }
     func delete(_ value: CalendarEvent) throws { try store.remove(occurrence(value), span: .thisEvent, commit: true) }
 }
+
+extension EventKitBackend: CalendarSourceIdentifying {
+    func sourceIdentifier(calendarID: String) -> String? { store.calendar(withIdentifier: calendarID)?.source.sourceIdentifier }
+}

@@ -10,7 +10,10 @@ public enum DesktopProduction {
     /// Factories are invoked only by the installed application entry, never by fixtures.
     @MainActor public static func launch(directory: URL, resources: URL, defaults: UserDefaults) throws -> DesktopLaunch {
         let clock = SystemSessionClock()
-        let runtime = try NativeRuntime(directory: directory, clock: clock, service: EventKitCalendarService())
+        // Google Calendar through its API when configured; EventKit otherwise.
+        let googleClient = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/deep-work/google-oauth-client.json")
+        let calendar = makeGoogleCalendarService(clientFile: googleClient, open: { NSWorkspace.shared.open($0) }) ?? EventKitCalendarService()
+        let runtime = try NativeRuntime(directory: directory, clock: clock, service: calendar)
         let engine = try NativeSoundEngine(directory: directory,
             bundledDirectory: resources.appendingPathComponent("music"), youtube: IFramePlayback())
         let preferences = ShellDefaultsPreferences(defaults: defaults)

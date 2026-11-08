@@ -1,0 +1,41 @@
+import Foundation
+
+/// Calendar service backed by the Google API (single writer) plus read-only EventKit calendars of
+/// other accounts. Permission is "full access" once Google is connected; connecting is `GoogleSignIn`.
+public func makeGoogleCalendarService(store: any GoogleCredentialStore = KeychainGoogleCredentialStore(),
+                                      transport: (any GoogleTransport)? = nil,
+                                      local: (() -> (any CalendarBackend)?)? = nil,
+                                      signIn: ((@escaping (CalendarPermission) -> Void) -> Void)? = nil,
+                                      pollInterval: TimeInterval? = 15) -> EventKitCalendarService {
+    let session = GoogleSession(store: store, transport: transport ?? URLSessionGoogleTransport())
+    return EventKitCalendarService(
+        authorization: { store.load() != nil ? .fullAccess : .unknown },
+        request: { completion in
+            if store.load() == nil, let signIn { signIn(completion) } else { completion(store.load() != nil ? .fullAccess : .unknown) }
+        },
+        makeBackend: {
+            let google = GoogleCalendarBackend(session: session)
+            if let pollInterval { google.startPolling(interval: pollInterval) }
+            let other = local.map { $0() } ?? (EventKitCalendarService.systemPermission() == .fullAccess ? EventKitBackend() : nil)
+            return CombinedCalendarBackend(google: google, local: other)
+        })
+}
+
+/// Production entry: Google is used once the OAuth client file exists (kept outside Git) or a
+/// connection is already stored; otherwise nil and the app keeps the EventKit service.
+/// "Solicitar acceso" opens Google's consent page through `open` (the user's browser).
+public func makeGoogleCalendarService(clientFile: URL, open: @escaping (URL) -> Void) -> EventKitCalendarService? {
+    let store = KeychainGoogleCredentialStore()
+    let client = GoogleClient.load(from: clientFile)
+    guard client != nil || store.load() != nil else { return nil }
+    var active: GoogleSignIn?
+    return makeGoogleCalendarService(store: store, signIn: { completion in
+        guard let client else { completion(.unknown); return }
+        active?.cancel()
+        let flow = GoogleSignIn(client: client, store: store); active = flow
+        flow.start(open: open) { result in
+            active = nil
+            if case .failure = result { completion(.unknown) } else { completion(.fullAccess) }
+        }
+    })
+}

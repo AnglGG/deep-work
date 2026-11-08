@@ -11,3 +11,4 @@ public typealias CalendarController = CalendarDomain.CalendarController
 public typealias SessionsReading = CalendarDomain.SessionsReading
 public typealias SessionCalendarMetadata = CalendarDomain.SessionCalendarMetadata
 public typealias CalendarSegmentEditing = CalendarDomain.CalendarSegmentEditing
+public typealias CalendarRange = CalendarDomain.CalendarRange
