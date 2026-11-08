@@ -21,6 +21,10 @@ func attributionChecks(_ checks:Checks)throws{
     try checks.check("Real is assigned by block id, never by matching hours",minutes(block(byID,"b3").real)==10 && minutes(block(byID,"b2").real)==0)
     try checks.check("A session without block adds no real and its iPhone is not unsessioned",byID.blocks.allSatisfy{$0.iphone==0} && minutes(block(byID,"b2").real)==0)
 
+    let consecutive=UsageAttribution(sessions:[],blocks:[b1,b2],intervals:[phone("a",110,120),phone("b",120,135)])
+    try checks.check("Back-to-back iPhone uses keep their own start block",minutes(block(consecutive,"b1").iphone)==10 && minutes(block(consecutive,"b2").iphone)==15)
+    let overlapping=UsageAttribution(sessions:[],blocks:[b1,b2],intervals:[phone("a",110,130),phone("b",115,140)])
+    try checks.check("Overlapping iPhone uses are not counted twice",minutes(block(overlapping,"b1").iphone)+minutes(block(overlapping,"b2").iphone)==30)
     let free=UsageAttribution(sessions:[],blocks:[b1,b2,b3],
         intervals:[phone("social",100,110),phone("game",120,126),phone("social",170,190),mac("editor",60,80),mac("browser",115,125),phone("social",310,320)])
     try checks.check("Without session a block accumulates no real, only iPhone",free.blocks.allSatisfy{$0.real==0} && minutes(block(free,"b3").iphone)==10)

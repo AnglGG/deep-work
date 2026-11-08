@@ -74,8 +74,15 @@ public struct UsageAttribution: Equatable, Sendable {
             real[id, default: 0] += span.length - inside
             phone[id, default: 0] += inside
         }
-        for span in Spans.subtract(iphone, sessionSpans) {
-            if let block = Self.block(at: span.start, in: blocks) { phone[block.id, default: 0] += span.length }
+        // Each use keeps its own start (a union would move a later use into an earlier block);
+        // time already counted (sessions or an overlapping earlier use) is not counted again.
+        var counted = sessionSpans
+        for interval in intervals.filter({ $0.device == .iphone }).sorted(by: { $0.start < $1.start }) {
+            let span = Span(start: interval.start, end: interval.end)
+            for piece in Spans.subtract([span], counted) {
+                if let block = Self.block(at: piece.start, in: blocks) { phone[block.id, default: 0] += piece.length }
+            }
+            counted = Spans.union(counted + [span])
         }
         var withoutSession: [String: [AppUsage]] = [:], unplanned: [AppUsage] = []
         for interval in intervals where interval.device == .mac {
