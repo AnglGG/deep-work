@@ -112,6 +112,12 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     public struct InboxTask: Encodable, Equatable, Sendable {
         public let id: String, title: String, project: String, source: String, postponedCount: Int
     }
+    /// A task already done that Deep Work still knows (it can be reopened).
+    public struct DoneTask: Encodable, Equatable, Sendable {
+        public let id: String, title: String, project: String, source: String
+    }
+    /// How many done tasks the free chat receives.
+    public static let doneCount = 30
     public struct Block: Encodable, Equatable, Sendable {
         public let id: String, taskID: String?, title: String, start: String, end: String, kind: String, own: Bool
         public let realMinutes: Int?, iphoneMinutes: Int?
@@ -139,6 +145,7 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     public private(set) var day: String?
     public private(set) var tasks: [PlannedTask]?
     public private(set) var inbox: [InboxTask]?
+    public private(set) var done: [DoneTask]?
     public private(set) var blocks: [Block]?
     public private(set) var events: [Slot]?
     public private(set) var routines: [Slot]?
@@ -200,6 +207,9 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
                 InboxTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source,
                           postponedCount: $0.postponedCount)
             }
+            done = input.tasks.filter(\.done).prefix(AssistantContext.doneCount).map {
+                DoneTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source)
+            }
             blocks = build.blocks(in: range, real: true)
             events = build.slots(input.events, in: range)
             routines = build.slots(input.routines, in: range)
@@ -216,7 +226,7 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case flow, day, tasks, inbox, blocks, events, routines, deepRealByHour, appIntervals, freeSlots, periods, notes, meetings
+        case flow, day, tasks, inbox, done, blocks, events, routines, deepRealByHour, appIntervals, freeSlots, periods, notes, meetings
     }
 
     public func json() -> String {
@@ -227,7 +237,7 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     }
 
     // Ids and intervals a proposal may refer to.
-    var taskIDs: Set<String> { Set((tasks ?? []).map(\.id) + (inbox ?? []).map(\.id)) }
+    var taskIDs: Set<String> { Set((tasks ?? []).map(\.id) + (inbox ?? []).map(\.id) + (done ?? []).map(\.id)) }
     var blockByID: [String: Block] {
         Dictionary((blocks ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }

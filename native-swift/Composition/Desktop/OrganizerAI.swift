@@ -407,6 +407,17 @@ extension DesktopOrganizer {
                 return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.complete, taskID: taskID)]), task)
             case .split:
                 return await split(item)
+            case .rename, .setEstimate, .reopen:
+                guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
+                let change: TaskChange
+                switch item.kind {
+                case .rename:
+                    guard let title = item.title else { return (.failed("Falta el título."), []) }
+                    change = .setTitle(title)
+                case .setEstimate: change = .setEstimate(item.minutes)
+                default: change = .uncomplete
+                }
+                return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(change, taskID: taskID)]), task)
             }
         } catch {
             return (.failed(error.localizedDescription), [])

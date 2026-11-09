@@ -159,6 +159,23 @@ import PlannerUI
         && ai.turns.last?.2.last?.text == "¿Qué hago ahora?" && ai.turns.last?.1.tasks != nil && ai.turns.last?.1.events != nil
         && ai.turns.last?.1.periods?.isEmpty == false && composer.flow == .chat)
 
+    ai.answer("""
+    {"message": "Lo ajusto.", "items": [
+      {"id": "r1", "kind": "rename", "taskID": "\(t3)", "title": "Práctica de redes", "summary": "Renombrar", "destination": "Todoist"},
+      {"id": "e1", "kind": "setEstimate", "taskID": "\(t3)", "minutes": 45, "summary": "Estimar 45 min", "destination": "Todoist"}
+    ]}
+    """)
+    composer.onAsk("Renómbrala y estímala")
+    _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.map(\.id) == ["r1", "e1"] }
+    let before = fixture.source.items["t3"]
+    composer.proposals.save()
+    try check("The chat renames and estimates a task through the engine, and «Deshacer» puts both back", spin { saved() != nil }
+        && saved() == ["r1": .applied, "e1": .applied]
+        && fixture.source.items["t3"]?.title == "Práctica de redes" && fixture.source.items["t3"]?.estimateMinutes == 45
+        && { composer.proposals.onUndo()
+             return spin { composer.proposals.saving == .editing && fixture.source.items["t3"]?.title == before?.title }
+                 && fixture.source.items["t3"]?.estimateMinutes == before?.estimateMinutes }())
+
     composer.onHide(); screen.layoutSubtreeIfNeeded()
     try check("Closing Claude gives the planner back with the range it had", !screen.aiOpen && screen.aiPanel.isHidden
         && !screen.planner.isHidden && organizer.mode == .threeDays && screen.claude.title == "Claude" && !screen.claude.selected)

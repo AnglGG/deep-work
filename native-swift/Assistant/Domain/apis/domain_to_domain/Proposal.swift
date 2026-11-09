@@ -3,8 +3,14 @@ import Foundation
 public struct ProposalItem: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
         case moveBlock, createBlock, deleteOwnBlock, setDue, setLabel, split, complete
-        /// A new task in its origin (MCP proposals); never proposed for an existing task.
+        /// A new task in its origin; never proposed for an existing task.
         case createTask
+        /// A new title for a task.
+        case rename
+        /// A new estimate (minutes) for a task.
+        case setEstimate
+        /// A done task back to pending.
+        case reopen
     }
     public enum Label: String, Sendable { case someday = "algun-dia", waiting = "esperando" }
     public struct Part: Equatable, Sendable { public let title: String, minutes: Int }
@@ -173,7 +179,8 @@ public enum ProposalParser {
     static let required: [ProposalItem.Kind: Set<String>] = [
         .moveBlock: ["blockID", "start", "end"], .createBlock: ["start", "end"],
         .deleteOwnBlock: ["blockID"], .setDue: ["taskID", "due"], .setLabel: ["taskID", "label"],
-        .split: ["taskID", "into"], .complete: ["taskID"], .createTask: ["title"]]
+        .split: ["taskID", "into"], .complete: ["taskID"], .createTask: ["title"],
+        .rename: ["taskID", "title"], .setEstimate: ["taskID", "minutes"], .reopen: ["taskID"]]
     /// A block names its task, or has its own title when it has none.
     static let optional: [ProposalItem.Kind: Set<String>] = [.moveBlock: ["taskID"], .deleteOwnBlock: ["taskID"],
                                                              .createBlock: ["taskID", "title"], .createTask: ["due", "minutes"]]
@@ -271,6 +278,11 @@ public enum ProposalParser {
 
     static func check(_ item: ProposalItem, context: AssistantContext) throws {
         if let taskID = item.taskID, !context.taskIDs.contains(taskID) { throw Invalid(reason: "tarea desconocida") }
+        // Only a done task can be reopened, and a done task only reopened.
+        let done = Set((context.done ?? []).map(\.id))
+        if let taskID = item.taskID, done.contains(taskID) != (item.kind == .reopen) {
+            throw Invalid(reason: item.kind == .reopen ? "la tarea no está hecha" : "la tarea ya está hecha")
+        }
         // Outside the coverage the events and routines that could overlap are unknown.
         if let start = item.start, let end = item.end,
            !context.coverage.contains(where: { $0.start <= start && end <= $0.end }) {

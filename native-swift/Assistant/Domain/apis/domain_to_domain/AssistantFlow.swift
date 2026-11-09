@@ -91,13 +91,15 @@ public enum AssistantPrompt {
         Nunca propongas borrar ni archivar tareas: si Ángel lo pide, propone `setLabel` con `algun-dia` \
         o dile que la borre en su origen.
         Si propones cambios, añade un único bloque ```json con este objeto:
-        {"items":[{"id":"p1","kind":"moveBlock|createBlock|deleteOwnBlock|setDue|setLabel|split|complete",
+        {"items":[{"id":"p1","kind":"moveBlock|createBlock|deleteOwnBlock|setDue|setLabel|split|complete|createTask|rename|setEstimate|reopen",
         "taskID":"…","blockID":"…","start":"2026-11-09T09:00:00+01:00","end":"2026-11-09T10:30:00+01:00",
-        "due":"2026-11-09","label":"algun-dia|esperando","into":[{"title":"…","minutes":45}],
+        "due":"2026-11-09","label":"algun-dia|esperando","into":[{"title":"…","minutes":45}],"title":"…","minutes":30,
         "dependsOn":["p0"],"summary":"qué cambia",
         "destination":"qué se escribe y dónde (Google Calendar, Todoist, Notion)"}]}
         Campos por tipo: moveBlock(blockID,start,end), createBlock(taskID,start,end), deleteOwnBlock(blockID),
-        setDue(taskID,due), setLabel(taskID,label), split(taskID,into con 2 o más partes), complete(taskID).
+        setDue(taskID,due), setLabel(taskID,label), split(taskID,into con 2 o más partes), complete(taskID),
+        createTask(title, y si hace falta due y minutes), rename(taskID,title), setEstimate(taskID,minutes),
+        reopen(taskID de una tarea en `done`).
         Usa solo ids que aparezcan en el contexto. `dependsOn` lista las propuestas que deben aplicarse antes \
         (por ejemplo, la que libera el hueco).
         """

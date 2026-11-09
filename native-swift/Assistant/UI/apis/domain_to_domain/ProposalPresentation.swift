@@ -83,7 +83,10 @@ struct ProposalWording {
         if let value = context.tasks?.first(where: { $0.id == id }) {
             return Task(title: value.title, source: value.source, project: value.project)
         }
-        return context.inbox?.first(where: { $0.id == id }).map { Task(title: $0.title, source: $0.source, project: $0.project) }
+        if let value = context.inbox?.first(where: { $0.id == id }) {
+            return Task(title: value.title, source: value.source, project: value.project)
+        }
+        return context.done?.first(where: { $0.id == id }).map { Task(title: $0.title, source: $0.source, project: $0.project) }
     }
     func block(_ id: String?) -> AssistantContext.Block? { context.blocks?.first { $0.id == id } }
 
@@ -197,6 +200,15 @@ struct ProposalWording {
         case .complete:
             add(origin: "marca la tarea como hecha")
             result.append(google(nil, nil))
+        case .rename:
+            add(origin: "título → «" + (item.title ?? "") + "»")
+            result.append(google(nil, nil))
+        case .setEstimate:
+            add(origin: "estimación → " + Self.duration(item.minutes ?? 0))
+            result.append(google(nil, nil))
+        case .reopen:
+            add(origin: "vuelve a pendiente")
+            result.append(google(nil, nil))
         }
         return result
     }
@@ -298,6 +310,9 @@ extension ProposalWording {
         case .split: return "necesita dividir " + name
         case .complete: return "necesita marcar " + name + " como hecha"
         case .createTask: return "necesita crear " + name
+        case .rename: return "necesita renombrar " + name
+        case .setEstimate: return "necesita estimar " + name
+        case .reopen: return "necesita reabrir " + name
         }
     }
 
@@ -339,6 +354,15 @@ extension ProposalWording {
                 onlyDates = false
             case .complete:
                 if let task { origins[task.source, default: []].append("«" + task.title + "» queda hecha") }
+                onlyDates = false
+            case .rename:
+                if let task { origins[task.source, default: []].append("«" + task.title + "» pasa a llamarse «" + (item.title ?? "") + "»") }
+                onlyDates = false
+            case .setEstimate:
+                if let task { origins[task.source, default: []].append("«" + task.title + "» se estima en " + Self.duration(item.minutes ?? 0)) }
+                onlyDates = false
+            case .reopen:
+                if let task { origins[task.source, default: []].append("«" + task.title + "» vuelve a pendiente") }
                 onlyDates = false
             case .createTask:
                 involve(item.destination)
@@ -413,7 +437,7 @@ extension AssistantFlow {
         case .review: return "Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria"
         case .question: return "Lo anterior, solo del periodo preguntado"
         case .chat:
-            return "Tareas de hoy a una semana y la bandeja; bloques con lo real, eventos y rutinas de esos días; uso "
+            return "Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas; bloques con lo real, eventos y rutinas de esos días; uso "
                 + "de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las "
                 + "últimas semanas"
         }

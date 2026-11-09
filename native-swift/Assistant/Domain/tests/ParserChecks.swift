@@ -45,6 +45,16 @@ func parserChecks(_ checks: Checks) throws {
     func rejected(_ value: String) -> [String] { ProposalParser.parse(items(value), context: context).proposal?.rejected.map(\.reason) ?? ["no proposal"] }
     try checks.expect("Deleting a task is rejected", rejected(item("x", "deleteTask", #""taskID":"t-diseno""#)) == ["la IA no borra ni archiva tareas"])
     try checks.expect("Archiving a task is rejected", rejected(item("x", "archiveTask", #""taskID":"t-diseno""#)) == ["la IA no borra ni archiva tareas"])
+    let chat = AssistantContext(flow: .chat, input: fixtureInput())
+    func chatParse(_ value: String) -> Proposal? { ProposalParser.parse(items(value), context: chat).proposal }
+    try checks.expect("The chat may rename, estimate, create and reopen tasks",
+                      chatParse(item("r", "rename", #""taskID":"t-diseno","title":"Diseño v2""#))?.items.first?.title == "Diseño v2"
+                        && chatParse(item("e", "setEstimate", #""taskID":"t-diseno","minutes":45"#))?.items.first?.minutes == 45
+                        && chatParse(item("c", "createTask", #""title":"Llamar al banco","due":"2026-11-10""#))?.items.count == 1
+                        && chatParse(item("o", "reopen", #""taskID":"t-hecha""#))?.items.count == 1)
+    try checks.expect("Only a done task is reopened, and a done task is only reopened",
+                      chatParse(item("o", "reopen", #""taskID":"t-diseno""#))?.rejected.map(\.reason) == ["la tarea no está hecha"]
+                        && chatParse(item("x", "complete", #""taskID":"t-hecha""#))?.rejected.map(\.reason) == ["la tarea ya está hecha"])
     try checks.expect("Unknown kinds are rejected", rejected(item("x", "runShell", #""taskID":"t-diseno""#)) == ["tipo de cambio no permitido"])
     try checks.expect("Moving an event is rejected", rejected(item("x", "moveBlock", #""blockID":"e-comida","# + times("16:00", "17:00"))) == ["las propuestas no cambian eventos ni rutinas"])
     try checks.expect("Removing a routine is rejected", rejected(item("x", "deleteOwnBlock", #""blockID":"r-gimnasio""#)) == ["las propuestas no cambian eventos ni rutinas"])
