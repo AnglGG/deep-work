@@ -26,7 +26,8 @@ func le32(_ value:Int)->[UInt8]{withUnsafeBytes(of:Int32(value).littleEndian,Arr
 func le64(_ value:Double)->[UInt8]{withUnsafeBytes(of:value.bitPattern.littleEndian,Array.init)}
 
 /// SEGB v2: header, 4-aligned records with an 8-byte CRC/unknown prefix, trailer at file end.
-func segb2(_ events:[Event])->Data{
+/// `size`: a preallocated file, as Biome keeps them (free space before the trailer).
+func segb2(_ events:[Event],size:Int?=nil)->Data{
     var body:[UInt8]=[],trailer:[[UInt8]]=[]
     for event in events{
         body+=[0xAA,0xBB,0xCC,0xDD,0,0,0,0]+payload(event)
@@ -34,7 +35,8 @@ func segb2(_ events:[Event])->Data{
         while body.count%4 != 0{body.append(0)}
     }
     let header=Array("SEGB".utf8)+le32(events.count)+le64(at(0).timeIntervalSinceReferenceDate)+[UInt8](repeating:0,count:16)
-    return Data(header+body+trailer.reversed().flatMap{$0})
+    let tail=trailer.reversed().flatMap{$0},free=max(0,(size ?? 0)-header.count-body.count-tail.count)
+    return Data(header+body+[UInt8](repeating:0,count:free)+tail)
 }
 
 /// SEGB v1: 56-byte header with the magic at 52, 32-byte record headers, 8-aligned records.

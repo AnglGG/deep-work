@@ -14,11 +14,13 @@ public enum ActivityUnavailable: Error, Equatable, Sendable {
 /// (`streams/restricted/App.InFocus/remote/<device>/`).
 ///
 /// Read-only: segment files are opened for reading and `sync.db` is queried from a temporary
-/// copy, so nothing under Biome is ever written. Each file's parsed events are cached by size and
-/// modification date; a changed file is parsed again whole (records can be marked deleted later),
-/// and intervals are paired again from the cached events, so memory follows Biome's own retention.
+/// copy, so nothing under Biome is ever written. Each file's parsed events are cached by a hash of
+/// its bytes: Biome preallocates segment files (512 KB) and writes them in place through a memory
+/// map, so their size and modification date stay the same while records arrive (measured on macOS 27,
+/// 09/11/2026). A changed file is parsed again whole (records can be marked deleted later), and
+/// intervals are paired again from the cached events, so memory follows Biome's own retention.
 public final class IPhoneUsageReader {
-    private struct Cursor { var size: Int; var modified: Date; var events: [InFocusEvent] }
+    private struct Cursor { var fingerprint: Int; var events: [InFocusEvent] }
 
     private let biome: URL
     private let fileManager = FileManager.default
@@ -48,22 +50,23 @@ public final class IPhoneUsageReader {
             let url = directory.appendingPathComponent(name)
             guard let attributes = try? fileManager.attributesOfItem(atPath: url.path),
                   attributes[.type] as? FileAttributeType == .typeRegular else { continue }
-            let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
-            let modified = attributes[.modificationDate] as? Date ?? .distantPast
-            if let cursor = cursors[name], cursor.size == size, cursor.modified == modified {
-                recognized = true
-                continue
-            }
             let data: Data
             do { data = try Data(contentsOf: url, options: .mappedIfSafe) } catch {
                 if Self.unavailable(error) == .noPermission { return .failure(.noPermission) }
+                continue
+            }
+            var hasher = Hasher()
+            data.withUnsafeBytes { hasher.combine(bytes: $0) }
+            let fingerprint = hasher.finalize()
+            if let cursor = cursors[name], cursor.fingerprint == fingerprint {
+                recognized = true
                 continue
             }
             guard let records = SEGB.records([UInt8](data)) else { continue }
             recognized = true
             let events = records.compactMap(InFocusEvent.parse)
             if !records.isEmpty && events.isEmpty { unparsed = true }
-            cursors[name] = Cursor(size: size, modified: modified, events: events)
+            cursors[name] = Cursor(fingerprint: fingerprint, events: events)
             changed = true
         }
         let before = cursors.count
