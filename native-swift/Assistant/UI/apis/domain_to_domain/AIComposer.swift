@@ -95,7 +95,13 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private let footer = FooterLine()
     private var chips: WrapRow?
     private var disclosure: NSView?
-    private var draftBlock: TextBlock?
+    private var draftBlock: NSView?
+    /// What Ángel quoted for his next message, shown over the field.
+    public private(set) var quotes: [String] = []
+    private var quoteStrips: [QuoteStrip] = []
+    /// «Citar» over the text selected in the conversation.
+    private(set) var selectionQuote: AssistantButton?
+    private weak var selectionOwner: MessageText?
     private var draftLooked: String?
     let header = PanelHeader()
     private(set) var emptyState: EmptyState?
@@ -108,6 +114,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
         field.delegate = self; field.target = self; field.action = #selector(submit)
         field.cell?.isScrollable = true; field.cell?.wraps = false
+        // Only Return sends: leaving the field (a click on «Citar») must not send a quote on its own.
+        field.cell?.sendsActionOnEndEditing = false
         field.setAccessibilityLabel("Mensaje para Claude")
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.documentView = document
@@ -227,8 +235,9 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     public func send(_ text: String) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend, !value.isEmpty, let flow, let context else { return }
-        messages.append(AssistantMessage(role: .user, text: value))
+        guard canSend, !value.isEmpty || !quotes.isEmpty, let flow, let context else { return }
+        messages.append(AssistantMessage(role: .user, text: MessageQuote.compose(quotes: quotes, text: value)))
+        quotes = []
         field.stringValue = ""; notice = nil; phase = .loading
         applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
@@ -248,13 +257,68 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     }
 
     @objc func submit() { send(field.stringValue) }
+
+    /// «Citar»: the text goes over the field and leaves with the next message, as `> ` lines before it.
+    public func quote(_ text: String) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !quotes.contains(value) else { return }
+        quotes.append(value)
+        clearSelection()
+        rebuildComposer(); needsLayout = true
+        if field.isEnabled { window?.makeFirstResponder(field) }
+    }
+
+    func removeQuote(at index: Int) {
+        guard quotes.indices.contains(index) else { return }
+        quotes.remove(at: index)
+        rebuildComposer(); needsLayout = true
+    }
+
+    /// One selection at a time in the conversation, with «Citar» floating over it.
+    private func selectionChanged(_ view: MessageText, _ rect: NSRect?) {
+        guard let rect else {
+            if view === selectionOwner { selectionQuote?.removeFromSuperview(); selectionQuote = nil; selectionOwner = nil }
+            return
+        }
+        if let owner = selectionOwner, owner !== view { owner.setSelectedRange(NSRange(location: 0, length: 0)) }
+        selectionOwner = view
+        let button = selectionQuote ?? AssistantButton("Citar", kind: .primary, accessibility: "Citar la selección") { [weak self] in
+            guard let self, let text = self.selectionOwner?.selectedText, !text.isEmpty else { return }
+            self.quote(text)
+        }
+        button.padY = 4
+        let size = button.intrinsicContentSize
+        let area = view.convert(rect, to: document)
+        var y = area.minY - size.height - 6
+        if y < document.visibleRect.minY { y = area.maxY + 6 }
+        let x = min(max(0, area.midX - size.width / 2), document.bounds.width - size.width)
+        button.frame = NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+        if button.superview !== document { document.addSubview(button) }
+        selectionQuote = button; buttons["quoteSelection"] = button
+    }
+
+    private func clearSelection() {
+        selectionOwner?.setSelectedRange(NSRange(location: 0, length: 0))
+        selectionQuote?.removeFromSuperview(); selectionQuote = nil; selectionOwner = nil
+    }
+
+    /// Every message text gets the conversation's «Citar» and its one-selection rule.
+    private func wire(_ text: MessageText) {
+        text.onQuote = { [weak self] in self?.quote($0) }
+        text.onSelection = { [weak self] view, rect in self?.selectionChanged(view, rect) }
+    }
+
+    private var replyStyle: MessageMarkdown.Style {
+        .init(size: textSize, lineHeight: lineHeight, color: AssistantStyle.foreground, paragraphGap: 10)
+    }
     public func controlTextDidChange(_ notification: Notification) { if disclosureExpanded { rebuildAll() } }
 
     /// Exactly the user turn the next send carries (or the one in flight): the flow's context as data, then the chat.
     public var request: String? {
         guard let context else { return nil }
         let typed = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let pending = canSend && !typed.isEmpty ? [AssistantMessage(role: .user, text: typed)] : []
+        let pending = canSend && !(typed.isEmpty && quotes.isEmpty)
+            ? [AssistantMessage(role: .user, text: MessageQuote.compose(quotes: quotes, text: typed))] : []
         return AssistantPrompt.user(context: context, messages: messages + pending)
     }
 
@@ -311,24 +375,46 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    /// Claude's words: the «Ha mirado …» line, then one block per paragraph (centred: grouped, gap 10).
-    private func reply(_ text: String) -> [NSView] {
+    /// Claude's words: the «Ha mirado …» line, then the reply as one selectable text with «Copiar» and «Citar».
+    private func reply(_ text: String, last: Bool) -> [NSView] {
         let width = columnWidth
         let (looked, body) = Self.looked(text)
-        let blocks = paragraphs(body).map { TextBlock($0, size: textSize, lineHeight: lineHeight, width: width) }
         let lead: [NSView] = looked.map { [ToolLine($0, width: width)] } ?? []
-        guard centered, blocks.count > 1 else { return lead + blocks }
-        let group = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: 0))
-        var y: CGFloat = 0
-        for block in blocks { block.frame.origin.y = y; group.addSubview(block); y = block.frame.maxY + 10 }
-        group.frame.size.height = y - 10
-        return lead + [group]
+        let value = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return lead }
+        let view = ReplyView(value, style: replyStyle, width: width) { [weak self] in self?.quote($0) }
+        wire(view.body); view.pinned = last
+        return lead + [view]
     }
 
+    /// Ángel's message: what he quoted, muted with a bar, over his bubble on the right.
     private func bubble(_ text: String) -> NSView {
-        let view = Bubble(text, size: textSize, lineHeight: lineHeight, maxWidth: min(centered ? 420 : 300, columnWidth))
-        view.frame.origin.x = columnWidth - view.frame.width
-        return view
+        let (quoted, typed) = MessageQuote.split(text)
+        let maxWidth = min(centered ? 420 : 300, columnWidth)
+        let view = Bubble(typed.isEmpty ? text : typed, size: textSize, lineHeight: lineHeight, maxWidth: maxWidth)
+        wire(view.body)
+        guard !quoted.isEmpty, !typed.isEmpty else { view.frame.origin.x = columnWidth - view.frame.width; return view }
+        let group = FlippedView(frame: NSRect(x: 0, y: 0, width: columnWidth, height: 0))
+        var y: CGFloat = 0
+        let style = MessageMarkdown.Style(size: 12, lineHeight: 18, color: AssistantStyle.muted, paragraphGap: 4)
+        for quote in quoted {
+            let lines = quote.components(separatedBy: "\n").map { "> " + $0 }.joined(separator: "\n")
+            let attributed = MessageMarkdown.render(lines, style)
+            let width = min(maxWidth, MessageText(attributed, width: maxWidth).usedWidth + 1)
+            let block = MessageText(attributed, width: width)
+            wire(block)
+            block.frame.origin = NSPoint(x: columnWidth - width, y: y); group.addSubview(block); y = block.frame.maxY + 4
+        }
+        view.frame.origin = NSPoint(x: columnWidth - view.frame.width, y: y + 2)
+        group.addSubview(view)
+        group.frame.size.height = view.frame.maxY
+        return group
+    }
+
+    /// AI words shown muted (what follows a list): selectable too.
+    private func mutedReply(_ text: String) -> MessageText {
+        let view = MessageText(MessageMarkdown.render(text, .init(size: 12, lineHeight: 18, color: AssistantStyle.muted, paragraphGap: 6)), width: columnWidth)
+        wire(view); return view
     }
 
     private func muted(_ text: String, centered: Bool = false, color: NSColor = AssistantStyle.muted) -> TextBlock {
@@ -355,6 +441,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         laying = true; defer { laying = false }
         document.subviews.forEach { $0.removeFromSuperview() }
         draftBlock = nil; statusBlock = nil; draftLooked = nil
+        selectionQuote = nil; selectionOwner = nil
         emptyState?.removeFromSuperview(); emptyState = nil
         if showsEmpty {
             let empty = EmptyState(starters: starters, status: statusText.flatMap { $0.1 == AssistantStyle.error ? $0.0 : nil }) { [weak self] starter in
@@ -372,7 +459,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             proposals.rebuild()
             proposals.frame = NSRect(x: 0, y: 0, width: columnWidth, height: proposals.height)
             items.append(proposals)
-            if !trailing.isEmpty { items.append(muted(trailing)) }
+            if !trailing.isEmpty { items.append(mutedReply(trailing)) }
             if [.organizeTomorrow, .replan].contains(flow), proposals.proposal?.items.contains(where: { [.createBlock, .moveBlock, .split].contains($0.kind) }) == true {
                 items.append(muted(calendarHint))
             }
@@ -384,14 +471,15 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             if showsList, index + 1 == proposalAnchor, message.role == .assistant, !trailing.isEmpty, text.hasSuffix(trailing) {
                 text = String(text.dropLast(trailing.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            items += message.role == .user ? [bubble(text)] : reply(text)
+            let last = phase == .idle && index == messages.count - 1
+            items += message.role == .user ? [bubble(text)] : reply(text, last: last)
         }
         if showsList, proposalAnchor! >= messages.count { addList() }
         if phase == .streaming {
             let (looked, body) = Self.looked(draft)
             draftLooked = looked
             if let looked { items.append(ToolLine(looked, width: columnWidth)) }
-            let block = TextBlock(body.trimmingCharacters(in: .whitespacesAndNewlines), size: textSize, lineHeight: lineHeight, width: columnWidth)
+            let block = draftView(body)
             draftBlock = block; items.append(block)
         }
         if let (text, color) = statusText {
@@ -434,10 +522,15 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         }
     }
 
+    /// The reply as it streams: the same text and lists it will keep, still without actions.
+    private func draftView(_ body: String) -> MessageText {
+        let view = MessageText(MessageMarkdown.render(body.trimmingCharacters(in: .whitespacesAndNewlines), replyStyle), width: columnWidth)
+        wire(view); return view
+    }
+
     private func updateDraft() {
         guard let old = draftBlock else { return }
-        let body = Self.looked(draft).body.trimmingCharacters(in: .whitespacesAndNewlines)
-        let block = TextBlock(body, size: textSize, lineHeight: lineHeight, width: columnWidth)
+        let block = draftView(Self.looked(draft).body)
         block.frame.origin = old.frame.origin
         document.replaceSubview(old, with: block); draftBlock = block
         let delta = block.frame.height - old.frame.height
@@ -450,6 +543,11 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     private func rebuildComposer() {
         chips?.removeFromSuperview(); chips = nil
+        quoteStrips.forEach { $0.removeFromSuperview() }
+        quoteStrips = quotes.enumerated().map { index, quote in
+            let strip = QuoteStrip(quote, width: composerWidth) { [weak self] in self?.removeQuote(at: index) }
+            addSubview(strip); return strip
+        }
         disclosure?.removeFromSuperview(); disclosure = nil
         // The Cierre's history questions sit over the field once its conversation is under way.
         let entries: [AssistantButton] = flow == nil ? [] : suggestions.enumerated().map { index, text in
@@ -533,6 +631,10 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         bottom = footer.frame.minY - 8
         inputBox.frame = NSRect(x: x, y: bottom - InputBox.height, width: width, height: InputBox.height)
         bottom = inputBox.frame.minY
+        for strip in quoteStrips.reversed() {
+            strip.frame = NSRect(x: x, y: bottom - 6 - QuoteStrip.height, width: width, height: QuoteStrip.height)
+            bottom = strip.frame.minY
+        }
         if let chips {
             chips.frame = NSRect(x: x, y: bottom - 8 - chips.frame.height, width: width, height: chips.frame.height)
             bottom = chips.frame.minY

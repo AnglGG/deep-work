@@ -46,9 +46,35 @@ func composerChecks(_ checks: Checks) throws {
     composer.finish(AssistantReply(text: "Mirado: hoy y mañana, 9 tareas y tu actividad\nEmpieza por la Práctica 4.", proposal: nil))
     let shown = composer.scroll.documentView!.subviews
     try checks.expect("the reply shows its tool line, then the text", shown.compactMap { $0 as? ToolLine }.count == 1
-                        && shown.contains { ($0 as? TextBlock)?.text == "Empieza por la Práctica 4." }
-                        && !shown.contains { ($0 as? TextBlock)?.text.hasPrefix("Mirado") == true }
+                        && shown.contains { ($0 as? ReplyView)?.text == "Empieza por la Práctica 4." }
+                        && !shown.contains { ($0 as? ReplyView)?.text.hasPrefix("Mirado") == true }
                         && (composer.field.placeholderAttributedString?.string ?? "") == "Pide un cambio o pregunta otra cosa")
+    let replyView = shown.compactMap { $0 as? ReplyView }.last!
+    try checks.expect("the reply is selectable text, never editable, with Copiar and Citar on the last reply",
+                      replyView.body.isSelectable && !replyView.body.isEditable && replyView.pinned
+                        && !replyView.copyButton.isHidden && !replyView.quoteButton.isHidden)
+    replyView.body.setSelectedRange(NSRange(location: 12, length: 13))
+    try checks.expect("selecting words shows «Citar» over them", replyView.body.selectedText == "la Práctica 4"
+                        && composer.buttons["quoteSelection"]?.superview === composer.scroll.documentView)
+    composer.buttons["quoteSelection"]!.performClick(nil)
+    try checks.expect("«Citar» puts the selection over the field", composer.quotes == ["la Práctica 4"]
+                        && composer.subviews.contains { ($0 as? QuoteStrip)?.quote == "la Práctica 4" }
+                        && composer.selectionQuote == nil)
+    replyView.quoteButton.performClick(nil)
+    try checks.expect("«Citar» under a reply with nothing selected quotes all of it", composer.quotes == ["la Práctica 4", "Empieza por la Práctica 4."])
+    (composer.subviews.compactMap { $0 as? QuoteStrip }.last!).remove.performClick(nil)
+    try checks.expect("«×» drops a quote", composer.quotes == ["la Práctica 4"])
+    composer.field.stringValue = "¿Por qué esa?"
+    try checks.expect("Qué recibe Claude includes the quote", composer.request?.contains("> la Práctica 4\n\n¿Por qué esa?") == true)
+    composer.submit()
+    try checks.expect("the quote leaves with the message as `> ` lines", sent.last?.2.last?.text == "> la Práctica 4\n\n¿Por qué esa?"
+                        && composer.quotes.isEmpty && !composer.subviews.contains { $0 is QuoteStrip })
+    let quotedGroup = composer.scroll.documentView!.subviews.last { $0.subviews.contains { $0 is Bubble } }
+    try checks.expect("the sent bubble shows its quote above it", (quotedGroup?.subviews.first as? MessageText)?.string == "la Práctica 4"
+                        && (quotedGroup?.subviews.last as? Bubble)?.text == "¿Por qué esa?")
+    composer.finish(AssistantReply(text: "- Es la más urgente\n- Cabe en **una hora**", proposal: nil))
+    let listReply = composer.scroll.documentView!.subviews.compactMap { $0 as? ReplyView }.last!
+    try checks.expect("lists and bold read as text, without their marks", listReply.body.string == "•\tEs la más urgente\n•\tCabe en una hora" && listReply.pinned)
     composer.begin(flow: .chat, context: context(.chat), places: places)
     try checks.expect("a new conversation puts the last one in «Conversaciones anteriores»",
                       composer.archive.count == 1 && composer.archive[0].title == "¿Qué hago ahora?" && composer.messages.isEmpty
@@ -57,7 +83,7 @@ func composerChecks(_ checks: Checks) throws {
     composer.reopen(menu.items[0])
     try checks.expect("choosing it asks the host to reopen that conversation", reopened.count == 1 && reopened[0].flow == .chat)
     composer.resume(reopened[0])
-    try checks.expect("a reopened conversation goes on where it was", composer.archive.isEmpty && composer.messages.count == 2)
+    try checks.expect("a reopened conversation goes on where it was", composer.archive.isEmpty && composer.messages.count == 4)
     sent = []
 
     composer.begin(flow: .organizeTomorrow, context: context(.organizeTomorrow), places: places)
@@ -95,14 +121,14 @@ func composerChecks(_ checks: Checks) throws {
                                      context: context(.organizeTomorrow))
     composer.send("Otra vez"); composer.finish(after)
     let blocks = composer.scroll.documentView!.subviews
-    let listIndex = blocks.firstIndex { $0 === composer.proposals }, trailing = blocks.firstIndex { ($0 as? TextBlock)?.text == "Así cabe todo." }
-    let before = blocks.firstIndex { ($0 as? TextBlock)?.text == "Te propongo esto." }
+    let listIndex = blocks.firstIndex { $0 === composer.proposals }, trailing = blocks.firstIndex { ($0 as? MessageText)?.string == "Así cabe todo." }
+    let before = blocks.firstIndex { ($0 as? ReplyView)?.text == "Te propongo esto." }
     try checks.expect("what the AI writes after the proposal goes under the list", after.after == "Así cabe todo."
                       && before != nil && listIndex != nil && trailing != nil && before! < listIndex! && trailing! > listIndex!)
     try checks.expect("the next turn still sends the whole reply", composer.messages.last?.text == after.text && after.text.hasSuffix("Así cabe todo."))
     let listHeight = composer.proposals.frame.height
     composer.proposals.saving = .saved(["p1": .failed("Todoist no responde")])
-    let note = composer.scroll.documentView!.subviews.first { ($0 as? TextBlock)?.text == "Así cabe todo." }
+    let note = composer.scroll.documentView!.subviews.first { ($0 as? MessageText)?.string == "Así cabe todo." }
     try checks.expect("what sits under the list follows its new height", composer.proposals.frame.height != listHeight
                       && note != nil && note!.frame.minY >= composer.proposals.frame.maxY && note!.frame.minY - composer.proposals.frame.maxY <= 24
                       && composer.scroll.documentView!.frame.height >= note!.frame.maxY)

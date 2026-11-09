@@ -31,18 +31,22 @@ final class TextBlock: NSView {
     }
 }
 
-/// Ángel's message: ink bubble on the right, radius 14 14 4 14, padding 8 × 13.
+/// Ángel's message: ink bubble on the right, radius 14 14 4 14, padding 8 × 13. Its text is selectable.
 final class Bubble: NSView {
-    let body: TextBlock
-    init(_ text: String, size: CGFloat, lineHeight: CGFloat, maxWidth: CGFloat) {
-        let probe = TextBlock(text, size: size, lineHeight: lineHeight, color: AssistantStyle.onPrimary, width: maxWidth - 26)
-        let inner = min(maxWidth - 26, probe.usedWidth(maxWidth - 26))
-        body = TextBlock(text, size: size, lineHeight: lineHeight, color: AssistantStyle.onPrimary, width: inner)
+    let text: String
+    let body: MessageText
+    init(_ text: String, size: CGFloat, lineHeight: CGFloat, maxWidth: CGFloat, onQuote: @escaping (String) -> Void = { _ in }) {
+        self.text = text
+        let attributed = MessageMarkdown.render(text, .init(size: size, lineHeight: lineHeight, color: AssistantStyle.onPrimary, paragraphGap: 6))
+        let limit = maxWidth - 26
+        let inner = min(limit, MessageText(attributed, width: limit).usedWidth + 1)
+        body = MessageText(attributed, width: inner)
+        body.selectedTextAttributes = [.backgroundColor: AssistantStyle.onPrimary.withAlphaComponent(0.3)]
+        body.onQuote = onQuote
         super.init(frame: NSRect(x: 0, y: 0, width: inner + 26, height: body.frame.height + 16))
         body.frame.origin = NSPoint(x: 13, y: 8)
         addSubview(body)
-        setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel("Tú: " + body.text)
-        body.setAccessibilityElement(false)
+        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Tú: " + text)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
