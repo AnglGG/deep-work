@@ -44,6 +44,12 @@ func dayPlanChecks(_ checks: Checks) throws {
     let inside = DayPlan.reply(AssistantContext(flow: .replan, input: open))?.proposal?.items.first?.start
     try checks.expect("Deep work goes to the best hour inside a long free gap, not to the gap's start",
                       inside == at("2026-11-09T16:00:00+01:00"))
+    var twoLong = dayPlanInput(); twoLong.events = []
+    twoLong.deepRealByHour = [AssistantHourMinutes(hour: 15, minutes: 60), AssistantHourMinutes(hour: 16, minutes: 240), AssistantHourMinutes(hour: 17, minutes: 120)]
+    twoLong.tasks = ["l1", "l2"].map { AssistantTask(id: $0, title: $0, project: "P", source: "Notion", day: "2026-11-09", estimateMinutes: 120) }
+    let longs = (DayPlan.reply(AssistantContext(flow: .replan, input: twoLong))?.proposal?.items ?? []).sorted { $0.start! < $1.start! }
+    try checks.expect("Two long blocks keep the break between them", longs.count == 2
+        && longs[0].end!.addingTimeInterval(600) <= longs[1].start! && longs.contains { $0.start == at("2026-11-09T16:00:00+01:00") })
     try checks.expect("Only the replan flow is planned locally", DayPlan.reply(AssistantContext(flow: .chat, input: dayPlanInput())) == nil)
 
     var planned = dayPlanInput()

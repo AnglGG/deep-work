@@ -57,12 +57,15 @@ public enum DayPlan {
                 let length = TimeInterval(minutes(task) * 60)
                 // Where it can start: each gap's start and, for deep work, each full hour inside a gap.
                 let isDeep = minutes(task) >= deepMinutes && !score.isEmpty
+                // A long block keeps its break free unless the day ends right after it.
+                let rest = minutes(task) > longBlock ? TimeInterval(Self.rest * 60) : 0
+                func need(_ gap: DateInterval) -> TimeInterval { length + (gap.end < close ? rest : 0) }
                 let starts: [(gap: Int, start: Date)] = gaps.indices.flatMap { index -> [(gap: Int, start: Date)] in
                     let gap = gaps[index]
-                    guard gap.duration >= length else { return [] }
+                    guard gap.duration >= need(gap) else { return [] }
                     var options = [gap.start]
                     if isDeep, var hour = calendar.dateInterval(of: .hour, for: gap.start)?.end {
-                        while hour.addingTimeInterval(length) <= gap.end { options.append(hour); hour = hour.addingTimeInterval(3600) }
+                        while hour.addingTimeInterval(need(gap)) <= gap.end { options.append(hour); hour = hour.addingTimeInterval(3600) }
                     }
                     return options.map { (index, $0) }
                 }
@@ -79,7 +82,6 @@ public enum DayPlan {
                 if isDeep, let first = starts.first, value(begin) > value(first.start) { layout.bestHours = true }
                 let slot = DateInterval(start: begin, duration: length)
                 layout.placed.append((task, slot))
-                let rest = minutes(task) > longBlock ? TimeInterval(Self.rest * 60) : 0
                 if rest > 0 { layout.rests.append(task.title) }
                 let taken = DateInterval(start: slot.start, end: slot.end.addingTimeInterval(rest))
                 var remaining = gaps; remaining.remove(at: index)
