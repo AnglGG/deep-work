@@ -209,6 +209,9 @@ struct ProposalWording {
         case .reopen:
             add(origin: "vuelve a pendiente")
             result.append(google(nil, nil))
+        case .deleteTask:
+            add(origin: task?.source.hasPrefix("Notion") == true ? "va a la papelera" : "se borra")
+            result.append(google(nil, nil))
         }
         return result
     }
@@ -313,6 +316,7 @@ extension ProposalWording {
         case .rename: return "necesita renombrar " + name
         case .setEstimate: return "necesita estimar " + name
         case .reopen: return "necesita reabrir " + name
+        case .deleteTask: return "necesita borrar " + name
         }
     }
 
@@ -363,6 +367,12 @@ extension ProposalWording {
                 onlyDates = false
             case .reopen:
                 if let task { origins[task.source, default: []].append("«" + task.title + "» vuelve a pendiente") }
+                onlyDates = false
+            case .deleteTask:
+                if let task {
+                    origins[task.source, default: []].append(task.source.hasPrefix("Notion") ? "«" + task.title + "» va a la papelera"
+                        : "«" + task.title + "» se borra; «Deshacer» la vuelve a crear sin comentarios")
+                }
                 onlyDates = false
             case .createTask:
                 involve(item.destination)

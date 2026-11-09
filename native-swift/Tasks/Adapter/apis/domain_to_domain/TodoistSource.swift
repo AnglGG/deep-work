@@ -79,9 +79,22 @@ public final class TodoistSource: TaskSource {
             if let due { args["due"] = Self.due(due) }
             if let parent = write.parentOriginID { args["parent_id"] = parent }
             else { createProjectID.map { args["project_id"] = $0 }; createSectionID.map { args["section_id"] = $0 } }
+        case .delete: type = "item_delete"
+        case let .restore(copy):
+            // A new task with the deleted one's fields; comments and the old id do not come back.
+            type = "item_add"; args = ["content": copy.title, "priority": 5 - copy.priority, "labels": copy.labels]
+            if let due = copy.due { args["due"] = Self.due(due) }
+            if let minutes = copy.estimateMinutes { args["duration"] = ["amount": minutes, "unit": "minute"] }
+            if let parent = copy.parentOriginID { args["parent_id"] = parent }
+            else if let place = copy.placeID?.split(separator: "/").map(String.init), let project = place.first {
+                args["project_id"] = project
+                if place.count > 1 { args["section_id"] = place[1] }
+            }
         }
-        let temp = write.originID == nil ? write.localID : nil
+        var temp = write.originID == nil ? write.localID : nil
+        if case .restore = write.change { temp = write.localID }
         let mapping = try await command(type, args, uuid: write.operationID, tempID: temp)
+        if case .restore = write.change { return temp.flatMap { mapping[$0] } }
         return temp.flatMap { mapping[$0] } ?? write.originID
     }
 
@@ -131,12 +144,16 @@ public final class TodoistSource: TaskSource {
         if let section = (object["section_id"] as? String).flatMap({ names.sections[$0] }) { project += " / " + section }
         let duration = object["duration"] as? [String: Any]
         let amount = duration?["amount"] as? Int
-        return TaskItem(origin: .todoist, originID: id, title: title, project: project,
+        var task = TaskItem(origin: .todoist, originID: id, title: title, project: project,
                         priority: 5 - (object["priority"] as? Int ?? 1), labels: object["labels"] as? [String] ?? [],
                         due: Self.due((object["due"] as? [String: Any])?["date"] as? String),
                         estimateMinutes: amount.map { duration?["unit"] as? String == "day" ? $0 * 1440 : $0 },
                         parentOriginID: object["parent_id"] as? String, completed: object["checked"] as? Bool ?? false,
                         version: object["updated_at"] as? String ?? "", url: "https://app.todoist.com/app/task/\(id)")
+        task.placeID = (object["project_id"] as? String).map { project in
+            (object["section_id"] as? String).map { project + "/" + $0 } ?? project
+        }
+        return task
     }
 
     /// "2026-11-08", floating "2026-11-08T10:00:00" or UTC "2026-11-08T09:00:00Z" (shown in local time).

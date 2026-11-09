@@ -40,6 +40,13 @@ final class TaskSourceFake: TaskSource {
             items[id] = TaskItem(origin: origin, originID: id, title: title, due: due, version: "v1")
             return id
         }
+        if case let .restore(copy) = write.change {
+            created += 1
+            let id = "new-\(created)"
+            items[id] = TaskItem(origin: copy.origin, originID: id, title: copy.title, due: copy.due, version: "v1")
+            return id
+        }
+        if case .delete = write.change, let id = write.originID, items[id] != nil { items[id] = nil; return nil }
         guard let id = write.originID, var item = items[id] else { throw TaskSourceError.rejected(status: 404, message: "deleted") }
         switch write.change {
         case .complete: item.completed = true
@@ -49,7 +56,7 @@ final class TaskSourceFake: TaskSource {
         case let .setEstimate(minutes): item.estimateMinutes = minutes
         case let .setLabel(label, add): item.labels = add ? item.labels + [label] : item.labels.filter { $0 != label }
         case let .setStatus(status): item.status = status
-        case .create: break
+        case .create, .delete, .restore: break
         }
         item.version = UUID().uuidString
         items[id] = item

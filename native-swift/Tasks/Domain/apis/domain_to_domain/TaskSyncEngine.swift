@@ -149,6 +149,10 @@ public final class TaskSyncEngine {
         catch { return stop(unitID, index, error) }
         guard let current else {
             store.remove(originIDs: [cached.originID], where: { $0 == cached.origin })
+            // A delete that left before and whose answer was lost: the task is gone, as Deep Work asked.
+            if write.isDelete, write.sentAt != nil {
+                update(unitID, index) { $0.state = .applied; $0.originID = cached.originID }; return .done
+            }
             update(unitID, index) { $0.state = .failed("deleted") }; return .stop
         }
         let merged = store.merge(current)
@@ -253,7 +257,13 @@ public final class TaskSyncEngine {
         do { read = try await withRetries { try await source.read(request.origin, originID: originID) } } catch {
             // The write was accepted; without a read-back the version stays unknown and undo compares the field.
             update(unitID, index) { $0.state = .applied; $0.originID = originID; $0.lastError = "read-back unavailable" }
+            if write.isDelete, let previous { store.remove(originIDs: [previous.originID], where: { $0 == previous.origin }) }
             return
+        }
+        if write.isDelete {
+            if let read { store.merge(read); update(unitID, index) { $0.state = .failed("ignored by origin"); $0.originID = originID }; return }
+            if let previous { store.remove(originIDs: [previous.originID], where: { $0 == previous.origin }) }
+            update(unitID, index) { $0.state = .applied; $0.originID = originID }; return
         }
         guard let current = read else {
             update(unitID, index) { $0.state = .failed("deleted"); $0.originID = originID }; return
@@ -413,6 +423,10 @@ public final class TaskSyncEngine {
         catch { undoStop(unitID, index, error); return }
         guard let current else {
             store.remove(originIDs: [cached.originID], where: { $0 == cached.origin })
+            if write.isDelete {
+                update(unitID, index) { $0.state = .applied; $0.originID = cached.originID }
+                await undoWrite(unitID: unitID, index: index); return
+            }
             update(unitID, index) { $0.state = .failed("deleted"); $0.undo = .failed("deleted") }; return
         }
         let merged = store.merge(current)
@@ -433,6 +447,7 @@ public final class TaskSyncEngine {
     /// is read back before it counts as undone.
     func undoWrite(unitID: String, index: Int) async {
         let write = store.units[self.index(of: unitID)!].writes[index]
+        if write.isDelete { await undoDelete(unitID: unitID, index: index); return }
         guard let origin = writeOrigin(write), let originID = write.originID ?? store.item(id: write.taskID)?.originID,
               let source = source(for: origin), let undoID = write.undoOperationID else {
             update(unitID, index) { $0.undo = .failed("unknown task") }; return
@@ -497,6 +512,55 @@ public final class TaskSyncEngine {
             }
             return
         }
+    }
+
+    /// Puts a deleted task back from the copy read right before the delete: Notion takes the same page out of the
+    /// trash; Todoist creates it again (same `uuid` on a retry) and the local id moves to the new origin id.
+    /// A task that reads again (an earlier attempt whose answer was lost, or restored by hand) counts as back.
+    func undoDelete(unitID: String, index: Int) async {
+        let write = store.units[self.index(of: unitID)!].writes[index]
+        guard let copy = write.sentFrom, let source = source(for: copy.origin), let undoID = write.undoOperationID else {
+            update(unitID, index) { $0.undo = .failed("unknown task") }; return
+        }
+        var attempt = 0
+        while true {
+            attempt += 1
+            let originID = store.units[self.index(of: unitID)!].writes[index].originID ?? copy.originID
+            let current: TaskItem?
+            do { current = try await withRetries { try await source.read(copy.origin, originID: originID) } }
+            catch { undoStop(unitID, index, error); return }
+            if let current { back(unitID, index, current); return }
+            update(unitID, index) { if $0.undoSentAt == nil { $0.undoSentAt = self.now() } }
+            guard persistError == nil else { return }
+            let restored: String?
+            do {
+                restored = try await source.apply(TaskSourceWrite(operationID: undoID, change: .restore(copy), origin: copy.origin,
+                                                                  originID: originID, parentOriginID: copy.parentOriginID,
+                                                                  localID: write.taskID))
+            } catch let error as TaskSourceError where error.isRetryable {
+                update(unitID, index) { $0.lastError = String(describing: error) }
+                guard attempt < maxAttempts else { return }
+                await sleep(delay(attempt, error)); continue
+            } catch {
+                undoStop(unitID, index, error); return
+            }
+            // Kept before the read-back: a later pass reads the new task instead of creating it again.
+            let backID = restored ?? originID
+            update(unitID, index) { $0.originID = backID }
+            let read: TaskItem?
+            do { read = try await withRetries { try await source.read(copy.origin, originID: backID) } } catch {
+                update(unitID, index) { $0.lastError = "read-back unavailable" }; return
+            }
+            guard let read else { update(unitID, index) { $0.undo = .failed("ignored by origin") }; return }
+            back(unitID, index, read); return
+        }
+    }
+
+    func back(_ unitID: String, _ index: Int, _ item: TaskItem) {
+        let merged = store.merge(item, id: store.units[self.index(of: unitID)!].writes[index].taskID)
+        store.resolveParents()
+        store.ownVersions[merged.id] = merged.version
+        update(unitID, index) { $0.originID = item.originID; $0.undo = .undone }
     }
 
     /// Undone only when the read shows the restored value; the version becomes Deep Work's own only when nothing

@@ -134,6 +134,16 @@ private func archivedChecks(_ checks: Checks, _ mapping: NotionDatabaseMapping) 
     let later = try await source.pull(cursor: soon.cursor)
     try checks.check("Notion reads everything again every 15 min so archived pages leave the cache",
                      !soon.replacesAll && later.replacesAll && transport.requests.last!.json["filter"] == nil)
+    transport.requests = []
+    transport.handler = { _ in Reply(json: ["id": "p9", "object": "page"]) }
+    let origin = TaskOrigin.notion(workspace: "personal", database: mapping.databaseID)
+    let copy = TaskItem(origin: origin, originID: "p9", title: "Leer", version: "v1")
+    _ = try await source.apply(TaskSourceWrite(operationID: "o1", change: .delete, origin: origin, originID: "p9", localID: "l1"))
+    _ = try await source.apply(TaskSourceWrite(operationID: "o2", change: .restore(copy), origin: origin, originID: "p9", localID: "l1"))
+    try checks.check("A Notion delete sends the page to the trash and its undo takes the same page out",
+                     transport.requests.map(\.httpMethod) == ["PATCH", "PATCH"] && transport.requests.allSatisfy { $0.url?.path.hasSuffix("/pages/p9") == true }
+                     && transport.requests[0].json["archived"] as? Bool == true && transport.requests[1].json["archived"] as? Bool == false
+                     && transport.requests.allSatisfy { $0.json["properties"] == nil })
 }
 
 func credentialChecks(_ checks: Checks) throws {

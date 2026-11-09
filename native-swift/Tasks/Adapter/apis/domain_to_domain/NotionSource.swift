@@ -96,7 +96,13 @@ public final class NotionSource: TaskSource {
         }
         if case let .create(title, due, _, _) = write.change { return try await create(title, due, write.operationID, mapping) }
         guard let id = write.originID else { throw TaskSourceError.rejected(status: 0, message: "missing page") }
-        let (data, response) = try await transport.send(request("pages/\(id)", "PATCH", ["properties": try properties(write.change, mapping)]))
+        let body: [String: Any]
+        switch write.change {
+        case .delete: body = ["archived": true]
+        case .restore: body = ["archived": false]
+        default: body = ["properties": try properties(write.change, mapping)]
+        }
+        let (data, response) = try await transport.send(request("pages/\(id)", "PATCH", body))
         if response.statusCode == 409 { throw TaskSourceError.retryable(status: 409, retryAfter: nil) }
         _ = try HTTP.checked(data, response)
         return id
@@ -199,7 +205,7 @@ public final class NotionSource: TaskSource {
             guard let value else { throw TaskSourceError.rejected(status: 0, message: "label not mapped in Notion") }
             return status(add ? value : mapping.openValue)
         case let .setStatus(name): return status(name)
-        case .create: throw TaskSourceError.rejected(status: 0, message: "create is not a property change")
+        case .create, .delete, .restore: throw TaskSourceError.rejected(status: 0, message: "not a property change")
         }
     }
 

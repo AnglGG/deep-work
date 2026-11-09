@@ -139,7 +139,7 @@ las maquetas aprobadas con contenido de ejemplo solo de prueba; la app sin oríg
 muestra la disposición vacía y «Conecta Todoist en Ajustes».
 Dueños: TaskSyncEngine posee caché, escrituras y deshacer de tareas (refresco cada
 60 s y al volver al primer plano); CalendarDomain los bloques; RoutinesDomain las
-rutinas; AssistantDomain valida propuestas (la IA nunca borra ni archiva). El
+rutinas; AssistantDomain valida propuestas (borrar tareas solo con `deleteTask`). El
 organizador guarda solo su estado de vista, vínculos sesión→tarea y «Cerrar el día»
 en `<datos>/Organizer/organizer-state.json`; nunca escribe state.json.
 

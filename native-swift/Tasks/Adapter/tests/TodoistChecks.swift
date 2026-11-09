@@ -97,4 +97,21 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
     do { _ = try await source.pull(cursor: first.cursor); try checks.check("429 must throw", false) }
     catch { try checks.check("HTTP 429 is retryable with Retry-After", error as? TaskSourceError == .retryable(status: 429, retryAfter: 5)) }
     transport.handler = server.handle
+
+    // Delete and its undo: item_delete, then item_add of the copy in its project and section.
+    await tasks.refresh()
+    let practice = tasks.store.items.first { $0.originID == "a" }!
+    let deletion = TaskWriteUnit(title: "Borrar", writes: [TaskWrite(.delete, taskID: practice.id)])
+    let start = transport.requests.count
+    let deleted = await tasks.confirm(units: [deletion])
+    let undone = await tasks.undo(unitID: deletion.id)
+    let sent = transport.requests[start...].flatMap(\.commands)
+    let add = sent.last.flatMap { $0["args"] as? [String: Any] }
+    let back = tasks.store.item(id: practice.id)
+    try checks.check("A delete is item_delete; its undo adds the copy back to its project and section under the same local id",
+                     practice.placeID == "p1/s1" && deleted[0].status == .applied && undone?.status == .undone
+                     && sent.map { $0["type"] as! String } == ["item_delete", "item_add"]
+                     && add?["project_id"] as? String == "p1" && add?["section_id"] as? String == "s1" && add?["labels"] as? [String] == practice.labels
+                     && (add?["duration"] as? [String: Any])?["amount"] as? Int == practice.estimateMinutes
+                     && back.map { $0.originID != "a" && server.items[$0.originID] != nil && $0.title == practice.title } == true)
 }

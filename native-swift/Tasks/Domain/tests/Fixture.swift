@@ -65,6 +65,11 @@ final class FakeSource: TaskSource {
             remote[id] = TaskItem(origin: .todoist, originID: id, title: title, due: due, parentOriginID: write.parentOriginID ?? parent, version: "")
             touch(id); appliedOps[write.operationID] = id; result = id
             log.append("create:\(title)")
+        } else if case let .restore(copy) = write.change {
+            let id = "r\(remote.count + deleted.count + 1)"
+            var item = copy; item.id = ""; item.originID = id; remote[id] = item
+            touch(id); appliedOps[write.operationID] = id; result = id
+            log.append("restore:\(copy.title)")
         } else {
             guard let id = write.originID, remote[id] != nil else { throw TaskSourceError.rejected(status: 404, message: "not found") }
             switch write.change {
@@ -76,7 +81,8 @@ final class FakeSource: TaskSource {
             case let .setLabel(label, add):
                 remote[id]!.labels.removeAll { $0 == label }; if add { remote[id]!.labels.append(label) }
             case let .setStatus(status): remote[id]!.status = status
-            case .create: break
+            case .delete: delete(id)
+            case .create, .restore: break
             }
             touch(id); appliedOps[write.operationID] = id
             log.append("\(id):\(write.change)")

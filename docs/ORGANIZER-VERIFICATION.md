@@ -84,7 +84,10 @@ Orden: cada bloque termina con sus criterios en verde antes del siguiente.
   (etag de Google, `updated_at` de Todoist, `last_edited_time` de Notion). Si cambió
   después, no se deshace y se avisa.
 - Nadie borra por su cuenta: ni la IA, ni el MCP, ni la sincronización. Lo que Ángel
-  quiera borrar lo borra en el origen o en Deep Work con su botón. Deshacer cualquier
+  quiera borrar lo borra en el origen o en Deep Work con su botón, o lo pide al chat:
+  una propuesta `deleteTask` que solo se aplica al pulsar «Guardar». En Notion la página
+  va a la papelera y «Deshacer» la saca; en Todoist se borra y «Deshacer» la vuelve a
+  crear con sus campos (id nuevo, sin comentarios). Deshacer cualquier
   lista confirmada (o una unidad a medias) revierte también lo que creó en Google, con
   la condición de versión: no es un borrado nuevo, es su deshacer. Dos excepciones,
   siempre confirmadas y con deshacer: borrar una sesión del historial borra su evento

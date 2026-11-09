@@ -7,6 +7,7 @@ func engineChecks(_ checks: Checks, _ root: URL) async throws {
     try await stopChecks(checks, root)
     try await uncertainChecks(checks, root)
     try await undoChecks(checks, root)
+    try await deleteChecks(checks, root)
     try await restartChecks(checks, root)
     try await recoveryChecks(checks, root)
 }
@@ -189,6 +190,35 @@ private func undoChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Undo of a create succeeds once later changes to that task were undone", removed?.status == .undone && h.engine.store.item(id: create2.taskID) == nil)
     try checks.check("Undo restores the confirmed values", h.source.remote["c"]!.title == "c4" && h.source.remote["c"]!.due == TaskDue(date: "2026-11-08")
                      && h.source.remote["d"]!.completed == false && h.engine.store.item(id: created.taskID) == nil)
+}
+
+private func deleteChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "delete")
+    h.source.seed("a", title: "Leer", due: TaskDue(date: "2026-11-09"), labels: ["foco"]); h.source.seed("b", title: "Otra")
+    await h.engine.refresh()
+    let id = h.local("a").id
+    let deletion = unit("Borrar Leer", [TaskWrite(.delete, taskID: id)])
+    let done = await h.engine.confirm(units: [deletion])
+    try checks.check("A delete removes the task in its origin and from the cache", done.first?.status == .applied
+        && h.source.remote["a"] == nil && h.engine.store.item(id: id) == nil)
+    _ = try h.restart()
+    let undone = await h.engine.undo(unitID: deletion.id)
+    let back = h.engine.store.item(id: id)
+    try checks.check("Undo of a delete (after a restart) puts the same task back under its local id, with a new origin id",
+        undone?.status == .undone && back?.title == "Leer" && back?.due == TaskDue(date: "2026-11-09") && back?.labels == ["foco"]
+        && back.map { $0.originID != "a" && h.source.remote[$0.originID]?.title == "Leer" } == true)
+
+    h.source.lostResponses = [.network("timeout")]; h.source.applyCalls = 0
+    let lost = unit("Borrar Otra", [TaskWrite(.delete, taskID: h.local("b").id)])
+    let lostDone = await h.engine.confirm(units: [lost])
+    try checks.check("A delete whose answer was lost is applied once the task reads as gone, without a second request",
+        lostDone.first?.status == .applied && h.source.remote["b"] == nil && h.source.applyCalls == 1)
+
+    h.source.seed("c", title: "Fuera"); await h.engine.refresh()
+    let outside = unit("Borrar Fuera", [TaskWrite(.delete, taskID: h.local("c").id)])
+    h.source.delete("c")
+    let gone = await h.engine.confirm(units: [outside])
+    try checks.check("A task deleted elsewhere before the send is reported, not counted as Deep Work's", gone.first?.writes.first?.state == .failed("deleted"))
 }
 
 private func restartChecks(_ checks: Checks, _ root: URL) async throws {

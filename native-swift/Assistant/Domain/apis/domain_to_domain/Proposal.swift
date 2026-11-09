@@ -11,6 +11,8 @@ public struct ProposalItem: Equatable, Sendable {
         case setEstimate
         /// A done task back to pending.
         case reopen
+        /// A task out of its origin, only when Ángel asks: Notion's trash; Todoist deletes it («Deshacer» recreates it).
+        case deleteTask
     }
     public enum Label: String, Sendable { case someday = "algun-dia", waiting = "esperando" }
     public struct Part: Equatable, Sendable { public let title: String, minutes: Int }
@@ -180,7 +182,8 @@ public enum ProposalParser {
         .moveBlock: ["blockID", "start", "end"], .createBlock: ["start", "end"],
         .deleteOwnBlock: ["blockID"], .setDue: ["taskID", "due"], .setLabel: ["taskID", "label"],
         .split: ["taskID", "into"], .complete: ["taskID"], .createTask: ["title"],
-        .rename: ["taskID", "title"], .setEstimate: ["taskID", "minutes"], .reopen: ["taskID"]]
+        .rename: ["taskID", "title"], .setEstimate: ["taskID", "minutes"], .reopen: ["taskID"],
+        .deleteTask: ["taskID"]]
     /// A block names its task, or has its own title when it has none.
     static let optional: [ProposalItem.Kind: Set<String>] = [.moveBlock: ["taskID"], .deleteOwnBlock: ["taskID"],
                                                              .createBlock: ["taskID", "title"], .createTask: ["due", "minutes"]]
@@ -247,7 +250,7 @@ public enum ProposalParser {
         if let kind = ProposalItem.Kind(rawValue: raw) { return kind }
         let destructive = "delete|archive|remove|trash|borrar|archivar|eliminar"
         if raw.range(of: destructive, options: [.regularExpression, .caseInsensitive]) != nil {
-            throw Invalid(reason: "la IA no borra ni archiva tareas")
+            throw Invalid(reason: "para borrar una tarea solo vale deleteTask")
         }
         throw Invalid(reason: "tipo de cambio no permitido")
     }
@@ -280,7 +283,7 @@ public enum ProposalParser {
         if let taskID = item.taskID, !context.taskIDs.contains(taskID) { throw Invalid(reason: "tarea desconocida") }
         // Only a done task can be reopened, and a done task only reopened.
         let done = Set((context.done ?? []).map(\.id))
-        if let taskID = item.taskID, done.contains(taskID) != (item.kind == .reopen) {
+        if let taskID = item.taskID, item.kind != .deleteTask, done.contains(taskID) != (item.kind == .reopen) {
             throw Invalid(reason: item.kind == .reopen ? "la tarea no está hecha" : "la tarea ya está hecha")
         }
         // Outside the coverage the events and routines that could overlap are unknown.

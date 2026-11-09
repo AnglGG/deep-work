@@ -14,8 +14,8 @@ y se simplificó tras revisar las maquetas
 - **La IA organiza.** Planificar mañana, cerrar el día, ordenar la bandeja,
   replanificar y preguntar por el historial son conversaciones con la IA en un panel
   de la misma ventana. La IA propone (borde discontinuo) y Ángel marca, guarda o
-  descarta; nada llega a Google, Todoist o Notion sin su confirmación. La IA nunca
-  borra ni archiva.
+  descarta; nada llega a Google, Todoist o Notion sin su confirmación. La IA solo
+  propone borrar una tarea cuando Ángel lo pide (`deleteTask`), y con «Deshacer».
 - **Aspecto de Woday.** Tipografía, bordes y tarjetas tomados de Woday; de Morgen no
   se toman ni la tipografía ni el estilo de los elementos.
 - **Base común.** Una familia tipográfica (la del sistema), monocromo como en

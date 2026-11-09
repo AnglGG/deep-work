@@ -95,7 +95,7 @@ func listChecks(_ checks: Checks) throws {
     try checks.expect("Descartar fires onDiscard", discarded == 1)
     try checks.expect("parser rejections stay visible in text",
                       list.texts.contains("p5: cae encima de un evento o una rutina")
-                        && list.texts.contains("p6: la IA no borra ni archiva tareas"), list.texts.joined(separator: " | "))
+                        && list.texts.contains("p6: para borrar una tarea solo vale deleteTask"), list.texts.joined(separator: " | "))
     let destination = list.wording!.destination(list.saveBatch)
     try checks.expect("one line says what is written in each calendar and origin and what does not change",
                       destination == "Google «Budgy»: 1 movido. Google «Deep Work»: 3 bloques nuevos. Notion: 2 subtareas nuevas en «Práctica 4». "

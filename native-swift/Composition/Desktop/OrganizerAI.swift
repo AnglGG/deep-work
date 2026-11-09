@@ -418,6 +418,9 @@ extension DesktopOrganizer {
                 default: change = .uncomplete
                 }
                 return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(change, taskID: taskID)]), task)
+            case .deleteTask:
+                guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
+                return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.delete, taskID: taskID)]), task)
             }
         } catch {
             return (.failed(error.localizedDescription), [])

@@ -60,6 +60,7 @@ public struct TaskWrite: Codable, Hashable {
     }
 
     var isCreate: Bool { if case .create = change { true } else { false } }
+    var isDelete: Bool { if case .delete = change { true } else { false } }
 }
 
 /// A confirmed proposal: its writes go in order and nothing of it is sent if any pre-check fails.

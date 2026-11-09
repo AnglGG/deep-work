@@ -11,6 +11,10 @@ public enum TaskChange: Codable, Hashable {
     case setStatus(String)
     /// `parent` is the local id of an existing task.
     case create(title: String, due: TaskDue?, origin: TaskOrigin, parent: String?)
+    /// Notion sends the page to its trash; Todoist deletes the task (with its subtasks and comments).
+    case delete
+    /// Undo of a delete: Notion takes the page out of the trash; Todoist creates this copy again, with a new id.
+    case restore(TaskItem)
 }
 
 /// The one field a change touches, as observed or as targeted. Conflicts compare only this field.
@@ -34,7 +38,8 @@ extension TaskChange {
         case let .setEstimate(minutes): .estimate(minutes)
         case let .setLabel(label, add): .label(label, present: add)
         case let .setStatus(status): .status(status)
-        case .create: .exists(true)
+        case .create, .restore: .exists(true)
+        case .delete: .exists(false)
         }
     }
 
@@ -47,7 +52,7 @@ extension TaskChange {
         case .setEstimate: return .estimate(item.estimateMinutes)
         case let .setLabel(label, _): return .label(label, present: item.labels.contains(label))
         case .setStatus: return .status(item.status)
-        case .create: return .exists(true)
+        case .create, .delete, .restore: return .exists(true)
         }
     }
 
@@ -60,11 +65,12 @@ extension TaskChange {
         case .setEstimate: "estimate"
         case let .setLabel(label, _): "label:" + label
         case .setStatus: "status"
-        case .create: "exists"
+        case .create, .delete, .restore: "exists"
         }
     }
 
-    /// The change that restores `before`; nil for a create (undone by discarding the created task).
+    /// The change that restores `before`; nil for a create (undone by discarding the created task) and a delete
+    /// (undone with `.restore` of the copy sent from).
     func inverse(restoring before: TaskFieldValue) -> TaskChange? {
         switch before {
         case let .completed(done): done ? .complete : .uncomplete
@@ -89,7 +95,7 @@ extension TaskChange {
             item.labels.removeAll { $0 == label }
             if add { item.labels.append(label) }
         case let .setStatus(status): item.status = status
-        case .create: break
+        case .create, .delete, .restore: break
         }
         return item
     }

@@ -49,6 +49,8 @@ public struct TaskItem: Codable, Hashable, Identifiable {
     public var version: String
     public var postponedCount: Int
     public var url: String
+    /// Where the origin keeps the task, to put a deleted one back: Todoist «project_id» or «project_id/section_id».
+    public var placeID: String?
 
     public init(id: String = "", origin: TaskOrigin, originID: String, title: String, project: String = "", priority: Int = 4,
                 labels: [String] = [], due: TaskDue? = nil, estimateMinutes: Int? = nil, parentID: String? = nil,

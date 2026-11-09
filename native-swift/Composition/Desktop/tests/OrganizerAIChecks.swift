@@ -53,8 +53,8 @@ import PlannerUI
     ai.release()
     try check("The reply ends the turn and shows the parsed proposal", spin { composer.phase == .idle && composer.proposals.proposal != nil }
         && composer.messages.last?.text == "Te propongo esto." && composer.proposals.proposal?.items.map(\.id) == ["i1", "i2", "i3"])
-    try check("A proposal to archive a task is refused: the AI never deletes or archives", composer.proposals.proposal?.rejected
-        .contains { $0.id == "x" && $0.reason == "la IA no borra ni archiva tareas" } == true)
+    try check("A proposal to archive a task is refused: deleting goes only through deleteTask", composer.proposals.proposal?.rejected
+        .contains { $0.id == "x" && $0.reason == "para borrar una tarea solo vale deleteTask" } == true)
     try check("Ticked changes with a time show as dashed proposals in the planner", screen.planner.state.items
         .contains { $0.id == "proposal:i1" && $0.kind == .proposal && $0.taskID == t4 })
 
@@ -175,6 +175,17 @@ import PlannerUI
         && { composer.proposals.onUndo()
              return spin { composer.proposals.saving == .editing && fixture.source.items["t3"]?.title == before?.title }
                  && fixture.source.items["t3"]?.estimateMinutes == before?.estimateMinutes }())
+
+    ai.answer("""
+    {"message": "La borro.", "items": [{"id": "x1", "kind": "deleteTask", "taskID": "\(t3)", "summary": "Borrar", "destination": "Todoist"}]}
+    """)
+    composer.onAsk("Bórrala")
+    _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.map(\.id) == ["x1"] }
+    composer.proposals.save()
+    try check("The chat deletes a task only on «Guardar», and «Deshacer» brings it back under the same id", spin { saved() != nil }
+        && saved() == ["x1": .applied] && fixture.source.items["t3"] == nil && organizer.tasks.item(id: t3) == nil
+        && { composer.proposals.onUndo()
+             return spin { composer.proposals.saving == .editing && organizer.tasks.item(id: t3)?.title == before?.title } }())
 
     composer.onHide(); screen.layoutSubtreeIfNeeded()
     try check("Closing Claude gives the planner back with the range it had", !screen.aiOpen && screen.aiPanel.isHidden

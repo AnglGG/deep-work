@@ -43,8 +43,10 @@ func parserChecks(_ checks: Checks) throws {
     }
 
     func rejected(_ value: String) -> [String] { ProposalParser.parse(items(value), context: context).proposal?.rejected.map(\.reason) ?? ["no proposal"] }
-    try checks.expect("Deleting a task is rejected", rejected(item("x", "deleteTask", #""taskID":"t-diseno""#)) == ["la IA no borra ni archiva tareas"])
-    try checks.expect("Archiving a task is rejected", rejected(item("x", "archiveTask", #""taskID":"t-diseno""#)) == ["la IA no borra ni archiva tareas"])
+    try checks.expect("Deleting a task is a deleteTask of a known task, pending or done",
+                      ProposalParser.parse(items(item("d", "deleteTask", #""taskID":"t-diseno""#)), context: context).proposal?.items.first?.kind == .deleteTask
+                        && rejected(item("x", "deleteTask", #""taskID":"t-otra""#)) == ["tarea desconocida"])
+    try checks.expect("Any other destructive kind is rejected", rejected(item("x", "archiveTask", #""taskID":"t-diseno""#)) == ["para borrar una tarea solo vale deleteTask"])
     let chat = AssistantContext(flow: .chat, input: fixtureInput())
     func chatParse(_ value: String) -> Proposal? { ProposalParser.parse(items(value), context: chat).proposal }
     try checks.expect("The chat may rename, estimate, create and reopen tasks",
@@ -94,7 +96,7 @@ func parserChecks(_ checks: Checks) throws {
         item("l", "setLabel", #""taskID":"t-diseno","label":"algun-dia""#),
         item("d", "setDue", #""taskID":"t-atrasada","due":"2026-11-10""#),
         item("c", "complete", #""taskID":"t-practica""#),
-        item("x", "deleteTask", #""taskID":"t-diseno""#),
+        item("x", "archiveTask", #""taskID":"t-diseno""#),
         item("y", "createBlock", #""taskID":"t-diseno","# + times("16:00", "17:00"), dependsOn: ["x"]),
         item("z", "deleteOwnBlock", #""blockID":"b-diseno""#)), context: AssistantContext(flow: .organizeTomorrow, input: fixtureInput()))
     try checks.expect("Valid items survive next to rejected ones; items depending on a rejected one are rejected",
@@ -130,8 +132,8 @@ func promptChecks(_ checks: Checks) throws {
                       user.contains(context.json()) && user.hasSuffix("Ángel: ¿Qué hago con el banco?\nIA: Puedo proponerte un día.") && !user.contains("NOTA-SECRETA"))
     for flow in AssistantFlow.allCases {
         let system = AssistantPrompt.system(for: flow)
-        try checks.expect("\(flow) system prompt forbids tools, deleting and archiving and states the schema",
-                          system.contains("no tienes herramientas") && system.contains("Nunca propongas borrar ni archivar") && system.contains("\"items\""))
+        try checks.expect("\(flow) system prompt forbids tools, deletes only when asked and states the schema",
+                          system.contains("no tienes herramientas") && system.contains("`deleteTask` solo si Ángel pide borrar") && system.contains("\"items\""))
     }
 }
 

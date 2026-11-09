@@ -76,7 +76,7 @@ let tomorrowReply = reply(.organizeTomorrow, "Te propongo empezar mañana con «
 {"id":"p3","kind":"split","taskID":"t-practica","into":[{"title":"Práctica 4 · enunciado","minutes":60},{"title":"Práctica 4 · código","minutes":60}],"summary":"Dividir «Práctica 4» en dos sesiones","destination":"Notion"},
 {"id":"p4","kind":"setDue","taskID":"t-factura","due":"2026-11-09","summary":"Pasar «Factura de la luz» a mañana","destination":"Todoist"},
 {"id":"p5","kind":"createBlock","taskID":"t-correo","start":"2026-11-09T14:00:00+01:00","end":"2026-11-09T14:30:00+01:00","summary":"Responder a Lucía tras comer","destination":"Google"},
-{"id":"p6","kind":"deleteTask","taskID":"t-compra","summary":"Borrar «Comprar regalo»","destination":"Todoist"}
+{"id":"p6","kind":"archiveTask","taskID":"t-compra","summary":"Borrar «Comprar regalo»","destination":"Todoist"}
 """)
 
 let replanReply = reply(.replan, "Queda poco hueco esta tarde: adelanto «Práctica 4» y paso lo demás.", """
