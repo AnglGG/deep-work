@@ -4,7 +4,7 @@ import AppKit
 let app=NSApplication.shared;app.setActivationPolicy(.prohibited)
 let root=URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
 let checks=Checks();var errorText=""
-do{try logChecks(root,checks);try attributionChecks(checks);try totalsChecks(checks);try attributionBudgetChecks(checks)}catch{errorText=String(describing:error)}
+do{try logChecks(root,checks);try attributionChecks(checks);try totalsChecks(checks);try attributionBudgetChecks(checks);try distractionChecks(checks)}catch{errorText=String(describing:error)}
 let report:[String:Any]=["passed":errorText.isEmpty,"checks":checks.values,"error":errorText,
     "verification":["becameActive":app.isActive],"windowCountVisible":app.windows.filter(\.isVisible).count,
     "nativeAudio":["outputMuted":true],"services":"pure rules and temporary directories; no NSWorkspace, Biome or timers"]
