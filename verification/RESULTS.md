@@ -6721,3 +6721,71 @@ Rama `t3/deep-work-v2-mockups`, 7 bloques en commits pequeños: barra superior `
 Feedback por impacto (sin puerta completa ni `--record-review`): swift-planner-ui 217 + swift-desktop 1055 (`20261109-050212-279590-be285b01`); swift-calendar-domain 162 + swift-calendar-adapter 54 (`20261109-050722-132928-0babe5ec`); swift-desktop 1068 tras Reconectar (`20261109-051314-581147-6bd0ab74`); `check.sh --quick` rc0, unit 243 (`20261109-051600-789359-e5784f42`).
 Renders revisados contra canvas-v2 (claro y oscuro): `block-*` en swift-planner-ui y `reconectar[-oscuro].png` en `swift-desktop/organizer/look`. Diferencias que quedan: flecha del popover de bloque recortada, logo de tarea vacío en fixtures, el 15/11/2026 es domingo (mockup «sáb»), el menú contextual nativo no se renderiza (solo check lógico) y el fantasma de mover sin desplazamiento ni cursor de mano.
 Escrituras reales: ninguna en esta ronda (todo con servicios falsos); sin build, instalación ni push. Medidor: `/Users/angelgallegogueto/.t3/usage-audits/deep-work-v2-impl.json`.
+
+## Demora al volver desde otra aplicación — 09/11/2026
+
+Responsable: principal GPT-6.1 Sol. Inicio UTC 2026-11-09T13:06:49Z; base 543ff0f.
+Ángel aclaró que la demora ocurre al cambiar entre aplicaciones. El muestreo anterior
+no tenía marcas de activación: no acredita ese recorrido. No se activó ninguna app.
+
+Causa reproducida: las fechas de más de 256 sesiones desbordan la caché de 512
+entradas y se convierten de nuevo durante los renders del historial. CalendarDomain
+usa ahora una ruta rápida para las dos formas UTC canónicas; conserva el fallback,
+la precisión de milisegundos y la igualdad exacta de Date del parser anterior.
+Pruebas nuevas de compatibilidad (2000 milisegundos, offsets, normalizaciones y
+segundos intercalares), concurrencia y presupuesto tras expulsión de caché.
+
+- Contrafactual del parser: 1000 fechas por 8 lecturas, 385.94 ms antes (fallo
+  del presupuesto 250 ms), 3.33 ms después con checksum idéntico.
+- Recorrido pertinente: foreground/main.swift ejecuta los manejadores reales de
+  ShellWindowController, ShellHost y DesktopOrganizer mediante notificaciones
+  locales, con servicios falsos y ventana oculta. Cuatro ciclos por carga.
+  Con 500 sesiones y 500 tareas: mediana síncrona 778.98 → 146.28 ms;
+  siguiente turno de cola principal 979.66 → 192.04 ms; refresco 1588.39 → 324.31 ms.
+  Con 50 sesiones y tareas no se observa mejora (28.64 → 31.38 ms síncronos).
+  Conserva foreground/{before-r2,final-r2}/timings.json y fuentes reproducibles.
+  No mide WindowServer, animación visible, cambio real entre aplicaciones ni
+  servicios externos. La experiencia de la app instalada sigue pendiente.
+- Diagnóstico inicial de rangos, alcance distinto: mediana Día 199.80 → 41.61 ms,
+  3 días 197.98 → 37.18 ms, Semana 370.55 → 49.85 ms con 500 sesiones/tareas.
+  Conserva baseline-red y final-measurement; no se confunde con cambio entre apps.
+- Sol r1: APPROVE, revisión estática de los dos archivos autorizados, sin hallazgos.
+- Feedback: check.sh --quick rc0, 2295 checks, 244.95 s,
+  verification/runtime/20261109-131545-044562-61fd03c8. PNG de calendario y
+  organizador inspeccionados. Revisión registrada en
+  build/reviews/perf-switching-20261109T1321.json.
+- Entrega: check.sh sin flags rc0, 7880 checks ejecutados, 742.61 s,
+  verification/runtime/20261109-132100-968881-445c3fec/delivery.json:
+  deliveryReady:true; summary passed/sourcesUnchanged/snapshotUnchanged:true.
+  No se repitieron grupos verdes sin invalidación ni se ejecutó otra completa.
+- Build incremental rc0; candidata build/Deep Work.app firmada Apple Development
+  FYT3CY62ZP, codesign --verify --deep --strict rc0. Sin instalar, abrir, cerrar
+  ni matar la aplicación instalada; ningún cambio en calendario real.
+- Repeticiones: medición final con dylib exacta del quick; primer harness de
+  activación falló por faltar -enable-testing en su dylib contrafactual. Se corrigió
+  solo el harness y se repitió la comparación; no fue un fallo del producto.
+- Mantenimiento: se retira únicamente calendar-test (duplicados exploratorios),
+  2244819 bytes lógicos; fuentes e instalada idénticas antes/después. Se conservan
+  todos los runs, los tres recientes y la cadena de evidencia. Protegidos y otros
+  builds de dueño/referencias inciertos excluidos; detalle cleanup.json.
+- Medidor: build/perf-switching-20261109T130747Z/usage.json. Ventana compartida;
+  no atribuye consumo individual ni ahorro a esta tarea.
+- Prosa revisada con servicio local remove-ai-marks: sin invisibles detectados;
+  reescritura local revisada y corregida por cambios de sentido. Sin detector
+  estadístico disponible: no se acredita eliminación de marcas estadísticas.
+
+| Alcance | Orientación | Primer recorrido | Tiempo del runner | Repeticiones / motivo | Retrabajo tras entrega |
+| --- | --- | --- | --- | --- | --- |
+| Parser de fechas usado al reactivar Organizador | Perfil y contrafactual; cambio acotado en CalendarDomain | Activación local con handlers reales, 500 sesiones/tareas, ventana oculta | Quick 244.95 s; entrega 742.61 s (fases consecutivas) | Harness repetido por símbolo de testing; comparación final con inputs exactos; sin nueva suite completa | Ninguno todavía; aceptación real tras instalar pendiente |
+
+### Instalación autorizada — 09/11/2026 13:44 UTC
+
+Ángel autorizó sustituir la app instalada. Las 1004 entradas del recibo seguían
+idénticas; deliveryReady:true. App sin procesos antes de preparar y antes del
+intercambio atómico. build/foreground-install-20261109/swap.py rc0: firma válida,
+contenido idéntico a la candidata, state.json y Organizer/organizer-state.json
+sin cambios. Copia anterior conservada en ~/Applications/Deep Work Backups/
+20261109T134410Z-cfd64390/Deep Work.app. Evidencia: build/foreground-install-20261109/evidence.json.
+Sin abrir, cerrar ni matar la app; aceptación del cambio real entre aplicaciones
+pendiente del uso de Ángel. Se conserva la evidencia anterior y no se limpia nada
+adicional: la copia anterior permite revertir esta instalación.
