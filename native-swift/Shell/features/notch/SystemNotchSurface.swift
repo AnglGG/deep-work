@@ -62,6 +62,7 @@ public final class SystemNotchSurface: ShellSoundSurface, ShellNoticeSurface {
     public func showNotice(_ notice: ShellNotchNotice?) {
         view.state.notice = notice?.text
         view.state.noticeFold = notice?.fold ?? "Más tarde"
+        view.state.noticeOverSession = notice?.overSession ?? false
         view.openNotice = { notice?.onOpen() }
         view.foldNotice = { notice?.onFold() }
         update(view.state.presentation)
