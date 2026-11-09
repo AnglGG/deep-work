@@ -8,6 +8,13 @@ final class PlannerBlockCard: NSView {
     let detail: PlannerBlockDetail
     var onEdit: () -> Void = {}, onDuplicate: () -> Void = {}, onDelete: () -> Void = {}, onClose: () -> Void = {}
     var onJoin: (String) -> Void = { _ in }, onOpenTask: (String) -> Void = { _ in }
+    /// «Permitir aquí» on a distraction of «Lo hecho»: the app's name.
+    var onAllow: (String) -> Void = { _ in }
+    /// The «Lo hecho» rows shown (at most five) and the «Permitir aquí» link of each distraction among them.
+    var doneRows: [PlannerApp] { Array(detail.done.filter { $0.minutes > 0 }.prefix(5)) }
+    lazy var allow: [BlockButton] = doneRows.filter(\.distraction).map { app in
+        BlockButton("Permitir aquí", style: .link, label: "Permitir \(app.name) en este bloque") { [weak self] in self?.onAllow(app.name) }
+    }
     /// Where the arrow points (y in the card), and on which side of the card it sits.
     var arrowY: CGFloat = 0 { didSet { needsDisplay = true } }
     var arrowRight = true { didSet { needsDisplay = true } }
@@ -36,12 +43,13 @@ final class PlannerBlockCard: NSView {
         for button in [edit, duplicate, delete, close] { addSubview(button); button.isHidden = !detail.editable && button !== close }
         if detail.meetURL != nil { addSubview(join) }
         if detail.task != nil { addSubview(task) }
+        for button in allow { addSubview(button) }
         setAccessibilityElement(true); setAccessibilityRole(.popover); setAccessibilityLabel(detail.title)
         layout(); frame.size.height = rows().last.map { $0.y + $0.height } .map { $0 + 16 } ?? 100
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    enum Row { case head, meet, guests, notes, task, calendar }
+    enum Row { case head, meet, guests, notes, task, done, calendar }
     /// Each row's top and height, laid out like the mockup (rows 14 apart under the 28 pt toolbar and a 12 gap).
     func rows() -> [(row: Row, y: CGFloat, height: CGFloat)] {
         var result: [(Row, CGFloat, CGFloat)] = [], y: CGFloat = 8 + 28 + 12
@@ -52,6 +60,7 @@ final class PlannerBlockCard: NSView {
         if detail.guestsTitle != nil { add(.guests, 17 + CGFloat(detail.guests.count) * (22 + 6)) }
         if let notes = detail.notes, !notes.isEmpty { add(.notes, CGFloat(BlockText.lines(notes, width: textWidth, font: Self.smallFont).count) * 18) }
         if detail.task != nil { add(.task, 46) }
+        if !doneRows.isEmpty { add(.done, 17 + (detail.doneSummary == nil ? 0 : 18) + 4 + CGFloat(doneRows.count) * 20) }
         add(.calendar, 18)
         return result
     }
@@ -64,6 +73,15 @@ final class PlannerBlockCard: NSView {
             switch row.row {
             case .meet: join.frame = NSRect(x: Self.textX, y: row.y, width: join.fittingWidth, height: 32)
             case .task: task.frame = NSRect(x: Self.textX, y: row.y, width: textWidth, height: row.height)
+            case .done:
+                var y = row.y + 17 + (detail.doneSummary == nil ? 0 : 18) + 4, link = 0
+                for app in doneRows {
+                    if app.distraction, link < allow.count {
+                        let width = allow[link].fittingWidth
+                        allow[link].frame = NSRect(x: Self.width - 20 - width, y: y, width: width, height: 18); link += 1
+                    }
+                    y += 20
+                }
             default: break
             }
         }
@@ -137,6 +155,23 @@ final class PlannerBlockCard: NSView {
                 BlockText.draw(PlannerText.ellipsized(task.title, width: width, font: Self.taskFont), at: NSPoint(x: box.minX + 40, y: box.minY + 6), font: Self.taskFont, color: Theme.text)
                 BlockText.draw(PlannerText.ellipsized(task.subtitle, width: width, font: Self.tinyFont), at: NSPoint(x: box.minX + 40, y: box.minY + 25), font: Self.tinyFont, color: Theme.text2)
                 BlockText.draw(open, at: NSPoint(x: box.maxX - 10 - openWidth, y: box.midY - 8), font: Self.smallFont, color: Theme.text2)
+            case .done:
+                ThemeIcon.history.draw(in: icon, color: Theme.text2)
+                BlockText.draw("Lo hecho", at: NSPoint(x: Self.textX, y: row.y), font: Self.guestsFont, color: Theme.text)
+                var y = row.y + 17
+                if let summary = detail.doneSummary {
+                    BlockText.draw(PlannerText.ellipsized(summary, width: textWidth, font: Self.smallFont), at: NSPoint(x: Self.textX, y: y + 1), font: Self.smallFont, color: Theme.warnText)
+                    y += 18
+                }
+                y += 4
+                for app in doneRows {
+                    let color = app.distraction ? Theme.warnText : Theme.text
+                    let name = app.name + (app.iPhone ? " · iPhone" : ""), minutes = PlannerText.duration(app.minutes)
+                    BlockText.draw(PlannerText.ellipsized(name, width: textWidth - 150, font: Self.smallFont), at: NSPoint(x: Self.textX, y: y + 1), font: Self.smallFont, color: color)
+                    let right = app.distraction ? Self.width - 20 - PlannerText.width("Permitir aquí", Self.smallFont) - 12 : Self.width - 20
+                    BlockText.draw(minutes, at: NSPoint(x: right - PlannerText.width(minutes, Self.smallFont), y: y + 1), font: Self.smallFont, color: app.distraction ? Theme.warnText : Theme.text2)
+                    y += 20
+                }
             case .calendar:
                 ThemeIcon.calendar.draw(in: icon, color: Theme.text2)
                 BlockText.draw(detail.calendar, at: NSPoint(x: Self.textX, y: row.y + 1), font: Self.smallFont, color: Theme.text)

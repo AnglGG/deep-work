@@ -49,6 +49,19 @@ enum PlannerText {
         }
         return (range(item, calendar), false)
     }
+    /// «TikTok 12 min · Xcode 30 min · Safari 8 min»: the distraction first, then the longest apps, up to three.
+    static func apps(_ item: PlannerItem, limit: Int = 3) -> [(text: String, distraction: Bool)] {
+        let shown = (item.apps.filter(\.distraction) + item.apps.filter { !$0.distraction }).filter { $0.minutes > 0 }.prefix(limit)
+        return shown.map { ($0.name + " " + duration($0.minutes), $0.distraction) }
+    }
+    /// The help tag's breakdown: «Distracción: 25 de 60 min en TikTok/Instagram» and every app with its device.
+    static func breakdown(_ item: PlannerItem) -> String? {
+        let lines = item.apps.filter { $0.minutes > 0 }.map {
+            $0.name + separator + duration($0.minutes) + ($0.iPhone ? separator + "iPhone" : "") + ($0.distraction ? separator + "distracción" : "")
+        }
+        let head = item.distractionSummary.map { "Distracción: " + $0 }
+        return lines.isEmpty && head == nil ? nil : ([head].compactMap { $0 } + lines).joined(separator: "\n")
+    }
     /// «Sin planificar · llamada con Budgy · 25 min».
     static func unplanned(_ item: PlannerItem) -> String {
         ["Sin planificar", item.title, duration(item.realMinutes)].joined(separator: separator)
@@ -71,7 +84,8 @@ enum PlannerText {
     static func accessibility(_ item: PlannerItem, now: Date, calendar: Calendar) -> String {
         let hours = clock(item.start, calendar) + " a " + clock(item.end, calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: separator)
-        return [kindName(item), "«" + item.title + "»", hours, item.subtitle ?? figure(item, now: now), origin.isEmpty ? nil : origin]
+        return [kindName(item), "«" + item.title + "»", hours, item.subtitle ?? figure(item, now: now),
+                item.distractionSummary.map { "distracción " + $0 }, origin.isEmpty ? nil : origin]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
@@ -123,12 +137,14 @@ struct PlannerPlacement: Equatable {
     let fills: [NSRect]
     /// iPhone use: hatching drawn over the boxes.
     let hatches: [NSRect]
+    /// Distraction in a deep block: highlighted over fills and hatching.
+    var distractions: [NSRect] = []
     /// Cascaded and covered by a later lane: width of the strip left uncovered, where its label goes.
     var uncovered: CGFloat? = nil
     /// Less than 36 px: one row, the title cut with «…».
     var short: Bool { frame.height < 36 }
     /// Everything this placement paints in the grid and its overlay: box, fills, hatches and the hover shadow.
-    var reach: NSRect { (fills + hatches).reduce(frame) { $0.union($1) }.insetBy(dx: -12, dy: -12) }
+    var reach: NSRect { (fills + hatches + distractions).reduce(frame) { $0.union($1) }.insetBy(dx: -12, dy: -12) }
 }
 
 struct PlannerGeometry {
@@ -289,7 +305,9 @@ struct PlannerGeometry {
                 }
                 let strip = item.kind == .session ? (left, inner) : (x, width)
                 let hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: strip.0, width: strip.1) }
-                result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills, hatches: hatches))
+                let distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: strip.0, width: strip.1) }
+                result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
+                    hatches: hatches, distractions: distractions))
             }
         }
         for index in result.indices where result[index].cascaded {

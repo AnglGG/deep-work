@@ -88,7 +88,7 @@ final class PlannerItemView: NSView {
         alphaValue = item.dimmed ? 0.35 : 1
         let full = PlannerText.full(item, now: now, calendar: calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: PlannerText.separator)
-        toolTip = origin.isEmpty || item.kind == .session ? full : full + "\n" + origin
+        toolTip = [full, origin.isEmpty || item.kind == .session ? nil : origin, PlannerText.breakdown(item)].compactMap { $0 }.joined(separator: "\n")
         setAccessibilityLabel(PlannerText.accessibility(item, now: now, calendar: calendar))
         setAccessibilityRole(item.kind == .block || item.kind == .routine ? .button : .group)
         var actions: [NSAccessibilityCustomAction] = []
@@ -183,6 +183,20 @@ final class PlannerItemView: NSView {
         for line in PlannerText.wrap(sub.text, width: textWidth, font: PlannerText.subFont) {
             PlannerText.draw(line, x: x, top: y, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted); y += PlannerText.subLine
         }
+        // «TikTok 12 min · Xcode 30 min»: what was used, the distraction in its colour, while there is room.
+        var cursor = x
+        let bottom = bounds.height - border - 4, gap = PlannerText.width(PlannerText.separator, PlannerText.subFont)
+        guard y + PlannerText.subLine <= bottom else { return }
+        for (index, part) in PlannerText.apps(item).enumerated() {
+            let text = (index > 0 ? PlannerText.separator : "") + part.text
+            let room = x + textWidth - cursor
+            guard room > gap + 12 else { break }
+            let shown = PlannerText.ellipsized(text, width: room, font: PlannerText.subFont)
+            PlannerText.draw(shown, x: cursor, top: y, height: PlannerText.subLine, font: PlannerText.subFont,
+                             color: part.distraction ? palette.distraction : palette.muted)
+            cursor += PlannerText.width(shown, PlannerText.subFont)
+            if shown != text { break }
+        }
     }
     /// «Sin planificar · llamada con Budgy · 25 min» on the shallow fill, cut with «…».
     private func drawUnplanned() {
@@ -202,6 +216,13 @@ final class PlannerOverlay: NSView {
         guard let grid else { return }
         let palette = grid.palette
         for placement in grid.placements { for rect in placement.hatches where rect.intersects(dirtyRect) { Self.hatch(rect, color: palette.hatch, period: 6) } }
+        // Distraction over the fill and the iPhone hatching: warm stripes (as light as the iPhone's) and a bar on the left.
+        for placement in grid.placements {
+            for rect in placement.distractions where rect.intersects(dirtyRect) {
+                Self.hatch(rect, color: palette.distractionStripe, period: 6)
+                palette.distraction.setFill(); NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height).fill()
+            }
+        }
         let geometry = grid.geometry, state = grid.state
         if let day = geometry.dayIndex(state.now) {
             let y = geometry.y(state.now, day: day), x = geometry.columnX(day) + 1
@@ -601,6 +622,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         for placement in placements {
             let color = placement.item.kind == .routine ? palette.routineDone : palette.fill(placement.item.depth)
             for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill() }
+            // Distraction's warm ground goes under the text; its stripes and bar are drawn by the overlay.
+            for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionFill.setFill(); NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill() }
         }
         if case let .create(day, from, to)? = gesture { drawDraft(day: day, start: min(from, to), end: max(from, to)) }
         if let ghost { drawGhost(ghost.frame, title: ghost.title) }
