@@ -27,16 +27,49 @@ import ActivityDomain
         return spin { evaluations > before }
     }
 
+    // «Lo hecho» of a deep block: the apps of its time, the distraction named, and «Permitir aquí» from the card.
+    setClock(fixture.at(8))
+    organizer.screen.planner.onCreateBlock(fixture.at(8), fixture.at(9), "Escribir informe", false)
+    let block = fixture.service.events.first { $0.title == "Escribir informe" }!
+    phoneUse = [phone("com.zhiliaoapp.musically", fixture.at(8).addingTimeInterval(600), fixture.at(8).addingTimeInterval(1200)),
+                phone("net.whatsapp.WhatsApp", fixture.at(8).addingTimeInterval(1800), fixture.at(8).addingTimeInterval(2100))]
+    setClock(fixture.at(9, 30))
+    var read = false
+    Task { await organizer.readUsage(); read = true }
+    try check("Usage of the block is read", spin { read })
+    organizer.render()
+    let card = organizer.blockDetail(block.eventID)
+    try check("The block card says «10 de 60 min en TikTok» and lists the apps, the distraction first", card?.doneSummary == "10 de 60 min en TikTok"
+        && card?.done.map(\.name) == ["TikTok", "WhatsApp"] && card?.done.first?.distraction == true && card?.done.first?.iPhone == true)
+    try check("The calendar item paints the distraction span", organizer.screen.planner.state.items.first { $0.id == block.eventID }?.distraction.count == 1)
+    organizer.screen.planner.onAllowApp(block.eventID, "TikTok")
+    let allowed = organizer.blockDetail(block.eventID)
+    try check("«Permitir aquí» on the card allows TikTok in that block only", allowed?.doneSummary == nil && allowed?.done.first?.distraction == false
+        && organizer.state.distractionAllowed[block.eventID] == ["com.ss.iphone.ugc.Ame", "com.zhiliaoapp.musically"])
+
+    // Ajustes › Distracciones.
+    let settings = organizer.settingsView(calendar: NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 400)))
+    try check("Ajustes shows the standard list", settings.distractions.stringValue == DistractionList.standard.text)
+    settings.distractions.stringValue = "TikTok, Candy Crush"; settings.distractionsSave.performClick(nil)
+    try check("Ajustes refuses an unknown name and keeps the list", settings.status.stringValue.contains("Candy Crush") && organizer.state.distractions == nil)
+    settings.distractions.stringValue = "TikTok, Instagram, com.ejemplo.Juego"; settings.distractionsSave.performClick(nil)
+    try check("Ajustes saves the edited list in the organizer state", organizer.state.distractions?.apps.map(\.name) == ["TikTok", "Instagram", "Juego"]
+        && settings.status.stringValue == "Distracciones: TikTok, Instagram, Juego.")
+    settings.distractions.stringValue = DistractionList.standard.text; settings.distractionsSave.performClick(nil)
+    try check("Back to the standard list it is kept as standard", organizer.state.distractions == nil)
+    phoneUse = []
+
     setClock(at(0))
     organizer.startSession(title: "Escribir capítulo", minutes: 60, kind: "deep", taskID: nil)
     let sessionID = fixture.runtime.sessions.snapshot().active?.id
     try check("A deep session is watched from its start, keyed by itself without a block", watch.watched?.deep == true
         && watch.watched?.sessionID == sessionID && watch.watched?.key == sessionID && watch.timer != nil)
+    let readsBefore = (macReads, phoneReads)
     setClock(at(1)); organizer.watchDistractions()
-    try check("Under 90 s worked nothing is read nor shown", macReads == 0 && phoneReads == 0 && shell.notchNotice == nil)
+    try check("Under 90 s worked nothing is read nor shown", macReads == readsBefore.0 && phoneReads == readsBefore.1 && shell.notchNotice == nil)
 
     phoneUse = [phone("com.burbn.instagram", at(0, 30), at(2, 30))]
-    try check("90 s of Instagram on the iPhone are evaluated off the main thread", evaluate(at(3)) && macReads == 1 && phoneReads == 1)
+    try check("90 s of Instagram on the iPhone are evaluated off the main thread", evaluate(at(3)) && macReads == readsBefore.0 + 1 && phoneReads == readsBefore.1 + 1)
     try check("The notch says «iPhone · Instagram · 2 min» over the running session, with «Permitir aquí»",
         shell.notchNotice?.text == "iPhone · Instagram · 2 min" && shell.notchNotice?.fold == "Permitir aquí"
         && shell.notchNotice?.overSession == true && watch.notice == shell.notchNotice?.text)

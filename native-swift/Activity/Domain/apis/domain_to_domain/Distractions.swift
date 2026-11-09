@@ -29,11 +29,37 @@ public struct DistractionList: Codable, Equatable, Sendable {
         DistractionApp(name: "Netflix", bundleIDs: ["com.netflix.Netflix"]),
     ])
 
+    /// Ajustes shows the list as names: «TikTok, Instagram, com.ejemplo.app».
+    public var text: String { apps.map(\.name).joined(separator: ", ") }
+
+    /// Ajustes: names from the standard list or bundle IDs, separated by commas or new lines. An unknown name is
+    /// refused (only its bundle ID can be recognised on the Mac or the iPhone).
+    public static func parse(_ text: String) -> Result<DistractionList, DistractionListError> {
+        var apps: [DistractionApp] = []
+        for raw in text.split(whereSeparator: { $0 == "," || $0 == "\n" || $0 == ";" }) {
+            let word = raw.trimmingCharacters(in: .whitespaces)
+            guard !word.isEmpty else { continue }
+            let entry: DistractionApp
+            if let known = standard.apps.first(where: { $0.name.lowercased() == word.lowercased() }) { entry = known }
+            else if word.contains("."), !word.contains(" ") {
+                entry = standard.app(word) ?? DistractionApp(name: UsageNames.name(bundleID: word, appName: nil, list: DistractionList(apps: [])), bundleIDs: [word])
+            } else { return .failure(DistractionListError(word: word)) }
+            if !apps.contains(entry) { apps.append(entry) }
+        }
+        return .success(DistractionList(apps: apps))
+    }
+
     /// The list entry for a recorded bundle ID; Catalyst copies on the Mac («maccatalyst.…») match their iPhone ID.
     public func app(_ bundleID: String) -> DistractionApp? {
         let key = UsageNames.canonical(bundleID)
         return apps.first { $0.bundleIDs.contains { UsageNames.canonical($0) == key } }
     }
+}
+
+public struct DistractionListError: Error, Equatable, Sendable {
+    public var word: String
+    public init(word: String) { self.word = word }
+    public var message: String { "No conozco «\(word)»: escribe su bundle ID (com.ejemplo.app)." }
 }
 
 /// Display names for recorded apps. iPhone usage carries only the bundle ID, so known apps get their own name and

@@ -44,4 +44,11 @@ func distractionChecks(_ checks:Checks)throws{
         && DistractionAlert.due(spans:[span(0,3),span(8,10)],now:at(10),intervals:[phone(tiktok,2,9)])?.seconds==120)
     let macAlert=DistractionAlert.due(since:start,now:at(4),intervals:[UsageInterval(device:.mac,bundleID:"com.google.ios.youtube",appName:"YouTube",start:at(1),end:at(3))])
     try checks.check("A Mac distraction alerts without the iPhone prefix",macAlert?.text(now:at(4))=="YouTube · 2 min" && macAlert?.bundleIDs==["com.google.ios.youtube"])
+    let parsed=DistractionList.parse("tiktok, Instagram\n com.ejemplo.Juego ;; maccatalyst.com.burbn.instagram")
+    try checks.check("Ajustes reads names and bundle IDs, without duplicates",(try? parsed.get())?.apps.map{$0.name}==["TikTok","Instagram","Juego"]
+        && (try? parsed.get())?.apps[2].bundleIDs==["com.ejemplo.Juego"])
+    try checks.check("Ajustes refuses an unknown name and says why",DistractionList.parse("TikTok, Candy Crush") == Result<DistractionList,DistractionListError>.failure(DistractionListError(word:"Candy Crush"))
+        && DistractionListError(word:"Candy Crush").message.contains("bundle ID"))
+    try checks.check("The list text round-trips",(try? DistractionList.parse(DistractionList.standard.text).get())==DistractionList.standard
+        && (try? DistractionList.parse("").get())?.apps.isEmpty==true)
 }

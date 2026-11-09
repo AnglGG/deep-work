@@ -182,4 +182,15 @@ extension DesktopOrganizer {
         ids += usage.filter { UsageNames.name(bundleID: $0.bundleID, appName: $0.appName, list: list) == name }.map(\.bundleID)
         allowDistraction(key: key, bundleIDs: Array(Set(ids)).sorted())
     }
+
+    /// Ajustes › Distracciones: the edited list (the standard one is kept as nil, so it follows later releases).
+    func setDistractions(_ text: String) -> String {
+        switch DistractionList.parse(text) {
+        case let .failure(error): return error.message
+        case let .success(list):
+            state.distractions = list == .standard ? nil : list
+            saveState(); render()
+            return list.apps.isEmpty ? "Sin distracciones: no habrá avisos." : "Distracciones: " + list.text + "."
+        }
+    }
 }
