@@ -160,11 +160,13 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     private(set) var coverage: [DateInterval] = []
     /// When the context was built (not sent): blocks that already started are never freed by a change of day.
     private(set) var now: Date = .distantPast
+    /// The input's time zone (not sent): the prompt states `now` in it.
+    private(set) var timeZone: TimeZone = .current
 
     /// `period` is the span a history question asks about; other flows ignore it.
     public init(flow: AssistantFlow, input: AssistantInput, period: DateInterval? = nil) {
         self.flow = flow
-        now = input.now
+        now = input.now; timeZone = input.timeZone
         let build = ContextBuilder(input: input)
         switch flow {
         case .organizeTomorrow, .replan:
@@ -234,6 +236,12 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(self) else { return "{}" }
         return String(bytes: data, encoding: .utf8) ?? "{}"
+    }
+
+    /// «2026-11-09T14:00:00+01:00»: the moment the context was built, as the AI must read «ahora».
+    var nowText: String {
+        let format = ISO8601DateFormatter(); format.timeZone = timeZone
+        return format.string(from: now)
     }
 
     // Ids and intervals a proposal may refer to.

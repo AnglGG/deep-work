@@ -201,21 +201,28 @@ func composerChecks(_ checks: Checks) throws {
                         && AIComposer.breaksLine(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), shift: false))
     chat.field.stringValue = ""
     chat.send("Hola")
-    try checks.expect("while Claude starts, a pulsing line says it is reading the tasks and calendar", chat.thinking != nil
-                        && chat.thinking?.accessibilityLabel() == "Leyendo tus tareas y tu calendario…")
+    func whole(_ line: ThinkingLine) -> Bool {
+        // The cell's single-line size holds the attributed text and its padding: the frame must take all of it.
+        line.label.cell!.cellSize.width <= line.label.frame.width + 0.5 && line.label.frame.maxX < line.frame.width - 20
+            && line.dots[0].frame.minX > line.label.frame.maxX && line.dots[0].frame.minX < line.label.frame.maxX + 6
+    }
+    try checks.expect("while Claude starts, a pulsing line says, on one line and whole, that it is reading the tasks and calendar",
+                      chat.thinking != nil && chat.thinking?.accessibilityLabel() == "Leyendo tus tareas y tu calendario…"
+                        && chat.thinking!.label.cell?.wraps == false && whole(chat.thinking!),
+                      "\(chat.thinking!.label.frame) cell \(chat.thinking!.label.cell!.cellSize) dots \(chat.thinking!.dots[0].frame) wraps \(chat.thinking!.label.cell!.wraps) ax \(chat.thinking!.accessibilityLabel() ?? "") line \(chat.thinking!.frame)")
     let reading = chat.thinking
     chat.reasoning()
     try checks.expect("when the model starts reasoning the same line says «Claude está pensando», whole, with the dots after it",
                       chat.thinking === reading && chat.thinking?.accessibilityLabel() == "Claude está pensando…"
                         && chat.thinking!.label.stringValue == "Claude está pensando"
                         && chat.thinking!.label.frame.width >= chat.thinking!.label.intrinsicContentSize.width
-                        && chat.thinking!.dots[0].frame.minX > chat.thinking!.label.frame.maxX,
+                        && whole(chat.thinking!),
                       "\(chat.thinking!.label.frame) \(chat.thinking!.dots[0].frame)")
     chat.thinking!.tick(now: chat.thinking!.since!.addingTimeInterval(7.4))
     try checks.expect("a long wait counts its seconds after the phase, whole, with the dots after it",
                       chat.thinking!.label.stringValue == "Claude está pensando · 7 s"
                         && chat.thinking!.accessibilityLabel() == "Claude está pensando…"
-                        && chat.thinking!.dots[0].frame.minX > chat.thinking!.label.frame.maxX, chat.thinking!.label.stringValue)
+                        && whole(chat.thinking!), chat.thinking!.label.stringValue)
     chat.finish(AssistantReply(text: "Respuesta mala.", proposal: nil))
     try checks.expect("the last reply offers «Regenerar» and the last message «Editar»", chat.thinking == nil
                         && chat.regenerateAction != nil && chat.editBubble != nil)

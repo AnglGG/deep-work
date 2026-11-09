@@ -379,6 +379,9 @@ final class ThinkingLine: FlippedView {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 18))
         wantsLayer = true
         let text = NSTextField(labelWithAttributedString: label)
+        // One line: an attributed label wraps by default, and «calendario» fell onto a hidden second line.
+        text.usesSingleLineMode = true; text.cell?.wraps = false; text.lineBreakMode = .byTruncatingTail
+        text.maximumNumberOfLines = 1
         addSubview(text)
         self.label = text
         for dot in dots {
@@ -407,9 +410,9 @@ final class ThinkingLine: FlippedView {
     }
 
     private func place(_ value: String) {
-        // The label's own fitting width: the string's width alone left out the cell's padding, and AppKit cut
+        // The cell's own single-line size: the string's width alone (or the label's intrinsic size) left out its padding, and AppKit cut
         // «Claude está pensando» to «Claude está» with the dots far to the right.
-        let fitting = label.intrinsicContentSize
+        let fitting = label.cell!.cellSize
         label.frame = NSRect(x: 0, y: ((18 - ceil(fitting.height)) / 2).rounded(), width: min(ceil(fitting.width), bounds.width - 24),
                              height: ceil(fitting.height))
         CATransaction.begin(); CATransaction.setDisableActions(true)

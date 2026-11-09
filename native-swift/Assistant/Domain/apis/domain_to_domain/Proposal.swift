@@ -289,6 +289,10 @@ public enum ProposalParser {
         if let taskID = item.taskID, done.contains(taskID) != (item.kind == .reopen) {
             throw Invalid(reason: item.kind == .reopen ? "la tarea no está hecha" : "la tarea ya está hecha")
         }
+        // A new or moved block never starts in the past: «¿qué hago ahora?» cannot offer a slot already gone.
+        if [.createBlock, .moveBlock].contains(item.kind), let start = item.start, start < context.now.addingTimeInterval(-60) {
+            throw Invalid(reason: "empieza antes de ahora")
+        }
         // Outside the coverage the events and routines that could overlap are unknown.
         if let start = item.start, let end = item.end,
            !context.coverage.contains(where: { $0.start <= start && end <= $0.end }) {

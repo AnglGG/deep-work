@@ -296,7 +296,11 @@ extension ProposalWording {
             return "＋ " + when(start, end)
         case .moveBlock:
             guard let start = item.start, let end = item.end else { return "→ mover" }
-            if let old = block(item.blockID).flatMap(interval), sameDay(old.0, start) { return "→ " + time(old.0) + " → " + time(start) }
+            if let old = block(item.blockID).flatMap(interval), sameDay(old.0, start) {
+                // Same length: the start says it all; otherwise both spans, so a longer or shorter block shows.
+                return old.1.timeIntervalSince(old.0) == end.timeIntervalSince(start) ? "→ " + time(old.0) + " → " + time(start)
+                    : "→ " + span(old.0, old.1) + " → " + span(start, end)
+            }
             return "→ " + when(start, end)
         case .deleteOwnBlock:
             return "✕ quitar " + (block(item.blockID).flatMap(interval).map { span($0.0, $0.1) } ?? "bloque")
@@ -305,7 +309,7 @@ extension ProposalWording {
         case .split: return "÷ \(item.into.count) partes"
         case .complete: return "✓ hecha"
         case .createTask: return "＋ tarea nueva"
-        case .rename: return "✎ renombrar"
+        case .rename: return "✎ → «" + (item.title ?? "") + "»"
         case .setEstimate: return "≈ " + Self.duration(item.minutes ?? 0)
         case .reopen: return "↺ reabrir"
         case .deleteTask: return "✕ borrar tarea"

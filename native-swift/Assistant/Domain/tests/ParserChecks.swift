@@ -47,6 +47,12 @@ func parserChecks(_ checks: Checks) throws {
                       ProposalParser.parse(items(item("d", "deleteTask", #""taskID":"t-diseno""#)), context: context).proposal?.items.first?.kind == .deleteTask
                         && rejected(item("x", "deleteTask", #""taskID":"t-otra""#)) == ["tarea desconocida"])
     try checks.expect("Any other destructive kind is rejected", rejected(item("x", "archiveTask", #""taskID":"t-diseno""#)) == ["una tarea solo se borra si la pides borrar"])
+    let replan = AssistantContext(flow: .replan, input: fixtureInput())
+    let past = item("x", "createBlock", #""taskID":"t-practica","start":"2026-11-08T09:00:00+01:00","end":"2026-11-08T10:00:00+01:00""#)
+    let later = item("y", "createBlock", #""taskID":"t-practica","start":"2026-11-08T17:00:00+01:00","end":"2026-11-08T17:30:00+01:00""#)
+    let pastReply = ProposalParser.parse(items(past, later), context: replan).proposal
+    try checks.expect("A block that starts before now (12:40) is rejected; a later one stays \(String(describing: pastReply))",
+                      pastReply?.rejected.map(\.reason) == ["empieza antes de ahora"] && pastReply?.items.map(\.id) == ["y"])
     let chat = AssistantContext(flow: .chat, input: fixtureInput())
     func chatParse(_ value: String) -> Proposal? { ProposalParser.parse(items(value), context: chat).proposal }
     try checks.expect("The chat may rename, estimate, create and reopen tasks",
@@ -129,6 +135,7 @@ func promptChecks(_ checks: Checks) throws {
     let context = AssistantContext(flow: .inbox, input: fixtureInput())
     let user = AssistantPrompt.user(context: context, messages: [AssistantMessage(role: .user, text: "¿Qué hago con el banco?"),
                                                                  AssistantMessage(role: .assistant, text: "Puedo proponerte un día.")])
+    try checks.expect("The user turn starts with the current time, in Ángel's zone", user.hasPrefix("Ahora: 2026-11-08T12:40:00+01:00\n"))
     try checks.expect("The user turn carries the allowed context and the chat only",
                       user.contains(context.json()) && user.hasSuffix("Ángel: ¿Qué hago con el banco?\nIA: Puedo proponerte un día.") && !user.contains("NOTA-SECRETA"))
     for flow in AssistantFlow.allCases {

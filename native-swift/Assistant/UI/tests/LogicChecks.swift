@@ -100,6 +100,12 @@ func listChecks(_ checks: Checks) throws {
     try checks.expect("each row's right column is a type mark and the time or state, not the AI's summary",
                       list.texts.contains { $0.hasPrefix("＋ ") || $0.hasPrefix("→ ") || $0.hasPrefix("✕ ") }
                         && !list.texts.contains("Responder a Lucía tras comer"), list.texts.joined(separator: " | "))
+    let edits = ProposalParser.parse("```json\n{\"items\":[" + #"{"id":"r","kind":"rename","taskID":"t-factura","title":"Pagar la luz","summary":"Renombrar","destination":"Todoist"},"#
+        + #"{"id":"m","kind":"moveBlock","blockID":"b-diseno","start":"2026-11-09T11:00:00+01:00","end":"2026-11-09T13:00:00+01:00","summary":"Alargar","destination":"Google"}"#
+        + "]}\n```", context: list.wording!.context).proposal
+    let briefs = (edits?.items ?? []).map(list.wording!.brief)
+    try checks.expect("a rename shows the new name and a move that changes length shows both spans",
+                      briefs == ["✎ → «Pagar la luz»", "→ 9:00–10:30 → 11:00–13:00"], "\(briefs) \(edits?.rejected ?? [])")
     let destination = list.wording!.destination(list.saveBatch)
     try checks.expect("one line says what is written in each calendar and origin and what does not change",
                       destination == "Google «Budgy»: 1 movido. Google «Deep Work»: 3 bloques nuevos. Notion: 2 subtareas nuevas en «Práctica 4». "
