@@ -1,16 +1,19 @@
-import Foundation
+import AppKit
 
 struct TaskSection: Equatable {
     var title: String?
     var items: [TaskItem]
 }
 
-/// Sections of each tab, built on `TaskGroups`. A subtask whose parent is also listed goes inside the parent's row.
+/// Sections of each tab, built on `TaskGroups` (or given by the AI screens). A subtask whose parent is also
+/// listed goes inside the parent's row.
 struct TaskListing {
     var sections: [TaskSection]
     var children: [String: [TaskItem]]
+    let today: Date, calendar: Calendar
 
-    init(tab: TaskTab, items: [TaskItem], today: Date, calendar: Calendar) {
+    init(tab: TaskTab, items: [TaskItem], today: Date, calendar: Calendar, context: TaskColumnContext = TaskColumnContext()) {
+        self.today = today; self.calendar = calendar
         let ids = Set(items.map(\.id))
         var children: [String: [TaskItem]] = [:]
         var roots: [TaskItem] = []
@@ -18,15 +21,26 @@ struct TaskListing {
             if let parent = item.parentID, ids.contains(parent) { children[parent, default: []].append(item) } else { roots.append(item) }
         }
         self.children = children
+        func section(_ title: String?, _ items: [TaskItem], ordered: Bool = true) -> TaskSection? {
+            items.isEmpty ? nil : TaskSection(title: title, items: ordered ? Self.ordered(items) : items)
+        }
+        if let given = context.sections[tab] {
+            let byID = Dictionary(roots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            sections = given.compactMap { section($0.title, $0.ids.compactMap { byID[$0] }, ordered: false) }
+            return
+        }
         let groups = TaskGroups.groups(for: today, items: roots, calendar: calendar)
-        func section(_ title: String?, _ items: [TaskItem]) -> TaskSection? { items.isEmpty ? nil : TaskSection(title: title, items: Self.ordered(items)) }
         switch tab {
         case .today:
-            sections = [section("Atrasadas", groups.overdue), section(groups.overdue.isEmpty ? nil : "Hoy", groups.today)].compactMap { $0 }
+            let open = groups.today.filter { !$0.completed }, done = groups.today.filter(\.completed)
+            let now = (groups.overdue + open).filter { $0.id == context.activeID }
+            sections = [section("Atrasadas · \(groups.overdue.count)", groups.overdue.filter { $0.id != context.activeID }),
+                        section("Ahora", now), section("Después", open.filter { $0.id != context.activeID }),
+                        section("Hecho · \(done.count)", done)].compactMap { $0 }
         case .tomorrow:
             sections = [section(nil, groups.tomorrow)].compactMap { $0 }
         case .inbox:
-            sections = [section(nil, groups.inbox), section("Esperando", groups.waiting), section("Algún día", groups.someday)].compactMap { $0 }
+            sections = [section("Sin fecha", groups.inbox), section("Esperando a alguien", groups.waiting), section("Algún día", groups.someday)].compactMap { $0 }
         }
     }
 
@@ -47,6 +61,22 @@ struct TaskListing {
     static func openCount(_ tab: TaskTab, items: [TaskItem], today: Date, calendar: Calendar) -> Int {
         TaskListing(tab: tab, items: items, today: today, calendar: calendar).sections.flatMap(\.items).filter { !$0.completed }.count
     }
+
+    /// «origin · project · time · note»: the time when due on the listed day, «del jueves» when overdue, «sin hora»
+    /// for an open task of the day without one; the composition's note replaces the last part.
+    func meta(_ item: TaskItem, context: TaskColumnContext, tab: TaskTab) -> [String] {
+        var parts = [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty }
+        guard !item.completed else { return parts }
+        let listed = TaskText.dayKey(tab == .tomorrow ? TaskText.shift(today, 1, calendar) : today, calendar)
+        var note: String?
+        if let due = item.due {
+            if due.date < TaskText.dayKey(today, calendar) { note = TaskText.overdue(due.date, today: today, calendar: calendar) }
+            else if due.date == listed, tab != .inbox { if let time = due.time { parts.append(TaskText.clock(time)) } else { note = "sin hora" } }
+        }
+        if let given = context.notes[item.id] { note = given }
+        if let note { parts.append(note) }
+        return parts
+    }
 }
 
 /// User-facing strings (es-ES, as in docs/ORGANIZER-DESIGN.md) and parsing of the inline editor.
@@ -63,10 +93,34 @@ enum TaskText {
         }
     }
 
+    /// «15 min», «1 h», «1 h 30», «1 h 05».
     static func duration(_ minutes: Int) -> String {
         if minutes < 60 { return "\(minutes) min" }
         let (h, m) = (minutes / 60, minutes % 60)
-        return m == 0 ? "\(h) h" : "\(h) h \(m)"
+        return m == 0 ? "\(h) h" : "\(h) h " + String(format: "%02d", m)
+    }
+    /// «09:30» → «9:30».
+    static func clock(_ time: String) -> String { time.hasPrefix("0") && time.count == 5 ? String(time.dropFirst()) : time }
+    static let weekdays = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+    /// «de ayer», «del jueves» (this past week), «del 4 nov».
+    static func overdue(_ key: String, today: Date, calendar: Calendar) -> String {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return "atrasada" }
+        let days = calendar.dateComponents([.day], from: date, to: calendar.startOfDay(for: today)).day ?? 0
+        if days == 1 { return "de ayer" }
+        if days < 7 { return "del " + weekdays[calendar.component(.weekday, from: date) - 1] }
+        return "del " + day(key, today: today, calendar: calendar)
+    }
+    /// Words of `text` in lines no wider than `width` (a word longer than a line is cut with «…»).
+    static func wrap(_ text: String, width: CGFloat, font: NSFont) -> [String] {
+        func measure(_ s: String) -> CGFloat { (s as NSString).size(withAttributes: [.font: font]).width }
+        var lines: [String] = [], current = ""
+        for word in text.split(separator: " ").map(String.init) {
+            let candidate = current.isEmpty ? word : current + " " + word
+            if measure(candidate) <= width || current.isEmpty { current = candidate } else { lines.append(current); current = word }
+        }
+        if !current.isEmpty { lines.append(current) }
+        return lines
     }
 
     static func dayKey(_ date: Date, _ calendar: Calendar) -> String {
@@ -116,10 +170,12 @@ enum TaskText {
         }
     }
 
-    static func accessibility(_ item: TaskItem, children: [TaskItem], state: TaskRowState?, today: Date, calendar: Calendar) -> String {
-        var parts = [item.title, ([origin(item.origin)] + (item.project.isEmpty ? [] : [item.project])).joined(separator: ", ")]
+    static func accessibility(_ item: TaskItem, children: [TaskItem], state: TaskRowState?, today: Date, calendar: Calendar,
+                              meta: [String] = [], active: Bool = false) -> String {
+        var parts = [item.title, (meta.isEmpty ? [origin(item.origin)] + (item.project.isEmpty ? [] : [item.project]) : meta).joined(separator: ", ")]
+        if active { parts.append("en curso") }
         if let minutes = item.estimateMinutes { parts.append(duration(minutes)) }
-        if let due = due(item.due, today: today, calendar: calendar) { parts.append(due) }
+        if let due = due(item.due, today: today, calendar: calendar) { parts.append("vence " + due) }
         if (1...3).contains(item.priority) { parts.append("prioridad \(item.priority)") }
         if let postponed = postponed(item.postponedCount) { parts.append(postponed) }
         if !children.isEmpty {
@@ -226,15 +282,13 @@ enum TaskText {
         return changes
     }
 
-    static func capacity(_ value: TaskCapacity) -> String {
-        let parts = capacityParts(value)
-        return [parts.full, parts.over].compactMap { $0 }.joined(separator: " · ")
-    }
-    /// Header pieces: the long and short comparison, and the excess shown apart when there is one.
-    static func capacityParts(_ value: TaskCapacity) -> (full: String, short: String, over: String?) {
-        let (committed, free) = (duration(value.committedMinutes, zero: true), duration(value.freeMinutes, zero: true))
-        let over = value.committedMinutes - value.freeMinutes
-        return ("\(committed) comprometidas de \(free) libres", "\(committed) de \(free) libres", over > 0 ? "\(duration(over)) de más" : nil)
+    /// «5 h 30 planificadas», «1 h libre» (or «4 h 10 libres · con la propuesta») and the bar's share.
+    static func load(_ value: TaskCapacity) -> (left: String, right: String, ratio: CGFloat) {
+        let free = max(0, value.freeMinutes), planned = max(0, value.committedMinutes)
+        let freeText = free == 0 ? "0 libre" : free == 60 ? "1 h libre" : duration(free) + " libres"
+        let total = planned + free
+        return (duration(planned, zero: true) + " planificadas", freeText + (value.withProposal ? " · con la propuesta" : ""),
+                total == 0 ? 0 : CGFloat(planned) / CGFloat(total))
     }
     static func duration(_ minutes: Int, zero: Bool) -> String { minutes == 0 ? "0 h" : duration(minutes) }
 }

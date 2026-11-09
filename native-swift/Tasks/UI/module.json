@@ -1,7 +1,7 @@
 {
   "name": "TasksUI",
   "owner": "tasks",
-  "state": "presentation only: selected tab, expanded subtasks, hover and the inline edit draft",
+  "state": "presentation only: selected tab, hover and the inline edit draft",
   "api": "apis/domain_to_domain",
   "sources": "**/*.swift",
   "consumers": [

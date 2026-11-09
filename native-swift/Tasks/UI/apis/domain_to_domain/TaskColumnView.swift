@@ -1,42 +1,54 @@
 import AppKit
 
-/// Tasks column: tabs Hoy · Mañana · Bandeja, the day's capacity and the rows. Pure presentation: inputs are
-/// plain values set with `update`, every action leaves through a callback. The composition turns edits into a
-/// confirmed `TaskWriteUnit` and feeds the resulting per-task states back.
+/// Tasks column: tabs Hoy · Mañana · Bandeja, the day's load, the risk notice and the grouped rows. Pure
+/// presentation: inputs are plain values set with `update`, every action leaves through a callback. The
+/// composition turns edits into a confirmed `TaskWriteUnit` and feeds the resulting per-task states back.
 public final class TaskColumnView: NSView {
     public private(set) var items: [TaskItem] = []
     public private(set) var today: Date
     public private(set) var states: [String: TaskRowState] = [:]
-    /// AI screens: no completion checkbox, so it is not mistaken for a proposal's checkbox.
+    /// AI screens: compact rows without the completion checkbox, so it is not mistaken for a proposal's checkbox.
     public private(set) var aiMode = false
-    public private(set) var capacity: TaskCapacity?
+    public private(set) var context = TaskColumnContext()
     public private(set) var tab: TaskTab = .today
     public let calendar: Calendar
+    /// Shown instead of the rows while no task source is connected («Conecta Todoist en Ajustes»).
+    public var emptyHint: String? { didSet { if emptyHint != oldValue { render() } } }
 
     public var onComplete: (String) -> Void = { _ in }
     public var onEdit: (String, [TaskChange]) -> Void = { _, _ in }
-    public var onStart: (String, Int?, Bool) -> Void = { _, _, _ in }
+    public var onStart: (String, Int?) -> Void = { _, _ in }
     public var onSelectTab: (TaskTab) -> Void = { _ in }
     public var onKeepMine: (String) -> Void = { _ in }
+    /// The risk notice's action («Replanificar el resto del día») and «Ignorar».
+    public var onAlertAction: () -> Void = {}
+    public var onAlertIgnore: () -> Void = {}
 
-    let style: TaskStyle
+    let style = TaskStyle()
     private(set) var tabButtons: [TaskTab: TaskButton] = [:]
     let scroll = NSScrollView()
     let document = TaskDocumentView()
+    let alertAction: TaskButton
+    let alertIgnore: TaskButton
     private(set) var rows: [String: TaskRowView] = [:]
     private(set) var listing: TaskListing
-    private var expanded: Set<String> = []
 
-    public init(frame: NSRect, today: Date, calendar: Calendar = .current, dark: Bool = false) {
-        self.today = today; self.calendar = calendar; style = TaskStyle(dark: dark)
+    public init(frame: NSRect, today: Date, calendar: Calendar = .current) {
+        self.today = today; self.calendar = calendar
         listing = TaskListing(tab: .today, items: [], today: today, calendar: calendar)
+        alertAction = TaskButton(.filled, title: "", label: "", style: style) {}
+        alertIgnore = TaskButton(.quiet, title: "Ignorar", label: "Ignorar el aviso", style: style) {}
         super.init(frame: frame)
         document.style = style
         for tab in TaskTab.allCases {
             let button = TaskButton(.tab(selected: tab == self.tab), title: tab.title, label: tab.title, style: style) { [weak self] in self?.select(tab) }
             addSubview(button); tabButtons[tab] = button
         }
+        alertAction.handler = { [weak self] in self?.onAlertAction() }
+        alertIgnore.handler = { [weak self] in self?.onAlertIgnore() }
+        addSubview(alertAction); addSubview(alertIgnore)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder
+        scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = document
         addSubview(scroll)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Tareas")
@@ -45,8 +57,9 @@ public final class TaskColumnView: NSView {
     required init?(coder: NSCoder) { fatalError() }
     public override var isFlipped: Bool { true }
 
-    public func update(items: [TaskItem], today: Date, states: [String: TaskRowState] = [:], aiMode: Bool = false, capacity: TaskCapacity? = nil) {
-        self.items = items; self.today = today; self.states = states; self.aiMode = aiMode; self.capacity = capacity
+    public func update(items: [TaskItem], today: Date, states: [String: TaskRowState] = [:], aiMode: Bool = false,
+                       context: TaskColumnContext = TaskColumnContext()) {
+        self.items = items; self.today = today; self.states = states; self.aiMode = aiMode; self.context = context
         render()
     }
 
@@ -54,39 +67,37 @@ public final class TaskColumnView: NSView {
         guard tab != self.tab else { return }
         self.tab = tab; render(); onSelectTab(tab)
     }
-
-    public func setDark(_ dark: Bool) {
-        style.dark = dark
-        func invalidate(_ view: NSView) { view.needsDisplay = true; view.subviews.forEach(invalidate) }
-        invalidate(self)
-        for field in rows.values.compactMap(\.editor).flatMap({ [$0.title, $0.due, $0.duration] }) { field.textColor = style.foreground }
-    }
+    /// The row under the pointer, as the pointer shows it (offscreen renders and checks).
+    public func showHover(_ id: String?) { for (key, row) in rows { row.hovered = key == id } }
 
     // MARK: Rendering
 
-    static let tabsHeight: CGFloat = 40, capacityHeight: CGFloat = 40, sectionHeight: CGFloat = 28
-    var showsCapacity: Bool { tab == .today && capacity != nil }
+    /// Mockup: padding 16 16 12, tabs 25 in a 2 px tray, gap 12, load 14 + 6 + 4, gap 12, notice.
+    static let padding: CGFloat = 16, tabsHeight: CGFloat = 25, loadHeight: CGFloat = 24, gap: CGFloat = 12
 
     func render() {
-        listing = TaskListing(tab: tab, items: items, today: today, calendar: calendar)
+        listing = TaskListing(tab: tab, items: items, today: today, calendar: calendar, context: context)
         for (tab, button) in tabButtons {
+            // Only the Bandeja names its count: «Bandeja · 6».
             let count = TaskListing.openCount(tab, items: items, today: today, calendar: calendar)
-            button.title = count > 0 ? "\(tab.title) \(count)" : tab.title
+            button.title = tab == .inbox && count > 0 ? "\(tab.title) · \(count)" : tab.title
             button.kind = .tab(selected: tab == self.tab)
             button.setAccessibilityLabel(count == 1 ? "\(tab.title), 1 tarea" : "\(tab.title), \(count) tareas")
         }
-        let todayKey = TaskText.dayKey(today, calendar), tomorrowKey = TaskText.dayKey(TaskText.shift(today, 1, calendar), calendar)
+        let alert = tab == .today ? context.alert : nil
+        alertAction.isHidden = alert == nil; alertIgnore.isHidden = alert == nil
+        if let alert { alertAction.title = alert.action; alertAction.setAccessibilityLabel(alert.action) }
         var visible: [String: TaskRowView] = [:]
-        for item in listing.sections.flatMap(\.items) {
+        let listed = emptyHint == nil ? listing.sections.flatMap(\.items) : []
+        for item in listed {
             let row = rows[item.id] ?? makeRow(item)
             row.aiMode = aiMode; row.today = today
-            row.configure(item: item, children: listing.children[item.id] ?? [], state: states[item.id], expanded: expanded.contains(item.id),
-                          omitDay: tab == .tomorrow ? tomorrowKey : todayKey)
+            row.configure(item: item, children: listing.children[item.id] ?? [], state: states[item.id],
+                          active: item.id == context.activeID, meta: listing.meta(item, context: context, tab: tab))
             visible[item.id] = row
         }
         for (id, row) in rows where visible[id] == nil { row.removeFromSuperview() }
         rows = visible
-        document.sections = []; document.empty = nil
         needsDisplay = true
         layoutFrames()
     }
@@ -95,13 +106,8 @@ public final class TaskColumnView: NSView {
         let row = TaskRowView(item: item, today: today, calendar: calendar, compact: false, aiMode: aiMode, style: style)
         row.onComplete = { [weak self] in self?.onComplete($0) }
         row.onEdit = { [weak self] in self?.onEdit($0, $1) }
-        row.onStart = { [weak self] in self?.onStart($0, $1, $2) }
+        row.onStart = { [weak self] in self?.onStart($0, $1) }
         row.onKeepMine = { [weak self] in self?.onKeepMine($0) }
-        row.onToggleSubtasks = { [weak self] id in
-            guard let self else { return }
-            if expanded.remove(id) == nil { expanded.insert(id) }
-            render()
-        }
         row.onResize = { [weak self] in self?.layoutRows() }
         row.onMove = { [weak self, weak row] step in if let self, let row { moveFocus(from: row, by: step) } }
         document.addSubview(row)
@@ -113,35 +119,76 @@ public final class TaskColumnView: NSView {
         layoutFrames()
     }
 
-    private func layoutFrames() {
-        var x: CGFloat = 8
-        for tab in TaskTab.allCases {
-            let button = tabButtons[tab]!, width = style.width(button.title, style.font(12, .semibold)) + 24
-            button.frame = NSRect(x: x, y: 6, width: width, height: 28); x += width + 4
+    /// The load line for the visible tab: «5 h 30 planificadas» · «1 h libre», or the Bandeja's counts.
+    var load: (left: String, right: String, ratio: CGFloat)? {
+        switch tab {
+        case .today, .tomorrow:
+            guard let capacity = context.capacities[tab] else { return nil }
+            return TaskText.load(capacity)
+        case .inbox:
+            guard emptyHint == nil else { return nil }
+            let groups = TaskGroups.groups(for: today, items: items.filter { $0.parentID == nil }, calendar: calendar)
+            return ("\(groups.inbox.count) sin ordenar", "\(groups.waiting.count + groups.someday.count) en espera o Algún día", 0)
         }
-        let top = Self.tabsHeight + (showsCapacity ? Self.capacityHeight : 0)
-        scroll.frame = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+    }
+    var alertText: NSAttributedString? {
+        guard tab == .today, let alert = context.alert else { return nil }
+        let text = NSMutableAttributedString(string: alert.title, attributes: alertAttributes(.semibold))
+        text.append(NSAttributedString(string: " " + alert.text, attributes: alertAttributes(.regular)))
+        return text
+    }
+    private func alertAttributes(_ weight: NSFont.Weight) -> [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle(); paragraph.minimumLineHeight = 16.8; paragraph.maximumLineHeight = 16.8
+        return [.font: style.font(12, weight), .foregroundColor: style.foreground, .paragraphStyle: paragraph,
+                .baselineOffset: (16.8 - (style.font(12).ascender - style.font(12).descender)) / 2]
+    }
+    private(set) var alertFrame: NSRect = .zero
+    private(set) var headerHeight: CGFloat = 0
+
+    private func layoutFrames() {
+        let p = Self.padding, inner = bounds.width - 1 - 2 * p
+        var x = p + 2
+        let tabWidth = (inner - 4 - 2 * 4) / 3
+        for tab in TaskTab.allCases {
+            tabButtons[tab]!.frame = NSRect(x: x, y: p + 2, width: tabWidth, height: Self.tabsHeight); x += tabWidth + 4
+        }
+        var y = p + Self.tabsHeight + 4
+        if load != nil { y += Self.gap + Self.loadHeight }
+        if let text = alertText {
+            let textHeight = ceil(text.boundingRect(with: NSSize(width: inner - 26, height: 1000), options: [.usesLineFragmentOrigin]).height)
+            let height = 1 + 10 + textHeight + 8 + 24 + 10 + 1
+            alertFrame = NSRect(x: p, y: y + Self.gap, width: inner, height: height); y = alertFrame.maxY
+            let actionWidth = style.width(alertAction.title, style.font(12, .semibold)) + 20
+            alertAction.frame = NSRect(x: p + 13, y: alertFrame.maxY - 11 - 24, width: actionWidth, height: 24)
+            alertIgnore.frame = NSRect(x: alertAction.frame.maxX + 6, y: alertAction.frame.minY, width: style.width("Ignorar", style.font(12)) + 12, height: 24)
+        } else { alertFrame = .zero }
+        headerHeight = y + 12
+        scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width - 1, height: max(0, bounds.height - headerHeight))
         layoutRows()
     }
 
+    /// Group titles 11 semibold with padding 12 8 4; rows and titles 1 px apart; the list's padding 0 8 8.
+    static let sectionHeight: CGFloat = 12 + 13 + 4
     func layoutRows() {
-        let width = scroll.contentSize.width > 0 ? scroll.contentSize.width : bounds.width
-        var y: CGFloat = 0
+        let width = scroll.contentSize.width > 0 ? scroll.contentSize.width : bounds.width - 1
+        var y: CGFloat = 0, first = true
         var sections: [(String, CGFloat)] = []
-        for section in listing.sections {
+        for section in emptyHint == nil ? listing.sections : [] {
             if let title = section.title {
-                sections.append((title + " · \(section.items.count)", y)); y += Self.sectionHeight
+                if !first { y += 1 }
+                sections.append((title, y)); y += Self.sectionHeight; first = false
             }
             for item in section.items {
                 guard let row = rows[item.id] else { continue }
-                row.frame.size.width = width - 8  // the height depends on the width (stacked conflict)
-                row.frame = NSRect(x: 4, y: y, width: width - 8, height: row.preferredHeight); y += row.preferredHeight
+                if !first { y += 1 }
+                row.frame.size.width = width - 16
+                let height = row.preferredHeight
+                row.frame = NSRect(x: 8, y: y, width: width - 16, height: height); y += height; first = false
             }
-            y += 6
         }
         document.sections = sections
-        document.empty = listing.sections.isEmpty ? emptyText : nil
-        document.frame = NSRect(x: 0, y: 0, width: width, height: max(y, scroll.contentSize.height))
+        document.empty = emptyHint ?? (listing.sections.isEmpty ? emptyText : nil)
+        document.frame = NSRect(x: 0, y: 0, width: width, height: max(y + 8, scroll.contentSize.height))
         document.needsDisplay = true
     }
 
@@ -166,46 +213,88 @@ public final class TaskColumnView: NSView {
 
     public override func draw(_ dirtyRect: NSRect) {
         style.background.setFill(); bounds.fill()
-        style.line.setFill(); NSRect(x: 0, y: Self.tabsHeight - 1, width: bounds.width, height: 1).fill()
-        guard showsCapacity, let capacity else { return }
-        let parts = TaskText.capacityParts(capacity), over = parts.over != nil, font = style.digits(11)
-        let overWidth = parts.over.map { style.width($0, font) + 12 } ?? 0
-        let text = style.width(parts.full, font) <= bounds.width - 24 - overWidth ? parts.full : parts.short
-        style.draw(text, in: NSRect(x: 12, y: Self.tabsHeight + 6, width: bounds.width - 24 - overWidth, height: 16), font: font, color: style.muted)
-        if let excess = parts.over {
-            style.draw(excess, in: NSRect(x: bounds.width - 12 - overWidth, y: Self.tabsHeight + 6, width: overWidth, height: 16), font: font,
-                       color: style.danger, alignment: .right)
+        style.line.setFill(); NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill()
+        let p = Self.padding, inner = bounds.width - 1 - 2 * p
+        style.tray.setFill(); NSBezierPath(roundedRect: NSRect(x: p, y: p, width: inner, height: Self.tabsHeight + 4), xRadius: 8, yRadius: 8).fill()
+        if let selected = tabButtons[tab] { style.pill(selected.frame) }
+        if let load {
+            let top = p + Self.tabsHeight + 4 + Self.gap, font = style.digits(12)
+            let rightWidth = min(style.width(load.right, font), inner * 0.6)
+            style.line(load.right, x: p + inner - rightWidth, top: top, width: rightWidth, height: 14, font: font, color: style.muted, alignment: .right)
+            style.line(load.left, x: p, top: top, width: inner - rightWidth - 8, height: 14, font: font, color: style.foreground)
+            let track = NSRect(x: p, y: top + 14 + 6, width: inner, height: 4)
+            style.track.setFill(); NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
+            if load.ratio > 0 {
+                style.foreground.setFill()
+                NSBezierPath(roundedRect: NSRect(x: p, y: track.minY, width: (inner * min(1, load.ratio)).rounded(), height: 4), xRadius: 2, yRadius: 2).fill()
+            }
         }
-        let track = NSRect(x: 12, y: Self.tabsHeight + 26, width: bounds.width - 24, height: 4)
-        style.line.setFill(); NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
-        let ratio = capacity.freeMinutes > 0 ? min(1, CGFloat(capacity.committedMinutes) / CGFloat(capacity.freeMinutes)) : (capacity.committedMinutes > 0 ? 1 : 0)
-        (over ? style.danger : style.foreground).setFill()
-        NSBezierPath(roundedRect: NSRect(x: track.minX, y: track.minY, width: track.width * ratio, height: 4), xRadius: 2, yRadius: 2).fill()
+        if let text = alertText, alertFrame != .zero {
+            let box = NSBezierPath(roundedRect: alertFrame.insetBy(dx: 0.5, dy: 0.5), xRadius: 9.5, yRadius: 9.5)
+            style.alertBackground.setFill(); box.fill(); style.alertBorder.setStroke(); box.lineWidth = 1; box.stroke()
+            text.draw(with: NSRect(x: alertFrame.minX + 13, y: alertFrame.minY + 11, width: alertFrame.width - 26, height: 1000), options: [.usesLineFragmentOrigin])
+        }
     }
 
     public override func accessibilityChildren() -> [Any]? {
         var children: [Any] = TaskTab.allCases.compactMap { tabButtons[$0] }
-        if showsCapacity, let capacity {
+        if let load {
             let element = NSAccessibilityElement.element(withRole: .staticText, frame: NSRect(x: 0, y: 0, width: 1, height: 1),
-                                                         label: "Capacidad: " + TaskText.capacity(capacity), parent: self) as! NSAccessibilityElement
+                                                         label: load.left + ", " + load.right, parent: self) as! NSAccessibilityElement
             children.append(element)
+        }
+        if let text = alertText {
+            let element = NSAccessibilityElement.element(withRole: .staticText, frame: alertFrame, label: text.string, parent: self) as! NSAccessibilityElement
+            children += [element, alertAction, alertIgnore]
         }
         children.append(scroll)
         return children
     }
 }
 
+/// What the composition knows beyond the tasks: the block being worked on, notes for the meta line, the risk
+/// notice, each day's load, and, on AI screens, the groups the proposal talks about.
+public struct TaskColumnContext: Equatable {
+    /// The task of the block in progress: «Ahora», «EN CURSO».
+    public var activeID: String?
+    /// Last part of a task's meta line, replacing the computed one («vence hoy · sin hueco», «propuesta 16:30»).
+    public var notes: [String: String]
+    public var alert: TaskAlert?
+    /// Planned against free time, per day tab.
+    public var capacities: [TaskTab: TaskCapacity]
+    /// Groups that replace the computed ones on a tab (the AI's «Pasan de hoy», «Ya en el calendario»…).
+    public var sections: [TaskTab: [TaskColumnSection]]
+    public init(activeID: String? = nil, notes: [String: String] = [:], alert: TaskAlert? = nil,
+                capacities: [TaskTab: TaskCapacity] = [:], sections: [TaskTab: [TaskColumnSection]] = [:]) {
+        self.activeID = activeID; self.notes = notes; self.alert = alert; self.capacities = capacities; self.sections = sections
+    }
+}
+
+public struct TaskColumnSection: Equatable {
+    public var title: String
+    public var ids: [String]
+    public init(title: String, ids: [String]) { self.title = title; self.ids = ids }
+}
+
+/// «Tarea en riesgo:» + text, with one action and «Ignorar».
+public struct TaskAlert: Equatable {
+    public var title: String, text: String, action: String
+    public init(title: String, text: String, action: String) { self.title = title; self.text = text; self.action = action }
+}
+
 final class TaskDocumentView: NSView {
-    var style = TaskStyle(dark: false)
+    var style = TaskStyle()
     var sections: [(String, CGFloat)] = [] { didSet { needsDisplay = true } }
     var empty: String?
     override var isFlipped: Bool { true }
+    static func titleRect(_ y: CGFloat, width: CGFloat) -> NSRect { NSRect(x: 16, y: y + 12, width: width - 32, height: 13) }
     override func draw(_ dirtyRect: NSRect) {
         for (title, y) in sections {
-            style.draw(title, in: NSRect(x: 14, y: y + 9, width: bounds.width - 28, height: 15), font: style.font(11, .semibold), color: style.muted)
+            let rect = Self.titleRect(y, width: bounds.width)
+            style.line(title, x: rect.minX, top: rect.minY, width: rect.width, height: rect.height, font: style.font(11, .semibold), color: style.muted)
         }
         if let empty {
-            style.draw(empty, in: NSRect(x: 12, y: 40, width: bounds.width - 24, height: 17), font: style.font(12), color: style.muted, alignment: .center)
+            style.draw(empty, in: NSRect(x: 16, y: 24, width: bounds.width - 32, height: 17), font: style.font(12), color: style.muted, alignment: .center)
         }
     }
     override func isAccessibilityElement() -> Bool { false }
@@ -216,8 +305,8 @@ final class TaskDocumentView: NSView {
             element.setAccessibilityParent(self); element.setAccessibilityFrameInParentSpace(rect)
             return (rect.minY, element)
         }
-        var children = sections.map { text($0.0, NSRect(x: 14, y: $0.1 + 9, width: bounds.width - 28, height: 15)) }
-        if let empty { children.append(text(empty, NSRect(x: 12, y: 40, width: bounds.width - 24, height: 17))) }
+        var children = sections.map { text($0.0, Self.titleRect($0.1, width: bounds.width)) }
+        if let empty { children.append(text(empty, NSRect(x: 16, y: 24, width: bounds.width - 32, height: 17))) }
         children += subviews.map { ($0.frame.minY, $0 as Any) }
         return children.sorted { $0.0 < $1.0 }.map(\.1)
     }

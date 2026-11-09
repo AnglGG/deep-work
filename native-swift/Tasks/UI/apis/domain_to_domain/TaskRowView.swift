@@ -1,72 +1,107 @@
 import AppKit
 
-/// One task (Akiflow/Woday-like row): completion checkbox, title, origin named in text with its dot, project,
-/// estimate, due, discreet priority, «aplazada N veces» and its subtasks inside. `compact` is the one-line
-/// variant for ⌘K. Done tasks are dimmed, never struck through.
+/// One task as TaskRow.dc.html draws it: checkbox, title, the origin's dot with «origin · project · time · note»,
+/// the estimate with «EN CURSO» or «aplazada N veces» under it, ▶ on hover and the subtasks inside. Done
+/// tasks are dimmed, never struck through.
 public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     public private(set) var item: TaskItem
+    /// ⌘K and AI screens: padding 8 and no checkbox (TaskRow.dc.html `compact`).
     public let compact: Bool
-    public var aiMode: Bool { didSet { rebuild() } }
+    public var aiMode: Bool { didSet { if aiMode != oldValue { rebuild() } } }
     public var onComplete: (String) -> Void = { _ in }
     public var onEdit: (String, [TaskChange]) -> Void = { _, _ in }
-    /// Task id, its estimate in minutes (nil: the composition picks the dial's duration) and ⌥ (open the session panel).
-    public var onStart: (String, Int?, Bool) -> Void = { _, _, _ in }
+    /// Task id and its estimate in minutes (nil: the composition picks the duration).
+    public var onStart: (String, Int?) -> Void = { _, _ in }
     public var onKeepMine: (String) -> Void = { _ in }
-    var onToggleSubtasks: (String) -> Void = { _ in }
     var onResize: () -> Void = {}
     var onMove: (Int) -> Void = { _ in }
 
     private(set) var children: [TaskItem] = []
     private(set) var state: TaskRowState?
-    private(set) var expanded = false
+    /// The task of the block in progress.
+    private(set) var active = false
+    /// «Todoist · Personal · del jueves».
+    private(set) var meta: [String] = []
     var today: Date
     var calendar: Calendar
-    /// Day key the row is listed under; its due text then shows only the time.
-    var omitDay: String?
     let style: TaskStyle
 
     private(set) var checkbox: TaskButton?
     let playButton: TaskButton
-    private(set) var subtasksButton: TaskButton?
     private(set) var keepButton: TaskButton?
     private(set) var childBoxes: [TaskButton] = []
     /// `base` is the task as it was when editing began: only fields the user changed are emitted, so a refresh
     /// that arrives meanwhile is never reverted.
     struct Editor { let title: NSTextField, due: NSTextField, duration: NSTextField; let base: TaskItem; var error: String? }
     private(set) var editor: Editor?
-    private(set) var hovered = false { didSet { if hovered != oldValue { syncPlay(); needsDisplay = true } } }
+    var hovered = false {
+        didSet { if hovered != oldValue { syncPlay(); needsDisplay = true; if frame.height != preferredHeight { onResize() } } }
+    }
     private var dragStart: NSPoint?
 
-    public convenience init(item: TaskItem, today: Date, calendar: Calendar = .current, compact: Bool = false, aiMode: Bool = false, dark: Bool = false) {
-        self.init(item: item, today: today, calendar: calendar, compact: compact, aiMode: aiMode, style: TaskStyle(dark: dark))
+    public convenience init(item: TaskItem, today: Date, calendar: Calendar = .current, compact: Bool = false, aiMode: Bool = false) {
+        self.init(item: item, today: today, calendar: calendar, compact: compact, aiMode: aiMode, style: TaskStyle())
     }
     init(item: TaskItem, today: Date, calendar: Calendar, compact: Bool, aiMode: Bool, style: TaskStyle) {
         self.item = item; self.today = today; self.calendar = calendar; self.compact = compact; self.aiMode = aiMode; self.style = style
         playButton = TaskButton(.play, label: "Empezar «\(item.title)»", style: style) {}
-        super.init(frame: NSRect(x: 0, y: 0, width: 320, height: 50))
-        playButton.handler = { [weak self] in self?.start(alt: NSApp.currentEvent?.modifierFlags.contains(.option) ?? false) }
-        playButton.toolTip = "Empezar · ⌥ clic: panel de sesión"
+        super.init(frame: NSRect(x: 0, y: 0, width: 304, height: 56))
+        playButton.handler = { [weak self] in self?.start() }
+        playButton.toolTip = "Empezar ahora (inicia el temporizador del notch)"
         addSubview(playButton)
+        meta = TaskRowView.defaultMeta(item)
         rebuild()
     }
     required init?(coder: NSCoder) { fatalError() }
     public override var isFlipped: Bool { true }
     public override var acceptsFirstResponder: Bool { true }
+    static func defaultMeta(_ item: TaskItem) -> [String] { [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty } }
 
-    func configure(item: TaskItem, children: [TaskItem], state: TaskRowState?, expanded: Bool, omitDay: String?) {
-        guard item != self.item || children != self.children || state != self.state || expanded != self.expanded || omitDay != self.omitDay else { return }
-        self.item = item; self.children = children; self.state = state; self.expanded = expanded; self.omitDay = omitDay
+    func configure(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, meta: [String]) {
+        guard item != self.item || children != self.children || state != self.state || active != self.active || meta != self.meta else { return }
+        self.item = item; self.children = children; self.state = state; self.active = active; self.meta = meta
         rebuild()
     }
+    /// The ⌘K palette's meta line («Bandeja», «dom 8:30», «Algún día» after the project).
+    public func setMeta(_ parts: [String]) { configure(item: item, children: children, state: state, active: active, meta: parts) }
 
-    // MARK: Layout
+    // MARK: Layout (TaskRow.dc.html)
 
-    static let compactHeight: CGFloat = 32, baseHeight: CGFloat = 50, stateHeight: CGFloat = 28, childHeight: CGFloat = 28, editorHeight: CGFloat = 92
-    var textX: CGFloat { aiMode ? 12 : (compact ? 34 : 38) }
+    var quiet: Bool { compact || aiMode }
+    var padding: CGFloat { quiet ? 8 : 10 }
+    /// Text starts after the 24 px check wrap (margins −5 and −4) and a 10 px gap.
+    var textX: CGFloat { quiet ? 10 : 10 + 15 + 10 }
+    static let titleFont = NSFont.systemFont(ofSize: 13, weight: .medium), titleLine: CGFloat = 16.9
+    static let metaLine: CGFloat = 13, childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 92
+    var estimate: String? { item.estimateMinutes.map(TaskText.duration) }
+    var badge: (text: String, font: NSFont, color: NSColor, kern: CGFloat)? {
+        if active { return ("EN CURSO", style.font(10, .semibold), style.active, 0.4) }
+        if let postponed = TaskText.postponed(item.postponedCount) { return (postponed, style.font(11), style.postponed, 0) }
+        return nil
+    }
+    func tagWidth(_ tag: (text: String, font: NSFont, color: NSColor, kern: CGFloat)) -> CGFloat {
+        ceil((tag.text as NSString).size(withAttributes: [.font: tag.font, .kern: tag.kern]).width)
+    }
+    var rightWidth: CGFloat {
+        max(estimate.map { style.width($0, style.digits(12)) } ?? 0, badge.map(tagWidth) ?? 0)
+    }
+    var rightHeight: CGFloat {
+        (estimate == nil ? 0 : 14) + (badge == nil ? 0 : (estimate == nil ? 0 : 3) + (active ? 12 : 13))
+    }
+    var showsPlay: Bool { !compact && editor == nil && !item.completed && !active && (hovered || window?.firstResponder === self) }
+    var textWidth: CGFloat {
+        let right = rightWidth > 0 ? rightWidth + 10 : 0
+        return max(20, bounds.width - textX - padding - right - (showsPlay ? 38 : 0))
+    }
+    var metaText: String { meta.joined(separator: " · ") }
+    func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: style.font(11)) }
+    var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: textWidth - 13).count)) * Self.metaLine }
+    var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : 3 + metaHeight) }
+    var topHeight: CGFloat { max(middleHeight, quiet ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
+    var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
     public var preferredHeight: CGFloat {
-        if compact { return Self.compactHeight }
         if editor != nil { return Self.editorHeight }
-        return Self.baseHeight + stateBlockHeight + (expanded ? CGFloat(children.count) * Self.childHeight + 4 : 0)
+        return padding + topHeight + childrenHeight + stateBlockHeight + padding
     }
     /// State line; a conflict whose text and «Quedarme con esta» do not fit side by side puts the button below.
     var stateBlockHeight: CGFloat { state == nil ? 0 : conflictStacked ? Self.stateHeight + 26 : Self.stateHeight }
@@ -75,33 +110,21 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         let text = style.width(TaskText.state(.conflict, origin: item.origin), style.font(11))
         return text + style.width("Quedarme con esta", style.font(11, .medium)) + 20 + 16 > bounds.width - textX - 8
     }
-    var dueText: String? {
-        TaskText.due(item.due, today: today, calendar: calendar, omitDay: compact ? nil : omitDay)
-    }
 
     func rebuild() {
-        for view in [checkbox, subtasksButton, keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
-        checkbox = nil; subtasksButton = nil; keepButton = nil; childBoxes = []
+        for view in [checkbox, keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
+        checkbox = nil; keepButton = nil; childBoxes = []
         let title = item.title
-        if !aiMode {
+        if !quiet {
             let box = TaskButton(.checkbox(done: item.completed, small: false),
                                  label: item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»", style: style) { [weak self] in self?.toggleComplete() }
             addSubview(box); checkbox = box
-        }
-        if !compact, !children.isEmpty {
-            let button = TaskButton(.text(prominent: false), title: (expanded ? "▾ " : "▸ ") + TaskText.subtasks(children),
-                                    label: expanded ? "Ocultar subtareas" : "Mostrar \(children.count) subtareas", style: style) { [weak self] in
-                guard let self else { return }; onToggleSubtasks(item.id)
-            }
-            addSubview(button); subtasksButton = button
-            if expanded && !aiMode {
-                for child in children {
-                    let box = TaskButton(.checkbox(done: child.completed, small: true),
-                                         label: child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»", style: style) { [weak self] in
-                        child.completed ? self?.onEdit(child.id, [.uncomplete]) : self?.onComplete(child.id)
-                    }
-                    addSubview(box); childBoxes.append(box)
+            for child in children {
+                let box = TaskButton(.checkbox(done: child.completed, small: true),
+                                     label: child.completed ? "Marcar como pendiente «\(child.title)»" : "Completar «\(child.title)»", style: style) { [weak self] in
+                    child.completed ? self?.onEdit(child.id, [.uncomplete]) : self?.onComplete(child.id)
                 }
+                addSubview(box); childBoxes.append(box)
             }
         }
         if state == .conflict {
@@ -113,7 +136,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         playButton.setAccessibilityLabel("Empezar «\(title)»")
         toolTip = item.title
         setAccessibilityElement(true); setAccessibilityRole(.group)
-        setAccessibilityLabel(TaskText.accessibility(item, children: children, state: state, today: today, calendar: calendar))
+        setAccessibilityLabel(TaskText.accessibility(item, children: children, state: state, today: today, calendar: calendar, meta: meta, active: active))
         setAccessibilityCustomActions(customActions())
         frame.size.height = preferredHeight
         needsLayout = true; needsDisplay = true; syncPlay()
@@ -121,26 +144,18 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
 
     public override func layout() {
         super.layout()
-        let w = bounds.width
-        if compact {
-            checkbox?.frame = NSRect(x: 5, y: 4, width: 24, height: 24)
-            playButton.frame = .zero
-            return
-        }
-        checkbox?.frame = NSRect(x: 6, y: 6, width: 28, height: 28)
-        playButton.frame = NSRect(x: w - 10 - dueWidth - (dueWidth > 0 ? 6 : 0) - 24, y: 5, width: 24, height: 24)
-        if let button = subtasksButton {
-            let width = style.width(button.title, style.font(11, .medium)) + 12
-            button.frame = NSRect(x: w - 4 - width, y: 24, width: width, height: 24)
+        let w = bounds.width, p = padding
+        checkbox?.frame = NSRect(x: 5, y: p - 3, width: 24, height: 24)
+        let right = rightWidth > 0 ? rightWidth + 10 : 0
+        playButton.frame = NSRect(x: w - p - right - 28, y: p + (topHeight - 28) / 2, width: 28, height: 28)
+        let childTop = p + topHeight + 8
+        for (index, box) in childBoxes.enumerated() {
+            box.frame = NSRect(x: 10 + 25 - 4, y: childTop + CGFloat(index) * (Self.childHeight + 4), width: 24, height: 24)
         }
         if let button = keepButton {
-            let width = style.width(button.title, style.font(11, .medium)) + 20
-            button.frame = conflictStacked ? NSRect(x: textX - 4, y: Self.baseHeight + 22, width: width, height: 24)
-                : NSRect(x: w - 8 - width, y: Self.baseHeight - 2, width: width, height: 24)
-        }
-        let childTop = Self.baseHeight + stateBlockHeight
-        for (index, box) in childBoxes.enumerated() {
-            box.frame = NSRect(x: textX - 5, y: childTop + CGFloat(index) * Self.childHeight + 2, width: 24, height: 24)
+            let width = style.width(button.title, style.font(11, .medium)) + 20, top = p + topHeight + childrenHeight
+            button.frame = conflictStacked ? NSRect(x: textX - 4, y: top + 22, width: width, height: 24)
+                : NSRect(x: w - 8 - width, y: top - 2, width: width, height: 24)
         }
         if let editor {
             editor.title.frame = NSRect(x: textX + 6, y: 10, width: w - textX - 22, height: 20)
@@ -149,116 +164,87 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
             editor.duration.frame = NSRect(x: textX + dueWidth + 14, y: 42, width: w - textX - dueWidth - 36, height: 18)
         }
     }
-    private var dueWidth: CGFloat { dueText.map { style.width($0, style.digits(12)) } ?? 0 }
 
     // MARK: Drawing
 
     public override func draw(_ dirtyRect: NSRect) {
-        let w = bounds.width
+        let w = bounds.width, p = padding
         let focused = window?.firstResponder === self
-        if editor != nil || hovered {
-            style.soft.setFill(); NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 8, yRadius: 8).fill()
-        }
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+        if active { style.activeBackground.setFill(); shape.fill() }
+        else if editor != nil || hovered { style.soft.setFill(); shape.fill() }
         if focused {
-            style.foreground.setStroke()
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2.75, dy: 1.75), xRadius: 8, yRadius: 8); ring.lineWidth = 1.5; ring.stroke()
+            style.active.setStroke()
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 7.25, yRadius: 7.25); ring.lineWidth = 1.5; ring.stroke()
         }
         if let editor { drawEditor(editor, width: w); return }
+
         let titleColor = item.completed ? style.muted : style.foreground
-        if compact { drawCompact(width: w, titleColor: titleColor); return }
-
-        let due = dueText, dueWidth = self.dueWidth
-        if let due {
-            style.draw(due, in: NSRect(x: w - 10 - dueWidth, y: 9, width: dueWidth, height: 17), font: style.digits(12), color: style.muted)
+        style.line(item.title, x: textX, top: p, width: textWidth, height: Self.titleLine, font: Self.titleFont, color: titleColor)
+        if !meta.isEmpty {
+            let top = p + Self.titleLine + 3, lines = metaLines(width: textWidth - 13)
+            style.origin(item.origin).setFill()
+            NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaHeight - 7) / 2, width: 7, height: 7)).fill()
+            for (index, line) in lines.enumerated() {
+                style.line(line, x: textX + 13, top: top + CGFloat(index) * Self.metaLine, width: textWidth - 13, height: Self.metaLine, font: style.font(11), color: style.muted)
+            }
         }
-        let titleRight = playButton.isHidden ? w - 10 - dueWidth - (due == nil ? 0 : 8) : playButton.frame.minX - 6
-        style.draw(item.title, in: NSRect(x: textX, y: 7, width: titleRight - textX, height: 18),
-                   font: style.font(13), color: titleColor)
-        let metaRight = subtasksButton.map { $0.frame.minX - 4 } ?? (w - 10)
-        drawOrigin(at: NSPoint(x: textX, y: 29), maxX: metaRight, extra: TaskText.details(item))
-
-        if let state {
-            let text = TaskText.state(state, origin: item.origin)
-            let right = conflictStacked ? w - 10 : keepButton.map { $0.frame.minX - 8 } ?? (w - 10)
-            style.draw(text, in: NSRect(x: textX, y: Self.baseHeight + 2, width: right - textX, height: 16), font: style.font(11),
-                       color: state == .pending ? style.muted : style.danger)
+        var y = p
+        if let estimate {
+            style.line(estimate, x: w - p - rightWidth, top: y, width: rightWidth, height: 14, font: style.digits(12), color: style.foreground, alignment: .right)
+            y += 14 + 3
         }
-        if expanded {
-            let top = Self.baseHeight + stateBlockHeight
+        if let tag = badge {
+            let height: CGFloat = active ? 12 : 13, width = tagWidth(tag)
+            let natural = tag.font.ascender - tag.font.descender + tag.font.leading
+            (tag.text as NSString).draw(at: NSPoint(x: w - p - width, y: y + (height - natural) / 2),
+                                        withAttributes: [.font: tag.font, .foregroundColor: tag.color, .kern: tag.kern])
+        }
+        if !children.isEmpty {
+            let top = p + topHeight + 8
             for (index, child) in children.enumerated() {
-                let y = top + CGFloat(index) * Self.childHeight
-                let x = textX + (aiMode ? 16 : 24)
-                var right = w - 10
-                if let minutes = child.estimateMinutes {
-                    let text = TaskText.duration(minutes), width = style.width(text, style.digits(11))
-                    style.draw(text, in: NSRect(x: w - 10 - width, y: y + 8, width: width, height: 15), font: style.digits(11), color: style.muted)
-                    right -= width + 8
-                }
-                style.draw(child.title, in: NSRect(x: x, y: y + 6, width: right - x, height: 17), font: style.font(12),
+                let rowTop = top + CGFloat(index) * (Self.childHeight + 4), x: CGFloat = quiet ? 35 : 35 + 16 + 8
+                style.line(child.title, x: x, top: rowTop, width: w - x - p, height: Self.childHeight, font: style.font(12),
                            color: child.completed || item.completed ? style.muted : style.foreground)
             }
         }
-    }
-
-    /// Dot, origin name and then the rest, so the origin is the last thing to be truncated.
-    @discardableResult
-    private func drawOrigin(at point: NSPoint, maxX: CGFloat, extra: [String]) -> CGFloat {
-        style.origin(item.origin).setFill()
-        NSBezierPath(ovalIn: NSRect(x: point.x, y: point.y + 4.5, width: 7, height: 7)).fill()
-        let name = TaskText.origin(item.origin), font = style.font(11)
-        let nameWidth = min(style.width(name, font), maxX - point.x - 11)
-        style.draw(name, in: NSRect(x: point.x + 11, y: point.y, width: max(0, nameWidth), height: 15), font: style.font(11, .medium), color: style.muted)
-        let x = point.x + 11 + nameWidth + 1
-        if !extra.isEmpty, maxX - x > 12 {
-            style.draw(" · " + extra.joined(separator: " · "), in: NSRect(x: x, y: point.y, width: maxX - x, height: 15), font: font, color: style.muted)
+        if let state {
+            let text = TaskText.state(state, origin: item.origin), top = p + topHeight + childrenHeight + 2
+            let right = conflictStacked ? w - 10 : keepButton.map { $0.frame.minX - 8 } ?? (w - 10)
+            style.line(text, x: textX, top: top, width: right - textX, height: 16, font: style.font(11),
+                       color: state == .pending ? style.muted : style.danger)
         }
-        return x
-    }
-
-    private func drawCompact(width w: CGFloat, titleColor: NSColor) {
-        let font = style.font(11)
-        var parts = [item.project, dueText ?? ""].filter { !$0.isEmpty }
-        func metaWidth() -> CGFloat {
-            11 + style.width(TaskText.origin(item.origin), style.font(11, .medium)) + (parts.isEmpty ? 0 : style.width(" · " + parts.joined(separator: " · "), font)) + 2
-        }
-        if metaWidth() > w * 0.5, !item.project.isEmpty { parts.removeFirst() }
-        let meta = min(metaWidth(), w * 0.55), x = w - 10 - meta
-        drawOrigin(at: NSPoint(x: x, y: 9), maxX: w - 10, extra: parts)
-        style.draw(item.title, in: NSRect(x: textX, y: 7, width: x - textX - 10, height: 18), font: style.font(13), color: titleColor)
     }
 
     private func drawEditor(_ editor: Editor, width w: CGFloat) {
         for field in [editor.title, editor.due, editor.duration] {
             let box = NSBezierPath(roundedRect: field.frame.insetBy(dx: -6, dy: -3), xRadius: 6, yRadius: 6)
-            style.background.setFill(); box.fill(); box.lineWidth = 1
-            (window?.firstResponder === field.currentEditor() ? style.foreground : style.control).setStroke(); box.stroke()
+            style.background.setFill(); box.fill()
+            let focused = window?.firstResponder === field.currentEditor()
+            box.lineWidth = focused ? 1.5 : 1; (focused ? style.active : style.control).setStroke(); box.stroke()
         }
-        let hint = editor.error ?? "Intro guarda · Esc cancela"
-        style.draw(hint, in: NSRect(x: textX, y: 68, width: w - textX - 10, height: 16), font: style.font(11),
+        let hint = editor.error ?? "↵ guarda en \(TaskText.origin(item.origin)) · esc cancela"
+        style.line(hint, x: textX, top: 68, width: w - textX - 10, height: 16, font: style.font(11),
                    color: editor.error == nil ? style.muted : style.danger)
     }
 
     // MARK: Actions
 
     func toggleComplete() {
-        guard !aiMode else { return }
+        guard !quiet else { return }
         item.completed ? onEdit(item.id, [.uncomplete]) : onComplete(item.id)
     }
-    func start(alt: Bool) { onStart(item.id, item.estimateMinutes, alt) }
+    func start() { onStart(item.id, item.estimateMinutes) }
 
-    private func syncPlay() {
-        playButton.isHidden = compact || editor != nil || !(hovered || window?.firstResponder === self)
-    }
+    private func syncPlay() { playButton.isHidden = !showsPlay; needsLayout = true }
     public override func becomeFirstResponder() -> Bool { needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
     public override func resignFirstResponder() -> Bool { needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
 
     private func customActions() -> [NSAccessibilityCustomAction] {
-        var actions: [NSAccessibilityCustomAction] = [
-            NSAccessibilityCustomAction(name: "Empezar") { [weak self] in self?.start(alt: false); return true },
-            NSAccessibilityCustomAction(name: "Abrir el panel de sesión") { [weak self] in self?.start(alt: true); return true },
-        ]
+        var actions: [NSAccessibilityCustomAction] = []
+        if !item.completed && !active { actions.append(NSAccessibilityCustomAction(name: "Empezar") { [weak self] in self?.start(); return true }) }
         if !compact { actions.append(NSAccessibilityCustomAction(name: "Editar") { [weak self] in self?.beginEditing(); return true }) }
-        if !aiMode {
+        if !quiet {
             actions.append(NSAccessibilityCustomAction(name: item.completed ? "Marcar como pendiente" : "Completar") { [weak self] in self?.toggleComplete(); return true })
         }
         if state == .conflict { actions.append(NSAccessibilityCustomAction(name: "Quedarme con esta") { [weak self] in

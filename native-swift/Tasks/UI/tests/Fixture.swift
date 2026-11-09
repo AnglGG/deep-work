@@ -57,9 +57,9 @@ let dayStates: [String: TaskRowState] = [
 ]
 
 /// Hidden borderless window: the column needs one for first responders, never shown.
-func host(_ view: NSView, dark: Bool) -> NSWindow {
+func host(_ view: NSView, dark: Bool = false) -> NSWindow {
     let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); window.contentView = view
+    window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua); window.contentView = view
     view.layoutSubtreeIfNeeded()
     return window
 }

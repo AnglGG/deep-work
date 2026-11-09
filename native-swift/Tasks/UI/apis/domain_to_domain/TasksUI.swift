@@ -7,7 +7,7 @@ public enum TasksUI {
 
 public enum TaskTab: String, CaseIterable {
     case today, tomorrow, inbox
-    var title: String {
+    public var title: String {
         switch self {
         case .today: "Hoy"
         case .tomorrow: "Mañana"
@@ -27,9 +27,13 @@ public enum TaskRowState: Hashable {
     case undoRefused
 }
 
-/// Day capacity: minutes committed in tasks against free minutes left in the calendar.
+/// A day's load: minutes planned against free minutes left in the calendar; `withProposal` when both figures
+/// include the AI proposal on screen («· con la propuesta»).
 public struct TaskCapacity: Hashable {
     public var committedMinutes: Int
     public var freeMinutes: Int
-    public init(committedMinutes: Int, freeMinutes: Int) { self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes }
+    public var withProposal: Bool
+    public init(committedMinutes: Int, freeMinutes: Int, withProposal: Bool = false) {
+        self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes; self.withProposal = withProposal
+    }
 }
