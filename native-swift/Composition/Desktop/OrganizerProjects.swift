@@ -107,8 +107,8 @@ struct ProjectCatalog: Equatable {
 /// Logos read at runtime from Ángel's files (never bundled), lucide icons drawn in violet, cached by source.
 enum ProjectLogos {
     nonisolated(unsafe) private static var cache: [String: NSImage] = [:]
-    /// lucide name → SF Symbol drawn in the same violet.
-    static let symbols = ["fingerprint": "touchid", "calendar-days": "calendar", "server": "server.rack"]
+    /// lucide names T3 Code uses for projects without an image.
+    static let lucide: [String: ThemeIcon] = ["fingerprint": .fingerprint, "calendar-days": .calendarDays, "server": .server]
 
     static func image(_ project: ProjectSettings.Project) -> NSImage? {
         if let path = project.logo, !path.isEmpty {
@@ -116,16 +116,12 @@ enum ProjectLogos {
             if let cached = cache[expanded] { return cached }
             if let image = NSImage(contentsOfFile: expanded) { cache[expanded] = image; return image }
         }
-        if let icon = project.icon, let symbol = symbols[icon] ?? (NSImage(systemSymbolName: icon, accessibilityDescription: nil) != nil ? icon : nil) {
-            let key = "icon:" + symbol
+        if let name = project.icon, let icon = lucide[name] {
+            let key = "icon:" + name
             if let cached = cache[key] { return cached }
-            guard let base = NSImage(systemSymbolName: symbol, accessibilityDescription: project.name)?
-                .withSymbolConfiguration(.init(pointSize: 26, weight: .regular).applying(.init(paletteColors: [Theme.projectViolet]))) else { return nil }
-            // A square canvas so «cover» drawing keeps the whole symbol.
+            // The lucide shape T3 Code shows, in the same violet, on a square canvas.
             let image = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
-                let scale = min(28 / base.size.width, 28 / base.size.height)
-                let size = NSSize(width: base.size.width * scale, height: base.size.height * scale)
-                base.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+                icon.draw(in: rect.insetBy(dx: 2, dy: 2), color: Theme.projectViolet)
                 return true
             }
             cache[key] = image
