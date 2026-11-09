@@ -88,7 +88,7 @@ final class PlannerReviewPanel: NSView, NSTextFieldDelegate {
         title.textColor = palette.foreground; comment.textColor = review.comment == nil ? palette.muted : palette.foreground
         for row in rows { row.label.textColor = palette.muted; row.value.textColor = palette.foreground; row.bar?.palette = palette }
         headings.forEach { $0.textColor = palette.foreground }
-        question.textColor = palette.foreground; question.appearance = NSAppearance(named: .aqua)
+        question.textColor = palette.foreground
         needsDisplay = true
     }
     override func layout() {

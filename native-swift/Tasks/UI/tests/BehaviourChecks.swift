@@ -292,8 +292,10 @@ func accessibilityChecks(_ checks: Checks) throws {
 }
 
 func tokenChecks(_ checks: Checks) throws {
-    do {
-        let style = TaskStyle(), name = "light"
+    for (name, appearance) in [("light", NSAppearance(named: .aqua)!), ("dark", NSAppearance(named: .darkAqua)!)] {
+        var failure: Error?
+        appearance.performAsCurrentDrawingAppearance { do {
+        let style = TaskStyle()
         let texts = [style.foreground, style.muted, style.danger, style.postponed]
         try checks.check("\(name): text ≥ 4.5:1 on background, hover, tray, notice and the task in progress", texts.allSatisfy {
             TaskStyle.contrast($0, style.background) >= 4.5 && TaskStyle.contrast($0, style.soft) >= 4.5 && TaskStyle.contrast($0, style.activeBackground) >= 4.5 }
@@ -302,6 +304,10 @@ func tokenChecks(_ checks: Checks) throws {
         let marks = [style.control, style.origin(.todoist), style.origin(personal), style.origin(budgy), style.origin(.notion(workspace: "CutMax", database: "x"))]
         try checks.check("\(name): checkbox ring and origin dots ≥ 3:1", marks.allSatisfy {
             TaskStyle.contrast($0, style.background) >= 3 && TaskStyle.contrast($0, style.soft) >= 3 })
+        try checks.check("\(name): checks and the ▶ on a foreground fill ≥ 4.5:1, the selected tab stands on the tray",
+            TaskStyle.contrast(style.onForeground, style.foreground) >= 4.5 && TaskStyle.contrast(style.foreground, style.pillBackground) >= 4.5)
+        } catch { failure = error } }
+        if let failure { throw failure }
     }
     let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     let sources = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }

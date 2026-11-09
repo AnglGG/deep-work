@@ -1,6 +1,7 @@
 import AppKit
 @testable import DesktopComposition
 import NativeApp
+import AppShell
 import CalendarDomain
 import TasksDomain
 @testable import TasksUI
@@ -62,5 +63,26 @@ import TasksDomain
             && screen.title.frame.maxX <= screen.segments.frame.minX && screen.column.frame.minY == 53
             && FileManager.default.fileExists(atPath: url.path))
     }
+    // Theme (TemaTransicion): the button switches and fixes the theme; the right-click menu can follow the system again.
+    let screen = fixture.organizer.screen
+    guard let shell = fixture.app.shell else { throw NSError(domain: "Organizer fixture has a shell", code: 1) }
+    shell.chooseAppearance(.light)
+    try check("Light theme: the window is aqua, the button shows the sun", !screen.dark && screen.theme.morph == 0
+        && shell.view.appearance?.name == .aqua && screen.theme.accessibilityLabel() == "Tema claro · pulsa para oscuro")
+    screen.theme.handler()
+    try check("The theme button switches to dark and fixes it (stops following the system)", shell.appearance == .dark && screen.dark
+        && shell.view.appearance?.name == .darkAqua && fixture.window.window.appearance?.name == .darkAqua && screen.theme.morph == 1
+        && !screen.themeTransition.running)
+    let menu = screen.themeMenu()
+    try check("Right click: «Seguir al sistema» / separator / «Claro» / «Oscuro», the fixed choice ticked",
+        menu.items.map(\.title) == ["Seguir al sistema", "", "Claro", "Oscuro"] && menu.items[1].isSeparatorItem
+        && menu.items[3].state == .on && menu.items[0].state == .off)
+    _ = menu.items[0].target?.perform(menu.items[0].action, with: menu.items[0])
+    try check("«Seguir al sistema» persists and the window follows the system again", shell.appearance == .system && shell.view.appearance == nil
+        && screen.dark == shell.systemDark)
+    fixture.organizer.appearanceChanged(!screen.dark)
+    try check("A system change while following it updates the icon (a crossfade only in a visible window)", screen.theme.morph == (screen.dark ? 1 : 0)
+        && !screen.themeTransition.running)
+    shell.chooseAppearance(.light)
     try check("Organizer fixture stays hidden", !fixture.window.window.isVisible && !NSApp.isActive)
 }

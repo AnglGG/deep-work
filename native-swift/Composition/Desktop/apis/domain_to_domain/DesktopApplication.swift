@@ -56,8 +56,8 @@ import Progress
             screen.overlay = calendar
             screen.overlayVisible = { [weak calendar] in calendar?.isEditing ?? false }
             calendarContent = ShellContent(view: screen, refresh: { [weak organizer] in organizer?.render() },
-                // Always light: the organizer's approved design has no dark variant.
-                appearance: { [weak calendar] _ in calendar?.setDark(false) },
+                // Light or dark as the shell's appearance (button, menu or system); the screen plays the transition.
+                appearance: { [weak calendar, weak organizer] dark in calendar?.setDark(dark); organizer?.appearanceChanged(dark) },
                 pulse: { [weak screen] in screen?.refreshOverlay() },
                 needsPulse: { [weak screen, weak calendar] in (calendar?.isEditing ?? false) || screen?.overlay?.isHidden == false })
         } else {

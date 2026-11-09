@@ -20,7 +20,7 @@ final class PlannerButton: NSButton {
         if emphasized { palette.foreground.setFill(); path.fill() }
         else if !plain { palette.soft.setFill(); path.fill() }
         if isHighlighted { palette.hover.setFill(); path.fill() }
-        let color = emphasized ? palette.background : palette.foreground
+        let color = emphasized ? palette.onForeground : palette.foreground
         let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byTruncatingTail
         (title as NSString).draw(in: NSRect(x: 6, y: (bounds.height - 16) / 2 - 1, width: bounds.width - 12, height: 17),
             withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: color, .paragraphStyle: paragraph])
@@ -78,7 +78,7 @@ final class PlannerCapsule: NSView {
         Motion.stretchIndicator(self, to: target, animated: animated && Motion.canAnimate(self))
     }
     override func draw(_ dirtyRect: NSRect) {
-        palette.background.setFill()
+        palette.segment.setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
     }
 }

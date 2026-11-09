@@ -1,7 +1,7 @@
 import AppKit
 @testable import PlannerUI
 
-/// Renders Día / 3 días / Semana (always light), normal and compact, with every layer type and the review panel.
+/// Renders Día / 3 días / Semana, normal and compact, with every layer type and the review panel.
 func visualChecks(_ root:URL,_ checks:Checks)throws{
     let sizes:[(String,NSSize)]=[("normal",NSSize(width:960,height:700)),("compact",NSSize(width:640,height:520))]
     for (sizeName,size) in sizes{for mode in PlannerMode.allCases{

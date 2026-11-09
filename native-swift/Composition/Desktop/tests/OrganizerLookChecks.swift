@@ -172,14 +172,15 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
     let composer = AIComposer(frame: NSRect(x: 0, y: 0, width: 420, height: 848))
     let window: NSWindow
 
-    init(_ state: PlannerState) {
+    init(_ state: PlannerState, dark: Bool = false) {
         planner = PlannerView(state: state)
         screen = OrganizerScreen(column: column, planner: planner)
         screen.aiPanel.addSubview(composer)
         screen.drawsWindowButtons = true
         screen.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
         window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua); window.contentView = screen
+        window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); window.contentView = screen
+        screen.dark = dark
         screen.setStatus([OrganizerStatusLine(name: "Google", note: "al día", tone: .ok)])
         screen.syncBar()
     }
@@ -192,7 +193,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2880, pixelsHigh: 1800, bitsPerSample: 8, samplesPerPixel: 4,
                                       hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         bitmap.size = screen.bounds.size
-        screen.cacheDisplay(in: screen.bounds, to: bitmap)
+        window.appearance!.performAsCurrentDrawingAppearance { screen.cacheDisplay(in: screen.bounds, to: bitmap) }
         try bitmap.representation(using: .png, properties: [:])!.write(to: url)
     }
 }
@@ -237,6 +238,21 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
                   && view.planner.grid.geometry.y(look(23 + 59 / 60.0), day: 0) < end.maxY)
     }
 
+    // MainOscuro: Hoy in the dark theme, the risk notice and the hover «Empezar».
+    do {
+        var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
+        state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
+        let view = LookScreen(state, dark: true)
+        view.column.update(items: todayTasks + inboxTasks, today: lookToday,
+                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
+                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+        view.column.showHover("diseno"); view.planner.showHover("b-diseno")
+        view.screen.syncBar()
+        try view.render(root.appendingPathComponent("main-oscuro.png"), scrollTo: 8)
+        try check("look main-oscuro: dark window, moon icon, «Tema oscuro» label", view.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                  && view.screen.theme.morph == 1 && view.screen.theme.accessibilityLabel()?.hasPrefix("Tema oscuro") == true)
+    }
+
     // ClaudeVacio: three days, the panel open with nothing said yet (spark, «Pregúntale lo que quieras», chips).
     do {
         var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
@@ -256,8 +272,8 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
                   && view.composer.starters[0].dot)
     }
 
-    // ClaudeConversacion: one day from 11:00, two questions answered, the second with its proposal list.
-    do {
+    // ClaudeConversacion and ClaudeOscuro: one day from 11:00, two questions answered, the second with its proposal list.
+    for dark in [false, true] {
         var items = morning() + [
             block("b-diseno", "Diseño del organizador", 15.5, 17, sub: "Deep Work · 1 h 30"),
             event("futbol", "Fútbol", 19, 20),
@@ -267,7 +283,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         ]
         items.removeAll { $0.id == "gym" }
         let state = PlannerState(mode: .day, anchor: lookToday, now: now, items: items, calendar: lookCalendar)
-        let view = LookScreen(state)
+        let view = LookScreen(state, dark: dark)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday, aiMode: true,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
                                                       capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
@@ -299,7 +315,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         view.screen.aiOpen = true
         view.screen.segments.mode = .day
         view.screen.syncBar()
-        try view.render(root.appendingPathComponent("claude-conversacion.png"), scrollTo: 11)
+        try view.render(root.appendingPathComponent(dark ? "claude-oscuro.png" : "claude-conversacion.png"), scrollTo: 11)
         try check("look claude-conversacion: four changes, none rejected \(reply.proposal?.rejected.map(\.reason) ?? ["no list"])",
                   reply.proposal?.items.count == 4 && reply.proposal?.rejected.isEmpty == true)
         try check("look claude-conversacion: «Aplicar 3 marcadas»", composer.proposals.checked.count == 3)

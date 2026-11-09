@@ -106,6 +106,8 @@ struct OrganizerState: Codable, Equatable {
         connectAssistant()
         connectCapture()
         screen.onRetry = { [weak self] in Task { await self?.refresh() } }
+        screen.onTheme = { [weak self] in self?.toggleTheme() }
+        screen.themeMenu = { [weak self] in self?.themeMenu() ?? NSMenu() }
     }
 
     // MARK: Lifecycle

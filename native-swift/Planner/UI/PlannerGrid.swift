@@ -18,7 +18,7 @@ final class PlannerIconButton: NSButton {
             palette.foreground.setFill(); NSBezierPath(ovalIn: circle).fill()
             let font = NSFont.systemFont(ofSize: 9), mark = "✓" as NSString
             let size = mark.size(withAttributes: [.font: font])
-            mark.draw(at: NSPoint(x: circle.midX - size.width / 2, y: circle.midY - size.height / 2), withAttributes: [.font: font, .foregroundColor: palette.background])
+            mark.draw(at: NSPoint(x: circle.midX - size.width / 2, y: circle.midY - size.height / 2), withAttributes: [.font: font, .foregroundColor: palette.onForeground])
         } else {
             let ring = NSBezierPath(ovalIn: circle.insetBy(dx: 0.75, dy: 0.75)); ring.lineWidth = 1.5
             palette.check.setStroke(); ring.stroke()
@@ -44,7 +44,7 @@ final class PlannerStartButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         palette.foreground.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
         let text = compact ? "▶" : Self.text
-        PlannerText.draw(text, x: compact ? (bounds.width - PlannerText.width(text, Self.font)) / 2 : 10, top: 0, height: bounds.height, font: Self.font, color: palette.background)
+        PlannerText.draw(text, x: compact ? (bounds.width - PlannerText.width(text, Self.font)) / 2 : 10, top: 0, height: bounds.height, font: Self.font, color: palette.onForeground)
     }
 }
 

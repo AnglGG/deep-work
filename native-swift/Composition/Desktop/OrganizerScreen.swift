@@ -473,6 +473,8 @@ final class OrganizerScreen: NSView {
     /// The theme on screen (the button's icon): dark shows the moon.
     var dark = false { didSet { if dark != oldValue, !themeAnimating { theme.morph = dark ? 1 : 0 }; applyThemeLabel() } }
     var themeAnimating = false
+    let themeTransition = ThemeTransition()
+    private let themeClock = MotionClock()
 
     var onClaude: () -> Void = {}
     var onNotice: (OrganizerNotice) -> Void = { _ in }
@@ -482,6 +484,34 @@ final class OrganizerScreen: NSView {
     /// Right click on the theme button: the menu «Seguir al sistema · Claro · Oscuro».
     var themeMenu: () -> NSMenu = { NSMenu() }
     private let spinClock = MotionClock()
+
+    /// The button's change (TemaTransicion): the button presses .92 → 1 in 120 ms, the icon morphs (rays 0–180 ms,
+    /// moon 200–380 ms; backwards towards light) and the new theme opens in a circle from the button. `change`
+    /// switches the app's appearance; pressing again during the change ends it and starts the new one.
+    func switchTheme(toDark target: Bool, change: () -> Void) {
+        themeClock.finish()
+        let start = theme.morph, goal: CGFloat = target ? 1 : 0
+        let origin = theme.convert(NSPoint(x: theme.bounds.midX, y: theme.bounds.midY), to: self)
+        themeAnimating = true
+        themeTransition.reveal(self, from: origin, change: change)
+        guard Motion.canAnimate(theme) else { themeAnimating = false; theme.scale = 1; theme.morph = goal; return }
+        theme.scale = 0.92
+        themeClock.start(for: theme, frame: { [weak self] time in
+            guard let self else { return false }
+            theme.scale = time < 0.12 ? 0.92 + 0.08 * CGFloat(time / 0.12) : 1
+            theme.morph = start + (goal - start) * CGFloat(min(1, time / 0.38))
+            return time < ThemeTransition.total
+        }, stop: { [weak self] in
+            guard let self else { return }
+            themeAnimating = false; theme.scale = 1; theme.morph = dark ? 1 : 0
+        })
+    }
+    /// The system switched theme while the app follows it: a 200 ms crossfade (150 ms under Reduce Motion).
+    func followSystemTheme(dark value: Bool) {
+        guard value != dark, !themeAnimating else { dark = value; return }
+        themeTransition.crossfade(self)
+        dark = value
+    }
 
     /// Shows the calendar editor above everything while it is open.
     func refreshOverlay() {

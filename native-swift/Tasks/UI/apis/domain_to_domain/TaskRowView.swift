@@ -219,7 +219,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     private func drawEditor(_ editor: Editor, width w: CGFloat) {
         for field in [editor.title, editor.due, editor.duration] {
             let box = NSBezierPath(roundedRect: field.frame.insetBy(dx: -6, dy: -3), xRadius: 6, yRadius: 6)
-            style.background.setFill(); box.fill()
+            style.field.setFill(); box.fill()
             let focused = window?.firstResponder === field.currentEditor()
             box.lineWidth = focused ? 1.5 : 1; (focused ? style.active : style.control).setStroke(); box.stroke()
         }

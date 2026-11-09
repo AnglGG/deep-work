@@ -100,13 +100,17 @@ public final class ShellHost: NSObject, ShellOutput {
         switch target { case .session: return slots.session; case .history: return slots.history; case .calendar: return slots.calendar }
     }
     public func chooseAppearance(_ mode: ShellAppearance) {
-        do { try appearanceController.choose(mode); applyAppearance() }
+        do {
+            try appearanceController.choose(mode)
+            // A fixed theme stops tracking the system: read it again when following it once more.
+            let system = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if mode == .system, system != systemDark { systemDark = system } else { applyAppearance() }
+        }
         catch { failed(error) }
     }
     func applyAppearance() {
-        // The single-screen organizer is always light (aqua), as its approved design.
-        let dark = view.singleScreen ? false : appearanceController.isDark(system: systemDark)
-        view.dark = dark; view.appearance = view.singleScreen ? NSAppearance(named: .aqua) : appearanceController.native
+        let dark = appearanceController.isDark(system: systemDark)
+        view.dark = dark; view.appearance = appearanceController.native
         for item in [slots.session, slots.history, slots.calendar, slots.sound] { item.appearance(dark) }
         onAppearance(appearance); view.needsDisplay = true
     }

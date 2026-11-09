@@ -17,7 +17,7 @@ public final class ShellWindowController: NSObject, NSWindowDelegate {
         super.init()
         if single {
             // The organizer draws its own 52 px toolbar under a transparent title bar; an empty unified toolbar
-            // centres the window buttons in that band. Always light, like the approved design.
+            // centres the window buttons in that band. The theme follows the host's appearance.
             window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
             let toolbar = NSToolbar(identifier: "DeepWorkOrganizer"); toolbar.showsBaselineSeparator = false
             window.toolbar = toolbar; window.toolbarStyle = .unified

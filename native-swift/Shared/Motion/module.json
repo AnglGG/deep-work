@@ -8,7 +8,10 @@
     "HistoryUI",
     "SessionUI",
     "verification",
-    "DesktopComposition"
+    "DesktopComposition",
+    "AssistantUI",
+    "PlannerUI",
+    "TasksUI"
   ],
   "dependencies": [],
   "frameworks": [

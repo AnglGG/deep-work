@@ -9,7 +9,8 @@
     "verification"
   ],
   "dependencies": [
-    "TasksDomain"
+    "TasksDomain",
+    "MotionSystem"
   ],
   "frameworks": [
     "Foundation",

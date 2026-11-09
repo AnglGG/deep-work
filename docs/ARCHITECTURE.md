@@ -129,7 +129,7 @@ Una pantalla y una IA (09/11/2026): `ShellHost.singleScreen` hace que el organiz
 (hueco de Calendario) llene la ventana; Shell oculta las pestañas Sesión, Historial y
 Calendario, el mini temporizador, Música/Sonido (menús y acciones de sonido incluidos)
 y el panel de sesión de ⌥+▶. ▶ arranca la cuenta atrás y el notch hace Pausar,
-Descanso y Terminar. Los avisos son un toast. El organizador es siempre claro (aqua).
+Descanso y Terminar. Los avisos son un toast. El organizador sigue la apariencia del shell (sistema, claro u oscuro; el botón de tema la fija y el clic derecho ofrece «Seguir al sistema»); la transición es `ThemeTransition` (círculo de 420 ms desde el botón, fundido de 200 ms si cambia el sistema, 150 ms con Reducir movimiento).
 Las sesiones, el ledger, el motor y los datos de historial no cambian. `OrganizerScreen`
 es dueño de la barra (Ir a hoy, ‹ ›, título, Día/3 días/Semana, estado de sincronización,
 Buscar o crear ⌘K, Hablar con la IA / Cerrar el día / Ocultar IA / Saltar hoy) y de la
