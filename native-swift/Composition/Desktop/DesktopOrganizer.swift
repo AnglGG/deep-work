@@ -510,6 +510,7 @@ struct OrganizerState: Codable, Equatable {
     /// Moves or resizes an own block (a repeating one asks «Solo este / Este y los siguientes / Todos» first).
     /// Moving a task's block to another day also moves the task's day in its origin.
     func changeBlock(_ id: String, start: Date, end: Date) {
+        if id.hasPrefix("proposal:") { moveProposal(id, start: start, end: end); return }
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         withScope(event, verb: "Mover", cancelled: { [weak self] in self?.render() }) { [weak self] scope in

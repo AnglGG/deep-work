@@ -35,7 +35,7 @@ public struct ProposalItem: Equatable, Sendable {
     public let destination: String
 }
 
-public struct ProposalRejection: Equatable, Sendable {
+public struct ProposalRejection: Error, Equatable, Sendable {
     public let id: String?
     public let reason: String
     /// The AI's own «qué cambia», so the list names the change instead of its internal id.
@@ -55,6 +55,26 @@ public struct Proposal: Equatable, Sendable {
         let siblings = items.filter { $0.kind == .createBlock && $0.taskID == task }
         guard siblings.count > 1, let index = siblings.firstIndex(where: { $0.id == item.id }) else { return "" }
         return " · \(index + 1) de \(siblings.count)"
+    }
+
+    /// The list with one block at another time (dragged in the calendar), checked by the same rules as a reply: the
+    /// reason instead when it starts before now, leaves the day or overlaps anything.
+    public func moving(_ id: String, start: Date, end: Date, context: AssistantContext) -> Result<Proposal, ProposalRejection> {
+        guard let index = items.firstIndex(where: { $0.id == id }), items[index].start != nil, start < end else {
+            return .failure(ProposalRejection(id: id, reason: "no se puede mover"))
+        }
+        let old = items[index]
+        let moved = ProposalItem(id: old.id, kind: old.kind, taskID: old.taskID, blockID: old.blockID, start: start, end: end,
+                                 due: old.due, label: old.label, into: old.into, title: old.title, minutes: old.minutes,
+                                 dependsOn: old.dependsOn, summary: old.summary, destination: old.destination)
+        var changed = items; changed[index] = moved
+        do { try ProposalParser.check(moved, context: context) } catch {
+            return .failure(ProposalRejection(id: id, reason: (error as? ProposalParser.Invalid)?.reason ?? "no se puede mover", summary: old.summary))
+        }
+        var rejected: [ProposalRejection] = []
+        _ = ProposalParser.rejectingOverlaps(changed, context: context, dates: ISO8601DateFormatter(), rejected: &rejected)
+        if let first = rejected.first { return .failure(first) }
+        return .success(Proposal(items: changed, rejected: self.rejected))
     }
 
     /// Checked items whose requirements are unchecked (directly or through another item), with «depende de …».

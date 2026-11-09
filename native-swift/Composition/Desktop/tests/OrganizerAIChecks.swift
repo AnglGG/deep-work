@@ -140,10 +140,29 @@ import TasksUI
     composer.proposals.onUndo()
     _ = spin { composer.proposals.saving == .editing }
 
-    ai.answer("Vale.", hold: true)
+    let turnsBefore = ai.turns.count
     screen.planner.onReplan()
+    _ = spin { composer.flow == .replan && composer.phase == .idle && composer.proposals.proposal != nil }
+    try check("«Replanificar» opens the day plan at once, computed here without a Claude turn",
+              composer.flow == .replan && composer.phase == .idle && ai.turns.count == turnsBefore
+                && composer.messages.last?.text.hasPrefix("**Te caben") == true && (composer.proposals.proposal?.items.count ?? 0) > 1)
+    // A proposed block dragged in the calendar takes the new time in the list; onto another block it goes back.
+    if let plan = composer.proposals.proposal, let first = plan.items.first, let second = plan.items.dropFirst().first,
+       let length = first.end.flatMap({ end in first.start.map { end.timeIntervalSince($0) } }) {
+        let later = fixture.at(18)
+        screen.planner.onChangeBlock("proposal:" + first.id, later, later.addingTimeInterval(length))
+        try check("A proposed block dragged to free time in the calendar moves in the list and on the calendar",
+                  composer.proposals.proposal?.items.first?.start == later
+                    && organizer.proposalItems().contains { $0.id == "proposal:" + first.id && $0.start == later && $0.editable })
+        screen.planner.onChangeBlock("proposal:" + first.id, second.start!, second.start!.addingTimeInterval(length))
+        try check("A proposed block dragged onto another proposal goes back and the list keeps its time",
+                  composer.proposals.proposal?.items.first?.start == later)
+    } else { try check("The day plan has two blocks to drag", false) }
+    ai.answer("Vale.", hold: true)
+    composer.send("Ponme más descansos")
     _ = spin { ai.turns.last?.0 == .replan }
-    try check("«Replanificar» on the risk notice opens the replan flow", composer.flow == .replan && ai.turns.last?.0 == .replan)
+    try check("A change asked after the day plan goes to Claude in the same flow", ai.turns.count == turnsBefore + 1
+        && ai.turns.last?.0 == .replan && ai.turns.last?.2.last?.text == "Ponme más descansos")
     composer.cancel()
     ai.release()
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -152,12 +171,11 @@ import TasksUI
         && composer.messages.last?.role == .user && organizer.aiTurn == nil)
 
     // «Planificar mi día»: while the list is decided, today's load in the column counts its blocks.
+    composer.proposals.onDiscard()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
     let loadBefore = screen.column.context.capacities[.today]
-    ai.answer("""
-    {"message": "Hoy.", "items": [{"id": "h1", "kind": "createBlock", "taskID": "\(t3)", "start": "\(iso.string(from: fixture.at(18)))", "end": "\(iso.string(from: fixture.at(19)))", "summary": "Gestor a las 18", "destination": "Google Calendar"}]}
-    """)
     composer.onChooseFlow(.replan)
-    _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.first?.id == "h1" }
+    _ = spin { composer.phase == .idle && composer.proposals.proposal != nil }
     let loadWith = screen.column.context.capacities[.today]
     try check("While a day plan is decided, today's load counts its blocks («· con la propuesta»)",
               loadWith?.withProposal == true && loadBefore?.withProposal == false

@@ -1,0 +1,149 @@
+import Foundation
+
+/// «Planificar mi día» computed on the Mac, with no AI turn: the rest of today laid out at once from the same context the
+/// AI would receive, and checked by the same rules as an AI proposal (`ProposalParser.validate`). Claude only comes in
+/// when Ángel asks for a change.
+public enum DayPlan {
+    /// The planned day's working hours, as the load bar counts them.
+    static let dayStartHour = 8, dayEndHour = 20
+    /// Without an estimate a task takes this long.
+    static let defaultMinutes = 30
+    /// A task this long is deep work: it goes to the hours where Ángel works best.
+    static let deepMinutes = 60
+    /// After a block longer than `longBlock` minutes comes a `rest`-minute break.
+    static let longBlock = 90, rest = 10
+    /// Gaps shorter than this are left alone.
+    static let shortestGap = 15
+
+    /// The reply for the `replan` flow's first turn; nil for any other context.
+    public static func reply(_ context: AssistantContext) -> AssistantReply? {
+        guard context.flow == .replan, let day = context.coverage.first else { return nil }
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = context.timeZone
+        let dates = ISO8601DateFormatter(); dates.timeZone = context.timeZone
+        func parse(_ text: String) -> Date? { dates.date(from: text) }
+
+        let busy = (context.fixedSlots.map { ($0.start, $0.end) } + (context.blocks ?? []).map { ($0.start, $0.end) })
+            .compactMap { pair -> DateInterval? in
+                guard let start = parse(pair.0), let end = parse(pair.1), end > start else { return nil }
+                return DateInterval(start: start, end: end)
+            }
+        // A task with a block still to come is planned already; one whose blocks are over is placed again.
+        let planned = Set((context.blocks ?? []).filter { parse($0.end).map { $0 > context.now } ?? false }.compactMap(\.taskID))
+        let pending = (context.tasks ?? []).enumerated().filter { !planned.contains($0.element.id) }
+            .sorted { a, b in
+                let (x, y) = (a.element, b.element)
+                if x.overdue != y.overdue { return x.overdue }
+                let today = context.day ?? ""
+                if (x.due == today) != (y.due == today) { return x.due == today }
+                return a.offset < b.offset
+            }.map(\.element)
+        guard !pending.isEmpty else {
+            return AssistantReply(text: "**No te quedan tareas por colocar hoy.**", proposal: nil)
+        }
+
+        let open = calendar.date(bySettingHour: dayStartHour, minute: 0, second: 0, of: day.start) ?? day.start
+        let close = calendar.date(bySettingHour: dayEndHour, minute: 0, second: 0, of: day.start) ?? day.end
+        let from = max(open, roundUp(context.now, calendar: calendar))
+        let initial = from < close ? free(DateInterval(start: from, end: close), minus: busy) : []
+        let anyGap = !initial.isEmpty
+        let score = Dictionary(context.deepRealByHour?.map { ($0.hour, $0.minutes) } ?? [], uniquingKeysWith: +)
+        let minutes = { (task: AssistantContext.PlannedTask) in task.estimateMinutes ?? defaultMinutes }
+        typealias Layout = (placed: [(task: AssistantContext.PlannedTask, slot: DateInterval)], left: [AssistantContext.PlannedTask],
+                            bestHours: Bool, rests: [String])
+        /// First fit in `order`; deep work goes to the hours where Ángel works best.
+        func place(_ order: [AssistantContext.PlannedTask]) -> Layout {
+            var gaps = initial, layout: Layout = ([], [], false, [])
+            for task in order {
+                let length = TimeInterval(minutes(task) * 60)
+                let fits = gaps.indices.filter { gaps[$0].duration >= length }
+                func value(_ index: Int) -> Int {
+                    var total = 0, cursor = gaps[index].start
+                    while cursor < gaps[index].start.addingTimeInterval(length) {
+                        total += score[calendar.component(.hour, from: cursor)] ?? 0
+                        cursor = cursor.addingTimeInterval(3600)
+                    }
+                    return total
+                }
+                let isDeep = minutes(task) >= deepMinutes && !score.isEmpty
+                let chosen = isDeep ? fits.max { value($0) < value($1) || (value($0) == value($1) && $0 > $1) } : fits.first
+                guard let index = chosen else { layout.left.append(task); continue }
+                if isDeep, index != fits.first, value(index) > (fits.first.map(value) ?? 0) { layout.bestHours = true }
+                let slot = DateInterval(start: gaps[index].start, duration: length)
+                layout.placed.append((task, slot))
+                let rest = minutes(task) > longBlock ? TimeInterval(Self.rest * 60) : 0
+                if rest > 0 { layout.rests.append(task.title) }
+                let taken = DateInterval(start: slot.start, end: slot.end.addingTimeInterval(rest))
+                var remaining = gaps; remaining.remove(at: index)
+                gaps = (remaining + free(gaps[index], minus: [taken])).sorted { $0.start < $1.start }
+            }
+            return layout
+        }
+        // Deep work first gets it the best hours; short tasks first win when that fits more tasks. The order inside
+        // each group stays.
+        let deep = pending.filter { minutes($0) >= deepMinutes }, shallow = pending.filter { minutes($0) < deepMinutes }
+        let deepFirst = place(deep + shallow), shallowFirst = place(shallow + deep)
+        let layout = shallowFirst.placed.count > deepFirst.placed.count ? shallowFirst : deepFirst
+        var placed = layout.placed, left = layout.left
+        let bestHours = layout.bestHours, rests = layout.rests
+        placed.sort { $0.slot.start < $1.slot.start }
+
+        let time = DateFormatter(); time.locale = Locale(identifier: "es_ES"); time.timeZone = context.timeZone; time.dateFormat = "H:mm"
+        let raw: [Any] = placed.enumerated().map { index, entry in
+            ["id": "d\(index + 1)", "kind": "createBlock", "taskID": entry.task.id,
+             "start": dates.string(from: entry.slot.start), "end": dates.string(from: entry.slot.end),
+             "summary": "«\(entry.task.title)» a las \(time.string(from: entry.slot.start))", "destination": "Google Calendar"]
+        }
+        let proposal = ProposalParser.validate(raw, context: context)
+        let accepted = Set(proposal.items.compactMap(\.taskID))
+        left += placed.filter { !accepted.contains($0.task.id) }.map(\.task)
+        placed.removeAll { !accepted.contains($0.task.id) }
+
+        let quoted = left.prefix(3).map { "«\($0.title)»" }.joined(separator: ", ") + (left.count > 3 ? "…" : "")
+        let headline: String
+        if placed.isEmpty {
+            headline = !anyGap
+                ? "**No queda hueco libre hoy para \(pending.count == 1 ? "tu tarea" : "tus \(pending.count) tareas").**"
+                : "**Ninguna tarea cabe entera en los huecos que quedan hoy.**"
+        } else if left.isEmpty {
+            headline = placed.count == 1 ? "**Te cabe la tarea que queda.**" : "**Te caben las \(placed.count) tareas.**"
+        } else {
+            headline = "**Te caben \(placed.count) de \(pending.count) tareas; " + (left.count == 1 ? "queda fuera " : "quedan fuera ") + quoted + ".**"
+        }
+        var lines = [headline]
+        if bestHours, let first = placed.first(where: { minutes($0.task) >= deepMinutes }) {
+            lines.append("- Lo largo va a las \(time.string(from: first.slot.start)), cuando sueles concentrarte mejor.")
+        }
+        if let title = rests.first, placed.contains(where: { $0.task.title == title }) {
+            lines.append("- Tras «\(title)» dejo \(rest) min de descanso.")
+        }
+        if let long = left.first(where: { minutes($0) >= deepMinutes }), !placed.isEmpty {
+            let length = minutes(long), hours = length / 60, rest = length % 60
+            lines.append("- «\(long.title)» (\(hours) h\(rest > 0 ? " \(rest) min" : "")) no cabe entera hoy; dime si la parto.")
+        }
+        if !placed.isEmpty { lines.append("Arrastra un bloque del calendario para moverlo, o dime qué cambiar.") }
+        return AssistantReply(text: lines.joined(separator: "\n"), proposal: placed.isEmpty ? nil : proposal)
+    }
+
+    /// `date` rounded up to the next five minutes.
+    static func roundUp(_ date: Date, calendar: Calendar) -> Date {
+        let minute = calendar.component(.minute, from: date), second = calendar.component(.second, from: date)
+        let extra = (5 - minute % 5) % 5
+        let base = date.addingTimeInterval(TimeInterval(-second))
+        return base.addingTimeInterval(TimeInterval(extra == 0 && second > 0 ? 5 * 60 : extra * 60))
+    }
+
+    /// What is left of `range` once `busy` is taken out, without gaps shorter than `shortestGap`.
+    static func free(_ range: DateInterval, minus busy: [DateInterval]) -> [DateInterval] {
+        var result = [range]
+        for taken in busy {
+            result = result.flatMap { part -> [DateInterval] in
+                guard taken.start < part.end && taken.end > part.start else { return [part] }
+                var pieces: [DateInterval] = []
+                if taken.start > part.start { pieces.append(DateInterval(start: part.start, end: taken.start)) }
+                if taken.end < part.end { pieces.append(DateInterval(start: taken.end, end: part.end)) }
+                return pieces
+            }
+        }
+        return result.filter { $0.duration >= TimeInterval(shortestGap * 60) }
+    }
+}

@@ -263,6 +263,13 @@ extension DesktopOrganizer {
         let sentVersions = proposalVersions
         proposalVersions = shownVersions
         if let places, aiSources != nil { composer.refresh(context: context, places: places) }
+        // «Planificar mi día» opens with a plan computed here, at once; Claude answers the changes Ángel asks for.
+        if messages.count == 1, let plan = DayPlan.reply(context) {
+            aiTurn = nil; aiTurnID = nil
+            if plan.proposal != nil { aiContext = context; proposalVersions = sentVersions; if let places { aiPlaces = places } }
+            composer.finish(plan); render()
+            return
+        }
         let send = services.assistant.send, composer = composer
         let turn = UUID()
         aiTurnID = turn
@@ -603,7 +610,16 @@ extension DesktopOrganizer {
         return proposal.items.filter { checked.contains($0.id) }.compactMap { item in
             guard let start = item.start, let end = item.end else { return nil }
             let title = (item.taskID.flatMap { tasks.item(id: $0)?.title } ?? item.title ?? item.summary) + proposal.part(item)
-            return PlannerItem(id: "proposal:" + item.id, kind: .proposal, title: title, start: start, end: end, editable: false, taskID: item.taskID)
+            return PlannerItem(id: "proposal:" + item.id, kind: .proposal, title: title, start: start, end: end, editable: true, taskID: item.taskID)
         }
+    }
+
+    /// A proposed block dragged or resized in the calendar: the list takes the new time, or the block goes back with
+    /// the reason when it no longer fits there.
+    func moveProposal(_ id: String, start: Date, end: Date) {
+        if let rejection = composer.proposals.move(String(id.dropFirst("proposal:".count)), start: start, end: end) {
+            shell?.notify("No se puede mover ahí: " + rejection.reason + ".")
+        }
+        render()
     }
 }

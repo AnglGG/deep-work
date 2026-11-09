@@ -373,7 +373,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
     /// its bottom edge, so it can still be grabbed to move.
     func edge(at point: NSPoint) -> Bool? {
         guard let hit = placement(at: point) ?? placement(at: NSPoint(x: point.x, y: point.y - 2)),
-              hit.item.editable, [.block, .event, .routine].contains(hit.item.kind) else { return nil }
+              hit.item.editable, [.block, .event, .routine, .proposal].contains(hit.item.kind) else { return nil }
         if point.y >= hit.frame.maxY - 6 && point.y <= hit.frame.maxY + 2 { return false }
         if hit.frame.height >= 24, point.y >= hit.frame.minY - 2 && point.y <= hit.frame.minY + 6 { return true }
         return nil
@@ -396,7 +396,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         if let hit = placement(at: point) {
             let item = hit.item
             if item.kind == .block || item.kind == .event { pressedID = item.id }
-            guard item.editable, [.block, .event, .routine].contains(item.kind) else { gesture = nil; return }
+            guard item.editable, [.block, .event, .routine, .proposal].contains(item.kind) else { gesture = nil; return }
             if let top = edge(at: point) { gesture = .resize(id: item.id, start: item.start, end: item.end, top: top) }
             else {
                 gesture = .move(id: item.id, grab: geometry.snap(day: hit.day, y: point.y).timeIntervalSince(item.start), start: item.start, end: item.end)

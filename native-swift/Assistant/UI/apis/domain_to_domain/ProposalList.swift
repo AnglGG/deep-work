@@ -52,6 +52,15 @@ public final class ProposalList: NSView {
         saving = .editing
     }
 
+    /// A block of the list dragged to another time in the calendar: the same list with that time; ticks stay.
+    public func move(_ id: String, start: Date, end: Date) -> ProposalRejection? {
+        guard saving == .editing, let proposal, let context = wording?.context else { return ProposalRejection(id: id, reason: "no se puede mover") }
+        switch proposal.moving(id, start: start, end: end, context: context) {
+        case .failure(let rejection): return rejection
+        case .success(let moved): self.proposal = moved; rebuild(); return nil
+        }
+    }
+
     var visibleItems: [ProposalItem] {
         guard let proposal, let wording else { return [] }
         let folded = wording.folded(proposal)
