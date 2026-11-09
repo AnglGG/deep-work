@@ -218,9 +218,10 @@ private func deleteChecks(_ checks: Checks, _ root: URL) async throws {
     h.source.seed("e", title: "Reinicio"); await h.engine.refresh()
     let restartID = h.local("e").id
     h.source.lostResponses = [.network("timeout")]
-    h.source.readErrors = [.network("a"), .network("b"), .network("c")]
+    h.source.beforeApply = { h.source.readErrors = [.network("a"), .network("b"), .network("c")] }
     let interrupted = unit("Borrar Reinicio", [TaskWrite(.delete, taskID: restartID)])
     _ = await h.engine.confirm(units: [interrupted])
+    try checks.check("The interrupted delete reached the origin before the restart", h.source.remote["e"] == nil)
     _ = try h.restart()
     await h.engine.refresh()
     _ = await h.engine.resume()
