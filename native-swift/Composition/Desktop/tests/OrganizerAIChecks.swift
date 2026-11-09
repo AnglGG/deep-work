@@ -187,6 +187,19 @@ import PlannerUI
         && { composer.proposals.onUndo()
              return spin { composer.proposals.saving == .editing && organizer.tasks.item(id: t3)?.title == before?.title } }())
 
+    ai.answer("Uno.", hold: true)
+    let base = ai.turns.count
+    composer.onAsk("Primera")
+    _ = spin { ai.turns.count == base + 1 }
+    composer.send("Segunda")
+    ai.release(later: true)
+    let next = spin { ai.turns.count == base + 2 }
+    try check("A queued message's turn stays the running one, so Cancelar stops it", next && organizer.aiTurn != nil
+        && { composer.cancel(); return organizer.aiTurn == nil }())
+    ai.release()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    try check("The cancelled queued turn's late reply is dropped", composer.phase == .idle && composer.messages.last?.text == "Segunda")
+
     composer.onHide(); screen.layoutSubtreeIfNeeded()
     try check("Closing Claude gives the planner back with the range it had", !screen.aiOpen && screen.aiPanel.isHidden
         && !screen.planner.isHidden && organizer.mode == .threeDays && screen.claude.title == "Claude" && !screen.claude.selected)

@@ -243,8 +243,9 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard flow != nil, !value.isEmpty || !quotes.isEmpty else { return }
         let message = MessageQuote.compose(quotes: quotes, text: value)
-        if running {
-            // Claude is still answering: the message waits over the field and leaves when the reply ends.
+        if running || (holding && !queued.isEmpty) {
+            // Claude is still answering (or a failed turn holds the queue): the message waits over the field and
+            // leaves in order when the reply ends.
             queued.append(message); quotes = []; field.stringValue = ""
             rebuildComposer(); needsLayout = true
             return
@@ -254,10 +255,12 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         commit(message)
     }
 
-    private func commit(_ message: String) {
+    /// `typed`: the message comes from the field, which empties; a queued one leaves what is being written.
+    private func commit(_ message: String, typed: Bool = true) {
         guard canSend, let flow, let context else { return }
         messages.append(AssistantMessage(role: .user, text: message))
-        field.stringValue = ""; notice = nil; phase = .loading
+        if typed { field.stringValue = "" }
+        notice = nil; phase = .loading
         applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
     }
@@ -265,8 +268,10 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     /// The next queued message, once Claude is free (a failed turn holds the queue until «Reintentar»).
     private func drainQueue() {
         guard phase == .idle, !queued.isEmpty else { return }
-        commit(queued.removeFirst())
+        commit(queued.removeFirst(), typed: false)
     }
+
+    private var holding: Bool { if case .failed = phase { true } else { false } }
 
     func removeQueued(at index: Int) {
         guard queued.indices.contains(index) else { return }
@@ -603,12 +608,18 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         // Field and action.
         inputBox.subviews.filter { $0 !== field }.forEach { $0.removeFromSuperview() }
         let running = phase == .loading || phase == .streaming
-        let action = running ? AssistantButton("Cancelar", kind: .secondary) { [weak self] in self?.cancel() }
-            : AssistantButton("Enviar", kind: .send, accessibility: "Enviar a Claude") { [weak self] in self?.submit() }
-        if running { action.padY = 4 }
+        // While Claude answers, «Enviar» queues and «Cancelar» stops this reply.
+        let action = AssistantButton("Enviar", kind: .send, accessibility: running ? "Enviar cuando Claude termine" : "Enviar a Claude") { [weak self] in self?.submit() }
         action.isEnabled = running || canSend
-        buttons[running ? "cancel" : "send"] = action
+        buttons["send"] = action
         inputBox.addSubview(action); inputBox.action = action
+        if running {
+            let stop = AssistantButton("Cancelar", kind: .secondary) { [weak self] in self?.cancel() }
+            stop.padY = 4
+            buttons["cancel"] = stop
+            inputBox.addSubview(stop)
+        }
+        inputBox.extra = buttons["cancel"].flatMap { running ? $0 : nil }
         field.isEnabled = canSend || (running && flow != nil)
         // Footer and «ver qué se envía».
         footer.expanded = disclosureExpanded
@@ -708,6 +719,8 @@ final class InputBox: FlippedView {
     static let height: CGFloat = 46
     /// A new action (Enviar ↔ Cancelar) is placed on the next layout pass.
     weak var action: AssistantButton? { didSet { needsLayout = true } }
+    /// «Cancelar» left of «Enviar» while Claude answers.
+    weak var extra: AssistantButton? { didSet { needsLayout = true } }
     override init(frame: NSRect) { super.init(frame: frame) }
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
@@ -715,8 +728,14 @@ final class InputBox: FlippedView {
         guard let action, let field = subviews.first(where: { $0 is NSTextField }) else { return }
         let size = action.intrinsicContentSize
         action.frame = NSRect(x: bounds.width - 11 - size.width, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+        var edge = action.frame.minX
+        if let extra {
+            let other = extra.intrinsicContentSize
+            extra.frame = NSRect(x: edge - 6 - other.width, y: ((bounds.height - other.height) / 2).rounded(), width: other.width, height: other.height)
+            edge = extra.frame.minX
+        }
         let font = AssistantStyle.font(13), natural = ceil(font.ascender - font.descender + font.leading) + 2
-        field.frame = NSRect(x: 15 - 2, y: ((bounds.height - natural) / 2).rounded(), width: max(0, action.frame.minX - 8 - 13), height: natural)
+        field.frame = NSRect(x: 15 - 2, y: ((bounds.height - natural) / 2).rounded(), width: max(0, edge - 8 - 13), height: natural)
     }
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.saveGraphicsState()

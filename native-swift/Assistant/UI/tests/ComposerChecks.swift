@@ -165,6 +165,20 @@ func composerChecks(_ checks: Checks) throws {
                         && composer.queued.isEmpty && composer.phase == .loading && composer.messages.last?.text == "Después")
     composer.send("Tercero"); composer.cancel()
     try checks.expect("Cancelar stops the reply only: the queue goes on", queuedSent.last == "Tercero" && composer.phase == .loading)
+    composer.field.stringValue = "Cuarto"
+    composer.buttons["send"]!.performClick(nil)
+    try checks.expect("while Claude answers «Enviar» stays next to «Cancelar» and queues", composer.queued == ["Cuarto"]
+                        && composer.buttons["cancel"] != nil && composer.buttons["send"]?.isEnabled == true)
+    composer.field.stringValue = "a medias"
+    composer.finish(AssistantReply(text: "Vale.", proposal: nil))
+    try checks.expect("a queued message leaves without taking what is being written", queuedSent.last == "Cuarto"
+                        && composer.field.stringValue == "a medias")
+    composer.send("Quinto")
+    composer.fail(.failed("caída"))
+    composer.send("Sexto")
+    try checks.expect("after a failure new messages wait behind the held queue", queuedSent.last == "Cuarto" && composer.queued == ["Quinto", "Sexto"])
+    composer.retry(); composer.finish(AssistantReply(text: "Ya.", proposal: nil))
+    try checks.expect("a successful «Reintentar» releases the queue in order", queuedSent.suffix(2) == ["Cuarto", "Quinto"] && composer.queued == ["Sexto"])
     composer.cancel()
     composer.onSend = { sent.append(($0, $1.flow, $2)) }
 

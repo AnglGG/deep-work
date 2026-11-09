@@ -71,6 +71,8 @@ final class AssistantFake: @unchecked Sendable {
     private let lock = NSLock()
     private var state: (turns: [(AssistantFlow, AssistantContext, [AssistantMessage])], tokens: [String], reply: String, unavailable: AssistantUnavailable?, hold: Bool)
         = ([], [], "", nil, false)
+    /// Turns before this index were released; later ones still wait while `hold`.
+    private var released = 0
     init(unavailable: AssistantUnavailable? = nil) { state.unavailable = unavailable }
     func with<T>(_ body: (inout (turns: [(AssistantFlow, AssistantContext, [AssistantMessage])], tokens: [String], reply: String, unavailable: AssistantUnavailable?, hold: Bool)) -> T) -> T {
         lock.lock(); defer { lock.unlock() }; return body(&state)
@@ -78,13 +80,17 @@ final class AssistantFake: @unchecked Sendable {
     var turns: [(AssistantFlow, AssistantContext, [AssistantMessage])] { with { $0.turns } }
     /// Streams these tokens, then waits while `hold` is true, then answers `reply`.
     func answer(_ reply: String, tokens: [String] = [], hold: Bool = false) { with { $0.reply = reply; $0.tokens = tokens; $0.hold = hold } }
-    func release() { with { $0.hold = false } }
+    /// Releases the turns already started; with `later`, turns that start afterwards still wait.
+    func release(later: Bool = false) {
+        lock.lock(); released = state.turns.count; if !later { state.hold = false }; lock.unlock()
+    }
+    private func waiting(_ index: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return state.hold && index >= released }
     var service: OrganizerAssistant {
         OrganizerAssistant(unavailable: { [self] in with { $0.unavailable } }, send: { [self] flow, context, messages, onToken in
-            let tokens = with { state -> [String] in state.turns.append((flow, context, messages)); return state.tokens }
+            let (tokens, index) = with { state -> ([String], Int) in state.turns.append((flow, context, messages)); return (state.tokens, state.turns.count - 1) }
             if let reason = with({ $0.unavailable }) { throw reason }
             tokens.forEach(onToken)
-            while with({ $0.hold }) { try await Task.sleep(nanoseconds: 5_000_000) }
+            while waiting(index) { try await Task.sleep(nanoseconds: 5_000_000) }
             return ProposalParser.parse(with { $0.reply }, context: context)
         })
     }

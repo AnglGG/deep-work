@@ -71,6 +71,8 @@ struct OrganizerState: Codable, Equatable {
     /// The AI panel (conversation and proposals), inside `screen.aiPanel`.
     let composer = AIComposer(frame: NSRect(x: 0, y: 0, width: 380, height: 600))
     var aiTurn: Task<Void, Never>?
+    /// The turn `aiTurn` runs: only that turn clears it when it ends.
+    var aiTurnID: UUID?
     var aiPlaces: ProposalPlaces?
     /// What «Deshacer» reverts after the last saved proposal.
     var proposalUndo: [OrganizerUndoStep] = []

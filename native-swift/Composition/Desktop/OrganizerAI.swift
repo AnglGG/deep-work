@@ -249,6 +249,10 @@ extension DesktopOrganizer {
     func sendToAssistant(_ flow: AssistantFlow, _ context: AssistantContext, _ messages: [AssistantMessage]) {
         aiTurn?.cancel()
         let send = services.assistant.send, composer = composer
+        let turn = UUID()
+        aiTurnID = turn
+        // Cleared before the composer hears the end: `finish` may send a queued message, which starts the next turn.
+        let end = { [weak self] in if self?.aiTurnID == turn { self?.aiTurn = nil; self?.aiTurnID = nil } }
         aiTurn = Task { [weak self] in
             do {
                 let reply = try await send(flow, context, messages) { token in
@@ -257,18 +261,19 @@ extension DesktopOrganizer {
                 // Tokens queued before the reply land first.
                 await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
                 guard !Task.isCancelled else { return }
+                end()
                 composer.finish(reply)
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
+                end()
                 composer.fail(error as? AssistantUnavailable ?? .failed(error.localizedDescription))
             }
-            self?.aiTurn = nil
             self?.render()
         }
     }
 
-    func cancelAssistant() { aiTurn?.cancel(); aiTurn = nil }
+    func cancelAssistant() { aiTurn?.cancel(); aiTurn = nil; aiTurnID = nil }
 
     // MARK: Saving
 
