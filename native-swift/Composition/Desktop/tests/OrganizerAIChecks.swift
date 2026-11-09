@@ -159,6 +159,17 @@ import PlannerUI
         && ai.turns.last?.2.last?.text == "¿Qué hago ahora?" && ai.turns.last?.1.tasks != nil && ai.turns.last?.1.events != nil
         && ai.turns.last?.1.periods?.isEmpty == false && composer.flow == .chat)
 
+    let opened = composer.context
+    fixture.clock.now += 3 * 3600 * 1000
+    composer.onAsk("Tengo veinte minutos, ¿qué hago ahora?")
+    let later = Date(timeIntervalSince1970: fixture.clock.now / 1000)
+    try check("A question sent hours after opening plans from the hour it is sent, not the hour the chat opened",
+              spin { composer.phase == .idle && ai.turns.last?.2.last?.text == "Tengo veinte minutos, ¿qué hago ahora?" }
+                && ai.turns.last.map { AssistantPrompt.user(context: $0.1, messages: []).hasPrefix("Ahora: " + {
+                    let format = ISO8601DateFormatter(); format.timeZone = organizer.calendar.timeZone; return format.string(from: later) }()) } == true
+                && composer.context != opened && organizer.aiContext == composer.context)
+    fixture.clock.now -= 3 * 3600 * 1000
+
     ai.answer("""
     {"message": "Lo ajusto.", "items": [
       {"id": "r1", "kind": "rename", "taskID": "\(t3)", "title": "Práctica de redes", "summary": "Renombrar", "destination": "Todoist"},

@@ -148,6 +148,13 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     /// Starts a flow with its context; a conversation already under way is put aside in «Conversaciones anteriores».
     /// Every flow but the free chat and «Preguntar» opens by sending its own name as Ángel's first message (visible
     /// in «ver qué se envía»).
+    /// The same conversation against a newer context (each send reads the calendar again): the reply in progress is
+    /// parsed against it. The list on screen keeps the context it was shown with.
+    public func refresh(context: AssistantContext, places: ProposalPlaces) {
+        guard context.flow == flow else { return }
+        self.context = context; self.places = places
+    }
+
     public func begin(flow: AssistantFlow, context: AssistantContext, places: ProposalPlaces) {
         if let current = self.flow, messages.contains(where: { $0.role == .user }) {
             archived += 1

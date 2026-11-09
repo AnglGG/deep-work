@@ -145,17 +145,23 @@ extension DesktopOrganizer {
             // A flow opened after this one, or a closed panel, wins over this slower read.
             guard let self, opening == flowOpening else { return }
             composer.setUnavailable(reason)
-            var input = assistantInput(usage: usage)
-            input.notes = read.notes + (read.missing.isEmpty ? [] : [AssistantNote(scope: "Sin leer", text: read.missing.joined(separator: "\n"))])
-            input.meetings = read.meetings
-            let context = AssistantContext(flow: flow, input: input, period: flow == .question ? span : nil)
-            let places = proposalPlaces(input)
+            aiSources = (usage, read.notes + (read.missing.isEmpty ? [] : [AssistantNote(scope: "Sin leer", text: read.missing.joined(separator: "\n"))]),
+                         read.meetings, flow == .question ? span : nil)
+            let (context, places) = freshContext(flow)
             aiPlaces = places; aiContext = context; proposalOrigins = [:]
             composer.begin(flow: flow, context: context, places: places)
             if let conversation { composer.resume(conversation) }
             if let question { composer.send(question) }
             render()
         }
+    }
+
+    /// The flow's context as of now: the calendar and tasks as they are, plus what the flow read when it opened.
+    func freshContext(_ flow: AssistantFlow) -> (AssistantContext, ProposalPlaces) {
+        let sources = aiSources ?? ([], [], [], nil)
+        var input = assistantInput(usage: sources.usage)
+        input.notes = sources.notes; input.meetings = sources.meetings
+        return (AssistantContext(flow: flow, input: input, period: sources.period), proposalPlaces(input))
     }
 
     /// What the AI may see: four weeks back (history, hours of deep work) to a week ahead (free slots).
@@ -246,8 +252,12 @@ extension DesktopOrganizer {
     // MARK: Conversation
 
     /// One turn: tokens reach the composer in order on the main queue; the reply is parsed by `ProposalParser`.
-    func sendToAssistant(_ flow: AssistantFlow, _ context: AssistantContext, _ messages: [AssistantMessage]) {
+    func sendToAssistant(_ flow: AssistantFlow, _ opened: AssistantContext, _ messages: [AssistantMessage]) {
         aiTurn?.cancel()
+        // A conversation left open for hours must not plan from the hour it opened: «ahora», free slots and blocks are
+        // read again, and the reply is checked against this same context.
+        let (context, places) = aiSources == nil ? (opened, aiPlaces) : { let fresh = freshContext(flow); return (fresh.0, Optional(fresh.1)) }()
+        if let places, aiSources != nil { aiContext = context; aiPlaces = places; composer.refresh(context: context, places: places) }
         let send = services.assistant.send, composer = composer
         let turn = UUID()
         aiTurnID = turn
