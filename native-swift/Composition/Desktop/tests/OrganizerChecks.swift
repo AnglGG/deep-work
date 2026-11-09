@@ -8,4 +8,5 @@ import Foundation
     try organizerDayChecks(root.appendingPathComponent("day"), check)
     try organizerStartupChecks(root.appendingPathComponent("startup"), check)
     try organizerWorkedChecks(root.appendingPathComponent("worked"), check)
+    try organizerLookChecks(root.appendingPathComponent("look"), check)
 }
