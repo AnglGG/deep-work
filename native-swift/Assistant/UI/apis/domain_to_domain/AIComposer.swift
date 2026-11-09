@@ -105,6 +105,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private(set) var selectionQuote: AssistantButton?
     private weak var selectionOwner: MessageText?
     private var draftLooked: String?
+    /// The streamed reply has reached its list of changes, which shows as the list once it ends, never as raw JSON.
+    private(set) var draftPreparing = false
     let header = PanelHeader()
     private(set) var emptyState: EmptyState?
     private var statusBlock: TextBlock?
@@ -199,7 +201,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard phase == .loading || phase == .streaming else { return }
         let first = phase == .loading
         phase = .streaming; draft += token
-        if first || draftBlock == nil || Self.looked(draft).looked != draftLooked { rebuildAll() } else { updateDraft() }
+        if first || draftBlock == nil || Self.looked(draft).looked != draftLooked
+            || Self.spoken(Self.looked(draft).body).preparing != draftPreparing { rebuildAll() } else { updateDraft() }
     }
 
     public func finish(_ reply: AssistantReply) {
@@ -546,7 +549,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private func rebuildConversation() {
         laying = true; defer { laying = false }
         document.subviews.forEach { $0.removeFromSuperview() }
-        draftBlock = nil; statusBlock = nil; draftLooked = nil; regenerateAction = nil; editBubble = nil; thinking = nil
+        draftBlock = nil; statusBlock = nil; draftLooked = nil; draftPreparing = false; regenerateAction = nil; editBubble = nil; thinking = nil
         selectionQuote = nil; selectionOwner = nil
         emptyState?.removeFromSuperview(); emptyState = nil
         if showsEmpty {
@@ -594,6 +597,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             if let looked { items.append(ToolLine(looked, width: columnWidth)) }
             let block = draftView(body)
             draftBlock = block; items.append(block)
+            draftPreparing = Self.spoken(body).preparing
+            if draftPreparing { items.append(ThinkingLine(width: columnWidth, text: "Preparando la lista de cambios")) }
         }
         if phase == .loading { let line = ThinkingLine(width: columnWidth); thinking = line; items.append(line) }
         if let (text, color) = statusText {
@@ -639,7 +644,16 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     }
 
     /// The reply as it streams: the same text and lists it will keep, still without actions.
+    /// The words of a streaming reply before its list (a ```json fence or a bare `{` line), and whether the list began.
+    static func spoken(_ body: String) -> (text: String, preparing: Bool) {
+        let lines = body.components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { let line = $0.trimmingCharacters(in: .whitespaces); return line.hasPrefix("```") || line.hasPrefix("{") })
+        else { return (body, false) }
+        return (lines[..<start].joined(separator: "\n"), true)
+    }
+
     private func draftView(_ body: String) -> MessageText {
+        let body = Self.spoken(body).text
         // Replaced on every token: it becomes selectable once the reply is complete.
         let view = MessageText(MessageMarkdown.render(body.trimmingCharacters(in: .whitespacesAndNewlines), replyStyle), width: columnWidth)
         view.isSelectable = false; return view

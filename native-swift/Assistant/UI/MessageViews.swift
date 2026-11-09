@@ -364,9 +364,9 @@ final class ThinkingLine: FlippedView {
     static let text = "Claude está pensando"
     let dots: [CALayer]
 
-    init(width: CGFloat) {
+    init(width: CGFloat, text value: String = ThinkingLine.text) {
         let font = AssistantStyle.font(12)
-        let label = NSAttributedString(string: Self.text, attributes: [.font: font, .foregroundColor: AssistantStyle.muted])
+        let label = NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: AssistantStyle.muted])
         let size = label.size()
         dots = (0..<3).map { _ in CALayer() }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 18))
@@ -380,7 +380,7 @@ final class ThinkingLine: FlippedView {
             dot.backgroundColor = AssistantStyle.muted.cgColor
             layer?.addSublayer(dot)
         }
-        setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(Self.text + "…")
+        setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(value + "…")
     }
     required init?(coder: NSCoder) { fatalError() }
 

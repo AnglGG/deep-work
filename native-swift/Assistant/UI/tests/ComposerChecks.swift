@@ -226,6 +226,12 @@ func composerChecks(_ checks: Checks) throws {
     chat.receive(token: "Más texto.\n")
     try checks.expect("scrolled up to read, the reply does not pull the view down", !chat.following && clip.bounds.origin.y == 0)
     chat.cancel()
+    chat.send("Borra la compra")
+    chat.receive(token: "Te propongo borrar estas.\n\n```json\n{\"items\":[{\"id\":\"p1\",\"kind\":\"deleteTask\"")
+    let streamed = (chat.scroll.documentView?.subviews ?? []).compactMap { ($0 as? MessageText)?.string }.joined()
+    try checks.expect("a streaming list shows as «Preparando la lista de cambios», never as raw JSON", chat.draftPreparing
+                        && streamed.contains("Te propongo borrar estas.") && !streamed.contains("deleteTask") && !streamed.contains("{"))
+    chat.cancel()
     chat.scroll.contentView.scroll(to: .zero)
     chat.send("Una sola"); chat.finish(AssistantReply(text: (1...40).map { "Línea \($0) de una respuesta en un solo fragmento." }.joined(separator: "\n"), proposal: nil))
     chat.layoutSubtreeIfNeeded()
