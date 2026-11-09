@@ -31,7 +31,7 @@ public final class ClaudeRunner: Sendable {
 
     /// The exact launch arguments. The user turn goes through stdin, so no variadic flag can swallow it.
     public static func arguments(systemPrompt: String) -> [String] {
-        ["-p", "--tools", "", "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#, "--setting-sources", "",
+        ["-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#, "--setting-sources", "",
          "--no-session-persistence", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
          "--system-prompt", systemPrompt]
     }

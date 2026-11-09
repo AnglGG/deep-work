@@ -4,12 +4,12 @@ import AssistantDomain
 
 func argumentChecks(_ checks: Checks) throws {
     // docs/ORGANIZER-VERIFICATION.md «IA local aislada», plus streaming for the first token.
-    let expected = ["-p", "--tools", "", "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#, "--setting-sources", "",
+    let expected = ["-p", "--model", "haiku", "--tools", "", "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#, "--setting-sources", "",
                     "--no-session-persistence", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                     "--system-prompt", "SYSTEM"]
     let arguments = ClaudeRunner.arguments(systemPrompt: "SYSTEM")
     try checks.expect("The CLI is launched exactly isolated: no tools, empty MCP, no settings, no session files, streaming", arguments == expected)
-    for (flag, value) in [("--tools", ""), ("--mcp-config", #"{"mcpServers":{}}"#), ("--setting-sources", ""), ("--output-format", "stream-json"), ("--system-prompt", "SYSTEM")] {
+    for (flag, value) in [("--model", "haiku"), ("--tools", ""), ("--mcp-config", #"{"mcpServers":{}}"#), ("--setting-sources", ""), ("--output-format", "stream-json"), ("--system-prompt", "SYSTEM")] {
         try checks.expect("\(flag) carries \(value.isEmpty ? "an empty value" : value)",
                           arguments.firstIndex(of: flag).map { arguments[$0 + 1] == value } ?? false)
     }

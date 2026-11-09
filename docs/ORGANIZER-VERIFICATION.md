@@ -256,8 +256,8 @@ Todoist); scripts del sondeo fuera del repositorio.
   vale la línea base anotada (CPU 0,0 % en reposo, ~33 MB).
 
 ### IA local aislada (medido el 08/11/2026)
-`claude -p --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
---setting-sources "" --no-session-persistence --system-prompt …`:
+`claude -p --model haiku --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
+--setting-sources "" --no-session-persistence --system-prompt …` (Haiku desde el 09/11/2026, por decisión de Ángel):
 - sin herramientas, sin MCP y sin CLAUDE.md ni ajustes de Ángel; una petición que pide
   leer `/etc/hosts` no ejecutó ninguna herramienta (1 turno);
 - ~1.000 fichas de contexto frente a ~36.000 sin aislar; respuesta mínima en
