@@ -66,7 +66,7 @@ import DeepWorkMCP
 
     // Notch timer of a task: the session carries the task title; when it ends Deep Work offers to mark it done.
     try check("Close day waits before its time", organizer.state.closeDay.status == .waiting && shell.notchNotice == nil
-        && screen.talk.title == "Hablar con la IA" && screen.skip.isHidden)
+        && !screen.closeDayOpen)
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60)
     try check("A task session shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
@@ -80,32 +80,25 @@ import DeepWorkMCP
         && shell.view.notice.stringValue.contains("Práctica 4 de Redes") && source.items["t1"]?.completed == false)
     try check("The close is offered when that session ends", organizer.state.closeDay.status == .pending
         && shell.notchNotice?.text == "¿Cerramos el día?" && shell.notchNotice?.fold == "Más tarde")
-    try check("While offered, the bar says «Cerrar el día» with a dot and «Saltar hoy»", screen.talk.title == "Cerrar el día" && screen.talk.dot != nil
-        && !screen.skip.isHidden && capture.closeDayAvailable)
+    try check("While offered, «Cerrar el día» carries its dot (Claude's chip) and ⌘K offers it", screen.closeDayOpen && capture.closeDayAvailable)
     shell.undoNotice()
     try check("«Marcar hecha» completes the task in its origin", spin { source.items["t1"]?.completed == true })
     try check("…and offers its undo", spin { shell.view.undoButton.title == "Deshacer" && !shell.view.undoButton.isHidden })
     shell.undoNotice()
     try check("Undo reopens the task in its origin", spin { source.items["t1"]?.completed == false })
 
-    // «Cerrar el día»: fold, skip with undo, persistence, expiry at the next day's start, open from the bar.
+    // «Cerrar el día»: fold, persistence, expiry at the next day's start, open from Claude.
     for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
         let url = root.appendingPathComponent("organizer-closeday-\(name).png")
         try fixture.render(size, to: url)
-        try check("Close-day bar \(name) keeps «Saltar hoy» and «Cerrar el día» inside the bar", screen.skip.frame.maxX < screen.talk.frame.minX
-            && screen.skip.frame.minX > screen.status.frame.maxX && screen.talk.frame.maxX <= size.width - 16 + 0.5
+        try check("Close-day bar \(name) has no close buttons and keeps Claude inside the bar", screen.claude.frame.maxX <= size.width - 16 + 0.5
+            && screen.segments.frame.maxX < screen.theme.frame.minX && screen.title.frame.maxX <= screen.segments.frame.minX
             && FileManager.default.fileExists(atPath: url.path))
     }
     shell.notchNotice?.onFold()
-    try check("«Más tarde» folds the notch notice and keeps the dot in the bar", organizer.state.closeDay.status == .folded
-        && shell.notchNotice == nil && screen.talk.title == "Cerrar el día" && screen.talk.dot != nil)
-    screen.skip.handler()
-    try check("«Saltar hoy» answers today's close", organizer.state.closeDay.status == .skipped && screen.talk.title == "Hablar con la IA" && screen.skip.isHidden)
+    try check("«Más tarde» folds the notch notice and keeps the close offered", organizer.state.closeDay.status == .folded
+        && shell.notchNotice == nil && screen.closeDayOpen)
     let present = organizer.presentCapture
-    capture.closeDayAvailable = false; organizer.presentCapture = { _ in }; organizer.openCapture(); organizer.presentCapture = present
-    try check("After «Saltar hoy», ⌘K still offers «Cerrar el día»", capture.closeDayAvailable)
-    shell.undoNotice()
-    try check("«Saltar hoy» has undo", organizer.state.closeDay.status == .folded && screen.talk.title == "Cerrar el día")
     let stateFile = fixture.directory.appendingPathComponent("organizer-state.json")
     let stored = try JSONDecoder().decode(OrganizerState.self, from: Data(contentsOf: stateFile))
     try check("The close-day state is saved with the organizer state, beside the session links", stored.closeDay.status == .folded
@@ -115,15 +108,15 @@ import DeepWorkMCP
     try check("After midnight the close is still the previous day's", organizer.state.closeDay.status == .folded)
     setClock(calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow)!); organizer.advanceCloseDay()
     try check("The close expires when the next day's schedule starts", organizer.state.closeDay.status == .waiting
-        && organizer.state.closeDay.day == tomorrowKey && screen.talk.title == "Hablar con la IA"
+        && organizer.state.closeDay.day == tomorrowKey && !screen.closeDayOpen
         && { organizer.presentCapture = { _ in }; organizer.openCapture(); organizer.presentCapture = present; return !capture.closeDayAvailable }())
     setClock(calendar.date(bySettingHour: 20, minute: 30, second: 0, of: tomorrow)!); organizer.advanceCloseDay()
     try check("At the configured time with no session, the notch asks", organizer.state.closeDay.status == .pending && shell.notchNotice != nil)
-    screen.talk.handler()
-    try check("«Cerrar el día» in the bar opens the close flow and keeps the close open until it is answered", organizer.state.closeDay.status == .folded
-        && spin { ai.turns.last?.0 == .closeDay } && shell.notchNotice == nil && screen.talk.title == "Cerrar el día")
+    organizer.openCloseDay()
+    try check("«Cerrar el día» opens the close flow in Claude and keeps the close open until it is answered", organizer.state.closeDay.status == .folded
+        && spin { ai.turns.last?.0 == .closeDay } && shell.notchNotice == nil && screen.closeDayOpen && screen.aiOpen)
     composer(organizer).proposals.onDiscard()
-    try check("Dismissing the close-day list answers the close", organizer.state.closeDay.status == .done && screen.talk.title == "Hablar con la IA")
+    try check("Dismissing the close-day list answers the close", organizer.state.closeDay.status == .done && !screen.closeDayOpen)
     organizer.setAIOpen(false)
     try check("A wrong close-day time is refused", !organizer.setCloseDayTime("25:00") && organizer.state.closeDay.minutes == 20 * 60)
     let late = calendar.date(byAdding: .day, value: 2, to: fixture.today)!
@@ -239,7 +232,8 @@ import DeepWorkMCP
             && FileManager.default.fileExists(atPath: url.path))
     }
     organizer.mcp = nil; organizer.mcpProblem = "no se pudo abrir el puerto 52731"; organizer.renderStatus()
-    try check("An MCP that cannot listen says so in «Al día»", screen.detail.contains("MCP: no se pudo abrir el puerto 52731"))
+    try check("An MCP that cannot listen says so in the bar's notice and its detail", screen.detail.contains("MCP: no se pudo abrir el puerto 52731")
+        && screen.barNotice == .error("MCP: 1 error"))
 
     // organizer.json: mappings take NotionDatabaseMapping's defaults; a missing file is «sin configurar».
     let configURL = root.appendingPathComponent("organizer.json")

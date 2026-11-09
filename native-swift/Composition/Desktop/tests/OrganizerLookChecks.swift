@@ -171,7 +171,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         screen.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
         window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.appearance = NSAppearance(named: .aqua); window.contentView = screen
-        screen.setStatus("Al día", tone: .ok, detail: [OrganizerStatusLine(name: "Google", note: "al día", tone: .ok)])
+        screen.setStatus([OrganizerStatusLine(name: "Google", note: "al día", tone: .ok)])
         screen.syncBar()
     }
 
@@ -202,8 +202,8 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         view.column.showHover("diseno"); view.planner.showHover("b-diseno")
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("hoy.png"))
-        try check("look hoy: three days, «Al día», talk button and no AI", view.screen.segments.mode == .threeDays
-                  && !view.screen.status.isHidden && !view.screen.talk.isHidden && view.screen.hide.isHidden)
+        try check("look hoy: three days, no notice, theme and closed Claude buttons", view.screen.segments.mode == .threeDays
+                  && view.screen.notice.isHidden && !view.screen.theme.isHidden && !view.screen.claude.selected && !view.screen.aiOpen)
         try check("look hoy: hidden window", !view.window.isVisible)
     }
 
@@ -249,7 +249,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("planificar.png"))
         try check("look planificar: four proposals, none rejected \(reply.proposal?.rejected.map(\.reason) ?? ["no list"])", reply.proposal?.items.count == 4 && reply.proposal?.rejected.isEmpty == true)
-        try check("look planificar: hide, no segments or status", !view.screen.hide.isHidden && view.screen.segments.isHidden && view.screen.status.isHidden)
+        try check("look planificar: Claude pressed, the view switch stays", view.screen.claude.selected && !view.screen.segments.isHidden)
     }
 
     // Cierre: today on the 380 px calendar, the centred conversation with the pending list.
@@ -290,13 +290,11 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
             AssistantMessage(role: .assistant, text: "Hecho: las 3 están en mañana. La Práctica 4 sigue en hoy con su fecha límite. ¿Organizo mañana con Budgy a primera hora?"),
         ], anchor: 1)
         view.screen.closeDayOpen = true
-        view.screen.closing = true
         view.screen.aiOpen = true
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("cierre.png"))
         try check("look cierre: three moves to tomorrow, none rejected", reply.proposal?.items.count == 3 && reply.proposal?.rejected.isEmpty == true)
-        try check("look cierre: title, search, skip and hide only", view.screen.today.isHidden && !view.screen.skip.isHidden
-                  && !view.screen.hide.isHidden && view.screen.talk.isHidden && view.column.isHidden)
+        try check("look cierre: in the Claude aside, beside the column", view.screen.claude.selected && !view.column.isHidden)
     }
 
     // Replanificar: today in one day with the proposal, the column on Hoy (compact) at full load.
@@ -384,8 +382,8 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, calendar: lookCalendar))
         view.column.emptyHint = "Conecta Todoist en Ajustes"
         view.column.update(items: [], today: lookToday)
-        view.screen.setStatus("Sin conectar", tone: .off, detail: [OrganizerStatusLine(name: "Todoist", note: "sin conectar", tone: .off)])
+        view.screen.setStatus([OrganizerStatusLine(name: "Todoist", note: "sin conectar", tone: .off)])
         try view.render(root.appendingPathComponent("sin-conectar.png"))
-        try check("look sin conectar: grey status, no warning", !view.screen.status.warning && view.column.emptyHint != nil)
+        try check("look sin conectar: no notice, the column's hint", view.screen.notice.isHidden && view.column.emptyHint != nil)
     }
 }

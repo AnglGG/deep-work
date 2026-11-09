@@ -51,6 +51,8 @@ struct OrganizerState: Codable, Equatable {
     private(set) var iPhoneMessage: String?
     private(set) var refreshing = false
     private(set) var reading = OrganizerReading()
+    /// The Google pill of the bar («Reconectar Google», «Abriendo Google…»), when Google needs Ángel.
+    var googleNotice: OrganizerNotice?
     /// Google status of the last planner read (the calendar screen's own schedule is not refreshed here).
     private(set) var calendarQuery = CalendarQuery()
     /// The AI panel (conversation and proposals), inside `screen.aiPanel`.
@@ -103,8 +105,7 @@ struct OrganizerState: Codable, Equatable {
         connectActions()
         connectAssistant()
         connectCapture()
-        screen.onSkip = { [weak self] in self?.skipCloseDay() }
-        screen.onSearch = { [weak self] in self?.openCapture() }
+        screen.onRetry = { [weak self] in Task { await self?.refresh() } }
     }
 
     // MARK: Lifecycle
@@ -225,6 +226,8 @@ struct OrganizerState: Codable, Equatable {
         screen.column.update(items: tasks.items, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             aiMode: screen.aiOpen, context: columnContext(capacity, now: now))
         renderStatus()
+        screen.thinking = aiTurn != nil
+        screen.proposalWaiting = composer.proposals.proposal != nil && composer.proposals.saving == .editing
         screen.refreshOverlay()
     }
 
@@ -265,36 +268,40 @@ struct OrganizerState: Codable, Equatable {
         }
     }
 
-    /// «Al día» and its detail (Estados): green when every origin is current, a ring while syncing, amber for
-    /// unsaved changes, grey when nothing is connected (not a warning) and red «Revisar» only for real errors.
+    /// The sync detail per origin and the bar's notice (EstadosV2): the bar says nothing while everything is current
+    /// or merely syncing; a real error shows «Origen: N error · Ver», whose detail offers «Reintentar».
     func renderStatus() {
-        var lines: [OrganizerStatusLine] = [], error = false
+        var lines: [OrganizerStatusLine] = []
         let errors = tasks.sourceErrors
         for origin in services.origins {
             if let off = origin.off { lines.append(OrganizerStatusLine(name: origin.name, note: off, tone: .off)); continue }
             if let key = origin.cursorKey, errors[key] != nil {
-                lines.append(OrganizerStatusLine(name: origin.name, note: "no se pudo actualizar", tone: .error)); error = true; continue
+                lines.append(OrganizerStatusLine(name: origin.name, note: "no se pudo actualizar", tone: .error)); continue
             }
             lines.append(OrganizerStatusLine(name: origin.name, note: tasks.refreshedAt == nil ? "actualizando…" : "al día",
                                              tone: tasks.refreshedAt == nil ? .syncing : .ok))
         }
         let google = runtime.calendar.queryText(calendarQuery)
         lines.append(OrganizerStatusLine(name: "Google Calendar", note: google, tone: Self.tone(calendarQuery.status)))
-        if calendarQuery.status == "error" { error = true }
         if let iPhoneMessage { lines.append(OrganizerStatusLine(name: "iPhone", note: iPhoneMessage, tone: .off)) }
-        if let mcpProblem { lines.append(OrganizerStatusLine(name: "MCP", note: mcpProblem, tone: .error)); error = true }
+        if let mcpProblem { lines.append(OrganizerStatusLine(name: "MCP", note: mcpProblem, tone: .error)) }
         if let problem = tasks.persistError ?? tasks.loadError {
-            lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error)); error = true
+            lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error))
         }
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
-        let connected = services.origins.contains { $0.off == nil } || !["off", ""].contains(calendarQuery.status)
-        let (title, tone): (String, OrganizerStatusLine.Tone) =
-            refreshing ? ("Sincronizando…", .syncing)
-            : pending > 0 ? (pending == 1 ? "1 sin guardar" : "\(pending) sin guardar", .pending)
-            : error ? ("Revisar", .error)
-            : connected ? ("Al día", .ok) : ("Sin conectar", .off)
-        screen.setStatus(title, tone: tone, detail: lines)
+        screen.setStatus(lines)
+        screen.barNotice = Self.notice(lines, google: googleNotice)
+    }
+
+    /// One pill at a time: Google's reconnection first, then sync errors («Notion: 1 error», «2 errores»).
+    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?) -> OrganizerNotice? {
+        if let google { return google }
+        let failed = lines.filter { $0.tone == .error }
+        guard !failed.isEmpty else { return nil }
+        let count = failed.count, word = count == 1 ? "1 error" : "\(count) errores"
+        let names = Set(failed.map(\.name))
+        return .error(names.count == 1 ? (names.first! + ": " + word) : word)
     }
 
     // MARK: Actions

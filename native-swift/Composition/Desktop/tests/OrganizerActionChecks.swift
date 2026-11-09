@@ -118,8 +118,9 @@ import TasksDomain
     fixture.source.failPull = true
     spin { !organizer.refreshing }
     Task { await organizer.refresh() }
-    spin { !organizer.refreshing && organizer.screen.status.title == "Revisar" }
-    try check("An origin that fails to refresh says so per origin without stopping the rest", organizer.screen.status.title == "Revisar"
+    spin { !organizer.refreshing && organizer.screen.barNotice == .error("Todoist: 1 error") }
+    try check("An origin that fails to refresh says so in the bar's notice and per origin without stopping the rest",
+        organizer.screen.barNotice == .error("Todoist: 1 error") && organizer.screen.notice.title == "Todoist: 1 error · Ver" && !organizer.screen.notice.isHidden
         && organizer.screen.detail.contains("Todoist: no se pudo actualizar") && organizer.screen.detail.contains("Notion: sin configurar"))
     organizer.stop()
 }

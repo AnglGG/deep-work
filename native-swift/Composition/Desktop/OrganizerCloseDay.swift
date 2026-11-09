@@ -13,9 +13,9 @@ struct CloseDay: Codable, Equatable {
     /// Configured time in minutes after midnight; earlier than the schedule start means after midnight.
     var minutes = 20 * 60
 
-    /// The close is offered: the notch notice while pending, a dot in the bar while pending or folded.
+    /// The close is offered: the notch notice while pending, the dot on Claude's «Cerrar el día» chip while pending or folded.
     var open: Bool { status == .pending || status == .folded }
-    /// ⌘K still offers it after «Saltar hoy», until it expires.
+    /// ⌘K still offers it (a `skipped` close from an older version too), until it expires.
     var available: Bool { open || status == .skipped }
 
     static func closingDay(at now: Date, calendar: Calendar) -> Date {
@@ -87,17 +87,6 @@ extension DesktopOrganizer {
 
     /// «Más tarde» on the notch: the notice goes away and the bar keeps its dot until the close expires.
     func foldCloseDay() { if state.closeDay.status == .pending { setCloseDay(.folded) } }
-
-    /// «Saltar hoy», with undo.
-    func skipCloseDay() {
-        let previous = state.closeDay.status, day = state.closeDay.day
-        guard state.closeDay.open else { return }
-        setCloseDay(.skipped)
-        shell?.offerUndo("Cierre de hoy saltado.") { [weak self] in
-            guard let self, state.closeDay.day == day, state.closeDay.status == .skipped else { return }
-            setCloseDay(previous)
-        }
-    }
 
     func setCloseDay(_ status: CloseDay.Status) {
         state.closeDay.status = status; saveState(); presentCloseDay()

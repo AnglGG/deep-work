@@ -31,11 +31,13 @@ import PlannerUI
     func blocks() -> [CalendarEvent] { fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) != nil } }
     func saved() -> [String: ProposalItemResult]? { if case let .saved(results) = composer.proposals.saving { results } else { nil } }
 
-    screen.talk.handler()
-    try check("«Hablar con la IA» opens the AI panel in the same window (closed by the panel's own «Ocultar IA»)", screen.aiOpen
-        && !screen.aiPanel.isHidden && composer.superview === screen.aiPanel && screen.column.aiMode)
-    screen.talk.handler()
-    try check("The bar button never closes the open panel", screen.aiOpen)
+    screen.claude.handler()
+    try check("The bar's Claude button opens the panel in the same window, pressed", screen.aiOpen
+        && !screen.aiPanel.isHidden && composer.superview === screen.aiPanel && screen.column.aiMode && screen.claude.selected)
+    screen.claude.handler()
+    try check("The Claude button closes the open panel again", !screen.aiOpen && screen.aiPanel.isHidden && !screen.claude.selected)
+    fixture.app.shell.onCommandJ?()
+    try check("⌘J toggles the Claude panel", screen.aiOpen)
 
     ai.answer(reply, tokens: ["Te ", "propongo"], hold: true)
     composer.onChooseFlow(.organizeTomorrow)
@@ -54,8 +56,8 @@ import PlannerUI
     try check("Ticked changes with a time show as dashed proposals in the planner", screen.planner.state.items
         .contains { $0.id == "proposal:i1" && $0.kind == .proposal && $0.taskID == t4 })
 
-    try check("With the AI open the bar offers «Ocultar IA» instead of the view selector, status and «Hablar con la IA»",
-              !screen.hide.isHidden && screen.talk.isHidden && screen.segments.isHidden && screen.status.isHidden && !screen.today.isHidden
+    try check("With Claude open the bar keeps the view switch, the theme and the pressed Claude button",
+              !screen.segments.isHidden && !screen.theme.isHidden && screen.claude.selected && !screen.today.isHidden
                 && organizer.mode == .day && organizer.anchor > fixture.today && screen.column.tab == .tomorrow)
     for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
         let url = root.appendingPathComponent("organizer-ai-\(name).png")
@@ -146,8 +148,8 @@ import PlannerUI
         && ai.turns.last?.2.last?.text == "¿Cuándo rindo más?" && !(ai.turns.last?.1.periods ?? []).isEmpty)
 
     composer.onHide(); screen.layoutSubtreeIfNeeded()
-    try check("«Ocultar IA» closes the panel and gives the planner back with the range it had", !screen.aiOpen && screen.aiPanel.isHidden
-        && !screen.planner.isHidden && organizer.mode == .threeDays && screen.talk.title == "Hablar con la IA" && !screen.talk.isHidden)
+    try check("Closing Claude gives the planner back with the range it had", !screen.aiOpen && screen.aiPanel.isHidden
+        && !screen.planner.isHidden && organizer.mode == .threeDays && screen.claude.title == "Claude" && !screen.claude.selected)
 
     // A delayed origin rejection restores Google; a failed restore remains undoable without duplicates.
     let delayed = try OrganizerFixture(root.appendingPathComponent("delayed-day"))
@@ -181,7 +183,7 @@ import PlannerUI
     let missing = AssistantFake(unavailable: .tokenMissing)
     let other = try OrganizerFixture(root.appendingPathComponent("unavailable"), assistant: missing)
     _ = try other.start()
-    other.organizer.screen.talk.handler()
+    other.organizer.screen.claude.handler()
     try check("Without the Claude Code token the panel says why and sends nothing", spin { other.organizer.composer.phase == .unavailable(AssistantUnavailable.tokenMissing.message) }
         && { other.organizer.composer.onChooseFlow(.organizeTomorrow); return spin(timeout: 0.3) { false } || missing.turns.isEmpty }())
     try check("AI fixtures stay hidden", !fixture.window.window.isVisible && !other.window.window.isVisible && !NSApp.isActive)

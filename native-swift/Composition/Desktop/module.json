@@ -33,7 +33,8 @@
     "DeepWorkMCP",
     "TasksAdapter",
     "ActivityAdapter",
-    "AssistantAdapter"
+    "AssistantAdapter",
+    "MotionSystem"
   ],
   "frameworks": [
     "Foundation",

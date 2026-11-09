@@ -51,6 +51,8 @@ public final class ShellHost: NSObject, ShellOutput {
     public var objective: () -> String = { "" }
     /// ⌘K, when a content offers a command panel (the organizer's capture). nil leaves the key unhandled.
     public var onCommandK: (() -> Void)?
+    /// ⌘J, when a content has its own panel to toggle (the organizer's Claude). nil keeps the agenda.
+    public var onCommandJ: (() -> Void)?
     /// Title of the menu item that opens `slots.calendarSettings`.
     public var settingsTitle = "Calendario…"
     /// The host notice shown in the notch while no session is open (close the day), if any.

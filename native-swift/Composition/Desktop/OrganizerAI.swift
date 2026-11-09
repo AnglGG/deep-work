@@ -35,15 +35,13 @@ extension DesktopOrganizer {
             composer.proposals.show(nil, context: context, places: places); closeDayAnswered(); render()
         }
         screen.aiPanel.addSubview(composer)
-        screen.onHide = { [weak self] in self?.setAIOpen(false) }
-        // The panel closes with its own «Ocultar IA»; the bar button only opens it, or closes the day while offered.
-        screen.onTalk = { [weak self] in
-            guard let self else { return }
-            if state.closeDay.open { openCloseDay() } else { setAIOpen(true) }
-        }
+        // The bar's Claude button and ⌘J open and close the panel.
+        screen.onClaude = { [weak self] in self?.toggleClaude() }
         screen.planner.onReplan = { [weak self] in self?.openFlow(.replan) }
         screen.planner.onAskHistory = { [weak self] text in self?.openFlow(.question, ask: text) }
     }
+
+    func toggleClaude() { setAIOpen(!screen.aiOpen) }
 
     func setAIOpen(_ open: Bool) {
         screen.aiOpen = open
@@ -64,8 +62,7 @@ extension DesktopOrganizer {
     /// today otherwise) and the column the matching tab; the Cierre puts the conversation in the middle. Hiding the
     /// AI gives back the range that was on screen.
     func focusPlanner(on flow: AssistantFlow?) {
-        screen.closing = screen.aiOpen && flow == .closeDay
-        composer.layoutStyle = screen.closing ? .centered : .aside
+        composer.layoutStyle = .aside
         composer.stamp = screen.aiOpen ? conversationStamp(flow) : nil
         composer.suggestions = flow == .closeDay ? historySuggestions() : []
         guard screen.aiOpen else {

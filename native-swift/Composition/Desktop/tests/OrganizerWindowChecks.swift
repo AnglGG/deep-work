@@ -38,7 +38,8 @@ import TasksDomain
         && (column.listing.sections.first?.title ?? "").hasPrefix("Atrasadas") && column.listing.sections.first?.items.map(\.title) == ["Revisar presupuesto"])
     try check("Day capacity counts today's estimates against free time", column.context.capacities[.today]?.committedMinutes == 180 && (column.context.capacities[.today]?.freeMinutes ?? 0) > 0)
     let detail = fixture.organizer.screen.detail
-    try check("«Al día» status with detail per origin and Notion off", fixture.organizer.screen.status.title == "Al día"
+    try check("No notice while everything is current; the detail lists each origin and Notion off", fixture.organizer.screen.barNotice == nil
+        && fixture.organizer.screen.notice.isHidden
         && detail.contains("Todoist: al día") && detail.contains("Notion: sin configurar") && detail.contains("Google Calendar:"))
     fixture.organizer.mode = .week; fixture.organizer.render()
     let review = fixture.organizer.screen.planner.state.review
@@ -50,18 +51,16 @@ import TasksDomain
     try check("The bar names the visible range and «3 días» is the default view", fixture.organizer.screen.segments.mode == .threeDays
         && fixture.organizer.screen.title.text == fixture.organizer.screen.planner.rangeTitle && !fixture.organizer.screen.planner.showsToolbar)
 
-    fixture.organizer.screen.detailOpen = true
     for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
         let url = root.appendingPathComponent("organizer-\(name).png")
         try fixture.render(size, to: url)
         let screen = fixture.organizer.screen
-        let bar = [screen.today, screen.previous, screen.next, screen.segments, screen.status, screen.search, screen.talk] as [NSView]
+        let bar = [screen.today, screen.previous, screen.next, screen.segments, screen.theme, screen.claude] as [NSView]
         try check("Organizer \(name) lays out the 52 px bar, the 320 px column and the planner inside the window",
             screen.column.frame.width == 320 && screen.column.frame.maxX <= screen.planner.frame.minX && screen.planner.frame.maxX <= screen.bounds.width
             && bar.allSatisfy { !$0.isHidden && $0.frame.minY >= 0 && $0.frame.maxY <= 52 && $0.frame.maxX <= screen.bounds.width }
             && screen.title.frame.maxX <= screen.segments.frame.minX && screen.column.frame.minY == 53
             && FileManager.default.fileExists(atPath: url.path))
     }
-    fixture.organizer.screen.detailOpen = false
     try check("Organizer fixture stays hidden", !fixture.window.window.isVisible && !NSApp.isActive)
 }
