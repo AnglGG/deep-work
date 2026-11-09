@@ -29,6 +29,11 @@ func composerChecks(_ checks: Checks) throws {
                         && composer.header.compose.accessibilityLabel() == "Nueva conversación" && composer.header.frame.height == 44)
 
     composer.begin(flow: .chat, context: context(.chat), places: places)
+    composer.window?.layoutIfNeeded()
+    let action = composer.inputBox.action
+    try checks.expect("«Enviar» sits inside the field, at its right edge, after the panel rebuilds",
+                      action.map { composer.inputBox.bounds.contains($0.frame) && $0.frame.maxX == composer.inputBox.bounds.width - 11
+                        && composer.field.frame.maxX < $0.frame.minX } == true)
     try checks.expect("the free chat waits for Ángel's words with the empty state", sent.isEmpty && composer.canSend && composer.showsEmpty
                         && (composer.field.placeholderAttributedString?.string ?? "") == "Pregúntale lo que quieras")
     composer.buttons["starter:2"]!.performClick(nil)

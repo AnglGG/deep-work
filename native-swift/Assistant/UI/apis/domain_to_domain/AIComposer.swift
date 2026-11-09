@@ -91,7 +91,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private(set) var buttons: [String: AssistantButton] = [:]
     let scroll = NSScrollView()
     private let document = FlippedView()
-    private let inputBox = InputBox()
+    let inputBox = InputBox()
     private let footer = FooterLine()
     private var chips: WrapRow?
     private var disclosure: NSView?
@@ -565,7 +565,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 /// padding 10 10 10 14.
 final class InputBox: FlippedView {
     static let height: CGFloat = 46
-    weak var action: AssistantButton?
+    /// A new action (Enviar ↔ Cancelar) is placed on the next layout pass.
+    weak var action: AssistantButton? { didSet { needsLayout = true } }
     override init(frame: NSRect) { super.init(frame: frame) }
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
