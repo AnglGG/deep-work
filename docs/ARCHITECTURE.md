@@ -125,6 +125,18 @@ y el Deshacer de un movimiento previo siguen perteneciendo a CalendarDomain.
 
 `DesktopOrganizer` (Composition/Desktop) compone una sola ventana: columna de
 tareas, PlannerView como protagonista y panel de IA que se cierra con «Ocultar IA».
+Una pantalla y una IA (09/11/2026): `ShellHost.singleScreen` hace que el organizador
+(hueco de Calendario) llene la ventana; Shell oculta las pestañas Sesión, Historial y
+Calendario, el mini temporizador, Música/Sonido (menús y acciones de sonido incluidos)
+y el panel de sesión de ⌥+▶. ▶ arranca la cuenta atrás y el notch hace Pausar,
+Descanso y Terminar. Los avisos son un toast. El organizador es siempre claro (aqua).
+Las sesiones, el ledger, el motor y los datos de historial no cambian. `OrganizerScreen`
+es dueño de la barra (Ir a hoy, ‹ ›, título, Día/3 días/Semana, estado de sincronización,
+Buscar o crear ⌘K, Hablar con la IA / Cerrar el día / Ocultar IA / Saltar hoy) y de la
+disposición: normal, aside de 420 px o Cierre (planificador de 380 px y conversación
+centrada de 640 px). Sus colores viven en `OrganizerStyle`. `OrganizerLookChecks` rehace
+las maquetas aprobadas con contenido de ejemplo solo de prueba; la app sin orígenes
+muestra la disposición vacía y «Conecta Todoist en Ajustes».
 Dueños: TaskSyncEngine posee caché, escrituras y deshacer de tareas (refresco cada
 60 s y al volver al primer plano); CalendarDomain los bloques; RoutinesDomain las
 rutinas; AssistantDomain valida propuestas (la IA nunca borra ni archiva). El

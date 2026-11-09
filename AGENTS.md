@@ -23,7 +23,10 @@ El selector distingue implementación interna/test-only, contratos y consumidore
 shared/tooling/desconocidos amplían conservadoramente. Agrupar no fusiona targets
 ni permite despliegue parcial de macOS. tests.dependencies no crea aristas producto.
 Organizador (Composition/Desktop, `DesktopOrganizer` + `Organizer*.swift`): una
-ventana con columna de tareas (TaskSyncEngine), PlannerView y panel de IA;
+pantalla y una IA. `OrganizerScreen` (barra de 52 px, columna 320, PlannerView,
+aside de IA 420 o Cierre centrado) llena la ventana con `ShellHost.singleScreen`:
+sin pestañas Sesión/Historial/Calendario, sin Música ni panel de sesión (⌥+▶);
+el notch lleva el temporizador. Siempre claro. Ledger, motor e historial siguen.
 OrganizerTasks/Plan/AI/Capture/CloseDay/MCP/SettingsView son sus partes.
 Servicios reales solo en `OrganizerProduction` (desde DesktopProduction):
 llavero vía TaskCredentials, `~/.config/deep-work/organizer.json`
