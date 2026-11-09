@@ -69,14 +69,23 @@ func interactionChecks(_ checks:Checks)throws{
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:moved.midX,y:bottom+30)))
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:moved.midX,y:bottom+30)))
     try checks.check("resize from the bottom edge",changed.count==2 && changed[1].1==at(19) && changed[1].2==at(21))
+    let grown=grid.itemViews["design"]!.frame,top=grown.minY+2
+    try checks.check("both edges of an own block offer resizing",grid.edge(at:NSPoint(x:grown.midX,y:top))==true
+        && grid.edge(at:NSPoint(x:grown.midX,y:grown.maxY-2))==false && grid.edge(at:NSPoint(x:grown.midX,y:grown.midY))==nil)
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,NSPoint(x:grown.midX,y:top)))
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:grown.midX,y:top-30)))
+    try checks.check("resizing from the top shows the new start at once",grid.itemViews["design"]!.frame.minY<grown.minY-20
+        && abs(grid.itemViews["design"]!.frame.maxY-grown.maxY)<0.5)
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:grown.midX,y:top-30)))
+    try checks.check("resize from the top edge moves only the start",changed.count==3 && changed[2].1==at(18.5) && changed[2].2==at(21))
     grid.mouseDown(with:mouse(.leftMouseDown,grid,center("tutor")))
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+120)))
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+120)))
-    try checks.check("foreign event is read-only",changed.count==2 && grid.itemViews["tutor"]!.frame.minY==grid.geometry.y(hour:15)+1)
+    try checks.check("foreign event is read-only",changed.count==3 && grid.itemViews["tutor"]!.frame.minY==grid.geometry.y(hour:15)+1)
     grid.mouseDown(with:mouse(.leftMouseDown,grid,center("proposal")))
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+120)))
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+120)))
-    try checks.check("proposals and sessions are not dragged",changed.count==2)
+    try checks.check("proposals and sessions are not dragged",changed.count==3)
 
     // Drop a task from the tasks column.
     let pasteboard=NSPasteboard(name:NSPasteboard.Name("planner-drop-\(ProcessInfo.processInfo.processIdentifier)"))

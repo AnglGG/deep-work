@@ -235,7 +235,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
     enum Gesture {
         case create(day: Int, from: Date, to: Date)
         case move(id: String, grab: TimeInterval, start: Date, end: Date)
-        case resize(id: String, start: Date, end: Date)
+        /// `top`: the start moves (the block grows or shrinks upwards); otherwise the end does.
+        case resize(id: String, start: Date, end: Date, top: Bool)
     }
     var state: PlannerState
     var palette: PlannerPalette { didSet { itemViews.values.forEach { $0.palette = palette }; needsDisplay = true; overlay.needsDisplay = true } }
@@ -294,7 +295,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         if case let .move(id, _, start, end)? = gesture, let index = items.firstIndex(where: { $0.id == id }) {
             items[index].start = start; items[index].end = end; items[index].subtitle = clock(start, end)
         }
-        if case let .resize(id, start, end)? = gesture, let index = items.firstIndex(where: { $0.id == id }) {
+        if case let .resize(id, start, end, _)? = gesture, let index = items.firstIndex(where: { $0.id == id }) {
             items[index].start = start; items[index].end = end
             items[index].subtitle = clock(start, end) + PlannerText.separator + PlannerText.duration(Int(end.timeIntervalSince(start) / 60))
         }
@@ -347,6 +348,17 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         hover(at: point); pointerTime = geometry.time(at: point)?.date
+        (edge(at: point) != nil ? NSCursor.resizeUpDown : NSCursor.arrow).set()
+    }
+
+    /// The edge of an own block under the pointer: true for the top, false for the bottom. A short block keeps only
+    /// its bottom edge, so it can still be grabbed to move.
+    func edge(at point: NSPoint) -> Bool? {
+        guard let hit = placement(at: point) ?? placement(at: NSPoint(x: point.x, y: point.y - 2)),
+              hit.item.editable, [.block, .event, .routine].contains(hit.item.kind) else { return nil }
+        if point.y >= hit.frame.maxY - 6 && point.y <= hit.frame.maxY + 2 { return false }
+        if hit.frame.height >= 24, point.y >= hit.frame.minY - 2 && point.y <= hit.frame.minY + 6 { return true }
+        return nil
     }
     override func mouseExited(with event: NSEvent) { hover(at: nil) }
 
@@ -367,7 +379,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
             let item = hit.item
             if item.kind == .block || item.kind == .event { pressedID = item.id }
             guard item.editable, [.block, .event, .routine].contains(item.kind) else { gesture = nil; return }
-            if point.y >= hit.frame.maxY - 6 && point.y <= hit.frame.maxY + 2 { gesture = .resize(id: item.id, start: item.start, end: item.end) }
+            if let top = edge(at: point) { gesture = .resize(id: item.id, start: item.start, end: item.end, top: top) }
             else {
                 gesture = .move(id: item.id, grab: geometry.snap(day: hit.day, y: point.y).timeIntervalSince(item.start), start: item.start, end: item.end)
                 copying = event.modifierFlags.contains(.option) && item.kind != .routine
@@ -395,10 +407,15 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
             var newStart = slot.date.addingTimeInterval(-grab)
             newStart = max(geometry.days[slot.day], min(newStart, geometry.dayEnd(slot.day).addingTimeInterval(-duration)))
             gesture = .move(id: id, grab: grab, start: newStart, end: newStart.addingTimeInterval(duration)); relayout()
-        case let .resize(id, start, _)?:
+        case let .resize(id, start, end, top)?:
             guard let day = geometry.dayIndex(start) else { return }
-            let minimum = start.addingTimeInterval(TimeInterval(PlannerGeometry.snapMinutes * 60))
-            gesture = .resize(id: id, start: start, end: min(geometry.dayEnd(day), max(minimum, geometry.snap(day: day, y: point.y)))); relayout()
+            let step = TimeInterval(PlannerGeometry.snapMinutes * 60)
+            if top {
+                gesture = .resize(id: id, start: max(geometry.days[day], min(end.addingTimeInterval(-step), geometry.snap(day: day, y: point.y))), end: end, top: true)
+            } else {
+                gesture = .resize(id: id, start: start, end: min(geometry.dayEnd(day), max(start.addingTimeInterval(step), geometry.snap(day: day, y: point.y))), top: false)
+            }
+            relayout()
         case nil: break
         }
     }
@@ -411,7 +428,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         case let .create(_, from, to):
             let start = min(from, to), end = max(from, to)
             if end.timeIntervalSince(start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) { beginDraft(start, end) }
-        case let .move(id, _, start, end), let .resize(id, start, end):
+        case let .move(id, _, start, end), let .resize(id, start, end, _):
             guard let index = state.items.firstIndex(where: { $0.id == id }), state.items[index].start != start || state.items[index].end != end else { return }
             select(id)
             if copy { onCopyMove(id, start, end); return }
