@@ -55,8 +55,10 @@ public final class NotionSource: TaskSource {
         self.fullReadInterval = fullReadInterval; self.now = now
     }
 
+    /// Every task of this workspace, also from a database no longer in organizer.json: the next full read then
+    /// drops those, instead of keeping them beside the board that replaced it.
     public func handles(_ origin: TaskOrigin) -> Bool {
-        if case let .notion(workspace, database) = origin { workspace == self.workspace && mapping(database) != nil } else { false }
+        if case let .notion(workspace, _) = origin { workspace == self.workspace } else { false }
     }
 
     public func pull(cursor: String?) async throws -> TaskPull {

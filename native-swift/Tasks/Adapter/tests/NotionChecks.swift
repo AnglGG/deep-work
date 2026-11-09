@@ -40,6 +40,8 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("Configured someday status surfaces as the bucket label", first.items.first { $0.originID == "p2" }!.labels == [TaskLabels.someday])
     try checks.check("Notion requests carry the documented version header and no filter on a full read",
                      transport.requests[0].value(forHTTPHeaderField: "Notion-Version") == "2022-06-28" && transport.requests[0].json["filter"] == nil)
+    try checks.check("A database removed from organizer.json still belongs to its workspace, so a full read drops its tasks",
+                     source.handles(.notion(workspace: "personal", database: "old-board")) && !source.handles(.notion(workspace: "cutmax", database: "db-1")))
     let second = try await source.pull(cursor: first.cursor)
     let filter = transport.requests[1].json["filter"] as? [String: Any]
     try checks.check("Incremental read filters by last_edited_time from the cursor",
