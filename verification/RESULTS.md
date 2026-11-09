@@ -6900,3 +6900,11 @@ Rama screen-time-distractions (base f6ad313), commits 71b6bda, 93e89e5, e0cad60,
 - Puerta de entrega final `check.sh --review build/reviews/screen-time-distractions-2.json`: deliveryReady true
   (run 20261109-212245-941155-ee9ca5d2; ejecutó unit 243 y swift-session-features 463 —el dial pasó—, reutilizó el resto).
   Fin 2026-11-09T21:25Z; duración total ~1 h 47 min (implementación y pruebas solapadas, no sumables).
+
+## Plan del día instantáneo, arrastrar propuestas e integración de tiempo de pantalla — 10/11/2026
+
+Rama `motion-premium`: `de8ec77`, `00d7858` y `e20a689` (plan local de «Planificar mi día» en `DayPlan.swift`, validado con `ProposalParser.validate`; bloques propuestos arrastrables en el calendario con `Proposal.moving`), y el merge sin conflictos `585bf22` de `screen-time-distractions`. Sol (gpt-6.1-sol), 3 rondas: S1 (horas interiores del hueco para lo profundo) y S2 (descanso entre bloques largos) corregidos; r3 APPROVE.
+
+Medido con el banco de personas (fixture de 6 tareas): primera respuesta del plan en 55 ms (antes, con Claude, 10–24 s hasta la primera palabra); caben 5 de 6 tareas. Los cambios pedidos después siguen yendo a Claude.
+
+Puerta por impacto: `--quick` 2515 checks en verde; revisión `build/reviews/morgen-local-plan-screen-time-merge.json`; `check.sh` run `20261109-232457-173774-aed701be`, 2118 checks, **deliveryReady:true**. Intermitente: `swift-shell` «Same notch destination never restarts a live animation» falló 1 vez con carga en `--prepare` y pasó 5/5 por separado (ya señalado en la rama de tiempo de pantalla). Instalado `20261109T233640Z-e8dc90f2` con `swap.py` (firma válida, estado intacto). Sin push.
