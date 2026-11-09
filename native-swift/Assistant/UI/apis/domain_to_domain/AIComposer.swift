@@ -146,7 +146,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             archive.insert(AIConversation(id: archived, flow: current, messages: messages), at: 0)
         }
         self.flow = flow; self.context = context; self.places = places
-        messages = []; draft = ""; notice = nil; proposalAnchor = nil; trailing = ""; followUpDismissed = false
+        messages = []; draft = ""; notice = nil; proposalAnchor = nil; trailing = ""; followUpDismissed = false; quotes = []
         if case .unavailable = phase {} else { phase = .idle }
         proposals.show(nil, context: context, places: places)
         applyPlaceholder()
@@ -376,7 +376,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     }
 
     /// Claude's words: the «Ha mirado …» line, then the reply as one selectable text with «Copiar» and «Citar».
-    private func reply(_ text: String, last: Bool) -> [NSView] {
+    private func reply(_ text: String, whole: String? = nil, last: Bool) -> [NSView] {
         let width = columnWidth
         let (looked, body) = Self.looked(text)
         let lead: [NSView] = looked.map { [ToolLine($0, width: width)] } ?? []
@@ -384,6 +384,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard !value.isEmpty else { return lead }
         let view = ReplyView(value, style: replyStyle, width: width) { [weak self] in self?.quote($0) }
         wire(view.body); view.pinned = last
+        // Shown split around a list, the reply still copies and quotes whole.
+        if let whole { view.whole = MessageMarkdown.render(Self.looked(whole).body.trimmingCharacters(in: .whitespacesAndNewlines), replyStyle).string }
         return lead + [view]
     }
 
@@ -472,7 +474,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
                 text = String(text.dropLast(trailing.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             }
             let last = phase == .idle && index == messages.count - 1
-            items += message.role == .user ? [bubble(text)] : reply(text, last: last)
+            items += message.role == .user ? [bubble(text)] : reply(text, whole: text == message.text ? nil : message.text, last: last)
         }
         if showsList, proposalAnchor! >= messages.count { addList() }
         if phase == .streaming {
@@ -524,8 +526,9 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     /// The reply as it streams: the same text and lists it will keep, still without actions.
     private func draftView(_ body: String) -> MessageText {
+        // Replaced on every token: it becomes selectable once the reply is complete.
         let view = MessageText(MessageMarkdown.render(body.trimmingCharacters(in: .whitespacesAndNewlines), replyStyle), width: columnWidth)
-        wire(view); return view
+        view.isSelectable = false; return view
     }
 
     private func updateDraft() {

@@ -75,9 +75,10 @@ func composerChecks(_ checks: Checks) throws {
     composer.finish(AssistantReply(text: "- Es la más urgente\n- Cabe en **una hora**", proposal: nil))
     let listReply = composer.scroll.documentView!.subviews.compactMap { $0 as? ReplyView }.last!
     try checks.expect("lists and bold read as text, without their marks", listReply.body.string == "•\tEs la más urgente\n•\tCabe en una hora" && listReply.pinned)
+    composer.quote("de la anterior")
     composer.begin(flow: .chat, context: context(.chat), places: places)
     try checks.expect("a new conversation puts the last one in «Conversaciones anteriores»",
-                      composer.archive.count == 1 && composer.archive[0].title == "¿Qué hago ahora?" && composer.messages.isEmpty
+                      composer.quotes.isEmpty && composer.archive.count == 1 && composer.archive[0].title == "¿Qué hago ahora?" && composer.messages.isEmpty
                         && composer.historyMenu().items.map(\.title) == ["¿Qué hago ahora?"])
     let menu = composer.historyMenu()
     composer.reopen(menu.items[0])
@@ -123,6 +124,7 @@ func composerChecks(_ checks: Checks) throws {
     let blocks = composer.scroll.documentView!.subviews
     let listIndex = blocks.firstIndex { $0 === composer.proposals }, trailing = blocks.firstIndex { ($0 as? MessageText)?.string == "Así cabe todo." }
     let before = blocks.firstIndex { ($0 as? ReplyView)?.text == "Te propongo esto." }
+    try checks.expect("a reply split around its list still quotes whole", (blocks[before!] as? ReplyView).map { $0.whole?.hasPrefix("Te propongo esto.") == true && $0.whole?.hasSuffix("Así cabe todo.") == true } == true)
     try checks.expect("what the AI writes after the proposal goes under the list", after.after == "Así cabe todo."
                       && before != nil && listIndex != nil && trailing != nil && before! < listIndex! && trailing! > listIndex!)
     try checks.expect("the next turn still sends the whole reply", composer.messages.last?.text == after.text && after.text.hasSuffix("Así cabe todo."))

@@ -205,6 +205,8 @@ final class ReplyView: FlippedView {
     let quoteButton: MessageAction
     private let actions = FlippedView()
     var pinned = false { didSet { updateActions() } }
+    /// The whole reply when part of it is shown elsewhere (under a list): what «Copiar» and «Citar» take.
+    var whole: String?
     private var hovering = false { didSet { updateActions() } }
 
     init(_ text: String, style: MessageMarkdown.Style, width: CGFloat, onQuote: @escaping (String) -> Void) {
@@ -223,7 +225,7 @@ final class ReplyView: FlippedView {
         addSubview(actions)
         copyButton.handler = { [weak self] in
             guard let self else { return }
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(body.string, forType: .string)
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(whole ?? body.string, forType: .string)
             copyButton.retitle("Copiado")
             quoteButton.frame.origin.x = copyButton.frame.maxX + 2
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
@@ -234,7 +236,7 @@ final class ReplyView: FlippedView {
         quoteButton.handler = { [weak self] in
             guard let self else { return }
             let selection = body.selectedText
-            onQuote(selection.isEmpty ? body.string : selection)
+            onQuote(selection.isEmpty ? whole ?? body.string : selection)
         }
         updateActions()
     }
