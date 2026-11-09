@@ -2,7 +2,7 @@ import AppKit
 @testable import DesktopComposition
 import TasksDomain
 import TasksUI
-import PlannerUI
+@testable import PlannerUI
 import AssistantDomain
 import AssistantUI
 
@@ -184,9 +184,10 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         screen.syncBar()
     }
 
-    func render(_ url: URL, scrollTo hour: Double = 7.5) throws {
+    /// `scrollTo` nil keeps the planner where a day opens (four hours before now).
+    func render(_ url: URL, scrollTo hour: Double? = 7.5) throws {
         screen.layoutSubtreeIfNeeded()
-        planner.scroll(toHour: hour)
+        if let hour { planner.scroll(toHour: hour) } else { planner.scrollToOpening() }
         screen.layoutSubtreeIfNeeded(); screen.displayIfNeeded()
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2880, pixelsHigh: 1800, bitsPerSample: 8, samplesPerPixel: 4,
                                       hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -214,6 +215,26 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         try check("look hoy: three days, no notice, theme and closed Claude buttons", view.screen.segments.mode == .threeDays
                   && view.screen.notice.isHidden && !view.screen.theme.isHidden && !view.screen.claude.selected && !view.screen.aiOpen)
         try check("look hoy: hidden window", !view.window.isVisible)
+    }
+
+    // Calendario24h: one day from 0:00 to 24:00; it opens with 8:00 on top (12:40 − 4 h) and scrolls down to a 23:00–23:59 block.
+    do {
+        let items = mainDays().filter { $0.start < look(0, day: 1) } + [
+            block("b-redes", "Leer el tema 6 · Redes", 21.5, 22.5, sub: "Universidad · 1 h"),
+            event("b-backup", "Copia de seguridad", 23, 23 + 59 / 60.0, sub: "Servidor HP · 23:00 – 23:59"),
+        ]
+        let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: items, calendar: lookCalendar))
+        view.column.update(items: todayTasks + inboxTasks, today: lookToday,
+                           context: TaskColumnContext(activeID: "p3", capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+        view.screen.segments.mode = .day
+        view.screen.syncBar()
+        try view.render(root.appendingPathComponent("calendario-24h-abre.png"), scrollTo: nil)
+        let clip = view.planner.scroll.contentView.bounds, grid = view.planner.grid.frame
+        try check("look calendario-24h: opens with 8:00 on top", abs(clip.minY - (view.planner.grid.geometry.y(hour: 8) - 12)) < 1)
+        try view.render(root.appendingPathComponent("calendario-24h-final.png"), scrollTo: 24)
+        let end = view.planner.scroll.contentView.bounds
+        try check("look calendario-24h: scrolled to the end the 23:00–23:59 block fits whole", abs(end.maxY - grid.height) < 1
+                  && view.planner.grid.geometry.y(look(23 + 59 / 60.0), day: 0) < end.maxY)
     }
 
     // ClaudeVacio: three days, the panel open with nothing said yet (spark, «Pregúntale lo que quieras», chips).

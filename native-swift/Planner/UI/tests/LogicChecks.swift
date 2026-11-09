@@ -53,10 +53,19 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("iPhone without session hatches with no fill",placed["paper"]!.fills.isEmpty && placed["paper"]!.hatches.count==1)
     try checks.check("a done routine is filled",placed["gym"]!.fills.count==1 && placed["meditate"]!.fills.isEmpty)
     try checks.check("unplanned session is a fill without outline, full column",placed["call"]!.fills.isEmpty && placed["call"]!.frame.minX==geometry.columnX(0)+5 && placed["call"]!.frame.width==geometry.columnWidth-9)
-    try checks.check("the day widens to its items' hours",geometry.firstHour==7 && geometry.lastHour==21 && geometry.height==12+14*h+14)
+    try checks.check("the day runs 00:00 to 24:00 whatever it holds",geometry.firstHour==0 && geometry.lastHour==24 && geometry.height==12+24*h+14)
+    var early=state(.day);early.now=at(3)
+    var past=state(.day);past.anchor=at(0,day:-1)
+    var later=state(.day,items:weekItems().filter{$0.kind != .routine});later.anchor=at(0,day:1)
+    try checks.check("today opens four hours before now, never before 0:00",PlannerGeometry.openingHour(state(.day))==9 &&
+        PlannerGeometry.openingHour({var s=state(.day);s.now=at(12+40/60.0);return s}())==8 && PlannerGeometry.openingHour(early)==0)
+    try checks.check("another day opens at its first block, or 8:00",PlannerGeometry.openingHour(later)==9 && PlannerGeometry.openingHour(past)==8)
     let late=PlannerItem(id:"late",kind:.block,title:"Repaso",start:at(19),end:at(20),depth:.deep,editable:true,
         session:span(19,21.5),realMinutes:150,taskID:"todoist:9",source:"Todoist",project:"Universidad")
-    try checks.check("real work past the planned box widens the day",PlannerGeometry(state:state(.day,items:[late]),width:900).lastHour==22)
+    try checks.check("real work late in the day keeps the 24 h range",PlannerGeometry(state:state(.day,items:[late]),width:900).lastHour==24)
+    let night=PlannerGeometry(state:state(.day,items:[]),width:900)
+    try checks.check("a block can start at 2:00 or 23:00",night.snap(day:0,y:night.y(hour:2))==at(2) && night.snap(day:0,y:night.y(hour:23))==at(23) &&
+        night.y(at(23+59/60.0),day:0)<night.height-14)
     let week=PlannerGeometry(state:state(.week),width:900).placements(state(.week).items,mode:.week)
     try checks.check("week paints no routines",!week.contains{$0.item.kind == .routine} && week.contains{$0.item.id=="b3"} && Set(week.map(\.day))==Set(0..<7))
     let narrowWeek=Dictionary(uniqueKeysWithValues:PlannerGeometry(state:state(.week),width:660).placements(state(.week).items,mode:.week).filter{$0.day==0}.map{($0.item.id,$0)})

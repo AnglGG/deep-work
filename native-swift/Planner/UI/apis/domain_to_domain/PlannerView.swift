@@ -63,9 +63,12 @@ public final class PlannerView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var pendingOpening = false
     public func update(_ state: PlannerState) { apply(state, scrollToNow: false) }
     /// «Sábado, 8 de noviembre» (Día, 3 días) or «9 – 15 de noviembre» (Semana), for the window bar.
     public var rangeTitle: String { PlannerDates.rangeTitle(mode: state.mode, anchor: state.anchor, calendar: state.calendar) }
+    /// Back to where the visible day opens (`PlannerGeometry.openingHour`).
+    public func scrollToOpening() { scroll(toHour: PlannerGeometry.openingHour(state)) }
     /// Shows `hour` at the top of the grid.
     public func scroll(toHour hour: Double) {
         let geometry = PlannerGeometry(state: state, width: 0)
@@ -77,6 +80,8 @@ public final class PlannerView: NSView {
 
     private func apply(_ state: PlannerState, scrollToNow: Bool) {
         let modeChanged = state.mode != self.state.mode
+        // Changing day or range goes back to where a day opens.
+        let rangeChanged = modeChanged || state.anchor != self.state.anchor
         self.state = state
         modes.selected = PlannerMode.allCases.firstIndex(of: state.mode) ?? 0
         rangeLabel.stringValue = rangeTitle
@@ -93,12 +98,7 @@ public final class PlannerView: NSView {
         reviewToggle.emphasized = isReviewShown
         needsLayout = true; layoutSubtreeIfNeeded()
         if let review, isReviewShown, modeChanged { Motion.reveal(review, rise: 0) }
-        if scrollToNow {
-            // The day's first hour on top; when the grid is taller than the view, two hours before now.
-            let parts = state.calendar.dateComponents([.hour, .minute], from: state.now)
-            let hour = Double(parts.hour ?? 8) + Double(parts.minute ?? 0) / 60 - 2
-            scroll(toHour: max(Double(PlannerGeometry(state: state, width: 0).firstHour), hour))
-        }
+        if scrollToNow || rangeChanged { pendingOpening = scroll.contentSize.height == 0; scrollToOpening() }
     }
     /// The legend explains the fills, so it shows when a visible day has begun.
     static func showsReal(_ state: PlannerState) -> Bool {
@@ -171,6 +171,8 @@ public final class PlannerView: NSView {
         grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: gridHeight)
         legend.frame = NSRect(x: 0, y: scroll.frame.maxY, width: calendarWidth, height: legendHeight)
         header.columns = grid.geometry
+        // Built before it has a size: the opening scroll waits for the first real viewport.
+        if pendingOpening && viewport > 0 { pendingOpening = false; scrollToOpening() }
     }
     public override func draw(_ dirtyRect: NSRect) { palette.background.setFill(); bounds.fill() }
 }

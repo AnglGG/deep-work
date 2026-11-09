@@ -133,8 +133,8 @@ struct PlannerGeometry {
     static let hourHeight: CGFloat = 60, gutter: CGFloat = 48, snapMinutes = 15, minimumLaneWidth: CGFloat = 64
     /// The grid's padding above the first hour line and below the last one.
     static let topPadding: CGFloat = 12, bottomPadding: CGFloat = 14
-    /// Working hours shown by default; the range widens to whole hours that hold a visible item.
-    static let firstHour = 8, lastHour = 20
+    /// The whole day, 0:00 to 24:00 (Calendario24h); the grid scrolls vertically.
+    static let firstHour = 0, lastHour = 24
     /// Minimum box heights: routines keep room for their check.
     static let minimumHeight: CGFloat = 18, routineMinimumHeight: CGFloat = 26
     let days: [Date], calendar: Calendar, width: CGFloat
@@ -146,20 +146,19 @@ struct PlannerGeometry {
         calendar = state.calendar; self.width = width
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
-        var first = Self.firstHour, last = Self.lastHour
-        for item in Self.visible(state.items, mode: state.mode) {
-            guard let day = days.firstIndex(of: state.calendar.startOfDay(for: item.start)) else { continue }
-            let end = state.calendar.date(byAdding: .day, value: 1, to: days[day])!
-            // Real work and iPhone use can run past the planned box: the range holds them too.
-            let real = [item.session].compactMap { $0 } + item.iPhone
-            let low = real.map(\.start).reduce(item.start, min), high = real.map(\.end).reduce(item.end, max)
-            first = low < days[day] ? 0 : min(first, state.calendar.component(.hour, from: low))
-            if high >= end { last = 24 } else {
-                let parts = state.calendar.dateComponents([.hour, .minute, .second], from: high)
-                last = max(last, (parts.hour ?? 0) + ((parts.minute ?? 0) > 0 || (parts.second ?? 0) > 0 ? 1 : 0))
-            }
+        firstHour = Self.firstHour; lastHour = Self.lastHour
+    }
+    /// Where a day opens (Calendario24h): with today visible, the whole hour 4 h before now (12:40 → 8:00; before
+    /// 4:00, 0:00); otherwise the first visible block's hour, or 8:00.
+    static func openingHour(_ state: PlannerState) -> Double {
+        let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
+        if days.contains(state.calendar.startOfDay(for: state.now)) {
+            return Double(max(0, state.calendar.component(.hour, from: state.now) - 4))
         }
-        firstHour = first; lastHour = max(first + 1, last)
+        let starts = visible(state.items, mode: state.mode).filter { item in
+            item.kind != .session && days.contains(state.calendar.startOfDay(for: item.start))
+        }.map { state.calendar.component(.hour, from: $0.start) }
+        return Double(starts.min() ?? 8)
     }
     static func firstDay(mode: PlannerMode, anchor: Date, calendar: Calendar) -> Date {
         mode == .week ? (calendar.dateInterval(of: .weekOfYear, for: anchor)?.start ?? calendar.startOfDay(for: anchor)) : calendar.startOfDay(for: anchor)

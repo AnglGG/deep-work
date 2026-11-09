@@ -390,7 +390,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
             palette.separator.setFill(); NSRect(x: x, y: top, width: 1, height: bottom - top).fill()
         }
         let labels: [NSAttributedString.Key: Any] = [.font: PlannerText.labelFont, .foregroundColor: palette.muted]
-        for hour in geometry.firstHour...geometry.lastHour {
+        // The 24:00 line has no label.
+        for hour in geometry.firstHour..<geometry.lastHour {
             let text = "\(hour):00" as NSString, width = text.size(withAttributes: labels).width
             text.draw(at: NSPoint(x: PlannerGeometry.gutter - 8 - width, y: geometry.y(hour: Double(hour)) - 7), withAttributes: labels)
         }
