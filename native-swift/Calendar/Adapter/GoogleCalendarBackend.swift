@@ -177,6 +177,7 @@ final class GoogleCalendarBackend: CalendarBackend {
                     throw error
                 }
                 windows[expected.calendarID]?.events.removeAll { $0.eventID == expected.eventID }
+                if startsSeries { windows[value.calendarID] = nil }
             }
         } else {
             let key = [value.calendarID, value.url.isEmpty ? value.title + "|" + value.start + "|" + value.end : value.url].joined(separator: "|")
@@ -302,8 +303,8 @@ final class GoogleCalendarBackend: CalendarBackend {
             next.attendees = fields.attendees.filter { !$0.isSelf }
             let continuation = try save(next, replacing: nil), cut = Self.cut(rules, before: oldStart)
             do { _ = try write("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String) } catch {
-                // A lost answer may hide a cut that did apply; only an uncut series gets the continuation removed.
-                if (try? get(path, [:]))?["recurrence"] as? [String] == cut { return continuation }
+                // A lost answer may hide a cut that did apply: the continuation goes only when the series is read back uncut.
+                guard (try? get(path, [:]))?["recurrence"] as? [String] == rules else { return continuation }
                 try? delete(continuation); throw error
             }
             return continuation

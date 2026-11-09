@@ -14,6 +14,8 @@ final class FakeGoogle:GoogleTransport{
     /// Series' first events: read by id, never listed (`singleEvents=true` lists only the occurrences).
     var masters:Set<String>=[]
     var calendarItems:[[String:Any]]=[["id":"cal","summary":"Deep Work pruebas","accessRole":"owner","primary":true]],failPatches=0
+    /// The next PATCH applies but its answer is lost, and the GET right after it fails too.
+    var losePatchAndRead=false,failNextGet=false
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
     func send(_ request:URLRequest)throws->GoogleResponse{
         requests.append(request)
@@ -34,6 +36,7 @@ final class FakeGoogle:GoogleTransport{
             guard var current=events[moved],let destination=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name=="destination"})?.value else{return reply(404,[:])}
             current["calendar"]=destination;return reply(200,store(moved,current))
         case("GET",false):
+            if failNextGet{failNextGet=false;return reply(503,[:])}
             if deleted.contains(id){return reply(200,["id":id,"status":"cancelled"])}
             return events[id].map{reply(200,$0)} ?? reply(404,[:])
         case("POST",_):
@@ -48,7 +51,9 @@ final class FakeGoogle:GoogleTransport{
             if method=="PATCH",failPatches>0{failPatches-=1;return reply(503,[:])}
             if request.value(forHTTPHeaderField:"If-Match") != current["etag"] as? String{return reply(412,[:])}
             if method=="DELETE"{events[id]=nil;deleted.insert(id);return GoogleResponse(status:204,body:Data())}
-            var merged=current;body.forEach{merged[$0.key]=$0.value};return reply(200,store(id,merged))
+            var merged=current;body.forEach{merged[$0.key]=$0.value}
+            if method=="PATCH",losePatchAndRead{losePatchAndRead=false;failNextGet=true;store(id,merged);return reply(503,[:])}
+            return reply(200,store(id,merged))
         default:return reply(400,[:])
         }
     }

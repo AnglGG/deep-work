@@ -100,5 +100,24 @@ func googleBlockChecks(_ checks:Checks)throws{
     _ = try service.saveSeries(none,occurrence:tres,scope:.all)
     try checks.check("«No se repite» for «Todos» removes the rule",(sentBody(google.requests.last!)["recurrence"] as? [Any])?.isEmpty==true
         && (google.events["tres"]?["recurrence"] as? [Any])?.isEmpty==true)
+
+    // A cut whose answer is lost and cannot be read back keeps the continuation: nothing ahead is lost.
+    google.store("cuatro",["summary":"cuatro","start":["dateTime":CalendarDates.text(first)],"end":["dateTime":CalendarDates.text(first.addingTimeInterval(1800))],"recurrence":["RRULE:FREQ=DAILY;COUNT=20"]])
+    var fourth=occurrence(start);fourth["recurringEventId"]="cuatro";fourth["summary"]="cuatro";google.store("cuatro_\(Int(start.timeIntervalSince1970))",fourth)
+    let cuatro=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="cuatro"}!
+    var onward=cuatro;onward.title="Sigue"
+    google.losePatchAndRead=true
+    let kept=try service.saveSeries(onward,occurrence:cuatro,scope:.following)
+    try checks.check("A lost cut that cannot be read back keeps the continuation",google.events[kept.eventID]?["summary"] as? String=="Sigue"
+        && ((google.events["cuatro"]?["recurrence"] as? [String])?.first ?? "").contains("UNTIL="))
+
+    // A new series moved to a calendar already read is read again there.
+    _ = try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["otro"])
+    let loose=try service.save(CalendarEvent(calendarID:"cal",title:"Serie nueva",start:CalendarDates.text(start.addingTimeInterval(14400)),end:CalendarDates.text(start.addingTimeInterval(16200))),replacing:nil)
+    var repeatedElsewhere=loose;repeatedElsewhere.calendarID="otro";repeatedElsewhere.recurrence=["RRULE:FREQ=DAILY;COUNT=3"]
+    _ = try service.save(repeatedElsewhere,replacing:loose)
+    let reread=google.requests.count
+    _ = try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["otro"])
+    try checks.check("A series moved to a cached calendar is read again there",google.requests[reread...].contains{$0.httpMethod=="GET" && $0.url!.path.hasSuffix("/calendars/otro/events")})
 }
 private func sentBody(_ request:URLRequest)->[String:Any]{request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]}
