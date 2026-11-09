@@ -6815,3 +6815,22 @@ solapes, bordes que se tocan, vacíos y empates de inicio).
 - check.sh --quick rc0, 1393 checks, verification/runtime/20261109-151015-369626-f36b6d11.
   Dos intentos previos fallaron solo por el tope «unit < 1 s» con load 27–57 (178/178 tests OK).
 - Sin build de producto, instalación, push ni escrituras reales.
+
+## Latencia del primer clic en «Cronómetro» — 09/11/2026
+
+Responsable: principal Claude Opus 5.5 (encargo de Ángel desde el hilo de UX). Commit del arreglo 9ea7071 (rama motion-premium).
+Fallo: `CalendarLatencyChecks` «stopwatch has no quarter-second input/layout stall» superaba 250 ms en el primer clic
+(también en la base 261d447: 257 ms, run 20261109-150710-716824-1ccbfd83 de ux-quick-wins), con handlerMs ≈ throughLayoutMs.
+- Causa con evidencia: el seguimiento del clic de NSButton (bucle anidado de eventos) vacía la transacción de Core Animation,
+  y ese vaciado hacía el primer pintado de la ventana oculta recién creada (dial con Metal y degradados) más el pintado
+  pendiente de ventanas de pruebas anteriores. No era coste del clic.
+- Medido aislado: sin vaciar antes, primer clic 91–123 ms; con `CATransaction.flush()` previo, el pintado 56–59 ms y el clic 19–24 ms.
+- Arreglo mínimo (solo prueba): vaciar antes de medir; el pintado queda como muestra propia «first-display» con el mismo
+  límite de 1 s que los demás bloqueos. El umbral de 250 ms del clic no cambia.
+- En suite: first-display 150 ms; stopwatch 23, timer 40, stopwatch 36, timer 36 ms (run 20261109-151600-029535-3d1f85de).
+- Sol r1 (gpt-6.1-sol): APPROVE sin hallazgos.
+- Puerta de entrega `check.sh`: deliveryReady true, 9391 checks, run 20261109-152308-614288-120edf4c (delivery.json),
+  revisión build/reviews/perf-stopwatch-20261109.json; cubre también 1b0efd3 (rendimiento de Semana).
+- Pendiente fuera de alcance: `preparedEvent` se recalcula ~10 veces por clic de modo; el estado se escribe y relee en el hilo
+  principal en cada clic; el dial espera a Metal con `waitUntilCompleted`.
+- Sin instalación, push ni escrituras en el estado real.
