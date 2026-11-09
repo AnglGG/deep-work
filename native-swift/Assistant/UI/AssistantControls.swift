@@ -31,15 +31,15 @@ final class TextBlock: NSView {
     }
 }
 
-/// Ángel's message: dark bubble on the right, radius 14 14 4 14, padding 9 × 13.
+/// Ángel's message: ink bubble on the right, radius 14 14 4 14, padding 8 × 13.
 final class Bubble: NSView {
     let body: TextBlock
     init(_ text: String, size: CGFloat, lineHeight: CGFloat, maxWidth: CGFloat) {
-        let probe = TextBlock(text, size: size, lineHeight: lineHeight, color: AssistantStyle.white, width: maxWidth - 26)
+        let probe = TextBlock(text, size: size, lineHeight: lineHeight, color: AssistantStyle.onPrimary, width: maxWidth - 26)
         let inner = min(maxWidth - 26, probe.usedWidth(maxWidth - 26))
-        body = TextBlock(text, size: size, lineHeight: lineHeight, color: AssistantStyle.white, width: inner)
-        super.init(frame: NSRect(x: 0, y: 0, width: inner + 26, height: body.frame.height + 18))
-        body.frame.origin = NSPoint(x: 13, y: 9)
+        body = TextBlock(text, size: size, lineHeight: lineHeight, color: AssistantStyle.onPrimary, width: inner)
+        super.init(frame: NSRect(x: 0, y: 0, width: inner + 26, height: body.frame.height + 16))
+        body.frame.origin = NSPoint(x: 13, y: 8)
         addSubview(body)
         setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel("Tú: " + body.text)
         body.setAccessibilityElement(false)
@@ -47,7 +47,7 @@ final class Bubble: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        AssistantStyle.foreground.setFill()
+        AssistantStyle.primary.setFill()
         Bubble.shape(bounds, radii: (14, 14, 4, 14)).fill()
     }
     /// Rounded rect with per-corner radii (top-left, top-right, bottom-right, bottom-left) in a flipped view.
@@ -84,6 +84,8 @@ final class AssistantButton: NSButton {
     }
     var kind: Kind
     var selected = false { didSet { needsDisplay = true } }
+    /// A chip's 6 px `--claude` dot before the title (gap 6): the flow that is due now.
+    var dot = false { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     /// Vertical padding (the Cierre's «Organizar mañana» uses 7).
     var padY: CGFloat
     var handler: () -> Void
@@ -118,7 +120,7 @@ final class AssistantButton: NSButton {
     var border: CGFloat { kind == .secondary || kind == .chip ? 1 : 0 }
     var textColor: NSColor {
         switch kind {
-        case .primary, .send: return isEnabled ? AssistantStyle.white : AssistantStyle.muted
+        case .primary, .send: return isEnabled ? AssistantStyle.onPrimary : AssistantStyle.muted
         case .secondary: return isEnabled ? AssistantStyle.foreground : AssistantStyle.muted
         case .chip: return isEnabled ? AssistantStyle.chip : AssistantStyle.muted
         case .link: return AssistantStyle.muted
@@ -131,7 +133,7 @@ final class AssistantButton: NSButton {
         let line = ceil(font.ascender - font.descender + font.leading)
         let width = ceil((title as NSString).size(withAttributes: [.font: font]).width)
         let height = max(kind == .chip ? 26 : 0, line + 2 * padY + 2 * border)
-        return NSSize(width: width + 2 * padX + 2 * border, height: kind == .link ? max(24, line) : height)
+        return NSSize(width: width + (dot ? 12 : 0) + 2 * padX + 2 * border, height: kind == .link ? max(24, line) : height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -147,7 +149,7 @@ final class AssistantButton: NSButton {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: border / 2, dy: border / 2), xRadius: radius - border / 2, yRadius: radius - border / 2)
         switch kind {
         case .primary, .send:
-            (isEnabled ? AssistantStyle.foreground : AssistantStyle.line).setFill(); shape.fill()
+            (isEnabled ? AssistantStyle.primary : AssistantStyle.line).setFill(); shape.fill()
         case .secondary, .chip:
             AssistantStyle.white.setFill(); shape.fill()
             (selected ? AssistantStyle.foreground : AssistantStyle.line).setStroke(); shape.lineWidth = selected ? 1.5 : 1; shape.stroke()
@@ -158,8 +160,12 @@ final class AssistantButton: NSButton {
         if kind == .link { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         let size = (title as NSString).size(withAttributes: attributes)
         let natural = titleFont.ascender - titleFont.descender + titleFont.leading
-        (title as NSString).draw(at: NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: (bounds.height - natural) / 2),
-                                 withAttributes: attributes)
+        let textX = ((bounds.width - size.width + (dot ? 12 : 0)) / 2).rounded()
+        if dot {
+            Theme.claude.setFill()
+            NSBezierPath(ovalIn: NSRect(x: textX - 12, y: (bounds.height - 6) / 2, width: 6, height: 6)).fill()
+        }
+        (title as NSString).draw(at: NSPoint(x: textX, y: (bounds.height - natural) / 2), withAttributes: attributes)
         if window?.firstResponder === self {
             AssistantStyle.link.setStroke()
             let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: -1, dy: -1), xRadius: radius + 1, yRadius: radius + 1)
@@ -186,7 +192,7 @@ final class AssistantCheck: NSButton {
     override var intrinsicContentSize: NSSize { NSSize(width: Self.size, height: Self.size) }
     override func draw(_ dirtyRect: NSRect) {
         let box = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
-        let tone = isEnabled ? AssistantStyle.foreground : AssistantStyle.muted
+        let tone = isEnabled ? AssistantStyle.primary : AssistantStyle.muted
         if state == .on {
             tone.setFill(); NSBezierPath(roundedRect: box, xRadius: 3.5, yRadius: 3.5).fill()
             let mark = NSBezierPath()
@@ -194,11 +200,11 @@ final class AssistantCheck: NSButton {
             mark.line(to: NSPoint(x: box.minX + 6.8, y: box.maxY - 4.3))
             mark.line(to: NSPoint(x: box.maxX - 3.8, y: box.minY + 4.5))
             mark.lineWidth = 1.8; mark.lineCapStyle = .round; mark.lineJoinStyle = .round
-            AssistantStyle.white.setStroke(); mark.stroke()
+            AssistantStyle.onPrimary.setStroke(); mark.stroke()
         } else {
             let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
             AssistantStyle.white.setFill(); path.fill()
-            AssistantStyle.hex(0x767676).setStroke(); path.lineWidth = 1; path.stroke()
+            AssistantStyle.checkOutline.setStroke(); path.lineWidth = 1; path.stroke()
         }
         if window?.firstResponder === self {
             AssistantStyle.link.setStroke()

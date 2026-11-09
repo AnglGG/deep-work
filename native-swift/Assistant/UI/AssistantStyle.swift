@@ -1,41 +1,51 @@
 import AppKit
 
-/// The only colour table of the assistant panel: the approved mockups' hex values (Planificar, Cierre, AIComposer,
-/// ProposalList). The organizer is always light.
+/// The only colour table of the Claude panel: the v2 theme tokens (tokens.css, light and dark) through MotionSystem's
+/// `Theme`, so every colour follows the window's appearance.
 enum AssistantStyle {
-    static func hex(_ value: UInt32, _ alpha: CGFloat = 1) -> NSColor {
-        NSColor(srgbRed: CGFloat(value >> 16 & 0xff) / 255, green: CGFloat(value >> 8 & 0xff) / 255,
-                blue: CGFloat(value & 0xff) / 255, alpha: alpha)
-    }
+    static func hex(_ value: UInt32, _ alpha: CGFloat = 1) -> NSColor { Theme.rgb(value, alpha) }
 
-    static let foreground = hex(0x18181A)
-    /// The panel (aside and the Cierre conversation).
-    static let background = hex(0xFBFBFA)
-    static let white = hex(0xFFFFFF)
-    static let muted = hex(0x62625E)
+    static let foreground = Theme.text
+    /// The panel (`--aside`).
+    static let background = Theme.aside
+    /// Controls: chips, «Descartar», the message field (`--control`).
+    static let white = Theme.control
+    /// Text on the ink fill (bubbles, «Enviar», a ticked box's mark).
+    static let onPrimary = Theme.onPrimary
+    /// Ink fill: Ángel's bubbles, primary buttons, ticked boxes (`--primary`).
+    static let primary = Theme.primary
+    static let muted = Theme.text2
+    /// The field's placeholder (`--muted`).
+    static let placeholder = Theme.muted
     /// Suggestion chips' text.
-    static let chip = hex(0x3D3D3A)
-    static let line = hex(0xE6E6E2)
+    static let chip = Theme.text3
+    static let line = Theme.line
     /// The message field's border.
-    static let field = hex(0xDADAD6)
+    static let field = Theme.lineStrong
+    /// The header's bottom line (`--hair`).
+    static let hair = Theme.hair
     /// Separator between proposal rows.
-    static let separator = hex(0xF1F1EE)
-    static let soft = hex(0xF6F6F4)
-    /// Dashed outline of a proposal: informative border, ≥ 3:1 on white.
-    static let proposal = hex(0x62625E)
+    static let separator = Theme.grid
+    static let soft = Theme.hover
+    /// The proposal box's fill (`--surface`).
+    static let surface = Theme.surface
+    /// Dashed outline of a proposal: informative border, ≥ 3:1 on its fill.
+    static let proposal = Theme.text2
     /// «vence hoy», «atrasada», «necesita …» under a proposal.
-    static let badge = hex(0x9A5F0E)
-    static let link = hex(0x2F4FD8)
-    static let error = hex(0xA8231A)
-    static let shadow = hex(0x000000, 0.05)
-    static let google = hex(0x1F77B4)
+    static let badge = Theme.warnText
+    static let link = Theme.accent
+    static let error = Theme.error
+    static let shadow = Theme.color(0x000000, 0x000000, alpha: 0.05, darkAlpha: 0.3)
+    static let google = Theme.color(0x1F77B4, 0x5AA5E0)
+    /// The unticked box's outline.
+    static let checkOutline = Theme.color(0x767676, 0x8C8C88)
 
     /// Dot colour of a task origin, by the name the origin shows in text.
     static func origin(_ source: String) -> NSColor {
         switch source {
         case "Todoist": return hex(0xDB4C3F)
         case "Notion Budgy": return hex(0x2E9E6B)
-        case let name where name.hasPrefix("Notion"): return hex(0x37352F)
+        case let name where name.hasPrefix("Notion"): return Theme.color(0x37352F, 0xCFCFCB)
         default: return muted
         }
     }

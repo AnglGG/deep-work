@@ -27,7 +27,7 @@ public final class ProposalList: NSView {
     private(set) var checks: [String: AssistantCheck] = [:]
     private(set) var texts: [String] = []
     /// The verb of the main button: «Guardar» (calendar plans), «Aplicar» (Bandeja).
-    var verb: String { context == .inbox ? "Aplicar" : "Guardar" }
+    var verb: String { context == .inbox || context == .chat ? "Aplicar" : "Guardar" }
     /// Height of everything laid out at `width`.
     public private(set) var height: CGFloat = 0
     let box = ProposalBox()
@@ -35,7 +35,7 @@ public final class ProposalList: NSView {
     public override init(frame: NSRect) {
         super.init(frame: frame)
         width = frame.width > 0 ? frame.width : width
-        setAccessibilityRole(.group); setAccessibilityLabel("Propuestas de la IA")
+        setAccessibilityRole(.group); setAccessibilityLabel("Propuestas de Claude")
     }
     required init?(coder: NSCoder) { fatalError() }
     public override var isFlipped: Bool { true }
@@ -317,11 +317,11 @@ public final class ProposalList: NSView {
     }
 }
 
-/// The dashed white box around the rows: 1.5 px #62625E dashes, radius 10.
+/// The dashed box around the rows (ProposalListV2): `--surface` fill, 1.5 px `--text-2` dashes, radius 10.
 final class ProposalBox: FlippedView {
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 9.25, yRadius: 9.25)
-        AssistantStyle.white.setFill(); path.fill()
+        AssistantStyle.surface.setFill(); path.fill()
         path.lineWidth = 1.5; path.setLineDash([4.5, 3], count: 2, phase: 0)
         AssistantStyle.proposal.setStroke(); path.stroke()
     }

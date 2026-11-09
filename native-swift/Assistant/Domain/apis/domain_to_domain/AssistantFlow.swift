@@ -3,6 +3,8 @@ import Foundation
 /// The conversations the assistant takes part in. The AI only proposes; nothing here writes anywhere.
 public enum AssistantFlow: String, Codable, CaseIterable, Sendable {
     case organizeTomorrow, replan, closeDay, inbox, review, question
+    /// The Claude panel's free conversation: anything about tasks, calendar and activity; changes only as a proposal.
+    case chat
 }
 
 public struct AssistantMessage: Equatable, Sendable {
@@ -68,7 +70,11 @@ public enum AssistantPrompt {
             + "dividirla o empezar 5 minutos.",
         .review: "Comenta el repaso del periodo: profundo previsto frente a real, tareas hechas, iPhone y horas por "
             + "proyecto, comparado con los periodos anteriores.",
-        .question: "Responde la pregunta sobre el historial solo con los datos del periodo recibido."
+        .question: "Responde la pregunta sobre el historial solo con los datos del periodo recibido.",
+        .chat: "Responde lo que Ángel pregunte sobre sus tareas, su calendario y lo que ha hecho, solo con los datos "
+            + "recibidos. Empieza siempre con una línea `Mirado: …` que diga en pocas palabras qué datos has "
+            + "consultado (por ejemplo `Mirado: hoy y mañana, 9 tareas y tu actividad`) y sigue con la respuesta. "
+            + "Si Ángel pide un cambio, o uno le ayuda claramente, propónlo; nada se aplica sin que él lo apruebe."
     ]
 
     /// System prompt for one flow. The reply format matches `ProposalParser`.

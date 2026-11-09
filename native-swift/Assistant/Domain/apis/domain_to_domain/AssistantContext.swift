@@ -168,6 +168,26 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
             periods = input.periods.filter { value in
                 period.map { value.start >= $0.start && value.end <= $0.end } ?? false
             }.map(build.period)
+        case .chat:
+            // Today to a week ahead (tasks, blocks with what was done, events, routines, free slots), today's app
+            // use and the last weeks' totals.
+            let range = DateInterval(start: build.dayRange(offset: 0).start, end: build.dayRange(offset: 7).end)
+            day = build.today
+            tasks = build.tasks(upTo: build.dayString(build.dayRange(offset: 7).start))
+            inbox = input.tasks.filter { $0.day == nil && $0.due == nil && !$0.done }.map {
+                InboxTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source,
+                          postponedCount: $0.postponedCount)
+            }
+            blocks = build.blocks(in: range, real: true)
+            events = build.slots(input.events, in: range)
+            routines = build.slots(input.routines, in: range)
+            deepRealByHour = input.deepRealByHour
+            appIntervals = build.appIntervals(in: build.dayRange(offset: 0))
+            let free = build.freeSlotsThisWeek()
+            freeSlots = free.map { AssistantContext.Interval(start: build.format.string(from: $0.start),
+                                                             end: build.format.string(from: $0.end)) }
+            periods = input.periods.prefix(5).map(build.period)
+            coverage = [range]
         }
     }
 

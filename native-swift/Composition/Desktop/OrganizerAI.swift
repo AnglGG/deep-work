@@ -23,10 +23,13 @@ extension DesktopOrganizer {
     static let blockColor = OrganizerStyle.rgb(0x6F86E3)
 
     func connectAssistant() {
-        composer.onChooseFlow = { [weak self] flow in self?.openFlow(flow) }
+        composer.onChooseFlow = { [weak self] flow in flow == .closeDay ? self?.openCloseDay() : self?.openFlow(flow) }
         composer.onSend = { [weak self] flow, context, messages in self?.sendToAssistant(flow, context, messages) }
         composer.onCancel = { [weak self] in self?.cancelAssistant() }
         composer.onHide = { [weak self] in self?.setAIOpen(false) }
+        composer.onAsk = { [weak self] question in self?.openFlow(.chat, ask: question) }
+        composer.onNewConversation = { [weak self] in self?.openFlow(.chat) }
+        composer.onReopen = { [weak self] conversation in self?.openFlow(conversation.flow, resume: conversation) }
         composer.proposals.onSave = { [weak self] items in self?.saveProposal(items) }
         composer.proposals.onMoveToTomorrow = { [weak self] ids in self?.moveToTomorrow(ids) }
         composer.proposals.onUndo = { [weak self] in self?.undoProposal() }
@@ -43,7 +46,9 @@ extension DesktopOrganizer {
 
     func toggleClaude() { setAIOpen(!screen.aiOpen) }
 
+    /// Opening the panel with nothing under way starts a free conversation (ClaudeVacio).
     func setAIOpen(_ open: Bool) {
+        if open, composer.flow == nil { openFlow(.chat); return }
         screen.aiOpen = open
         focusPlanner(on: open ? composer.flow : nil)
         if open {
@@ -58,9 +63,9 @@ extension DesktopOrganizer {
         render()
     }
 
-    /// With the AI open the planner shows the one day the conversation is about (tomorrow when organizing it,
-    /// today otherwise) and the column the matching tab; the Cierre puts the conversation in the middle. Hiding the
-    /// AI gives back the range that was on screen.
+    /// A flow about one day shows that day in the planner (tomorrow when organizing it, today otherwise) and the
+    /// column the matching tab; the free chat keeps the range on screen. Hiding the panel gives back the range that
+    /// was on screen before a flow changed it.
     func focusPlanner(on flow: AssistantFlow?) {
         composer.layoutStyle = .aside
         composer.stamp = screen.aiOpen ? conversationStamp(flow) : nil
@@ -69,6 +74,7 @@ extension DesktopOrganizer {
             if let (mode, anchor) = rangeBeforeAI { self.mode = mode; self.anchor = anchor; rangeBeforeAI = nil }
             return
         }
+        guard let flow, flow != .chat, flow != .question else { return }
         if rangeBeforeAI == nil { rangeBeforeAI = (mode, anchor) }
         let today = calendar.startOfDay(for: now())
         mode = .day
@@ -81,13 +87,25 @@ extension DesktopOrganizer {
         }
     }
 
-    /// The muted line on top of the conversation: «Sábado, 20:35»; in the Cierre, the configured close time.
+    /// The muted line on top of the conversation (ClaudeConversacion): «Hoy, 12:38».
     func conversationStamp(_ flow: AssistantFlow?) -> String {
-        if flow == .closeDay { return CloseDay.time(state.closeDay.minutes) + " · Deep Work te avisa a la hora de cierre que elijas" }
         let format = DateFormatter(); format.locale = Locale(identifier: "es_ES"); format.calendar = calendar
-        format.timeZone = calendar.timeZone; format.dateFormat = "EEEE, H:mm"
-        let text = format.string(from: now())
-        return text.prefix(1).uppercased() + text.dropFirst()
+        format.timeZone = calendar.timeZone; format.dateFormat = "H:mm"
+        return "Hoy, " + format.string(from: now())
+    }
+
+    /// The empty panel's chips (ClaudeVacio): the older flows, then questions; «Cerrar el día» has its dot while the
+    /// close is offered.
+    func claudeStarters() -> [AssistantStarter] {
+        let inbox = screen.column.openCount(.inbox)
+        return [
+            AssistantStarter("Cerrar el día", dot: state.closeDay.open, action: .flow(.closeDay)),
+            AssistantStarter("Organizar mañana", action: .flow(.organizeTomorrow)),
+            AssistantStarter(inbox > 0 ? "Ordenar bandeja · \(inbox)" : "Ordenar bandeja", action: .flow(.inbox)),
+            AssistantStarter("¿Qué hago ahora?", action: .ask("¿Qué hago ahora?")),
+            AssistantStarter("Replanificar el resto del día", action: .flow(.replan)),
+            AssistantStarter("¿Cuánto profundo llevo esta semana?", action: .ask("¿Cuánto profundo llevo esta semana?")),
+        ]
     }
 
     /// Questions the Cierre offers about the history: the week's distractions, this month's main project and the
@@ -107,7 +125,7 @@ extension DesktopOrganizer {
 
     /// Opens a flow: reads usage and the AI's availability off the main thread, then hands the composer the flow's
     /// context. A history question is sent as typed.
-    func openFlow(_ flow: AssistantFlow, ask question: String? = nil) {
+    func openFlow(_ flow: AssistantFlow, ask question: String? = nil, resume conversation: AIConversation? = nil) {
         screen.aiOpen = true
         focusPlanner(on: flow)
         render()
@@ -125,6 +143,7 @@ extension DesktopOrganizer {
             let places = proposalPlaces(input)
             aiPlaces = places; aiContext = context; proposalOrigins = [:]
             composer.begin(flow: flow, context: context, places: places)
+            if let conversation { composer.resume(conversation) }
             if let question { composer.send(question) }
             render()
         }

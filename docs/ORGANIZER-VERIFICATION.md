@@ -278,6 +278,7 @@ tabla):
 | Bandeja | Tareas de la bandeja (título, proyecto, origen, veces aplazada) y huecos libres de la semana |
 | Repaso | Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria |
 | Pregunta al historial | Lo anterior, solo del periodo preguntado |
+| Chat libre del panel de Claude | Tareas de hoy a una semana y la bandeja; bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas. Claude empieza con «Mirado: …» (se muestra como «Ha mirado …») y solo cambia algo mediante la lista que Ángel aplica |
 
 ### Bandeja en el origen
 «Esperando a alguien» y «Algún día» se guardan en el origen: etiqueta `esperando` /

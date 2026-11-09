@@ -63,7 +63,7 @@ private let tomorrowTasks: [TaskItem] = [
 ]
 private let riskAlert = TaskAlert(title: "Tarea en riesgo:",
                                   text: "la Práctica 4 se entrega hoy: necesita 2 h y solo queda 1 h en huecos de 30 min o más.",
-                                  action: "Replanificar el resto del día")
+                                  action: "Preguntar a Claude")
 
 // MARK: Calendar (Main, Planificar, Cierre, Replanificar)
 
@@ -144,6 +144,15 @@ private func replanDay() -> [PlannerItem] {
 
 // MARK: AI (the replies each mockup shows)
 
+private let claudeLookStarters = [
+    AssistantStarter("Cerrar el día", dot: true, action: .flow(.closeDay)),
+    AssistantStarter("Organizar mañana", action: .flow(.organizeTomorrow)),
+    AssistantStarter("Ordenar bandeja · 6", action: .flow(.inbox)),
+    AssistantStarter("¿Qué hago ahora?", action: .ask("¿Qué hago ahora?")),
+    AssistantStarter("Replanificar el resto del día", action: .flow(.replan)),
+    AssistantStarter("¿Cuánto profundo llevo esta semana?", action: .ask("¿Cuánto profundo llevo esta semana?")),
+]
+
 private let madrid = TimeZone(identifier: "Europe/Madrid")!
 private let personalCalendar = ProposalCalendar(name: "Personal", color: NSColor(srgbRed: 0.27, green: 0.47, blue: 0.91, alpha: 1))
 
@@ -205,6 +214,74 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         try check("look hoy: three days, no notice, theme and closed Claude buttons", view.screen.segments.mode == .threeDays
                   && view.screen.notice.isHidden && !view.screen.theme.isHidden && !view.screen.claude.selected && !view.screen.aiOpen)
         try check("look hoy: hidden window", !view.window.isVisible)
+    }
+
+    // ClaudeVacio: three days, the panel open with nothing said yet (spark, «Pregúntale lo que quieras», chips).
+    do {
+        var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
+        state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
+        let view = LookScreen(state)
+        view.column.update(items: todayTasks + inboxTasks, today: lookToday, aiMode: true,
+                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
+                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+        view.composer.starters = claudeLookStarters
+        view.composer.begin(flow: .chat, context: AssistantContext(flow: .chat, input: AssistantInput(now: now, timeZone: madrid)),
+                            places: ProposalPlaces(newBlocks: personalCalendar, now: now, timeZone: madrid))
+        view.screen.aiOpen = true
+        view.screen.syncBar()
+        try view.render(root.appendingPathComponent("claude-vacio.png"))
+        try check("look claude-vacio: Claude pressed, three days, the chat ready with six chips", view.screen.claude.selected
+                  && view.screen.segments.mode == .threeDays && view.composer.canSend && view.composer.starters.count == 6
+                  && view.composer.starters[0].dot)
+    }
+
+    // ClaudeConversacion: one day from 11:00, two questions answered, the second with its proposal list.
+    do {
+        var items = morning() + [
+            block("b-diseno", "Diseño del organizador", 15.5, 17, sub: "Deep Work · 1 h 30"),
+            event("futbol", "Fútbol", 19, 20),
+            block("b-backup", "Copia de seguridad", 23, 23 + 59 / 60.0, sub: "Servidor HP · 23:00 – 23:59"),
+            proposal("x-p4-1", "Práctica 4 · 1 de 2", 17, 18, sub: "Propuesta · Universidad"),
+            proposal("x-p4-2", "Práctica 4 · 2 de 2", 20.25, 21.25, sub: "Propuesta · Universidad"),
+        ]
+        items.removeAll { $0.id == "gym" }
+        let state = PlannerState(mode: .day, anchor: lookToday, now: now, items: items, calendar: lookCalendar)
+        let view = LookScreen(state)
+        view.column.update(items: todayTasks + inboxTasks, today: lookToday, aiMode: true,
+                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
+                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+        var input = AssistantInput(now: now, timeZone: madrid)
+        input.tasks = [
+            AssistantTask(id: "pr", title: "Revisar PR de marketing-hub", project: "CutMax", source: "Todoist", day: "2025-11-08", estimateMinutes: 30),
+            AssistantTask(id: "p4", title: "Práctica 4 · Bases de datos", project: "Universidad", source: "Notion", day: "2025-11-08", estimateMinutes: 120),
+            AssistantTask(id: "seguro", title: "Llamar al seguro", project: "Personal", source: "Todoist", day: "2025-11-06", estimateMinutes: 15),
+        ]
+        let context = AssistantContext(flow: .chat, input: input)
+        let reply = lookReply("Sí.", """
+        {"id":"c1","kind":"setDue","taskID":"pr","due":"2025-11-09","summary":"mañana 17:15","destination":"Todoist"},
+        {"id":"c2","kind":"createBlock","taskID":"p4","start":"\(iso(17))","end":"\(iso(18))","summary":"17:00 – 18:00","destination":"Google"},
+        {"id":"c3","kind":"createBlock","taskID":"p4","start":"\(iso(20.25))","end":"\(iso(21.25))","summary":"20:15 – 21:15","destination":"Google"},
+        {"id":"c4","kind":"complete","taskID":"seguro","summary":"hecha","destination":"Todoist"}
+        """, context)
+        let composer = view.composer
+        composer.stamp = "Hoy, 12:38"
+        composer.begin(flow: .chat, context: context, places: ProposalPlaces(newBlocks: personalCalendar, now: now, timeZone: madrid))
+        composer.send("¿Me da tiempo hoy a la Práctica 4 si paso lo de CutMax a mañana?")
+        composer.finish(reply)
+        composer.proposals.setChecked("c4", false)
+        composer.restore([
+            AssistantMessage(role: .user, text: "¿Cuánto profundo llevo esta semana?"),
+            AssistantMessage(role: .assistant, text: "Mirado: tu actividad de la semana\n9 h 40 de las 15 h que te marcaste. El jueves fue tu mejor día (3 h 10) y rindes más entre 9:00 y 12:00."),
+            AssistantMessage(role: .user, text: "¿Me da tiempo hoy a la Práctica 4 si paso lo de CutMax a mañana?"),
+            AssistantMessage(role: .assistant, text: "Mirado: hoy y mañana, 9 tareas y tu actividad\nSí. Necesita 2 h: si «PR de marketing-hub» pasa a mañana a las 17:15, te quedan 17:00–18:00 y 20:15–21:15. Vi además una llamada de 12 min a las 10:40; si era el seguro, la marco hecha."),
+        ], anchor: 4)
+        view.screen.aiOpen = true
+        view.screen.segments.mode = .day
+        view.screen.syncBar()
+        try view.render(root.appendingPathComponent("claude-conversacion.png"), scrollTo: 11)
+        try check("look claude-conversacion: four changes, none rejected \(reply.proposal?.rejected.map(\.reason) ?? ["no list"])",
+                  reply.proposal?.items.count == 4 && reply.proposal?.rejected.isEmpty == true)
+        try check("look claude-conversacion: «Aplicar 3 marcadas»", composer.proposals.checked.count == 3)
     }
 
     // Planificar: tomorrow in one day, the column on Mañana (compact), the aside with the proposal list.

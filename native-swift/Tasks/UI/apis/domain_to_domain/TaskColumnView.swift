@@ -67,6 +67,9 @@ public final class TaskColumnView: NSView {
         guard tab != self.tab else { return }
         self.tab = tab; render(); onSelectTab(tab)
     }
+    /// Open tasks of a tab, as its title counts them («Bandeja · 6»; Claude's «Ordenar bandeja · 6» chip).
+    public func openCount(_ tab: TaskTab) -> Int { TaskListing.openCount(tab, items: items, today: today, calendar: calendar) }
+
     /// The row under the pointer, as the pointer shows it (offscreen renders and checks).
     public func showHover(_ id: String?) { for (key, row) in rows { row.hovered = key == id } }
 

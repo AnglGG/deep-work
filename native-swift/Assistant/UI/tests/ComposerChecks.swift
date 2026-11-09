@@ -10,11 +10,50 @@ func composerChecks(_ checks: Checks) throws {
     composer.onCancel = { cancelled += 1 }
     composer.onHide = { hidden += 1 }
     composer.onChooseFlow = { chosen.append($0) }
+    var asked: [String] = [], fresh = 0, reopened: [AIConversation] = []
+    composer.onAsk = { asked.append($0) }; composer.onNewConversation = { fresh += 1 }; composer.onReopen = { reopened.append($0) }
+    composer.starters = [AssistantStarter("Cerrar el día", dot: true, action: .flow(.closeDay)),
+                         AssistantStarter("Ordenar bandeja · 6", action: .flow(.inbox)),
+                         AssistantStarter("¿Qué hago ahora?", action: .ask("¿Qué hago ahora?"))]
     composer.layoutSubtreeIfNeeded()
-    try checks.expect("before a flow only the entries are offered", !composer.canSend && composer.buttons["send"]?.isEnabled == false
-                        && AssistantFlow.entries.allSatisfy { composer.buttons["flow:" + $0.rawValue] != nil })
-    composer.buttons["flow:inbox"]!.performClick(nil)
-    try checks.expect("an entry fires its callback", chosen == [.inbox] && hidden == 0)
+    try checks.expect("before a conversation the panel shows «Pregúntale lo que quieras» and its chips",
+                      !composer.canSend && composer.buttons["send"]?.isEnabled == false && composer.showsEmpty
+                        && composer.emptyState?.chips.count == 3 && composer.emptyState?.chips[0].dot == true && composer.scroll.isHidden)
+    composer.buttons["starter:1"]!.performClick(nil)
+    composer.buttons["starter:2"]!.performClick(nil)
+    try checks.expect("a flow chip opens its flow; a question chip asks for a free conversation",
+                      chosen == [.inbox] && asked == ["¿Qué hago ahora?"] && hidden == 0)
+    composer.header.compose.performClick(nil)
+    try checks.expect("«Nueva conversación» asks the host for a fresh chat", fresh == 1)
+    try checks.expect("the header names its icon buttons", composer.header.history.accessibilityLabel() == "Conversaciones anteriores"
+                        && composer.header.compose.accessibilityLabel() == "Nueva conversación" && composer.header.frame.height == 44)
+
+    composer.begin(flow: .chat, context: context(.chat), places: places)
+    try checks.expect("the free chat waits for Ángel's words with the empty state", sent.isEmpty && composer.canSend && composer.showsEmpty
+                        && (composer.field.placeholderAttributedString?.string ?? "") == "Pregúntale lo que quieras")
+    composer.buttons["starter:2"]!.performClick(nil)
+    try checks.expect("in the free chat a question chip is sent as typed", sent.count == 1 && sent[0].0 == .chat
+                        && sent[0].2 == [AssistantMessage(role: .user, text: "¿Qué hago ahora?")] && !composer.showsEmpty)
+    composer.receive(token: "Mirado: hoy y mañana, 9 tareas")
+    composer.receive(token: " y tu actividad\nEmpieza por la Práctica 4.")
+    let looking = composer.scroll.documentView!.subviews.compactMap { $0 as? ToolLine }
+    try checks.expect("a streamed «Mirado:» line becomes «Ha mirado …»", looking.map(\.text) == ["Ha mirado hoy y mañana, 9 tareas y tu actividad"])
+    composer.finish(AssistantReply(text: "Mirado: hoy y mañana, 9 tareas y tu actividad\nEmpieza por la Práctica 4.", proposal: nil))
+    let shown = composer.scroll.documentView!.subviews
+    try checks.expect("the reply shows its tool line, then the text", shown.compactMap { $0 as? ToolLine }.count == 1
+                        && shown.contains { ($0 as? TextBlock)?.text == "Empieza por la Práctica 4." }
+                        && !shown.contains { ($0 as? TextBlock)?.text.hasPrefix("Mirado") == true }
+                        && (composer.field.placeholderAttributedString?.string ?? "") == "Pide un cambio o pregunta otra cosa")
+    composer.begin(flow: .chat, context: context(.chat), places: places)
+    try checks.expect("a new conversation puts the last one in «Conversaciones anteriores»",
+                      composer.archive.count == 1 && composer.archive[0].title == "¿Qué hago ahora?" && composer.messages.isEmpty
+                        && composer.historyMenu().items.map(\.title) == ["¿Qué hago ahora?"])
+    let menu = composer.historyMenu()
+    composer.reopen(menu.items[0])
+    try checks.expect("choosing it asks the host to reopen that conversation", reopened.count == 1 && reopened[0].flow == .chat)
+    composer.resume(reopened[0])
+    try checks.expect("a reopened conversation goes on where it was", composer.archive.isEmpty && composer.messages.count == 2)
+    sent = []
 
     composer.begin(flow: .organizeTomorrow, context: context(.organizeTomorrow), places: places)
     try checks.expect("a flow opens by sending its name with that flow's context",
@@ -34,7 +73,7 @@ func composerChecks(_ checks: Checks) throws {
     composer.disclosureExpanded = true
     let expected = AssistantPrompt.user(context: context(.organizeTomorrow), messages: [
         AssistantMessage(role: .user, text: "Organizar mañana"), AssistantMessage(role: .user, text: "Deja libre la tarde")])
-    try checks.expect("Qué recibe la IA shows exactly the next request, typed text included", composer.request == expected)
+    try checks.expect("Qué recibe Claude shows exactly the next request, typed text included", composer.request == expected)
     try checks.expect("the request carries no notes or window titles",
                       !(composer.request ?? "").contains("SECRETA") && !(composer.request ?? "").contains("windowTitle"))
     composer.buttons["send"]!.performClick(nil)

@@ -11,20 +11,54 @@ public enum AIComposerPhase: Equatable {
     case failed(String)
 }
 
-/// Where the conversation sits: the 420 px aside of Planificar / Replanificar / Bandeja, or the Cierre's centred
-/// 640 px column.
+/// Where the conversation sits: the 420 px aside (ClaudePanel), or a centred 640 px column.
 public enum AIComposerLayout: Equatable { case aside, centered }
 
-/// The AI panel in the main window (Planificar.dc.html, Cierre.dc.html, AIComposer.dc.html): a short time line,
-/// Ángel's messages as dark bubbles on the right, the AI's as plain text, the proposal list where the reply put it,
-/// suggestion chips, the message field with «Enviar» and the «Claude Code de tu Mac · … · ver qué se envía» footer,
-/// which unfolds exactly what the next turn sends. Sending is a callback; the composition runs the isolated CLI and
-/// feeds `receive(token:)`, then `finish(_:)` or `fail(_:)`.
+/// A suggestion chip of the empty panel (ClaudeVacio): an older flow («Cerrar el día», «Organizar mañana»…) or a
+/// question sent as typed. `dot` marks the one that is due now (the close time has come).
+public struct AssistantStarter: Equatable {
+    public enum Action: Equatable { case flow(AssistantFlow), ask(String) }
+    public var title: String
+    public var dot: Bool
+    public var action: Action
+    public init(_ title: String, dot: Bool = false, action: Action) { self.title = title; self.dot = dot; self.action = action }
+}
+
+/// A conversation put aside by «Nueva conversación» (kept while the app runs); «Conversaciones anteriores» reopens it.
+public struct AIConversation: Equatable {
+    public let id: Int
+    public let flow: AssistantFlow
+    public let messages: [AssistantMessage]
+    /// Its first message, as the history menu lists it.
+    public var title: String {
+        let first = messages.first { $0.role == .user }?.text ?? flow.title
+        return first.count > 48 ? String(first.prefix(47)) + "…" : first
+    }
+}
+
+/// The Claude panel (ClaudePanel, ClaudeVacio, ClaudeConversacion, AIComposerV2): a 44 px header with the spark,
+/// «Claude», «Conversaciones anteriores» and «Nueva conversación»; when nothing has been said yet, the centred
+/// «Pregúntale lo que quieras» with its suggestion chips; otherwise the conversation (time stamp, Ángel's bubbles on
+/// the right, «Ha mirado …» lines, Claude's text, the proposal list where the reply put it); at the bottom the message
+/// field with «Enviar» and the «Claude Code en tu Mac · … · ver qué se envía» caption, which unfolds exactly what the
+/// next turn sends. Sending is a callback; the composition runs the isolated CLI and feeds `receive(token:)`, then
+/// `finish(_:)` or `fail(_:)`. Claude only proposes: nothing is written until Ángel applies the list.
 public final class AIComposer: NSView, NSTextFieldDelegate {
     public var onSend: (AssistantFlow, AssistantContext, [AssistantMessage]) -> Void = { _, _, _ in }
     public var onCancel: () -> Void = {}
-    /// «Ocultar IA» lives in the window's toolbar; the panel calls this for «Ahora no».
+    /// The bar's Claude button and ⌘J close the panel; kept for hosts that hide it from inside.
     public var onHide: () -> Void = {}
+    /// The empty panel's chips.
+    public var starters: [AssistantStarter] = [] { didSet { if starters != oldValue { rebuildAll() } } }
+    /// A chip's question while no free conversation is ready: the composition opens one and sends it.
+    public var onAsk: (String) -> Void = { _ in }
+    /// «Nueva conversación».
+    public var onNewConversation: () -> Void = {}
+    /// A conversation chosen in «Conversaciones anteriores»: the composition reopens its flow and calls `resume(_:)`.
+    public var onReopen: (AIConversation) -> Void = { _ in }
+    /// Conversations put aside, newest first.
+    public private(set) var archive: [AIConversation] = []
+    private var archived = 0
     /// An entry was chosen; the composition gathers that flow's context and calls `begin(flow:context:places:)`.
     public var onChooseFlow: (AssistantFlow) -> Void = { _ in }
 
@@ -62,6 +96,9 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private var chips: WrapRow?
     private var disclosure: NSView?
     private var draftBlock: TextBlock?
+    private var draftLooked: String?
+    let header = PanelHeader()
+    private(set) var emptyState: EmptyState?
     private var statusBlock: TextBlock?
     private var builtWidth: CGFloat = -1
 
@@ -71,13 +108,15 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
         field.delegate = self; field.target = self; field.action = #selector(submit)
         field.cell?.isScrollable = true; field.cell?.wraps = false
-        field.setAccessibilityLabel("Mensaje para la IA")
+        field.setAccessibilityLabel("Mensaje para Claude")
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.documentView = document
         inputBox.addSubview(field)
         footer.onLink = { [weak self] in self?.disclosureExpanded.toggle() }
-        [scroll, inputBox, footer].forEach(addSubview)
-        setAccessibilityRole(.group); setAccessibilityLabel("Conversación con la IA")
+        header.history.handler = { [weak self] in self?.showHistory() }
+        header.compose.handler = { [weak self] in self?.onNewConversation() }
+        [header, scroll, inputBox, footer].forEach(addSubview)
+        setAccessibilityRole(.group); setAccessibilityLabel("Claude")
         proposals.onDiscard = {}
         proposals.onHeightChange = { [weak self] in
             guard let self, !self.laying else { return }
@@ -90,16 +129,50 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     // MARK: Inputs
 
-    /// Starts a flow with its context. Every flow but «Preguntar» opens by sending its own name as Ángel's first
-    /// message (visible in «ver qué se envía»).
+    /// Starts a flow with its context; a conversation already under way is put aside in «Conversaciones anteriores».
+    /// Every flow but the free chat and «Preguntar» opens by sending its own name as Ángel's first message (visible
+    /// in «ver qué se envía»).
     public func begin(flow: AssistantFlow, context: AssistantContext, places: ProposalPlaces) {
+        if let current = self.flow, messages.contains(where: { $0.role == .user }) {
+            archived += 1
+            archive.insert(AIConversation(id: archived, flow: current, messages: messages), at: 0)
+        }
         self.flow = flow; self.context = context; self.places = places
         messages = []; draft = ""; notice = nil; proposalAnchor = nil; trailing = ""; followUpDismissed = false
         if case .unavailable = phase {} else { phase = .idle }
         proposals.show(nil, context: context, places: places)
         applyPlaceholder()
         rebuildAll()
-        if flow != .question { send(flow.title) }
+        if flow != .question && flow != .chat { send(flow.title) }
+    }
+
+    /// Puts an archived conversation back (after `begin` with its flow and fresh context): the chat goes on from it.
+    public func resume(_ conversation: AIConversation) {
+        archive.removeAll { $0.id == conversation.id }
+        messages = conversation.messages; proposalAnchor = nil; trailing = ""
+        applyPlaceholder(); rebuildAll()
+    }
+
+    /// «Conversaciones anteriores»: one item per archived conversation, newest first.
+    public func historyMenu() -> NSMenu {
+        let menu = NSMenu(title: "Conversaciones anteriores")
+        if archive.isEmpty {
+            let item = NSMenuItem(title: "Aún no hay conversaciones anteriores", action: nil, keyEquivalent: "")
+            item.isEnabled = false; menu.addItem(item)
+        }
+        for (index, conversation) in archive.enumerated() {
+            let item = NSMenuItem(title: conversation.title, action: #selector(reopen(_:)), keyEquivalent: "")
+            item.target = self; item.tag = index; menu.addItem(item)
+        }
+        return menu
+    }
+    @objc func reopen(_ item: NSMenuItem) {
+        guard archive.indices.contains(item.tag) else { return }
+        onReopen(archive[item.tag])
+    }
+    private func showHistory() {
+        let button = header.history
+        historyMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
     }
 
     /// nil when the AI is available again.
@@ -112,7 +185,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard phase == .loading || phase == .streaming else { return }
         let first = phase == .loading
         phase = .streaming; draft += token
-        if first || draftBlock == nil { rebuildAll() } else { updateDraft() }
+        if first || draftBlock == nil || Self.looked(draft).looked != draftLooked { rebuildAll() } else { updateDraft() }
     }
 
     public func finish(_ reply: AssistantReply) {
@@ -157,7 +230,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard canSend, !value.isEmpty, let flow, let context else { return }
         messages.append(AssistantMessage(role: .user, text: value))
         field.stringValue = ""; notice = nil; phase = .loading
-        rebuildAll()
+        applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
     }
 
@@ -188,14 +261,13 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private func applyPlaceholder() {
         let text = placeholder ?? {
             switch flow {
-            case .closeDay?: return "Escribe o pregunta por tu historial…"
             case .question?: return "Pregunta sobre tu historial"
-            case nil: return "Elige qué quieres hacer"
-            default: return "Pide un cambio"
+            case nil, .chat?: return messages.isEmpty ? "Pregúntale lo que quieras" : "Pide un cambio o pregunta otra cosa"
+            default: return "Pide un cambio o pregunta otra cosa"
             }
         }()
         field.placeholderAttributedString = NSAttributedString(string: text, attributes: [
-            .font: AssistantStyle.font(13), .foregroundColor: AssistantStyle.hex(0x8C8C88)])
+            .font: AssistantStyle.font(13), .foregroundColor: AssistantStyle.placeholder])
     }
 
     // MARK: Metrics
@@ -203,13 +275,28 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     var centered: Bool { layoutStyle == .centered }
     var textSize: CGFloat { centered ? 14 : 13 }
     var lineHeight: CGFloat { centered ? 21.7 : 19.5 }
-    var gap: CGFloat { centered ? 18 : 16 }
+    var gap: CGFloat { centered ? 18 : 12 }
     /// The conversation's column.
     var columnWidth: CGFloat { centered ? min(640, max(200, bounds.width - 48)) : max(120, bounds.width - 40) }
     var columnX: CGFloat { centered ? ((bounds.width - columnWidth) / 2).rounded() : 20 }
     /// The field's column.
     var composerWidth: CGFloat { centered ? columnWidth : max(120, bounds.width - 32) }
     var composerX: CGFloat { centered ? columnX : 16 }
+
+    /// Nothing said yet in the free chat: the centred «Pregúntale lo que quieras» with its chips.
+    var showsEmpty: Bool {
+        guard flow == nil || flow == .chat, messages.isEmpty else { return false }
+        return phase != .loading && phase != .streaming
+    }
+
+    /// A reply's first line `Mirado: …` (what Claude looked at) and the rest.
+    static func looked(_ text: String) -> (looked: String?, body: String) {
+        let lines = text.components(separatedBy: "\n")
+        guard let first = lines.first?.trimmingCharacters(in: .whitespaces), first.hasPrefix("Mirado:") else { return (nil, text) }
+        let what = first.dropFirst("Mirado:".count).trimmingCharacters(in: .whitespaces)
+        let rest = lines.dropFirst().joined(separator: "\n")
+        return (what.isEmpty ? nil : "Ha mirado " + what, rest)
+    }
 
     // MARK: Building
 
@@ -224,16 +311,18 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    /// The AI's words: one block per paragraph (in the Cierre grouped, gap 10).
+    /// Claude's words: the «Ha mirado …» line, then one block per paragraph (centred: grouped, gap 10).
     private func reply(_ text: String) -> [NSView] {
         let width = columnWidth
-        let blocks = paragraphs(text).map { TextBlock($0, size: textSize, lineHeight: lineHeight, width: width) }
-        guard centered, blocks.count > 1 else { return blocks }
+        let (looked, body) = Self.looked(text)
+        let blocks = paragraphs(body).map { TextBlock($0, size: textSize, lineHeight: lineHeight, width: width) }
+        let lead: [NSView] = looked.map { [ToolLine($0, width: width)] } ?? []
+        guard centered, blocks.count > 1 else { return lead + blocks }
         let group = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: 0))
         var y: CGFloat = 0
         for block in blocks { block.frame.origin.y = y; group.addSubview(block); y = block.frame.maxY + 10 }
         group.frame.size.height = y - 10
-        return [group]
+        return lead + [group]
     }
 
     private func bubble(_ text: String) -> NSView {
@@ -248,10 +337,10 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     private var statusText: (String, NSColor)? {
         switch phase {
-        case .loading: return ("La IA está pensando…", AssistantStyle.muted)
-        case .streaming: return ("La IA está respondiendo…", AssistantStyle.muted)
+        case .loading: return ("Claude está pensando…", AssistantStyle.muted)
+        case .streaming: return nil
         case .unavailable(let reason), .failed(let reason): return (reason, AssistantStyle.error)
-        case .idle: return flow == nil ? ("Elige qué quieres hacer con la IA.", AssistantStyle.muted) : notice.map { ($0, AssistantStyle.muted) }
+        case .idle: return notice.map { ($0, AssistantStyle.muted) }
         }
     }
 
@@ -265,7 +354,17 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private func rebuildConversation() {
         laying = true; defer { laying = false }
         document.subviews.forEach { $0.removeFromSuperview() }
-        draftBlock = nil; statusBlock = nil
+        draftBlock = nil; statusBlock = nil; draftLooked = nil
+        emptyState?.removeFromSuperview(); emptyState = nil
+        if showsEmpty {
+            let empty = EmptyState(starters: starters, status: statusText.flatMap { $0.1 == AssistantStyle.error ? $0.0 : nil }) { [weak self] starter in
+                self?.choose(starter)
+            }
+            for (index, chip) in empty.chips.enumerated() { buttons["starter:\(index)"] = chip }
+            addSubview(empty); emptyState = empty
+            document.frame = NSRect(x: 0, y: 0, width: columnWidth, height: 0)
+            return
+        }
         var items: [NSView] = []
         if let stamp { items.append(muted(stamp, centered: centered)) }
         func addList() {
@@ -289,7 +388,10 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         }
         if showsList, proposalAnchor! >= messages.count { addList() }
         if phase == .streaming {
-            let block = TextBlock(draft, size: textSize, lineHeight: lineHeight, width: columnWidth)
+            let (looked, body) = Self.looked(draft)
+            draftLooked = looked
+            if let looked { items.append(ToolLine(looked, width: columnWidth)) }
+            let block = TextBlock(body.trimmingCharacters(in: .whitespacesAndNewlines), size: textSize, lineHeight: lineHeight, width: columnWidth)
             draftBlock = block; items.append(block)
         }
         if let (text, color) = statusText {
@@ -315,18 +417,27 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             row.frame.origin.y = -(gap - 10)
             items.append(row)
         }
-        var y: CGFloat = centered ? 32 : 20
+        var y: CGFloat = centered ? 32 : 16
         for item in items {
             y += item.frame.origin.y < 0 ? item.frame.origin.y : 0
             item.frame.origin = NSPoint(x: item.frame.origin.x > 0 ? item.frame.origin.x : 0, y: y)
             document.addSubview(item); y = item.frame.maxY + gap
         }
-        document.frame = NSRect(x: 0, y: 0, width: columnWidth, height: ceil(y - gap + (centered ? 16 : 20)))
+        document.frame = NSRect(x: 0, y: 0, width: columnWidth, height: ceil(y - gap + 16))
+    }
+
+    /// A chip: an older flow opens with its own context; a question is sent in the free chat.
+    func choose(_ starter: AssistantStarter) {
+        switch starter.action {
+        case .flow(let value): onChooseFlow(value)
+        case .ask(let text): if flow == .chat, canSend { send(text) } else { onAsk(text) }
+        }
     }
 
     private func updateDraft() {
         guard let old = draftBlock else { return }
-        let block = TextBlock(draft, size: textSize, lineHeight: lineHeight, width: columnWidth)
+        let body = Self.looked(draft).body.trimmingCharacters(in: .whitespacesAndNewlines)
+        let block = TextBlock(body, size: textSize, lineHeight: lineHeight, width: columnWidth)
         block.frame.origin = old.frame.origin
         document.replaceSubview(old, with: block); draftBlock = block
         let delta = block.frame.height - old.frame.height
@@ -340,20 +451,12 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private func rebuildComposer() {
         chips?.removeFromSuperview(); chips = nil
         disclosure?.removeFromSuperview(); disclosure = nil
-        let entries: [AssistantButton]
-        if flow == nil {
-            entries = AssistantFlow.entries.map { value in
-                let chip = AssistantButton(value.title, kind: .chip) { [weak self] in self?.onChooseFlow(value) }
-                buttons["flow:" + value.rawValue] = chip
-                return chip
-            }
-        } else {
-            entries = suggestions.enumerated().map { index, text in
-                let chip = AssistantButton(text, kind: .chip) { [weak self] in self?.send(text) }
-                chip.isEnabled = canSend
-                buttons["suggestion:\(index)"] = chip
-                return chip
-            }
+        // The Cierre's history questions sit over the field once its conversation is under way.
+        let entries: [AssistantButton] = flow == nil ? [] : suggestions.enumerated().map { index, text in
+            let chip = AssistantButton(text, kind: .chip) { [weak self] in self?.send(text) }
+            chip.isEnabled = canSend
+            buttons["suggestion:\(index)"] = chip
+            return chip
         }
         if !entries.isEmpty {
             let row = WrapRow(entries, width: composerWidth); row.centered = true
@@ -364,7 +467,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         inputBox.subviews.filter { $0 !== field }.forEach { $0.removeFromSuperview() }
         let running = phase == .loading || phase == .streaming
         let action = running ? AssistantButton("Cancelar", kind: .secondary) { [weak self] in self?.cancel() }
-            : AssistantButton("Enviar", kind: .send, accessibility: "Enviar a la IA") { [weak self] in self?.submit() }
+            : AssistantButton("Enviar", kind: .send, accessibility: "Enviar a Claude") { [weak self] in self?.submit() }
         if running { action.padY = 4 }
         action.isEnabled = running || canSend
         buttons[running ? "cancel" : "send"] = action
@@ -393,7 +496,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         var y: CGFloat = 10
         for row in rows { row.frame.origin = NSPoint(x: 12, y: y); panel.addSubview(row); y = row.frame.maxY + 6 }
         panel.frame.size.height = y - 6 + 10
-        panel.setAccessibilityElement(true); panel.setAccessibilityRole(.group); panel.setAccessibilityLabel("Qué recibe la IA")
+        panel.setAccessibilityElement(true); panel.setAccessibilityRole(.group); panel.setAccessibilityLabel("Qué recibe Claude")
         return panel
     }
 
@@ -406,7 +509,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         view.isEditable = false; view.isSelectable = true; view.drawsBackground = false
         view.textContainerInset = .zero; view.textContainer?.lineFragmentPadding = 0
         view.isVerticallyResizable = true; view.textContainer?.widthTracksTextView = true
-        view.setAccessibilityLabel("Petición completa que recibe la IA")
+        view.setAccessibilityLabel("Petición completa que recibe Claude")
         view.layoutManager?.ensureLayout(for: view.textContainer!)
         let used = ceil(view.layoutManager?.usedRect(for: view.textContainer!).height ?? 0)
         view.frame.size.height = used
@@ -421,6 +524,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         super.layout()
         if bounds.width != builtWidth { rebuildAll() }
         let x = composerX, width = composerWidth
+        header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: centered ? 0 : PanelHeader.height)
+        header.isHidden = centered
         footer.width = width
         let footerHeight = footer.height
         var bottom = bounds.height - (centered ? 24 : 16)
@@ -436,10 +541,19 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             disclosure.frame.origin = NSPoint(x: x, y: bottom - 8 - disclosure.frame.height)
             bottom = disclosure.frame.minY
         }
-        // The conversation ends 16 px (aside: 12 px padding of the composer) above the composer.
-        let top: CGFloat = 0
+        // The conversation ends at the composer's 12 px top padding.
+        let top = header.frame.maxY
         scroll.frame = NSRect(x: columnX, y: top, width: columnWidth, height: max(0, bottom - (centered ? 0 : 12) - top))
         document.frame.size.width = columnWidth
+        scroll.isHidden = emptyState != nil
+        if let emptyState {
+            // ClaudePanel: centred in the space left, padding 24 28 40.
+            let area = NSRect(x: 0, y: top + 24, width: bounds.width, height: max(0, bottom - 12 - top - 24 - 40))
+            emptyState.layout(width: bounds.width - 56)
+            let size = emptyState.frame.size
+            emptyState.frame.origin = NSPoint(x: ((bounds.width - size.width) / 2).rounded(),
+                                              y: max(area.minY, (area.midY - size.height / 2).rounded()))
+        }
     }
 
     public override func draw(_ dirtyRect: NSRect) {
@@ -447,7 +561,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     }
 }
 
-/// The message field's box: white, 1 px #DADAD6, radius 12, `0 1px 3px rgba(0,0,0,.05)`; padding 10 10 10 14.
+/// The message field's box (AIComposerV2): `--control`, 1 px `--line-strong`, radius 12, `0 1px 3px rgba(0,0,0,.05)`;
+/// padding 10 10 10 14.
 final class InputBox: FlippedView {
     static let height: CGFloat = 46
     weak var action: AssistantButton?
@@ -472,11 +587,11 @@ final class InputBox: FlippedView {
     }
 }
 
-/// «Claude Code de tu Mac · recibe tareas, calendario y uso de apps según lo que hables · ver qué se envía»,
-/// 11 px muted and centred; the last words are a link that unfolds what the AI receives.
+/// «Claude Code en tu Mac · tareas, calendario y actividad · ver qué se envía», 11 px `--text-2`, centred; the last
+/// words are a link that unfolds what Claude receives.
 final class FooterLine: FlippedView {
-    static let text = "Claude Code de tu Mac · recibe tareas, calendario y uso de apps según lo que hables · "
-    let link = AssistantButton("ver qué se envía", kind: .link, accessibility: "Qué recibe la IA")
+    static let text = "Claude Code en tu Mac · tareas, calendario y actividad · "
+    let link = AssistantButton("ver qué se envía", kind: .link, accessibility: "Qué recibe Claude")
     var onLink: () -> Void = {}
     var expanded = false { didSet { link.setAccessibilityExpanded(expanded) } }
     var width: CGFloat = 388 { didSet { if width != oldValue { needsLayout = true; needsDisplay = true } } }
@@ -522,9 +637,136 @@ final class FooterLine: FlippedView {
     }
 }
 
-/// «Qué recibe la IA» unfolded: #F6F6F4, radius 10.
+/// «Qué recibe Claude» unfolded: `--hover`, radius 10.
 final class DisclosurePanel: FlippedView {
     override func draw(_ dirtyRect: NSRect) {
         AssistantStyle.soft.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+    }
+}
+
+/// The panel's header (ClaudePanel): 44 px, spark 16 and «Claude» 13/650 from x 16, the two icon buttons at the right
+/// (padding 10, gap 8), 1 px `--hair` under it.
+final class PanelHeader: FlippedView {
+    static let height: CGFloat = 44
+    let history = PanelIconButton(.history, label: "Conversaciones anteriores")
+    let compose = PanelIconButton(.squarePen, label: "Nueva conversación")
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(history); addSubview(compose)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func layout() {
+        super.layout()
+        compose.frame = NSRect(x: bounds.width - 10 - 28, y: 8, width: 28, height: 28)
+        history.frame = NSRect(x: compose.frame.minX - 8 - 28, y: 8, width: 28, height: 28)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        ClaudeSpark.draw(in: NSRect(x: 16, y: 14, width: 16, height: 16))
+        let font = AssistantStyle.font(13, NSFont.Weight(rawValue: 0.35))
+        let natural = font.ascender - font.descender + font.leading
+        ("Claude" as NSString).draw(at: NSPoint(x: 40, y: ((bounds.height - natural) / 2).rounded()),
+                                    withAttributes: [.font: font, .foregroundColor: AssistantStyle.foreground])
+        AssistantStyle.hair.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+    }
+}
+
+/// A 28 × 28 icon button of the header: radius 7, 16 px lucide icon in `--text-2`, `--hover` while pressed.
+final class PanelIconButton: NSButton {
+    let icon: ThemeIcon
+    var handler: () -> Void = {}
+    init(_ icon: ThemeIcon, label: String) {
+        self.icon = icon
+        super.init(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
+        title = ""; isBordered = false; focusRingType = .none; toolTip = label
+        target = self; action = #selector(invoke)
+        setAccessibilityLabel(label)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc func invoke() { handler() }
+    override var isFlipped: Bool { true }
+    override var intrinsicContentSize: NSSize { NSSize(width: 28, height: 28) }
+    override func draw(_ dirtyRect: NSRect) {
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7)
+        if isHighlighted { AssistantStyle.soft.setFill(); shape.fill() }
+        icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: AssistantStyle.muted)
+        if window?.firstResponder === self {
+            AssistantStyle.link.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
+            ring.lineWidth = 2; ring.stroke()
+        }
+    }
+}
+
+/// «Ha mirado tu actividad de la semana»: 11 px `--text-2` after a 12 px search icon, gap 6 (one line box of 16.5).
+final class ToolLine: FlippedView {
+    let text: String
+    init(_ text: String, width: CGFloat) {
+        self.text = text
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 16.5))
+        setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(text)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        ThemeIcon.search.draw(in: NSRect(x: 0, y: 2.25, width: 12, height: 12), color: AssistantStyle.muted)
+        let font = AssistantStyle.font(11), natural = font.ascender - font.descender + font.leading
+        let style = NSMutableParagraphStyle(); style.lineBreakMode = .byTruncatingTail
+        (text as NSString).draw(with: NSRect(x: 18, y: (bounds.height - natural) / 2, width: bounds.width - 18, height: natural + 1),
+                                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                attributes: [.font: font, .foregroundColor: AssistantStyle.muted, .paragraphStyle: style])
+    }
+}
+
+/// ClaudeVacio: spark 32, «Pregúntale lo que quieras» 17/650, the explanation 13 px `--text-2` (max 320, line 1.5)
+/// and the chips (max 340, gap 6, margin-top 6), stacked with gap 14 and centred.
+final class EmptyState: FlippedView {
+    static let explanation = "Ve tus tareas, tu calendario y lo que has hecho. Antes de cambiar algo te enseña la lista para que la apruebes."
+    let chips: [AssistantButton]
+    private let titleBlock: TextBlock
+    private var textBlock: TextBlock
+    private var statusBlock: TextBlock?
+    private let status: String?
+    private var row: WrapRow?
+    init(starters: [AssistantStarter], status: String?, choose: @escaping (AssistantStarter) -> Void) {
+        chips = starters.map { starter in
+            let chip = AssistantButton(starter.title, kind: .chip) { choose(starter) }
+            chip.dot = starter.dot
+            return chip
+        }
+        self.status = status
+        titleBlock = TextBlock("Pregúntale lo que quieras", size: 17, lineHeight: 21, weight: NSFont.Weight(rawValue: 0.35), alignment: .center, width: 320)
+        textBlock = TextBlock(Self.explanation, size: 13, lineHeight: 19.5, color: AssistantStyle.muted, alignment: .center, width: 320)
+        super.init(frame: .zero)
+        addSubview(titleBlock); addSubview(textBlock)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    func layout(width: CGFloat) {
+        let textWidth = min(320, width), chipWidth = min(340, width)
+        textBlock.removeFromSuperview()
+        textBlock = TextBlock(Self.explanation, size: 13, lineHeight: 19.5, color: AssistantStyle.muted, alignment: .center, width: textWidth)
+        addSubview(textBlock)
+        let full = max(textWidth, chipWidth)
+        var y: CGFloat = 32 + 14
+        titleBlock.frame = NSRect(x: ((full - 320) / 2).rounded(), y: y, width: 320, height: titleBlock.frame.height)
+        y = titleBlock.frame.maxY + 14
+        textBlock.frame.origin = NSPoint(x: ((full - textWidth) / 2).rounded(), y: y)
+        y = textBlock.frame.maxY
+        statusBlock?.removeFromSuperview(); statusBlock = nil
+        if let status {
+            let block = TextBlock(status, size: 12, lineHeight: 18, color: AssistantStyle.error, alignment: .center, width: textWidth)
+            block.frame.origin = NSPoint(x: ((full - textWidth) / 2).rounded(), y: y + 14)
+            addSubview(block); statusBlock = block; y = block.frame.maxY
+        }
+        row?.removeFromSuperview(); row = nil
+        if !chips.isEmpty {
+            let wrap = WrapRow(chips, width: chipWidth); wrap.centered = true
+            wrap.frame = NSRect(x: ((full - chipWidth) / 2).rounded(), y: y + 14 + 6, width: chipWidth, height: wrap.height)
+            addSubview(wrap); row = wrap; y = wrap.frame.maxY
+        }
+        frame.size = NSSize(width: full, height: ceil(y))
+        needsDisplay = true
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        ClaudeSpark.draw(in: NSRect(x: ((bounds.width - 32) / 2).rounded(), y: 0, width: 32, height: 32))
     }
 }

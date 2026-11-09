@@ -235,13 +235,21 @@ func styleChecks(_ checks: Checks) throws {
         let (x, y) = (luminance(a), luminance(b)); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
     }
     var worst: [String] = []
-    let texts = ["foreground": AssistantStyle.foreground, "muted": AssistantStyle.muted, "error": AssistantStyle.error,
-                 "badge": AssistantStyle.badge, "chip": AssistantStyle.chip]
-    let surfaces = ["background": AssistantStyle.background, "white": AssistantStyle.white, "soft": AssistantStyle.soft]
-    for (text, color) in texts { for (surface, fill) in surfaces where ratio(color, fill) < 4.5 { worst.append("\(text)/\(surface) \(ratio(color, fill))") } }
-    let borders = ["proposal": AssistantStyle.proposal, "todoist": AssistantStyle.origin("Todoist"), "notion": AssistantStyle.origin("Notion"),
-                   "budgy": AssistantStyle.origin("Notion Budgy"), "google": AssistantStyle.google]
-    for (name, color) in borders where ratio(color, AssistantStyle.white) < 3 || ratio(color, AssistantStyle.background) < 3 { worst.append(name) }
-    if ratio(AssistantStyle.white, AssistantStyle.foreground) < 4.5 { worst.append("primary button text") }
+    // Both themes: every token resolves in the appearance it is drawn in.
+    for appearance in [NSAppearance(named: .aqua)!, NSAppearance(named: .darkAqua)!] {
+        appearance.performAsCurrentDrawingAppearance {
+            let theme = appearance.name == .darkAqua ? "dark " : ""
+            let texts = ["foreground": AssistantStyle.foreground, "muted": AssistantStyle.muted, "error": AssistantStyle.error,
+                         "badge": AssistantStyle.badge, "chip": AssistantStyle.chip]
+            let surfaces = ["background": AssistantStyle.background, "white": AssistantStyle.white, "soft": AssistantStyle.soft,
+                            "surface": AssistantStyle.surface]
+            for (text, color) in texts { for (surface, fill) in surfaces where ratio(color, fill) < 4.5 { worst.append("\(theme)\(text)/\(surface) \(ratio(color, fill))") } }
+            let borders = ["proposal": AssistantStyle.proposal, "todoist": AssistantStyle.origin("Todoist"), "notion": AssistantStyle.origin("Notion"),
+                           "budgy": AssistantStyle.origin("Notion Budgy"), "google": AssistantStyle.google]
+            for (name, color) in borders where ratio(color, AssistantStyle.white) < 3 || ratio(color, AssistantStyle.background) < 3 { worst.append(theme + name) }
+            if ratio(AssistantStyle.onPrimary, AssistantStyle.primary) < 4.5 { worst.append(theme + "primary button text") }
+            if ratio(AssistantStyle.placeholder, AssistantStyle.white) < 3 { worst.append(theme + "placeholder") }
+        }
+    }
     try checks.expect("text ≥ 4.5:1 and informative borders and dots ≥ 3:1", worst.isEmpty, worst.joined(separator: ", "))
 }

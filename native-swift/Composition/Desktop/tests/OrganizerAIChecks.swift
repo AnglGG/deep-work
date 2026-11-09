@@ -38,6 +38,8 @@ import PlannerUI
     try check("The Claude button closes the open panel again", !screen.aiOpen && screen.aiPanel.isHidden && !screen.claude.selected)
     fixture.app.shell.onCommandJ?()
     try check("⌘J toggles the Claude panel", screen.aiOpen)
+    try check("Opening Claude starts a free conversation without sending anything", spin { composer.flow == .chat } && composer.messages.isEmpty
+        && ai.turns.isEmpty && organizer.mode == .threeDays)
 
     ai.answer(reply, tokens: ["Te ", "propongo"], hold: true)
     composer.onChooseFlow(.organizeTomorrow)
@@ -147,9 +149,22 @@ import PlannerUI
     try check("A history question from the review goes to the question flow as typed", spin { composer.phase == .idle && ai.turns.last?.0 == .question }
         && ai.turns.last?.2.last?.text == "¿Cuándo rindo más?" && !(ai.turns.last?.1.periods ?? []).isEmpty)
 
+    try check("The empty panel offers the older flows and questions as chips",
+              composer.starters.map(\.title).prefix(2) == ["Cerrar el día", "Organizar mañana"]
+                && composer.starters.contains { $0.title.hasPrefix("Ordenar bandeja") && $0.action == .flow(.inbox) }
+                && composer.starters.contains { $0.action == .ask("¿Qué hago ahora?") })
+    ai.answer("Mirado: hoy, tus tareas y tu actividad\nEmpieza por la demo.")
+    composer.onAsk("¿Qué hago ahora?")
+    try check("A question goes to the free chat with tasks, calendar and activity", spin { composer.phase == .idle && ai.turns.last?.0 == .chat }
+        && ai.turns.last?.2.last?.text == "¿Qué hago ahora?" && ai.turns.last?.1.tasks != nil && ai.turns.last?.1.events != nil
+        && ai.turns.last?.1.periods?.isEmpty == false && composer.flow == .chat)
+
     composer.onHide(); screen.layoutSubtreeIfNeeded()
     try check("Closing Claude gives the planner back with the range it had", !screen.aiOpen && screen.aiPanel.isHidden
         && !screen.planner.isHidden && organizer.mode == .threeDays && screen.claude.title == "Claude" && !screen.claude.selected)
+    screen.column.onAlertAction()
+    try check("«Preguntar a Claude» on the risk notice opens the panel", screen.aiOpen && screen.claude.selected)
+    composer.onHide()
 
     // A delayed origin rejection restores Google; a failed restore remains undoable without duplicates.
     let delayed = try OrganizerFixture(root.appendingPathComponent("delayed-day"))

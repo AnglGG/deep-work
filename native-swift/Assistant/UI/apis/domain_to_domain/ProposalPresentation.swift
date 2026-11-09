@@ -394,6 +394,7 @@ extension AssistantFlow {
         case .replan: return "Replanificar"
         case .question: return "Preguntar"
         case .review: return "Repaso"
+        case .chat: return "Claude"
         }
     }
     /// Flows offered as entries in the panel (the Repaso lives in the Semana panel).
@@ -411,6 +412,10 @@ extension AssistantFlow {
         case .inbox: return "Tareas de la bandeja (título, proyecto, origen, veces aplazada) y huecos libres de la semana"
         case .review: return "Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria"
         case .question: return "Lo anterior, solo del periodo preguntado"
+        case .chat:
+            return "Tareas de hoy a una semana y la bandeja; bloques con lo real, eventos y rutinas de esos días; uso "
+                + "de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las "
+                + "últimas semanas"
         }
     }
 }

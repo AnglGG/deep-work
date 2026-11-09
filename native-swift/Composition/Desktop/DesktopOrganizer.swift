@@ -228,6 +228,7 @@ struct OrganizerState: Codable, Equatable {
         renderStatus()
         screen.thinking = aiTurn != nil
         screen.proposalWaiting = composer.proposals.proposal != nil && composer.proposals.saving == .editing
+        composer.starters = claudeStarters()
         screen.refreshOverlay()
     }
 
@@ -254,7 +255,7 @@ struct OrganizerState: Codable, Equatable {
             context.alert = TaskAlert(title: "Tarea en riesgo:",
                 text: "«\(first.title)» se entrega hoy: necesita "
                     + OrganizerText.duration(first.need) + " y solo queda " + OrganizerText.duration(capacity.free) + " en huecos de 30 min o más.",
-                action: "Replanificar el resto del día")
+                action: "Preguntar a Claude")
         }
         return context
     }
@@ -311,7 +312,8 @@ struct OrganizerState: Codable, Equatable {
         column.onComplete = { [weak self] id in self?.complete(id) }
         column.onEdit = { [weak self] id, changes in self?.edit(id, changes) }
         column.onKeepMine = { [weak self] id in self?.keepMine(id) }
-        column.onAlertAction = { [weak self] in self?.openFlow(.replan) }
+        // «Preguntar a Claude» opens the panel (its chips include «Replanificar el resto del día»).
+        column.onAlertAction = { [weak self] in self?.setAIOpen(true) }
         column.onAlertIgnore = { [weak self] in
             guard let self else { return }
             riskIgnored.formUnion(OrganizerCapacity(items: todayItems(now()), tasks: tasks.items, now: now(), calendar: calendar).risk.map(\.title)); render()
