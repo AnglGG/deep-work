@@ -4,63 +4,67 @@ import AppKit
 func interactionChecks(_ checks:Checks)throws{
     let view=PlannerView(state:state(.day));view.frame=NSRect(x:0,y:0,width:900,height:640)
     let window=host(view)
-    var ranges:[(PlannerMode,Date)]=[],started:[String]=[],opened:[String]=[],toggled:[String]=[],created:[(Date,Date)]=[]
+    var ranges:[(PlannerMode,Date)]=[],started:[String]=[],toggled:[String]=[],created:[(Date,Date)]=[]
     var dropped:[(String,Date)]=[],changed:[(String,Date,Date)]=[],replans=0,asked:[String]=[]
-    view.onRangeChange={ranges.append(($0,$1))};view.onStart={started.append($0)};view.onOpenSession={opened.append($0)}
+    view.onRangeChange={ranges.append(($0,$1))};view.onStart={started.append($0)}
     view.onToggleRoutine={toggled.append($0)};view.onCreateBlock={created.append(($0,$1))};view.onDropTask={dropped.append(($0,$1))}
     view.onChangeBlock={changed.append(($0,$1,$2))};view.onReplan={replans+=1};view.onAskHistory={asked.append($0)}
     let grid=view.grid
     func center(_ id:String)->NSPoint{let f=grid.itemViews[id]!.frame;return NSPoint(x:f.midX,y:f.minY+min(20,f.height/2))}
-    func point(hour:Double,day:Int=0)->NSPoint{NSPoint(x:grid.geometry.columnX(day)+grid.geometry.columnWidth*0.9,y:CGFloat(hour)*48)}
+    func point(hour:Double,day:Int=0)->NSPoint{NSPoint(x:grid.geometry.columnX(day)+grid.geometry.columnWidth*0.9,y:grid.geometry.y(hour:hour))}
 
-    // ▶ on hover; ⌥ opens the session panel.
+    // ▶ on hover.
     let block=grid.itemViews["sem"]!
     try checks.check("▶ hidden until hover",block.play!.isHidden)
     grid.mouseMoved(with:mouse(.mouseMoved,grid,center("sem")))
     try checks.check("▶ appears on hover",!block.play!.isHidden && grid.itemViews["paper"]!.play!.isHidden)
-    block.play!.performClick(nil);block.play!.handler([.option])
-    try checks.check("▶ starts, ⌥ opens the session panel",started==["sem"] && opened==["sem"])
+    block.play!.performClick(nil)
+    try checks.check("▶ starts the block",started==["sem"])
+    var activeState=view.state;activeState.items[0].active=true;view.update(activeState)
+    grid.mouseMoved(with:mouse(.mouseMoved,grid,center("paper")));grid.mouseMoved(with:mouse(.mouseMoved,grid,center("sem")))
+    try checks.check("the active block shows no ▶",grid.itemViews["sem"]!.play!.isHidden && grid.itemViews["sem"]!.accessibilityCustomActions()?.isEmpty==true)
+    activeState.items[0].active=false;view.update(activeState)
     grid.mouseMoved(with:mouse(.mouseMoved,grid,center("tutor")))
     try checks.check("events get no ▶",block.play!.isHidden && grid.itemViews["tutor"]!.play==nil)
-    try checks.check("▶ and check keep 24 px hit areas",block.play!.frame.width>=24 && block.play!.frame.height>=24 && grid.itemViews["gym"]!.check!.frame.size==NSSize(width:24,height:24))
-    try checks.check("VoiceOver actions for blocks",block.accessibilityCustomActions()?.map(\.name)==["Empezar","Abrir panel de sesión"] && block.accessibilityPerformPress() && started==["sem","sem"])
-    try checks.check("tooltip keeps the whole title",block.toolTip?.hasPrefix("Estudiar SEM · ejercicios del tema 4 · 1 h 40 de 2 h · iPhone 15 min") == true)
+    try checks.check("▶ «Empezar» and check keep 24 px hit areas",block.play!.frame.width>=60 && block.play!.frame.height>=24 && grid.itemViews["gym"]!.check!.frame.size==NSSize(width:24,height:24))
+    try checks.check("VoiceOver actions for blocks",block.accessibilityCustomActions()?.map(\.name)==["Empezar"] && block.accessibilityPerformPress() && started==["sem","sem"])
+    try checks.check("tooltip keeps the whole title",block.toolTip?.hasPrefix("Estudiar SEM · ejercicios del tema 4") == true)
 
     grid.itemViews["gym"]!.check!.performClick(nil)
     try checks.check("routine check toggles",toggled==["gym"])
 
     // Create: double click on a free slot, or drag across free time.
-    grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:21.6),clicks:2));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:21.6),clicks:2))
-    try checks.check("double click creates one hour from the slot",created.count==1 && created[0].0==at(21.5) && created[0].1==at(22.5))
-    grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:21)))
-    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,point(hour:22.2)))
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:13.6),clicks:2));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:13.6),clicks:2))
+    try checks.check("double click creates one hour from the slot",created.count==1 && created[0].0==at(13.5) && created[0].1==at(14.5))
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:13.25)))
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,point(hour:14.7)))
     try checks.check("drag shows a draft",{if case .create? = grid.gesture{return true};return false}())
-    grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:22.2)))
-    try checks.check("drag creates start and end",created.count==2 && created[1].0==at(21) && created[1].1==at(22.25))
-    grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:23)));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:23)))
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:14.7)))
+    try checks.check("drag creates start and end",created.count==2 && created[1].0==at(13.25) && created[1].1==at(14.75))
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:14)));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:14)))
     try checks.check("a single click creates nothing",created.count==2)
 
     // Move and resize own blocks; foreign events stay read-only.
     let designFrame=grid.itemViews["design"]!.frame
     grid.mouseDown(with:mouse(.leftMouseDown,grid,NSPoint(x:designFrame.midX,y:designFrame.minY+20)))
-    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:designFrame.midX,y:designFrame.minY+20+48)))
-    try checks.check("moving shows the block at once",abs(grid.itemViews["design"]!.frame.minY-(designFrame.minY+48))<0.5)
-    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:designFrame.midX,y:designFrame.minY+20+48)))
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:designFrame.midX,y:designFrame.minY+20+60)))
+    try checks.check("moving shows the block at once",abs(grid.itemViews["design"]!.frame.minY-(designFrame.minY+60))<0.5)
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:designFrame.midX,y:designFrame.minY+20+60)))
     try checks.check("move reports new start and end",changed.count==1 && changed[0].0=="design" && changed[0].1==at(19) && changed[0].2==at(20.5))
     // Now beside «Meditar»: it shares the hour in its own column.
     let moved=grid.itemViews["design"]!.frame,bottom=moved.maxY-2
     try checks.check("moved block makes room beside a routine",moved.width<designFrame.width && !moved.intersects(grid.itemViews["meditate"]!.frame))
     grid.mouseDown(with:mouse(.leftMouseDown,grid,NSPoint(x:moved.midX,y:bottom)))
-    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:moved.midX,y:bottom+24)))
-    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:moved.midX,y:bottom+24)))
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:moved.midX,y:bottom+30)))
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:moved.midX,y:bottom+30)))
     try checks.check("resize from the bottom edge",changed.count==2 && changed[1].1==at(19) && changed[1].2==at(21))
     grid.mouseDown(with:mouse(.leftMouseDown,grid,center("tutor")))
-    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+96)))
-    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+96)))
-    try checks.check("foreign event is read-only",changed.count==2 && grid.itemViews["tutor"]!.frame.minY==15*48)
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+120)))
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+120)))
+    try checks.check("foreign event is read-only",changed.count==2 && grid.itemViews["tutor"]!.frame.minY==grid.geometry.y(hour:15)+1)
     grid.mouseDown(with:mouse(.leftMouseDown,grid,center("proposal")))
-    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+96)))
-    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+96)))
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+120)))
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+120)))
     try checks.check("proposals and sessions are not dragged",changed.count==2)
 
     // Drop a task from the tasks column.
@@ -75,7 +79,7 @@ func interactionChecks(_ checks:Checks)throws{
 
     // Range: selector, ‹ ›, «Ir a hoy».
     view.next.performClick(nil)
-    try checks.check("› moves one day",ranges.last!.0 == .day && ranges.last!.1==at(0,day:1) && view.rangeTitle.stringValue=="Martes, 10 de noviembre")
+    try checks.check("› moves one day",ranges.last!.0 == .day && ranges.last!.1==at(0,day:1) && view.rangeTitle=="Martes, 10 de noviembre" && view.rangeLabel.stringValue==view.rangeTitle)
     view.modes.buttons[2].performClick(nil)
     try checks.check("Semana opens the week of the anchor",ranges.last!.0 == .week && ranges.last!.1==at(0) && view.state.mode == .week)
     view.next.performClick(nil)
@@ -122,5 +126,15 @@ func interactionChecks(_ checks:Checks)throws{
     let median=times.sorted()[3]
     checks.values.append(["name":"week layout and draw median ms","value":median,"passed":true])
     try checks.check("week of 126 items updates and draws under 16 ms (\(String(format:"%.1f",median)) ms)",median<16)
+    // The window bar drives the range: the view's own toolbar and risk notice step aside.
+    let bare=PlannerView(state:state(.threeDays));bare.showsToolbar=false;bare.frame=NSRect(x:0,y:0,width:900,height:1000)
+    let bareWindow=host(bare)
+    try checks.check("without its toolbar the header starts at the top",bare.header.frame.minY==0 && bare.header.frame.height==41 && bare.modes.isHidden && bare.risk.isHidden)
+    try checks.check("the grid scrolls only when taller than the room, the legend follows it",bare.scroll.frame.height==bare.grid.frame.height && bare.legend.frame.minY==bare.scroll.frame.maxY && !bare.legend.isHidden)
+    bare.step(1);bare.step(1)
+    try checks.check("future days show no legend",bare.legend.isHidden);bare.goToToday()
+    try checks.check("public range controls",bare.state.anchor==at(0) && bare.rangeTitle=="Lunes, 9 de noviembre")
+    bare.select(.week);try checks.check("public selector",bare.state.mode == .week && bare.rangeTitle=="9 – 15 de noviembre")
+    try checks.check("hidden fixture",!bareWindow.isVisible)
     try checks.check("hidden fixture",!window.isVisible && !NSApp.isActive)
 }

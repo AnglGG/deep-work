@@ -45,18 +45,22 @@ public struct PlannerItem: Equatable {
     public var project: String?
     /// Calendar account of an event («Personal», «CutMax»).
     public var account: String?
-    /// Routine only.
+    /// A done routine or block (the block's task is done): routines get their fill, blocks a quiet title.
     public var done: Bool
     public var streak: Int?
+    /// The block being worked on now (blue outline).
+    public var active: Bool
+    /// The second line when the caller words it («Notion · 1 h 30», «Propuesta · Budgy»); nil: the default.
+    public var subtitle: String?
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,
                 iPhoneMinutes: Int = 0, taskID: String? = nil, source: String? = nil, project: String? = nil,
-                account: String? = nil, done: Bool = false, streak: Int? = nil) {
+                account: String? = nil, done: Bool = false, streak: Int? = nil, active: Bool = false, subtitle: String? = nil) {
         self.id = id; self.kind = kind; self.title = title; self.start = start; self.end = end; self.depth = depth
         self.editable = editable; self.session = session; self.iPhone = iPhone; self.realMinutes = realMinutes
         self.iPhoneMinutes = iPhoneMinutes; self.taskID = taskID; self.source = source; self.project = project
-        self.account = account; self.done = done; self.streak = streak
+        self.account = account; self.done = done; self.streak = streak; self.active = active; self.subtitle = subtitle
     }
 }
 
@@ -97,6 +101,10 @@ public struct PlannerState: Equatable {
     public var review: PlannerReview?
     /// Time zone and first weekday used for days and weeks.
     public var calendar: Calendar
+    /// Planned minutes shown beside a day's title («Mañana · dom 9  4 h 10»), by start of day.
+    public var dayLoads: [Date: Int] = [:]
+    /// «Hoy» instead of «Hoy · sáb 8» (the narrow calendar of «Cerrar el día»).
+    public var shortDayTitles = false
     public init(mode: PlannerMode, anchor: Date, now: Date, items: [PlannerItem] = [], risk: PlannerRisk? = nil,
                 review: PlannerReview? = nil, calendar: Calendar = .current) {
         self.mode = mode; self.anchor = anchor; self.now = now; self.items = items; self.risk = risk; self.review = review

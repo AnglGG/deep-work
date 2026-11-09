@@ -8,8 +8,7 @@ public final class PlannerView: NSView {
     public var onRangeChange: (PlannerMode, Date) -> Void = { _, _ in }
     /// ▶ on a block (its item id).
     public var onStart: (String) -> Void = { _ in }
-    /// ⌥ + click on ▶: open the current session panel for that block.
-    public var onOpenSession: (String) -> Void = { _ in }
+    /// The round check of a routine.
     public var onToggleRoutine: (String) -> Void = { _ in }
     /// Double click on a free slot (one hour) or drag across free time: start and end, snapped to 15 min.
     public var onCreateBlock: (Date, Date) -> Void = { _, _ in }
@@ -23,17 +22,20 @@ public final class PlannerView: NSView {
     public var onAskHistory: (String) -> Void = { _ in }
 
     public private(set) var state: PlannerState
-    var palette: PlannerPalette
+    /// The window bar owns the range controls (mode, ‹ ›, Hoy, title) and the risk notice: the view hides its own.
+    public var showsToolbar = true { didSet { needsLayout = true } }
+    let palette = PlannerPalette()
     let modes = PlannerSegments(PlannerMode.allCases.map(\.title), selected: 0, label: "Vista del calendario")
     lazy var previous = PlannerButton("‹", label: "Anterior") { [weak self] in self?.step(-1) }
     lazy var next = PlannerButton("›", label: "Siguiente") { [weak self] in self?.step(1) }
     lazy var today = PlannerButton("Ir a hoy") { [weak self] in self?.goToToday() }
     lazy var reviewToggle = PlannerButton("Repaso", label: "Mostrar u ocultar el repaso") { [weak self] in self?.toggleReview() }
-    let rangeTitle = plannerLabel("", size: 13, weight: .semibold)
+    let rangeLabel = plannerLabel("", size: 13, weight: .semibold)
     let risk = PlannerRiskBanner()
     let header = PlannerDayHeader()
     let scroll = NSScrollView()
     let grid: PlannerGrid
+    let legend = PlannerLegend()
     private(set) var review: PlannerReviewPanel?
     /// Presentation only: the review starts docked when the calendar is wide enough for seven readable columns
     /// beside it; «Repaso» opens or closes it.
@@ -42,39 +44,42 @@ public final class PlannerView: NSView {
     static let compactWidth: CGFloat = 720
     public override var isFlipped: Bool { true }
 
-    public init(state: PlannerState, dark: Bool = false) {
-        self.state = state; palette = PlannerPalette(dark: dark)
+    public init(state: PlannerState) {
+        self.state = state
         grid = PlannerGrid(state: state, palette: palette)
         super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 640))
         modes.onSelect = { [weak self] index in self?.select(PlannerMode.allCases[index]) }
-        for view in [modes, previous, next, today, rangeTitle, reviewToggle, risk, header, scroll] as [NSView] { addSubview(view) }
+        for view in [modes, previous, next, today, rangeLabel, reviewToggle, risk, header, scroll, legend] as [NSView] { addSubview(view) }
         scroll.documentView = grid; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
         risk.button.handler = { [weak self] in self?.onReplan() }
-        grid.onStart = { [weak self] in self?.onStart($0) }; grid.onOpenSession = { [weak self] in self?.onOpenSession($0) }
+        grid.onStart = { [weak self] in self?.onStart($0) }
         grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1) }
         grid.onDropTask = { [weak self] in self?.onDropTask($0, $1) }; grid.onChangeBlock = { [weak self] in self?.onChangeBlock($0, $1, $2) }
+        for button in [previous, next, today, reviewToggle] { button.palette = palette }
+        modes.palette = palette; risk.palette = palette; rangeLabel.textColor = palette.foreground
         setAccessibilityRole(.group); setAccessibilityLabel("Calendario")
         apply(state, scrollToNow: true)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     public func update(_ state: PlannerState) { apply(state, scrollToNow: false) }
-    public func setDark(_ value: Bool) {
-        palette = PlannerPalette(dark: value); applyPalette()
-    }
+    /// «Sábado, 8 de noviembre» (Día, 3 días) or «9 – 15 de noviembre» (Semana), for the window bar.
+    public var rangeTitle: String { PlannerDates.rangeTitle(mode: state.mode, anchor: state.anchor, calendar: state.calendar) }
     /// Shows `hour` at the top of the grid.
     public func scroll(toHour hour: Double) {
-        // A little above the hour so its label is not cut.
-        let y = min(max(0, CGFloat(hour) * PlannerGeometry.hourHeight - 12), max(0, grid.frame.height - scroll.contentSize.height))
+        let geometry = PlannerGeometry(state: state, width: 0)
+        let y = min(max(0, geometry.y(hour: hour) - PlannerGeometry.topPadding), max(0, grid.frame.height - scroll.contentSize.height))
         scroll.contentView.scroll(to: NSPoint(x: 0, y: y)); scroll.reflectScrolledClipView(scroll.contentView)
     }
+    /// The ▶ of a block as the pointer shows it (offscreen renders and checks).
+    public func showHover(_ id: String?) { grid.hover(id: id) }
 
     private func apply(_ state: PlannerState, scrollToNow: Bool) {
         let modeChanged = state.mode != self.state.mode
         self.state = state
         modes.selected = PlannerMode.allCases.firstIndex(of: state.mode) ?? 0
-        rangeTitle.stringValue = PlannerDates.rangeTitle(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
+        rangeLabel.stringValue = rangeTitle
         risk.update(state.risk)
         if let data = state.review {
             if let review { review.review = data } else {
@@ -84,25 +89,26 @@ public final class PlannerView: NSView {
         } else { review?.removeFromSuperview(); review = nil }
         grid.update(state)
         header.state = state
-        applyPalette()
+        legend.isHidden = !Self.showsReal(state)
+        reviewToggle.emphasized = isReviewShown
         needsLayout = true; layoutSubtreeIfNeeded()
         if let review, isReviewShown, modeChanged { Motion.reveal(review, rise: 0) }
         if scrollToNow {
+            // The day's first hour on top; when the grid is taller than the view, two hours before now.
             let parts = state.calendar.dateComponents([.hour, .minute], from: state.now)
-            scroll(toHour: max(0, Double(parts.hour ?? 8) + Double(parts.minute ?? 0) / 60 - 2))
+            let hour = Double(parts.hour ?? 8) + Double(parts.minute ?? 0) / 60 - 2
+            scroll(toHour: max(Double(PlannerGeometry(state: state, width: 0).firstHour), hour))
         }
     }
-    private func applyPalette() {
-        for button in [previous, next, today, reviewToggle] { button.palette = palette }
-        modes.palette = palette; risk.palette = palette; header.palette = palette; grid.palette = palette; review?.palette = palette
-        rangeTitle.textColor = palette.foreground
-        reviewToggle.emphasized = isReviewShown
-        func invalidate(_ view: NSView) { view.needsDisplay = true; view.subviews.forEach(invalidate) }
-        invalidate(self)
+    /// The legend explains the fills, so it shows when a visible day has begun.
+    static func showsReal(_ state: PlannerState) -> Bool {
+        let today = state.calendar.startOfDay(for: state.now)
+        return PlannerGeometry.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar).contains { $0 <= today }
     }
     var isReviewShown: Bool { state.mode == .week && review != nil && reviewOpen }
 
-    func select(_ mode: PlannerMode) {
+    /// The calendar's range in the window bar's selector.
+    public func select(_ mode: PlannerMode) {
         guard mode != state.mode else { return }
         var next = state; next.mode = mode
         // Keep looking at the same days: a week opens on the week of the current anchor.
@@ -115,18 +121,20 @@ public final class PlannerView: NSView {
         let today = state.calendar.startOfDay(for: state.now)
         return days.contains(today) ? today : days[0]
     }
-    func step(_ direction: Int) {
+    /// ‹ › in the window bar.
+    public func step(_ direction: Int) {
         var next = state
         let first = PlannerGeometry.firstDay(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         next.anchor = state.calendar.date(byAdding: .day, value: direction * state.mode.days, to: first)!
         apply(next, scrollToNow: false); onRangeChange(next.mode, next.anchor)
     }
-    func goToToday() {
+    /// «Hoy» in the window bar.
+    public func goToToday() {
         var next = state; next.anchor = PlannerGeometry.firstDay(mode: state.mode, anchor: state.now, calendar: state.calendar)
         apply(next, scrollToNow: true); onRangeChange(next.mode, next.anchor)
     }
     func toggleReview() {
-        reviewChoice = !reviewOpen; applyPalette(); needsLayout = true; layoutSubtreeIfNeeded()
+        reviewChoice = !reviewOpen; reviewToggle.emphasized = isReviewShown; needsLayout = true; layoutSubtreeIfNeeded()
         if let review, isReviewShown { Motion.reveal(review, rise: 0) }
     }
 
@@ -134,28 +142,34 @@ public final class PlannerView: NSView {
     public override func layout() {
         super.layout()
         let inset: CGFloat = 12, bar: CGFloat = 28, compact = bounds.width < Self.compactWidth
-        modes.frame = NSRect(x: inset, y: 10, width: modes.fittingWidth, height: bar)
-        previous.frame = NSRect(x: modes.frame.maxX + 10, y: 10, width: 28, height: bar)
-        next.frame = NSRect(x: previous.frame.maxX + 4, y: 10, width: 28, height: bar)
-        today.frame = NSRect(x: next.frame.maxX + 6, y: 10, width: today.fittingWidth, height: bar)
+        for view in [modes, previous, next, today, rangeLabel] as [NSView] { view.isHidden = !showsToolbar }
+        var y: CGFloat = 0
+        if showsToolbar {
+            modes.frame = NSRect(x: inset, y: 10, width: modes.fittingWidth, height: bar)
+            previous.frame = NSRect(x: modes.frame.maxX + 10, y: 10, width: 28, height: bar)
+            next.frame = NSRect(x: previous.frame.maxX + 4, y: 10, width: 28, height: bar)
+            today.frame = NSRect(x: next.frame.maxX + 6, y: 10, width: today.fittingWidth, height: bar)
+            y = 48
+        }
         reviewToggle.isHidden = state.mode != .week || review == nil
         let toggleWidth = reviewToggle.isHidden ? 0 : reviewToggle.fittingWidth
+        if !showsToolbar && !reviewToggle.isHidden { y = 48 }
         reviewToggle.frame = NSRect(x: bounds.width - inset - toggleWidth, y: 10, width: toggleWidth, height: bar)
         let titleX = today.frame.maxX + 12
-        rangeTitle.frame = NSRect(x: titleX, y: 15, width: max(0, reviewToggle.frame.minX - 8 - titleX), height: 18)
-        var y: CGFloat = 48
-        risk.isHidden = state.risk == nil
+        rangeLabel.frame = NSRect(x: titleX, y: 15, width: max(0, reviewToggle.frame.minX - 8 - titleX), height: 18)
+        risk.isHidden = state.risk == nil || !showsToolbar
         if !risk.isHidden { risk.frame = NSRect(x: inset, y: y, width: bounds.width - inset * 2, height: 36); y += 44 }
-        reviewToggle.emphasized = isReviewShown
         let panelWidth: CGFloat = isReviewShown ? (compact ? 230 : 280) : 0
         review?.isHidden = !isReviewShown
         review?.frame = NSRect(x: bounds.width - panelWidth, y: y, width: panelWidth, height: bounds.height - y)
         let calendarWidth = bounds.width - panelWidth
-        // Día already names its day in the title.
-        header.isHidden = state.mode == .day
-        if !header.isHidden { header.frame = NSRect(x: 0, y: y, width: calendarWidth, height: 34); y += 34 }
-        scroll.frame = NSRect(x: 0, y: y, width: calendarWidth, height: bounds.height - y)
-        grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: PlannerGeometry(state: state, width: 0).height)
+        header.frame = NSRect(x: 0, y: y, width: calendarWidth, height: PlannerDayHeader.height); y += PlannerDayHeader.height
+        let gridHeight = PlannerGeometry(state: state, width: 0).height
+        let legendHeight = legend.isHidden ? 0 : legend.height(width: calendarWidth)
+        let viewport = max(0, min(bounds.height - y - legendHeight, gridHeight))
+        scroll.frame = NSRect(x: 0, y: y, width: calendarWidth, height: viewport)
+        grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: gridHeight)
+        legend.frame = NSRect(x: 0, y: scroll.frame.maxY, width: calendarWidth, height: legendHeight)
         header.columns = grid.geometry
     }
     public override func draw(_ dirtyRect: NSRect) { palette.background.setFill(); bounds.fill() }
@@ -164,7 +178,7 @@ public final class PlannerView: NSView {
 final class PlannerRiskBanner: NSView {
     let text = plannerLabel("", size: 12, weight: .medium)
     let button = PlannerButton("Replanificar el resto del día") {}
-    var palette = PlannerPalette(dark: false) { didSet { text.textColor = palette.foreground; button.palette = palette; needsDisplay = true } }
+    var palette = PlannerPalette() { didSet { text.textColor = palette.foreground; button.palette = palette; needsDisplay = true } }
     override var isFlipped: Bool { true }
     override init(frame: NSRect) {
         super.init(frame: frame); addSubview(text); addSubview(button); button.emphasized = true
@@ -189,39 +203,115 @@ final class PlannerRiskBanner: NSView {
     }
 }
 
+/// The day titles above the grid: «Hoy · sáb 8» (650, ink) and «dom 9» (500, muted), with the planned load.
 final class PlannerDayHeader: NSView {
+    /// 40 px of titles and the 1 px line under them.
+    static let height: CGFloat = 41
     var state: PlannerState? { didSet { needsDisplay = true } }
     var columns: PlannerGeometry? { didSet { needsDisplay = true; updateAccessibility() } }
-    var palette = PlannerPalette(dark: false) { didSet { needsDisplay = true } }
+    let palette = PlannerPalette()
+    static let todayFont = NSFont.systemFont(ofSize: 13, weight: NSFont.Weight(0.35))
+    static let dayFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+    static let loadFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     override var isFlipped: Bool { true }
     func titles() -> [String] {
         guard let state, let columns else { return [] }
-        return columns.days.map { PlannerDates.dayTitle($0, long: state.mode == .day, calendar: state.calendar) }
+        return columns.days.map { PlannerDates.dayTitle($0, state: state) }
     }
+    func load(_ day: Date) -> String? { state?.dayLoads[day].map(PlannerText.duration) }
     /// Too narrow for «mar 10»: the day number alone, never a cut date (VoiceOver keeps the full title).
     func shown(_ title: String, day: Date, font: NSFont) -> String {
         guard let state, let columns, PlannerText.width(title, font) > columns.columnWidth - 16 else { return title }
         return String(state.calendar.component(.day, from: day))
     }
-    private func updateAccessibility() { setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(titles().joined(separator: ", ")) }
+    private func updateAccessibility() {
+        setAccessibilityElement(true); setAccessibilityRole(.staticText)
+        let days = columns?.days ?? []
+        setAccessibilityLabel(zip(titles(), days).map { title, day in [title, load(day)].compactMap { $0 }.joined(separator: ", ") }.joined(separator: "; "))
+    }
     override func draw(_ dirtyRect: NSRect) {
         palette.background.setFill(); bounds.fill()
         guard let state, let columns else { return }
-        let today = state.calendar.startOfDay(for: state.now)
+        let today = state.calendar.startOfDay(for: state.now), line = bounds.height - 1
         for (index, title) in titles().enumerated() {
-            let x = columns.columnX(index), width = columns.columnWidth
-            let isToday = columns.days[index] == today
-            let font = NSFont.systemFont(ofSize: 12, weight: isToday ? .semibold : .regular)
-            let shown = shown(title, day: columns.days[index], font: font)
-            let size = (shown as NSString).size(withAttributes: [.font: font])
-            let origin = NSPoint(x: x + (width - size.width) / 2, y: (bounds.height - size.height) / 2)
-            if isToday {
-                palette.foreground.setFill()
-                NSBezierPath(roundedRect: NSRect(x: origin.x - 8, y: origin.y - 3, width: size.width + 16, height: size.height + 6), xRadius: (size.height + 6) / 2, yRadius: (size.height + 6) / 2).fill()
-            }
-            (shown as NSString).draw(at: origin, withAttributes: [.font: font, .foregroundColor: isToday ? palette.background : palette.muted])
+            let day = columns.days[index], x = columns.columnX(index), width = columns.columnWidth
+            palette.separator.setFill(); NSRect(x: x, y: 0, width: 1, height: line).fill()
+            let isToday = day == today, font = isToday ? Self.todayFont : Self.dayFont
+            let shown = shown(title, day: day, font: font), load = load(day)
+            let titleWidth = PlannerText.width(shown, font), loadWidth = load.map { PlannerText.width($0, Self.loadFont) + 6 } ?? 0
+            let left = x + 1 + (width - 1 - titleWidth - loadWidth) / 2
+            PlannerText.draw(shown, x: left, top: 0, height: line, font: font, color: isToday ? palette.foreground : palette.muted)
+            if let load { PlannerText.draw(load, x: left + titleWidth + 6, top: 0, height: line, font: Self.loadFont, color: palette.muted) }
         }
-        palette.line.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
+        palette.separator.setFill(); NSRect(x: 0, y: line, width: bounds.width, height: 1).fill()
+    }
+}
+
+/// «Borde = lo previsto · relleno = lo que hiciste» and the five swatches, under the grid.
+final class PlannerLegend: NSView {
+    let palette = PlannerPalette()
+    static let font = NSFont.systemFont(ofSize: 11)
+    static let intro = "Borde = lo previsto · relleno = lo que hiciste"
+    enum Swatch: CaseIterable { case deep, shallow, routine, event, iPhone }
+    static func name(_ swatch: Swatch) -> String {
+        switch swatch { case .deep: "Profundo"; case .shallow: "Superficial"; case .routine: "Rutina hecha"; case .event: "Evento"; case .iPhone: "iPhone" }
+    }
+    override var isFlipped: Bool { true }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true); setAccessibilityRole(.staticText)
+        setAccessibilityLabel(([Self.intro] + Swatch.allCases.map(Self.name)).joined(separator: ", "))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    /// Items laid out as CSS flex-wrap: column gap 14, row gap 4, padding 6 × 14, at least 32 px of content.
+    private func rows(width: CGFloat) -> [[(index: Int, width: CGFloat)]] {
+        let widths = [PlannerText.width(Self.intro, Self.font)] + Swatch.allCases.map { 15 + PlannerText.width(Self.name($0), Self.font) }
+        var rows: [[(Int, CGFloat)]] = [[]], used: CGFloat = 0
+        for (index, itemWidth) in widths.enumerated() {
+            let needed = rows[rows.count - 1].isEmpty ? itemWidth : used + 14 + itemWidth
+            if needed > width - 28 && !rows[rows.count - 1].isEmpty { rows.append([(index, itemWidth)]); used = itemWidth }
+            else { rows[rows.count - 1].append((index, itemWidth)); used = needed }
+        }
+        return rows
+    }
+    static let rowHeight: CGFloat = ceil(font.ascender - font.descender + font.leading)
+    func height(width: CGFloat) -> CGFloat {
+        let count = CGFloat(rows(width: width).count)
+        return 1 + 12 + max(32, count * Self.rowHeight + (count - 1) * 4)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        palette.background.setFill(); bounds.fill()
+        palette.separator.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+        let rows = rows(width: bounds.width)
+        let content = CGFloat(rows.count) * Self.rowHeight + CGFloat(rows.count - 1) * 4
+        var top = 1 + 6 + (max(32, content) - content) / 2
+        for row in rows {
+            var x: CGFloat = 14
+            for (index, width) in row {
+                if index == 0 { PlannerText.draw(Self.intro, x: x, top: top, height: Self.rowHeight, font: Self.font, color: palette.muted) }
+                else {
+                    let swatch = Swatch.allCases[index - 1]
+                    drawSwatch(swatch, NSRect(x: x, y: top + (Self.rowHeight - 10) / 2, width: 10, height: 10))
+                    PlannerText.draw(Self.name(swatch), x: x + 15, top: top, height: Self.rowHeight, font: Self.font, color: palette.muted)
+                }
+                x += width + 14
+            }
+            top += Self.rowHeight + 4
+        }
+    }
+    private func drawSwatch(_ swatch: Swatch, _ rect: NSRect) {
+        let radius: CGFloat = swatch == .routine ? 5 : 3
+        let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        switch swatch {
+        case .deep: palette.fill(.deep).setFill(); shape.fill()
+        case .shallow: palette.fill(.shallow).setFill(); shape.fill()
+        case .routine: palette.routineDone.setFill(); shape.fill()
+        case .event: break
+        case .iPhone: PlannerOverlay.hatch(rect, color: palette.hatchSwatch, period: 4, radius: radius)
+        }
+        let stroke: NSColor = switch swatch { case .deep: palette.outline(.deep); case .shallow: palette.outline(.shallow); case .routine, .event: palette.event; case .iPhone: palette.hatchBorder }
+        let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5, yRadius: radius - 0.5)
+        border.lineWidth = 1; stroke.setStroke(); border.stroke()
     }
 }
 
@@ -230,15 +320,23 @@ enum PlannerDates {
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es_ES"); formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone; formatter.dateFormat = format; return formatter
     }
-    /// «lun 9»; in Día «lunes 9 de noviembre».
-    static func dayTitle(_ day: Date, long: Bool, calendar: Calendar) -> String {
-        formatter(long ? "EEEE d 'de' MMMM" : "EEE d", calendar).string(from: day).replacingOccurrences(of: ".", with: "")
+    /// «lun 9».
+    static func dayTitle(_ day: Date, calendar: Calendar) -> String {
+        formatter("EEE d", calendar).string(from: day).replacingOccurrences(of: ".", with: "")
+    }
+    /// «Hoy · sáb 8», «Mañana · dom 9» (Día only) or «dom 9»; just «Hoy» / «Mañana» with `shortDayTitles`.
+    static func dayTitle(_ day: Date, state: PlannerState) -> String {
+        let calendar = state.calendar, today = calendar.startOfDay(for: state.now), short = dayTitle(day, calendar: calendar)
+        let relative: String? = day == today ? "Hoy"
+            : state.mode == .day && day == calendar.date(byAdding: .day, value: 1, to: today) ? "Mañana" : nil
+        guard let relative else { return short }
+        return state.shortDayTitles ? relative : relative + PlannerText.separator + short
     }
     /// «Lunes, 9 de noviembre», «9 – 15 de noviembre», «30 nov – 6 dic».
     static func rangeTitle(mode: PlannerMode, anchor: Date, calendar: Calendar) -> String {
         let days = PlannerGeometry.days(mode: mode, anchor: anchor, calendar: calendar)
         let first = days[0], last = days[days.count - 1]
-        if mode == .day { return formatter("EEEE, d 'de' MMMM", calendar).string(from: first).capitalizedFirst }
+        if mode != .week { return formatter("EEEE, d 'de' MMMM", calendar).string(from: first).capitalizedFirst }
         if calendar.component(.month, from: first) == calendar.component(.month, from: last) {
             return formatter("d", calendar).string(from: first) + " – " + formatter("d 'de' MMMM", calendar).string(from: last)
         }

@@ -2,7 +2,7 @@ import AppKit
 
 /// Planned outline against real fill, the same rule as the calendar blocks.
 final class PlannerBar: NSView {
-    var palette = PlannerPalette(dark: false) { didSet { needsDisplay = true } }
+    var palette = PlannerPalette() { didSet { needsDisplay = true } }
     var planned = 0, real = 0, maximum = 0, outlined = true
     override func draw(_ dirtyRect: NSRect) {
         let total = max(1, maximum > 0 ? maximum : max(planned, real))
@@ -10,7 +10,7 @@ final class PlannerBar: NSView {
         if outlined {
             let plan = NSRect(x: track.minX, y: track.minY, width: track.width * CGFloat(min(planned, total)) / CGFloat(total), height: track.height)
             let path = NSBezierPath(roundedRect: plan, xRadius: 3, yRadius: 3); path.lineWidth = 1.5; PlannerPalette.deep.setStroke(); path.stroke()
-            palette.fill(.deep).withAlphaComponent(palette.dark ? 0.75 : 0.6).setFill()
+            PlannerPalette.deep.withAlphaComponent(0.6).setFill()
         } else { palette.bar.setFill() }
         let width = track.width * CGFloat(min(real, total)) / CGFloat(total)
         if width > 0 { NSBezierPath(roundedRect: NSRect(x: track.minX, y: track.minY, width: width, height: track.height), xRadius: 3, yRadius: 3).fill() }
@@ -88,7 +88,7 @@ final class PlannerReviewPanel: NSView, NSTextFieldDelegate {
         title.textColor = palette.foreground; comment.textColor = review.comment == nil ? palette.muted : palette.foreground
         for row in rows { row.label.textColor = palette.muted; row.value.textColor = palette.foreground; row.bar?.palette = palette }
         headings.forEach { $0.textColor = palette.foreground }
-        question.textColor = palette.foreground; question.appearance = NSAppearance(named: palette.dark ? .darkAqua : .aqua)
+        question.textColor = palette.foreground; question.appearance = NSAppearance(named: .aqua)
         needsDisplay = true
     }
     override func layout() {

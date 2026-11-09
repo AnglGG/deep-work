@@ -2,7 +2,7 @@ import AppKit
 
 /// Text button with the monochrome capsule of the app; the handler runs on click, Space or VoiceOver press.
 final class PlannerButton: NSButton {
-    var palette = PlannerPalette(dark: false) { didSet { needsDisplay = true } }
+    var palette = PlannerPalette() { didSet { needsDisplay = true } }
     var handler: () -> Void
     var plain = false, emphasized = false
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
@@ -35,7 +35,7 @@ final class PlannerButton: NSButton {
 final class PlannerSegments: NSView {
     private(set) var buttons: [PlannerButton] = []
     private let capsule = PlannerCapsule()
-    var palette = PlannerPalette(dark: false) { didSet { capsule.palette = palette; buttons.forEach { $0.palette = palette }; needsDisplay = true } }
+    var palette = PlannerPalette() { didSet { capsule.palette = palette; buttons.forEach { $0.palette = palette }; needsDisplay = true } }
     var selected: Int { didSet { if selected != oldValue { place(animated: true) } } }
     var onSelect: (Int) -> Void = { _ in }
     override var isFlipped: Bool { true }
@@ -72,7 +72,7 @@ final class PlannerSegments: NSView {
 }
 
 final class PlannerCapsule: NSView {
-    var palette = PlannerPalette(dark: false) { didSet { needsDisplay = true } }
+    var palette = PlannerPalette() { didSet { needsDisplay = true } }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     func move(to target: NSRect, animated: Bool) {
         Motion.stretchIndicator(self, to: target, animated: animated && Motion.canAnimate(self))
