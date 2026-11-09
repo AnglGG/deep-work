@@ -584,14 +584,16 @@ extension DesktopOrganizer {
     }
 
     /// Today's items as they would be with the ticked changes: proposed blocks count as busy and a moved or removed
-    /// block no longer holds its old time. Nil while no ticked change touches the calendar.
-    func todayWithProposal(_ today: [PlannerItem]) -> [PlannerItem]? {
+    /// block no longer holds its old time. Only what overlaps `day` counts. Nil while no ticked change touches that day.
+    func todayWithProposal(_ today: [PlannerItem], day: DateInterval) -> [PlannerItem]? {
         let shown = proposalItems()
         guard let proposal = composer.proposals.proposal, screen.aiOpen, composer.proposals.saving == .editing else { return nil }
         let checked = composer.proposals.checked
         let freed = Set(proposal.items.filter { checked.contains($0.id) && [.moveBlock, .deleteOwnBlock].contains($0.kind) }.compactMap(\.blockID))
-        guard !shown.isEmpty || !freed.isEmpty else { return nil }
-        return today.filter { !freed.contains($0.id) } + shown.map { var item = $0; item.kind = .block; return item }
+        let added = shown.filter { $0.end > day.start && $0.start < day.end }
+        let kept = today.filter { !freed.contains($0.id) }
+        guard !added.isEmpty || kept.count != today.count else { return nil }
+        return kept + added.map { var item = $0; item.kind = .block; return item }
     }
 
     /// Dashed planner outlines of the ticked changes with a time, while they are still being decided.

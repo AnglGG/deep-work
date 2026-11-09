@@ -318,17 +318,16 @@ struct OrganizerState: Codable, Equatable {
     func columnContext(_ capacity: OrganizerCapacity, now: Date, today: [PlannerItem]? = nil) -> TaskColumnContext {
         var context = TaskColumnContext()
         if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
-        context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: capacity.free)
-        // While a list with calendar changes is being decided, the load counts it («· con la propuesta»).
-        if let proposed = todayWithProposal(today ?? todayItems(now)) {
-            let with = OrganizerCapacity(items: proposed, tasks: tasks.items, now: now, calendar: calendar)
-            context.capacities[.today] = TaskCapacity(committedMinutes: with.committed, freeMinutes: with.free, withProposal: true)
-        }
+        // While a list with calendar changes for today is being decided, the load counts it («· con la propuesta»).
+        let items = today ?? todayItems(now)
+        let proposed = todayWithProposal(items, day: visibleRange(mode: .day, anchor: now))
+        let free = proposed.map { OrganizerCapacity(items: $0, tasks: [], now: now, calendar: calendar).free } ?? capacity.free
+        context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil)
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = tasks.items.filter { catalog.project($0).map(projectFilter.contains) == true }
-            let filtered = OrganizerCapacity(items: today ?? todayItems(now), tasks: mine, now: now, calendar: calendar)
-            context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: capacity.free, scope: scope)
+            let filtered = OrganizerCapacity(items: items, tasks: mine, now: now, calendar: calendar)
+            context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil, scope: scope)
         }
         if let first = capacity.risk.first, !riskIgnored.contains(first.title) {
             context.alert = TaskAlert(title: "Tarea en riesgo:",
