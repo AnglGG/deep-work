@@ -367,6 +367,10 @@ final class ThinkingLine: FlippedView {
     static let reading = "Leyendo tus tareas y tu calendario"
     let dots: [CALayer]
     private(set) var label: NSTextField!
+    /// When the turn started: past 3 s the line counts the seconds («· 7 s»), as T3 Code does, so a long reasoning
+    /// reads as progress. Nil for lines that are not a wait.
+    var since: Date? { didSet { tick() } }
+    private var phase = ThinkingLine.text, timer: Timer?
 
     init(width: CGFloat, text value: String = ThinkingLine.text) {
         let font = AssistantStyle.font(12)
@@ -383,13 +387,23 @@ final class ThinkingLine: FlippedView {
             layer?.addSublayer(dot)
         }
         setAccessibilityElement(true); setAccessibilityRole(.staticText)
+        phase = value
         place(value)
     }
 
     /// The next phase in place: same view, so the pulsing dots keep their rhythm.
     func retitle(_ value: String) {
+        phase = value
+        tick()
+    }
+
+    /// Redraws the phase with the elapsed seconds once they pass 3.
+    func tick(now: Date = Date()) {
+        let seconds = since.map { Int(now.timeIntervalSince($0)) } ?? 0
+        let value = seconds >= 3 ? phase + " · \(seconds) s" : phase
+        guard label.stringValue != value else { return }
         label.attributedStringValue = NSAttributedString(string: value, attributes: [.font: AssistantStyle.font(12), .foregroundColor: AssistantStyle.muted])
-        place(value)
+        place(phase)
     }
 
     private func place(_ value: String) {
@@ -409,6 +423,11 @@ final class ThinkingLine: FlippedView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        timer?.invalidate(); timer = nil
+        if window != nil, since != nil {
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            RunLoop.main.add(timer, forMode: .common); self.timer = timer
+        }
         guard window != nil, !Motion.reduced else { return }
         for (index, dot) in dots.enumerated() {
             let pulse = CABasicAnimation(keyPath: "opacity")

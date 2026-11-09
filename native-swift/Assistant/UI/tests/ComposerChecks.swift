@@ -211,6 +211,11 @@ func composerChecks(_ checks: Checks) throws {
                         && chat.thinking!.label.frame.width >= chat.thinking!.label.intrinsicContentSize.width
                         && chat.thinking!.dots[0].frame.minX > chat.thinking!.label.frame.maxX,
                       "\(chat.thinking!.label.frame) \(chat.thinking!.dots[0].frame)")
+    chat.thinking!.tick(now: chat.thinking!.since!.addingTimeInterval(7.4))
+    try checks.expect("a long wait counts its seconds after the phase, whole, with the dots after it",
+                      chat.thinking!.label.stringValue == "Claude está pensando · 7 s"
+                        && chat.thinking!.accessibilityLabel() == "Claude está pensando…"
+                        && chat.thinking!.dots[0].frame.minX > chat.thinking!.label.frame.maxX, chat.thinking!.label.stringValue)
     chat.finish(AssistantReply(text: "Respuesta mala.", proposal: nil))
     try checks.expect("the last reply offers «Regenerar» and the last message «Editar»", chat.thinking == nil
                         && chat.regenerateAction != nil && chat.editBubble != nil)

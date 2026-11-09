@@ -274,7 +274,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard canSend, let flow, let context else { return }
         messages.append(AssistantMessage(role: .user, text: message))
         if typed { field.stringValue = "" }
-        notice = nil; phase = .loading; reasoningStarted = false; following = true
+        notice = nil; phase = .loading; reasoningStarted = false; turnStarted = Date(); following = true
         applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
     }
@@ -296,7 +296,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     func retry() {
         guard case .failed = phase, let flow, let context, messages.last?.role == .user else { return }
-        phase = .loading; reasoningStarted = false; following = true; rebuildAll()
+        phase = .loading; reasoningStarted = false; turnStarted = Date(); following = true; rebuildAll()
         onSend(flow, context, messages)
     }
 
@@ -327,7 +327,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     func regenerate() {
         guard canRedo, let index = lastUserIndex, messages.last?.role == .assistant, let flow, let context else { return }
         dropTurn(from: index + 1)
-        phase = .loading; reasoningStarted = false; following = true
+        phase = .loading; reasoningStarted = false; turnStarted = Date(); following = true
         applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
     }
@@ -609,6 +609,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         }
         if phase == .loading {
             let line = ThinkingLine(width: columnWidth, text: reasoningStarted ? ThinkingLine.text : ThinkingLine.reading)
+            line.since = turnStarted
             thinking = line; items.append(line)
         }
         if let (text, color) = statusText {
@@ -690,6 +691,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private(set) var thinking: ThinkingLine?
     /// Whether this turn's model has started reasoning (the status says «pensando» instead of «leyendo»).
     private var reasoningStarted = false
+    /// When the current turn was sent: the status counts its seconds.
+    private var turnStarted: Date?
 
     @objc private func userScrolled() {
         let clip = scroll.contentView
