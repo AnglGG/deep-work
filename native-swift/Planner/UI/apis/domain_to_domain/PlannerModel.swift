@@ -10,6 +10,18 @@ public enum PlannerMode: CaseIterable, Equatable {
 /// Kind of work, as declared when planning or starting a session.
 public enum PlannerDepth: Equatable { case deep, shallow }
 
+/// One app used inside a block or session, as «Lo hecho» names it («TikTok · 12 min»).
+public struct PlannerApp: Equatable {
+    public var name: String, minutes: Int
+    /// iPhone use (hatched); otherwise the Mac.
+    public var iPhone: Bool
+    /// A distraction app inside a deep block: drawn in the warning colour.
+    public var distraction: Bool
+    public init(name: String, minutes: Int, iPhone: Bool = false, distraction: Bool = false) {
+        self.name = name; self.minutes = minutes; self.iPhone = iPhone; self.distraction = distraction
+    }
+}
+
 /// One thing drawn on the calendar. Times are absolute; minutes come already attributed by the caller
 /// (real = session minus iPhone), the view never derives them from the geometry.
 public struct PlannerItem: Equatable {
@@ -58,6 +70,12 @@ public struct PlannerItem: Equatable {
     public var color: NSColor?
     /// A Google event shown from the last read while Google needs reconnecting (Reconectar): dashed grey border.
     public var stale = false
+    /// What was used inside it, longest first (Mac and iPhone): the third line, the help tag and the card.
+    public var apps: [PlannerApp] = []
+    /// Distraction inside a deep block or session: highlighted over the fill and the hatching.
+    public var distraction: [DateInterval] = []
+    /// «25 de 60 min en TikTok/Instagram» when there was distraction.
+    public var distractionSummary: String?
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,

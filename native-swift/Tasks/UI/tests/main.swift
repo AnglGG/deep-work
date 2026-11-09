@@ -1,8 +1,11 @@
 import AppKit
+@testable import TasksUI
 
 let app = NSApplication.shared; app.setActivationPolicy(.prohibited)
 let root = URL(fileURLWithPath: CommandLine.arguments[1]); try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 let checks = Checks(); var errorText = ""
+// Hover is driven by synthetic events; the real pointer is wherever Ángel left it.
+TaskRowView.pointer = { _ in nil }
 do {
     try groupingChecks(checks); try textChecks(checks); try parsingChecks(checks); try tokenChecks(checks)
     try interactionChecks(checks); try accessibilityChecks(checks); try projectChecks(checks); try performanceChecks(checks); try visualChecks(root, checks)

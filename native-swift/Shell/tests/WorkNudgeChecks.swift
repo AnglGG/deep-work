@@ -112,5 +112,29 @@ func workNudgeChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Surface shows the host notice and routes its answer", surface.view.state.shown && surface.view.state.notice == "¿Cerramos el día?" && surfaceOpened == 1)
     surface.showNotice(nil)
     try checks.expect("Removing the notice hides the notch again", !surface.view.state.shown)
+
+    // Distraction alert: an `overSession` notice replaces a running session's wings; ordinary notices never do.
+    let running = ShellPresentation(phase: "running", clock: "25:00", objective: "Memoria TFG", worked: "10 min", mode: "timer", today: "")
+    var allowed = 0, back = 0
+    surface.update(running)
+    surface.showNotice(ShellNotchNotice(text: "iPhone · TikTok · 2 min", fold: "Permitir aquí", overSession: true,
+        onOpen: { back += 1 }, onFold: { allowed += 1 }))
+    let alertView = surface.view
+    alertView.frame.size = NSSize(width: alertView.state.width, height: alertView.state.height); alertView.layoutSubtreeIfNeeded(); alertView.layout()
+    try snapshot(alertView, root.appendingPathComponent("notch-distraction.png"))
+    try checks.expect("A distraction alert shows over a running session in the notice wings", alertView.state.nudging && alertView.state.width == alertView.state.notchWidth + ShellNotchState.nudgeWing * 2
+        && !alertView.buttons["snooze"]!.isHidden && alertView.buttons["snooze"]!.title == "Permitir aquí")
+    alertView.state.hover(true)
+    try checks.expect("Hovering the alert keeps it collapsed (no session controls over it)", !alertView.state.isOpen && alertView.buttons["toggle"]?.isHidden != false)
+    alertView.state.hover(false)
+    alertView.buttons["snooze"]!.performClick(nil); alertView.openNotice()
+    try checks.expect("«Permitir aquí» and a click on the wings reach the host, never a session command", allowed == 1 && back == 1)
+    surface.update(ShellPresentation(phase: "paused", clock: "25:00", objective: "Memoria TFG", worked: "10 min", mode: "timer", today: ""))
+    try checks.expect("The alert stays over a paused session", surface.view.state.nudging)
+    surface.showNotice(nil)
+    try checks.expect("Removing the alert brings the session wings back", !surface.view.state.nudging && surface.view.state.shown)
+    surface.showNotice(ShellNotchNotice(text: "¿Cerramos el día?", fold: "Más tarde", onOpen: {}, onFold: {}))
+    try checks.expect("An ordinary notice still waits for the session to end", !surface.view.state.nudging)
+    surface.showNotice(nil); surface.update(ready)
     try checks.expect("Nudge never activates the app or shows the hidden fixture", !NSApp.isActive && !panel.isVisible)
 }

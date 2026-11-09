@@ -38,6 +38,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         didSet { if hovered != oldValue { syncPlay(); needsDisplay = true; if frame.height != preferredHeight { onResize() } } }
     }
     private var dragStart: NSPoint?
+    /// Hover that came from the pointer (not `showHover`), so a stale one can be checked against the pointer.
+    private var pointerInside = false
 
     public convenience init(item: TaskItem, today: Date, calendar: Calendar = .current, compact: Bool = false, aiMode: Bool = false) {
         self.init(item: item, today: today, calendar: calendar, compact: compact, aiMode: aiMode, style: TaskStyle())
@@ -274,9 +276,16 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        // A row that moves or resizes under a still pointer (the hovered row grows and pushes the rest) gets no
+        // mouseExited: it would keep its hover and ▶. Ask where the pointer is now.
+        if pointerInside, let window, let point = Self.pointer(window), !bounds.contains(convert(point, from: nil)) {
+            pointerInside = false; hovered = false
+        }
     }
-    public override func mouseEntered(with event: NSEvent) { hovered = true }
-    public override func mouseExited(with event: NSEvent) { hovered = false }
+    /// The pointer in window coordinates; nil when unknown (tests drive hover with their own events).
+    static var pointer: (NSWindow) -> NSPoint? = { $0.mouseLocationOutsideOfEventStream }
+    public override func mouseEntered(with event: NSEvent) { pointerInside = true; hovered = true }
+    public override func mouseExited(with event: NSEvent) { pointerInside = false; hovered = false }
 
     public override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { beginEditing(); return }

@@ -171,6 +171,16 @@ func interactionChecks(_ checks: Checks) throws {
     try checks.check("▶ sits right of the title area, before the estimate", essay.playButton.frame.maxX <= essay.bounds.width - 10 - essay.rightWidth - 10 + 0.5
                      && essay.playButton.frame.minX > essay.textX && essay.playButton.frame.size == NSSize(width: 28, height: 28))
     hover(essay, false)
+    // The hovered row grows and pushes the rest: a row that moves away from a still pointer gets no mouseExited.
+    let meeting = column.rows["meeting"]!
+    hover(meeting, true)
+    TaskRowView.pointer = { _ in NSPoint(x: -500, y: -500) }
+    meeting.updateTrackingAreas()
+    try checks.check("A row that moved away from the pointer drops its hover and ▶", !meeting.hovered && meeting.playButton.isHidden)
+    TaskRowView.pointer = { window in meeting.convert(NSPoint(x: meeting.bounds.midX, y: meeting.bounds.midY), to: nil) }
+    hover(meeting, true); meeting.updateTrackingAreas()
+    try checks.check("A row still under the pointer keeps its hover", meeting.hovered)
+    hover(meeting, false); TaskRowView.pointer = { _ in nil }
 
     column.rows["roadmap"]!.keepButton!.performClick(nil)
     try checks.check("Conflict offers «Quedarme con esta»", recorder.kept == ["roadmap"] && column.rows["meeting"]!.keepButton == nil)

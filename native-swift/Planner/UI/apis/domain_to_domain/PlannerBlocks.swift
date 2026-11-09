@@ -191,6 +191,9 @@ public struct PlannerBlockDetail: Equatable {
     public var calendar: String, reminder: String?
     /// Own and writable: the pencil, duplicate and trash buttons.
     public var editable: Bool
+    /// «Lo hecho»: the apps used in the block, longest first, and «25 de 60 min en TikTok/Instagram».
+    public var done: [PlannerApp] = []
+    public var doneSummary: String?
     public init(id: String, title: String, when: String, repeats: String? = nil, color: NSColor, meetURL: String? = nil,
                 guestsTitle: String? = nil, guestsSummary: String? = nil, guests: [Guest] = [], notes: String? = nil, task: Task? = nil,
                 calendar: String, reminder: String? = nil, editable: Bool = true) {

@@ -22,6 +22,10 @@ struct OrganizerState: Codable, Equatable {
     /// The column's project filter (empty: every project) and «Agrupar por proyecto», remembered between launches.
     var projectFilter: [String] = []
     var groupByProject = false
+    /// Apps that are not a distraction in one block or session («Permitir aquí»): its id → bundle IDs.
+    var distractionAllowed: [String: [String]] = [:]
+    /// The distraction list as edited in Ajustes; nil: the standard list.
+    var distractions: DistractionList?
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -30,6 +34,8 @@ struct OrganizerState: Codable, Equatable {
         closeDay = try values.decodeIfPresent(CloseDay.self, forKey: .closeDay) ?? CloseDay()
         projectFilter = try values.decodeIfPresent([String].self, forKey: .projectFilter) ?? []
         groupByProject = try values.decodeIfPresent(Bool.self, forKey: .groupByProject) ?? false
+        distractionAllowed = try values.decodeIfPresent([String: [String]].self, forKey: .distractionAllowed) ?? [:]
+        distractions = try values.decodeIfPresent(DistractionList.self, forKey: .distractions)
     }
 }
 
@@ -110,6 +116,8 @@ struct OrganizerState: Codable, Equatable {
     var mcpProblem: String?
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
+    /// Distraction alerts during the deep session and its summary at the end (OrganizerDistractions).
+    let distractionWatch = OrganizerDistractionWatch()
     /// The organizer state file has been read: nothing writes it before (it would overwrite the saved links).
     private(set) var stateLoaded = false
     private var timer: Timer?
@@ -258,6 +266,8 @@ struct OrganizerState: Codable, Equatable {
         reading.usage = usage.filter { $0.end > range.start && $0.start < range.end }
         reading.tasks = tasks.items
         reading.sessionTasks = state.sessionTasks
+        reading.distractions = state.distractions ?? .standard
+        reading.allowed = state.distractionAllowed
         return reading
     }
 
@@ -406,6 +416,7 @@ struct OrganizerState: Codable, Equatable {
         planner.onToggleRoutine = { [weak self] id in self?.toggleRoutine(id) }
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
         planner.onChangeBlock = { [weak self] id, start, end in self?.changeBlock(id, start: start, end: end) }
+        planner.onAllowApp = { [weak self] id, name in self?.allowDistraction(itemID: id, name: name) }
         connectBlocks()
         connectReconnect()
     }

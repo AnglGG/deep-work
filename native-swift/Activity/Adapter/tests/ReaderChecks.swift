@@ -59,6 +59,23 @@ func readerChecks(_ root:URL,_ checks:Checks)throws{
     try FileManager.default.setAttributes([.modificationDate:Date(timeIntervalSinceNow:60)],ofItemAtPath:directory.appendingPathComponent("1").path)
     guard case .success(let after)=revisions.read(since:.distantPast) else{throw NSError(domain:"reader failed",code:6)}
     try checks.check("Records deleted after a read disappear and later records are kept",spans(after)==["com.example.phone.b:6-9"])
+
+    // Biome writes in place: same size, same modification date, new records.
+    let fixed=Date(timeIntervalSinceNow:-7200),file=directory.appendingPathComponent("1")
+    try segb2(pairA,size:4096).write(to:file);try FileManager.default.setAttributes([.modificationDate:fixed],ofItemAtPath:file.path)
+    let inPlace=IPhoneUsageReader(biomeDirectory:revised)
+    _ = inPlace.read(since:.distantPast)
+    try segb2(pairA+[Event(starting:true,minute:10,bundle:"com.example.phone.c"),Event(starting:false,minute:12,bundle:"com.example.phone.c")],size:4096).write(to:file)
+    try FileManager.default.setAttributes([.modificationDate:fixed],ofItemAtPath:file.path)
+    guard case .success(let grownInPlace)=inPlace.read(since:.distantPast) else{throw NSError(domain:"reader failed",code:7)}
+    try checks.check("Records written in place (same size and date) are read",spans(grownInPlace)==["com.example.phone.a:0-5","com.example.phone.c:10-12"])
+    // Budget: like Biome on Ángel's Mac, three preallocated 512 KB segments; an unchanged read only hashes them.
+    for name in ["2","3"]{try segb2(pairA,size:524_288).write(to:directory.appendingPathComponent(name))}
+    try segb2(pairA,size:524_288).write(to:file)
+    _ = inPlace.read(since:.distantPast)
+    let clock=ContinuousClock(),timed=clock.measure{for _ in 0..<5{_ = inPlace.read(since:.distantPast)}}
+    let perRead=Double(timed.components.seconds)*1000+Double(timed.components.attoseconds)/1e15/5
+    try checks.check("An unchanged read of three 512 KB segments stays under 20 ms (\(Int(perRead.rounded())) ms)",perRead<20)
 }
 
 func peer(_ biome:URL)throws{

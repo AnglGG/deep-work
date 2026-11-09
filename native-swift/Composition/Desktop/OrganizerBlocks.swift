@@ -65,7 +65,9 @@ extension DesktopOrganizer {
         let summary = [yes > 0 ? "\(yes) sí" : nil, no > 0 ? "\(no) no" : nil, pending > 0 ? "\(pending) pendiente\(pending == 1 ? "" : "s")" : nil].compactMap { $0 }
         let named = event.calendarTitle.isEmpty ? runtime.calendar.calendars.first { $0.id == event.calendarID }?.title ?? "" : event.calendarTitle
         let source = named.isEmpty ? "Google" : "Google · " + named
-        return PlannerBlockDetail(id: id, title: event.title.isEmpty ? "(Sin título)" : event.title,
+        // «Lo hecho»: what the planner attributed to this block (apps, distraction).
+        let done = screen.planner.state.items.first { $0.id == id }
+        var detail = PlannerBlockDetail(id: id, title: event.title.isEmpty ? "(Sin título)" : event.title,
             when: Self.whenText(start, end, allDay: event.allDay, calendar: calendar), repeats: repeats,
             color: Theme.googleColor(event.colorID) ?? base, meetURL: event.meetURL.isEmpty ? nil : event.meetURL,
             guestsTitle: guests.isEmpty ? nil : "\(guests.count) invitado\(guests.count == 1 ? "" : "s")",
@@ -74,6 +76,8 @@ extension DesktopOrganizer {
             task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: source,
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
             editable: event.ownedEditable && !event.isSegment && !reading.stale)
+        detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
+        return detail
     }
     static func initials(_ name: String) -> String {
         name.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "@" }).prefix(2).map { String($0.prefix(1)).uppercased() }.joined()

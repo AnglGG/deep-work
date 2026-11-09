@@ -31,6 +31,8 @@ public final class PlannerView: NSView {
     /// «Unirse con Google Meet» (its link) and «Abrir ↗» on the linked task (task id).
     public var onJoinMeet: (String) -> Void = { _ in }
     public var onOpenTask: (String) -> Void = { _ in }
+    /// «Permitir aquí» on a distraction of «Lo hecho»: block id and the app's name.
+    public var onAllowApp: (String, String) -> Void = { _, _ in }
     /// A task dropped from the tasks column (`PlannerPasteboard.task`): task id and snapped start.
     public var onDropTask: (String, Date) -> Void = { _, _ in }
     /// An own item moved or resized: id, new start and end.
@@ -227,6 +229,7 @@ public final class PlannerView: NSView {
         card.onDelete = { [weak self] in self?.closeDetail(); self?.onDelete(id) }
         card.onJoin = { [weak self] in self?.onJoinMeet($0) }
         card.onOpenTask = { [weak self] in self?.onOpenTask($0) }
+        card.onAllow = { [weak self] in self?.closeDetail(); self?.onAllowApp(id, $0) }
         self.card = card; addSubview(card)
         place(card, beside: view)
     }

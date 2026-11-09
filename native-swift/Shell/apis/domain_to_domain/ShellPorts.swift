@@ -39,14 +39,16 @@ public protocol ShellStatusSurface: AnyObject {
     func stop()
 }
 /// A short question the host shows in the notch wings while no session is open; it never takes focus.
+/// `overSession` notices (a distraction during a deep session) also replace a running or paused session's wings.
 public struct ShellNotchNotice {
     public var text: String
     /// Label of the right-wing button (folds the notice).
     public var fold: String
     public var onOpen: () -> Void
     public var onFold: () -> Void
-    public init(text: String, fold: String, onOpen: @escaping () -> Void, onFold: @escaping () -> Void) {
-        self.text = text; self.fold = fold; self.onOpen = onOpen; self.onFold = onFold
+    public var overSession: Bool
+    public init(text: String, fold: String, overSession: Bool = false, onOpen: @escaping () -> Void, onFold: @escaping () -> Void) {
+        self.text = text; self.fold = fold; self.overSession = overSession; self.onOpen = onOpen; self.onFold = onFold
     }
 }
 public protocol ShellNoticeSurface: AnyObject {

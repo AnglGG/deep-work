@@ -61,13 +61,16 @@ extension DesktopOrganizer {
         presentCloseDay()
     }
 
+    static let closeDayText = "¿Cerramos el día?"
     func presentCloseDay() {
         let close = state.closeDay
         screen.closeDayOpen = close.open
         capture.closeDayAvailable = close.available
         let pending = close.status == .pending
-        guard (shell?.notchNotice != nil) != pending else { return }
-        shell?.showNotchNotice(pending ? ShellNotchNotice(text: "¿Cerramos el día?", fold: "Más tarde",
+        // The notch has one notice slot: the close waits behind a distraction notice and removes only its own.
+        let shown = shell?.notchNotice
+        guard pending ? shown == nil : shown?.text == Self.closeDayText else { return }
+        shell?.showNotchNotice(pending ? ShellNotchNotice(text: Self.closeDayText, fold: "Más tarde",
             onOpen: { [weak self] in self?.showWindow(); self?.openCloseDay() },
             onFold: { [weak self] in self?.foldCloseDay() }) : nil)
     }
@@ -116,5 +119,6 @@ extension DesktopOrganizer {
         }
         watchedSession = active?.phase == "finished" ? nil : active?.id
         advanceCloseDay()
+        watchDistractions()
     }
 }

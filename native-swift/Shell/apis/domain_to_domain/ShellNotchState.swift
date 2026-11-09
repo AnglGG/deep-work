@@ -13,15 +13,20 @@ public struct ShellNotchState {
     /// A host notice (close the day) shown in the same wings as the nudge, before it; nil when none.
     public var notice: String?
     public var noticeFold = "Más tarde"
+    /// The notice also shows over a running or paused session (a distraction alert).
+    public var noticeOverSession = false
     /// False in the single-screen organizer: the open notch holds Pausar, Descanso and Terminar only (no sound row).
     public var soundControls = true
     public var presentation: ShellPresentation
     public init(notchWidth: Double = 0, notchHeight: Double = 32, presentation: ShellPresentation) {
         self.notchWidth = notchWidth; self.notchHeight = notchHeight; self.presentation = presentation
     }
-    public var nudging: Bool { (nudge || notice != nil) && presentation.phase == "ready" }
+    public var nudging: Bool {
+        (nudge || notice != nil) && presentation.phase == "ready"
+            || notice != nil && noticeOverSession && ["running", "paused"].contains(presentation.phase)
+    }
     public var shown: Bool { enabled && (presentation.phase != "ready" || nudging) }
-    public var isOpen: Bool { expanded && presentation.phase != "finished" && presentation.phase != "ready" }
+    public var isOpen: Bool { expanded && presentation.phase != "finished" && presentation.phase != "ready" && !nudging }
     /// Each side of the physical notch holds one half of the nudge (question left, dismissal right).
     public static let nudgeWing: Double = 150
     /// A running or paused session: the task on the left wing, «10 / 60 min» (or the break) on the right.
