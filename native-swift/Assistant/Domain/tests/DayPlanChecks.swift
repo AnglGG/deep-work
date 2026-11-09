@@ -39,6 +39,11 @@ func dayPlanChecks(_ checks: Checks) throws {
     try checks.expect("When the long task in the best hours would leave more tasks out, the short ones go first",
                       crowdedPlan?.proposal?.items.compactMap(\.taskID) == ["y", "z", "w"]
                         && crowdedPlan?.text.hasPrefix("**Te caben 3 de 4 tareas; queda fuera «Memoria».**") == true)
+    var open = dayPlanInput(); open.events = []
+    open.tasks = [AssistantTask(id: "h", title: "Hora", project: "P", source: "Todoist", day: "2026-11-09", estimateMinutes: 60)]
+    let inside = DayPlan.reply(AssistantContext(flow: .replan, input: open))?.proposal?.items.first?.start
+    try checks.expect("Deep work goes to the best hour inside a long free gap, not to the gap's start",
+                      inside == at("2026-11-09T16:00:00+01:00"))
     try checks.expect("Only the replan flow is planned locally", DayPlan.reply(AssistantContext(flow: .chat, input: dayPlanInput())) == nil)
 
     var planned = dayPlanInput()

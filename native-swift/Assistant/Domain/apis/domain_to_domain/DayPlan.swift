@@ -55,20 +55,29 @@ public enum DayPlan {
             var gaps = initial, layout: Layout = ([], [], false, [])
             for task in order {
                 let length = TimeInterval(minutes(task) * 60)
-                let fits = gaps.indices.filter { gaps[$0].duration >= length }
-                func value(_ index: Int) -> Int {
-                    var total = 0, cursor = gaps[index].start
-                    while cursor < gaps[index].start.addingTimeInterval(length) {
+                // Where it can start: each gap's start and, for deep work, each full hour inside a gap.
+                let isDeep = minutes(task) >= deepMinutes && !score.isEmpty
+                let starts: [(gap: Int, start: Date)] = gaps.indices.flatMap { index -> [(gap: Int, start: Date)] in
+                    let gap = gaps[index]
+                    guard gap.duration >= length else { return [] }
+                    var options = [gap.start]
+                    if isDeep, var hour = calendar.dateInterval(of: .hour, for: gap.start)?.end {
+                        while hour.addingTimeInterval(length) <= gap.end { options.append(hour); hour = hour.addingTimeInterval(3600) }
+                    }
+                    return options.map { (index, $0) }
+                }
+                func value(_ start: Date) -> Int {
+                    var total = 0, cursor = start
+                    while cursor < start.addingTimeInterval(length) {
                         total += score[calendar.component(.hour, from: cursor)] ?? 0
                         cursor = cursor.addingTimeInterval(3600)
                     }
                     return total
                 }
-                let isDeep = minutes(task) >= deepMinutes && !score.isEmpty
-                let chosen = isDeep ? fits.max { value($0) < value($1) || (value($0) == value($1) && $0 > $1) } : fits.first
-                guard let index = chosen else { layout.left.append(task); continue }
-                if isDeep, index != fits.first, value(index) > (fits.first.map(value) ?? 0) { layout.bestHours = true }
-                let slot = DateInterval(start: gaps[index].start, duration: length)
+                let chosen = isDeep ? starts.max { value($0.start) < value($1.start) || (value($0.start) == value($1.start) && $0.start > $1.start) } : starts.first
+                guard let (index, begin) = chosen else { layout.left.append(task); continue }
+                if isDeep, let first = starts.first, value(begin) > value(first.start) { layout.bestHours = true }
+                let slot = DateInterval(start: begin, duration: length)
                 layout.placed.append((task, slot))
                 let rest = minutes(task) > longBlock ? TimeInterval(Self.rest * 60) : 0
                 if rest > 0 { layout.rests.append(task.title) }
