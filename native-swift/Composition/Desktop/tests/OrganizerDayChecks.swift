@@ -267,6 +267,16 @@ import TasksAdapter
             && organizer.aiContext?.meetings?.map(\.title) == ["Daily"] })
     organizer.openFlow(.organizeTomorrow)
     try check("Other flows do not read the reference", spin { organizer.aiContext?.flow == .organizeTomorrow && organizer.aiContext?.notes == nil })
+    organizer.services.reference = { _ in
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        return AssistantReference(notes: [AssistantNote(scope: "Tarde", text: "x")])
+    }
+    organizer.openFlow(.chat)
+    organizer.openFlow(.inbox)
+    _ = spin { organizer.aiContext?.flow == .inbox }
+    let settled = Date().addingTimeInterval(0.6)
+    _ = spin { Date() > settled }
+    try check("A slow chat read never replaces the flow chosen after it", organizer.aiContext?.flow == .inbox)
     organizer.setAIOpen(false)
     let noteFile = root.appendingPathComponent("ACTIVE.md")
     try Data("# Memoria".utf8).write(to: noteFile)
@@ -283,12 +293,34 @@ import TasksAdapter
                   loaded?.notes == [AssistantNote(scope: "Budgy", text: "# Memoria")] && loaded?.meetings.isEmpty == true
                   && loaded?.missing.count == 2 && loaded?.missing[1].contains("sin token de Notion · cutmax") == true)
     } else { try check("organizer.json › assistant reads notes, says which file and which token are missing", false) }
+    if case let .loaded(config) = OrganizerConfiguration.load(configURL) {
+        let loader = AssistantReferenceLoader(config.assistant, credentials: TaskCredentials(store: TokenSecrets()),
+                                              transport: SlowTransport(), wait: 0.2)
+        var loaded: AssistantReference?
+        let started = Date()
+        Task { loaded = await loader.load(Date()) }
+        _ = spin { loaded != nil }
+        try check("A slow Notion never holds the chat past its wait: it says the meetings come later",
+                  Date().timeIntervalSince(started) < 2 && loaded?.missing.last?.contains("Notion tarda") == true)
+    } else { try check("A slow Notion never holds the chat past its wait: it says the meetings come later", false) }
     try check("Day fixtures stay hidden", !fixture.window.window.isVisible && !NSApp.isActive)
 }
 
 private final class EmptySecrets: TaskSecretStore {
     func read(service: String, account: String) throws -> String? { nil }
     func write(_ value: String?, service: String, account: String) throws {}
+}
+
+private final class TokenSecrets: TaskSecretStore {
+    func read(service: String, account: String) throws -> String? { "token" }
+    func write(_ value: String?, service: String, account: String) throws {}
+}
+
+private struct SlowTransport: TaskTransport {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        try await Task.sleep(nanoseconds: 5_000_000_000)
+        throw TaskSourceError.network("lento")
+    }
 }
 
 @MainActor private func composer(_ organizer: DesktopOrganizer) -> AIComposer { organizer.composer }

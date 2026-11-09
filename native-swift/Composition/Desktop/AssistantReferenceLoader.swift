@@ -2,7 +2,7 @@ import Foundation
 import TasksAdapter
 import AssistantDomain
 
-/// The free chat's reference (`organizer.json` › `assistant`): Ángel's planning notes, read from disk each time, and
+/// The free chat's reference (`organizer.json` › `assistant`): Ángel's planning notes, read from disk each time the chat opens, and
 /// the last two weeks' meetings from Notion, kept 15 minutes. Read-only: it never writes a file or a Notion page.
 /// The first read of the meetings waits at most `wait`; a slower one finishes in the background for the next chat.
 final class AssistantReferenceLoader: @unchecked Sendable {
@@ -46,12 +46,11 @@ final class AssistantReferenceLoader: @unchecked Sendable {
         guard let reader else { return reference }
         if let cached = cachedMeetings(now) { reference.meetings = cached; return reference }
         let task = start(reader, now)
-        let first = await withTaskGroup(of: Result<[AssistantMeeting], Error>?.self) { group in
-            group.addTask { await task.value }
-            group.addTask { [wait] in try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)); return nil }
-            let value = await group.next() ?? nil
-            group.cancelAll()
-            return value
+        // The read is shared and outlives this wait: whichever comes first, its result or the deadline, answers.
+        let first: Result<[AssistantMeeting], Error>? = await withCheckedContinuation { continuation in
+            let answer = FirstAnswer(continuation)
+            Task { answer.give(await task.value) }
+            Task { [wait] in try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)); answer.give(nil) }
         }
         switch first {
         case let .success(meetings)?: reference.meetings = meetings
@@ -105,6 +104,17 @@ final class AssistantReferenceLoader: @unchecked Sendable {
         case .retryable?: return "Notion no responde ahora"
         default: return "sin conexión"
         }
+    }
+}
+
+/// Resumes its continuation once, with whichever answer arrives first.
+private final class FirstAnswer<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
+    init(_ continuation: CheckedContinuation<Value, Never>) { self.continuation = continuation }
+    func give(_ value: Value) {
+        lock.lock(); let waiting = continuation; continuation = nil; lock.unlock()
+        waiting?.resume(returning: value)
     }
 }
 

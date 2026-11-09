@@ -78,6 +78,8 @@ struct OrganizerState: Codable, Equatable {
     var waitingDayChanges: Set<String> = []
     /// Context of the proposals on screen (an AI flow's, or the inbox-shaped one of an MCP proposal).
     var aiContext: AssistantContext?
+    /// Counts flow openings, so a slow read for an earlier one never replaces the flow chosen after it.
+    var flowOpening = 0
     /// Google versions (`CalendarEvent.fingerprint`) of the events that context was built from: a proposal only
     /// writes a block still in the version it saw.
     var proposalVersions: [String: String] = [:]

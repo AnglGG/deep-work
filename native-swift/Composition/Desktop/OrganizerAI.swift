@@ -131,6 +131,8 @@ extension DesktopOrganizer {
         render()
         let span = assistantSpan(), mac = services.macUsage, phone = services.iPhoneUsage, check = services.assistant.unavailable
         let reference = services.reference, now = now()
+        flowOpening += 1
+        let opening = flowOpening
         Task { [weak self] in
             async let notes = flow == .chat ? reference(now) : AssistantReference()
             let (reason, usage) = await Task.detached { () -> (AssistantUnavailable?, [UsageInterval]) in
@@ -139,7 +141,8 @@ extension DesktopOrganizer {
                 return (check(), all)
             }.value
             let read = await notes
-            guard let self else { return }
+            // A flow opened after this one, or a closed panel, wins over this slower read.
+            guard let self, opening == flowOpening, screen.aiOpen else { return }
             composer.setUnavailable(reason)
             var input = assistantInput(usage: usage)
             input.notes = read.notes + (read.missing.isEmpty ? [] : [AssistantNote(scope: "Sin leer", text: read.missing.joined(separator: "\n"))])
