@@ -122,7 +122,7 @@ func composerChecks(_ checks: Checks) throws {
     try checks.expect("the reply joins the chat and its proposals appear",
                       composer.messages.last?.role == .assistant && composer.phase == .idle && composer.proposals.visibleItems.count == 4
                         && composer.proposals.superview != nil && composer.proposalAnchor == composer.messages.count)
-    let bubbles = composer.scroll.documentView!.subviews.compactMap { $0 as? Bubble }
+    let bubbles = composer.scroll.documentView!.subviews.compactMap { $0 as? Bubble ?? ($0 as? EditableBubble)?.subviews.first as? Bubble }
     try checks.expect("Ángel's messages are dark bubbles on the right", bubbles.count == 2
                       && bubbles.allSatisfy { abs($0.frame.maxX - composer.scroll.documentView!.frame.width) < 0.5 && $0.frame.width <= 300 })
     let after = ProposalParser.parse("Te propongo esto.\n\n```json\n{\"items\":[{\"id\":\"p1\",\"kind\":\"setDue\",\"taskID\":\"t-correo\",\"due\":\"2026-11-09\",\"summary\":\"pasa a mañana\",\"destination\":\"Todoist\"}],\"message\":\"Así cabe todo.\"}\n```",
@@ -181,6 +181,51 @@ func composerChecks(_ checks: Checks) throws {
     try checks.expect("a successful «Reintentar» releases the queue in order", queuedSent.suffix(2) == ["Cuarto", "Quinto"] && composer.queued == ["Sexto"])
     composer.cancel()
     composer.onSend = { sent.append(($0, $1.flow, $2)) }
+
+    // Multiline field, «Regenerar» / «Editar», the thinking line and the view that follows the reply.
+    let chat = AIComposer(frame: NSRect(x: 0, y: 0, width: 400, height: 520))
+    _ = host(chat, dark: false)
+    var chatSent: [[AssistantMessage]] = []
+    chat.onSend = { chatSent.append($2) }
+    chat.begin(flow: .chat, context: context(.chat), places: places)
+    chat.layoutSubtreeIfNeeded()
+    let oneLine = chat.inputBox.frame.height
+    chat.field.stringValue = "uno\ndos\ntres"; chat.needsLayout = true; chat.layoutSubtreeIfNeeded()
+    let three = chat.inputBox.frame.height
+    chat.field.stringValue = (1...20).map { "línea \($0)" }.joined(separator: "\n"); chat.needsLayout = true; chat.layoutSubtreeIfNeeded()
+    try checks.expect("the field grows with its lines up to six and stays 46 px with one", oneLine == 46 && three > oneLine + 20
+                        && chat.inputBox.frame.height < three * 2.2 && chat.inputBox.frame.height > three, "\(oneLine) \(three) \(chat.inputBox.frame.height)")
+    try checks.expect("Shift+Return breaks the line and a plain Return sends",
+                      AIComposer.breaksLine(#selector(NSResponder.insertNewline(_:)), shift: true)
+                        && !AIComposer.breaksLine(#selector(NSResponder.insertNewline(_:)), shift: false)
+                        && AIComposer.breaksLine(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), shift: false))
+    chat.field.stringValue = ""
+    chat.send("Hola")
+    try checks.expect("while Claude thinks a pulsing «Claude está pensando» line shows", chat.thinking != nil
+                        && chat.thinking?.accessibilityLabel() == "Claude está pensando…")
+    chat.finish(AssistantReply(text: "Respuesta mala.", proposal: nil))
+    try checks.expect("the last reply offers «Regenerar» and the last message «Editar»", chat.thinking == nil
+                        && chat.regenerateAction != nil && chat.editBubble != nil)
+    chat.regenerateAction!.performClick(nil)
+    try checks.expect("«Regenerar» drops the reply and sends the same message again", chatSent.count == 2
+                        && chatSent[1].map(\.text) == ["Hola"] && chat.messages.map(\.text) == ["Hola"] && chat.phase == .loading
+                        && chat.regenerateAction == nil && chat.editBubble == nil)
+    chat.finish(AssistantReply(text: "Otra.", proposal: nil))
+    chat.quote("una cita"); chat.send("Pregunta"); chat.finish(AssistantReply(text: "Contesto.", proposal: nil))
+    chat.editBubble!.reveal(); chat.editBubble!.edit.performClick(nil)
+    try checks.expect("«Editar» puts the last message back in the field, its quote over it, and drops what followed",
+                      chat.field.stringValue == "Pregunta" && chat.quotes == ["una cita"] && chat.messages.map(\.text) == ["Hola", "Otra."]
+                        && chat.phase == .idle && chatSent.count == 3)
+    chat.send("Pregunta mejor")
+    for _ in 0..<40 { chat.receive(token: "Una línea larga de respuesta que ocupa espacio en la conversación.\n") }
+    chat.layoutSubtreeIfNeeded()
+    let clip = chat.scroll.contentView
+    try checks.expect("while Claude writes the view follows the end", clip.bounds.maxY >= (chat.scroll.documentView?.frame.height ?? 0) - 1)
+    clip.scroll(to: .zero); chat.scroll.reflectScrolledClipView(clip)
+    NotificationCenter.default.post(name: NSScrollView.didLiveScrollNotification, object: chat.scroll)
+    chat.receive(token: "Más texto.\n")
+    try checks.expect("scrolled up to read, the reply does not pull the view down", !chat.following && clip.bounds.origin.y == 0)
+    chat.cancel()
 
     // Cierre: the history chips send their question; once the list is answered it offers «Organizar mañana».
     let closing = AIComposer(frame: NSRect(x: 0, y: 0, width: 1000, height: 848))

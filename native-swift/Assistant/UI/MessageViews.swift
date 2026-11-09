@@ -226,11 +226,10 @@ final class ReplyView: FlippedView {
         copyButton.handler = { [weak self] in
             guard let self else { return }
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(whole ?? body.string, forType: .string)
-            copyButton.retitle("Copiado")
-            quoteButton.frame.origin.x = copyButton.frame.maxX + 2
+            copyButton.retitle("Copiado"); placeActions()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
                 guard let self else { return }
-                copyButton.retitle("Copiar"); quoteButton.frame.origin.x = copyButton.frame.maxX + 2
+                copyButton.retitle("Copiar"); placeActions()
             }
         }
         quoteButton.handler = { [weak self] in
@@ -242,11 +241,28 @@ final class ReplyView: FlippedView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Actions after «Citar» (the last reply's «Regenerar»).
+    private(set) var extraActions: [MessageAction] = []
+
+    @discardableResult
+    func addAction(_ title: String, accessibility: String, _ handler: @escaping () -> Void) -> MessageAction {
+        let button = MessageAction(title, accessibility: accessibility, action: handler)
+        actions.addSubview(button); extraActions.append(button)
+        placeActions(); updateActions()
+        return button
+    }
+
+    private func placeActions() {
+        var x: CGFloat = 0
+        for button in [copyButton, quoteButton] + extraActions { button.frame.origin = NSPoint(x: x, y: 0); x = button.frame.maxX + 2 }
+        actions.frame.size.width = max(160, x)
+    }
+
     private func updateActions() {
         let shown = pinned || hovering
         actions.alphaValue = shown ? 1 : 0
         // Hidden actions stay out of Tab and VoiceOver.
-        [copyButton, quoteButton].forEach { $0.isHidden = !shown }
+        ([copyButton, quoteButton] + extraActions).forEach { $0.isHidden = !shown }
     }
 
     override func updateTrackingAreas() {
@@ -312,5 +328,72 @@ enum MessageQuote {
         }
         if !current.isEmpty { quotes.append(current.joined(separator: "\n")) }
         return (quotes, rest.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
+/// Ángel's last message with «Editar» under it, shown on hover like the reply actions.
+final class EditableBubble: FlippedView {
+    let edit: MessageAction
+    private var hovering = false { didSet { update() } }
+
+    init(_ content: NSView, width: CGFloat, onEdit: @escaping () -> Void) {
+        edit = MessageAction("Editar", accessibility: "Editar tu último mensaje", action: onEdit)
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: content.frame.maxY + 4 + MessageAction.height))
+        addSubview(content)
+        // The button's 7 px padding hangs right of the bubble, so its word lines up with the bubble's edge.
+        edit.frame.origin = NSPoint(x: width - edit.frame.width + 7, y: content.frame.maxY + 4)
+        addSubview(edit)
+        update()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func update() { edit.alphaValue = hovering ? 1 : 0; edit.isHidden = !hovering }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+    /// Tests and VoiceOver users reach it without hovering.
+    func reveal() { hovering = true }
+}
+
+/// «Claude está pensando» with three dots that pulse in turn; still dots under Reduce Motion.
+final class ThinkingLine: FlippedView {
+    static let text = "Claude está pensando"
+    let dots: [CALayer]
+
+    init(width: CGFloat) {
+        let font = AssistantStyle.font(12)
+        let label = NSAttributedString(string: Self.text, attributes: [.font: font, .foregroundColor: AssistantStyle.muted])
+        let size = label.size()
+        dots = (0..<3).map { _ in CALayer() }
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 18))
+        wantsLayer = true
+        let text = NSTextField(labelWithAttributedString: label)
+        text.frame = NSRect(x: 0, y: ((18 - ceil(size.height)) / 2).rounded(), width: ceil(size.width) + 2, height: ceil(size.height))
+        addSubview(text)
+        for (index, dot) in dots.enumerated() {
+            dot.frame = NSRect(x: text.frame.maxX + 3 + CGFloat(index) * 6, y: 8, width: 3.5, height: 3.5)
+            dot.cornerRadius = 1.75
+            dot.backgroundColor = AssistantStyle.muted.cgColor
+            layer?.addSublayer(dot)
+        }
+        setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(Self.text + "…")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, !Motion.reduced else { return }
+        for (index, dot) in dots.enumerated() {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.25; pulse.toValue = 1
+            pulse.duration = 0.5; pulse.autoreverses = true; pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            pulse.beginTime = CACurrentMediaTime() + Double(index) * 0.16
+            dot.add(pulse, forKey: "thinking")
+        }
     }
 }

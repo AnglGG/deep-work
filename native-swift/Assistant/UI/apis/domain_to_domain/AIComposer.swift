@@ -115,12 +115,16 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         field.font = AssistantStyle.font(13); field.textColor = AssistantStyle.foreground
         field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
         field.delegate = self; field.target = self; field.action = #selector(submit)
-        field.cell?.isScrollable = true; field.cell?.wraps = false
+        // Several lines: it wraps and grows (up to InputBox.maxLines); Return sends, Shift+Return breaks the line.
+        field.usesSingleLineMode = false; field.cell?.isScrollable = false; field.cell?.wraps = true
+        field.lineBreakMode = .byWordWrapping; field.maximumNumberOfLines = 0
         // Only Return sends: leaving the field (a click on «Citar») must not send a quote on its own.
         field.cell?.sendsActionOnEndEditing = false
         field.setAccessibilityLabel("Mensaje para Claude")
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.documentView = document
+        // Scrolling up to read stops the reply from pulling the view down; back at the end, it follows again.
+        NotificationCenter.default.addObserver(self, selector: #selector(userScrolled), name: NSScrollView.didLiveScrollNotification, object: scroll)
         inputBox.addSubview(field)
         footer.onLink = { [weak self] in self?.disclosureExpanded.toggle() }
         header.history.handler = { [weak self] in self?.showHistory() }
@@ -260,7 +264,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard canSend, let flow, let context else { return }
         messages.append(AssistantMessage(role: .user, text: message))
         if typed { field.stringValue = "" }
-        notice = nil; phase = .loading
+        notice = nil; phase = .loading; following = true
         applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
     }
@@ -281,8 +285,51 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     func retry() {
         guard case .failed = phase, let flow, let context, messages.last?.role == .user else { return }
-        phase = .loading; rebuildAll()
+        phase = .loading; following = true; rebuildAll()
         onSend(flow, context, messages)
+    }
+
+    private var lastUserIndex: Int? { messages.lastIndex { $0.role == .user } }
+
+    /// «Regenerar» / «Editar»: Claude is free, nothing waits in the queue and no list from that turn is being saved.
+    var canRedo: Bool {
+        guard flow != nil, context != nil, queued.isEmpty, let index = lastUserIndex else { return false }
+        switch phase { case .idle, .failed: break; default: return false }
+        if let anchor = proposalAnchor, anchor > index, !proposals.isEmpty {
+            if case .editing = proposals.saving {} else { return false }
+        }
+        return true
+    }
+
+    /// Drops what came after Ángel's last message (its reply and that reply's unsaved list).
+    private func dropTurn(from index: Int) {
+        let last = lastUserIndex ?? 0
+        messages.removeSubrange(index..<messages.count)
+        if let anchor = proposalAnchor, anchor > last {
+            proposalAnchor = nil; trailing = ""
+            if let context, let places { proposals.show(nil, context: context, places: places) }
+        }
+        draft = ""; notice = nil
+    }
+
+    /// «Regenerar»: the last reply goes and the same message is sent again.
+    func regenerate() {
+        guard canRedo, let index = lastUserIndex, messages.last?.role == .assistant, let flow, let context else { return }
+        dropTurn(from: index + 1)
+        phase = .loading; following = true
+        applyPlaceholder(); rebuildAll()
+        onSend(flow, context, messages)
+    }
+
+    /// «Editar»: Ángel's last message goes back to the field (its quotes over it) and everything after it goes.
+    func editLast() {
+        guard canRedo, let index = lastUserIndex else { return }
+        let (quoted, typed) = MessageQuote.split(messages[index].text)
+        dropTurn(from: index)
+        phase = .idle
+        quotes = quoted; field.stringValue = typed
+        applyPlaceholder(); rebuildAll()
+        if field.isEnabled { window?.makeFirstResponder(field); field.currentEditor()?.moveToEndOfDocument(nil) }
     }
 
     public func cancel() {
@@ -349,7 +396,21 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private var replyStyle: MessageMarkdown.Style {
         .init(size: textSize, lineHeight: lineHeight, color: AssistantStyle.foreground, paragraphGap: 10)
     }
-    public func controlTextDidChange(_ notification: Notification) { if disclosureExpanded { rebuildAll() } }
+    public func controlTextDidChange(_ notification: Notification) {
+        if disclosureExpanded { rebuildAll() } else { needsLayout = true }
+    }
+
+    public func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard control === field, Self.breaksLine(selector, shift: NSApp.currentEvent?.modifierFlags.contains(.shift) == true) else { return false }
+        textView.insertNewlineIgnoringFieldEditor(nil)
+        return true
+    }
+
+    /// Shift+Return (and ⌥/⌃ Return) add a line in the field; a plain Return sends.
+    static func breaksLine(_ selector: Selector, shift: Bool) -> Bool {
+        selector == #selector(NSResponder.insertLineBreak(_:)) || selector == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:))
+            || (selector == #selector(NSResponder.insertNewline(_:)) && shift)
+    }
 
     /// Exactly the user turn the next send carries (or the one in flight): the flow's context as data, then the chat.
     public var request: String? {
@@ -422,6 +483,10 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard !value.isEmpty else { return lead }
         let view = ReplyView(value, style: replyStyle, width: width) { [weak self] in self?.quote($0) }
         wire(view.body); view.pinned = last
+        if last, canRedo, messages.last?.role == .assistant {
+            let redo = view.addAction("Regenerar", accessibility: "Pedir otra respuesta a Claude") { [weak self] in self?.regenerate() }
+            regenerateAction = redo
+        }
         // Shown split around a list, the reply still copies and quotes whole.
         if let whole { view.whole = MessageMarkdown.render(Self.looked(whole).body.trimmingCharacters(in: .whitespacesAndNewlines), replyStyle).string }
         return lead + [view]
@@ -463,7 +528,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     private var statusText: (String, NSColor)? {
         switch phase {
-        case .loading: return ("Claude está pensando…", AssistantStyle.muted)
+        case .loading: return nil  // ThinkingLine
         case .streaming: return nil
         case .unavailable(let reason), .failed(let reason): return (reason, AssistantStyle.error)
         case .idle: return notice.map { ($0, AssistantStyle.muted) }
@@ -480,7 +545,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private func rebuildConversation() {
         laying = true; defer { laying = false }
         document.subviews.forEach { $0.removeFromSuperview() }
-        draftBlock = nil; statusBlock = nil; draftLooked = nil
+        draftBlock = nil; statusBlock = nil; draftLooked = nil; regenerateAction = nil; editBubble = nil; thinking = nil
         selectionQuote = nil; selectionOwner = nil
         emptyState?.removeFromSuperview(); emptyState = nil
         if showsEmpty {
@@ -512,7 +577,14 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
                 text = String(text.dropLast(trailing.count)).trimmingCharacters(in: .whitespacesAndNewlines)
             }
             let last = phase == .idle && index == messages.count - 1
-            items += message.role == .user ? [bubble(text)] : reply(text, whole: text == message.text ? nil : message.text, last: last)
+            if message.role == .user {
+                let view = bubble(text)
+                guard index == lastUserIndex, canRedo else { items.append(view); continue }
+                let editable = EditableBubble(view, width: columnWidth) { [weak self] in self?.editLast() }
+                editBubble = editable; items.append(editable)
+            } else {
+                items += reply(text, whole: text == message.text ? nil : message.text, last: last)
+            }
         }
         if showsList, proposalAnchor! >= messages.count { addList() }
         if phase == .streaming {
@@ -522,6 +594,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             let block = draftView(body)
             draftBlock = block; items.append(block)
         }
+        if phase == .loading { let line = ThinkingLine(width: columnWidth); thinking = line; items.append(line) }
         if let (text, color) = statusText {
             let block = muted(text, color: color); statusBlock = block; items.append(block)
         }
@@ -579,7 +652,32 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             for view in document.subviews where view.frame.minY > old.frame.minY && view !== block { view.frame.origin.y += delta }
             document.frame.size.height += delta
         }
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.frame.height - scroll.contentSize.height)))
+        if following { scrollToEnd() }
+    }
+
+    /// While Claude writes, the view follows the end unless Ángel scrolled up to read.
+    private(set) var following = true
+    private(set) var regenerateAction: MessageAction?
+    private(set) var editBubble: EditableBubble?
+    private(set) var thinking: ThinkingLine?
+
+    @objc private func userScrolled() {
+        let clip = scroll.contentView
+        following = clip.bounds.maxY >= document.frame.height - 48
+    }
+
+    private func scrollToEnd() {
+        let clip = scroll.contentView
+        let end = NSPoint(x: 0, y: max(0, document.frame.height - clip.bounds.height))
+        guard end != clip.bounds.origin else { return }
+        if Motion.reduced || window == nil {
+            clip.scroll(to: end); scroll.reflectScrolledClipView(clip); return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18; context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            clip.animator().setBoundsOrigin(end)
+        }
+        scroll.reflectScrolledClipView(clip)
     }
 
     private func rebuildComposer() {
@@ -679,7 +777,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         var bottom = bounds.height - (centered ? 24 : 16)
         footer.frame = NSRect(x: x, y: bottom - footerHeight, width: width, height: footerHeight)
         bottom = footer.frame.minY - 8
-        inputBox.frame = NSRect(x: x, y: bottom - InputBox.height, width: width, height: InputBox.height)
+        let boxHeight = inputBox.height(width: width)
+        inputBox.frame = NSRect(x: x, y: bottom - boxHeight, width: width, height: boxHeight)
         bottom = inputBox.frame.minY
         for strip in quoteStrips.reversed() {
             strip.frame = NSRect(x: x, y: bottom - 6 - QuoteStrip.height, width: width, height: QuoteStrip.height)
@@ -723,19 +822,44 @@ final class InputBox: FlippedView {
     weak var extra: AssistantButton? { didSet { needsLayout = true } }
     override init(frame: NSRect) { super.init(frame: frame) }
     required init?(coder: NSCoder) { fatalError() }
+    /// Lines the field shows before it scrolls inside.
+    static let maxLines = 6
+    private var field: NSTextField? { subviews.first { $0 is NSTextField } as? NSTextField }
+    private static var lineHeight: CGFloat { let font = AssistantStyle.font(13); return ceil(font.ascender - font.descender + font.leading) }
+    private static var natural: CGFloat { lineHeight + 2 }
+
+    /// Left edge of the buttons, «Cancelar» included.
+    private func buttonsEdge(width: CGFloat) -> CGFloat {
+        var edge = width - 11 - (action?.intrinsicContentSize.width ?? 0)
+        if let extra { edge -= 6 + extra.intrinsicContentSize.width }
+        return edge
+    }
+
+    /// The text's height at this width: one line as before, growing with what is written up to `maxLines`.
+    private func textHeight(width: CGFloat) -> CGFloat {
+        guard let field, !field.stringValue.isEmpty, let cell = field.cell?.copy() as? NSCell else { return Self.natural }
+        cell.stringValue = field.stringValue
+        let fieldWidth = max(0, buttonsEdge(width: width) - 8 - 13)
+        let measured = ceil(cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: fieldWidth, height: .greatestFiniteMagnitude)).height)
+        return min(max(Self.natural, measured), Self.lineHeight * CGFloat(Self.maxLines) + 2)
+    }
+
+    func height(width: CGFloat) -> CGFloat { Self.height + textHeight(width: width) - Self.natural }
+
     override func layout() {
         super.layout()
-        guard let action, let field = subviews.first(where: { $0 is NSTextField }) else { return }
+        guard let action, let field else { return }
+        // One line: everything centred as before. More: the text grows down from the top padding and the buttons stay at
+        // the bottom, where they were.
+        let base = bounds.height - Self.height
         let size = action.intrinsicContentSize
-        action.frame = NSRect(x: bounds.width - 11 - size.width, y: ((bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
-        var edge = action.frame.minX
+        action.frame = NSRect(x: bounds.width - 11 - size.width, y: base + ((Self.height - size.height) / 2).rounded(), width: size.width, height: size.height)
         if let extra {
             let other = extra.intrinsicContentSize
-            extra.frame = NSRect(x: edge - 6 - other.width, y: ((bounds.height - other.height) / 2).rounded(), width: other.width, height: other.height)
-            edge = extra.frame.minX
+            extra.frame = NSRect(x: action.frame.minX - 6 - other.width, y: base + ((Self.height - other.height) / 2).rounded(), width: other.width, height: other.height)
         }
-        let font = AssistantStyle.font(13), natural = ceil(font.ascender - font.descender + font.leading) + 2
-        field.frame = NSRect(x: 15 - 2, y: ((bounds.height - natural) / 2).rounded(), width: max(0, edge - 8 - 13), height: natural)
+        field.frame = NSRect(x: 15 - 2, y: ((Self.height - Self.natural) / 2).rounded(), width: max(0, buttonsEdge(width: bounds.width) - 8 - 13),
+                             height: textHeight(width: bounds.width))
     }
     override func draw(_ dirtyRect: NSRect) {
         NSGraphicsContext.saveGraphicsState()
