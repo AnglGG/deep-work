@@ -93,7 +93,10 @@ import DeepWorkMCP
                 }
             }
         }
-        var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
+        var workspaces = settings.notion.map(\.workspace)
+        if let meetings = settings.assistant.meetings, !workspaces.contains(meetings.workspace) { workspaces.append(meetings.workspace) }
+        var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: workspaces)
+        configured.reference = AssistantReferenceLoader(settings.assistant, credentials: credentials).load
         configured.catalog = settings.catalog; configured.projectsFile = file
         // Logos are read here, off the main thread; the column draws them from the cache.
         _ = ProjectLogos.projects(settings.projects)

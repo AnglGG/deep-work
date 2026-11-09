@@ -130,15 +130,20 @@ extension DesktopOrganizer {
         focusPlanner(on: flow)
         render()
         let span = assistantSpan(), mac = services.macUsage, phone = services.iPhoneUsage, check = services.assistant.unavailable
+        let reference = services.reference, now = now()
         Task { [weak self] in
+            async let notes = flow == .chat ? reference(now) : AssistantReference()
             let (reason, usage) = await Task.detached { () -> (AssistantUnavailable?, [UsageInterval]) in
                 var all = mac(span.start, span.end)
                 if case let .success(values) = phone(span.start) { all += values.filter { $0.end > span.start && $0.start < span.end } }
                 return (check(), all)
             }.value
+            let read = await notes
             guard let self else { return }
             composer.setUnavailable(reason)
-            let input = assistantInput(usage: usage)
+            var input = assistantInput(usage: usage)
+            input.notes = read.notes + (read.missing.isEmpty ? [] : [AssistantNote(scope: "Sin leer", text: read.missing.joined(separator: "\n"))])
+            input.meetings = read.meetings
             let context = AssistantContext(flow: flow, input: input, period: flow == .question ? span : nil)
             let places = proposalPlaces(input)
             aiPlaces = places; aiContext = context; proposalOrigins = [:]

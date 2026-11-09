@@ -168,6 +168,7 @@ struct OrganizerState: Codable, Equatable {
         services.sources = value.sources; services.origins = value.origins
         services.createIn = value.createIn; services.notionWorkspaces = value.notionWorkspaces
         catalog = value.catalog; projectsFile = value.projectsFile
+        if let reference = value.reference { services.reference = reference }
         tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar))
         renderStatus()
     }

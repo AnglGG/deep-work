@@ -36,7 +36,15 @@ struct OrganizerConfiguration: Decodable, Equatable {
                 projectProperty: projectProperty, deepWorkIDProperty: deepWorkIDProperty ?? "Deep Work id")
         }
     }
+    /// What the free chat reads besides Deep Work's own data: Ángel's planning notes and his meetings' summaries.
+    struct Assistant: Decodable, Equatable {
+        struct Note: Decodable, Equatable { var scope: String, path: String }
+        struct Meetings: Decodable, Equatable { var workspace: String, databaseID: String, dateProperty: String? }
+        var notes: [Note] = []
+        var meetings: Meetings?
+    }
     var notion: [Workspace] = []
+    var assistant = Assistant()
     var todoist = Todoist()
     var projects = ProjectSettings()
 
@@ -48,8 +56,9 @@ struct OrganizerConfiguration: Decodable, Equatable {
         notion = try values.decodeIfPresent([Workspace].self, forKey: .notion) ?? []
         todoist = try values.decodeIfPresent(Todoist.self, forKey: .todoist) ?? Todoist()
         projects = try values.decodeIfPresent(ProjectSettings.self, forKey: .projects) ?? ProjectSettings()
+        assistant = try values.decodeIfPresent(Assistant.self, forKey: .assistant) ?? Assistant()
     }
-    enum CodingKeys: String, CodingKey { case notion, todoist, projects }
+    enum CodingKeys: String, CodingKey { case notion, todoist, projects, assistant }
 
     /// The projects with the Notion database names they match against.
     var catalog: ProjectCatalog {

@@ -8,6 +8,7 @@ import AssistantDomain
 @testable import AssistantUI
 @testable import CaptureUI
 import DeepWorkMCP
+import TasksAdapter
 @testable import AppShell
 
 /// ⌘K capture, «Cerrar el día», the notch's «Marcar hecha», the MCP channel and «Ajustes», with fakes: the panel is
@@ -253,7 +254,41 @@ import DeepWorkMCP
     } else { try check("organizer.json decodes with the mapping defaults", false) }
     try Data(#"{"notion": [{"workspace": "personal", "databases": [{"titleProperty": "Nombre"}]}]}"#.utf8).write(to: configURL)
     try check("An invalid organizer.json says what is missing", OrganizerConfiguration.load(configURL) == .invalid("falta «databaseID»"))
+
+    // The free chat's reference: notes and meetings reach its context; what could not be read is said.
+    organizer.services.reference = { _ in
+        AssistantReference(notes: [AssistantNote(scope: "Organizador", text: "Plan realista.")],
+                           meetings: [AssistantMeeting(title: "Daily", day: AssistantReferenceLoader.day(fixture.today, calendar), text: "Diseñar las pruebas.")],
+                           missing: ["Reuniones: sin token"])
+    }
+    organizer.openFlow(.chat)
+    try check("The chat context carries the planning notes, the meetings and what was not read", spin {
+        organizer.aiContext?.flow == .chat && organizer.aiContext?.notes?.map(\.scope) == ["Organizador", "Sin leer"]
+            && organizer.aiContext?.meetings?.map(\.title) == ["Daily"] })
+    organizer.openFlow(.organizeTomorrow)
+    try check("Other flows do not read the reference", spin { organizer.aiContext?.flow == .organizeTomorrow && organizer.aiContext?.notes == nil })
+    organizer.setAIOpen(false)
+    let noteFile = root.appendingPathComponent("ACTIVE.md")
+    try Data("# Memoria".utf8).write(to: noteFile)
+    try Data("""
+    {"assistant": {"notes": [{"scope": "Budgy", "path": "\(noteFile.path)"}, {"scope": "Falta", "path": "\(root.path)/no.md"}],
+      "meetings": {"workspace": "cutmax", "databaseID": "reuniones"}}}
+    """.utf8).write(to: configURL)
+    if case let .loaded(config) = OrganizerConfiguration.load(configURL) {
+        let loader = AssistantReferenceLoader(config.assistant, credentials: TaskCredentials(store: EmptySecrets()))
+        var loaded: AssistantReference?
+        Task { loaded = await loader.load(Date()) }
+        _ = spin { loaded != nil }
+        try check("organizer.json › assistant reads notes, says which file and which token are missing",
+                  loaded?.notes == [AssistantNote(scope: "Budgy", text: "# Memoria")] && loaded?.meetings.isEmpty == true
+                  && loaded?.missing.count == 2 && loaded?.missing[1].contains("sin token de Notion · cutmax") == true)
+    } else { try check("organizer.json › assistant reads notes, says which file and which token are missing", false) }
     try check("Day fixtures stay hidden", !fixture.window.window.isVisible && !NSApp.isActive)
+}
+
+private final class EmptySecrets: TaskSecretStore {
+    func read(service: String, account: String) throws -> String? { nil }
+    func write(_ value: String?, service: String, account: String) throws {}
 }
 
 @MainActor private func composer(_ organizer: DesktopOrganizer) -> AIComposer { organizer.composer }

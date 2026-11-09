@@ -21,11 +21,12 @@ let allowedPayload: [AssistantFlow: (row: String, sections: [String: Set<String>
                  ["inbox": ["id", "title", "project", "source", "postponedCount"], "freeSlots": ["start", "end"]]),
         .review: ("Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria", ["periods": period]),
         .question: ("Lo anterior, solo del periodo preguntado", ["periods": period]),
-        .chat: ("Tareas de hoy a una semana y la bandeja; bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas",
+        .chat: ("Tareas de hoy a una semana y la bandeja; bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas; memorias de organización (instrucciones del Organizador y ACTIVE.md de cada ámbito) y resúmenes de reuniones de las últimas 2 semanas",
                 ["day": [], "tasks": planTask, "inbox": ["id", "title", "project", "source", "postponedCount"],
                  "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes"],
                  "events": slot, "routines": slot, "deepRealByHour": ["hour", "minutes"],
-                 "appIntervals": ["device", "app", "start", "end"], "freeSlots": ["start", "end"], "periods": period]),
+                 "appIntervals": ["device", "app", "start", "end"], "freeSlots": ["start", "end"], "periods": period,
+                 "notes": ["scope", "text"], "meetings": ["title", "day", "text"]]),
     ]
 }()
 
@@ -42,6 +43,25 @@ func contextChecks(_ checks: Checks) throws {
         }
         let json = context.json()
         try checks.expect("\(flow) never sends task notes or window titles", !json.contains("NOTA-SECRETA") && !json.contains("VENTANA-SECRETA"))
+    }
+
+    let chat = AssistantContext(flow: .chat, input: input)
+    try checks.expect("Chat notes skip empty files", chat.notes?.map(\.scope) == ["Organizador"])
+    try checks.expect("Chat meetings are the last two weeks up to today, newest first",
+                      chat.meetings?.map(\.title) == ["Daily 08-11-2026", "Daily 30-10-2026"])
+    var long = input
+    long.notes = [AssistantNote(scope: "Budgy", text: String(repeating: "a", count: AssistantContext.noteLimit + 50))]
+    long.meetings = (0..<15).map { AssistantMeeting(title: "M\($0)", day: "2026-11-08", text: String(repeating: "b", count: AssistantContext.meetingLimit + 1)) }
+    let capped = AssistantContext(flow: .chat, input: long)
+    try checks.expect("A long note keeps its start and says it was cut",
+                      capped.notes?.first?.text.hasPrefix(String(repeating: "a", count: AssistantContext.noteLimit)) == true
+                      && capped.notes?.first?.text.hasSuffix("…[recortado]") == true
+                      && capped.notes!.first!.text.count == AssistantContext.noteLimit + "\n…[recortado]".count)
+    try checks.expect("At most ten meetings, each cut", capped.meetings?.count == AssistantContext.meetingCount
+                      && capped.meetings!.allSatisfy { $0.text.hasSuffix("…[recortado]") })
+    for flow in AssistantFlow.allCases where flow != .chat {
+        let json = AssistantContext(flow: flow, input: input).json()
+        try checks.expect("\(flow) never receives notes or meetings", !json.contains("Plan realista") && !json.contains("granja"))
     }
 
     let tomorrow = object(AssistantContext(flow: .organizeTomorrow, input: input))

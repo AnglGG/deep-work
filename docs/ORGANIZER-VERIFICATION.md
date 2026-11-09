@@ -269,7 +269,8 @@ Todoist); scripts del sondeo fuera del repositorio.
 
 ### Qué recibe la IA
 Siempre: lo escrito en el chat. Nunca: títulos de ventana, webs, notas de tareas,
-credenciales, archivos. Además, por flujo (la prueba compara la petición con esta
+credenciales, ni otros archivos que los que Ángel lista en `organizer.json` › `assistant.notes`
+(decisión del 09/11/2026: el chat libre lee sus memorias de organización y sus reuniones). Además, por flujo (la prueba compara la petición con esta
 tabla):
 | Flujo | Se envía |
 |---|---|
@@ -278,7 +279,7 @@ tabla):
 | Bandeja | Tareas de la bandeja (título, proyecto, origen, veces aplazada) y huecos libres de la semana |
 | Repaso | Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria |
 | Pregunta al historial | Lo anterior, solo del periodo preguntado |
-| Chat libre del panel de Claude | Tareas de hoy a una semana y la bandeja; bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas. Claude empieza con «Mirado: …» (se muestra como «Ha mirado …») y solo cambia algo mediante la lista que Ángel aplica |
+| Chat libre del panel de Claude | Tareas de hoy a una semana y la bandeja; bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas; memorias de organización (instrucciones del Organizador y ACTIVE.md de cada ámbito, 20 000 caracteres como máximo cada una, desde el principio) y resúmenes de reuniones de las últimas 2 semanas (base de Notion `assistant.meetings`, 10 como máximo, 6 000 caracteres cada uno; solo lectura, caché de 15 min). Lo que no se pudo leer llega como nota «Sin leer». Claude empieza con «Mirado: …» (se muestra como «Ha mirado …») y solo cambia algo mediante la lista que Ángel aplica |
 
 ### Bandeja en el origen
 «Esperando a alguien» y «Algún día» se guardan en el origen: etiqueta `esperando` /

@@ -36,6 +36,9 @@ public struct OrganizerServices {
     /// Reads `organizer.json` and the keychain. The organizer calls it once at start on a background queue and then
     /// replaces `sources`, `origins`, `createIn` and `notionWorkspaces`; nil when they are given up front.
     public var configure: (@Sendable () -> OrganizerConfigured)?
+    /// The free chat's planning notes and recent meetings (files and Notion in production); read off the main thread
+    /// each time the chat opens.
+    public var reference: @Sendable (Date) async -> AssistantReference = { _ in AssistantReference() }
     /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
@@ -58,8 +61,20 @@ public struct OrganizerConfigured: @unchecked Sendable {
     /// Projects of `organizer.json` and the file Ajustes writes them back to.
     var catalog = ProjectCatalog()
     var projectsFile: URL?
+    /// nil keeps the services' own (fixtures give theirs up front).
+    public var reference: (@Sendable (Date) async -> AssistantReference)?
     public init(sources: [TaskSource], origins: [OrganizerOrigin], createIn: OrganizerDestination? = nil, notionWorkspaces: [String] = []) {
         self.sources = sources; self.origins = origins; self.createIn = createIn; self.notionWorkspaces = notionWorkspaces
+    }
+}
+
+/// What the free chat reads besides Deep Work's data, with why a part is missing («Reuniones: sin token»).
+public struct AssistantReference: Sendable {
+    public var notes: [AssistantNote] = []
+    public var meetings: [AssistantMeeting] = []
+    public var missing: [String] = []
+    public init(notes: [AssistantNote] = [], meetings: [AssistantMeeting] = [], missing: [String] = []) {
+        self.notes = notes; self.meetings = meetings; self.missing = missing
     }
 }
 

@@ -71,6 +71,18 @@ public struct AssistantPeriod: Equatable, Sendable {
     }
 }
 
+/// A note Ángel keeps for planning (the Organizador's instructions, a scope's ACTIVE.md): plain text from a file he chose.
+public struct AssistantNote: Equatable, Sendable {
+    public var scope: String, text: String
+    public init(scope: String, text: String) { self.scope = scope; self.text = text }
+}
+
+/// A meeting summary (Notion «Reuniones»): its title, its day (yyyy-MM-dd) and the summary as plain text.
+public struct AssistantMeeting: Equatable, Sendable {
+    public var title: String, day: String, text: String
+    public init(title: String, day: String, text: String) { self.title = title; self.day = day; self.text = text }
+}
+
 public struct AssistantInput: Sendable {
     public var now: Date
     public var timeZone: TimeZone
@@ -84,6 +96,9 @@ public struct AssistantInput: Sendable {
     public var freeSlots: [DateInterval] = []
     /// The current week or month first, then the previous ones.
     public var periods: [AssistantPeriod] = []
+    /// Only the free chat receives these.
+    public var notes: [AssistantNote] = []
+    public var meetings: [AssistantMeeting] = []
     public init(now: Date, timeZone: TimeZone = .current) { self.now = now; self.timeZone = timeZone }
 }
 
@@ -108,6 +123,11 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     public struct AppUse: Encodable, Equatable, Sendable {
         public let device: AssistantAppInterval.Device, app: String, start: String, end: String
     }
+    public struct Note: Encodable, Equatable, Sendable { public let scope: String, text: String }
+    public struct Meeting: Encodable, Equatable, Sendable { public let title: String, day: String, text: String }
+    /// Caps that keep one turn small: a note keeps its start (the newest entries come first), a meeting its start.
+    public static let noteLimit = 20_000, meetingLimit = 6_000, meetingCount = 10, meetingDays = 14
+
     public struct Period: Encodable, Equatable, Sendable {
         public let label: String, start: String, end: String
         public let deepPlannedMinutes: Int, deepRealMinutes: Int, shallowRealMinutes: Int
@@ -126,6 +146,8 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     public private(set) var appIntervals: [AppUse]?
     public private(set) var freeSlots: [Interval]?
     public private(set) var periods: [Period]?
+    public private(set) var notes: [Note]?
+    public private(set) var meetings: [Meeting]?
     /// Where a proposed time can be checked against everything it could overlap (not sent to the AI): the target
     /// day for planning flows, the received free slots for the inbox, nothing for the others.
     private(set) var coverage: [DateInterval] = []
@@ -187,12 +209,14 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
             freeSlots = free.map { AssistantContext.Interval(start: build.format.string(from: $0.start),
                                                              end: build.format.string(from: $0.end)) }
             periods = input.periods.prefix(5).map(build.period)
+            notes = build.notes()
+            meetings = build.meetings()
             coverage = [range]
         }
     }
 
     enum CodingKeys: String, CodingKey {
-        case flow, day, tasks, inbox, blocks, events, routines, deepRealByHour, appIntervals, freeSlots, periods
+        case flow, day, tasks, inbox, blocks, events, routines, deepRealByHour, appIntervals, freeSlots, periods, notes, meetings
     }
 
     public func json() -> String {
@@ -279,6 +303,26 @@ private struct ContextBuilder {
         let weekEnd = calendar.date(byAdding: .day, value: 7, to: todayStart) ?? input.now
         let week = DateInterval(start: input.now, end: max(weekEnd, input.now))
         return input.freeSlots.filter { overlaps($0.start, $0.end, week) }
+    }
+
+    static func cut(_ text: String, _ limit: Int) -> String {
+        text.count <= limit ? text : String(text.prefix(limit)) + "\n…[recortado]"
+    }
+
+    /// Absent (not empty) when there is nothing, like every other section.
+    func notes() -> [AssistantContext.Note]? {
+        let values = input.notes.filter { !$0.text.isEmpty }
+            .map { AssistantContext.Note(scope: $0.scope, text: Self.cut($0.text, AssistantContext.noteLimit)) }
+        return values.isEmpty ? nil : values
+    }
+
+    /// The last two weeks' meetings up to today, newest first.
+    func meetings() -> [AssistantContext.Meeting]? {
+        let from = dayString(calendar.date(byAdding: .day, value: -AssistantContext.meetingDays, to: todayStart) ?? todayStart)
+        let values = input.meetings.filter { $0.day >= from && $0.day <= today }.sorted { $0.day > $1.day }
+            .prefix(AssistantContext.meetingCount)
+            .map { AssistantContext.Meeting(title: $0.title, day: $0.day, text: Self.cut($0.text, AssistantContext.meetingLimit)) }
+        return values.isEmpty ? nil : Array(values)
     }
 
     func period(_ value: AssistantPeriod) -> AssistantContext.Period {

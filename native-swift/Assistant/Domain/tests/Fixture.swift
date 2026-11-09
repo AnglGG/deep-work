@@ -55,6 +55,13 @@ func fixtureInput() -> AssistantInput {
         period("Semana 42", "2026-10-12T00:00:00+02:00", "2026-10-19T00:00:00+02:00", 300),
         period("Semana 41", "2026-10-05T00:00:00+02:00", "2026-10-12T00:00:00+02:00", 200),
     ]
+    input.notes = [AssistantNote(scope: "Organizador", text: "Plan realista para el día."), AssistantNote(scope: "Vacía", text: "")]
+    input.meetings = [
+        AssistantMeeting(title: "Daily 08-11-2026", day: "2026-11-08", text: "Próximos pasos: probar la granja."),
+        AssistantMeeting(title: "Daily 30-10-2026", day: "2026-10-30", text: "Revisar paywall."),
+        AssistantMeeting(title: "Daily vieja", day: "2026-10-20", text: "Fuera de las dos semanas."),
+        AssistantMeeting(title: "Programada", day: "2026-11-12", text: "Aún no ha pasado."),
+    ]
     return input
 }
 

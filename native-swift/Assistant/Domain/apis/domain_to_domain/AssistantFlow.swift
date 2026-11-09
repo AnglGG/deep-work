@@ -74,7 +74,10 @@ public enum AssistantPrompt {
         .chat: "Responde lo que Ángel pregunte sobre sus tareas, su calendario y lo que ha hecho, solo con los datos "
             + "recibidos. Empieza siempre con una línea `Mirado: …` que diga en pocas palabras qué datos has "
             + "consultado (por ejemplo `Mirado: hoy y mañana, 9 tareas y tu actividad`) y sigue con la respuesta. "
-            + "Si Ángel pide un cambio, o uno le ayuda claramente, propónlo; nada se aplica sin que él lo apruebe."
+            + "Si Ángel pide un cambio, o uno le ayuda claramente, propónlo; nada se aplica sin que él lo apruebe. "
+            + "`notes` son sus memorias de organización por ámbito (Organizador, Personal, Universidad, Budgy, "
+            + "CutMax) y `meetings` los resúmenes de sus reuniones recientes: úsalos para entender prioridades, "
+            + "compromisos y próximos pasos, y di de dónde sale cada dato."
     ]
 
     /// System prompt for one flow. The reply format matches `ProposalParser`.
