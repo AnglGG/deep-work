@@ -207,7 +207,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         // The message keeps the whole reply (the next turn sends it); only its display splits around the list.
         let after = !reply.after.isEmpty && reply.proposal != nil && reply.text.hasSuffix(reply.after) ? reply.after : ""
         if !reply.text.isEmpty { messages.append(AssistantMessage(role: .assistant, text: reply.text)) }
-        draft = ""; phase = .idle
+        draft = ""; phase = .idle; followPending = following
         applyPlaceholder()
         defer { drainQueue() }
         // A reply without a list keeps the earlier one where it was: the conversation goes on under it.
@@ -280,7 +280,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     func removeQueued(at index: Int) {
         guard queued.indices.contains(index) else { return }
         queued.remove(at: index)
-        rebuildComposer(); needsLayout = true
+        // An empty queue may bring back «Editar» on the last message.
+        if queued.isEmpty { rebuildAll() } else { rebuildComposer(); needsLayout = true }
     }
 
     func retry() {
@@ -625,6 +626,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             document.addSubview(item); y = item.frame.maxY + gap
         }
         document.frame = NSRect(x: 0, y: 0, width: columnWidth, height: ceil(y - gap + 16))
+        // A rebuilt turn in progress (thinking, first words) is brought into view on the next layout.
+        if running, following { followPending = true }
     }
 
     /// A chip: an older flow opens with its own context; a question is sent in the free chat.
@@ -657,6 +660,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     /// While Claude writes, the view follows the end unless Ángel scrolled up to read.
     private(set) var following = true
+    private var followPending = false
     private(set) var regenerateAction: MessageAction?
     private(set) var editBubble: EditableBubble?
     private(set) var thinking: ThinkingLine?
@@ -797,6 +801,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         scroll.frame = NSRect(x: columnX, y: top, width: columnWidth, height: max(0, bottom - (centered ? 0 : 12) - top))
         document.frame.size.width = columnWidth
         scroll.isHidden = emptyState != nil
+        if followPending { followPending = false; if following, emptyState == nil { scrollToEnd() } }
         if let emptyState {
             // ClaudePanel: centred in the space left, padding 24 28 40.
             let area = NSRect(x: 0, y: top + 24, width: bounds.width, height: max(0, bottom - 12 - top - 24 - 40))

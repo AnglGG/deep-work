@@ -226,6 +226,14 @@ func composerChecks(_ checks: Checks) throws {
     chat.receive(token: "Más texto.\n")
     try checks.expect("scrolled up to read, the reply does not pull the view down", !chat.following && clip.bounds.origin.y == 0)
     chat.cancel()
+    chat.scroll.contentView.scroll(to: .zero)
+    chat.send("Una sola"); chat.finish(AssistantReply(text: (1...40).map { "Línea \($0) de una respuesta en un solo fragmento." }.joined(separator: "\n"), proposal: nil))
+    chat.layoutSubtreeIfNeeded()
+    try checks.expect("a reply that arrives whole is brought into view", clip.bounds.maxY >= (chat.scroll.documentView?.frame.height ?? 0) - 1)
+    chat.send("Falla"); chat.send("En cola"); chat.fail(.failed("caída"))
+    try checks.expect("a failed turn with a queue offers no «Editar»", chat.editBubble == nil)
+    chat.removeQueued(at: 0)
+    try checks.expect("emptying the queue after a failure brings «Editar» back", chat.editBubble != nil)
 
     // Cierre: the history chips send their question; once the list is answered it offers «Organizar mañana».
     let closing = AIComposer(frame: NSRect(x: 0, y: 0, width: 1000, height: 848))
