@@ -278,6 +278,13 @@ extension ProposalWording {
         return item.title ?? block?.title ?? item.summary
     }
 
+    /// The line under a row: the change it requires, else in the Bandeja how often its task was postponed.
+    func badge(_ item: ProposalItem, in proposal: Proposal) -> String? {
+        if let needs = needs(item, in: proposal) { return needs }
+        guard let count = context.inbox?.first(where: { $0.id == item.taskID })?.postponedCount, count > 1 else { return nil }
+        return "aplazada \(count) veces"
+    }
+
     /// «necesita mover «Diseño del organizador»»: the change this one requires.
     func needs(_ item: ProposalItem, in proposal: Proposal) -> String? {
         guard let id = item.dependsOn.first, let other = proposal.items.first(where: { $0.id == id }) else { return nil }

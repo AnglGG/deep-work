@@ -136,7 +136,7 @@ public final class ProposalList: NSView {
         if newSize.width > 0 { width = newSize.width }
     }
 
-    static let font = AssistantStyle.font(12), badgeFont = AssistantStyle.font(11)
+    static let font = AssistantStyle.font(12)
     static let line: CGFloat = 17.4, badgeLine: CGFloat = 15.95
 
     func rebuild() {
@@ -210,7 +210,7 @@ public final class ProposalList: NSView {
             var extras: [(String, NSColor)] = []
             if let reason { extras.append((reason, AssistantStyle.foreground)) }
             if saved { extras.append(sent.contains(item.id) ? status(results[item.id]) : ("No se guarda", AssistantStyle.muted)) }
-            let title = wording.title(item), badge = proposal.flatMap { wording.needs(item, in: $0) }
+            let title = wording.title(item) + (proposal?.part(item) ?? ""), badge = proposal.flatMap { wording.badge(item, in: $0) }
             texts += [title] + (badge.map { [$0] } ?? []) + [item.summary] + extras.map(\.0)
             return ProposalRow(check: check, title: title, badge: badge, change: item.summary, extras: extras,
                                dimmed: reason != nil || (saved && !checked.contains(item.id)),
@@ -327,6 +327,8 @@ final class ProposalRow: FlippedView {
     let dimmed: Bool
     var separator = false
     private var extraBlocks: [TextBlock] = []
+    /// The amber note wraps under the title (it is never cut), as in the mockups.
+    private var badgeBlock: TextBlock?
     private var titleWidth: CGFloat = 0, changeWidth: CGFloat = 0, contentTop: CGFloat = 0, textTop: CGFloat = 0
 
     init(check: AssistantCheck, title: String, badge: String?, change: String, extras: [(String, NSColor)], dimmed: Bool, help: String) {
@@ -339,15 +341,19 @@ final class ProposalRow: FlippedView {
     required init?(coder: NSCoder) { fatalError() }
 
     func layout(width: CGFloat) {
-        changeWidth = min(width * 0.55, ceil((change as NSString).size(withAttributes: [.font: ProposalList.font]).width))
+        // As in the mockups the change never wraps or shortens; the title gives way (down to 60 pt).
+        changeWidth = min(max(0, width - 26 - 10 - 60), ceil((change as NSString).size(withAttributes: [.font: ProposalList.font]).width))
         titleWidth = max(40, width - 26 - 10 - changeWidth)
-        extraBlocks.forEach { $0.removeFromSuperview() }
+        extraBlocks.forEach { $0.removeFromSuperview() }; badgeBlock?.removeFromSuperview()
         extraBlocks = extras.map { TextBlock($0.0, size: 11.5, lineHeight: 16.7, color: $0.1, weight: .medium, width: titleWidth) }
-        var textHeight = ProposalList.line + (badge == nil ? 0 : ProposalList.badgeLine)
+        badgeBlock = badge.map { TextBlock($0, size: 11, lineHeight: ProposalList.badgeLine, color: AssistantStyle.badge, width: titleWidth) }
+        let badgeHeight = badgeBlock?.frame.height ?? 0
+        var textHeight = ProposalList.line + badgeHeight
         textHeight += extraBlocks.reduce(0) { $0 + $1.frame.height }
         let content = max(32, textHeight)
         textTop = 4 + (content - textHeight) / 2
-        var y = textTop + ProposalList.line + (badge == nil ? 0 : ProposalList.badgeLine)
+        if let badgeBlock { badgeBlock.frame.origin = NSPoint(x: 26, y: textTop + ProposalList.line); addSubview(badgeBlock) }
+        var y = textTop + ProposalList.line + badgeHeight
         for block in extraBlocks { block.frame.origin = NSPoint(x: 26, y: y); addSubview(block); y += block.frame.height }
         contentTop = 4
         frame.size = NSSize(width: width, height: 4 + content + 4 + (separator ? 1 : 0))
@@ -367,10 +373,6 @@ final class ProposalRow: FlippedView {
         let content = bounds.height - 8 - (separator ? 1 : 0)
         put(title, x: 26, top: textTop, width: titleWidth, line: ProposalList.line, font: ProposalList.font,
             color: dimmed ? AssistantStyle.muted : AssistantStyle.foreground)
-        if let badge {
-            put(badge, x: 26, top: textTop + ProposalList.line, width: titleWidth, line: ProposalList.badgeLine,
-                font: ProposalList.badgeFont, color: AssistantStyle.badge)
-        }
         put(change, x: bounds.width - changeWidth, top: 4 + (content - ProposalList.line) / 2, width: changeWidth, line: ProposalList.line,
             font: ProposalList.font, color: AssistantStyle.muted, alignment: .right)
         if separator { AssistantStyle.separator.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill() }

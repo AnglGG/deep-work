@@ -129,10 +129,13 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     /// Where a proposed time can be checked against everything it could overlap (not sent to the AI): the target
     /// day for planning flows, the received free slots for the inbox, nothing for the others.
     private(set) var coverage: [DateInterval] = []
+    /// When the context was built (not sent): blocks that already started are never freed by a change of day.
+    private(set) var now: Date = .distantPast
 
     /// `period` is the span a history question asks about; other flows ignore it.
     public init(flow: AssistantFlow, input: AssistantInput, period: DateInterval? = nil) {
         self.flow = flow
+        now = input.now
         let build = ContextBuilder(input: input)
         switch flow {
         case .organizeTomorrow, .replan:

@@ -12,7 +12,7 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("unplanned session label",PlannerText.unplanned(call)=="Sin planificar · Llamada con Budgy · 25 min")
     try checks.check("future block shows its origin and plan",figure(design)==nil && sub(design)==("Deep Work · 1 h 30",true))
     var missed=design;missed.start=at(6);missed.end=at(7);missed.done=true
-    try checks.check("a done block without session reads zero",figure(missed)=="0 min de 1 h")
+    try checks.check("a done block without session reads zero",figure(missed)=="0 de 60 min")
     var short=design;short.start=at(9);short.end=at(9.5);short.realMinutes=20;short.session=span(9,9+20/60.0)
     try checks.check("under an hour reads «20 de 30 min»",figure(short)=="20 de 30 min")
     var active=sem;active.active=true

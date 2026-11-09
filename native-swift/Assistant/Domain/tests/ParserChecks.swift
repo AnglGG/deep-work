@@ -51,6 +51,19 @@ func parserChecks(_ checks: Checks) throws {
     try checks.expect("A block over an event is rejected", rejected(item("x", "createBlock", #""taskID":"t-diseno","# + times("13:30", "14:30"))) == ["cae encima de un evento o una rutina"])
     try checks.expect("A block over a routine is rejected", rejected(item("x", "createBlock", #""taskID":"t-diseno","# + times("08:30", "09:00"))) == ["cae encima de un evento o una rutina"])
     try checks.expect("A block over a block that stays is rejected", rejected(item("x", "createBlock", #""taskID":"t-practica","# + times("09:30", "10:00"))) == ["se solapa con otro bloque o propuesta"])
+    func freed(_ due: String, depends: Bool) -> Proposal? {
+        ProposalParser.parse(items(item("d", "setDue", #""taskID":"t-diseno","due":"\#(due)""#),
+                                   item("n", "createBlock", #""taskID":"t-practica","# + times("09:30", "10:00"), dependsOn: depends ? ["d"] : [])),
+                             context: context).proposal
+    }
+    try checks.expect("Moving a task to another day frees its own unstarted block for what depends on it",
+                      freed("2026-11-10", depends: true)?.items.map(\.id) == ["d", "n"])
+    try checks.expect("The freed slot still needs the dependency", freed("2026-11-10", depends: false)?.rejected.map(\.id) == ["n"])
+    try checks.expect("Keeping the same day frees nothing", freed("2026-11-09", depends: true)?.rejected.map(\.id).contains("n") == true)
+    let twice = ProposalParser.parse(items(item("a", "createBlock", #""taskID":"t-practica","# + times("11:00", "11:30")),
+                                           item("b", "createBlock", #""taskID":"t-practica","# + times("12:00", "12:30")),
+                                           item("c", "createBlock", #""taskID":"t-diseno","# + times("12:30", "13:00"))), context: context).proposal
+    try checks.expect("Several new blocks of one task are numbered", twice.map { p in p.items.map(p.part) } == [" · 1 de 2", " · 2 de 2", ""])
     let twoOverlapping = ProposalParser.parse(items(item("a", "createBlock", #""taskID":"t-practica","# + times("11:00", "12:00")),
                                                     item("b", "createBlock", #""taskID":"t-atrasada","# + times("11:30", "12:30"))), context: context).proposal
     try checks.expect("Two proposals of the same list never overlap", twoOverlapping?.items.map(\.id) == ["a"] && twoOverlapping?.rejected.map(\.id) == ["b"])

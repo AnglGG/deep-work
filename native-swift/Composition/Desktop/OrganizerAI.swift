@@ -520,7 +520,7 @@ extension DesktopOrganizer {
         let checked = composer.proposals.checked
         return proposal.items.filter { checked.contains($0.id) }.compactMap { item in
             guard let start = item.start, let end = item.end else { return nil }
-            let title = item.taskID.flatMap { tasks.item(id: $0)?.title } ?? item.summary
+            let title = (item.taskID.flatMap { tasks.item(id: $0)?.title } ?? item.title ?? item.summary) + proposal.part(item)
             return PlannerItem(id: "proposal:" + item.id, kind: .proposal, title: title, start: start, end: end, editable: false, taskID: item.taskID)
         }
     }

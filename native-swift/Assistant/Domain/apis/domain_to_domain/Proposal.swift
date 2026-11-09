@@ -37,6 +37,15 @@ public struct Proposal: Equatable, Sendable {
     public let items: [ProposalItem]
     public let rejected: [ProposalRejection]
 
+    /// « · 1 de 2» when this proposal creates several blocks for the same task (the list and the calendar name them
+    /// alike); empty otherwise.
+    public func part(_ item: ProposalItem) -> String {
+        guard item.kind == .createBlock, let task = item.taskID else { return "" }
+        let siblings = items.filter { $0.kind == .createBlock && $0.taskID == task }
+        guard siblings.count > 1, let index = siblings.firstIndex(where: { $0.id == item.id }) else { return "" }
+        return " · \(index + 1) de \(siblings.count)"
+    }
+
     /// Checked items whose requirements are unchecked (directly or through another item), with «depende de …».
     /// «Guardar» stays disabled while this is not empty.
     public func blocked(checked: Set<String>) -> [String: String] {
@@ -116,6 +125,7 @@ public enum ProposalParser {
     }
 
     /// Time conflicts: events and routines, blocks the list does not move or remove, and earlier proposals.
+    /// Moving a task to another day removes its own blocks that have not started (as saving does), so it frees them too.
     /// A moved or removed block keeps its slot for the proposal that frees it and the ones depending on that
     /// proposal, so unticking or rejecting it also blocks or rejects whatever reuses the slot.
     static func rejectingOverlaps(_ items: [ProposalItem], context: AssistantContext, dates: ISO8601DateFormatter,
@@ -124,8 +134,14 @@ public enum ProposalParser {
             guard let from = dates.date(from: start), let until = dates.date(from: end) else { return nil }
             return (from, until)
         }
-        let releasers = Dictionary(items.filter { [.moveBlock, .deleteOwnBlock].contains($0.kind) }
+        var releasers = Dictionary(items.filter { [.moveBlock, .deleteOwnBlock].contains($0.kind) }
             .compactMap { item in item.blockID.map { ($0, item.id) } }, uniquingKeysWith: { first, _ in first })
+        for item in items where item.kind == .setDue {
+            for block in context.blockByID.values.sorted(by: { $0.id < $1.id })
+            where block.own && block.taskID == item.taskID && releasers[block.id] == nil && String(block.start.prefix(10)) != item.due {
+                if let start = dates.date(from: block.start), start > context.now { releasers[block.id] = item.id }
+            }
+        }
         var occupied: [(start: Date, end: Date, holder: String?)] = context.fixedSlots
             .compactMap { interval($0.start, $0.end).map { ($0.0, $0.1, nil) } }
         let fixedCount = occupied.count

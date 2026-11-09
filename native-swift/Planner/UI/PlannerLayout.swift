@@ -24,14 +24,14 @@ enum PlannerText {
     }
     static func range(_ item: PlannerItem, _ calendar: Calendar) -> String { clock(item.start, calendar) + " – " + clock(item.end, calendar) }
 
-    /// Plan against real of a block that has happened: «40 de 30 min», «1 h 40 de 2 h · iPhone 15 min».
+    /// Plan against real of a block that has happened: «40 de 30 min», «10 de 60 min», «1 h 40 de 2 h · iPhone 15 min».
     static func figure(_ item: PlannerItem, now: Date) -> String? {
         guard item.kind == .block || item.kind == .session else { return nil }
         if item.kind == .session { return duration(item.realMinutes) }
         let happened = item.session != nil || item.iPhoneMinutes > 0 || item.done || item.active
         guard happened else { return nil }
         let plan = minutes(item.start, item.end), work = item.realMinutes
-        let value = work < 60 && plan < 60 ? "\(work) de " + duration(plan) : duration(work) + " de " + duration(plan)
+        let value = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
         return value + (item.iPhoneMinutes > 0 ? separator + "iPhone " + duration(item.iPhoneMinutes) : "")
     }
     /// The second line of an item. `explicit` is false for the bare time range, which a short item hides.
