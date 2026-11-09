@@ -196,7 +196,7 @@ import DeepWorkMCP
     // «Ajustes»: the calendar chooser plus tokens (saved only on «Guardar»), the close-day time and the MCP command.
     try check("The settings menu item reads «Ajustes…» with the organizer", shell.settingsTitle == "Ajustes…")
     shell.showCalendarSettings()
-    let settings = shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsView
+    let settings = (shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel)?.general
     shell.calendarPopover?.close()
     try check("«Ajustes» shows the calendar chooser and the organizer settings", settings != nil && settings?.calendar.frame.width == 320)
     organizer.mcp = ("claude mcp add --transport http --scope user deep-work http://127.0.0.1:52731/mcp --header 'Authorization: Bearer s3cr3t-token'", "s3cr3t-token")

@@ -52,6 +52,8 @@ public struct PlannerItem: Equatable {
     public var active: Bool
     /// The second line when the caller words it («Notion · 1 h 30», «Propuesta · Budgy»); nil: the default.
     public var subtitle: String?
+    /// Another project's block while the column is filtered (Proyectos): drawn at 35 %, still taking its slot.
+    public var dimmed = false
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,

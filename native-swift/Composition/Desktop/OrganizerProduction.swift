@@ -93,7 +93,11 @@ import DeepWorkMCP
                 }
             }
         }
-        return OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
+        var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
+        configured.catalog = settings.catalog; configured.projectsFile = file
+        // Logos are read here, off the main thread; the column draws them from the cache.
+        _ = ProjectLogos.projects(settings.projects)
+        return configured
     }
 
     /// At launch: usage recording, ⌥Space and the MCP server on 127.0.0.1:52731.
@@ -102,6 +106,11 @@ import DeepWorkMCP
         organizer.showWindow = showWindow
         organizer.copyText = { text in
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+        }
+        organizer.projectImageChooser = { done in
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.image]; panel.canChooseDirectories = false; panel.message = "Elige el logo del proyecto"
+            panel.begin { done($0 == .OK ? panel.url?.path : nil) }
         }
         organizer.presentCapture = { [weak self] content in
             guard let self else { return }

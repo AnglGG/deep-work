@@ -19,12 +19,17 @@ struct OrganizerState: Codable, Equatable {
     /// Session id → task id for sessions started from a task row or a task block.
     var sessionTasks: [String: String] = [:]
     var closeDay = CloseDay()
+    /// The column's project filter (empty: every project) and «Agrupar por proyecto», remembered between launches.
+    var projectFilter: [String] = []
+    var groupByProject = false
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         sessionTasks = try values.decodeIfPresent([String: String].self, forKey: .sessionTasks) ?? [:]
         closeDay = try values.decodeIfPresent(CloseDay.self, forKey: .closeDay) ?? CloseDay()
+        projectFilter = try values.decodeIfPresent([String].self, forKey: .projectFilter) ?? []
+        groupByProject = try values.decodeIfPresent(Bool.self, forKey: .groupByProject) ?? false
     }
 }
 
@@ -47,6 +52,9 @@ struct OrganizerState: Codable, Equatable {
     var riskIgnored: Set<String> = []
     var anchor: Date
     var state = OrganizerState()
+    /// Projects and their lists (`organizer.json`); written back by Ajustes to `projectsFile` (nil: memory only).
+    var catalog = ProjectCatalog()
+    var projectsFile: URL?
     private(set) var usage: [UsageInterval] = []
     private(set) var iPhoneMessage: String?
     private(set) var refreshing = false
@@ -77,6 +85,10 @@ struct OrganizerState: Codable, Equatable {
     var showWindow: () -> Void = {}
     /// Copies the MCP command; the installed app writes the general pasteboard.
     var copyText: (String) -> Void = { _ in }
+    /// «Cambiar logo… · Imagen…»: the installed app shows an open panel; fixtures answer nil.
+    var projectImageChooser: (@escaping (String?) -> Void) -> Void = { $0(nil) }
+    /// The Ajustes tab the next opening shows (back to General once shown).
+    var settingsTab: OrganizerSettingsTab = .general
     /// The MCP command for Claude Code once the local server listens, or why it does not.
     var mcp: (command: String, token: String)?
     var mcpProblem: String?
@@ -103,6 +115,7 @@ struct OrganizerState: Codable, Equatable {
             defaultDestination: CaptureDestination(id: "", label: "")))
         tasks.onChange = { [weak self] in self?.reconcileDayChanges(); self?.render() }
         connectActions()
+        connectProjects()
         connectAssistant()
         connectCapture()
         screen.onRetry = { [weak self] in Task { await self?.refresh() } }
@@ -145,6 +158,7 @@ struct OrganizerState: Codable, Equatable {
     func configure(_ value: OrganizerConfigured) {
         services.sources = value.sources; services.origins = value.origins
         services.createIn = value.createIn; services.notionWorkspaces = value.notionWorkspaces
+        catalog = value.catalog; projectsFile = value.projectsFile
         tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar))
         renderStatus()
     }
@@ -212,7 +226,7 @@ struct OrganizerState: Codable, Equatable {
     func render() {
         let now = now(), range = visibleRange()
         reading = read(range)
-        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: OrganizerPlan.items(reading, now: now) + proposalItems(), calendar: calendar)
+        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: dimOtherProjects(OrganizerPlan.items(reading, now: now)) + proposalItems(), calendar: calendar)
         if mode == .week {
             let month = calendar.dateInterval(of: .month, for: anchor) ?? range
             let monthReading = read(month)
@@ -225,6 +239,7 @@ struct OrganizerState: Codable, Equatable {
         screen.planner.update(planner)
         screen.syncBar()
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist en Ajustes"
+        screen.column.projects = columnProjects()
         screen.column.update(items: tasks.items, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             aiMode: screen.aiOpen, context: columnContext(capacity, now: now))
         renderStatus()
@@ -253,6 +268,12 @@ struct OrganizerState: Codable, Equatable {
         var context = TaskColumnContext()
         if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
         context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: capacity.free)
+        if let scope = projectScope {
+            // Filtered: what the chosen projects need today against the same free time.
+            let mine = tasks.items.filter { catalog.project($0).map(projectFilter.contains) == true }
+            let filtered = OrganizerCapacity(items: todayItems(now), tasks: mine, now: now, calendar: calendar)
+            context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: capacity.free, scope: scope)
+        }
         if let first = capacity.risk.first, !riskIgnored.contains(first.title) {
             context.alert = TaskAlert(title: "Tarea en riesgo:",
                 text: "«\(first.title)» se entrega hoy: necesita "

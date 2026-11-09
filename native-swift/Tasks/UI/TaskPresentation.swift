@@ -3,6 +3,8 @@ import AppKit
 struct TaskSection: Equatable {
     var title: String?
     var items: [TaskItem]
+    /// «Agrupar por proyecto»: the group's project, drawn as a logo before the title.
+    var project: TaskProject? = nil
 }
 
 /// Sections of each tab, built on `TaskGroups` (or given by the AI screens). A subtask whose parent is also
@@ -44,6 +46,19 @@ struct TaskListing {
         }
     }
 
+    /// «Agrupar por proyecto»: the listed tasks regrouped by project in the list's order, then «Sin proyecto».
+    func grouped(by projects: TaskProjects) -> [TaskSection] {
+        let listed = sections.flatMap(\.items)
+        var groups: [TaskSection] = projects.list.compactMap { project in
+            let items = listed.filter { projects.of[$0.id] == project.name }
+            return items.isEmpty ? nil : TaskSection(title: "\(project.name) · \(items.count)", items: items, project: project)
+        }
+        let known = Set(projects.list.map(\.name))
+        let loose = listed.filter { projects.of[$0.id].map { !known.contains($0) } ?? true }
+        if !loose.isEmpty { groups.append(TaskSection(title: "Sin proyecto · \(loose.count)", items: loose)) }
+        return groups
+    }
+
     /// Open before done; timed tasks by time, then untimed; then priority. Otherwise the origin's order.
     static func ordered(_ items: [TaskItem]) -> [TaskItem] {
         items.enumerated().sorted { a, b in
@@ -62,10 +77,11 @@ struct TaskListing {
         TaskListing(tab: tab, items: items, today: today, calendar: calendar).sections.flatMap(\.items).filter { !$0.completed }.count
     }
 
-    /// «origin · project · time · note»: the time when due on the listed day, «del jueves» when overdue, «sin hora»
+    /// «project · origin · time · note» («origin · list · …» without a project): the time when due on the listed day, «del jueves» when overdue, «sin hora»
     /// for an open task of the day without one; the composition's note replaces the last part.
-    func meta(_ item: TaskItem, context: TaskColumnContext, tab: TaskTab) -> [String] {
-        var parts = [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty }
+    func meta(_ item: TaskItem, context: TaskColumnContext, tab: TaskTab, project: TaskProject? = nil) -> [String] {
+        // With a project: «Budgy · Notion Budgy · …»; without one, the origin and its list.
+        var parts = project.map { [$0.name, TaskText.origin(item.origin)] } ?? [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty }
         guard !item.completed else { return parts }
         let listed = TaskText.dayKey(tab == .tomorrow ? TaskText.shift(today, 1, calendar) : today, calendar)
         var note: String?
@@ -287,7 +303,7 @@ enum TaskText {
         let free = max(0, value.freeMinutes), planned = max(0, value.committedMinutes)
         let freeText = free == 0 ? "0 libre" : free == 60 ? "1 h libre" : duration(free) + " libres"
         let total = planned + free
-        return (duration(planned, zero: true) + " planificadas", freeText + (value.withProposal ? " · con la propuesta" : ""),
+        return (duration(planned, zero: true) + (value.scope.map { " de " + $0 } ?? " planificadas"), freeText + (value.withProposal ? " · con la propuesta" : ""),
                 total == 0 ? 0 : CGFloat(planned) / CGFloat(total))
     }
     static func duration(_ minutes: Int, zero: Bool) -> String { minutes == 0 ? "0 h" : duration(minutes) }

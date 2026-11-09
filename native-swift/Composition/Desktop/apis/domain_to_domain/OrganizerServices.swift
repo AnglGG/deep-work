@@ -55,6 +55,9 @@ public struct OrganizerConfigured: @unchecked Sendable {
     public var origins: [OrganizerOrigin]
     public var createIn: OrganizerDestination?
     public var notionWorkspaces: [String]
+    /// Projects of `organizer.json` and the file Ajustes writes them back to.
+    var catalog = ProjectCatalog()
+    var projectsFile: URL?
     public init(sources: [TaskSource], origins: [OrganizerOrigin], createIn: OrganizerDestination? = nil, notionWorkspaces: [String] = []) {
         self.sources = sources; self.origins = origins; self.createIn = createIn; self.notionWorkspaces = notionWorkspaces
     }

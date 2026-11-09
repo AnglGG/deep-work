@@ -143,6 +143,10 @@ organizer.json ausente/por defecto/no válido). Todo con fakes (`OrganizerFixtur
 sin red, llavero ni servidor real; las ventanas siguen ocultas. PNG revisados:
 `organizer-closeday-{normal,compact}-{light,dark}.png` y
 `organizer-settings-{light,dark}.png`; Shell añade `notch-notice.png`.
+`OrganizerProjectChecks`: projects en organizer.json, reglas automáticas y elegidas,
+filtro recordado, 35 % en el calendario y guardado solo de `projects` con 0600. Look:
+`proyectos-{a,b,c,d}[-oscuro].png` y `ajustes-proyectos[-oscuro].png` (logos dibujados
+en el test, nunca imágenes personales).
 
 ## Guardas y pruebas de comportamiento
 

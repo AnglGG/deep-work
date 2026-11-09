@@ -33,7 +33,77 @@ public struct TaskCapacity: Hashable {
     public var committedMinutes: Int
     public var freeMinutes: Int
     public var withProposal: Bool
-    public init(committedMinutes: Int, freeMinutes: Int, withProposal: Bool = false) {
-        self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes; self.withProposal = withProposal
+    /// The filtered projects' label: the planned figure reads «3 h 20 de Budgy y Universidad».
+    public var scope: String?
+    public init(committedMinutes: Int, freeMinutes: Int, withProposal: Bool = false, scope: String? = nil) {
+        self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes; self.withProposal = withProposal; self.scope = scope
+    }
+}
+
+/// A project as the column shows it: its name and logo (nil: its initial on a grey square).
+public struct TaskProject: Equatable {
+    public var name: String
+    public var logo: NSImage?
+    public init(name: String, logo: NSImage? = nil) { self.name = name; self.logo = logo }
+}
+
+/// Projects of the column (Proyectos): the ordered list, each task's project, the filter and grouping. An empty
+/// filter shows every project; a filter keeps only its projects' tasks (Hoy, Mañana and Bandeja alike).
+public struct TaskProjects: Equatable {
+    public var list: [TaskProject]
+    /// Task id → project name; a task without an entry has no project.
+    public var of: [String: String]
+    public var filter: Set<String>
+    public var grouped: Bool
+    public init(list: [TaskProject] = [], of: [String: String] = [:], filter: Set<String> = [], grouped: Bool = false) {
+        self.list = list; self.of = of; self.filter = filter; self.grouped = grouped
+    }
+    public func project(_ id: String) -> TaskProject? {
+        guard let name = of[id] else { return nil }
+        return list.first { $0.name == name } ?? TaskProject(name: name)
+    }
+    /// Whether a task stays visible under the filter.
+    public func shows(_ id: String) -> Bool { filter.isEmpty || of[id].map(filter.contains) == true }
+    /// «Todos los proyectos», «Budgy», «Budgy y Universidad», «Budgy, CutMax y 2 más».
+    public var label: String {
+        let names = list.map(\.name).filter(filter.contains)
+        switch names.count {
+        case 0: return "Todos los proyectos"
+        case 1: return names[0]
+        case 2: return names[0] + " y " + names[1]
+        default: return names[0] + ", " + names[1] + " y \(names.count - 2) más"
+        }
+    }
+    /// Plain click: only that project. ⌘-click: add or remove it. Clicking the only selected one shows all again.
+    public static func toggled(_ filter: Set<String>, _ name: String, adding: Bool) -> Set<String> {
+        if adding { return filter.contains(name) ? filter.subtracting([name]) : filter.union([name]) }
+        return filter == [name] ? [] : [name]
+    }
+}
+
+extension TaskProject {
+    /// The logo in a square of `rect` with its corner `radius` and the theme's thin ring; without a logo, the
+    /// initial on the track colour.
+    public func draw(in rect: NSRect, radius: CGFloat) {
+        let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        NSGraphicsContext.saveGraphicsState()
+        shape.addClip()
+        if let logo, logo.size.width > 0, logo.size.height > 0 {
+            // object-fit: cover.
+            let scale = max(rect.width / logo.size.width, rect.height / logo.size.height)
+            let size = NSSize(width: logo.size.width * scale, height: logo.size.height * scale)
+            logo.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height),
+                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        } else {
+            Theme.track.setFill(); rect.fill()
+            let font = NSFont.systemFont(ofSize: rect.height * 0.62, weight: .semibold)
+            let initial = String(name.prefix(1)).uppercased() as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.text2]
+            let size = initial.size(withAttributes: attributes)
+            initial.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attributes)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -0.5, dy: -0.5), xRadius: radius + 0.5, yRadius: radius + 0.5)
+        ring.lineWidth = 1; Theme.logoRing.setStroke(); ring.stroke()
     }
 }

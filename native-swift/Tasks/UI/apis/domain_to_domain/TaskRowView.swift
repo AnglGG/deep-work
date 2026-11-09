@@ -57,13 +57,25 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     public override var acceptsFirstResponder: Bool { true }
     static func defaultMeta(_ item: TaskItem) -> [String] { [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty } }
 
-    func configure(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, meta: [String]) {
-        guard item != self.item || children != self.children || state != self.state || active != self.active || meta != self.meta else { return }
+    /// The task's project (TaskRowV2): its 14 px logo starts the meta line. Nil while projects are shown: a grey
+    /// dot; nil otherwise (no project list, ⌘K): the origin's coloured dot.
+    private(set) var project: TaskProject?
+    private(set) var projectsShown = false
+
+    func configure(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, meta: [String],
+                   project: TaskProject? = nil, projectsShown: Bool = false) {
+        guard item != self.item || children != self.children || state != self.state || active != self.active || meta != self.meta
+            || project != self.project || projectsShown != self.projectsShown else { return }
         self.item = item; self.children = children; self.state = state; self.active = active; self.meta = meta
+        self.project = project; self.projectsShown = projectsShown
         rebuild()
     }
+    /// Where the meta text starts after its logo (14 + 6) or dot (7 + 6).
+    var metaIndent: CGFloat { project == nil ? 13 : 20 }
     /// The ⌘K palette's meta line («Bandeja», «dom 8:30», «Algún día» after the project).
-    public func setMeta(_ parts: [String]) { configure(item: item, children: children, state: state, active: active, meta: parts) }
+    public func setMeta(_ parts: [String]) {
+        configure(item: item, children: children, state: state, active: active, meta: parts, project: project, projectsShown: projectsShown)
+    }
 
     // MARK: Layout (TaskRow.dc.html)
 
@@ -95,7 +107,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     }
     var metaText: String { meta.joined(separator: " · ") }
     func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: style.font(11)) }
-    var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: textWidth - 13).count)) * Self.metaLine }
+    var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: textWidth - metaIndent).count)) * Self.metaLine }
     var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : 3 + metaHeight) }
     var topHeight: CGFloat { max(middleHeight, quiet ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
     var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
@@ -182,11 +194,15 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         let titleColor = item.completed ? style.muted : style.foreground
         style.line(item.title, x: textX, top: p, width: textWidth, height: Self.titleLine, font: Self.titleFont, color: titleColor)
         if !meta.isEmpty {
-            let top = p + Self.titleLine + 3, lines = metaLines(width: textWidth - 13)
-            style.origin(item.origin).setFill()
-            NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaHeight - 7) / 2, width: 7, height: 7)).fill()
+            let top = p + Self.titleLine + 3, lines = metaLines(width: textWidth - metaIndent)
+            if let project {
+                project.draw(in: NSRect(x: textX, y: top + (metaHeight - 14) / 2, width: 14, height: 14), radius: 4)
+            } else {
+                (projectsShown ? Theme.muted : style.origin(item.origin)).setFill()
+                NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaHeight - 7) / 2, width: 7, height: 7)).fill()
+            }
             for (index, line) in lines.enumerated() {
-                style.line(line, x: textX + 13, top: top + CGFloat(index) * Self.metaLine, width: textWidth - 13, height: Self.metaLine, font: style.font(11), color: style.muted)
+                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * Self.metaLine, width: textWidth - metaIndent, height: Self.metaLine, font: style.font(11), color: style.muted)
             }
         }
         var y = p

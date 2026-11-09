@@ -1,7 +1,7 @@
 import AppKit
 @testable import DesktopComposition
 import TasksDomain
-import TasksUI
+@testable import TasksUI
 @testable import PlannerUI
 import AssistantDomain
 import AssistantUI
@@ -500,4 +500,144 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         try view.render(root.appendingPathComponent("sin-conectar.png"))
         try check("look sin conectar: no notice, the column's hint", view.screen.notice.isHidden && view.column.emptyHint != nil)
     }
+
+    try projectLooks(root, now: now, check)
+}
+
+// MARK: Proyectos (A–D) and Ajustes · Proyectos
+
+/// Logos drawn here for the renders: the app reads Ángel's own files at runtime and never ships them.
+@MainActor private func fixtureLogo(_ name: String) -> NSImage {
+    NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+        switch name {
+        case "Budgy":
+            NSGradient(colors: [NSColor(srgbRed: 0.35, green: 0.85, blue: 1, alpha: 1), NSColor(srgbRed: 0.2, green: 0.4, blue: 1, alpha: 1),
+                                NSColor(srgbRed: 0.75, green: 0.35, blue: 1, alpha: 1)])!.draw(in: NSBezierPath(ovalIn: rect), angle: -60)
+            NSColor.white.setStroke()
+            for x in [22.0, 42.0] { let eye = NSBezierPath(); eye.appendArc(withCenter: NSPoint(x: x, y: 30), radius: 5, startAngle: 20, endAngle: 160); eye.lineWidth = 3; eye.stroke() }
+        case "Universidad":
+            NSColor(srgbRed: 0.93, green: 0.93, blue: 0.95, alpha: 1).setFill(); NSBezierPath(ovalIn: rect).fill()
+            NSColor(srgbRed: 0.35, green: 0.4, blue: 0.5, alpha: 1).setStroke()
+            let ring = NSBezierPath(ovalIn: rect.insetBy(dx: 10, dy: 10)); ring.lineWidth = 5; ring.stroke()
+            NSColor(srgbRed: 0.2, green: 0.35, blue: 0.7, alpha: 1).setFill(); NSBezierPath(ovalIn: rect.insetBy(dx: 22, dy: 22)).fill()
+        default:
+            NSColor(srgbRed: 0.08, green: 0.08, blue: 0.08, alpha: 1).setFill(); NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14).fill()
+            NSColor.white.setFill()
+            switch name {
+            case "Deep Work": NSBezierPath(ovalIn: rect.insetBy(dx: 16, dy: 16)).fill()
+            case "T3 Code":
+                ("T3" as NSString).draw(at: NSPoint(x: 12, y: 14), withAttributes: [.font: NSFont.systemFont(ofSize: 28, weight: .heavy), .foregroundColor: NSColor.white])
+            default:
+                let wave = NSBezierPath(); wave.move(to: NSPoint(x: 12, y: 18)); wave.curve(to: NSPoint(x: 52, y: 40), controlPoint1: NSPoint(x: 26, y: 50), controlPoint2: NSPoint(x: 38, y: 10))
+                wave.line(to: NSPoint(x: 52, y: 50)); wave.line(to: NSPoint(x: 12, y: 50)); wave.close(); wave.fill()
+            }
+        }
+        return true
+    }
+}
+
+/// Ángel's eight projects as `organizer.json` lists them; image logos are written to `root/logos` for the run.
+@MainActor private func fixtureProjectSettings(_ root: URL) throws -> ProjectSettings {
+    let folder = root.appendingPathComponent("logos")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    func file(_ name: String) throws -> String {
+        let url = folder.appendingPathComponent(name.replacingOccurrences(of: " ", with: "-") + ".png")
+        let image = fixtureLogo(name)
+        let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
+        try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+        return url.path
+    }
+    return ProjectSettings(list: [
+        .init(name: "Budgy", logo: try file("Budgy")), .init(name: "CutMax", logo: try file("CutMax")),
+        .init(name: "Deep Work", logo: try file("Deep Work")), .init(name: "Organizador", icon: "calendar-days"),
+        .init(name: "Personal", icon: "fingerprint"), .init(name: "Servidor HP", icon: "server"),
+        .init(name: "T3 Code", logo: try file("T3 Code")), .init(name: "Universidad", logo: try file("Universidad")),
+    ], lists: ["todoist/Inbox": "Personal"])
+}
+
+@MainActor private func projectLooks(_ root: URL, now: Date, _ check: (String, Bool) throws -> Void) throws {
+    let settings = try fixtureProjectSettings(root)
+    let list = ProjectLogos.projects(settings)
+    let today = todayTasks + [task("resenas", "Responder reseñas de la App Store", project: "Budgy", due: "2025-11-08", minutes: 20)]
+    let items = today + inboxTasks
+    let of = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.project) })
+    func column(_ view: LookScreen, filter: Set<String> = [], grouped: Bool = false, scope: String? = nil, committed: Int = 330) {
+        view.column.projects = TaskProjects(list: list, of: of, filter: filter, grouped: grouped)
+        view.column.update(items: items, today: lookToday,
+                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: filter.isEmpty && !grouped ? riskAlert : nil,
+                                                      capacities: [.today: TaskCapacity(committedMinutes: committed, freeMinutes: 60, scope: scope)]))
+    }
+    /// The calendar's blocks of other projects at 35 % while filtered («Revisión de gastos» is Budgy's).
+    func days(_ filter: Set<String>) -> [PlannerItem] {
+        let projects = ["b-diseno": "Deep Work", "b-pr": "CutMax", "b-cap4": "Universidad", "b-gastos": "Budgy", "b-gestoria": "Personal"]
+        return mainDays().map { item in
+            guard !filter.isEmpty, item.kind == .block else { return item }
+            var item = item; item.dimmed = !(projects[item.id].map(filter.contains) ?? false); return item
+        }
+    }
+    for dark in [false, true] {
+        let suffix = dark ? "-oscuro" : ""
+        // A · cerrado, todos juntos.
+        do {
+            let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days([]), calendar: lookCalendar), dark: dark)
+            column(view)
+            try view.render(root.appendingPathComponent("proyectos-a\(suffix).png"))
+            try check("look proyectos-a\(suffix): «Todos los proyectos», every task", view.column.filterButton.projects.label == "Todos los proyectos"
+                      && !view.column.filterButton.isHidden)
+        }
+        // B · abierto, Budgy y Universidad marcados.
+        do {
+            let filter: Set<String> = ["Budgy", "Universidad"]
+            let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days(filter), calendar: lookCalendar), dark: dark)
+            column(view, filter: filter, scope: "Budgy y Universidad", committed: 200)
+            view.column.openMenu()
+            try view.render(root.appendingPathComponent("proyectos-b\(suffix).png"))
+            try check("look proyectos-b\(suffix): the menu open over the column, two projects ticked", view.column.projectMenu != nil
+                      && view.column.filterButton.projects.label == "Budgy y Universidad")
+        }
+        // C · solo Budgy: the calendar keeps the other blocks at 35 %.
+        do {
+            let filter: Set<String> = ["Budgy"]
+            let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days(filter), calendar: lookCalendar)
+            let view = LookScreen(state, dark: dark)
+            column(view, filter: filter, scope: "Budgy", committed: 20)
+            try view.render(root.appendingPathComponent("proyectos-c\(suffix).png"))
+            try check("look proyectos-c\(suffix): other projects' blocks at 35 %, Budgy's whole", state.items.filter { $0.kind == .block }.allSatisfy { $0.dimmed == ($0.id != "b-gastos") })
+        }
+        // D · agrupar por proyecto.
+        do {
+            let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days([]), calendar: lookCalendar), dark: dark)
+            column(view, grouped: true)
+            try view.render(root.appendingPathComponent("proyectos-d\(suffix).png"))
+            try check("look proyectos-d\(suffix): grouped by project", view.column.projects.grouped)
+        }
+        // Ajustes · Proyectos, Budgy chosen; «Compras» has no project.
+        do {
+            let catalog = ProjectCatalog(settings: settings, notionNames: ["budgy/budgy": "Budgy tasks", "personal/uni": "Universidad"])
+            let shopping = (1...4).map { task("compra\($0)", "Compra \($0)", project: "Compras", minutes: 5) }
+            let budgyTodoist = task("budgy-t", "Subir la build", project: "Budgy", minutes: 30)
+            let panel = OrganizerSettingsPanel(general: OrganizerSettingsView(calendar: NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 400)),
+                values: .init(notionWorkspaces: [], closeDayTime: "20:00", mcp: nil, mcpProblem: nil)),
+                projects: ProjectSettingsView(catalog: catalog, items: items + shopping + [budgyTodoist]), tab: .projects)
+            let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
+            let window = NSWindow(contentRect: panel.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false; window.appearance = appearance
+            let backdrop = ThemeBackdrop(frame: panel.frame); backdrop.addSubview(panel); window.contentView = backdrop
+            backdrop.layoutSubtreeIfNeeded(); backdrop.displayIfNeeded()
+            let bitmap = backdrop.bitmapImageRepForCachingDisplay(in: backdrop.bounds)!
+            appearance.performAsCurrentDrawingAppearance { backdrop.cacheDisplay(in: backdrop.bounds, to: bitmap) }
+            let url = root.appendingPathComponent("ajustes-proyectos\(suffix).png")
+            try bitmap.representation(using: .png, properties: [:])!.write(to: url)
+            let view = panel.projects
+            try check("look ajustes-proyectos\(suffix): Budgy chosen with Notion and Todoist, «Compras» without project",
+                      view.selected == "Budgy" && view.mine.map(\.key) == ["notion/budgy/budgy", "todoist/Budgy"]
+                      && view.loose.map(\.key) == ["todoist/Compras"] && view.chooseButtons.count == 1 && !window.isVisible)
+        }
+    }
+}
+
+/// The popover's window colour under the panel, as the shell shows it.
+private final class ThemeBackdrop: NSView {
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) { NSColor.windowBackgroundColor.setFill(); bounds.fill() }
 }

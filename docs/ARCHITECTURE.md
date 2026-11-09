@@ -158,6 +158,17 @@ en `<datos>/Organizer/organizer-state.json`; nunca escribe state.json.
   nada se escribe antes de «Guardar».
 - `OrganizerSettingsView`: «Ajustes…» reutiliza el popover de Calendario y añade tokens
   (solo al pulsar Guardar, vía `saveToken`), hora de cierre y comando `claude mcp add`.
+  `OrganizerSettingsPanel` lo envuelve con las pestañas General / Proyectos.
+- `OrganizerProjects` / `OrganizerProjectSettings` (Proyectos, AjustesProyectos): la clave
+  `projects` de organizer.json (`list` con `name`, `logo` —ruta leída en ejecución, con la
+  inicial si falta— o `icon` lucide en violeta; `lists`: clave de lista → proyecto, "" =
+  sin proyecto) y `ProjectCatalog`: una lista es un proyecto de Todoist («todoist/Budgy»,
+  con sus secciones) o una base de Notion («notion/<workspace>/<id>», nombre opcional
+  `name` en el mapping). Automático: base de Notion → proyecto con su nombre o el del
+  workspace; Todoist → mismo nombre sin mayúsculas ni tildes; lo elegido en Ajustes manda.
+  `ProjectSettings.save` reescribe solo `projects` (atómico, 0600). El filtro
+  (`projectFilter`) y `groupByProject` se guardan en organizer-state.json; con filtro, los
+  bloques y sesiones de otros proyectos se dibujan al 35 % (`PlannerItem.dimmed`).
 - `OrganizerProduction`: único lugar con servicios reales (TaskCredentials, Notion desde
   `~/.config/deep-work/organizer.json` —si falta, «Notion: sin configurar»—,
   MacUsageRecorder con registro en `<datos>/Organizer/Activity`, CaptureHotKey y

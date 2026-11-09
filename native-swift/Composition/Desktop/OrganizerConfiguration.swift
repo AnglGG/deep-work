@@ -1,17 +1,22 @@
 import Foundation
 import TasksAdapter
 
-/// `~/.config/deep-work/organizer.json`: Notion workspaces and their databases, and where Todoist creates tasks.
-/// Mappings decode with `NotionDatabaseMapping`'s own defaults (status kind `status`, «Deep Work id»).
+/// `~/.config/deep-work/organizer.json`: Notion workspaces and their databases (each may carry its display `name`),
+/// where Todoist creates tasks, and the projects (`ProjectSettings`). Mappings decode with `NotionDatabaseMapping`'s
+/// own defaults (status kind `status`, «Deep Work id»). Every key is optional, so older files keep working.
 struct OrganizerConfiguration: Decodable, Equatable {
     struct Workspace: Decodable, Equatable {
         var workspace: String
         var databases: [NotionDatabaseMapping]
+        /// databaseID → its name («Budgy tasks»), when the file names it.
+        var names: [String: String] = [:]
         enum CodingKeys: String, CodingKey { case workspace, databases }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             workspace = try values.decode(String.self, forKey: .workspace)
-            databases = try values.decode([Mapping].self, forKey: .databases).map(\.value)
+            let mappings = try values.decode([Mapping].self, forKey: .databases)
+            databases = mappings.map(\.value)
+            names = Dictionary(mappings.compactMap { mapping in mapping.name.map { (mapping.databaseID, $0) } }, uniquingKeysWith: { a, _ in a })
         }
     }
     struct Todoist: Decodable, Equatable {
@@ -23,6 +28,7 @@ struct OrganizerConfiguration: Decodable, Equatable {
         var databaseID: String, titleProperty: String, dateProperty: String?, statusProperty: String
         var statusKind: NotionStatusKind?, doneValue: String, openValue: String, somedayValue: String?, waitingValue: String?
         var estimateProperty: String?, projectProperty: String?, deepWorkIDProperty: String?
+        var name: String?
         var value: NotionDatabaseMapping {
             NotionDatabaseMapping(databaseID: databaseID, titleProperty: titleProperty, dateProperty: dateProperty,
                 statusProperty: statusProperty, statusKind: statusKind ?? .status, doneValue: doneValue, openValue: openValue,
@@ -32,14 +38,24 @@ struct OrganizerConfiguration: Decodable, Equatable {
     }
     var notion: [Workspace] = []
     var todoist = Todoist()
+    var projects = ProjectSettings()
 
-    init(notion: [Workspace] = [], todoist: Todoist = Todoist()) { self.notion = notion; self.todoist = todoist }
+    init(notion: [Workspace] = [], todoist: Todoist = Todoist(), projects: ProjectSettings = ProjectSettings()) {
+        self.notion = notion; self.todoist = todoist; self.projects = projects
+    }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         notion = try values.decodeIfPresent([Workspace].self, forKey: .notion) ?? []
         todoist = try values.decodeIfPresent(Todoist.self, forKey: .todoist) ?? Todoist()
+        projects = try values.decodeIfPresent(ProjectSettings.self, forKey: .projects) ?? ProjectSettings()
     }
-    enum CodingKeys: String, CodingKey { case notion, todoist }
+    enum CodingKeys: String, CodingKey { case notion, todoist, projects }
+
+    /// The projects with the Notion database names they match against.
+    var catalog: ProjectCatalog {
+        ProjectCatalog(settings: projects, notionNames: Dictionary(notion.flatMap { workspace in
+            workspace.names.map { (workspace.workspace + "/" + $0.key, $0.value) } }, uniquingKeysWith: { a, _ in a }))
+    }
 
     static let path = ".config/deep-work/organizer.json"
 

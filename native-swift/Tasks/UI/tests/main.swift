@@ -5,7 +5,7 @@ let root = URL(fileURLWithPath: CommandLine.arguments[1]); try FileManager.defau
 let checks = Checks(); var errorText = ""
 do {
     try groupingChecks(checks); try textChecks(checks); try parsingChecks(checks); try tokenChecks(checks)
-    try interactionChecks(checks); try accessibilityChecks(checks); try performanceChecks(checks); try visualChecks(root, checks)
+    try interactionChecks(checks); try accessibilityChecks(checks); try projectChecks(checks); try performanceChecks(checks); try visualChecks(root, checks)
 } catch { errorText = String(describing: error) }
 let report: [String: Any] = ["passed": errorText.isEmpty, "checks": checks.values, "error": errorText,
     "verification": ["becameActive": app.isActive], "windowCountVisible": app.windows.filter(\.isVisible).count,

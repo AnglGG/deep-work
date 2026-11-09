@@ -83,7 +83,7 @@ final class TaskStyle {
 
 /// Borderless button drawn with the column's tokens. Kinds keep the drawing in one place.
 final class TaskButton: NSButton {
-    enum Kind { case checkbox(done: Bool, small: Bool), play, text(prominent: Bool), tab(selected: Bool), filled, quiet }
+    enum Kind { case checkbox(done: Bool, small: Bool), play, text(prominent: Bool), tab(selected: Bool), filled, quiet, link }
     var kind: Kind { didSet { needsDisplay = true; syncAccessibility() } }
     var style: TaskStyle
     var handler: () -> Void
@@ -143,6 +143,11 @@ final class TaskButton: NSButton {
         case .filled:
             style.foreground.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
             style.line(title, x: 10, top: 0, width: bounds.width - 20, height: bounds.height, font: style.font(12, .semibold), color: style.onForeground)
+        case .link:
+            // «Ver todos»: 12 px, text colour, underlined.
+            let attributes: [NSAttributedString.Key: Any] = [.font: style.font(12), .foregroundColor: style.foreground,
+                                                             .underlineStyle: NSUnderlineStyle.single.rawValue]
+            (title as NSString).draw(at: NSPoint(x: 0, y: 0), withAttributes: attributes)
         case .quiet:
             if isHighlighted { style.soft.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
             style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(12), color: style.muted)

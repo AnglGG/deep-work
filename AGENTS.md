@@ -35,6 +35,11 @@ llavero vía TaskCredentials, `~/.config/deep-work/organizer.json`
 (OrganizerConfiguration; si falta, Notion apagado; ambos leídos en una cola de fondo
 al arrancar), registro de uso del Mac (cola serie propia, `OrganizerUsageLog`),
 ⌥Espacio y servidor MCP 127.0.0.1:52731 con token 0600 en `<datos>/Organizer`.
+Proyectos (`OrganizerProjects`): la clave `projects` de organizer.json (lista con logo
+leído en ejecución o icono lucide, y listas asignadas a mano; nunca imágenes en el repo)
+y `ProjectCatalog` (Notion por base/workspace, Todoist por mismo nombre; manda lo
+elegido). Ajustes · Proyectos solo reescribe esa clave (0600). Filtro y agrupación de
+la columna en el estado propio.
 Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo

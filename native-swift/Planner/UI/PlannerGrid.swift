@@ -83,6 +83,7 @@ final class PlannerItemView: NSView {
 
     func refresh() {
         frame = placement.frame
+        alphaValue = item.dimmed ? 0.35 : 1
         let full = PlannerText.full(item, now: now, calendar: calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: PlannerText.separator)
         toolTip = origin.isEmpty || item.kind == .session ? full : full + "\n" + origin
