@@ -6,6 +6,7 @@ import TasksDomain
 import AssistantDomain
 @testable import AssistantUI
 import PlannerUI
+import TasksUI
 @testable import AppShell
 
 /// The AI panel in the organizer window with a fake local AI: streamed reply, proposal → «Guardar» → applied in
@@ -146,8 +147,26 @@ import PlannerUI
     composer.cancel()
     ai.release()
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
     try check("Cancel stops the turn: the late reply is dropped and nothing is saved", composer.phase == .idle
         && composer.messages.last?.role == .user && organizer.aiTurn == nil)
+
+    // «Planificar mi día»: while the list is decided, today's load in the column counts its blocks.
+    let loadBefore = screen.column.context.capacities[.today]
+    ai.answer("""
+    {"message": "Hoy.", "items": [{"id": "h1", "kind": "createBlock", "taskID": "\(t3)", "start": "\(iso.string(from: fixture.at(18)))", "end": "\(iso.string(from: fixture.at(19)))", "summary": "Gestor a las 18", "destination": "Google Calendar"}]}
+    """)
+    composer.onChooseFlow(.replan)
+    _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.first?.id == "h1" }
+    let loadWith = screen.column.context.capacities[.today]
+    try check("While a day plan is decided, today's load counts its blocks («· con la propuesta»)",
+              loadWith?.withProposal == true && loadBefore?.withProposal == false
+                && (loadWith?.freeMinutes ?? 0) < (loadBefore?.freeMinutes ?? 0))
+    composer.proposals.onDiscard()
+    _ = spin { screen.column.context.capacities[.today]?.withProposal == false }
+    let loadAfter = screen.column.context.capacities[.today]
+    try check("Discarding the list puts today's load back", loadAfter?.withProposal == false
+        && loadAfter?.freeMinutes == loadBefore?.freeMinutes && loadAfter?.committedMinutes == loadBefore?.committedMinutes)
 
     ai.answer("Rindes más por la mañana.")
     screen.planner.onAskHistory("¿Cuándo rindo más?")
@@ -155,7 +174,7 @@ import PlannerUI
         && ai.turns.last?.2.last?.text == "¿Cuándo rindo más?" && !(ai.turns.last?.1.periods ?? []).isEmpty)
 
     try check("The empty panel offers the older flows and questions as chips",
-              composer.starters.map(\.title).prefix(2) == ["Cerrar el día", "Organizar mañana"]
+              composer.starters.map(\.title).prefix(2) == ["Planificar mi día", "¿Qué hago ahora?"]
                 && composer.starters.contains { $0.title.hasPrefix("Ordenar bandeja") && $0.action == .flow(.inbox) }
                 && composer.starters.contains { $0.action == .ask("¿Qué hago ahora?") })
     ai.answer("Mirado: hoy, tus tareas y tu actividad\nEmpieza por la demo.")

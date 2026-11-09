@@ -319,6 +319,11 @@ struct OrganizerState: Codable, Equatable {
         var context = TaskColumnContext()
         if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
         context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: capacity.free)
+        // While a list with calendar changes is being decided, the load counts it («· con la propuesta»).
+        if let proposed = todayWithProposal(today ?? todayItems(now)) {
+            let with = OrganizerCapacity(items: proposed, tasks: tasks.items, now: now, calendar: calendar)
+            context.capacities[.today] = TaskCapacity(committedMinutes: with.committed, freeMinutes: with.free, withProposal: true)
+        }
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = tasks.items.filter { catalog.project($0).map(projectFilter.contains) == true }

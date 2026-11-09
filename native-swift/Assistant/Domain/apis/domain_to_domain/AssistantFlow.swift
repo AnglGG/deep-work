@@ -60,8 +60,10 @@ public enum AssistantPrompt {
         .organizeTomorrow: "Ayuda a organizar el día de mañana: coloca las tareas pendientes (también las atrasadas) "
             + "en huecos libres, divide las largas en sesiones, deja descansos y pon lo profundo en las franjas en "
             + "que Ángel rinde más según `deepRealByHour`.",
-        .replan: "Ayuda a replanificar el resto de hoy desde ahora: mueve o crea bloques en huecos libres y avisa de "
-            + "lo que no cabe.",
+        .replan: "Planifica el resto de hoy desde ahora en un solo paso: coloca las tareas de hoy y las atrasadas en "
+            + "huecos libres con su duración estimada (`minutes`; sin estimación, 30 min), junta las cortas en bloques "
+            + "seguidos, deja 10 min de descanso tras cada bloque de más de 90 min, pon lo profundo en las franjas en "
+            + "que Ángel rinde más según `deepRealByHour` y di en la frase en negrita cuántas caben y qué queda fuera.",
         .closeDay: "Cierra el día: resume en dos frases lo previsto frente a lo hecho, haz una pregunta abierta y "
             + "propone qué pasar a mañana. Las tareas atrasadas o que vencen hoy no se pasan a mañana salvo que "
             + "Ángel lo pida.",
@@ -93,8 +95,13 @@ public enum AssistantPrompt {
         Si Ángel pide juntar varias tareas en un bloque, propón bloques seguidos y dilo así («tres bloques seguidos, \
         45 min en total»).
         Respeta la duración y la hora que Ángel pida; si no caben, dilo y ofrece otra hora con esa misma duración.
-        Si Ángel dice cuánto tiempo tiene, lo que propongas suma como mucho ese tiempo; si nada cabe entero, propón         una sola tarea que quepa.
+        Si Ángel dice cuánto tiempo tiene, lo que propongas suma como mucho ese tiempo; si nada cabe entero, propón \
+        una sola tarea que quepa.
+        Si Ángel dice cuánto tiempo tiene sin decir cuándo, es desde ahora: si ahora está ocupado, dilo en la frase en \
+        negrita y propón el primer hueco libre.
         Pon los cambios del bloque json en el mismo orden en que los recomiendas en el texto.
+        Da solo la versión final: no te corrijas ni cuentes cálculos en el texto, y no menciones datos que faltan \
+        salvo que cambien la decisión.
         Distingue lo registrado de lo que supones: el uso de una app es actividad, no trabajo hecho. Menciona la \
         actividad solo si Ángel la pregunta o cambia la decisión.
         No nombres campos, ids ni límites internos (nada de `appIntervals`, `done`, p1 ni «el sistema no admite»).

@@ -455,7 +455,7 @@ extension AssistantFlow {
         case .organizeTomorrow: return "Organizar mañana"
         case .closeDay: return "Cerrar el día"
         case .inbox: return "Ordenar bandeja"
-        case .replan: return "Replanificar"
+        case .replan: return "Planificar mi día"
         case .question: return "Preguntar"
         case .review: return "Repaso"
         case .chat: return "Claude"

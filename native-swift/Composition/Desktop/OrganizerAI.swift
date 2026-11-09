@@ -100,11 +100,11 @@ extension DesktopOrganizer {
     func claudeStarters() -> [AssistantStarter] {
         let inbox = screen.column.openCount(.inbox)
         return [
+            AssistantStarter("Planificar mi día", action: .flow(.replan)),
+            AssistantStarter("¿Qué hago ahora?", action: .ask("¿Qué hago ahora?")),
             AssistantStarter("Cerrar el día", dot: state.closeDay.open, action: .flow(.closeDay)),
             AssistantStarter("Organizar mañana", action: .flow(.organizeTomorrow)),
             AssistantStarter(inbox > 0 ? "Ordenar bandeja · \(inbox)" : "Ordenar bandeja", action: .flow(.inbox)),
-            AssistantStarter("¿Qué hago ahora?", action: .ask("¿Qué hago ahora?")),
-            AssistantStarter("Replanificar el resto del día", action: .flow(.replan)),
             AssistantStarter("¿Cuánto profundo llevo esta semana?", action: .ask("¿Cuánto profundo llevo esta semana?")),
         ]
     }
@@ -581,6 +581,17 @@ extension DesktopOrganizer {
             let gone = stored.writes.contains { if case let .failed(message) = $0.state { message == "deleted" } else { false } }
             return (.failed(gone ? "Ya no existe en \(source)." : "No se guardó en \(source)."), steps)
         }
+    }
+
+    /// Today's items as they would be with the ticked changes: proposed blocks count as busy and a moved or removed
+    /// block no longer holds its old time. Nil while no ticked change touches the calendar.
+    func todayWithProposal(_ today: [PlannerItem]) -> [PlannerItem]? {
+        let shown = proposalItems()
+        guard let proposal = composer.proposals.proposal, screen.aiOpen, composer.proposals.saving == .editing else { return nil }
+        let checked = composer.proposals.checked
+        let freed = Set(proposal.items.filter { checked.contains($0.id) && [.moveBlock, .deleteOwnBlock].contains($0.kind) }.compactMap(\.blockID))
+        guard !shown.isEmpty || !freed.isEmpty else { return nil }
+        return today.filter { !freed.contains($0.id) } + shown.map { var item = $0; item.kind = .block; return item }
     }
 
     /// Dashed planner outlines of the ticked changes with a time, while they are still being decided.
