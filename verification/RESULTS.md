@@ -6884,3 +6884,13 @@ Rama screen-time-distractions (base f6ad313), commits 71b6bda, 93e89e5, e0cad60,
   S3 resumen tardío sobre nueva sesión) → corregidos en 541d90b; r2 APPROVE. Uso no expuesto.
 - Límites: solo apps (las webs del navegador del Mac no se ven: no se guardan URLs). Compilación y pruebas en el Mac:
   producto AppKit, no ejecutable en el HP. Sin instalación, push ni escrituras en state.json.
+- Añadido a petición de Ángel (captura: varias tareas con ▶ a la vez), 21a6a56: la fila con hover crece y empuja a las
+  demás; una fila que se mueve bajo un puntero quieto no recibe mouseExited. Al reconstruir su área de seguimiento, la fila
+  con hover del puntero comprueba dónde está. Prueba nueva falla sin el arreglo (run 20261109-211707-741215-fc1649bc);
+  swift-tasks-ui 95 OK. Sol r3 APPROVE.
+- Primera puerta `check.sh --review`: 8351 checks, passed=False solo por swift-session-features «rolling dial frame …
+  under half a 60 Hz frame» (encode 1,53 + compose 8,04 ms; run 20261109-205850-154091-761a20d9); módulo no tocado,
+  intermitente abierto bajo carga.
+- Soltar un bloque redimensionado (presupuesto 100 ms): 104 ms una vez con carga 22 (run 20261109-204335-478711-3e0fb1f8).
+  A/B misma sesión: base f6ad313 44 ms (carga 6–9), rama 56 ms (carga 14–17); en otras pasadas de la rama 56–92 ms.
+  No descartado que «Lo hecho» por bloque añada unos ms; queda abierto como intermitente bajo carga.
