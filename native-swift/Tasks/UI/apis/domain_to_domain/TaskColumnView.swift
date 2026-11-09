@@ -12,8 +12,12 @@ public final class TaskColumnView: NSView {
     public private(set) var context = TaskColumnContext()
     public private(set) var tab: TaskTab = .today
     public let calendar: Calendar
-    /// Shown instead of the rows while no task source is connected («Conecta Todoist en Ajustes»).
+    /// Shown instead of the rows while no task source is connected («Conecta Todoist o Notion para ver tus tareas»).
     public var emptyHint: String? { didSet { if emptyHint != oldValue { render() } } }
+    /// How to add a task, under an empty tab («⌥Espacio para apuntar»); nil shows only the empty message.
+    public var captureHint: String? { didSet { if captureHint != oldValue { render() } } }
+    /// While `emptyHint` shows: «Abrir Ajustes» under it, which runs this (nil: no button).
+    public var onConnect: (() -> Void)? { didSet { render() } }
 
     public var onComplete: (String) -> Void = { _ in }
     public var onEdit: (String, [TaskChange]) -> Void = { _, _ in }
@@ -43,6 +47,8 @@ public final class TaskColumnView: NSView {
     private let catcher = TaskMenuCatcher()
     /// «N tareas de otros proyectos ocultas» and its «Ver todos», at the end of the filtered list.
     let showAll: TaskButton
+    /// The empty state's one action: «Abrir Ajustes» with no origin, «Ver la bandeja · N» on an empty Hoy.
+    let emptyAction: TaskButton
     /// Tasks of the visible tab whatever the filter, and those the filter hides.
     private(set) var tabTotal = 0, hiddenCount = 0
     private var projectCounts: [String: Int] = [:]
@@ -56,7 +62,10 @@ public final class TaskColumnView: NSView {
         alertIgnore = TaskButton(.quiet, title: "Ignorar", label: "Ignorar el aviso", style: style) {}
         filterButton = TaskFilterButton(style: style)
         showAll = TaskButton(.link, title: "Ver todos", label: "Ver las tareas de todos los proyectos", style: style) {}
+        emptyAction = TaskButton(.text(prominent: true), title: "", label: "", style: style) {}
         super.init(frame: frame)
+        emptyAction.handler = { [weak self] in self?.runEmptyAction() }
+        document.addSubview(emptyAction)
         filterButton.onOpen = { [weak self] in self?.toggleMenu() }
         filterButton.onClear = { [weak self] in self?.chooseFilter([]) }
         showAll.handler = { [weak self] in self?.chooseFilter([]) }
@@ -163,7 +172,7 @@ public final class TaskColumnView: NSView {
     }
 
     /// The load line for the visible tab: «5 h 30 planificadas» · «1 h libre», or the Bandeja's counts.
-    var load: (left: String, right: String, ratio: CGFloat)? {
+    var load: (left: String, right: String, ratio: CGFloat, excess: Int)? {
         switch tab {
         case .today, .tomorrow:
             guard let capacity = context.capacities[tab] else { return nil }
@@ -171,7 +180,7 @@ public final class TaskColumnView: NSView {
         case .inbox:
             guard emptyHint == nil else { return nil }
             let groups = TaskGroups.groups(for: today, items: items.filter { $0.parentID == nil && projects.shows($0.id) }, calendar: calendar)
-            return ("\(groups.inbox.count) sin ordenar", "\(groups.waiting.count + groups.someday.count) en espera o Algún día", 0)
+            return ("\(groups.inbox.count) sin ordenar", "\(groups.waiting.count + groups.someday.count) en espera o Algún día", 0, 0)
         }
     }
     var alertText: NSAttributedString? {
@@ -238,6 +247,19 @@ public final class TaskColumnView: NSView {
         }
         document.sections = sections
         document.empty = emptyHint ?? (listing.sections.isEmpty ? emptyText : nil)
+        // An empty tab says what to do next: how to add a task and, when there is one, a single action. With a project
+        // filter the hidden-tasks note takes that place.
+        let bare = document.empty != nil && projects.filter.isEmpty
+        document.emptyDetail = bare && emptyHint == nil ? captureHint : nil
+        let action = bare ? emptyActionTitle : nil
+        emptyAction.isHidden = action == nil
+        if let action {
+            emptyAction.title = action; emptyAction.setAccessibilityLabel(action)
+            let buttonWidth = style.width(action, style.font(11, .medium)) + 24
+            let top = TaskDocumentView.emptyTop + 17 + (document.emptyDetail == nil ? 0 : 4 + 15) + 12
+            emptyAction.frame = NSRect(x: ((width - buttonWidth) / 2).rounded(), y: top, width: buttonWidth, height: 24)
+            y = max(y, emptyAction.frame.maxY)
+        }
         document.hiddenNote = nil
         if !projects.filter.isEmpty && emptyHint == nil {
             let top = listing.sections.isEmpty ? 24 + 17 : y
@@ -255,8 +277,19 @@ public final class TaskColumnView: NSView {
         switch tab {
         case .today: "Nada para hoy"
         case .tomorrow: "Nada para mañana"
-        case .inbox: "La bandeja está vacía"
+        case .inbox: "Todo ordenado: la bandeja está vacía"
         }
+    }
+
+    /// The empty state's action, if any: connect an origin, or bring the Bandeja's tasks into an empty Hoy.
+    var emptyActionTitle: String? {
+        if emptyHint != nil { return onConnect == nil ? nil : "Abrir Ajustes" }
+        guard tab == .today else { return nil }
+        let inbox = TaskListing.openCount(.inbox, items: items, today: today, calendar: calendar)
+        return inbox > 0 ? "Ver la bandeja · \(inbox)" : nil
+    }
+    func runEmptyAction() {
+        if emptyHint != nil { onConnect?() } else { select(.inbox) }
     }
 
     /// Rows in display order, for keyboard moves.
@@ -278,8 +311,11 @@ public final class TaskColumnView: NSView {
         if let selected = tabButtons[tab] { style.pill(selected.frame) }
         if let load {
             let top = tabsTop + Self.tabsHeight + 4 + Self.gap, font = style.digits(12)
-            let rightWidth = min(style.width(load.right, font), inner * 0.6)
-            style.line(load.right, x: p + inner - rightWidth, top: top, width: rightWidth, height: 14, font: font, color: style.muted, alignment: .right)
+            // Over the day: the excess reads in the foreground at medium weight, never in a new colour.
+            let rightFont = load.excess > 0 ? NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium) : font
+            let rightWidth = min(style.width(load.right, rightFont), inner * 0.6)
+            style.line(load.right, x: p + inner - rightWidth, top: top, width: rightWidth, height: 14, font: rightFont,
+                       color: load.excess > 0 ? style.foreground : style.muted, alignment: .right)
             style.line(load.left, x: p, top: top, width: inner - rightWidth - 8, height: 14, font: font, color: style.foreground)
             let track = NSRect(x: p, y: top + 14 + 6, width: inner, height: 4)
             style.track.setFill(); NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
@@ -380,6 +416,9 @@ final class TaskDocumentView: NSView {
     var style = TaskStyle()
     var sections: [(String, CGFloat, TaskProject?)] = [] { didSet { needsDisplay = true } }
     var empty: String?
+    /// A second, quieter line under `empty` («⌥Espacio para apuntar»).
+    var emptyDetail: String?
+    static let emptyTop: CGFloat = 24
     /// «N tareas de otros proyectos ocultas» and its frame (the «Ver todos» button sits at its right end).
     var hiddenNote: (String, NSRect)?
     override var isFlipped: Bool { true }
@@ -400,9 +439,13 @@ final class TaskDocumentView: NSView {
             style.line(text, x: rect.minX, top: rect.minY + 13, width: rect.width - 70, height: 15, font: style.font(12), color: style.muted)
         }
         if let empty {
-            style.draw(empty, in: NSRect(x: 16, y: 24, width: bounds.width - 32, height: 17), font: style.font(12), color: style.muted, alignment: .center)
+            style.draw(empty, in: NSRect(x: 16, y: Self.emptyTop, width: bounds.width - 32, height: 17), font: style.font(12), color: style.muted, alignment: .center)
+        }
+        if let emptyDetail {
+            style.draw(emptyDetail, in: Self.detailRect(width: bounds.width), font: style.font(11), color: style.muted, alignment: .center)
         }
     }
+    static func detailRect(width: CGFloat) -> NSRect { NSRect(x: 16, y: emptyTop + 17 + 4, width: width - 32, height: 15) }
     override func isAccessibilityElement() -> Bool { false }
     /// Section titles and the empty message are read in place, between the rows.
     override func accessibilityChildren() -> [Any]? {
@@ -412,7 +455,8 @@ final class TaskDocumentView: NSView {
             return (rect.minY, element)
         }
         var children = sections.map { text($0.0, Self.titleRect($0.1, width: bounds.width)) }
-        if let empty { children.append(text(empty, NSRect(x: 16, y: 24, width: bounds.width - 32, height: 17))) }
+        if let empty { children.append(text(empty, NSRect(x: 16, y: Self.emptyTop, width: bounds.width - 32, height: 17))) }
+        if let emptyDetail { children.append(text(emptyDetail, Self.detailRect(width: bounds.width))) }
         if let (label, rect) = hiddenNote { children.append(text(label, rect)) }
         children += subviews.filter { !$0.isHidden }.map { ($0.frame.minY, $0 as Any) }
         return children.sorted { $0.0 < $1.0 }.map(\.1)

@@ -6853,3 +6853,17 @@ Responsable: principal Claude Opus 5.5 (encargo de Ángel: «editar la duración
   build/reviews/perf-drag-20261109.json con captura organizer/look/hoy.png inspeccionada.
 - Instalado con swap.py tras ⌘Q de Ángel: installedAt 20261109T164843Z-6c6c88d8, firma válida, state.json sin cambios.
 - Pendiente fuera de alcance: la escritura a Google sigue siendo síncrona en el hilo principal (~150 ms de red) tras dibujar.
+
+## UX rápidas (carga del día, «Terminar y cambiar», vacíos con acción) — 09/11/2026
+
+Rama `ux-quick-wins` sobre `261d447`. Feedback `zsh scripts/check.sh --since build/ux-quick-wins-baseline.json --quick`, run `20261109-142820-781573`: unit OK (243); swift-tasks-ui y swift-desktop FALLO por tiempo con carga media 29–104 de compilaciones ajenas. `TasksUIChecks` repetido a solas: salida 0, todas las comprobaciones (incluidas las nuevas de carga y vacíos), 54 tareas en 7,2 ms.
+
+swift-desktop con `verification/runner.py --jobs 1 swift-desktop`: todos los `organizerChecks` (nuevos de cambio de sesión, capacidad del día y capturas) pasan; el grupo se detiene en «Calendar workload stopwatch has no quarter-second input/layout stall». Runs `20261109-145905-024234` (293 ms) y `20261109-150322-434714` (319 ms) con carga 5–9. **Comparación con la base `261d447`** en las mismas condiciones, run `20261109-150710-716824`: también FALLA (257 ms). El fallo es previo al cambio; las comprobaciones posteriores a `calendarLatencyChecks` en `Desktop/tests/main.swift` no se ejecutaron en ninguna de las dos versiones. Ninguna de ellas usa los textos ni la capacidad modificados (búsqueda en native-swift, web, docs).
+
+Capturas revisadas (run `20261109-145905-024234`): `hoy.png` y `main-oscuro.png` con «1 h 20 de más» y barra llena; `sin-conectar.png` con «Abrir Ajustes»; `tasks-light-320-inbox-empty.png` con «Todo ordenado: la bandeja está vacía».
+
+Revisión sol-loop: 1 ronda, `gpt-6.1-sol` (Codex), APPROVE sin hallazgos. Uso no expuesto.
+
+Límites: `check.sh` sin flags no puede dar `deliveryReady:true` mientras falle la latencia previa del cronómetro. «Terminar y cambiar» no se puede deshacer (el dominio de sesión no descarta una sesión activa). El inicio desde el propio Calendario (agenda/editor) sigue bloqueando con «Termina la sesión actual…».
+
+**Puerta de entrega tras rebase sobre `motion-premium` (`7a5777a`, con el arreglo de latencia `9ea7071`):** feedback `check.py --since build/ux-quick-wins-baseline.json --quick --jobs 1`, run `20261109-154840-367155`, 1499 checks verdes (unit 243, swift-desktop 1094, swift-tasks-ui 101, activity 61). Tres intentos previos fallaron solo por el tope «Unit suite must finish under one second» (1,26–1,61 s, 178/178 tests OK) con carga 19; pasó con carga < 5. Revisión registrada en `build/reviews/ux-quick-wins.json` con `hoy.png` y `sin-conectar.png` de ese run. `check.sh` sin flags: run `20261109-155618-137081`, **9298 checks, salida 0, `deliveryReady:true`**. Sin instalación ni push.

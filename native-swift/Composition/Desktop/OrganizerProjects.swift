@@ -190,6 +190,13 @@ extension DesktopOrganizer {
             settingsTab = .projects
             shell?.showCalendarSettings()
         }
+        // Empty states: how to add a task, and «Abrir Ajustes» (General, where Todoist and Notion connect) with no origin.
+        column.captureHint = "⌥Espacio para apuntar"
+        column.onConnect = { [weak self] in
+            guard let self else { return }
+            settingsTab = .general
+            shell?.showCalendarSettings()
+        }
     }
 
     /// Ajustes · Proyectos changed the list or an assignment: the column and calendar follow at once and the

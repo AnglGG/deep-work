@@ -310,6 +310,24 @@ import TasksAdapter
         try check("A slow Notion never holds the chat past its wait: it says the meetings come later",
                   Date().timeIntervalSince(started) < 2 && loaded?.missing.last?.contains("Notion aún no ha respondido") == true)
     } else { try check("A slow Notion never holds the chat past its wait: it says the meetings come later", false) }
+    // ▶ while another session is open: the notice offers «Terminar y cambiar» instead of a dead end.
+    if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+    organizer.startTask(t1, minutes: 30)
+    organizer.startTask(t4, minutes: 20)
+    try check("▶ with a session open names it and offers to switch, without touching it",
+              shell.view.undoButton.title == "Terminar y cambiar" && !shell.view.undoButton.isHidden
+              && shell.view.notice.stringValue.contains("Práctica 4 de Redes") && shell.view.notice.stringValue.contains("Preparar demo")
+              && fixture.runtime.sessions.snapshot().active?.objective == "Práctica 4 de Redes"
+              && fixture.runtime.sessions.snapshot().active?.phase == "running")
+    let switched = fixture.runtime.sessions.snapshot().active?.id
+    shell.undoNotice()
+    try check("«Terminar y cambiar» saves the open session and starts the new one linked to its task", spin {
+        fixture.runtime.sessions.snapshot().active?.objective == "Preparar demo"
+    } && fixture.runtime.sessions.records().contains { $0.id == switched && $0.phase == "finished" }
+      && fixture.runtime.sessions.snapshot().active.flatMap { organizer.state.sessionTasks[$0.id] } == t4)
+    try check("…and the finished task session still offers «Marcar hecha»", spin { shell.view.undoButton.title == "Marcar hecha" }
+        && shell.view.notice.stringValue.contains("Práctica 4 de Redes"))
+    try fixture.runtime.commands.finish()
     try check("Day fixtures stay hidden", !fixture.window.window.isVisible && !NSApp.isActive)
 }
 
