@@ -256,8 +256,13 @@ extension DesktopOrganizer {
         aiTurn?.cancel()
         // A conversation left open for hours must not plan from the hour it opened: «ahora», free slots and blocks are
         // read again, and the reply is checked against this same context.
+        // The list on screen keeps the context, calendars and Google versions it was proposed with until a reply brings
+        // a new list: saving it after this send must still refuse a block changed in Google since that proposal.
+        let shownVersions = proposalVersions
         let (context, places) = aiSources == nil ? (opened, aiPlaces) : { let fresh = freshContext(flow); return (fresh.0, Optional(fresh.1)) }()
-        if let places, aiSources != nil { aiContext = context; aiPlaces = places; composer.refresh(context: context, places: places) }
+        let sentVersions = proposalVersions
+        proposalVersions = shownVersions
+        if let places, aiSources != nil { composer.refresh(context: context, places: places) }
         let send = services.assistant.send, composer = composer
         let turn = UUID()
         aiTurnID = turn
@@ -274,6 +279,10 @@ extension DesktopOrganizer {
                 await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
                 guard !Task.isCancelled else { return }
                 end()
+                if reply.proposal != nil, let self {
+                    self.aiContext = context; self.proposalVersions = sentVersions
+                    if let places { self.aiPlaces = places }
+                }
                 composer.finish(reply)
             } catch is CancellationError {
             } catch {

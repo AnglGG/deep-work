@@ -93,6 +93,8 @@ public enum AssistantPrompt {
         Si Ángel pide juntar varias tareas en un bloque, propón bloques seguidos y dilo así («tres bloques seguidos, \
         45 min en total»).
         Respeta la duración y la hora que Ángel pida; si no caben, dilo y ofrece otra hora con esa misma duración.
+        Si Ángel dice cuánto tiempo tiene, lo que propongas suma como mucho ese tiempo; si nada cabe entero, propón         una sola tarea que quepa.
+        Pon los cambios del bloque json en el mismo orden en que los recomiendas en el texto.
         Distingue lo registrado de lo que supones: el uso de una app es actividad, no trabajo hecho. Menciona la \
         actividad solo si Ángel la pregunta o cambia la decisión.
         No nombres campos, ids ni límites internos (nada de `appIntervals`, `done`, p1 ni «el sistema no admite»).

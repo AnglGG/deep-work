@@ -117,8 +117,13 @@ import PlannerUI
     composer.onChooseFlow(.organizeTomorrow)
     _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.first?.id == "b1" }
     if let index = fixture.service.events.firstIndex(where: { $0.eventID == block.eventID }) { fixture.service.events[index].title = "Preparar demo (con notas)" }
+    fixture.runtime.calendar.refresh()
+    // A follow-up without a list reads the calendar again; the list on screen keeps the versions it was proposed with.
+    ai.answer("Mirado: hoy\n**Sigue en pie.**")
+    composer.send("¿Sigue bien?")
+    _ = spin { composer.phase == .idle && composer.messages.last?.text.contains("Sigue en pie") == true }
     composer.proposals.save()
-    try check("A block edited in Google after the proposal is left as it is", spin { saved() != nil }
+    try check("A block edited in Google after the proposal is left as it is, even after a later message", spin { saved() != nil }
         && saved()?["b1"] == .failed("El bloque cambió en Google desde la propuesta; no se tocó.")
         && fixture.service.events.first { $0.eventID == block.eventID }.map { CalendarDates.parse($0.start) == CalendarDates.parse(block.start) } == true)
     composer.proposals.onUndo()
@@ -167,7 +172,7 @@ import PlannerUI
               spin { composer.phase == .idle && ai.turns.last?.2.last?.text == "Tengo veinte minutos, ¿qué hago ahora?" }
                 && ai.turns.last.map { AssistantPrompt.user(context: $0.1, messages: []).hasPrefix("Ahora: " + {
                     let format = ISO8601DateFormatter(); format.timeZone = organizer.calendar.timeZone; return format.string(from: later) }()) } == true
-                && composer.context != opened && organizer.aiContext == composer.context)
+                && composer.context != opened)
     fixture.clock.now -= 3 * 3600 * 1000
 
     ai.answer("""
