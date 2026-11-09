@@ -16,7 +16,10 @@ public struct AssistantMessage: Equatable, Sendable {
 public struct AssistantReply: Equatable, Sendable {
     public var text: String
     public var proposal: Proposal?
-    public init(text: String, proposal: Proposal?) { self.text = text; self.proposal = proposal }
+    /// The part of `text` written after the proposal (the JSON `message` when there is prose before it): the panel
+    /// shows it under the list.
+    public var after: String
+    public init(text: String, proposal: Proposal?, after: String = "") { self.text = text; self.proposal = proposal; self.after = after }
 }
 
 /// Why the assistant cannot answer. `message` is shown to Ángel as is.

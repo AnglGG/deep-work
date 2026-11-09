@@ -73,7 +73,7 @@ public enum ProposalParser {
         else { return AssistantReply(text: trimmed, proposal: nil) }
         let message = (object["message"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let reply = [prose, message].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return AssistantReply(text: reply, proposal: validate(rawItems, context: context))
+        return AssistantReply(text: reply, proposal: validate(rawItems, context: context), after: prose.isEmpty ? "" : message)
     }
 
     /// The JSON candidate and the prose around it.

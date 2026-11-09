@@ -58,6 +58,10 @@ struct PendingTask: Equatable {
     let id: String, title: String, source: String, project: String
     let note: String
     let checked: Bool
+    /// «vence hoy», «atrasada · del jueves»: what keeps it from moving lightly.
+    var badge: String? = nil
+    /// What ticking it does: «→ mañana · quedan 25 min», «→ mañana, sin hora».
+    var change: String = "→ mañana"
 }
 
 /// Turns the validated proposal into the exact Spanish the list shows. Pure: no writes, no I/O.
@@ -222,11 +226,21 @@ struct ProposalWording {
         let moved = Set((proposal?.items ?? []).filter { $0.kind == .setDue && $0.due == tomorrow }.compactMap(\.taskID))
         return (context.tasks ?? []).map { value in
             let dueToday = value.due == today
-            let blocks = (context.blocks ?? []).filter { $0.taskID == value.id }.compactMap(interval)
+            let own = (context.blocks ?? []).filter { $0.taskID == value.id }
+            let blocks = own.compactMap(interval)
             let note = value.overdue ? "atrasada" : dueToday ? "vence hoy"
                 : blocks.first.map { span($0.0, $0.1) } ?? "sin hora"
+            let badge = value.overdue ? "atrasada" + ((value.day ?? value.due).map { " · " + overdue($0) } ?? "") : dueToday ? "vence hoy" : nil
+            var change = "→ mañana"
+            if dueToday { change += ": pasaría la fecha límite" }
+            else if value.overdue {}
+            else if blocks.isEmpty { change += ", sin hora" }
+            else if let estimate = value.estimateMinutes {
+                change += " · quedan " + Self.duration(max(0, estimate - own.compactMap(\.realMinutes).reduce(0, +)))
+            } else { change += " · " + span(blocks[0].0, blocks[0].1) }
             return PendingTask(id: value.id, title: value.title, source: value.source, project: value.project,
-                               note: note, checked: moved.contains(value.id) && !value.overdue && !dueToday)
+                               note: note, checked: moved.contains(value.id) && !value.overdue && !dueToday,
+                               badge: badge, change: change)
         }
     }
 
@@ -237,6 +251,118 @@ struct ProposalWording {
         let listed = Set((context.tasks ?? []).map(\.id))
         return Set(proposal.items.filter { $0.kind == .setDue && $0.due == tomorrow && listed.contains($0.taskID ?? "") }
             .map(\.id))
+    }
+}
+
+extension ProposalWording {
+    /// «25 min», «1 h», «1 h 05».
+    static func duration(_ minutes: Int) -> String {
+        minutes < 60 ? "\(minutes) min" : minutes % 60 == 0 ? "\(minutes / 60) h" : String(format: "%d h %02d", minutes / 60, minutes % 60)
+    }
+    /// «de ayer», «del jueves» (this week), «del 4 nov».
+    func overdue(_ day: String) -> String {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return "" }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: places.now)).day ?? 0
+        if days == 1 { return "de ayer" }
+        let names = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+        if days < 7 { return "del " + names[calendar.component(.weekday, from: date) - 1] }
+        let months = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"]
+        return "del \(parts[2]) " + months[parts[1] - 1]
+    }
+
+    /// What a row is about: its task, or the new task / block title.
+    func title(_ item: ProposalItem) -> String {
+        let block = block(item.blockID)
+        if let task = task(block?.taskID ?? item.taskID) { return task.title }
+        return item.title ?? block?.title ?? item.summary
+    }
+
+    /// «necesita mover «Diseño del organizador»»: the change this one requires.
+    func needs(_ item: ProposalItem, in proposal: Proposal) -> String? {
+        guard let id = item.dependsOn.first, let other = proposal.items.first(where: { $0.id == id }) else { return nil }
+        let name = "«" + title(other) + "»"
+        switch other.kind {
+        case .moveBlock: return "necesita mover " + name
+        case .createBlock: return "necesita el bloque de " + name
+        case .deleteOwnBlock: return "necesita quitar el bloque de " + name
+        case .setDue: return "necesita pasar " + name + " a " + day(text: other.due ?? "")
+        case .setLabel: return "necesita pasar " + name + " a " + (other.label == .waiting ? "Esperando" : "Algún día")
+        case .split: return "necesita dividir " + name
+        case .complete: return "necesita marcar " + name + " como hecha"
+        case .createTask: return "necesita crear " + name
+        }
+    }
+
+    /// One sentence per place: what is written in each Google calendar and origin, what does not change, and that
+    /// it can be undone. Built from the same facts as `targets`, for the changes that would be sent.
+    func destination(_ items: [ProposalItem]) -> String {
+        struct Calendar { var created = 0, linked = 0, moved = 0, removed: [String] = [] }
+        var calendars: [String: Calendar] = [:], origins: [String: [String]] = [:], involved: [String] = []
+        func involve(_ source: String) { if !involved.contains(source) { involved.append(source) } }
+        func name(_ value: ProposalCalendar?) -> String { value.map { "Google «" + $0.name + "»" } ?? "Google Calendar" }
+        var onlyDates = true
+        for item in items {
+            let block = block(item.blockID)
+            let task = task(block?.taskID ?? item.taskID)
+            if let task { involve(task.source) }
+            switch item.kind {
+            case .createBlock:
+                calendars[name(places.newBlocks), default: Calendar()].created += 1
+                if item.taskID != nil { calendars[name(places.newBlocks), default: Calendar()].linked += 1 }
+                onlyDates = false
+            case .split:
+                calendars[name(places.newBlocks), default: Calendar()].created += item.into.count
+                if let task { origins[task.source, default: []].append(plural(item.into.count, "subtarea nueva", "subtareas nuevas") + " en «" + task.title + "»") }
+                onlyDates = false
+            case .moveBlock:
+                calendars[name(item.blockID.flatMap { places.blockCalendars[$0] }), default: Calendar()].moved += 1; onlyDates = false
+            case .deleteOwnBlock:
+                calendars[name(item.blockID.flatMap { places.blockCalendars[$0] }), default: Calendar()].removed.append(block?.title ?? ""); onlyDates = false
+            case .setDue:
+                if let task { origins[task.source, default: []].append("«" + task.title + "» pasa a " + day(text: item.due ?? "")) }
+                for stale in ownBlocks(of: item.taskID).filter({ $0.start > places.now && dayString($0.start) != item.due }) {
+                    calendars[name(places.blockCalendars[stale.id]), default: Calendar()].removed.append(task?.title ?? "")
+                    onlyDates = false
+                }
+            case .setLabel:
+                if let task {
+                    origins[task.source, default: []].append("«" + task.title + "» pasa a " + (item.label == .waiting ? "Esperando" : "Algún día"))
+                }
+                onlyDates = false
+            case .complete:
+                if let task { origins[task.source, default: []].append("«" + task.title + "» queda hecha") }
+                onlyDates = false
+            case .createTask:
+                involve(item.destination)
+                origins[item.destination, default: []].append("se crea «" + (item.title ?? "") + "»"); onlyDates = false
+            }
+        }
+        func list(_ values: [String]) -> String {
+            values.count < 2 ? values.joined() : values.dropLast().joined(separator: ", ") + " y " + values.last!
+        }
+        var sentences: [String] = []
+        if onlyDates && !origins.isEmpty {
+            sentences.append("Se cambia la fecha en " + list(involved.filter { origins[$0] != nil }) + ".")
+        } else {
+            for key in calendars.keys.sorted() {
+                let value = calendars[key]!
+                var parts: [String] = []
+                if value.created > 0 {
+                    parts.append(plural(value.created, "bloque nuevo", "bloques nuevos")
+                        + (value.linked == value.created ? (value.created == 1 ? ", enlazado a su tarea" : ", cada uno enlazado a su tarea") : ""))
+                }
+                if value.moved > 0 { parts.append(plural(value.moved, "movido", "movidos")) }
+                if value.removed.count == 1 { parts.append("se quita el bloque de «" + value.removed[0] + "»") }
+                else if value.removed.count > 1 { parts.append("se quitan \(value.removed.count) bloques") }
+                sentences.append(key + ": " + list(parts) + ".")
+            }
+            for source in involved where origins[source] != nil { sentences.append(source + ": " + list(origins[source]!) + ".") }
+            let unchanged = involved.filter { origins[$0] == nil }
+            if !unchanged.isEmpty { sentences.append(list(unchanged) + ": sin cambios.") }
+        }
+        if sentences.isEmpty { return "Nada que guardar." }
+        return (sentences + ["Puedes deshacerlo justo después."]).joined(separator: " ")
     }
 }
 

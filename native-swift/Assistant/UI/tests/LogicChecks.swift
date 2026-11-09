@@ -96,8 +96,20 @@ func listChecks(_ checks: Checks) throws {
     try checks.expect("parser rejections stay visible in text",
                       list.texts.contains("p5: cae encima de un evento o una rutina")
                         && list.texts.contains("p6: la IA no borra ni archiva tareas"), list.texts.joined(separator: " | "))
-    try checks.expect("origins are named in text next to their dot",
-                      list.texts.contains("Notion Budgy · Budgy  no cambia") && list.texts.contains("Eventos y rutinas no cambian · Se puede deshacer"))
+    let destination = list.wording!.destination(list.saveBatch)
+    try checks.expect("one line says what is written in each calendar and origin and what does not change",
+                      destination == "Google «Budgy»: 1 movido. Google «Deep Work»: 3 bloques nuevos. Notion: 2 subtareas nuevas en «Práctica 4». "
+                        + "Todoist: «Factura de la luz» pasa a mañana. Notion Budgy: sin cambios. Puedes deshacerlo justo después."
+                        && list.texts.contains(destination), destination)
+    try checks.expect("rows name the task, what changes and the dependency; VoiceOver hears every place",
+                      list.texts.contains("Práctica 4") && list.texts.contains("«Práctica 4» a primera hora")
+                        && list.texts.contains("necesita mover «Diseño»") && list.buttons["save"]!.title == "Guardar 4 marcadas"
+                        && (list.checks["p1"]!.accessibilityHelp() ?? "").contains("Google · Budgy: mueve el bloque «Diseño» de 9:00–10:30 a 11:00–12:30"),
+                      list.texts.joined(separator: " | "))
+    let dates = ProposalList(frame: NSRect(x: 0, y: 0, width: 380, height: 10))
+    dates.show(foldedCloseReply.proposal, context: context(.closeDay), places: places)
+    try checks.expect("only date changes say so in one sentence", dates.wording!.destination(dates.saveBatch)
+                        == "Se cambia la fecha en Todoist. Puedes deshacerlo justo después.", dates.wording!.destination(dates.saveBatch))
     list.saving = .saving
     try checks.expect("while saving nothing can be ticked or saved",
                       !list.canSave && !list.checks["p1"]!.isEnabled && list.buttons["save"]!.title == "Guardando…")
@@ -129,10 +141,14 @@ func listChecks(_ checks: Checks) throws {
                                                                 "t-correo:18:00–18:30", "t-compra:sin hora"],
                       pending.map { $0.id + ":" + $0.note }.joined(separator: ","))
     try checks.expect("only what the AI moves is ticked, never the overdue one", close.pendingChecked == ["t-compra"])
+    try checks.expect("each pending row says what keeps it and what moving it does",
+                      pending.map { ($0.badge ?? "-") + "|" + $0.change } == ["-|→ mañana · quedan 20 min", "atrasada · del jueves|→ mañana",
+                        "vence hoy|→ mañana: pasaría la fecha límite", "-|→ mañana · 18:00–18:30", "-|→ mañana, sin hora"],
+                      pending.map { ($0.badge ?? "-") + "|" + $0.change }.joined(separator: ","))
     try checks.expect("moves to tomorrow fold into the pending list", close.visibleItems.map(\.id) == ["p3"])
-    try checks.expect("the action counts the ticked tasks", close.buttons["tomorrow"]!.title == "Pasar 1 a mañana")
+    try checks.expect("the action counts the ticked tasks", close.buttons["tomorrow"]!.title == "Pasar 1 marcada")
     close.checks["pending:t-correo"]!.performClick(nil)
-    try checks.expect("ticking another updates the count", close.buttons["tomorrow"]!.title == "Pasar 2 a mañana")
+    try checks.expect("ticking another updates the count", close.buttons["tomorrow"]!.title == "Pasar 2 marcadas")
     close.buttons["tomorrow"]!.performClick(nil)
     try checks.expect("Pasar a mañana hands over the ticked tasks", moved == [["t-correo", "t-compra"]], String(describing: moved))
     try checks.expect("the Cierre list has no table: only stacked rows", !hasTable(close))
@@ -148,8 +164,8 @@ func listChecks(_ checks: Checks) throws {
                       chain.visibleItems.map(\.id) == ["p3"] && chain.blocked.isEmpty && chain.canSave
                         && chain.buttons["tomorrow"]!.isEnabled, String(describing: chain.blocked))
     try checks.expect("a ticked folded move says what it writes in its origin and in Google",
-                      chain.texts.contains("Todoist · Personal  día → mañana")
-                        && chain.texts.contains("Google · Personal  quita el bloque sin empezar de hoy 18:00–18:30"),
+                      chain.texts.contains { $0.contains("Google «Personal»: se quita el bloque de «Responder a Lucía».") && $0.contains("Todoist: «Responder a Lucía» pasa a mañana") }
+                        && (chain.checks["pending:t-correo"]!.accessibilityHelp() ?? "").contains("Google · Personal: quita el bloque sin empezar de hoy 18:00–18:30"),
                       chain.texts.joined(separator: " | "))
     chain.checks["pending:t-compra"]!.performClick(nil)
     chain.buttons["tomorrow"]!.performClick(nil); chain.moveToTomorrow()
@@ -200,7 +216,7 @@ func listChecks(_ checks: Checks) throws {
                         && !only.buttons["tomorrow"]!.isEnabled)
     only.saving = .editing; only.moveToTomorrow()
     only.saving = .saved(["t-compra": .failed("Todoist no responde")])
-    only.buttons["tomorrow"]!.performClick(nil)
+    only.buttons["tomorrow"]?.performClick(nil)
     only.buttons["undo"]?.performClick(nil)
     try checks.expect("after saving only folded changes the list reports the error and offers Deshacer",
                       onlyMoved == 1 && onlyUndone == 1 && only.texts.contains("Guardado a medias: 0 de 1")
@@ -219,15 +235,13 @@ func styleChecks(_ checks: Checks) throws {
         let (x, y) = (luminance(a), luminance(b)); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
     }
     var worst: [String] = []
-    for dark in [false, true] {
-        func pick(_ name: String) -> NSColor { dark ? AssistantStyle.pairs[name]!.dark : AssistantStyle.pairs[name]!.light }
-        for text in ["foreground", "muted", "error"] { for surface in ["background", "soft"] where ratio(pick(text), pick(surface)) < 4.5 {
-            worst.append("\(dark) \(text)/\(surface) \(ratio(pick(text), pick(surface)))")
-        } }
-        for border in ["proposal", "todoist", "notion", "budgy", "google"] where ratio(pick(border), pick("background")) < 3 {
-            worst.append("\(dark) \(border) \(ratio(pick(border), pick("background")))")
-        }
-        if ratio(pick("background"), pick("foreground")) < 4.5 { worst.append("primary button text") }
-    }
-    try checks.expect("text ≥ 4.5:1 and informative borders and dots ≥ 3:1 in both themes", worst.isEmpty, worst.joined(separator: ", "))
+    let texts = ["foreground": AssistantStyle.foreground, "muted": AssistantStyle.muted, "error": AssistantStyle.error,
+                 "badge": AssistantStyle.badge, "chip": AssistantStyle.chip]
+    let surfaces = ["background": AssistantStyle.background, "white": AssistantStyle.white, "soft": AssistantStyle.soft]
+    for (text, color) in texts { for (surface, fill) in surfaces where ratio(color, fill) < 4.5 { worst.append("\(text)/\(surface) \(ratio(color, fill))") } }
+    let borders = ["proposal": AssistantStyle.proposal, "todoist": AssistantStyle.origin("Todoist"), "notion": AssistantStyle.origin("Notion"),
+                   "budgy": AssistantStyle.origin("Notion Budgy"), "google": AssistantStyle.google]
+    for (name, color) in borders where ratio(color, AssistantStyle.white) < 3 || ratio(color, AssistantStyle.background) < 3 { worst.append(name) }
+    if ratio(AssistantStyle.white, AssistantStyle.foreground) < 4.5 { worst.append("primary button text") }
+    try checks.expect("text ≥ 4.5:1 and informative borders and dots ≥ 3:1", worst.isEmpty, worst.joined(separator: ", "))
 }

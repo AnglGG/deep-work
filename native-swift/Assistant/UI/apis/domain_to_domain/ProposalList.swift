@@ -1,7 +1,8 @@
 import AppKit
 
-/// The AI's proposals with one checkbox per change. For each change it says what is written in each origin and
-/// calendar and what does not change. Nothing is written here: «Guardar» hands the ticked items to `onSave`.
+/// The AI's proposals as ProposalList.dc.html draws them: a dashed box with one row per change (checkbox, what it is
+/// about, what changes), «Guardar N marcadas» / «Descartar», and one line saying exactly what is written where and
+/// what does not change. Nothing is written here: «Guardar» hands the ticked items to `onSave`.
 public final class ProposalList: NSView {
     public var onSave: ([ProposalItem]) -> Void = { _ in }
     public var onDiscard: () -> Void = {}
@@ -23,17 +24,15 @@ public final class ProposalList: NSView {
     private(set) var buttons: [String: AssistantButton] = [:]
     private(set) var checks: [String: AssistantCheck] = [:]
     private(set) var texts: [String] = []
-    private let content = stack([], spacing: 10)
+    /// The verb of the main button: «Guardar» (calendar plans), «Aplicar» (Bandeja).
+    var verb: String { context == .inbox ? "Aplicar" : "Guardar" }
+    /// Height of everything laid out at `width`.
+    public private(set) var height: CGFloat = 0
+    let box = ProposalBox()
 
     public override init(frame: NSRect) {
         super.init(frame: frame)
         width = frame.width > 0 ? frame.width : width
-        content.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(content)
-        NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: leadingAnchor), content.trailingAnchor.constraint(equalTo: trailingAnchor),
-            content.topAnchor.constraint(equalTo: topAnchor),
-        ])
         setAccessibilityRole(.group); setAccessibilityLabel("Propuestas de la IA")
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -131,81 +130,92 @@ public final class ProposalList: NSView {
 
     // MARK: Layout
 
-    public override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: ceil(content.fittingSize.height))
-    }
+    public override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: height) }
     public override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if newSize.width > 0 { width = newSize.width }
     }
 
+    static let font = AssistantStyle.font(12), badgeFont = AssistantStyle.font(11)
+    static let line: CGFloat = 17.4, badgeLine: CGFloat = 15.95
+
     func rebuild() {
-        content.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        subviews.forEach { $0.removeFromSuperview() }
+        box.subviews.forEach { $0.removeFromSuperview() }
         buttons = [:]; checks = [:]; texts = []
-        guard let wording else { invalidateIntrinsicContentSize(); return }
-        let sections = [pendingSection(), changesSection(wording), rejectedSection(), footer()].compactMap { $0 }
-        sections.forEach { content.addArrangedSubview($0); $0.widthAnchor.constraint(equalToConstant: width).isActive = true }
+        guard let wording, proposal != nil || !pending.isEmpty else { height = 0; invalidateIntrinsicContentSize(); return }
+        var y: CGFloat = 0
+        let rows = pendingRows(wording) + itemRows(wording)
+        if !rows.isEmpty {
+            let inner = width - 2 * 12
+            var top: CGFloat = 1.5 + 4
+            for (index, row) in rows.enumerated() {
+                row.separator = index < rows.count - 1
+                row.layout(width: inner)
+                row.frame.origin = NSPoint(x: 12, y: top); top += row.frame.height
+                box.addSubview(row)
+            }
+            box.frame = NSRect(x: 0, y: 0, width: width, height: top + 4 + 1.5)
+            addSubview(box); y = box.frame.maxY + 10
+        }
+        for view in footer(wording) {
+            view.frame.origin.y = y; addSubview(view); y = view.frame.maxY + 10
+        }
+        for view in rejectedSection() { view.frame.origin.y = y; addSubview(view); y = view.frame.maxY + 6 }
+        height = ceil(max(0, y - 10)); frame.size.height = height
         invalidateIntrinsicContentSize()
     }
 
-    private func text(_ value: String, _ width: CGFloat, size: CGFloat = 12, weight: NSFont.Weight = .regular,
-                      color: NSColor = AssistantStyle.foreground, fill: Bool = true) -> NSTextField {
+    private func block(_ value: String, size: CGFloat = 12, line: CGFloat = 17.4, color: NSColor = AssistantStyle.muted,
+                       weight: NSFont.Weight = .regular) -> TextBlock {
         texts.append(value)
-        return label(value, width: width, size: size, weight: weight, color: color, fill: fill)
+        let view = TextBlock(value, size: size, lineHeight: line, color: color, weight: weight, width: width)
+        return view
     }
 
-    private func header(_ title: String, _ detail: String? = nil) -> NSView {
-        let views = [text(title, width - 40, size: 13, weight: .semibold, fill: false)]
-            + (detail.map { [text($0, 40, size: 12, color: AssistantStyle.muted, fill: false)] } ?? [])
-        return stack(views, vertical: false, spacing: 6)
+    /// Cierre: everything pending today, ticked only what the AI moves to tomorrow.
+    private func pendingRows(_ wording: ProposalWording) -> [ProposalRow] {
+        let folded = foldedItems, blocked = blocked
+        var results: [String: ProposalItemResult] = [:], saved = false
+        if case .saved(let values) = saving { results = values; saved = true }
+        return pending.map { task in
+            let ticked = pendingChecked.contains(task.id)
+            let check = AssistantCheck("Pasar «" + task.title + "» a mañana", checked: ticked)
+            check.isEnabled = saving == .editing
+            check.handler = { [weak self] value in self?.setPending(task.id, value) }
+            checks["pending:" + task.id] = check
+            var extras: [(String, NSColor)] = []
+            if ticked, let item = folded[task.id], let reason = blocked[item.id] { extras.append((reason, AssistantStyle.foreground)) }
+            if saved, sent.contains(task.id) {
+                let line = status(results[task.id] ?? folded[task.id].flatMap { results[$0.id] })
+                extras.append(line)
+            }
+            let spoken = folded[task.id].map { wording.targets($0).map(\.spoken) } ?? []
+            texts += [task.title] + (task.badge.map { [$0] } ?? []) + [task.change] + extras.map(\.0)
+            return ProposalRow(check: check, title: task.title, badge: task.badge, change: task.change, extras: extras,
+                               dimmed: false, help: ([task.source + " · " + task.project] + spoken).joined(separator: ". "))
+        }
     }
 
-    /// «● Google · Trabajo  mueve el bloque …»: place in medium weight, change in regular, «no cambia» muted.
-    private func target(_ value: ProposalTarget, width: CGFloat) -> NSView {
-        let line = NSMutableAttributedString(string: value.place, attributes: [.font: AssistantStyle.font(11.5, .medium),
-                                                                               .foregroundColor: AssistantStyle.foreground])
-        line.append(NSAttributedString(string: "  " + value.text, attributes: [.font: AssistantStyle.font(11.5),
-            .foregroundColor: value.change == nil ? AssistantStyle.muted : AssistantStyle.foreground]))
-        // Keep «9:00–10:30» on one line.
-        line.mutableString.replaceOccurrences(of: "–", with: "\u{2060}–\u{2060}", options: [],
-                                              range: NSRange(location: 0, length: line.length))
-        let field = label("", width: width - 14)
-        field.attributedStringValue = line
-        field.setAccessibilityLabel(value.spoken)
-        texts.append(value.place + "  " + value.text)
-        return stack([Dot(value.color), field], vertical: false, spacing: 6)
-    }
-
-    private func changesSection(_ wording: ProposalWording) -> NSView? {
-        let items = visibleItems
-        guard !items.isEmpty else { return nil }
+    private func itemRows(_ wording: ProposalWording) -> [ProposalRow] {
         let blocked = blocked
         var results: [String: ProposalItemResult] = [:], saved = false
         if case .saved(let values) = saving { results = values; saved = true }
-        let inner = width - 20 - AssistantStyle.control - 6
-        var rows: [NSView] = [header(context == .closeDay ? "Otros cambios" : "Cambios propuestos", "\(items.count)")]
-        for item in items {
+        return visibleItems.map { item in
             let reason = blocked[item.id]
             let check = AssistantCheck(item.summary, checked: checked.contains(item.id))
             check.isEnabled = saving == .editing
             check.handler = { [weak self] value in self?.setChecked(item.id, value) }
             checks[item.id] = check
-            let dimmed = reason != nil || (saved && !checked.contains(item.id))
-            var lines: [NSView] = [text(item.summary, inner, size: 12.5, weight: .medium,
-                                        color: dimmed ? AssistantStyle.muted : AssistantStyle.foreground)]
-            lines += wording.targets(item).map { target($0, width: inner) }
-            if let reason { lines.append(text(reason, inner, size: 11.5, weight: .medium)) }
-            if saved {
-                let line = sent.contains(item.id) ? status(results[item.id]) : ("No se guarda", AssistantStyle.muted)
-                lines.append(text(line.0, inner, size: 11.5, weight: .medium, color: line.1))
-            }
-            let body = stack([check, stack(lines, spacing: 4)], vertical: false, spacing: 6, alignment: .top)
-            let card = Card(body, dashed: true)
-            card.setAccessibilityElement(false)
-            rows.append(card)
-            card.widthAnchor.constraint(equalToConstant: width).isActive = true
+            var extras: [(String, NSColor)] = []
+            if let reason { extras.append((reason, AssistantStyle.foreground)) }
+            if saved { extras.append(sent.contains(item.id) ? status(results[item.id]) : ("No se guarda", AssistantStyle.muted)) }
+            let title = wording.title(item), badge = proposal.flatMap { wording.needs(item, in: $0) }
+            texts += [title] + (badge.map { [$0] } ?? []) + [item.summary] + extras.map(\.0)
+            return ProposalRow(check: check, title: title, badge: badge, change: item.summary, extras: extras,
+                               dimmed: reason != nil || (saved && !checked.contains(item.id)),
+                               help: wording.targets(item).map(\.spoken).joined(separator: ". "))
         }
-        return stack(rows, spacing: 8)
     }
 
     private var context: AssistantFlow? { wording?.context.flow }
@@ -222,75 +232,48 @@ public final class ProposalList: NSView {
         }
     }
 
-    private func pendingSection() -> NSView? {
-        let tasks = pending
-        guard !tasks.isEmpty else { return nil }
-        let inner = width - AssistantStyle.control - 6
-        let folded = foldedItems, blocked = blocked
-        var results: [String: ProposalItemResult] = [:], saved = false
-        if case .saved(let values) = saving { results = values; saved = true }
-        var rows: [NSView] = [header("Pendiente de hoy", "\(tasks.count)")]
-        for task in tasks {
-            let ticked = pendingChecked.contains(task.id)
-            let check = AssistantCheck("Pasar «" + task.title + "» a mañana", checked: ticked)
-            check.isEnabled = saving == .editing
-            check.handler = { [weak self] value in self?.setPending(task.id, value) }
-            checks["pending:" + task.id] = check
-            let meta = ProposalTarget(place: task.source + " · " + task.project, color: AssistantStyle.origin(task.source),
-                                      change: task.note)
-            var lines: [NSView] = [text(task.title, inner, size: 12.5), target(meta, width: inner)]
-            // What moving it writes in its origin and Google, as the other changes say.
-            if ticked, let item = folded[task.id] {
-                lines += wording?.targets(item).map { target($0, width: inner) } ?? []
-                if let reason = blocked[item.id] { lines.append(text(reason, inner, size: 11.5, weight: .medium)) }
-            }
-            if saved, sent.contains(task.id) {
-                let line = status(results[task.id] ?? folded[task.id].flatMap { results[$0.id] })
-                lines.append(text(line.0, inner, size: 11.5, weight: .medium, color: line.1))
-            }
-            rows.append(stack([check, stack(lines, spacing: 2)], vertical: false, spacing: 6, alignment: .top))
+    private func rejectedSection() -> [NSView] {
+        guard let rejected = proposal?.rejected, !rejected.isEmpty else { return [] }
+        return [block("No se incluyen · \(rejected.count)", color: AssistantStyle.foreground, weight: .semibold)] + rejected.map { value in
+            block((value.id ?? "Sin id") + ": " + value.reason, size: 11.5, line: 16.7)
         }
-        let count = moving.count
-        let move = AssistantButton(count == 0 ? "Pasar a mañana" : "Pasar \(count) a mañana", kind: .secondary) { [weak self] in
-            self?.moveToTomorrow()
-        }
-        move.isEnabled = canMove
-        buttons["tomorrow"] = move
-        rows.append(stack([move], vertical: false))
-        if let reason = moveExplanation { rows.append(text(reason, width, size: 11.5, weight: .medium)) }
-        return stack(rows, spacing: 6)
     }
 
-    private func rejectedSection() -> NSView? {
-        guard let rejected = proposal?.rejected, !rejected.isEmpty else { return nil }
-        let rows = [header("No se incluyen", "\(rejected.count)")] + rejected.map { value in
-            text((value.id ?? "Sin id") + ": " + value.reason, width, size: 11.5, color: AssistantStyle.muted)
-        }
-        return stack(rows, spacing: 4)
-    }
-
-    private func footer() -> NSView? {
+    /// Buttons, then what is written where (or the save result), then why a button is disabled.
+    private func footer(_ wording: ProposalWording) -> [NSView] {
         // The Cierre may hold only folded changes: its pending list still saves, reports and undoes here.
-        guard !visibleItems.isEmpty || (proposal != nil && !pending.isEmpty) else { return nil }
-        var rows: [NSView] = []
+        guard !visibleItems.isEmpty || (proposal != nil && !pending.isEmpty) || !pending.isEmpty else { return [] }
+        var views: [NSView] = []
         switch saving {
         case .editing, .saving:
-            rows.append(text("Eventos y rutinas no cambian · Se puede deshacer", width, size: 11.5, color: AssistantStyle.muted))
-            if let reason = saveExplanation { rows.append(text(reason, width, size: 11.5, weight: .medium)) }
-            let discard = AssistantButton("Descartar", kind: .secondary) { [weak self] in self?.onDiscard() }
-            let count = checked.count
-            let save = AssistantButton(saving == .saving ? "Guardando…" : "Guardar", kind: .primary,
-                                       accessibility: count == 1 ? "Guardar 1 cambio" : "Guardar \(count) cambios") { [weak self] in
-                self?.save()
+            var row: [AssistantButton] = []
+            if !pending.isEmpty {
+                let count = moving.count
+                let move = AssistantButton(saving == .saving ? "Guardando…" : "Pasar \(count) " + (count == 1 ? "marcada" : "marcadas"), kind: .primary,
+                                           accessibility: count == 1 ? "Pasar 1 tarea a mañana" : "Pasar \(count) tareas a mañana") { [weak self] in
+                    self?.moveToTomorrow()
+                }
+                move.isEnabled = canMove
+                buttons["tomorrow"] = move; row.append(move)
             }
-            save.isEnabled = canSave
+            if !visibleItems.isEmpty {
+                let count = checked.count
+                let save = AssistantButton(saving == .saving ? "Guardando…" : verb + " \(count) " + (count == 1 ? "marcada" : "marcadas"),
+                                           kind: pending.isEmpty ? .primary : .secondary,
+                                           accessibility: count == 1 ? verb + " 1 cambio" : verb + " \(count) cambios") { [weak self] in
+                    self?.save()
+                }
+                save.isEnabled = canSave
+                buttons["save"] = save; row.append(save)
+            }
+            let discard = AssistantButton("Descartar", kind: .secondary) { [weak self] in self?.onDiscard() }
             discard.isEnabled = saving == .editing
-            buttons["discard"] = discard
-            if visibleItems.isEmpty {
-                rows.append(stack([discard], vertical: false, spacing: 8))
-            } else {
-                buttons["save"] = save
-                rows.append(stack([discard, save], vertical: false, spacing: 8))
+            buttons["discard"] = discard; row.append(discard)
+            views.append(line(row))
+            let destination = wording.destination(saveBatch)
+            views.append(block(destination))
+            for reason in [moveExplanation, saveExplanation].compactMap({ $0 }) {
+                views.append(block(reason, color: AssistantStyle.foreground, weight: .medium))
             }
         case .saved(let results):
             let folded = foldedItems
@@ -299,12 +282,97 @@ public final class ProposalList: NSView {
                 switch results[id] ?? folded[id].flatMap({ results[$0.id] }) { case .applied, .cannotUndo, nil: return true; default: return false }
             }.count
             let whole = applied == saved.count
-            rows.append(text(whole ? "Guardado · Se puede deshacer" : "Guardado a medias: \(applied) de \(saved.count)",
-                             width - 110, size: 12, weight: .medium, fill: false))
             let undo = AssistantButton("Deshacer", kind: .secondary) { [weak self] in self?.onUndo() }
             buttons["undo"] = undo
-            rows = [stack([rows[0], undo], vertical: false, spacing: 8, alignment: .centerY)]
+            let text = whole ? "Guardado · Se puede deshacer" : "Guardado a medias: \(applied) de \(saved.count)"
+            let label = block(text, size: 13, line: 18.85, color: AssistantStyle.foreground, weight: .medium)
+            let size = undo.intrinsicContentSize
+            label.frame.size.width = width - size.width - 12
+            label.frame.size.height = label.height(width: label.frame.width)
+            let row = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: max(size.height, label.frame.height)))
+            undo.frame = NSRect(x: width - size.width, y: ((row.frame.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+            label.frame.origin = NSPoint(x: 0, y: ((row.frame.height - label.frame.height) / 2).rounded())
+            row.addSubview(undo); row.addSubview(label)
+            views.append(row)
         }
-        return stack(rows, spacing: 6)
+        return views
+    }
+
+    /// Buttons in a row, gap 8.
+    private func line(_ items: [AssistantButton]) -> NSView {
+        // Buttons wrap onto a second line in a narrow panel instead of leaving it.
+        let row = WrapRow(items, width: width)
+        row.spacing = 8
+        for (item, frame) in zip(items, row.frames(width: width)) { item.frame = frame }
+        row.frame = NSRect(x: 0, y: 0, width: width, height: row.height)
+        return row
+    }
+}
+
+/// The dashed white box around the rows: 1.5 px #62625E dashes, radius 10.
+final class ProposalBox: FlippedView {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 9.25, yRadius: 9.25)
+        AssistantStyle.white.setFill(); path.fill()
+        path.lineWidth = 1.5; path.setLineDash([4.5, 3], count: 2, phase: 0)
+        AssistantStyle.proposal.setStroke(); path.stroke()
+    }
+}
+
+/// One change: checkbox, title (and an amber note), and what changes on the right; min-height 32 + padding 4.
+final class ProposalRow: FlippedView {
+    let check: AssistantCheck
+    let title: String, badge: String?, change: String
+    let extras: [(String, NSColor)]
+    let dimmed: Bool
+    var separator = false
+    private var extraBlocks: [TextBlock] = []
+    private var titleWidth: CGFloat = 0, changeWidth: CGFloat = 0, contentTop: CGFloat = 0, textTop: CGFloat = 0
+
+    init(check: AssistantCheck, title: String, badge: String?, change: String, extras: [(String, NSColor)], dimmed: Bool, help: String) {
+        self.check = check; self.title = title; self.badge = badge; self.change = change; self.extras = extras; self.dimmed = dimmed
+        super.init(frame: .zero)
+        addSubview(check)
+        check.setAccessibilityHelp(help)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func layout(width: CGFloat) {
+        changeWidth = min(width * 0.55, ceil((change as NSString).size(withAttributes: [.font: ProposalList.font]).width))
+        titleWidth = max(40, width - 26 - 10 - changeWidth)
+        extraBlocks.forEach { $0.removeFromSuperview() }
+        extraBlocks = extras.map { TextBlock($0.0, size: 11.5, lineHeight: 16.7, color: $0.1, weight: .medium, width: titleWidth) }
+        var textHeight = ProposalList.line + (badge == nil ? 0 : ProposalList.badgeLine)
+        textHeight += extraBlocks.reduce(0) { $0 + $1.frame.height }
+        let content = max(32, textHeight)
+        textTop = 4 + (content - textHeight) / 2
+        var y = textTop + ProposalList.line + (badge == nil ? 0 : ProposalList.badgeLine)
+        for block in extraBlocks { block.frame.origin = NSPoint(x: 26, y: y); addSubview(block); y += block.frame.height }
+        contentTop = 4
+        frame.size = NSSize(width: width, height: 4 + content + 4 + (separator ? 1 : 0))
+        check.frame = NSRect(x: -4, y: (4 + content / 2 - 12).rounded(), width: 24, height: 24)
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let style = NSMutableParagraphStyle(); style.lineBreakMode = .byTruncatingTail
+        func put(_ text: String, x: CGFloat, top: CGFloat, width: CGFloat, line: CGFloat, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
+            let natural = font.ascender - font.descender + font.leading
+            let paragraph = style.mutableCopy() as! NSMutableParagraphStyle; paragraph.alignment = alignment
+            (text as NSString).draw(with: NSRect(x: x, y: top + (line - natural) / 2, width: width, height: natural + 1),
+                                    options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                    attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph])
+        }
+        let content = bounds.height - 8 - (separator ? 1 : 0)
+        put(title, x: 26, top: textTop, width: titleWidth, line: ProposalList.line, font: ProposalList.font,
+            color: dimmed ? AssistantStyle.muted : AssistantStyle.foreground)
+        if let badge {
+            put(badge, x: 26, top: textTop + ProposalList.line, width: titleWidth, line: ProposalList.badgeLine,
+                font: ProposalList.badgeFont, color: AssistantStyle.badge)
+        }
+        put(change, x: bounds.width - changeWidth, top: 4 + (content - ProposalList.line) / 2, width: changeWidth, line: ProposalList.line,
+            font: ProposalList.font, color: AssistantStyle.muted, alignment: .right)
+        if separator { AssistantStyle.separator.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill() }
     }
 }

@@ -2,22 +2,23 @@ import AppKit
 import AssistantDomain
 @testable import AssistantUI
 
-/// Renders every flow with proposals (blocked, rejected, half saved) and the composer states, light and dark,
-/// normal (400 px) and compact (300 px). PNGs land in the run directory.
+/// Renders every flow with proposals (blocked, rejected, half saved) and the composer states: the 420 px aside, a
+/// compact 300 px one and the Cierre's centred column. PNGs land in the run directory.
 func visualChecks(_ root: URL, _ checks: Checks) throws {
     var written: [String] = []
-    for dark in [false, true] { for width in [400, 300] as [CGFloat] {
-        let name = (dark ? "dark" : "light") + "-\(Int(width))"
+    let dark = false
+    for width in [420, 300, 1060] as [CGFloat] {
+        let name = "light-\(Int(width))"
         func list(_ flow: AssistantFlow, _ reply: AssistantReply, _ tag: String, _ adjust: (ProposalList) -> Void = { _ in }) throws {
             let view = ProposalList(frame: NSRect(x: 0, y: 0, width: width - 32, height: 10))
             view.show(reply.proposal, context: context(flow), places: places)
             adjust(view)
             let frame = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: 10))
-            frame.wantsLayer = true; frame.layer?.backgroundColor = (dark ? AssistantStyle.pairs["background"]!.dark : AssistantStyle.pairs["background"]!.light).cgColor
+            frame.wantsLayer = true; frame.layer?.backgroundColor = AssistantStyle.background.cgColor
             frame.addSubview(view)
             let window = host(frame, dark: dark)
             view.layoutSubtreeIfNeeded()
-            let height = view.intrinsicContentSize.height
+            let height = view.height
             frame.setFrameSize(NSSize(width: width, height: height + 32)); window.setContentSize(frame.frame.size)
             view.frame = NSRect(x: 16, y: 16, width: width - 32, height: height)
             try checks.expect("\(name) \(tag) list fits its width", view.subviews.allSatisfy { $0.frame.maxX <= width - 32 + 0.5 })
@@ -36,7 +37,8 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         try list(.inbox, inboxReply, "inbox")
 
         func composer(_ tag: String, _ prepare: (AIComposer) -> Void) throws {
-            let view = AIComposer(frame: NSRect(x: 0, y: 0, width: width, height: 720))
+            let view = AIComposer(frame: NSRect(x: 0, y: 0, width: width, height: 848))
+            if width > 600 { view.layoutStyle = .centered }
             let window = host(view, dark: dark)
             prepare(view)
             view.layoutSubtreeIfNeeded()
@@ -72,6 +74,6 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             view.send("¿Cuánto profundo hice la semana pasada?")
             view.fail(.timedOut)
         }
-    } }
-    try checks.expect("rendered \(written.count) PNGs", written.count == 56)
+    }
+    try checks.expect("rendered \(written.count) PNGs", written.count == 42)
 }

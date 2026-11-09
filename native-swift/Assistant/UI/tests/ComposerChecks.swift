@@ -14,8 +14,7 @@ func composerChecks(_ checks: Checks) throws {
     try checks.expect("before a flow only the entries are offered", !composer.canSend && composer.buttons["send"]?.isEnabled == false
                         && AssistantFlow.entries.allSatisfy { composer.buttons["flow:" + $0.rawValue] != nil })
     composer.buttons["flow:inbox"]!.performClick(nil)
-    composer.buttons["hide"]!.performClick(nil)
-    try checks.expect("entries and Ocultar IA fire their callbacks", chosen == [.inbox] && hidden == 1)
+    try checks.expect("an entry fires its callback", chosen == [.inbox] && hidden == 0)
 
     composer.begin(flow: .organizeTomorrow, context: context(.organizeTomorrow), places: places)
     try checks.expect("a flow opens by sending its name with that flow's context",
@@ -44,16 +43,26 @@ func composerChecks(_ checks: Checks) throws {
     composer.finish(tomorrowReply)
     try checks.expect("the reply joins the chat and its proposals appear",
                       composer.messages.last?.role == .assistant && composer.phase == .idle && composer.proposals.visibleItems.count == 4
-                        && composer.proposals.superview != nil)
+                        && composer.proposals.superview != nil && composer.proposalAnchor == composer.messages.count)
+    let bubbles = composer.scroll.documentView!.subviews.compactMap { $0 as? Bubble }
+    try checks.expect("Ángel's messages are dark bubbles on the right", bubbles.count == 2
+                      && bubbles.allSatisfy { abs($0.frame.maxX - composer.scroll.documentView!.frame.width) < 0.5 && $0.frame.width <= 300 })
+    let after = ProposalParser.parse("Te propongo esto.\n\n```json\n{\"items\":[{\"id\":\"p1\",\"kind\":\"setDue\",\"taskID\":\"t-correo\",\"due\":\"2026-11-09\",\"summary\":\"pasa a mañana\",\"destination\":\"Todoist\"}],\"message\":\"Así cabe todo.\"}\n```",
+                                     context: context(.organizeTomorrow))
+    composer.send("Otra vez"); composer.finish(after)
+    let blocks = composer.scroll.documentView!.subviews
+    let listIndex = blocks.firstIndex { $0 === composer.proposals }, trailing = blocks.firstIndex { ($0 as? TextBlock)?.text == "Así cabe todo." }
+    try checks.expect("what the AI writes after the proposal goes under the list", after.after == "Así cabe todo."
+                      && composer.messages.last?.text == "Te propongo esto." && listIndex != nil && trailing != nil && trailing! > listIndex!)
 
     composer.begin(flow: .question, context: context(.question), places: places)
-    try checks.expect("Preguntar waits for Ángel's question", sent.count == 2 && composer.canSend && composer.messages.isEmpty)
+    try checks.expect("Preguntar waits for Ángel's question", sent.count == 3 && composer.canSend && composer.messages.isEmpty)
     composer.send("¿Cuánto profundo hice en octubre?")
     composer.fail(.timedOut)
     try checks.expect("a time-out keeps the question and offers Reintentar",
                       composer.phase == .failed(AssistantUnavailable.timedOut.message) && composer.buttons["retry"] != nil)
     composer.buttons["retry"]!.performClick(nil)
-    try checks.expect("Reintentar resends the same turn", sent.count == 4 && sent[3].2 == sent[2].2 && composer.phase == .loading)
+    try checks.expect("Reintentar resends the same turn", sent.count == 5 && sent[4].2 == sent[3].2 && composer.phase == .loading)
     composer.fail(.tokenExpired)
     try checks.expect("an expired session makes the AI unavailable with its reason",
                       composer.phase == .unavailable(AssistantUnavailable.tokenExpired.message) && !composer.canSend
@@ -61,8 +70,28 @@ func composerChecks(_ checks: Checks) throws {
     composer.setUnavailable(nil)
     try checks.expect("availability comes back", composer.canSend)
 
+    // Cierre: the history chips send their question; once the list is answered it offers «Organizar mañana».
+    let closing = AIComposer(frame: NSRect(x: 0, y: 0, width: 1000, height: 848))
+    _ = host(closing, dark: false)
+    var closingSent: [String] = [], closingChosen: [AssistantFlow] = []
+    closing.onSend = { closingSent.append($2.last!.text) }; closing.onChooseFlow = { closingChosen.append($0) }
+    closing.layoutStyle = .centered
+    closing.suggestions = ["¿Qué me distrajo esta semana?"]
+    closing.begin(flow: .closeDay, context: context(.closeDay), places: places)
+    closing.finish(closeReply)
+    closing.layoutSubtreeIfNeeded()
+    try checks.expect("the Cierre column is 640 px and centred", closing.columnWidth == 640 && closing.scroll.frame.minX == 180, "\(closing.columnWidth) \(closing.scroll.frame)")
+    closing.buttons["suggestion:0"]!.performClick(nil)
+    try checks.expect("a chip sends its question", closingSent.last == "¿Qué me distrajo esta semana?")
+    closing.finish(AssistantReply(text: "Distracciones: iPhone.", proposal: nil))
+    closing.buttons["organize"]?.performClick(nil)
+    try checks.expect("after answering the list the Cierre offers «Organizar mañana» and «Ahora no»",
+                      closingChosen == [.organizeTomorrow] && closing.buttons["later"] != nil)
+    closing.buttons["later"]!.performClick(nil)
+    try checks.expect("«Ahora no» folds that offer", closing.buttons["organize"] == nil)
+
     // Every control is named and big enough, in the compact width too.
-    for width in [400, 300] as [CGFloat] {
+    for width in [420, 300] as [CGFloat] {
         let panel = AIComposer(frame: NSRect(x: 0, y: 0, width: width, height: 720))
         _ = host(panel, dark: false)
         panel.begin(flow: .closeDay, context: context(.closeDay), places: places)
