@@ -308,7 +308,7 @@ import TasksAdapter
         Task { loaded = await loader.load(Date()) }
         _ = spin { loaded != nil }
         try check("A slow Notion never holds the chat past its wait: it says the meetings come later",
-                  Date().timeIntervalSince(started) < 2 && loaded?.missing.last?.contains("Notion tarda") == true)
+                  Date().timeIntervalSince(started) < 2 && loaded?.missing.last?.contains("Notion aún no ha respondido") == true)
     } else { try check("A slow Notion never holds the chat past its wait: it says the meetings come later", false) }
     try check("Day fixtures stay hidden", !fixture.window.window.isVisible && !NSApp.isActive)
 }

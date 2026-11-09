@@ -7,7 +7,7 @@ public struct NotionMeetingNote: Equatable, Sendable {
 }
 
 /// Reads meeting summaries for the assistant: read-only (a query and the pages' blocks), never writes to Notion.
-public final class NotionMeetingReader {
+public final class NotionMeetingReader: @unchecked Sendable {
     let token: String, databaseID: String, dateProperty: String
     let transport: TaskTransport
     /// Reading a page's blocks stops once its text reaches this, so a long transcript costs few requests.
@@ -28,18 +28,29 @@ public final class NotionMeetingReader {
                                    "sorts": [["property": dateProperty, "direction": "descending"]]]
         let (data, response) = try await send("databases/\(databaseID)/query", "POST", body)
         let object = try HTTP.json(HTTP.checked(data, response))
-        var notes: [NotionMeetingNote] = []
+        var heads: [(id: String, title: String, day: String)] = []
         for page in (object["results"] as? [[String: Any]] ?? []).prefix(limit) {
             guard let id = page["id"] as? String else { continue }
             let properties = page["properties"] as? [String: [String: Any]] ?? [:]
             let title = properties.values.first { $0["type"] as? String == "title" }
                 .flatMap { Self.plain($0["title"]) } ?? ""
             let day = ((properties[dateProperty]?["date"] as? [String: Any])?["start"] as? String).map { String($0.prefix(10)) } ?? ""
-            var lines: [String] = []
-            try await read(id, depth: 0, into: &lines)
-            notes.append(NotionMeetingNote(title: title, day: day, text: lines.joined(separator: "\n")))
+            heads.append((id, title, day))
         }
-        return notes
+        // The pages' blocks are read side by side: ten meetings cost the time of the longest, not of all of them.
+        let texts = try await withThrowingTaskGroup(of: (Int, String).self) { group in
+            for (index, head) in heads.enumerated() {
+                group.addTask {
+                    var lines: [String] = []
+                    try await self.read(head.id, depth: 0, into: &lines)
+                    return (index, lines.joined(separator: "\n"))
+                }
+            }
+            var texts = [String](repeating: "", count: heads.count)
+            for try await (index, text) in group { texts[index] = text }
+            return texts
+        }
+        return heads.enumerated().map { NotionMeetingNote(title: $1.title, day: $1.day, text: texts[$0]) }
     }
 
     /// The block tree as Markdown-like lines, three levels deep.

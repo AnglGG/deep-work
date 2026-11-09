@@ -55,7 +55,7 @@ final class AssistantReferenceLoader: @unchecked Sendable {
         switch first {
         case let .success(meetings)?: reference.meetings = meetings
         case let .failure(error)?: reference.missing.append("Reuniones: no se pudieron leer (\(Self.describe(error)))")
-        case nil: reference.missing.append("Reuniones: Notion tarda; estarán en el próximo mensaje")
+        case nil: reference.missing.append("Reuniones: Notion aún no ha respondido; estarán al abrir una conversación nueva en un momento")
         }
         return reference
     }
