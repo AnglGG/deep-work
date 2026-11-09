@@ -325,8 +325,8 @@ struct OrganizerState: Codable, Equatable {
         let errors = tasks.sourceErrors
         for origin in services.origins {
             if let off = origin.off { lines.append(OrganizerStatusLine(name: origin.name, note: off, tone: .off)); continue }
-            if let key = origin.cursorKey, errors[key] != nil {
-                lines.append(OrganizerStatusLine(name: origin.name, note: "no se pudo actualizar", tone: .error)); continue
+            if let key = origin.cursorKey, let reason = errors[key] {
+                lines.append(OrganizerStatusLine(name: origin.name, note: "no se pudo actualizar: " + reason, tone: .error)); continue
             }
             lines.append(OrganizerStatusLine(name: origin.name, note: tasks.refreshedAt == nil ? "actualizando…" : "al día",
                                              tone: tasks.refreshedAt == nil ? .syncing : .ok))

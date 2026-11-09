@@ -46,7 +46,7 @@ public final class TaskSyncEngine {
                 sourceErrors[source.cursorKey] = nil
                 persist()
             } catch {
-                sourceErrors[source.cursorKey] = String(describing: error)
+                sourceErrors[source.cursorKey] = (error as? TaskSourceError)?.reason ?? "no se pudo leer"
             }
         }
         await reconcileUncertain()

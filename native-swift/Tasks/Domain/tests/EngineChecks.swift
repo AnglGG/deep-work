@@ -21,6 +21,10 @@ private func syncChecks(_ checks: Checks, _ root: URL) async throws {
     h.source.remote["b"]!.parentOriginID = "a"
     await h.engine.refresh()
     let first = h.local("a").id
+    try checks.check("A refresh error says why: bad token, no access to the base, offline",
+        TaskSourceError.rejected(status: 401, message: "").reason.contains("token")
+        && TaskSourceError.rejected(status: 404, message: "Could not find database").reason == "la conexión no tiene acceso a la base"
+        && TaskSourceError.network("offline").reason == "sin conexión")
     try checks.check("Full pull assigns local ids and resolves parents", h.engine.store.items.count == 2 && h.local("b").parentID == first)
     h.source.edit("a") { $0.due = TaskDue(date: "2026-11-10") }; h.source.delete("b")
     await h.engine.refresh()

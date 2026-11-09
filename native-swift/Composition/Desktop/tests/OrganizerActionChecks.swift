@@ -121,6 +121,6 @@ import TasksDomain
     spin { !organizer.refreshing && organizer.screen.barNotice == .error("Todoist: 1 error") }
     try check("An origin that fails to refresh says so in the bar's notice and per origin without stopping the rest",
         organizer.screen.barNotice == .error("Todoist: 1 error") && organizer.screen.notice.title == "Todoist: 1 error · Ver" && !organizer.screen.notice.isHidden
-        && organizer.screen.detail.contains("Todoist: no se pudo actualizar") && organizer.screen.detail.contains("Notion: sin configurar"))
+        && organizer.screen.detail.contains("Todoist: no se pudo actualizar: sin conexión") && organizer.screen.detail.contains("Notion: sin configurar"))
     organizer.stop()
 }
