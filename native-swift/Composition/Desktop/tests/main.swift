@@ -27,6 +27,8 @@ do {
         try calendarLatencyChecks(root.appendingPathComponent("calendar-latency"), check)
         try historyMailboxChecks(root.appendingPathComponent("history-mailbox"), check)
         try latencyChecks(root.appendingPathComponent("latency"), check)
+        // A heavy organizer load; after the latency groups so its leftover layout work never lands in their timings.
+        try organizerSwitchingChecks(root.appendingPathComponent("organizer/switching"), check)
         if !CommandLine.arguments.contains("--latency-only") {
             try activeMusicChecks(root.appendingPathComponent("active-music"), check)
             try soundHostingChecks(root.appendingPathComponent("sound-hosting"), check)

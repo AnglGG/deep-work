@@ -261,14 +261,16 @@ struct OrganizerState: Codable, Equatable {
     func render() {
         let now = now(), range = visibleRange()
         reading = read(range)
-        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: dimOtherProjects(OrganizerPlan.items(reading, now: now)) + proposalItems(), calendar: calendar)
+        // One attribution per render: the planner, the week figures and today's capacity share these items.
+        let planned = OrganizerPlan.items(reading, now: now)
+        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: dimOtherProjects(planned) + proposalItems(), calendar: calendar)
         if mode == .week {
             let month = calendar.dateInterval(of: .month, for: anchor) ?? range
             let monthReading = read(month)
-            planner.review = PlannerReview(week: OrganizerPlan.figures(reading, range: range, now: now, completed: completed(in: range)),
+            planner.review = PlannerReview(week: OrganizerPlan.figures(reading, range: range, now: now, completed: completed(in: range), planned: planned),
                 month: OrganizerPlan.figures(monthReading, range: month, now: now, completed: completed(in: month)))
         }
-        let today = todayItems(now)
+        let today = todayItems(now, planned: planned)
         let capacity = OrganizerCapacity(items: today, tasks: tasks.items, now: now, calendar: calendar)
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
         screen.planner.update(planner)
@@ -276,7 +278,7 @@ struct OrganizerState: Codable, Equatable {
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist en Ajustes"
         screen.column.projects = columnProjects()
         screen.column.update(items: tasks.items, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
-            aiMode: screen.aiOpen, context: columnContext(capacity, now: now))
+            aiMode: screen.aiOpen, context: columnContext(capacity, now: now, today: today))
         renderStatus()
         screen.thinking = aiTurn != nil
         screen.proposalWaiting = composer.proposals.proposal != nil && composer.proposals.saving == .editing
@@ -284,10 +286,11 @@ struct OrganizerState: Codable, Equatable {
         screen.refreshOverlay()
     }
 
-    /// Today's planner items, whatever range is visible (capacity and risk are about today).
-    func todayItems(_ now: Date) -> [PlannerItem] {
+    /// Today's planner items, whatever range is visible (capacity and risk are about today). `planned`: the items of
+    /// `reading` when the caller already has them.
+    func todayItems(_ now: Date, planned: [PlannerItem]? = nil) -> [PlannerItem] {
         let today = visibleRange(mode: .day, anchor: now)
-        if visibleRange().contains(now) { return OrganizerPlan.items(reading, now: now).filter { $0.end > today.start && $0.start < today.end } }
+        if visibleRange().contains(now) { return (planned ?? OrganizerPlan.items(reading, now: now)).filter { $0.end > today.start && $0.start < today.end } }
         return OrganizerPlan.items(read(today), now: now)
     }
 
@@ -299,14 +302,14 @@ struct OrganizerState: Codable, Equatable {
     }
 
     /// What the column knows beyond the tasks: the task in progress, today's load and the risk notice.
-    func columnContext(_ capacity: OrganizerCapacity, now: Date) -> TaskColumnContext {
+    func columnContext(_ capacity: OrganizerCapacity, now: Date, today: [PlannerItem]? = nil) -> TaskColumnContext {
         var context = TaskColumnContext()
         if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
         context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: capacity.free)
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = tasks.items.filter { catalog.project($0).map(projectFilter.contains) == true }
-            let filtered = OrganizerCapacity(items: todayItems(now), tasks: mine, now: now, calendar: calendar)
+            let filtered = OrganizerCapacity(items: today ?? todayItems(now), tasks: mine, now: now, calendar: calendar)
             context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: capacity.free, scope: scope)
         }
         if let first = capacity.risk.first, !riskIgnored.contains(first.title) {

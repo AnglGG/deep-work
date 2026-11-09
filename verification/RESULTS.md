@@ -6789,3 +6789,29 @@ sin cambios. Copia anterior conservada en ~/Applications/Deep Work Backups/
 Sin abrir, cerrar ni matar la app; aceptación del cambio real entre aplicaciones
 pendiente del uso de Ángel. Se conserva la evidencia anterior y no se limpia nada
 adicional: la copia anterior permite revertir esta instalación.
+
+## Rendimiento al cambiar de vista (Semana) — 09/11/2026
+
+Responsable: principal Claude Opus 5.5. Inicio UTC 2026-11-09T14:12Z; base 261d447.
+App instalada en reposo (sample pasivo 120 s, sin interferir): hilo principal 99,7 % en espera, 0,1 % CPU,
+footprint 164 MB. El coste está en las transiciones, no en reposo.
+
+Causa (perfil del arnés build/perf-premium-20261109): `UsageAttribution.init` rehacía `Spans.union`
+por cada intervalo del iPhone (O(n² log n)); `subtract`/`overlap`, `split` y `block(at:)` recorrían
+todos los huecos/bloques por intervalo; `OrganizerPlan.clip` cruzaba cada intervalo con cada bloque;
+y el render de Semana calculaba la atribución 4 veces (semana, figuras, mes, hoy).
+Arreglo: búsqueda binaria sobre uniones ordenadas, `BlockIndex` con el mismo desempate,
+`IntervalIndex` que conserva el orden de entrada, y reutilización de los ítems del render.
+Resultados idénticos (equivalencia exacta con copia del algoritmo anterior, 3 semillas,
+solapes, bordes que se tocan, vacíos y empates de inicio).
+
+- Presupuesto ActivityDomain (un mes, ≈750 usos/día): 1671 ms antes (rojo, límite 60 ms) → 24–26 ms.
+- Arnés (100 sesiones, 150 tareas, 80 bloques, 7500 usos; ventana oculta; medianas síncronas):
+  Semana 134 → 32 ms; Semana ‹ 3253 → 43; Semana › 1916 → 35; Día 90 → 20; 3 días 60 → 16;
+  Claude abrir 93 → 19; Cierre del día 283 → 31. No mide compositor ni servicios reales.
+- swift-desktop: nueva OrganizerSwitchingChecks (mejor de 3, < 250 ms; tras las latencias para no
+  contaminarlas: con ella delante el primer «Cronómetro» subía a 367–411 ms).
+- Sol r1 (gpt-6.1-sol): APPROVE sin hallazgos; cambios posteriores solo en pruebas.
+- check.sh --quick rc0, 1393 checks, verification/runtime/20261109-151015-369626-f36b6d11.
+  Dos intentos previos fallaron solo por el tope «unit < 1 s» con load 27–57 (178/178 tests OK).
+- Sin build de producto, instalación, push ni escrituras reales.

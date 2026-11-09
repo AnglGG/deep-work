@@ -81,7 +81,7 @@ enum OrganizerPlan {
 
     static func items(_ reading: OrganizerReading, now: Date) -> [PlannerItem] {
         let tasks = Dictionary(reading.tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let iphone = reading.usage.filter { $0.device == .iphone }.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) }
+        let iphone = IntervalIndex(reading.usage.filter { $0.device == .iphone }.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) })
         var items: [PlannerItem] = [], blocks: [UsageBlock] = [], planKeys: [String: String] = [:]
         for event in reading.events where !event.allDay && !event.isSegment && !event.cancelled && !event.declined {
             let kind = reading.kinds[event.eventID] ?? "deep"
@@ -112,7 +112,7 @@ enum OrganizerPlan {
             guard let first = own.min(by: { $0.start < $1.start }), let last = own.max(by: { $0.end < $1.end }) else {
                 let phone = usage[items[index].id]?.iphone ?? 0
                 items[index].iPhoneMinutes = Int(phone / 60)
-                items[index].iPhone = clip(iphone, DateInterval(start: items[index].start, end: items[index].end))
+                items[index].iPhone = iphone.clip(DateInterval(start: items[index].start, end: items[index].end))
                 continue
             }
             let span = DateInterval(start: first.start, end: last.end)
@@ -121,12 +121,12 @@ enum OrganizerPlan {
             items[index].session = span
             items[index].realMinutes = Int((usage[items[index].id]?.real ?? 0) / 60)
             items[index].iPhoneMinutes = Int((usage[items[index].id]?.iphone ?? 0) / 60)
-            items[index].iPhone = clip(iphone, span)
+            items[index].iPhone = iphone.clip(span)
         }
         for session in sessions where session.blockID.map({ !blockIDs.contains($0) }) ?? true {
             let span = DateInterval(start: session.start, end: session.end)
             // Phone time counts only inside worked segments; pauses are not the session's.
-            let phone = clip(iphone, span), phoneSeconds = session.worked.flatMap { clip(iphone, $0) }.reduce(0) { $0 + $1.duration }
+            let phone = iphone.clip(span), phoneSeconds = session.worked.flatMap { iphone.clip($0) }.reduce(0) { $0 + $1.duration }
             let task = session.taskID.flatMap { tasks[$0] }
             items.append(PlannerItem(id: "session:" + session.id, kind: .session, title: task?.title ?? session.title,
                 start: session.start, end: session.end, depth: session.kind == "shallow" ? .shallow : .deep, session: span,
@@ -151,9 +151,33 @@ enum OrganizerPlan {
         intervals.compactMap { $0.intersection(with: range) }.filter { $0.duration > 0 }
     }
 
+    /// iPhone intervals sorted once per reading: each block or session clips only the intervals that reach its
+    /// range (a month has thousands), and gets them in the reading's order, as `clip` gives them.
+    struct IntervalIndex {
+        let intervals: [DateInterval]
+        /// Positions ordered by start; `reach[k]` is the latest end among the first k + 1.
+        let order: [Int]
+        let reach: [Date]
+        init(_ intervals: [DateInterval]) {
+            self.intervals = intervals
+            order = intervals.indices.sorted { intervals[$0].start != intervals[$1].start ? intervals[$0].start < intervals[$1].start : $0 < $1 }
+            var latest = Date.distantPast
+            reach = order.map { latest = max(latest, intervals[$0].end); return latest }
+        }
+        func clip(_ range: DateInterval) -> [DateInterval] {
+            var low = 0, high = order.count
+            while low < high { let middle = (low + high) / 2; if intervals[order[middle]].start < range.end { low = middle + 1 } else { high = middle } }
+            var hits: [Int] = []
+            var k = low - 1
+            while k >= 0, reach[k] > range.start { if intervals[order[k]].end > range.start { hits.append(order[k]) }; k -= 1 }
+            return OrganizerPlan.clip(hits.sorted().map { intervals[$0] }, range)
+        }
+    }
+
     /// «Semana · Repaso» figures of one period, from blocks, the session ledger, routines and usage totals.
-    static func figures(_ reading: OrganizerReading, range: DateInterval, now: Date, completed: Int) -> PlannerReview.Figures {
-        let items = self.items(reading, now: now).filter { $0.start >= range.start && $0.start < range.end }
+    /// `planned`: `items(reading, now:)` when the caller already has them.
+    static func figures(_ reading: OrganizerReading, range: DateInterval, now: Date, completed: Int, planned: [PlannerItem]? = nil) -> PlannerReview.Figures {
+        let items = (planned ?? self.items(reading, now: now)).filter { $0.start >= range.start && $0.start < range.end }
         let deepPlanned = items.filter { $0.kind == .block && $0.depth == .deep }.reduce(0) { $0 + Int($1.end.timeIntervalSince($1.start) / 60) }
         let real = items.filter { ($0.kind == .block || $0.kind == .session) && $0.depth == .deep }
         let totals = UsageTotals(intervals: reading.usage, range: range)
