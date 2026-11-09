@@ -6,6 +6,16 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
     public var seriesID = "", originalStart = "", lastModified = "", eventType = ""
     public var allDay = false, recurrent = false, editable = true, isOwn = true
     public var hasOtherAttendees = false, cancelled = false, declined = false
+    /// Google's event colour «1»–«11» (BloqueEditor); "" is the calendar's own colour.
+    public var colorID = ""
+    /// Guests as Google lists them; on a write, the guests to keep or invite.
+    public var attendees: [CalendarAttendee] = []
+    /// The Google Meet link; `addMeet` asks Google to create one on the next write.
+    public var meetURL = "", addMeet = false
+    /// The series' rule lines («RRULE:FREQ=WEEKLY;BYDAY=MO»), on every occurrence of a series; on a create, the new rule.
+    public var recurrence: [String] = []
+    /// Minutes before the start of its first popup reminder, when it has one.
+    public var reminderMinutes: Int?
     public init(eventID: String = "", calendarID: String, title: String, start: String, end: String) {
         self.eventID = eventID; self.calendarID = calendarID; self.title = title
         self.start = start; self.end = end
@@ -17,12 +27,25 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
         return String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\\/", with: "/")
     }
     public var ownedWithoutGuests: Bool { isOwn && editable && !hasOtherAttendees && !cancelled && !declined }
+    /// Own and writable, guests or not: what the organizer's blocks may change (Google sends the invitations).
+    public var ownedEditable: Bool { isOwn && editable && !cancelled && !declined }
     public var isSegment: Bool { url.hasPrefix("deepwork://session/") || notes.contains("deepwork-session:") }
     public var fingerprint: String {
         let fields = [start, end, title, notes, url, lastModified, String(ownedWithoutGuests), String(recurrent)]
         return String(decoding: try! JSONEncoder().encode(fields), as: UTF8.self)
     }
 }
+/// A guest of an event: Google's `attendees` entry.
+public struct CalendarAttendee: Codable, Equatable, Sendable {
+    public var email: String, name: String
+    /// «accepted», «declined», «tentative», «needsAction».
+    public var status: String
+    public var organizer: Bool, isSelf: Bool
+    public init(email: String, name: String = "", status: String = "needsAction", organizer: Bool = false, isSelf: Bool = false) {
+        self.email = email; self.name = name; self.status = status; self.organizer = organizer; self.isSelf = isSelf
+    }
+}
+
 public struct CalendarOption: Codable, Equatable, Sendable {
     public let id: String, title: String, source: String
     public let writable: Bool, isDefault: Bool

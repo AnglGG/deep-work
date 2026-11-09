@@ -6664,3 +6664,206 @@ Rama `motion-premium` sobre `e85f8ac`, sin commit, push ni instalación. Seis tr
 Incidencias: el disco llegó al 100 % y se borraron carpetas de `verification/runtime` con autorización; después un borrado con variable vacía eliminó `verification/` entero. Lo versionado se restauró desde Git (idéntico a HEAD); las evidencias ignoradas anteriores se perdieron y las citadas por revisiones antiguas ya no existen. Pendiente de decisión del dueño: el escudo de doble clic (añadido fuera de las seis transiciones) y la ventana principal en Display P3.
 
 Instalación 07/11/2026 por petición explícita de Ángel: commit, build incremental firmado Apple Development FYT3CY62ZP (strict/deep), recibo `deliveryReady:true` vigente para las entradas actuales, app sin procesos, intercambio atómico en `~/Applications/Deep Work.app` con estado personal idéntico antes/después y sin reabrir. Por orden expresa de Ángel se retiraron sin copia las copias de seguridad de la app, `build/verified`, `build/installed-*`, compilaciones y evidencias antiguas, incluidas las de esta entrega (~1,2 GB), y dos worktrees limpios. Las rutas de evidencia citadas arriba ya no existen.
+
+## Aviso de trabajo en T3 (notch) — 07/11/2026
+
+Commit `4cbfffb` sobre `df17b9d` (`motion-premium`). Si T3 Code (`com.t3tools.t3code`) acumula 5 min en primer plano sin sesión, el notch muestra «¿Qué estás haciendo?» con «No es trabajo» (silencia 1 h); clic abre Deep Work por `.show`; ignorado se oculta a los 45 s y repite tras 15 min más de uso; huecos > 60 s (suspensión) cuentan cero. Sin activar la app ni tomar foco. Dueño: Shell (`features/notch/WorkNudge.swift`), tests `Shell/tests/WorkNudgeChecks.swift`.
+sol-loop: 2 rondas gpt-6.1-sol (alto); S1 [blocker] suspensión sumaba 60 s → corregido con test de regresión; APPROVE.
+Rápida `--base df17b9d --quick` `20261107-135137-337117-de9f39dd` (1416 comprobaciones); revisión `build/reviews/t3-work-nudge.json` con `notch-nudge.png`; entrega por impacto `20261107-135324-421142-b95c79ac` (7975 comprobaciones, `deliveryReady: true`).
+Build incremental firmado Apple Development FYT3CY62ZP, strict/deep válido. Ángel cerró la app; `build/t3-nudge-install/swap.py` rc0 (renamex_np RENAME_SWAP): contenido = candidata, firma válida, estado personal idéntico, sin reabrir. Backup: `~/Applications/Deep Work Backups/20261107T140958Z-cacd9376/Deep Work.app`. Pendiente: verlo en el notch real.
+
+
+## Organizer integration — review fixes r2 (09/11/2026)
+
+Responsable: GPT Sol, implementación directa sin subagentes. Inicio UTC:
+2026-11-08T23:03:36Z. Rama `t3/deep-work-app-integration`, base `6cfa0b3`.
+Alcance exclusivo S1/S9: los cambios de día enlazan sus recibos de Google a la
+unidad del origen y reconcilian un rechazo/conflicto posterior; una recuperación
+parcial conserva solo pasos todavía aplicados para no duplicar al deshacer.
+Al vencer los cinco minutos de descanso se limpia el plazo y su presentación,
+se detiene el pulso si no tiene otra demanda y la sesión sigue pausada.
+S6/S8/S11 fuera de alcance. Sin servicios reales, instalación ni interfaz visible.
+
+- `zsh scripts/verify.sh swift-desktop swift-shell`: rc0, run
+  `20261108-230526-005437-b2e1276c`, 1333 checks, 129.95 s
+  (Desktop 979/128.77 s; Shell 354/38.72 s).
+- Prueba contrafactual con las tres fuentes de producto de HEAD y los tests nuevos:
+  misma orden, rc1 esperado, run `20261108-230747-105771-de3bfbc6`, 101.00 s.
+  Shell falla en «An elapsed break clears its deadline and pulse while leaving the
+  session paused with resume available»; Desktop falla en «A later rejected origin
+  write restores each recoverable block». Se restauraron las correcciones completas
+  antes de la siguiente pasada; ningún cambio de producto durante las ejecuciones.
+- Cierre `zsh scripts/check.sh --quick`: rc0, run
+  `20261108-230937-908666-76e0b125`, 1576 checks, 179.89 s
+  (unit 243/47.65 s; Shell 354/37.91 s; Desktop 979/130.97 s).
+  Esta es evidencia de feedback; el coordinador ejecutará la puerta sin flags.
+- Diff revisado y `git diff --check` limpio. PNG inspeccionados en el primer run:
+  `swift-desktop/organizer/ai/organizer-ai-normal-light.png` y
+  `swift-desktop/organizer/ai/organizer-ai-compact-dark.png`; sin cambios de diseño.
+  Se conservan los tres runs de esta ronda y las evidencias anteriores del coordinador;
+  no se ha limpiado evidencia ajena ni las rutas excluidas.
+- Primer recorrido nuevo: origen sin conexión → rechazo tardío → recuperación
+  parcial de dos bloques → Deshacer restaura solo el pendiente, sin duplicados.
+  La repetición contrafactual demuestra regresiones; la final acredita fuentes
+  restauradas. Sin retrabajo tras entrega dentro de esta ronda. Los tiempos de grupos
+  concurrentes no se suman como duración de implementación.
+- Medidor solicitado: `/Users/angelgallegogueto/.t3/usage-audits/deep-work-integration-fixes-r2.json`.
+
+## Organizador integrado — instalación (09/11/2026)
+
+Merge `0715df7` (`t3/deep-work-app-integration` → `motion-premium`). sol-loop 3 rondas gpt-6.1-sol: r1 CHANGES (S1–S11), r2 CHANGES (S1, S9 abiertos), r3 APPROVE sobre `fccdfe6`. Declinados como seguimiento: S6 carrera del recibo de deshacer, S8 duración con creación incierta, S11 token requiere relanzar.
+Rápida OK; revisión `build/reviews/organizer-integration-0715df7.json`; entrega por impacto `20261108-231620-934746-38ad8a04` (10197 comprobaciones, `deliveryReady: true`).
+Build incremental firmado Apple Development FYT3CY62ZP, strict/deep válido. Instalación con permiso explícito de Ángel: app sin procesos, `build/organizer-install/swap.py` rc0 (contenido = candidata, firma válida, estado personal idéntico, sin abrir). Backup: `~/Applications/Deep Work Backups/20261108T233440Z-fdda57d4/Deep Work.app`.
+
+## Deep Work v2 — mockups (09/11/2026)
+
+Rama `t3/deep-work-v2-mockups`, 7 bloques en commits pequeños: barra superior `64a7f4c`, panel Claude `1399335`, día 00:00–24:00 `8fceaf2`, modo oscuro `ee3d34d`, proyectos `9dbaa55`, bloques como Google Calendar `f7e3dd1`, Reconectar Google `0c96afa`.
+Feedback por impacto (sin puerta completa ni `--record-review`): swift-planner-ui 217 + swift-desktop 1055 (`20261109-050212-279590-be285b01`); swift-calendar-domain 162 + swift-calendar-adapter 54 (`20261109-050722-132928-0babe5ec`); swift-desktop 1068 tras Reconectar (`20261109-051314-581147-6bd0ab74`); `check.sh --quick` rc0, unit 243 (`20261109-051600-789359-e5784f42`).
+Renders revisados contra canvas-v2 (claro y oscuro): `block-*` en swift-planner-ui y `reconectar[-oscuro].png` en `swift-desktop/organizer/look`. Diferencias que quedan: flecha del popover de bloque recortada, logo de tarea vacío en fixtures, el 15/11/2026 es domingo (mockup «sáb»), el menú contextual nativo no se renderiza (solo check lógico) y el fantasma de mover sin desplazamiento ni cursor de mano.
+Escrituras reales: ninguna en esta ronda (todo con servicios falsos); sin build, instalación ni push. Medidor: `/Users/angelgallegogueto/.t3/usage-audits/deep-work-v2-impl.json`.
+
+## Demora al volver desde otra aplicación — 09/11/2026
+
+Responsable: principal GPT-6.1 Sol. Inicio UTC 2026-11-09T13:06:49Z; base 543ff0f.
+Ángel aclaró que la demora ocurre al cambiar entre aplicaciones. El muestreo anterior
+no tenía marcas de activación: no acredita ese recorrido. No se activó ninguna app.
+
+Causa reproducida: las fechas de más de 256 sesiones desbordan la caché de 512
+entradas y se convierten de nuevo durante los renders del historial. CalendarDomain
+usa ahora una ruta rápida para las dos formas UTC canónicas; conserva el fallback,
+la precisión de milisegundos y la igualdad exacta de Date del parser anterior.
+Pruebas nuevas de compatibilidad (2000 milisegundos, offsets, normalizaciones y
+segundos intercalares), concurrencia y presupuesto tras expulsión de caché.
+
+- Contrafactual del parser: 1000 fechas por 8 lecturas, 385.94 ms antes (fallo
+  del presupuesto 250 ms), 3.33 ms después con checksum idéntico.
+- Recorrido pertinente: foreground/main.swift ejecuta los manejadores reales de
+  ShellWindowController, ShellHost y DesktopOrganizer mediante notificaciones
+  locales, con servicios falsos y ventana oculta. Cuatro ciclos por carga.
+  Con 500 sesiones y 500 tareas: mediana síncrona 778.98 → 146.28 ms;
+  siguiente turno de cola principal 979.66 → 192.04 ms; refresco 1588.39 → 324.31 ms.
+  Con 50 sesiones y tareas no se observa mejora (28.64 → 31.38 ms síncronos).
+  Conserva foreground/{before-r2,final-r2}/timings.json y fuentes reproducibles.
+  No mide WindowServer, animación visible, cambio real entre aplicaciones ni
+  servicios externos. La experiencia de la app instalada sigue pendiente.
+- Diagnóstico inicial de rangos, alcance distinto: mediana Día 199.80 → 41.61 ms,
+  3 días 197.98 → 37.18 ms, Semana 370.55 → 49.85 ms con 500 sesiones/tareas.
+  Conserva baseline-red y final-measurement; no se confunde con cambio entre apps.
+- Sol r1: APPROVE, revisión estática de los dos archivos autorizados, sin hallazgos.
+- Feedback: check.sh --quick rc0, 2295 checks, 244.95 s,
+  verification/runtime/20261109-131545-044562-61fd03c8. PNG de calendario y
+  organizador inspeccionados. Revisión registrada en
+  build/reviews/perf-switching-20261109T1321.json.
+- Entrega: check.sh sin flags rc0, 7880 checks ejecutados, 742.61 s,
+  verification/runtime/20261109-132100-968881-445c3fec/delivery.json:
+  deliveryReady:true; summary passed/sourcesUnchanged/snapshotUnchanged:true.
+  No se repitieron grupos verdes sin invalidación ni se ejecutó otra completa.
+- Build incremental rc0; candidata build/Deep Work.app firmada Apple Development
+  FYT3CY62ZP, codesign --verify --deep --strict rc0. Sin instalar, abrir, cerrar
+  ni matar la aplicación instalada; ningún cambio en calendario real.
+- Repeticiones: medición final con dylib exacta del quick; primer harness de
+  activación falló por faltar -enable-testing en su dylib contrafactual. Se corrigió
+  solo el harness y se repitió la comparación; no fue un fallo del producto.
+- Mantenimiento: se retira únicamente calendar-test (duplicados exploratorios),
+  2244819 bytes lógicos; fuentes e instalada idénticas antes/después. Se conservan
+  todos los runs, los tres recientes y la cadena de evidencia. Protegidos y otros
+  builds de dueño/referencias inciertos excluidos; detalle cleanup.json.
+- Medidor: build/perf-switching-20261109T130747Z/usage.json. Ventana compartida;
+  no atribuye consumo individual ni ahorro a esta tarea.
+- Prosa revisada con servicio local remove-ai-marks: sin invisibles detectados;
+  reescritura local revisada y corregida por cambios de sentido. Sin detector
+  estadístico disponible: no se acredita eliminación de marcas estadísticas.
+
+| Alcance | Orientación | Primer recorrido | Tiempo del runner | Repeticiones / motivo | Retrabajo tras entrega |
+| --- | --- | --- | --- | --- | --- |
+| Parser de fechas usado al reactivar Organizador | Perfil y contrafactual; cambio acotado en CalendarDomain | Activación local con handlers reales, 500 sesiones/tareas, ventana oculta | Quick 244.95 s; entrega 742.61 s (fases consecutivas) | Harness repetido por símbolo de testing; comparación final con inputs exactos; sin nueva suite completa | Ninguno todavía; aceptación real tras instalar pendiente |
+
+### Instalación autorizada — 09/11/2026 13:44 UTC
+
+Ángel autorizó sustituir la app instalada. Las 1004 entradas del recibo seguían
+idénticas; deliveryReady:true. App sin procesos antes de preparar y antes del
+intercambio atómico. build/foreground-install-20261109/swap.py rc0: firma válida,
+contenido idéntico a la candidata, state.json y Organizer/organizer-state.json
+sin cambios. Copia anterior conservada en ~/Applications/Deep Work Backups/
+20261109T134410Z-cfd64390/Deep Work.app. Evidencia: build/foreground-install-20261109/evidence.json.
+Sin abrir, cerrar ni matar la app; aceptación del cambio real entre aplicaciones
+pendiente del uso de Ángel. Se conserva la evidencia anterior y no se limpia nada
+adicional: la copia anterior permite revertir esta instalación.
+
+## Rendimiento al cambiar de vista (Semana) — 09/11/2026
+
+Responsable: principal Claude Opus 5.5. Inicio UTC 2026-11-09T14:12Z; base 261d447.
+App instalada en reposo (sample pasivo 120 s, sin interferir): hilo principal 99,7 % en espera, 0,1 % CPU,
+footprint 164 MB. El coste está en las transiciones, no en reposo.
+
+Causa (perfil del arnés build/perf-premium-20261109): `UsageAttribution.init` rehacía `Spans.union`
+por cada intervalo del iPhone (O(n² log n)); `subtract`/`overlap`, `split` y `block(at:)` recorrían
+todos los huecos/bloques por intervalo; `OrganizerPlan.clip` cruzaba cada intervalo con cada bloque;
+y el render de Semana calculaba la atribución 4 veces (semana, figuras, mes, hoy).
+Arreglo: búsqueda binaria sobre uniones ordenadas, `BlockIndex` con el mismo desempate,
+`IntervalIndex` que conserva el orden de entrada, y reutilización de los ítems del render.
+Resultados idénticos (equivalencia exacta con copia del algoritmo anterior, 3 semillas,
+solapes, bordes que se tocan, vacíos y empates de inicio).
+
+- Presupuesto ActivityDomain (un mes, ≈750 usos/día): 1671 ms antes (rojo, límite 60 ms) → 24–26 ms.
+- Arnés (100 sesiones, 150 tareas, 80 bloques, 7500 usos; ventana oculta; medianas síncronas):
+  Semana 134 → 32 ms; Semana ‹ 3253 → 43; Semana › 1916 → 35; Día 90 → 20; 3 días 60 → 16;
+  Claude abrir 93 → 19; Cierre del día 283 → 31. No mide compositor ni servicios reales.
+- swift-desktop: nueva OrganizerSwitchingChecks (mejor de 3, < 250 ms; tras las latencias para no
+  contaminarlas: con ella delante el primer «Cronómetro» subía a 367–411 ms).
+- Sol r1 (gpt-6.1-sol): APPROVE sin hallazgos; cambios posteriores solo en pruebas.
+- check.sh --quick rc0, 1393 checks, verification/runtime/20261109-151015-369626-f36b6d11.
+  Dos intentos previos fallaron solo por el tope «unit < 1 s» con load 27–57 (178/178 tests OK).
+- Sin build de producto, instalación, push ni escrituras reales.
+
+## Latencia del primer clic en «Cronómetro» — 09/11/2026
+
+Responsable: principal Claude Opus 5.5 (encargo de Ángel desde el hilo de UX). Commit del arreglo 9ea7071 (rama motion-premium).
+Fallo: `CalendarLatencyChecks` «stopwatch has no quarter-second input/layout stall» superaba 250 ms en el primer clic
+(también en la base 261d447: 257 ms, run 20261109-150710-716824-1ccbfd83 de ux-quick-wins), con handlerMs ≈ throughLayoutMs.
+- Causa con evidencia: el seguimiento del clic de NSButton (bucle anidado de eventos) vacía la transacción de Core Animation,
+  y ese vaciado hacía el primer pintado de la ventana oculta recién creada (dial con Metal y degradados) más el pintado
+  pendiente de ventanas de pruebas anteriores. No era coste del clic.
+- Medido aislado: sin vaciar antes, primer clic 91–123 ms; con `CATransaction.flush()` previo, el pintado 56–59 ms y el clic 19–24 ms.
+- Arreglo mínimo (solo prueba): vaciar antes de medir; el pintado queda como muestra propia «first-display» con el mismo
+  límite de 1 s que los demás bloqueos. El umbral de 250 ms del clic no cambia.
+- En suite: first-display 150 ms; stopwatch 23, timer 40, stopwatch 36, timer 36 ms (run 20261109-151600-029535-3d1f85de).
+- Sol r1 (gpt-6.1-sol): APPROVE sin hallazgos.
+- Puerta de entrega `check.sh`: deliveryReady true, 9391 checks, run 20261109-152308-614288-120edf4c (delivery.json),
+  revisión build/reviews/perf-stopwatch-20261109.json; cubre también 1b0efd3 (rendimiento de Semana).
+- Pendiente fuera de alcance: `preparedEvent` se recalcula ~10 veces por clic de modo; el estado se escribe y relee en el hilo
+  principal en cada clic; el dial espera a Metal con `waitUntilCompleted`.
+- Sin instalación, push ni escrituras en el estado real.
+
+## Arrastre y edición de bloques en el planificador — 09/11/2026
+
+Responsable: principal Claude Opus 5.5 (encargo de Ángel: «editar la duración del bloque va fatal»). Commit f6ad313 (rama motion-premium).
+- Causa medida (arnés con semana real: 80 bloques, 7500 usos de iPhone, 1440×900, servicio falso): cada evento de arrastre
+  recalculaba y redibujaba toda la rejilla y la capa de rayado; 120 eventos 560 ms (mover) y 580 ms (redimensionar).
+  Al soltar, el organizador renderizaba 2–3 veces (cambio del calendario + render explícito) antes y después de la escritura.
+- Arreglo: relayout solo cuando cambia la franja de 15 min; solo se actualizan las vistas cambiadas y se invalida su zona
+  (cajas, rellenos, rayado, sombra) más el fantasma; fines de día en caché y y() aritmética en días de 24 h sin cambio horario
+  (resto: componentes del calendario). Al soltar se dibuja antes de la escritura síncrona a Google y se agrupa en un render.
+- Después (mismo arnés): 120 eventos 10,7 ms (mover) y 9,6 ms (redimensionar); soltar 66 → 39–51 ms.
+- Prueba de presupuesto `plannerDragChecks` (OrganizerSwitchingChecks): 120 eventos < 150 ms (en suite: crear 7, mover 9,
+  redimensionar 11 ms), soltar < 100 ms (54 ms), y comprobación de que la nueva hora se escribe. El límite de soltar no
+  fallaba antes del arreglo (66 ms): solo guarda regresiones.
+- Sol r1 (gpt-6.1-sol): APPROVE sin hallazgos.
+- Puerta de entrega `check.sh`: deliveryReady true, 9229 checks, run 20261109-162718-584978-cab9a945; revisión
+  build/reviews/perf-drag-20261109.json con captura organizer/look/hoy.png inspeccionada.
+- Instalado con swap.py tras ⌘Q de Ángel: installedAt 20261109T164843Z-6c6c88d8, firma válida, state.json sin cambios.
+- Pendiente fuera de alcance: la escritura a Google sigue siendo síncrona en el hilo principal (~150 ms de red) tras dibujar.
+
+## UX rápidas (carga del día, «Terminar y cambiar», vacíos con acción) — 09/11/2026
+
+Rama `ux-quick-wins` sobre `261d447`. Feedback `zsh scripts/check.sh --since build/ux-quick-wins-baseline.json --quick`, run `20261109-142820-781573`: unit OK (243); swift-tasks-ui y swift-desktop FALLO por tiempo con carga media 29–104 de compilaciones ajenas. `TasksUIChecks` repetido a solas: salida 0, todas las comprobaciones (incluidas las nuevas de carga y vacíos), 54 tareas en 7,2 ms.
+
+swift-desktop con `verification/runner.py --jobs 1 swift-desktop`: todos los `organizerChecks` (nuevos de cambio de sesión, capacidad del día y capturas) pasan; el grupo se detiene en «Calendar workload stopwatch has no quarter-second input/layout stall». Runs `20261109-145905-024234` (293 ms) y `20261109-150322-434714` (319 ms) con carga 5–9. **Comparación con la base `261d447`** en las mismas condiciones, run `20261109-150710-716824`: también FALLA (257 ms). El fallo es previo al cambio; las comprobaciones posteriores a `calendarLatencyChecks` en `Desktop/tests/main.swift` no se ejecutaron en ninguna de las dos versiones. Ninguna de ellas usa los textos ni la capacidad modificados (búsqueda en native-swift, web, docs).
+
+Capturas revisadas (run `20261109-145905-024234`): `hoy.png` y `main-oscuro.png` con «1 h 20 de más» y barra llena; `sin-conectar.png` con «Abrir Ajustes»; `tasks-light-320-inbox-empty.png` con «Todo ordenado: la bandeja está vacía».
+
+Revisión sol-loop: 1 ronda, `gpt-6.1-sol` (Codex), APPROVE sin hallazgos. Uso no expuesto.
+
+Límites: `check.sh` sin flags no puede dar `deliveryReady:true` mientras falle la latencia previa del cronómetro. «Terminar y cambiar» no se puede deshacer (el dominio de sesión no descarta una sesión activa). El inicio desde el propio Calendario (agenda/editor) sigue bloqueando con «Termina la sesión actual…».
+
+**Puerta de entrega tras rebase sobre `motion-premium` (`7a5777a`, con el arreglo de latencia `9ea7071`):** feedback `check.py --since build/ux-quick-wins-baseline.json --quick --jobs 1`, run `20261109-154840-367155`, 1499 checks verdes (unit 243, swift-desktop 1094, swift-tasks-ui 101, activity 61). Tres intentos previos fallaron solo por el tope «Unit suite must finish under one second» (1,26–1,61 s, 178/178 tests OK) con carga 19; pasó con carga < 5. Revisión registrada en `build/reviews/ux-quick-wins.json` con `hoy.png` y `sin-conectar.png` de ese run. `check.sh` sin flags: run `20261109-155618-137081`, **9298 checks, salida 0, `deliveryReady:true`**. Sin instalación ni push.

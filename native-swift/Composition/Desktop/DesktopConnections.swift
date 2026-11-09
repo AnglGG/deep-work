@@ -23,7 +23,7 @@ extension DesktopApplication {
                   runtime.calendar.nextConflict(minutes: plan.minutes, excluding: event) != nil else { return false }
             shell.navigate(.calendar); calendar.requestStart(event, minutes: plan.minutes, objective: objective); return true
         }
-        calendar.onStarted = { [weak self] in self?.shell.navigate(.session) }
+        calendar.onStarted = { [weak self] in if self?.organizer == nil { self?.shell.navigate(.session) } }
         session.onPreparedObjective = { [weak runtime] in runtime?.calendar.preparedObjective($0) ?? $0 }
         session.onPreparedKindChange = { [weak runtime] kind in
             guard let calendar = runtime?.calendar, let event = calendar.preparedEvent else { return }
@@ -38,7 +38,8 @@ extension DesktopApplication {
         runtime.onChange = { [weak self] in self?.refresh() }
         runtime.onError = { [weak self] in self?.calendar.reportError($0) }
         runtime.commands.sound = { [weak self] intent in
-            guard let self else { return }
+            // No Música in the single-screen organizer: sessions never start or stop sound there.
+            guard let self, organizer == nil else { return }
             let active = runtime.sessions.snapshot().active
             sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
             do { try sound.handle(intent) } catch { sound.report(error) }
@@ -62,7 +63,11 @@ extension DesktopApplication {
         sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
         shell.refresh()
         if shell.destination == .history { history.refresh() }
-        if shell.destination == .calendar { calendar.render() }
+        if shell.destination == .calendar { renderCalendar() }
+        organizer?.sessionChanged()
+    }
+    func renderCalendar() {
+        if let organizer { if calendar.isEditing { calendar.render() }; organizer.render() } else { calendar.render() }
     }
     func confirmSoundSession() {
         let active = runtime.sessions.snapshot().active
@@ -83,7 +88,7 @@ extension DesktopApplication {
         shell.audioNeedsPulse = value.playback.playing || value.playback.loading
     }
     func refreshCalendar() {
-        if shell.destination == .calendar { calendar.render() }
+        if shell.destination == .calendar { renderCalendar() }
         sessionContext.refresh()
         let controller = runtime.calendar
         if let event = controller.preparedEvent, !controller.isSessionActive {

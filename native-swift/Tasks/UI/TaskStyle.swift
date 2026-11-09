@@ -1,0 +1,161 @@
+import AppKit
+
+/// The only place with colour values in this module (tests reject literals elsewhere): the shared light/dark tokens
+/// (tokens.css), resolved by the appearance each view draws in. The origin dots are the one coloured signal and always
+/// sit next to the origin's name.
+final class TaskStyle {
+    init() {}
+
+    static func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor { Theme.rgb(hex, alpha) }
+    var foreground: NSColor { Theme.text }
+    var background: NSColor { Theme.surface }
+    /// Text and checks on a `foreground` fill.
+    var onForeground: NSColor { Theme.onPrimary }
+    /// A field or an open checkbox.
+    var field: NSColor { Theme.control }
+    /// The selected tab.
+    var pillBackground: NSColor { Theme.segOn }
+    var muted: NSColor { Theme.text2 }
+    /// The column's right border.
+    var line: NSColor { Theme.line }
+    /// The capacity track.
+    var track: NSColor { Theme.hair }
+    /// The tabs' tray.
+    var tray: NSColor { Theme.sunken }
+    /// A hovered or selected row.
+    var soft: NSColor { Theme.hover }
+    /// The task being worked on now, and its «EN CURSO».
+    var activeBackground: NSColor { Theme.activeBackground }
+    var active: NSColor { Theme.accent }
+    var postponed: NSColor { Theme.warnText }
+    var alertBackground: NSColor { Theme.warnBackground }
+    var alertBorder: NSColor { Theme.warnLine }
+    /// The checkbox's border (a native checkbox's grey).
+    var control: NSColor { Theme.color(0x767676, 0x8A8A85) }
+    var danger: NSColor { Theme.error }
+    var shadow: NSColor { Theme.color(0x000000, 0x000000, alpha: 0.08, darkAlpha: 0.3) }
+
+    func origin(_ origin: TaskOrigin) -> NSColor {
+        switch origin {
+        case .todoist: return Theme.color(0xDB4C3F, 0xE5675B)
+        case let .notion(workspace, _):
+            if TaskText.isPersonal(workspace) { return Theme.color(0x37352F, 0xCFCFCB) }
+            if workspace.lowercased() == "budgy" { return Theme.ok }
+            return Theme.color(0x1F77B4, 0x5AA5E0)
+        }
+    }
+
+    func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont { NSFont.systemFont(ofSize: size, weight: weight) }
+    func digits(_ size: CGFloat) -> NSFont { NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular) }
+
+    func attributes(_ font: NSFont, _ color: NSColor, alignment: NSTextAlignment = .left) -> [NSAttributedString.Key: Any] {
+        let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail; paragraph.alignment = alignment
+        return [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+    }
+    func width(_ text: String, _ font: NSFont) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
+    /// One line of text vertically centred in a CSS line box (`top`, `height`), cut with «…».
+    func line(_ text: String, x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
+        let natural = font.ascender - font.descender + font.leading
+        draw(text, in: NSRect(x: x, y: top + (height - natural) / 2, width: max(0, width), height: natural + 1), font: font, color: color, alignment: alignment)
+    }
+    /// The selected tab: `--seg-on`, radius 6, `box-shadow: 0 1px 2px rgba(0,0,0,.08)`.
+    func pill(_ rect: NSRect, radius: CGFloat = 6) {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow(); shadow.shadowOffset = NSSize(width: 0, height: -1); shadow.shadowBlurRadius = 2; shadow.shadowColor = self.shadow; shadow.set()
+        pillBackground.setFill(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+    func draw(_ text: String, in rect: NSRect, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
+        (text as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                attributes: attributes(font, color, alignment: alignment))
+    }
+
+    static func luminance(_ color: NSColor) -> CGFloat {
+        let c = color.usingColorSpace(.sRGB)!
+        func channel(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * channel(c.redComponent) + 0.7152 * channel(c.greenComponent) + 0.0722 * channel(c.blueComponent)
+    }
+    static func contrast(_ a: NSColor, _ b: NSColor) -> CGFloat {
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+}
+
+/// Borderless button drawn with the column's tokens. Kinds keep the drawing in one place.
+final class TaskButton: NSButton {
+    enum Kind { case checkbox(done: Bool, small: Bool), play, text(prominent: Bool), tab(selected: Bool), filled, quiet, link }
+    var kind: Kind { didSet { needsDisplay = true; syncAccessibility() } }
+    var style: TaskStyle
+    var handler: () -> Void
+    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+
+    init(_ kind: Kind, title: String = "", label: String, style: TaskStyle, action: @escaping () -> Void) {
+        self.kind = kind; self.style = style; handler = action
+        super.init(frame: .zero)
+        self.title = title; isBordered = false; focusRingType = .none; target = self; self.action = #selector(invoke)
+        setAccessibilityLabel(label); syncAccessibility()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc func invoke() { handler() }
+    override var title: String { didSet { needsDisplay = true } }
+
+    private func syncAccessibility() {
+        switch kind {
+        case let .checkbox(done, _): setAccessibilityRole(.checkBox); setAccessibilityValue(done ? 1 : 0)
+        case let .tab(selected): setAccessibilityRole(.radioButton); setAccessibilityValue(selected ? 1 : 0)
+        default: setAccessibilityRole(.button)
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let focused = window?.firstResponder === self
+        switch kind {
+        case let .checkbox(done, small):
+            // A native checkbox with `accent-color: #18181A`: 15 px (16 for subtasks), radius 3.
+            let size: CGFloat = small ? 16 : 15
+            let box = NSRect(x: ((bounds.width - size) / 2).rounded(), y: ((bounds.height - size) / 2).rounded(), width: size, height: size)
+            if done {
+                style.foreground.setFill(); NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3).fill()
+                let check = NSBezierPath(); check.lineWidth = 1.8; check.lineCapStyle = .round; check.lineJoinStyle = .round
+                check.move(to: NSPoint(x: box.minX + size * 0.24, y: box.minY + size * 0.52))
+                check.line(to: NSPoint(x: box.minX + size * 0.42, y: box.minY + size * 0.70))
+                check.line(to: NSPoint(x: box.minX + size * 0.77, y: box.minY + size * 0.31))
+                style.onForeground.setStroke(); check.stroke()
+            } else {
+                let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 2.5, yRadius: 2.5)
+                (isHighlighted ? style.soft : style.field).setFill(); path.fill()
+                path.lineWidth = 1; style.control.setStroke(); path.stroke()
+            }
+        case .play:
+            style.foreground.setFill(); NSBezierPath(ovalIn: bounds).fill()
+            let font = style.font(10), text = "▶" as NSString, size = text.size(withAttributes: [.font: font])
+            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2 + 1, y: (bounds.height - size.height) / 2), withAttributes: [.font: font, .foregroundColor: style.onForeground])
+        case let .text(prominent):
+            let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+            if isHighlighted { style.soft.setFill(); shape.fill() }
+            if prominent { style.control.setStroke(); shape.lineWidth = 1; shape.stroke() }
+            style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(11, .medium),
+                       color: prominent ? style.foreground : style.muted, alignment: .center)
+        case let .tab(selected):
+            // The white pill and its shadow (which overflows the button) are drawn by the tray.
+            style.line(title, x: 4, top: 0, width: bounds.width - 8, height: bounds.height, font: style.font(12, selected ? .semibold : .regular),
+                       color: selected ? style.foreground : style.muted, alignment: .center)
+        case .filled:
+            style.foreground.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+            style.line(title, x: 10, top: 0, width: bounds.width - 20, height: bounds.height, font: style.font(12, .semibold), color: style.onForeground)
+        case .link:
+            // «Ver todos»: 12 px, text colour, underlined.
+            let attributes: [NSAttributedString.Key: Any] = [.font: style.font(12), .foregroundColor: style.foreground,
+                                                             .underlineStyle: NSUnderlineStyle.single.rawValue]
+            (title as NSString).draw(at: NSPoint(x: 0, y: 0), withAttributes: attributes)
+        case .quiet:
+            if isHighlighted { style.soft.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
+            style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(12), color: style.muted)
+        }
+        if focused {
+            style.active.setStroke()
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: min(bounds.height / 2, 7), yRadius: min(bounds.height / 2, 7))
+            ring.lineWidth = 1.5; ring.stroke()
+        }
+    }
+}

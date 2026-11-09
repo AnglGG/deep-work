@@ -9,6 +9,8 @@ public final class EventKitCalendarService: CalendarService {
     var pending: DispatchWorkItem?
     public var onChange: (CalendarChange) -> Void = { _ in }
     public var permission: CalendarPermission { authorization() }
+    /// Set by the Google factory: access is an OAuth sign-in that can expire («Reconectar Google»).
+    public var signsIn = false
     public init() {
         authorization = Self.systemPermission
         request = { completion in

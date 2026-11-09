@@ -6,6 +6,8 @@ final class ShellButton: NSButton {
     var capsule = false
     var dark = false
     var music = false
+    /// The toast's action: underlined white text, no capsule.
+    var plain = false
     /// Navigation buttons leave the selected capsule to ShellSelection so it can travel between them.
     var drawsSelection = true
     init(_ title: String, invoke: @escaping () -> Void) {
@@ -17,6 +19,13 @@ final class ShellButton: NSButton {
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     @objc func clicked() { invoke() }
     override func draw(_ dirtyRect: NSRect) {
+        if plain {
+            let p = NSMutableParagraphStyle(); p.alignment = .center
+            let text = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+                .foregroundColor: NSColor.white, .underlineStyle: NSUnderlineStyle.single.rawValue, .paragraphStyle: p])
+            text.draw(in: NSRect(x: 0, y: (bounds.height - 15) / 2, width: bounds.width, height: 16))
+            return
+        }
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         if (selected && drawsSelection) || capsule {
             NSGradient(starting: ShellStyle.gray(dark ? 0.188 : 1), ending: ShellStyle.gray(dark ? 0.141 : 0.94))!.draw(in: path, angle: 90)

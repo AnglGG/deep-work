@@ -1,0 +1,111 @@
+import AppKit
+
+/// BloqueGestos 3: the new block takes its title in place («↵ crear · ⌘↵ más opciones · esc cancelar»), and
+/// BloqueGestos 1: the dashed ghost where a moving block was.
+extension PlannerGrid: NSTextFieldDelegate {
+    func setUpDraft() {
+        draftField.isBordered = false; draftField.drawsBackground = false; draftField.focusRingType = .none
+        draftField.font = PlannerText.titleFont; draftField.textColor = palette.foreground
+        draftField.placeholderString = "Título"; draftField.delegate = self; draftField.isHidden = true
+        draftField.cell?.isScrollable = true; draftField.cell?.wraps = false
+        draftField.setAccessibilityLabel("Título del bloque nuevo")
+        draftHint.isHidden = true
+        addSubview(draftField); addSubview(draftHint)
+    }
+    func draftRect(day: Int, _ start: Date, _ end: Date) -> NSRect {
+        geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)
+    }
+    func layoutDraft() {
+        guard let draft, let day = geometry.dayIndex(draft.start) else { draftField.isHidden = true; draftHint.isHidden = true; return }
+        let rect = draftRect(day: day, draft.start, draft.end)
+        draftField.isHidden = false; draftHint.isHidden = false
+        draftField.textColor = palette.foreground
+        draftField.frame = NSRect(x: rect.minX + 7, y: rect.minY + 4, width: rect.width - 14, height: PlannerText.titleLine + 2)
+        let size = draftHint.fittingSize
+        draftHint.frame = NSRect(x: rect.minX, y: min(rect.maxY + 7, bounds.maxY - size.height - 2), width: size.width, height: size.height)
+        draftHint.needsDisplay = true
+    }
+    /// A dragged or double-clicked slot waits for its title; nothing is written yet.
+    func beginDraft(_ start: Date, _ end: Date) {
+        draft = (start, end); draftField.stringValue = ""
+        layoutDraft(); needsDisplay = true
+        window?.makeFirstResponder(draftField)
+    }
+    func endDraft() {
+        draft = nil; draftField.isHidden = true; draftHint.isHidden = true; needsDisplay = true
+        if window?.firstResponder === draftField.currentEditor() { window?.makeFirstResponder(self) }
+    }
+    /// ↵ creates it with the typed title (empty: nothing); ⌘↵ opens the full editor with it.
+    func commitDraft(more: Bool) {
+        guard let draft else { return }
+        let title = draftField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        endDraft()
+        if !title.isEmpty || more { onCreateBlock(draft.start, draft.end, title, more) }
+    }
+    /// The title typed so far (checks and renders).
+    var draftTitle: String {
+        get { draftField.stringValue }
+        set {
+            draftField.stringValue = newValue; needsDisplay = true
+            draftField.currentEditor()?.selectedRange = NSRange(location: (newValue as NSString).length, length: 0)
+        }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            commitDraft(more: NSApp.currentEvent?.modifierFlags.contains(.command) == true); return true
+        case #selector(NSResponder.cancelOperation(_:)): endDraft(); return true
+        default: return false
+        }
+    }
+
+    func drawTitledDraft(_ rect: NSRect) {
+        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), xRadius: 7.25, yRadius: 7.25); path.lineWidth = 1.5
+        Theme.activeBackground.setFill(); path.fill(); palette.active.setStroke(); path.stroke()
+        guard let draft else { return }
+        let text = PlannerText.clock(draft.start, state.calendar) + " – " + PlannerText.clock(draft.end, state.calendar)
+        PlannerText.draw(text, x: rect.minX + 9, top: rect.minY + 5 + PlannerText.titleLine + 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
+    }
+    /// The block's old place while it moves: dashed outline and its title at low contrast.
+    func drawGhost(_ frame: NSRect, title: String) {
+        let path = NSBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: 7.5, yRadius: 7.5)
+        path.setLineDash([4.5, 3], count: 2, phase: 0); palette.border.setStroke(); path.stroke()
+        let line = PlannerText.ellipsized(title, width: frame.width - 18, font: PlannerText.titleFont)
+        PlannerText.draw(line, x: frame.minX + 9, top: frame.minY + 6, height: PlannerText.titleLine, font: PlannerText.titleFont, color: palette.muted.withAlphaComponent(0.6))
+    }
+}
+
+/// «↵ crear · ⌘↵ más opciones · esc cancelar» under the draft, on the pop background.
+final class PlannerDraftHint: NSView {
+    static let text = "↵ crear · ⌘↵ más opciones · esc cancelar"
+    override var isFlipped: Bool { true }
+    override var fittingSize: NSSize { NSSize(width: ceil(PlannerText.width(Self.text, PlannerText.labelFont)) + 16 + 8, height: 20 + 8) }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        let box = NSRect(x: 0, y: 0, width: bounds.width - 8, height: 20)
+        Theme.drawPopover(NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6), blur: 12, offset: 3)
+        PlannerText.draw(Self.text, x: 8, top: 3, height: 14, font: PlannerText.labelFont, color: Theme.text2)
+    }
+}
+
+/// A context-menu entry that runs a closure, with its shortcut shown on the right.
+final class PlannerMenuItem: NSMenuItem {
+    let run: () -> Void
+    init(_ title: String, key: String, modifiers: NSEvent.ModifierFlags, run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(invoke), keyEquivalent: key)
+        keyEquivalentModifierMask = modifiers; target = self
+    }
+    required init(coder: NSCoder) { fatalError() }
+    @objc func invoke() { run() }
+    /// The colour dot of «Color ▸» (dashed ring for the calendar's own colour).
+    static func swatch(_ color: NSColor, dashed: Bool) -> NSImage {
+        NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+            let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+            if dashed { circle.setLineDash([2, 1.5], count: 2, phase: 0); circle.lineWidth = 1.2; color.setStroke(); circle.stroke() }
+            else { color.setFill(); circle.fill() }
+            return true
+        }
+    }
+}

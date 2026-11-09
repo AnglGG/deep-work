@@ -1,0 +1,345 @@
+import Foundation
+
+// Plain inputs the composition gathers from Tasks, Calendar, Activity and History.
+// Some carry data that must never reach the AI (task notes, window titles): the builders drop it.
+
+public struct AssistantTask: Equatable, Sendable {
+    public var id: String, title: String, project: String, source: String
+    /// Day in the origin (yyyy-MM-dd); nil means the task is in the inbox.
+    public var day: String?
+    public var due: String?
+    public var estimateMinutes: Int?
+    public var done: Bool
+    public var postponedCount: Int
+    public var notes: String
+    public init(id: String, title: String, project: String, source: String, day: String?, due: String? = nil,
+                estimateMinutes: Int? = nil, done: Bool = false, postponedCount: Int = 0, notes: String = "") {
+        self.id = id; self.title = title; self.project = project; self.source = source; self.day = day
+        self.due = due; self.estimateMinutes = estimateMinutes; self.done = done
+        self.postponedCount = postponedCount; self.notes = notes
+    }
+}
+
+public struct AssistantBlock: Equatable, Sendable {
+    public var id: String, taskID: String?, title: String, start: Date, end: Date
+    public var deep: Bool
+    /// Created by Deep Work (only those can be moved or removed by a proposal).
+    public var own: Bool
+    public var realMinutes: Int, iphoneMinutes: Int
+    public init(id: String, taskID: String?, title: String, start: Date, end: Date, deep: Bool, own: Bool,
+                realMinutes: Int = 0, iphoneMinutes: Int = 0) {
+        self.id = id; self.taskID = taskID; self.title = title; self.start = start; self.end = end
+        self.deep = deep; self.own = own; self.realMinutes = realMinutes; self.iphoneMinutes = iphoneMinutes
+    }
+}
+
+/// A calendar event or a routine occurrence: never changed by a proposal.
+public struct AssistantSlot: Equatable, Sendable {
+    public var id: String, title: String, start: Date, end: Date
+    public init(id: String, title: String, start: Date, end: Date) {
+        self.id = id; self.title = title; self.start = start; self.end = end
+    }
+}
+
+public struct AssistantAppInterval: Equatable, Sendable {
+    public enum Device: String, Codable, Sendable { case mac, iphone }
+    public var device: Device, app: String, start: Date, end: Date
+    public var windowTitle: String?
+    public init(device: Device, app: String, start: Date, end: Date, windowTitle: String? = nil) {
+        self.device = device; self.app = app; self.start = start; self.end = end; self.windowTitle = windowTitle
+    }
+}
+
+public struct AssistantHourMinutes: Codable, Equatable, Sendable {
+    public var hour: Int, minutes: Int
+    public init(hour: Int, minutes: Int) { self.hour = hour; self.minutes = minutes }
+}
+
+public struct AssistantPeriod: Equatable, Sendable {
+    public var label: String, start: Date, end: Date
+    public var deepPlannedMinutes: Int, deepRealMinutes: Int, shallowRealMinutes: Int
+    public var tasksDone: Int, iphoneMinutes: Int
+    public var projectMinutes: [String: Int]
+    public var iphoneByHour: [AssistantHourMinutes]
+    public init(label: String, start: Date, end: Date, deepPlannedMinutes: Int, deepRealMinutes: Int,
+                shallowRealMinutes: Int, tasksDone: Int, iphoneMinutes: Int, projectMinutes: [String: Int],
+                iphoneByHour: [AssistantHourMinutes]) {
+        self.label = label; self.start = start; self.end = end; self.deepPlannedMinutes = deepPlannedMinutes
+        self.deepRealMinutes = deepRealMinutes; self.shallowRealMinutes = shallowRealMinutes
+        self.tasksDone = tasksDone; self.iphoneMinutes = iphoneMinutes; self.projectMinutes = projectMinutes
+        self.iphoneByHour = iphoneByHour
+    }
+}
+
+/// A note Ángel keeps for planning (the Organizador's instructions, a scope's ACTIVE.md): plain text from a file he chose.
+public struct AssistantNote: Equatable, Sendable {
+    public var scope: String, text: String
+    public init(scope: String, text: String) { self.scope = scope; self.text = text }
+}
+
+/// A meeting summary (Notion «Reuniones»): its title, its day (yyyy-MM-dd) and the summary as plain text.
+public struct AssistantMeeting: Equatable, Sendable {
+    public var title: String, day: String, text: String
+    public init(title: String, day: String, text: String) { self.title = title; self.day = day; self.text = text }
+}
+
+public struct AssistantInput: Sendable {
+    public var now: Date
+    public var timeZone: TimeZone
+    public var tasks: [AssistantTask] = []
+    public var blocks: [AssistantBlock] = []
+    public var events: [AssistantSlot] = []
+    public var routines: [AssistantSlot] = []
+    /// Deep real minutes per hour of day over the last 3 weeks (totals, no apps).
+    public var deepRealByHour: [AssistantHourMinutes] = []
+    public var appIntervals: [AssistantAppInterval] = []
+    public var freeSlots: [DateInterval] = []
+    /// The current week or month first, then the previous ones.
+    public var periods: [AssistantPeriod] = []
+    /// Only the free chat receives these.
+    public var notes: [AssistantNote] = []
+    public var meetings: [AssistantMeeting] = []
+    public init(now: Date, timeZone: TimeZone = .current) { self.now = now; self.timeZone = timeZone }
+}
+
+/// Exactly what one flow sends to the AI, per «Qué recibe la IA» in docs/ORGANIZER-VERIFICATION.md.
+/// Absent sections are omitted from the JSON.
+public struct AssistantContext: Encodable, Equatable, Sendable {
+    public struct PlannedTask: Encodable, Equatable, Sendable {
+        public let id: String, title: String, project: String, source: String
+        public let day: String?, due: String?, estimateMinutes: Int?, overdue: Bool
+    }
+    public struct InboxTask: Encodable, Equatable, Sendable {
+        public let id: String, title: String, project: String, source: String, postponedCount: Int
+    }
+    /// A task already done that Deep Work still knows (it can be reopened).
+    public struct DoneTask: Encodable, Equatable, Sendable {
+        public let id: String, title: String, project: String, source: String
+    }
+    /// How many done tasks the free chat receives.
+    public static let doneCount = 30
+    public struct Block: Encodable, Equatable, Sendable {
+        public let id: String, taskID: String?, title: String, start: String, end: String, kind: String, own: Bool
+        public let realMinutes: Int?, iphoneMinutes: Int?
+    }
+    public struct Slot: Encodable, Equatable, Sendable {
+        public let id: String, title: String, start: String, end: String
+    }
+    public struct Interval: Encodable, Equatable, Sendable { public let start: String, end: String }
+    public struct AppUse: Encodable, Equatable, Sendable {
+        public let device: AssistantAppInterval.Device, app: String, start: String, end: String
+    }
+    public struct Note: Encodable, Equatable, Sendable { public let scope: String, text: String }
+    public struct Meeting: Encodable, Equatable, Sendable { public let title: String, day: String, text: String }
+    /// Caps that keep one turn small: a note keeps its start (the newest entries come first), a meeting its start.
+    public static let noteLimit = 20_000, meetingLimit = 6_000, meetingCount = 10, meetingDays = 14
+
+    public struct Period: Encodable, Equatable, Sendable {
+        public let label: String, start: String, end: String
+        public let deepPlannedMinutes: Int, deepRealMinutes: Int, shallowRealMinutes: Int
+        public let tasksDone: Int, iphoneMinutes: Int
+        public let projectMinutes: [String: Int], iphoneByHour: [AssistantHourMinutes]
+    }
+
+    public let flow: AssistantFlow
+    public private(set) var day: String?
+    public private(set) var tasks: [PlannedTask]?
+    public private(set) var inbox: [InboxTask]?
+    public private(set) var done: [DoneTask]?
+    public private(set) var blocks: [Block]?
+    public private(set) var events: [Slot]?
+    public private(set) var routines: [Slot]?
+    public private(set) var deepRealByHour: [AssistantHourMinutes]?
+    public private(set) var appIntervals: [AppUse]?
+    public private(set) var freeSlots: [Interval]?
+    public private(set) var periods: [Period]?
+    public private(set) var notes: [Note]?
+    public private(set) var meetings: [Meeting]?
+    /// Where a proposed time can be checked against everything it could overlap (not sent to the AI): the target
+    /// day for planning flows, the received free slots for the inbox, nothing for the others.
+    private(set) var coverage: [DateInterval] = []
+    /// When the context was built (not sent): blocks that already started are never freed by a change of day.
+    private(set) var now: Date = .distantPast
+
+    /// `period` is the span a history question asks about; other flows ignore it.
+    public init(flow: AssistantFlow, input: AssistantInput, period: DateInterval? = nil) {
+        self.flow = flow
+        now = input.now
+        let build = ContextBuilder(input: input)
+        switch flow {
+        case .organizeTomorrow, .replan:
+            let range = build.dayRange(offset: flow == .replan ? 0 : 1), target = build.dayString(range.start)
+            day = target
+            tasks = build.tasks(upTo: target)
+            blocks = build.blocks(in: range, real: false)
+            events = build.slots(input.events, in: range)
+            routines = build.slots(input.routines, in: range)
+            deepRealByHour = input.deepRealByHour
+            coverage = [range]
+        case .closeDay:
+            let range = build.dayRange(offset: 0)
+            day = build.today
+            tasks = build.tasks(upTo: build.today)
+            blocks = build.blocks(in: range, real: true)
+            appIntervals = build.appIntervals(in: range)
+        case .inbox:
+            inbox = input.tasks.filter { $0.day == nil && !$0.done }.map {
+                InboxTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source,
+                          postponedCount: $0.postponedCount)
+            }
+            let free = build.freeSlotsThisWeek()
+            freeSlots = free.map { AssistantContext.Interval(start: build.format.string(from: $0.start),
+                                                             end: build.format.string(from: $0.end)) }
+            coverage = free
+        case .review:
+            periods = input.periods.prefix(4).map(build.period)
+        case .question:
+            periods = input.periods.filter { value in
+                period.map { value.start >= $0.start && value.end <= $0.end } ?? false
+            }.map(build.period)
+        case .chat:
+            // Today to a week ahead (tasks, blocks with what was done, events, routines, free slots), today's app
+            // use and the last weeks' totals.
+            let range = DateInterval(start: build.dayRange(offset: 0).start, end: build.dayRange(offset: 7).end)
+            day = build.today
+            tasks = build.tasks(upTo: build.dayString(build.dayRange(offset: 7).start))
+            inbox = input.tasks.filter { $0.day == nil && $0.due == nil && !$0.done }.map {
+                InboxTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source,
+                          postponedCount: $0.postponedCount)
+            }
+            done = input.tasks.filter(\.done).prefix(AssistantContext.doneCount).map {
+                DoneTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source)
+            }
+            blocks = build.blocks(in: range, real: true)
+            events = build.slots(input.events, in: range)
+            routines = build.slots(input.routines, in: range)
+            deepRealByHour = input.deepRealByHour
+            appIntervals = build.appIntervals(in: build.dayRange(offset: 0))
+            let free = build.freeSlotsThisWeek()
+            freeSlots = free.map { AssistantContext.Interval(start: build.format.string(from: $0.start),
+                                                             end: build.format.string(from: $0.end)) }
+            periods = input.periods.prefix(5).map(build.period)
+            notes = build.notes()
+            meetings = build.meetings()
+            coverage = [range]
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case flow, day, tasks, inbox, done, blocks, events, routines, deepRealByHour, appIntervals, freeSlots, periods, notes, meetings
+    }
+
+    public func json() -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(self) else { return "{}" }
+        return String(bytes: data, encoding: .utf8) ?? "{}"
+    }
+
+    // Ids and intervals a proposal may refer to.
+    var taskIDs: Set<String> { Set((tasks ?? []).map(\.id) + (inbox ?? []).map(\.id) + (done ?? []).map(\.id)) }
+    var blockByID: [String: Block] {
+        Dictionary((blocks ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+    var fixedSlots: [Slot] { (events ?? []) + (routines ?? []) }
+}
+
+private struct ContextBuilder {
+    let input: AssistantInput
+    let calendar: Calendar
+    let format = ISO8601DateFormatter()
+    let todayStart: Date
+    var today: String { dayString(todayStart) }
+
+    init(input: AssistantInput) {
+        self.input = input
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = input.timeZone
+        self.calendar = calendar
+        todayStart = calendar.startOfDay(for: input.now)
+        format.timeZone = input.timeZone
+    }
+
+    func dayString(_ date: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    func dayRange(offset: Int) -> DateInterval {
+        let start = calendar.date(byAdding: .day, value: offset, to: todayStart) ?? todayStart
+        return DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start) ?? start)
+    }
+
+    func overlaps(_ start: Date, _ end: Date, _ range: DateInterval) -> Bool { start < range.end && end > range.start }
+
+    /// Pending tasks planned or due up to `target`, overdue ones included and marked.
+    func tasks(upTo target: String) -> [AssistantContext.PlannedTask] {
+        input.tasks.filter { task in
+            guard !task.done else { return false }
+            if let day = task.day, day <= target { return true }
+            return task.due.map { $0 <= target } ?? false
+        }.map { task in
+            let overdue = (task.day.map { $0 < today } ?? false) || (task.due.map { $0 < today } ?? false)
+            return AssistantContext.PlannedTask(id: task.id, title: task.title, project: task.project,
+                                                source: task.source, day: task.day, due: task.due,
+                                                estimateMinutes: task.estimateMinutes, overdue: overdue)
+        }
+    }
+
+    func blocks(in range: DateInterval, real: Bool) -> [AssistantContext.Block] {
+        input.blocks.filter { overlaps($0.start, $0.end, range) }.map {
+            AssistantContext.Block(id: $0.id, taskID: $0.taskID, title: $0.title, start: format.string(from: $0.start),
+                                   end: format.string(from: $0.end), kind: $0.deep ? "deep" : "shallow", own: $0.own,
+                                   realMinutes: real ? $0.realMinutes : nil,
+                                   iphoneMinutes: real ? $0.iphoneMinutes : nil)
+        }
+    }
+
+    func slots(_ values: [AssistantSlot], in range: DateInterval) -> [AssistantContext.Slot] {
+        values.filter { overlaps($0.start, $0.end, range) }.map {
+            AssistantContext.Slot(id: $0.id, title: $0.title, start: format.string(from: $0.start),
+                                  end: format.string(from: $0.end))
+        }
+    }
+
+    func appIntervals(in range: DateInterval) -> [AssistantContext.AppUse] {
+        input.appIntervals.filter { overlaps($0.start, $0.end, range) }.map {
+            AssistantContext.AppUse(device: $0.device, app: $0.app, start: format.string(from: $0.start),
+                                    end: format.string(from: $0.end))
+        }
+    }
+
+    func freeSlotsThisWeek() -> [DateInterval] {
+        let weekEnd = calendar.date(byAdding: .day, value: 7, to: todayStart) ?? input.now
+        let week = DateInterval(start: input.now, end: max(weekEnd, input.now))
+        return input.freeSlots.filter { overlaps($0.start, $0.end, week) }
+    }
+
+    static func cut(_ text: String, _ limit: Int) -> String {
+        text.count <= limit ? text : String(text.prefix(limit)) + "\n…[recortado]"
+    }
+
+    /// Absent (not empty) when there is nothing, like every other section.
+    func notes() -> [AssistantContext.Note]? {
+        let values = input.notes.filter { !$0.text.isEmpty }
+            .map { AssistantContext.Note(scope: $0.scope, text: Self.cut($0.text, AssistantContext.noteLimit)) }
+        return values.isEmpty ? nil : values
+    }
+
+    /// The last two weeks' meetings up to today, newest first.
+    func meetings() -> [AssistantContext.Meeting]? {
+        let from = dayString(calendar.date(byAdding: .day, value: -AssistantContext.meetingDays, to: todayStart) ?? todayStart)
+        let values = input.meetings.filter { $0.day >= from && $0.day <= today }.sorted { $0.day > $1.day }
+            .prefix(AssistantContext.meetingCount)
+            .map { AssistantContext.Meeting(title: $0.title, day: $0.day, text: Self.cut($0.text, AssistantContext.meetingLimit)) }
+        return values.isEmpty ? nil : Array(values)
+    }
+
+    func period(_ value: AssistantPeriod) -> AssistantContext.Period {
+        AssistantContext.Period(label: value.label, start: format.string(from: value.start),
+                                end: format.string(from: value.end), deepPlannedMinutes: value.deepPlannedMinutes,
+                                deepRealMinutes: value.deepRealMinutes, shallowRealMinutes: value.shallowRealMinutes,
+                                tasksDone: value.tasksDone, iphoneMinutes: value.iphoneMinutes,
+                                projectMinutes: value.projectMinutes, iphoneByHour: value.iphoneByHour)
+    }
+}

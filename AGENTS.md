@@ -10,6 +10,8 @@ como referencia de caracterización, fuera del paquete de producto.
 Producto: native-entry/main.swift → Composition/Desktop → Composition/Application.
 Unidades Swift y manifiestos anidados bajo native-swift/:
 - Sound/{Domain,Adapter,UI}; Calendar/{Domain,Adapter,UI}.
+- Tasks/{Domain,Adapter,UI}; Activity/{Domain,Adapter}; Assistant/{Domain,Adapter,UI}.
+- Planner/UI; Routines/Domain; Capture/{Domain,UI}; MCP/Adapter (DeepWorkMCP).
 - Session/{Domain,UI}; History/{UI,Progress}.
 - Shell; Composition/{Session,Application,Desktop}; Shared/{Contracts,Infrastructure}.
 Cada unidad conserva nombre Swift, dueño/estado/API, dependencias y tests propios.
@@ -20,6 +22,33 @@ contratos y comandos granulares documentados en docs/TESTING.md y ARCHITECTURE.m
 El selector distingue implementación interna/test-only, contratos y consumidores;
 shared/tooling/desconocidos amplían conservadoramente. Agrupar no fusiona targets
 ni permite despliegue parcial de macOS. tests.dependencies no crea aristas producto.
+Organizador (Composition/Desktop, `DesktopOrganizer` + `Organizer*.swift`): una
+pantalla y una IA. `OrganizerScreen` (barra de 52 px, columna 320, PlannerView,
+aside de IA 420 o Cierre centrado) llena la ventana con `ShellHost.singleScreen`:
+sin pestañas Sesión/Historial/Calendario, sin Música ni panel de sesión (⌥+▶);
+el notch lleva el temporizador. Claro u oscuro según la apariencia del shell (sigue al
+sistema; el botón de tema la fija y `OrganizerTheme` reproduce `ThemeTransition` de
+MotionSystem); colores solo de los tokens `Theme`. Ledger, motor e historial siguen.
+OrganizerTasks/Plan/AI/Capture/CloseDay/MCP/SettingsView/Theme son sus partes.
+Servicios reales solo en `OrganizerProduction` (desde DesktopProduction):
+llavero vía TaskCredentials, `~/.config/deep-work/organizer.json`
+(OrganizerConfiguration; si falta, Notion apagado; ambos leídos en una cola de fondo
+al arrancar), registro de uso del Mac (cola serie propia, `OrganizerUsageLog`),
+⌥Espacio y servidor MCP 127.0.0.1:52731 con token 0600 en `<datos>/Organizer`.
+Proyectos (`OrganizerProjects`): la clave `projects` de organizer.json (lista con logo
+leído en ejecución o icono lucide, y listas asignadas a mano; nunca imágenes en el repo)
+y `ProjectCatalog` (Notion por base/workspace, Todoist por mismo nombre; manda lo
+elegido). Ajustes · Proyectos solo reescribe esa clave (0600). Filtro y agrupación de
+la columna en el estado propio.
+Bloques como Google Calendar (`OrganizerBlocks`): tarjeta al pulsar, editor completo,
+arrastrar/redimensionar/crear con título, ⌘E ⌘D ⌘C ⌘V ⌫, color, «Deshacer» y el diálogo
+«Solo este / Este y los siguientes / Todos»; escribe con `CalendarController.create(_:)`,
+`update(_:to:scope:)` y `remove(_:scope:)`. Solo eventos propios; el portapapeles es en memoria.
+Reconectar (`OrganizerReconnect`): con el token de Google caducado o revocado la lectura da
+`CalendarQuery.status == "signin"`; la barra muestra «Reconectar Google», los últimos eventos
+leídos quedan «sin actualizar» y de solo lectura, y «Reconectar» ejecuta el OAuth existente
+(`CalendarController.reconnect`), que guarda el token en el llavero «Deep Work · Google Calendar»/«oauth».
+Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo
 extraSource explícito de Infrastructure. native/web no se empaquetan; las suites

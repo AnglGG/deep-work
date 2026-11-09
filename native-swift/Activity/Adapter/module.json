@@ -1,0 +1,28 @@
+{
+  "name": "ActivityAdapter",
+  "owner": "activity",
+  "state": "NSWorkspace observers, idle polling timer and Biome read cursors",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "ActivityDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit"
+  ],
+  "extraSources": [],
+  "kind": "adapter",
+  "impact": "local",
+  "tests": {
+    "group": "swift-activity-adapter",
+    "harness": "native-swift/Activity/Adapter/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}

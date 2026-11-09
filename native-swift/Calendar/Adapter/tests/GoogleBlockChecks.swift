@@ -1,0 +1,123 @@
+import Foundation
+import CalendarAdapter
+import CalendarDomain
+
+/// BloqueEditor through the Google connector: colour, guests, Meet, reminders and the three series scopes.
+func googleBlockChecks(_ checks:Checks)throws{
+    let google=FakeGoogle(),credentials=MemoryCredentials()
+    google.calendarItems.append(["id":"otro","summary":"Otro","accessRole":"owner"])
+    let service=makeGoogleCalendarService(store:credentials,transport:google,local:{nil},pollInterval:nil)
+    _ = try service.calendars()
+    let day=Calendar.current.startOfDay(for:Date()),start=day.addingTimeInterval(10*3600)
+    // A weekly series: its first event and two listed occurrences.
+    let rule=["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=10"],first=start.addingTimeInterval(-7*86400)
+    func occurrence(_ date:Date)->[String:Any]{
+        ["id":"ser_\(Int(date.timeIntervalSince1970))","recurringEventId":"ser","summary":"Semanal","start":["dateTime":CalendarDates.text(date)],
+         "end":["dateTime":CalendarDates.text(date.addingTimeInterval(1800))],"originalStartTime":["dateTime":CalendarDates.text(date)]]
+    }
+    google.store("ser",["summary":"Semanal","start":["dateTime":CalendarDates.text(first)],"end":["dateTime":CalendarDates.text(first.addingTimeInterval(1800))],"recurrence":rule])
+    google.store("ser_\(Int(first.timeIntervalSince1970))",occurrence(first))
+    google.store("ser_\(Int(start.timeIntervalSince1970))",occurrence(start))
+    var draft=CalendarEvent(calendarID:"cal",title:"Revisión",start:CalendarDates.text(start),end:CalendarDates.text(start.addingTimeInterval(3600)))
+    draft.colorID="7";draft.notes="Notas";draft.attendees=[CalendarAttendee(email:"ana@example.com",name:"Ana")];draft.addMeet=true;draft.reminderMinutes=10
+    let created=try service.save(draft,replacing:nil)
+    let request=google.requests.last!,query=URLComponents(url:request.url!,resolvingAgainstBaseURL:false)?.queryItems ?? []
+    let sent=google.events[created.eventID] ?? [:]
+    try checks.check("Insert sends colour, description, guests and a Meet request",sent["colorId"] as? String=="7" && sent["description"] as? String=="Notas"
+        && (sent["attendees"] as? [[String:Any]])?.first?["email"] as? String=="ana@example.com")
+    try checks.check("Meet and guests ask conferenceDataVersion=1 and sendUpdates=all",query.contains{$0.name=="conferenceDataVersion" && $0.value=="1"} && query.contains{$0.name=="sendUpdates" && $0.value=="all"})
+    try checks.check("Created event reads back colour, guest, Meet link and reminder",created.colorID=="7" && created.attendees.map(\.name)==["Ana"]
+        && created.meetURL=="https://meet.google.com/abc-defg-hij" && created.reminderMinutes==10 && created.hasOtherAttendees)
+    var recolored=created;recolored.colorID="";recolored.attendees=[];recolored.meetURL="";recolored.reminderMinutes=nil
+    let cleared=try service.save(recolored,replacing:created)
+    let patch=sentBody(google.requests.last!)
+    try checks.check("Clearing colour, guests and Meet sends nulls and an empty guest list",patch["colorId"] is NSNull && (patch["attendees"] as? [Any])?.isEmpty==true
+        && patch["conferenceData"] is NSNull && ((patch["reminders"] as? [String:Any])?["overrides"] as? [Any])?.isEmpty==true && cleared.colorID.isEmpty)
+
+    let read=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])
+    guard let weekly=read.first(where:{$0.seriesID=="ser"}) else{throw NSError(domain:"Recurring occurrence read",code:1)}
+    try checks.check("Occurrences carry the series rule read from its first event",weekly.recurrent && weekly.recurrence==rule)
+    var this=weekly;this.title="Solo hoy"
+    _ = try service.saveSeries(this,occurrence:weekly,scope:.this)
+    try checks.check("«Solo este» patches only the occurrence",google.events[weekly.eventID]?["summary"] as? String=="Solo hoy" && google.events["ser"]?["summary"] as? String=="Semanal")
+    let current=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="ser"}!
+    var all=current;all.title="Todas";all.start=CalendarDates.text(start.addingTimeInterval(1800));all.end=CalendarDates.text(start.addingTimeInterval(3600))
+    _ = try service.saveSeries(all,occurrence:current,scope:.all)
+    let master=google.events["ser"] ?? [:]
+    try checks.check("«Todos» patches the first event shifted by the same delta, with its rule and time zone",master["summary"] as? String=="Todas"
+        && (master["start"] as? [String:Any])?["dateTime"] as? String==CalendarDates.text(first.addingTimeInterval(1800))
+        && (master["start"] as? [String:Any])?["timeZone"] as? String==TimeZone.current.identifier && master["recurrence"] as? [String]==rule)
+    let listed=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="ser"}!
+    var failing=listed;failing.title="Fallo"
+    google.failPatches=1
+    try checks.rejects("«Este y los siguientes» fails when the series cannot be cut"){_ = try service.saveSeries(failing,occurrence:listed,scope:.following)}
+    try checks.check("…and keeps the whole series, with no continuation left",google.events["ser"]?["recurrence"] as? [String]==rule
+        && !google.events.values.contains{$0["summary"] as? String=="Fallo"})
+    let again=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="ser"}!
+    var next=again;next.title="Desde hoy"
+    let mark=google.requests.count
+    let following=try service.saveSeries(next,occurrence:again,scope:.following)
+    let cut=(google.events["ser"]?["recurrence"] as? [String])?.first ?? ""
+    let writes=google.requests[mark...].filter{$0.httpMethod=="POST" || $0.httpMethod=="PATCH"}.map{$0.httpMethod!}
+    try checks.check("«Este y los siguientes» inserts the continuation before it cuts the series \(writes)",writes==["POST","PATCH"])
+    try checks.check("«Este y los siguientes» ends the series before this occurrence (UNTIL replaces COUNT)",cut.hasPrefix("RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=") && !cut.contains("COUNT"))
+    try checks.check("…and starts a new series from it with the occurrences left (10 − 1 before)",following.recurrent && following.title=="Desde hoy"
+        && google.events[following.eventID]?["recurrence"] as? [String]==["RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=9"])
+    let old=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="ser"}!
+    try service.deleteSeries(old,scope:.all)
+    try checks.check("Deleting «Todos» removes the series' first event",google.events["ser"]==nil && following.eventID != "ser")
+
+    // Repetition added or removed, the task link removed, another calendar.
+    for series in ["dos","tres"]{
+        google.store(series,["summary":series,"start":["dateTime":CalendarDates.text(first)],"end":["dateTime":CalendarDates.text(first.addingTimeInterval(1800))],"recurrence":["RRULE:FREQ=DAILY;COUNT=20"]])
+        var instance=occurrence(start);instance["recurringEventId"]=series;instance["summary"]=series;google.store("\(series)_\(Int(start.timeIntervalSince1970))",instance)
+    }
+    var single=CalendarEvent(calendarID:"cal",title:"Suelto",start:CalendarDates.text(start.addingTimeInterval(7200)),end:CalendarDates.text(start.addingTimeInterval(9000)))
+    single.url="deepwork://block/todoist:1"
+    let plain=try service.save(single,replacing:nil)
+    var repeated=plain;repeated.recurrence=["RRULE:FREQ=DAILY;COUNT=3"];repeated.url=""
+    let series=try service.save(repeated,replacing:plain)
+    let sentRule=sentBody(google.requests.last!)
+    try checks.check("A single event given a rule becomes a series",sentRule["recurrence"] as? [String]==["RRULE:FREQ=DAILY;COUNT=3"]
+        && google.events[plain.eventID]?["recurrence"] as? [String]==["RRULE:FREQ=DAILY;COUNT=3"] && series.recurrent)
+    try checks.check("Removing the linked task clears Google's link",((sentRule["extendedProperties"] as? [String:Any])?["private"] as? [String:Any])?["deepworkURL"] is NSNull
+        && series.url.isEmpty)
+    let other=try service.save(CalendarEvent(calendarID:"cal",title:"Mover",start:CalendarDates.text(start.addingTimeInterval(10800)),end:CalendarDates.text(start.addingTimeInterval(12600))),replacing:nil)
+    var elsewhere=other;elsewhere.calendarID="otro";elsewhere.title="Movido"
+    let moved=try service.save(elsewhere,replacing:other)
+    let move=google.requests.last!
+    try checks.check("Another calendar moves the event there after the patch",move.httpMethod=="POST" && move.url!.path.hasSuffix("/calendars/cal/events/\(other.eventID)/move")
+        && move.url!.query?.contains("destination=otro")==true && google.events[other.eventID]?["calendar"] as? String=="otro" && moved.calendarID=="otro" && moved.title=="Movido")
+    let listedSeries=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])
+    let dos=listedSeries.first{$0.seriesID=="dos"}!,tres=listedSeries.first{$0.seriesID=="tres"}!
+    var lone=dos;lone.calendarID="otro"
+    try checks.rejects("A lone occurrence does not change calendar"){_ = try service.saveSeries(lone,occurrence:dos,scope:.this)}
+    var unrepeated=dos;unrepeated.recurrence=[]
+    let rest=try service.saveSeries(unrepeated,occurrence:dos,scope:.following)
+    try checks.check("«No se repite» from this one on: the series is cut and the rest is one event",!rest.recurrent && google.events[rest.eventID]?["recurrence"]==nil
+        && ((google.events["dos"]?["recurrence"] as? [String])?.first ?? "").contains("UNTIL="))
+    var none=tres;none.recurrence=[]
+    _ = try service.saveSeries(none,occurrence:tres,scope:.all)
+    try checks.check("«No se repite» for «Todos» removes the rule",(sentBody(google.requests.last!)["recurrence"] as? [Any])?.isEmpty==true
+        && (google.events["tres"]?["recurrence"] as? [Any])?.isEmpty==true)
+
+    // A cut whose answer is lost and cannot be read back keeps the continuation: nothing ahead is lost.
+    google.store("cuatro",["summary":"cuatro","start":["dateTime":CalendarDates.text(first)],"end":["dateTime":CalendarDates.text(first.addingTimeInterval(1800))],"recurrence":["RRULE:FREQ=DAILY;COUNT=20"]])
+    var fourth=occurrence(start);fourth["recurringEventId"]="cuatro";fourth["summary"]="cuatro";google.store("cuatro_\(Int(start.timeIntervalSince1970))",fourth)
+    let cuatro=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.seriesID=="cuatro"}!
+    var onward=cuatro;onward.title="Sigue"
+    google.losePatchAndRead=true
+    let kept=try service.saveSeries(onward,occurrence:cuatro,scope:.following)
+    try checks.check("A lost cut that cannot be read back keeps the continuation",google.events[kept.eventID]?["summary"] as? String=="Sigue"
+        && ((google.events["cuatro"]?["recurrence"] as? [String])?.first ?? "").contains("UNTIL="))
+
+    // A new series moved to a calendar already read is read again there.
+    _ = try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["otro"])
+    let loose=try service.save(CalendarEvent(calendarID:"cal",title:"Serie nueva",start:CalendarDates.text(start.addingTimeInterval(14400)),end:CalendarDates.text(start.addingTimeInterval(16200))),replacing:nil)
+    var repeatedElsewhere=loose;repeatedElsewhere.calendarID="otro";repeatedElsewhere.recurrence=["RRULE:FREQ=DAILY;COUNT=3"]
+    _ = try service.save(repeatedElsewhere,replacing:loose)
+    let reread=google.requests.count
+    _ = try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["otro"])
+    try checks.check("A series moved to a cached calendar is read again there",google.requests[reread...].contains{$0.httpMethod=="GET" && $0.url!.path.hasSuffix("/calendars/otro/events")})
+}
+private func sentBody(_ request:URLRequest)->[String:Any]{request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]}

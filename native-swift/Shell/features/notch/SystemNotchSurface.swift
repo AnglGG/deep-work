@@ -1,6 +1,6 @@
 import AppKit
 
-public final class SystemNotchSurface: ShellSoundSurface {
+public final class SystemNotchSurface: ShellSoundSurface, ShellNoticeSurface {
     var panel: NSPanel?
     var transition: NotchTransition?
     public let view: ShellNotchView
@@ -15,6 +15,7 @@ public final class SystemNotchSurface: ShellSoundSurface {
     private var updateCount = 0, presentCount = 0
     var spaceMismatchCount = 0, spaceEpoch = 0, recoveryAttempted = false
     private var lastUpdate: Date?
+    private(set) var nudge = WorkNudgeMonitor()
     public init(preferences: any ShellNotchPreferences, screen: @escaping () -> NSScreen? = {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
     }, present: @escaping (NSPanel) -> Void = { $0.orderFrontRegardless() },
@@ -30,11 +31,26 @@ public final class SystemNotchSurface: ShellSoundSurface {
             })
         }
         observeSpaceChanges()
+        attachNudge(nudge)
+    }
+    /// Replaces the nudge driver (tests inject a clock and frontmost app). Starts its coarse timer.
+    func attachNudge(_ monitor: WorkNudgeMonitor) {
+        nudge.stop(); nudge = monitor
+        monitor.sessionActive = view.state.presentation.phase != "ready"
+        monitor.changed = { [weak self] visible in
+            guard let self else { return }
+            self.view.state.nudge = visible; self.update(self.view.state.presentation)
+        }
+        view.snoozeNudge = { [weak monitor] in monitor?.snooze() }
+        view.openedFromNudge = { [weak monitor] in monitor?.dismiss() }
+        monitor.start()
     }
     public func update(_ presentation: ShellPresentation) {
         updateCount += 1; lastUpdate = Date()
         let phaseChange = view.state.presentation.phase != presentation.phase
         view.state.update(presentation); view.state.enabled = preferences.notchEnabled
+        let sessionActive = presentation.phase != "ready"
+        if nudge.sessionActive != sessionActive { nudge.sessionActive = sessionActive; nudge.evaluate() }
         view.state.reduceMotion = reduceMotion()
         if view.state.shown {
             recoverPanelIfNeeded()
@@ -43,6 +59,13 @@ public final class SystemNotchSurface: ShellSoundSurface {
         } else { layout(phaseChange: phaseChange) }
     }
     public func updateSound(_ value: ShellSoundPresentation) { view.sound = value }
+    public func showNotice(_ notice: ShellNotchNotice?) {
+        view.state.notice = notice?.text
+        view.state.noticeFold = notice?.fold ?? "Más tarde"
+        view.openNotice = { notice?.onOpen() }
+        view.foldNotice = { notice?.onFold() }
+        update(view.state.presentation)
+    }
     public var diagnostics: NotchDiagnostics {
         NotchDiagnostics(enabled: preferences.notchEnabled, shouldShow: view.state.shown, panelExists: panel != nil,
             visible: panel?.isVisible ?? false, onActiveSpace: panel?.isOnActiveSpace ?? false,
@@ -84,7 +107,7 @@ public final class SystemNotchSurface: ShellSoundSurface {
             transition = animation; animation.start()
         }
     }
-    public func stop() { spaceEpoch += 1; transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }
+    public func stop() { nudge.stop(); spaceEpoch += 1; transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }
     deinit {
         stop(); tokens.forEach { NotificationCenter.default.removeObserver($0) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }

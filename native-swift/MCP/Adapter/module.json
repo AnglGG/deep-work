@@ -1,0 +1,27 @@
+{
+  "name": "DeepWorkMCP",
+  "owner": "mcp",
+  "state": "own bearer token in a mode-600 file (generated, rotated); otherwise none persisted: read-only day snapshots through a read closure and validated proposals handed to a callback, never written to Google, Todoist or Notion",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [],
+  "frameworks": [
+    "Foundation",
+    "Network",
+    "Security"
+  ],
+  "extraSources": [],
+  "kind": "adapter",
+  "impact": "local",
+  "tests": {
+    "group": "swift-mcp",
+    "harness": "native-swift/MCP/Adapter/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}

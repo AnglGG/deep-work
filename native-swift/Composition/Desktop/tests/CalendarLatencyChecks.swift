@@ -23,6 +23,14 @@ import CalendarDomain
         samples.append(["name": name, "handlerMs": (handler-start)*1000, "throughLayoutMs": (end-start)*1000])
         try check("Calendar workload \(name) has no quarter-second input/layout stall", end-start < 0.25)
     }
+    // A new window paints on the next Core Animation flush. Unflushed, the first click's tracking loop did it, so
+    // «stopwatch» measured the first paint of this window and of hidden windows earlier checks left pending.
+    // The paint keeps its own sample and the one-second stall watchdog of the other latency checks.
+    let paint = ProcessInfo.processInfo.systemUptime
+    CATransaction.flush()
+    let painted = ProcessInfo.processInfo.systemUptime - paint
+    samples.append(["name": "first-display", "handlerMs": painted * 1000, "throughLayoutMs": painted * 1000])
+    try check("Calendar workload first display has no one-second stall", painted < 1)
     for mode in ["stopwatch", "timer", "stopwatch", "timer"] {
         try measure(mode) { clickLocally(find(mode == "timer" ? "Temporizador" : "Cronómetro", in: desktop.session)!) }
         try check("Calendar workload commits \(mode)", desktop.runtime.sessions.snapshot().configuration.mode == mode)

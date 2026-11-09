@@ -1,0 +1,231 @@
+import AppKit
+import CalendarDomain
+import TasksDomain
+import PlannerUI
+import MotionSystem
+
+/// Blocks like Google Calendar (BloquePopover, BloqueEditor, BloqueGestos): the planner's card, editor, shortcuts,
+/// copy/paste, colour, delete with «Deshacer» and the repeat dialog, written through the calendar runtime
+/// (`create(_:)`, `update(_:to:scope:)`, `remove(_:scope:)`). Only own events are written.
+extension DesktopOrganizer {
+    func connectBlocks() {
+        let planner = screen.planner
+        planner.detail = { [weak self] id in self?.blockDetail(id) }
+        planner.onCreateBlock = { [weak self] start, end, title, more in
+            guard let self else { return }
+            if more { openEditor(newDraft(start: start, end: end, title: title)) } else { createTitled(title, start: start, end: end) }
+        }
+        planner.onEdit = { [weak self] id in self?.editBlock(id) }
+        planner.onDuplicate = { [weak self] id in self?.duplicateBlock(id) }
+        planner.onCopy = { [weak self] id in self?.blockClipboard = self?.event(id) }
+        planner.canPaste = { [weak self] in self?.blockClipboard != nil }
+        planner.onPaste = { [weak self] time in self?.pasteBlock(at: time) }
+        planner.onDelete = { [weak self] id in self?.deleteBlock(id) }
+        planner.onColor = { [weak self] id, color in self?.recolorBlock(id, color) }
+        planner.onCopyMove = { [weak self] id, start, end in
+            guard let self, let event = event(id) else { return }
+            copy(event, start: start, end: end, notice: "Copia creada en Google Calendar.")
+        }
+        planner.onJoinMeet = { [weak self] url in URL(string: url).map { self?.openURL($0) } }
+        planner.onOpenTask = { [weak self] id in self?.openTask(id) }
+    }
+    /// While the editor is open its keys never reach the planner (esc closes it, ⌘↵ saves).
+    func connectKeys() {
+        shell?.view.keyFirst = { [weak self] event in
+            guard let self else { return false }
+            if let editor = screen.blockEditor { return editor.handleKey(event) }
+            return screen.planner.handleKey(event)
+        }
+    }
+
+    func event(_ id: String) -> CalendarEvent? { reading.events.first { $0.eventID == id } }
+
+    // MARK: BloquePopover
+
+    static func whenText(_ start: Date, _ end: Date, allDay: Bool, calendar: Calendar) -> String {
+        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es_ES"); formatter.calendar = calendar; formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEEE, d 'de' MMMM"
+        let day = formatter.string(from: start).capitalizedFirstLetter
+        if allDay { return day + " · Todo el día" }
+        formatter.dateFormat = "H:mm"
+        return day + " · " + formatter.string(from: start) + " – " + formatter.string(from: end)
+    }
+    func blockDetail(_ id: String) -> PlannerBlockDetail? {
+        guard let event = event(id), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
+        let kind = reading.kinds[event.eventID] ?? "deep", block = OrganizerPlan.isBlock(event, kind: kind)
+        let base = block ? (kind == "shallow" ? Theme.shallow : Theme.deep) : Theme.event
+        let repeats = event.recurrent ? (PlannerRepeat(rules: event.recurrence)?.describe(start, calendar) ?? "Se repite") : nil
+        let guests = event.attendees.map { guest -> PlannerBlockDetail.Guest in
+            let name = guest.name.isEmpty ? guest.email : guest.name
+            let mark = guest.status == "accepted" ? "✓" : guest.status == "declined" ? "✕" : "?"
+            return .init(initials: Self.initials(name), name: name, role: guest.organizer ? "· organizador" : "", mark: mark, accepted: guest.status == "accepted")
+        }
+        let yes = event.attendees.filter { $0.status == "accepted" }.count, no = event.attendees.filter { $0.status == "declined" }.count
+        let pending = event.attendees.count - yes - no
+        let summary = [yes > 0 ? "\(yes) sí" : nil, no > 0 ? "\(no) no" : nil, pending > 0 ? "\(pending) pendiente\(pending == 1 ? "" : "s")" : nil].compactMap { $0 }
+        let named = event.calendarTitle.isEmpty ? runtime.calendar.calendars.first { $0.id == event.calendarID }?.title ?? "" : event.calendarTitle
+        let source = named.isEmpty ? "Google" : "Google · " + named
+        return PlannerBlockDetail(id: id, title: event.title.isEmpty ? "(Sin título)" : event.title,
+            when: Self.whenText(start, end, allDay: event.allDay, calendar: calendar), repeats: repeats,
+            color: Theme.googleColor(event.colorID) ?? base, meetURL: event.meetURL.isEmpty ? nil : event.meetURL,
+            guestsTitle: guests.isEmpty ? nil : "\(guests.count) invitado\(guests.count == 1 ? "" : "s")",
+            guestsSummary: summary.isEmpty ? nil : summary.joined(separator: " · "), guests: guests,
+            notes: event.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : event.notes,
+            task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: source,
+            reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
+            editable: event.ownedEditable && !event.isSegment && !reading.stale)
+    }
+    static func initials(_ name: String) -> String {
+        name.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "@" }).prefix(2).map { String($0.prefix(1)).uppercased() }.joined()
+    }
+    /// The task card: logo of its project, «Universidad · Notion · 2 h».
+    func linkedTask(_ id: String) -> PlannerBlockDetail.Task? {
+        guard let item = tasks.item(id: id) else { return nil }
+        let project = catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
+        let logo = project.flatMap { name in catalog.settings.list.first { $0.name == name } }.flatMap(ProjectLogos.image)
+        let subtitle = [project, OrganizerText.source(item), item.estimateMinutes.map(OrganizerText.duration)].compactMap { $0 }.joined(separator: " · ")
+        return .init(id: id, title: item.title, subtitle: subtitle, logo: logo)
+    }
+    func openTask(_ id: String) {
+        guard let item = tasks.item(id: id) else { return }
+        if let url = URL(string: item.url), !item.url.isEmpty { openURL(url) }
+    }
+
+    // MARK: BloqueEditor
+
+    var calendarChoices: [PlannerBlockDraft.CalendarChoice] {
+        let options = runtime.calendar.calendars.filter(\.writable)
+        let list = options.isEmpty ? [CalendarOption(id: runtime.calendar.settings.destination, title: "Calendario", source: "Google")] : options
+        return list.map { .init(id: $0.id, title: $0.title, source: $0.source.isEmpty ? "Google" : $0.source, color: Theme.accent) }
+    }
+    func newDraft(start: Date, end: Date, title: String) -> PlannerBlockDraft {
+        PlannerBlockDraft(title: title, start: start, end: end, calendarID: runtime.calendar.settings.destination, calendars: calendarChoices)
+    }
+    func draft(_ event: CalendarEvent) -> PlannerBlockDraft? {
+        guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
+        let guests = event.attendees.filter { !$0.isSelf }.map { PlannerBlockDraft.Guest(email: $0.email, name: $0.name, note: $0.organizer ? "organizador" : "") }
+        return PlannerBlockDraft(id: event.eventID, title: event.title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
+            calendarID: event.calendarID, calendars: calendarChoices, colorID: event.colorID, meetURL: event.meetURL, addMeet: false,
+            guests: guests, task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes)
+    }
+    func editBlock(_ id: String) {
+        guard !reading.stale, let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
+        openEditor(draft)
+    }
+    func openEditor(_ draft: PlannerBlockDraft) {
+        let editor = PlannerBlockEditor(draft, calendar: calendar)
+        editor.taskChoices = tasks.items.filter { !$0.completed }.prefix(40).compactMap { linkedTask($0.id) }
+        editor.onCancel = { [weak self] in self?.closeEditor() }
+        editor.onSave = { [weak self] draft in self?.saveDraft(draft) }
+        screen.blockEditor = editor
+    }
+    func closeEditor() { screen.blockEditor = nil }
+    /// The draft as Google fields over `base` (the event itself, or a new one in the chosen calendar).
+    func fields(_ draft: PlannerBlockDraft, over base: CalendarEvent?) -> CalendarEvent {
+        var fields = base ?? CalendarEvent(calendarID: draft.calendarID, title: draft.title, start: "", end: "")
+        fields.calendarID = draft.calendarID; fields.title = draft.title
+        fields.start = CalendarDates.text(draft.start); fields.end = CalendarDates.text(draft.end); fields.allDay = draft.allDay
+        fields.recurrence = draft.recurrence; fields.colorID = draft.colorID; fields.notes = draft.notes
+        fields.addMeet = draft.addMeet && draft.meetURL.isEmpty; fields.meetURL = draft.meetURL
+        let kept = Dictionary((base?.attendees ?? []).map { ($0.email.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+        let own = base?.attendees.filter(\.isSelf) ?? []
+        fields.attendees = own + draft.guests.map { kept[$0.email.lowercased()] ?? CalendarAttendee(email: $0.email, name: $0.name) }
+        let linked = base.flatMap { OrganizerPlan.taskID(url: $0.url) }
+        if draft.task?.id != linked { fields.url = draft.task.map { OrganizerPlan.blockURL(taskID: $0.id) } ?? "" }
+        return fields
+    }
+    func saveDraft(_ draft: PlannerBlockDraft) {
+        guard !draft.id.isEmpty else {
+            do {
+                try runtime.calendar.create(fields(draft, over: nil), kind: "deep")
+                closeEditor(); render()
+                shell?.offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            } catch { shell?.notify(error.localizedDescription) }
+            return
+        }
+        guard let event = event(draft.id) else { closeEditor(); return }
+        let changed = fields(draft, over: event)
+        withScope(event, verb: "Guardar") { [weak self] scope in
+            guard let self else { return }
+            do {
+                try runtime.calendar.update(event, to: changed, scope: scope)
+                closeEditor(); render()
+                if scope == .this, runtime.calendar.canUndo { shell?.offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
+                else { shell?.notify("Serie guardada en Google Calendar.") }
+            } catch { shell?.notify(error.localizedDescription) }
+        }
+    }
+
+    // MARK: BloqueGestos
+
+    /// A repeating event asks «Solo este / Este y los siguientes / Todos» first; others go straight to `.this`.
+    func withScope(_ event: CalendarEvent, verb: String, cancelled: @escaping () -> Void = {}, _ run: @escaping (CalendarScope) -> Void) {
+        guard event.recurrent else { run(.this); return }
+        screen.planner.askScope(verb: verb, title: event.title) { scope in
+            guard let scope else { cancelled(); return }
+            run(CalendarScope(rawValue: scope.rawValue) ?? .this)
+        }
+    }
+    func createTitled(_ title: String, start: Date, end: Date) {
+        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: title, start: CalendarDates.text(start), end: CalendarDates.text(end))
+        fields.calendarID = runtime.calendar.settings.destination
+        do {
+            try runtime.calendar.create(fields, kind: "deep"); render()
+            shell?.offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+        } catch { shell?.notify(error.localizedDescription) }
+    }
+    /// A copy of `event` at new times, in its calendar, with its colour, notes and task; no guests, no Meet, no rule.
+    func copy(_ event: CalendarEvent, start: Date, end: Date, notice: String) {
+        var fields = event
+        fields.eventID = ""; fields.externalID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false; fields.recurrence = []
+        fields.attendees = []; fields.hasOtherAttendees = false; fields.meetURL = ""; fields.addMeet = false; fields.isOwn = true; fields.editable = true
+        fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
+        if let taskID = OrganizerPlan.taskID(url: event.url) { fields.url = OrganizerPlan.blockURL(taskID: taskID) }
+        let kind = runtime.calendar.workKind(event)
+        do {
+            try runtime.calendar.create(fields, kind: ["deep", "shallow", "personal"].contains(kind) ? kind : "deep"); render()
+            shell?.offerUndo(notice) { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+        } catch { shell?.notify(error.localizedDescription) }
+    }
+    /// ⌘D: right after the original.
+    func duplicateBlock(_ id: String) {
+        guard let event = event(id), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return }
+        copy(event, start: end, end: end.addingTimeInterval(end.timeIntervalSince(start)), notice: "Bloque duplicado.")
+    }
+    /// ⌘V: the copied block at the slot under the pointer, with its length.
+    func pasteBlock(at time: Date) {
+        guard let event = blockClipboard, let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return }
+        copy(event, start: time, end: time.addingTimeInterval(end.timeIntervalSince(start)), notice: "Bloque pegado.")
+    }
+    func recolorBlock(_ id: String, _ colorID: String) {
+        guard let event = event(id), event.colorID != colorID else { return }
+        var fields = event; fields.colorID = colorID
+        withScope(event, verb: "Guardar") { [weak self] scope in
+            guard let self else { return }
+            do { try runtime.calendar.update(event, to: fields, scope: scope); render() } catch { shell?.notify(error.localizedDescription) }
+        }
+    }
+    /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»).
+    func deleteBlock(_ id: String) {
+        guard let event = event(id) else { return }
+        withScope(event, verb: "Eliminar") { [weak self] scope in
+            guard let self else { return }
+            do {
+                try runtime.calendar.remove(event, scope: scope)
+                screen.planner.select(nil); render()
+                let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»"
+                guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar."); return }
+                let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+                screen.planner.showToast("\(title) eliminado") { [weak self] in
+                    do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }
+                }
+                shell?.keepUndo(undo)
+            } catch { shell?.notify(error.localizedDescription) }
+        }
+    }
+}
+
+extension String {
+    var capitalizedFirstLetter: String { prefix(1).uppercased() + dropFirst() }
+    var nilIfEmpty: String? { isEmpty ? nil : self }
+}

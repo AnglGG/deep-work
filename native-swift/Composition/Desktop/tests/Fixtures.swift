@@ -9,15 +9,25 @@ final class CalendarServiceFake: CalendarService {
     var permission = CalendarPermission.fullAccess
     var onChange: (CalendarChange) -> Void = { _ in }
     var events: [CalendarEvent] = [], fails = false, requests = 0
+    var rejectedCreates: Set<String> = []
     func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { requests += 1; if permission == .unknown { permission = .fullAccess }; completion(permission) }
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] { events }
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
-        if fails { throw CocoaError(.fileWriteUnknown) }
+        if fails || (expected == nil && rejectedCreates.contains(fields.title)) { throw CocoaError(.fileWriteUnknown) }
         var value = fields; value.eventID = expected?.eventID ?? UUID().uuidString
         events.removeAll { $0.eventID == value.eventID }; events.append(value); return value
     }
     func delete(_ expected: CalendarEvent) throws { if fails { throw CocoaError(.fileWriteUnknown) }; events.removeAll { $0.eventID == expected.eventID } }
+    /// Series writes as Google takes them («Este y los siguientes», «Todos»), recorded with their scope.
+    var series: [(eventID: String, scope: CalendarScope, deleted: Bool)] = []
+    var editsOccurrences: Bool { true }
+    /// Google-like access: losing `permission` reads as «signin» (Reconectar Google).
+    var signsIn = false
+    func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
+        series.append((occurrence.eventID, scope, false)); return try save(fields, replacing: occurrence)
+    }
+    func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws { series.append((occurrence.eventID, scope, true)); try delete(occurrence) }
 }
 @MainActor final class Engine: SoundEngine {
     var snapshot = SoundPlayback()

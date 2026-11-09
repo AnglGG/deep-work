@@ -1,0 +1,242 @@
+import Foundation
+
+public enum NotionStatusKind: String, Codable, Hashable { case status, select }
+
+/// How one Notion database maps to tasks. Someday/waiting status values surface as the bucket labels.
+public struct NotionDatabaseMapping: Codable, Hashable {
+    public var databaseID: String
+    public var titleProperty: String
+    public var dateProperty: String?
+    public var statusProperty: String
+    public var statusKind: NotionStatusKind
+    public var doneValue: String
+    /// Written when a task is reopened or leaves someday/waiting.
+    public var openValue: String
+    public var somedayValue: String?
+    public var waitingValue: String?
+    public var estimateProperty: String?
+    /// Select, multi-select (first value) or relation (title of the first related page).
+    public var projectProperty: String?
+    /// Rich text property required in every configured database; holds the operation id of a create.
+    public var deepWorkIDProperty: String
+
+    public init(databaseID: String, titleProperty: String, dateProperty: String? = nil, statusProperty: String,
+                statusKind: NotionStatusKind = .status, doneValue: String, openValue: String, somedayValue: String? = nil,
+                waitingValue: String? = nil, estimateProperty: String? = nil, projectProperty: String? = nil,
+                deepWorkIDProperty: String = "Deep Work id") {
+        self.databaseID = databaseID; self.titleProperty = titleProperty; self.dateProperty = dateProperty
+        self.statusProperty = statusProperty; self.statusKind = statusKind; self.doneValue = doneValue; self.openValue = openValue
+        self.somedayValue = somedayValue; self.waitingValue = waitingValue; self.estimateProperty = estimateProperty
+        self.projectProperty = projectProperty; self.deepWorkIDProperty = deepWorkIDProperty
+    }
+}
+
+/// One Notion workspace (one integration token) and its configured databases. Incremental reads filter by
+/// `last_edited_time`. Notion has no idempotency key: any create answer that is not 2xx or a clear rejection is
+/// uncertain, and only pages created by this integration count when looking one up by «Deep Work id».
+public final class NotionSource: TaskSource {
+    public static let version = "2022-06-28"
+    public let workspace: String
+    public var cursorKey: String { "notion/\(workspace)" }
+    let token: String
+    let databases: [NotionDatabaseMapping]
+    let transport: TaskTransport
+    let base = URL(string: "https://api.notion.com/v1/")!
+    var botID: String?
+    var relationTitles: [String: String] = [:]
+    /// Archived pages leave query results without a trace, so a full read replaces the cache this often.
+    let fullReadInterval: TimeInterval
+    let now: () -> Date
+    static let fullReadKey = "*full"
+
+    public init(workspace: String, token: String, databases: [NotionDatabaseMapping], transport: TaskTransport = URLSessionTaskTransport(),
+                fullReadInterval: TimeInterval = 15 * 60, now: @escaping () -> Date = Date.init) {
+        self.workspace = workspace; self.token = token; self.databases = databases; self.transport = transport
+        self.fullReadInterval = fullReadInterval; self.now = now
+    }
+
+    /// Every task of this workspace, also from a database no longer in organizer.json: the next full read then
+    /// drops those, instead of keeping them beside the board that replaced it.
+    public func handles(_ origin: TaskOrigin) -> Bool {
+        if case let .notion(workspace, _) = origin { workspace == self.workspace } else { false }
+    }
+
+    public func pull(cursor: String?) async throws -> TaskPull {
+        var since = cursor.flatMap { try? JSONDecoder().decode([String: String].self, from: Data($0.utf8)) } ?? [:]
+        let lastFull = since[Self.fullReadKey].flatMap { ISO8601DateFormatter().date(from: $0) }
+        let full = lastFull.map { now().timeIntervalSince($0) >= fullReadInterval } ?? true
+        if full { since[Self.fullReadKey] = ISO8601DateFormatter().string(from: now()) }
+        var items: [TaskItem] = []
+        for mapping in databases {
+            var filter: [String: Any]?
+            if !full, let last = since[mapping.databaseID] {
+                filter = ["timestamp": "last_edited_time", "last_edited_time": ["on_or_after": last]]
+            }
+            for page in try await query(mapping, filter: filter) {
+                guard let item = await item(page, mapping) else { continue }
+                items.append(item)
+                if item.version > since[mapping.databaseID] ?? "" { since[mapping.databaseID] = item.version }
+            }
+        }
+        // Archived pages leave query results: the periodic full read drops them (and the read before a write).
+        return TaskPull(items: items, cursor: String(decoding: try JSONEncoder().encode(since), as: UTF8.self), replacesAll: full)
+    }
+
+    public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? {
+        guard case let .notion(_, database) = origin, let mapping = mapping(database) else { return nil }
+        let (data, response) = try await transport.send(request("pages/\(originID)", "GET"))
+        if response.statusCode == 404 { return nil }
+        let page = try HTTP.json(HTTP.checked(data, response))
+        return await item(page, mapping)
+    }
+
+    public func apply(_ write: TaskSourceWrite) async throws -> String? {
+        guard case let .notion(_, database) = write.origin, let mapping = mapping(database) else {
+            throw TaskSourceError.rejected(status: 0, message: "database not configured")
+        }
+        if case let .create(title, due, _, _) = write.change { return try await create(title, due, write.operationID, mapping) }
+        guard let id = write.originID else { throw TaskSourceError.rejected(status: 0, message: "missing page") }
+        let body: [String: Any]
+        switch write.change {
+        case .delete: body = ["archived": true]
+        case .restore: body = ["archived": false]
+        default: body = ["properties": try properties(write.change, mapping)]
+        }
+        let (data, response) = try await transport.send(request("pages/\(id)", "PATCH", body))
+        if response.statusCode == 409 { throw TaskSourceError.retryable(status: 409, retryAfter: nil) }
+        _ = try HTTP.checked(data, response)
+        return id
+    }
+
+    public func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws {
+        let (data, response) = try await transport.send(request("pages/\(originID)", "PATCH", ["archived": true]))
+        _ = try HTTP.checked(data, response)
+    }
+
+    /// Only pages created by this integration inside the operation window confirm a create; a copy made by hand
+    /// carries the same «Deep Work id» but is another task.
+    public func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? {
+        guard case let .notion(_, database) = origin, let mapping = mapping(database) else { return nil }
+        let bot = try await integrationID()
+        let filter: [String: Any] = ["property": mapping.deepWorkIDProperty, "rich_text": ["equals": operationID]]
+        let after = ISO8601DateFormatter().string(from: since)
+        for page in try await query(mapping, filter: filter) {
+            let creator = (page["created_by"] as? [String: Any])?["id"] as? String
+            guard creator == bot, page["created_time"] as? String ?? "" >= after else { continue }
+            return await item(page, mapping)
+        }
+        return nil
+    }
+
+    // MARK: Requests
+
+    func create(_ title: String, _ due: TaskDue?, _ operationID: String, _ mapping: NotionDatabaseMapping) async throws -> String {
+        var properties = try properties(.setTitle(title), mapping)
+        properties.merge(try self.properties(.uncomplete, mapping)) { $1 }
+        if let due { properties.merge(try self.properties(.setDue(due), mapping)) { $1 } }
+        properties[mapping.deepWorkIDProperty] = ["rich_text": [["text": ["content": operationID]]]]
+        let body: [String: Any] = ["parent": ["database_id": mapping.databaseID], "properties": properties]
+        let data: Data, response: HTTPURLResponse
+        do { (data, response) = try await transport.send(request("pages", "POST", body)) }
+        catch { throw TaskSourceError.uncertain(String(describing: error)) }
+        // A clear rejection (validation, auth, missing database) did not create anything.
+        if [400, 401, 403, 404].contains(response.statusCode) { throw TaskSourceError.rejected(status: response.statusCode, message: HTTP.message(data)) }
+        guard (200..<300).contains(response.statusCode),
+              let id = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["id"] as? String else {
+            throw TaskSourceError.uncertain("create answered \(response.statusCode)")
+        }
+        return id
+    }
+
+    func query(_ mapping: NotionDatabaseMapping, filter: [String: Any]?) async throws -> [[String: Any]] {
+        var pages: [[String: Any]] = [], cursor: String?
+        repeat {
+            var body: [String: Any] = ["page_size": 100, "sorts": [["timestamp": "last_edited_time", "direction": "ascending"]]]
+            if let filter { body["filter"] = filter }
+            if let cursor { body["start_cursor"] = cursor }
+            let (data, response) = try await transport.send(request("databases/\(mapping.databaseID)/query", "POST", body))
+            let object = try HTTP.json(HTTP.checked(data, response))
+            pages += object["results"] as? [[String: Any]] ?? []
+            cursor = object["has_more"] as? Bool == true ? object["next_cursor"] as? String : nil
+        } while cursor != nil
+        return pages
+    }
+
+    func integrationID() async throws -> String {
+        if let botID { return botID }
+        let (data, response) = try await transport.send(request("users/me", "GET"))
+        guard let id = try HTTP.json(HTTP.checked(data, response))["id"] as? String else {
+            throw TaskSourceError.rejected(status: 0, message: "integration id missing")
+        }
+        botID = id
+        return id
+    }
+
+    func request(_ path: String, _ method: String, _ body: [String: Any]? = nil) -> URLRequest {
+        HTTP.request(base.appendingPathComponent(path), method: method, token: token,
+                     headers: ["Notion-Version": Self.version, "Content-Type": "application/json"], body: body.map(HTTP.body))
+    }
+
+    func mapping(_ database: String) -> NotionDatabaseMapping? {
+        databases.first { Self.normalized($0.databaseID) == Self.normalized(database) }
+    }
+
+    static func normalized(_ id: String) -> String { id.replacingOccurrences(of: "-", with: "").lowercased() }
+
+    // MARK: Properties
+
+    func properties(_ change: TaskChange, _ mapping: NotionDatabaseMapping) throws -> [String: Any] {
+        func status(_ name: String) -> [String: Any] { [mapping.statusProperty: [mapping.statusKind.rawValue: ["name": name]]] }
+        switch change {
+        case .complete: return status(mapping.doneValue)
+        case .uncomplete: return status(mapping.openValue)
+        case let .setTitle(title): return [mapping.titleProperty: ["title": [["text": ["content": title]]]]]
+        case let .setDue(due):
+            guard let property = mapping.dateProperty else { throw TaskSourceError.rejected(status: 0, message: "no date property") }
+            guard let due else { return [property: ["date": NSNull()]] }
+            var date: [String: Any] = ["start": due.date]
+            if let time = due.time { date = ["start": "\(due.date)T\(time):00", "time_zone": TimeZone.current.identifier] }
+            return [property: ["date": date]]
+        case let .setEstimate(minutes):
+            guard let property = mapping.estimateProperty else { throw TaskSourceError.rejected(status: 0, message: "no estimate property") }
+            return [property: ["number": minutes.map { $0 as Any } ?? NSNull()]]
+        case let .setLabel(label, add):
+            let value = label == TaskLabels.someday ? mapping.somedayValue : label == TaskLabels.waiting ? mapping.waitingValue : nil
+            guard let value else { throw TaskSourceError.rejected(status: 0, message: "label not mapped in Notion") }
+            return status(add ? value : mapping.openValue)
+        case let .setStatus(name): return status(name)
+        case .create, .delete, .restore: throw TaskSourceError.rejected(status: 0, message: "not a property change")
+        }
+    }
+
+    func item(_ page: [String: Any], _ mapping: NotionDatabaseMapping) async -> TaskItem? {
+        guard let id = page["id"] as? String, page["archived"] as? Bool != true, page["in_trash"] as? Bool != true else { return nil }
+        let properties = page["properties"] as? [String: [String: Any]] ?? [:]
+        let title = (properties[mapping.titleProperty]?["title"] as? [[String: Any]] ?? []).compactMap { $0["plain_text"] as? String }.joined()
+        let status = ((properties[mapping.statusProperty]?[mapping.statusKind.rawValue] as? [String: Any])?["name"] as? String) ?? ""
+        var labels: [String] = []
+        if status == mapping.somedayValue { labels.append(TaskLabels.someday) }
+        if status == mapping.waitingValue { labels.append(TaskLabels.waiting) }
+        let start = mapping.dateProperty.flatMap { (properties[$0]?["date"] as? [String: Any])?["start"] as? String }
+        let estimate = mapping.estimateProperty.flatMap { properties[$0]?["number"] as? Double }.map { Int($0) }
+        return TaskItem(origin: .notion(workspace: workspace, database: mapping.databaseID), originID: id, title: title,
+                        project: await project(properties, mapping), labels: labels,
+                        due: start.map { TaskDue(date: String($0.prefix(10)), time: $0.count > 10 ? String($0.dropFirst(11).prefix(5)) : nil) },
+                        estimateMinutes: estimate, completed: status == mapping.doneValue, status: status,
+                        version: page["last_edited_time"] as? String ?? "", url: page["url"] as? String ?? "")
+    }
+
+    func project(_ properties: [String: [String: Any]], _ mapping: NotionDatabaseMapping) async -> String {
+        guard let name = mapping.projectProperty, let property = properties[name] else { return "" }
+        if let select = property["select"] as? [String: Any] { return select["name"] as? String ?? "" }
+        if let values = property["multi_select"] as? [[String: Any]] { return values.first?["name"] as? String ?? "" }
+        guard let related = (property["relation"] as? [[String: Any]])?.first?["id"] as? String else { return "" }
+        if let known = relationTitles[related] { return known }
+        guard let (data, response) = try? await transport.send(request("pages/\(related)", "GET")),
+              let page = try? HTTP.json(HTTP.checked(data, response)) else { return "" }
+        let title = (page["properties"] as? [String: [String: Any]] ?? [:]).values
+            .compactMap { $0["title"] as? [[String: Any]] }.first?.compactMap { $0["plain_text"] as? String }.joined() ?? ""
+        relationTitles[related] = title
+        return title
+    }
+}

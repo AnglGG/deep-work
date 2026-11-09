@@ -1,0 +1,28 @@
+{
+  "name": "TasksAdapter",
+  "owner": "tasks",
+  "state": "Todoist and Notion HTTP clients, incremental cursors and Keychain tokens",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "TasksDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "Security"
+  ],
+  "extraSources": [],
+  "kind": "adapter",
+  "impact": "local",
+  "tests": {
+    "group": "swift-tasks-adapter",
+    "harness": "native-swift/Tasks/Adapter/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}

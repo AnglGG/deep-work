@@ -1,0 +1,161 @@
+import Foundation
+import TasksAdapter
+import TasksDomain
+
+private func page(_ id: String, title: String, status: String, date: String? = nil, edited: String, creator: String = "user",
+                  created: String = "2026-11-08T09:00:00.000Z", deepWorkID: String? = nil) -> [String: Any] {
+    var properties: [String: Any] = [
+        "Nombre": ["type": "title", "title": [["plain_text": title]]],
+        "Estado": ["type": "status", "status": ["name": status]],
+        "Minutos": ["type": "number", "number": 45],
+        "Área": ["type": "select", "select": ["name": "Universidad"]],
+    ]
+    if let date { properties["Fecha"] = ["type": "date", "date": ["start": date]] }
+    if let deepWorkID { properties["Deep Work id"] = ["type": "rich_text", "rich_text": [["plain_text": deepWorkID]]] }
+    return ["id": id, "object": "page", "last_edited_time": edited, "created_time": created, "created_by": ["id": creator],
+            "archived": false, "url": "https://www.notion.so/\(id)", "properties": properties]
+}
+
+func notionChecks(_ checks: Checks, _ root: URL) async throws {
+    let mapping = NotionDatabaseMapping(databaseID: "db-1", titleProperty: "Nombre", dateProperty: "Fecha", statusProperty: "Estado",
+                                        doneValue: "Hecho", openValue: "Pendiente", somedayValue: "Algún día", waitingValue: "Esperando",
+                                        estimateProperty: "Minutos", projectProperty: "Área")
+    let transport = StubTransport()
+    var queryReplies: [[[String: Any]]] = [
+        [page("p1", title: "Ensayo", status: "Pendiente", date: "2026-11-08T15:00:00.000+01:00", edited: "2026-11-08T09:10:00.000Z"),
+         page("p2", title: "Idea", status: "Algún día", edited: "2026-11-08T09:20:00.000Z")],
+        [page("p1", title: "Ensayo final", status: "Hecho", date: "2026-11-08", edited: "2026-11-08T09:30:00.000Z")],
+    ]
+    transport.handler = { request in
+        guard request.path.hasSuffix("/query") else { return Reply(status: 404) }
+        return Reply(json: ["results": queryReplies.removeFirst(), "has_more": false])
+    }
+    let source = NotionSource(workspace: "personal", token: "secret", databases: [mapping], transport: transport)
+    let first = try await source.pull(cursor: nil)
+    let essay = first.items.first { $0.originID == "p1" }!
+    try checks.check("Notion full read maps title, status, date with time, estimate and select project",
+                     first.replacesAll && essay.title == "Ensayo" && !essay.completed && essay.due == TaskDue(date: "2026-11-08", time: "15:00")
+                     && essay.estimateMinutes == 45 && essay.project == "Universidad" && essay.version == "2026-11-08T09:10:00.000Z"
+                     && essay.origin == .notion(workspace: "personal", database: "db-1"))
+    try checks.check("Configured someday status surfaces as the bucket label", first.items.first { $0.originID == "p2" }!.labels == [TaskLabels.someday])
+    try checks.check("Notion requests carry the documented version header and no filter on a full read",
+                     transport.requests[0].value(forHTTPHeaderField: "Notion-Version") == "2022-06-28" && transport.requests[0].json["filter"] == nil)
+    try checks.check("A database removed from organizer.json still belongs to its workspace, so a full read drops its tasks",
+                     source.handles(.notion(workspace: "personal", database: "old-board")) && !source.handles(.notion(workspace: "cutmax", database: "db-1")))
+    let second = try await source.pull(cursor: first.cursor)
+    let filter = transport.requests[1].json["filter"] as? [String: Any]
+    try checks.check("Incremental read filters by last_edited_time from the cursor",
+                     filter?["timestamp"] as? String == "last_edited_time"
+                     && (filter?["last_edited_time"] as? [String: Any])?["on_or_after"] as? String == "2026-11-08T09:20:00.000Z"
+                     && second.items.map(\.title) == ["Ensayo final"] && second.items[0].completed && !second.replacesAll)
+
+    // Writes: status values, date with time zone; create with «Deep Work id».
+    transport.requests = []
+    transport.handler = { _ in Reply(json: ["id": "p1"]) }
+    _ = try await source.apply(TaskSourceWrite(operationID: "op", change: .setLabel(TaskLabels.waiting, add: true), origin: essay.origin, originID: "p1", localID: "l"))
+    _ = try await source.apply(TaskSourceWrite(operationID: "op", change: .setDue(TaskDue(date: "2026-11-09", time: "10:30")), origin: essay.origin, originID: "p1", localID: "l"))
+    let status = ((transport.requests[0].json["properties"] as? [String: Any])?["Estado"] as? [String: Any])?["status"] as? [String: Any]
+    let date = ((transport.requests[1].json["properties"] as? [String: Any])?["Fecha"] as? [String: Any])?["date"] as? [String: Any]
+    try checks.check("Waiting label writes the configured status; due writes date, time and zone",
+                     transport.requests[0].httpMethod == "PATCH" && status?["name"] as? String == "Esperando"
+                     && date?["start"] as? String == "2026-11-09T10:30:00" && date?["time_zone"] != nil)
+
+    // Create answered with a non-2xx: uncertain, a single POST, never retried by the engine.
+    var posts = 0
+    transport.handler = { request in
+        if request.httpMethod == "POST", request.path == "/v1/pages" { posts += 1; return Reply(status: 502, json: ["message": "Bad gateway"]) }
+        return Reply(status: 404)
+    }
+    let tasks = try engine(root, "notion", [source])
+    let create = TaskWrite(.create(title: "Nueva", due: TaskDue(date: "2026-11-09"), origin: essay.origin, parent: nil))
+    let result = await tasks.confirm(units: [TaskWriteUnit(title: "Crear", writes: [create])])
+    await tasks.resume()
+    let body = transport.requests.last { $0.path == "/v1/pages" }!.json
+    let marker = ((body["properties"] as? [String: Any])?["Deep Work id"] as? [String: Any])?["rich_text"] as? [[String: Any]]
+    try checks.check("Notion create non-2xx is uncertain and never retried automatically",
+                     result[0].status == .uncertain && posts == 1 && (marker?.first?["text"] as? [String: Any])?["content"] as? String == create.operationID
+                     && (body["parent"] as? [String: Any])?["database_id"] as? String == "db-1")
+    transport.handler = { _ in Reply(status: 400, json: ["message": "Estado is not a property that exists."]) }
+    do { _ = try await source.apply(TaskSourceWrite(operationID: "x", change: create.change, origin: essay.origin, originID: nil, localID: "x")); try checks.check("400 must throw", false) }
+    catch { try checks.check("A clear validation error on create is a rejection, not uncertain", { if case .rejected(400, _)? = error as? TaskSourceError { true } else { false } }()) }
+
+    // Lookup by «Deep Work id» trusts only this integration's pages inside the window.
+    transport.handler = { request in
+        if request.path == "/v1/users/me" { return Reply(json: ["id": "bot", "type": "bot"]) }
+        return Reply(json: ["has_more": false, "results": [
+            page("copy", title: "Nueva", status: "Pendiente", edited: "2026-11-08T10:05:00.000Z", creator: "user", created: "2026-11-08T10:05:00.000Z", deepWorkID: "op-1"),
+            page("old", title: "Nueva", status: "Pendiente", edited: "2026-11-08T08:00:00.000Z", creator: "bot", created: "2026-11-08T08:00:00.000Z", deepWorkID: "op-1"),
+            page("mine", title: "Nueva", status: "Pendiente", edited: "2026-11-08T10:01:00.000Z", creator: "bot", created: "2026-11-08T10:01:00.000Z", deepWorkID: "op-1"),
+        ]])
+    }
+    let found = try await source.find(operationID: "op-1", origin: essay.origin, since: ISO8601DateFormatter().date(from: "2026-11-08T10:00:00Z")!)
+    let lookup = transport.requests.last { $0.path.hasSuffix("/query") }!.json["filter"] as? [String: Any]
+    try checks.check("Uncertain create is confirmed only by a page this integration created in the window",
+                     found?.originID == "mine" && lookup?["property"] as? String == "Deep Work id")
+    try await statusChecks(checks, root, mapping)
+    try await archivedChecks(checks, mapping)
+}
+
+/// Completing a waiting task changes the one status that also holds «Esperando»: applied, and undo restores it exactly.
+private func statusChecks(_ checks: Checks, _ root: URL, _ mapping: NotionDatabaseMapping) async throws {
+    let transport = StubTransport()
+    var status = "Esperando", edits = 10
+    func current() -> [String: Any] { page("w1", title: "Respuesta", status: status, edited: "2026-11-08T09:\(edits):00.000Z") }
+    transport.handler = { request in
+        if request.path.hasSuffix("/query") { return Reply(json: ["results": [current()], "has_more": false]) }
+        guard request.path == "/v1/pages/w1" else { return Reply(status: 404) }
+        if request.httpMethod == "PATCH" {
+            let properties = request.json["properties"] as? [String: Any]
+            if let name = ((properties?["Estado"] as? [String: Any])?["status"] as? [String: Any])?["name"] as? String { status = name }
+            edits += 1
+        }
+        return Reply(json: current())
+    }
+    let tasks = try engine(root, "notion-status", [NotionSource(workspace: "personal", token: "secret", databases: [mapping], transport: transport)])
+    await tasks.refresh()
+    let done = TaskWriteUnit(title: "Hecho", writes: [TaskWrite(.complete, taskID: tasks.store.items[0].id)])
+    let applied = await tasks.confirm(units: [done])
+    let completedStatus = status
+    let undone = await tasks.undo(unitID: done.id)
+    try checks.check("Completing a waiting Notion task is applied and its undo restores the exact previous status",
+                     applied[0].status == .applied && completedStatus == "Hecho" && undone?.status == .undone && status == "Esperando")
+}
+
+/// A page archived in Notion leaves incremental queries; the periodic full read removes it from the cache.
+private func archivedChecks(_ checks: Checks, _ mapping: NotionDatabaseMapping) async throws {
+    let transport = StubTransport()
+    transport.handler = { _ in Reply(json: ["results": [], "has_more": false]) }
+    var now = ISO8601DateFormatter().date(from: "2026-11-08T10:00:00Z")!
+    let source = NotionSource(workspace: "personal", token: "secret", databases: [mapping], transport: transport, now: { now })
+    let first = try await source.pull(cursor: nil)
+    now = now.addingTimeInterval(60)
+    let soon = try await source.pull(cursor: first.cursor)
+    now = now.addingTimeInterval(15 * 60)
+    let later = try await source.pull(cursor: soon.cursor)
+    try checks.check("Notion reads everything again every 15 min so archived pages leave the cache",
+                     !soon.replacesAll && later.replacesAll && transport.requests.last!.json["filter"] == nil)
+    transport.requests = []
+    transport.handler = { _ in Reply(json: ["id": "p9", "object": "page"]) }
+    let origin = TaskOrigin.notion(workspace: "personal", database: mapping.databaseID)
+    let copy = TaskItem(origin: origin, originID: "p9", title: "Leer", version: "v1")
+    _ = try await source.apply(TaskSourceWrite(operationID: "o1", change: .delete, origin: origin, originID: "p9", localID: "l1"))
+    _ = try await source.apply(TaskSourceWrite(operationID: "o2", change: .restore(copy), origin: origin, originID: "p9", localID: "l1"))
+    try checks.check("A Notion delete sends the page to the trash and its undo takes the same page out",
+                     transport.requests.map(\.httpMethod) == ["PATCH", "PATCH"] && transport.requests.allSatisfy { $0.url?.path.hasSuffix("/pages/p9") == true }
+                     && transport.requests[0].json["archived"] as? Bool == true && transport.requests[1].json["archived"] as? Bool == false
+                     && transport.requests.allSatisfy { $0.json["properties"] == nil })
+}
+
+func credentialChecks(_ checks: Checks) throws {
+    let secrets = MemorySecrets(), credentials = TaskCredentials(store: secrets)
+    try credentials.setTodoistToken("t"); try credentials.setNotionToken("n1", workspace: "personal"); try credentials.setNotionToken("n2", workspace: "CutMax")
+    try checks.check("Tokens use one generic password per origin and workspace",
+                     secrets.values["Deep Work · Todoist/token"] == "t" && secrets.values["Deep Work · Notion personal/token"] == "n1"
+                     && (try credentials.notionToken(workspace: "CutMax")) == "n2")
+    try credentials.setTodoistToken(nil)
+    try checks.check("Clearing a token deletes it", try credentials.todoistToken() == nil)
+    try credentials.setNotionToken(" ntn_abc\n", workspace: "budgy")
+    secrets.values["Deep Work · Notion viejo/token"] = "ntn_def \n"
+    try checks.check("A pasted token loses spaces and line breaks, also one saved before",
+                     secrets.values["Deep Work · Notion budgy/token"] == "ntn_abc" && (try credentials.notionToken(workspace: "viejo")) == "ntn_def")
+}

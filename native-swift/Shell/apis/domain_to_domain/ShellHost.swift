@@ -17,12 +17,17 @@ public final class ShellHost: NSObject, ShellOutput {
     var lastRender = -Double.infinity
     var noticeDeadline: Double?
     var undoAction: (() throws -> Void)?
+    /// False while the notice button runs another action (`offer`): ⌘Z never runs it.
+    var noticeUndoes = true
     var running = false
     var calendarPopover: NSPopover?
     var completionDeadline: Double?
     var completionID: String?
     var dailyTotals = ShellDailyTotals()
     var pulsing = false
+    /// End of the current «Descanso» (clock ms); nil when not on a break.
+    var restUntil: Double?
+    public static let restMinutes = 5
     public var soundPresentation = ShellSoundPresentation() { didSet {
         for surface in surfaces { (surface as? any ShellSoundSurface)?.updateSound(soundPresentation) }
     } }
@@ -44,6 +49,18 @@ public final class ShellHost: NSObject, ShellOutput {
     public var notchEnabled: () -> Bool = { true }
     public var toggleNotch: () -> Void = {}
     public var objective: () -> String = { "" }
+    /// ⌘K, when a content offers a command panel (the organizer's capture). nil leaves the key unhandled.
+    public var onCommandK: (() -> Void)?
+    /// ⌘J, when a content has its own panel to toggle (the organizer's Claude). nil keeps the agenda.
+    public var onCommandJ: (() -> Void)?
+    /// Title of the menu item that opens `slots.calendarSettings`.
+    public var settingsTitle = "Calendario…"
+    /// The host notice shown in the notch while no session is open (close the day), if any.
+    public private(set) var notchNotice: ShellNotchNotice?
+    public func showNotchNotice(_ notice: ShellNotchNotice?) {
+        notchNotice = notice
+        for surface in surfaces { (surface as? any ShellNoticeSurface)?.showNotice(notice) }
+    }
     public init(commands: any ShellCommands, reading: any ShellReading, clock: any ShellClock,
                 appearance: any ShellAppearanceStorage, slots: ShellSlots,
                 factories: ShellAdapterFactories, action: @escaping (ShellAction) throws -> Void = { _ in }) throws {
@@ -68,15 +85,27 @@ public final class ShellHost: NSObject, ShellOutput {
         // ShellSessionStatus is presentation only. Session records remain in SessionsReading.
         refresh(status: status, render: !pulsing && renderingAllowed)
     }
-    public func navigate(_ target: ShellDestination) {
+    /// One screen and one AI (the organizer in the calendar slot): no Sesión/Historial tabs, music or mini timer;
+    /// the notch keeps the timer. Set once by composition.
+    public var singleScreen: Bool {
+        get { view.singleScreen }
+        set { view.singleScreen = newValue; if newValue { navigate(.calendar) }; applyAppearance(); refresh() }
+    }
+    public func navigate(_ requested: ShellDestination) {
         guard view.modalContent() == nil else { return }
+        let target = view.singleScreen ? .calendar : requested
         destination = target; view.select(target); content(target).refresh(); refresh()
     }
     func content(_ target: ShellDestination) -> ShellContent {
         switch target { case .session: return slots.session; case .history: return slots.history; case .calendar: return slots.calendar }
     }
     public func chooseAppearance(_ mode: ShellAppearance) {
-        do { try appearanceController.choose(mode); applyAppearance() }
+        do {
+            try appearanceController.choose(mode)
+            // A fixed theme stops tracking the system: read it again when following it once more.
+            let system = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if mode == .system, system != systemDark { systemDark = system } else { applyAppearance() }
+        }
         catch { failed(error) }
     }
     func applyAppearance() {

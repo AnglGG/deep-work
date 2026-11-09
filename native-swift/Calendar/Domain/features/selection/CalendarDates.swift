@@ -50,7 +50,23 @@ private enum CalendarDateParser {
         value.formatOptions = [.withInternetDateTime]
         return value
     }()
+    static let seconds = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+    static let milliseconds = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
+    /// Canonical UTC stamps written by the app. Keep the formatter's millisecond precision and Double rounding.
+    static func canonical(_ text: String) -> Date? {
+        let bytes = Array(text.utf8)
+        guard bytes.count == 20 || bytes.count == 24, bytes.last == 90,
+              bytes[4] == 45, bytes[7] == 45, bytes[10] == 84, bytes[13] == 58, bytes[16] == 58, bytes[17] < 54,
+              bytes.enumerated().allSatisfy({ index, byte in
+                  [4, 7, 10, 13, 16, bytes.count - 1].contains(index) || (bytes.count == 24 && index == 19)
+                      || (48...57).contains(byte)
+              }), bytes.count == 20 || bytes[19] == 46 else { return nil }
+        guard let date = try? (bytes.count == 20 ? seconds : milliseconds).parse(text) else { return nil }
+        return Date(timeIntervalSince1970: (date.timeIntervalSince1970 * 1000).rounded() / 1000)
+    }
     static func parse(_ text: String) -> Date? {
+        if let date = canonical(text) { return date }
         // Keep formatter setup out of repeated layout/preparation reads, without sharing mutable options.
         lock.lock(); defer { lock.unlock() }
         if let date = parsed.object(forKey: text as NSString) { return date as Date }

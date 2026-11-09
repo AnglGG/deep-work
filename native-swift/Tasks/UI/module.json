@@ -1,0 +1,29 @@
+{
+  "name": "TasksUI",
+  "owner": "tasks",
+  "state": "presentation only: selected tab, hover and the inline edit draft",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "TasksDomain",
+    "MotionSystem"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-tasks-ui",
+    "harness": "native-swift/Tasks/UI/tests",
+    "runner": "module",
+    "visual": true,
+    "dependencies": []
+  }
+}

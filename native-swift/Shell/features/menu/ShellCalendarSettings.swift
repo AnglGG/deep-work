@@ -14,7 +14,14 @@ extension ShellHost {
         calendarPopover = popover
         // Hidden verification hosts exercise the same content without ordering a window.
         if view.presentationsAllowed {
-            popover.show(relativeTo: view.more.bounds, of: view.more, preferredEdge: .maxY)
+            let anchor = settingsAnchor
+            popover.show(relativeTo: anchor.rect, of: anchor.view, preferredEdge: .maxY)
         }
+    }
+
+    /// Where Ajustes opens: the «⋯» button, or its corner of the window when the single screen hides it
+    /// (a popover tied to a hidden view never shows).
+    public var settingsAnchor: (rect: NSRect, view: NSView) {
+        view.more.isHidden ? (view.more.frame, view) : (view.more.bounds, view.more)
     }
 }

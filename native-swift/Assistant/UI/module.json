@@ -1,0 +1,30 @@
+{
+  "name": "AssistantUI",
+  "owner": "assistant",
+  "state": "presentation only: the visible conversation, streaming draft, ticked proposals and save results shown; nothing persisted, no CLI, network or file access (sending is a callback)",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "AssistantDomain",
+    "MotionSystem"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit",
+    "QuartzCore"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-assistant-ui",
+    "harness": "native-swift/Assistant/UI/tests",
+    "runner": "module",
+    "visual": true,
+    "dependencies": []
+  }
+}

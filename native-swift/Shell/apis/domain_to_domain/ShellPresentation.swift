@@ -7,6 +7,10 @@ public struct ShellPresentation: Equatable {
     public let worked: String
     public let mode: String
     public let today: String
+    /// Worked of planned («10:42 de 60:00», or «10:42» in stopwatch mode) and its folded form («10 / 60 min»).
+    public var progress = "", progressMinutes = ""
+    /// While on a break: «quedan 3:12», then «fin del descanso» until the session continues.
+    public var rest: String?
     public var statusTitle: String {
         phase == "finished" ? "✓ " + worked : phase == "ready" ? "◒" : (phase == "paused" ? "Ⅱ " : "") + clock
     }

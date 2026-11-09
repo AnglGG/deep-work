@@ -1,0 +1,27 @@
+{
+  "name": "RoutinesDomain",
+  "owner": "routines",
+  "state": "local routines (never written to Google) with their checked days, in one JSON file written atomically",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "CaptureDomain",
+    "CaptureUI",
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [],
+  "frameworks": [
+    "Foundation"
+  ],
+  "extraSources": [],
+  "kind": "rules",
+  "impact": "local",
+  "tests": {
+    "group": "swift-routines-domain",
+    "harness": "native-swift/Routines/Domain/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}

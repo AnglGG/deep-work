@@ -14,6 +14,14 @@ python3 scripts/swift_targets.py build/calendar-module --module CalendarDomain
 python3 scripts/swift_targets.py build/calendar-checks --module CalendarDomain --test
 zsh scripts/verify.sh swift-calendar-domain
 zsh scripts/verify.sh swift-sound-domain
+zsh scripts/verify.sh swift-assistant-domain swift-assistant-adapter # IA: contexto por flujo, propuestas y claude aislado (proceso simulado, nunca el CLI real)
+zsh scripts/verify.sh swift-assistant-ui # panel de la IA y lista de propuestas: bloqueo, destinos, Cierre y renders claro/oscuro 400/300
+zsh scripts/verify.sh swift-activity-domain swift-activity-adapter # uso Mac/iPhone; Biome sintético
+zsh scripts/verify.sh swift-tasks-domain swift-tasks-adapter # Todoist/Notion stub HTTP, sin red ni llavero
+zsh scripts/verify.sh swift-routines-domain swift-capture-domain swift-capture-ui # rutinas locales, parser ⌘K y panel offscreen; ⌥Space se registra y libera una vez
+zsh scripts/verify.sh swift-mcp # MCP local: HTTP real por 127.0.0.1, token, Origin/Host, límites y solo propuestas
+zsh scripts/verify.sh swift-tasks-ui # columna Hoy/Mañana/Bandeja, fila y edición en línea; PNG claro/oscuro fuera de pantalla
+zsh scripts/verify.sh swift-planner-ui # calendario del organizador: capas plan/real, interacciones y renders Día/3 días/Semana
 zsh scripts/verify.sh swift-integration swift-desktop
 python3 -m unittest discover -s scripts/tests -p test_colocated_modules.py
 zsh scripts/check.sh --contracts
@@ -126,6 +134,30 @@ SystemNotchSurface real con presentador oculto: cierre manual/automático,
 cronómetro, pausa, undo/reanudación, fallo de escritura, Reduce Motion y notch
 deshabilitado, caducidad sin interacción y no resurrección del registro terminado.
 No se solicitan permisos EventKit reales ni se abren Ajustes del Sistema.
+
+Organizador (`Composition/Desktop/tests/Organizer*Checks.swift`, modo
+`--organizer-only` del harness): ventana compuesta, acciones de tareas y planificador,
+IA/propuestas y `OrganizerDayChecks` (⌘K, «Marcar hecha» tras la sesión, «Cerrar el
+día» con reloj inyectado y cambio de hora, MCP `readDay`/propuestas, «Ajustes» y
+organizer.json ausente/por defecto/no válido). Todo con fakes (`OrganizerFixtures`):
+sin red, llavero ni servidor real; las ventanas siguen ocultas. PNG revisados:
+`organizer-closeday-{normal,compact}-{light,dark}.png` y
+`organizer-settings-{light,dark}.png`; Shell añade `notch-notice.png`.
+`OrganizerProjectChecks`: projects en organizer.json, reglas automáticas y elegidas,
+filtro recordado, 35 % en el calendario y guardado solo de `projects` con 0600. Look:
+`proyectos-{a,b,c,d}[-oscuro].png` y `ajustes-proyectos[-oscuro].png` (logos dibujados
+en el test, nunca imágenes personales).
+Bloques: `BlockChecks` (PlannerUI) cubre reglas de repetición, editor (fechas, validación,
+invitados, todo el día, menú y panel de repetición, esc/⌘↵), tarjeta, atajos, menú
+contextual, ⌥-arrastrar, diálogo de alcance y toast; look `block-popover`, `block-editor`,
+`block-editor-repeat` y `block-gesture-{move,resize,create,toast,repeat}` en claro y oscuro.
+`OrganizerBlockChecks` (Desktop) escribe de punta a punta en el Google falso: crear en línea
+y con editor, tarjeta propia/ajena, editar, duplicar, copiar/pegar, color, eliminar con
+«Deshacer» y ⌘Z, alcance de series (`saveSeries`/`deleteSeries`) y teclas por el shell.
+Reconectar: `BlockEditorChecks` (CalendarDomain) distingue `signin` de `error` y prueba
+`reconnect`; `GoogleChecks` comprueba `signsIn` y que sin token se lanza el inicio de sesión
+(falso, nunca el llavero real); `OrganizerReconnectChecks` cubre píldora, eventos «sin
+actualizar» de solo lectura, popover, «Ahora no» y «Reconectar». Look `reconectar[-oscuro].png`.
 
 ## Guardas y pruebas de comportamiento
 

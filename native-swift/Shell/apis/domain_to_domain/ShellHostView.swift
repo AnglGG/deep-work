@@ -10,6 +10,10 @@ public final class ShellHostView: NSView {
     public var soundRequested: () -> Void = {}
     var undo: () -> Void = {}
 
+    /// One screen and one AI: the content in the calendar slot (the organizer) fills the window; no tabs, header,
+    /// music or mini timer. Notices float at the bottom as a dark toast.
+    public internal(set) var singleScreen = false { didSet { applySingleScreen() } }
+    let toast = ShellToast()
     public var sessionOverlayPresented = false { didSet { if sessionOverlayPresented != oldValue { needsLayout = true } } }
     var selected: ShellDestination = .session
     var soundGeneration = 0, soundClosing = false
@@ -44,6 +48,7 @@ public final class ShellHostView: NSView {
         more.invoke = { [weak self] in self?.options() }
         undoButton.invoke = { [weak self] in self?.undo() }; undoButton.isHidden = true
         notice.font = .systemFont(ofSize: 11); notice.alignment = .center
+        toast.isHidden = true; addSubview(toast)
         for view in [mini, music, more, notice, undoButton] { addSubview(view) }
         soundOverlay.isHidden = true
         soundOverlay.dismiss = { [weak self] in self?.closeSound() }
@@ -51,6 +56,12 @@ public final class ShellHostView: NSView {
         select(.session)
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
+    func applySingleScreen() {
+        for view in [header, selection, more, music] as [NSView] + buttons { view.isHidden = singleScreen }
+        if singleScreen { mini.isHidden = true }
+        undoButton.plain = singleScreen
+        needsLayout = true; needsDisplay = true
+    }
     func select(_ target: ShellDestination) {
         let changed = selected != target
         releaseHiddenFocus(target)
@@ -108,7 +119,10 @@ public final class ShellHostView: NSView {
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if host.systemDark != dark { host.systemDark = dark }
     }
+    /// The content's own shortcuts before the shell's (a selected calendar block takes ⌘D, ⌘C, ⌘V, ⌘E).
+    public var keyFirst: (NSEvent) -> Bool = { _ in false }
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if keyFirst(event) { return true }
         if let host = host, host.handleKey(event, editingText: window?.firstResponder is NSTextView, protectsSession: host.shortcutsProtected()) { return true }
         return super.performKeyEquivalent(with: event)
     }

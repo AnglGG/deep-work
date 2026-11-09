@@ -1,7 +1,7 @@
 {
   "name": "CalendarAdapter",
   "owner": "calendar",
-  "state": "EventKit service handles and notifications",
+  "state": "Google Calendar API session (refresh token in the app's keychain item, in-memory access token, per-calendar event windows) and read-only EventKit handles for other accounts",
   "api": "apis/domain_to_domain",
   "sources": "**/*.swift",
   "consumers": [
@@ -14,7 +14,9 @@
   ],
   "frameworks": [
     "Foundation",
-    "EventKit"
+    "EventKit",
+    "Network",
+    "Security"
   ],
   "extraSources": [],
   "kind": "adapter",

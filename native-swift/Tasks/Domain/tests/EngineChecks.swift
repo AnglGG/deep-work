@@ -1,0 +1,253 @@
+import Foundation
+import TasksDomain
+
+func engineChecks(_ checks: Checks, _ root: URL) async throws {
+    try await syncChecks(checks, root)
+    try await retryChecks(checks, root)
+    try await stopChecks(checks, root)
+    try await uncertainChecks(checks, root)
+    try await undoChecks(checks, root)
+    try await deleteChecks(checks, root)
+    try await restartChecks(checks, root)
+    try await recoveryChecks(checks, root)
+}
+
+private func unit(_ title: String, _ writes: [TaskWrite], dependsOn: [String] = []) -> TaskWriteUnit {
+    TaskWriteUnit(title: title, writes: writes, dependsOn: dependsOn)
+}
+
+private func syncChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "sync")
+    h.source.seed("a", title: "Leer", due: TaskDue(date: "2026-11-08")); h.source.seed("b", title: "Sub")
+    h.source.remote["b"]!.parentOriginID = "a"
+    await h.engine.refresh()
+    let first = h.local("a").id
+    try checks.check("A refresh error says why: bad token, no access to the base, offline",
+        TaskSourceError.rejected(status: 401, message: "").reason.contains("token")
+        && TaskSourceError.rejected(status: 404, message: "Could not find database").reason == "la conexión no tiene acceso a la base"
+        && TaskSourceError.network("offline").reason == "sin conexión")
+    try checks.check("Full pull assigns local ids and resolves parents", h.engine.store.items.count == 2 && h.local("b").parentID == first)
+    h.source.edit("a") { $0.due = TaskDue(date: "2026-11-10") }; h.source.delete("b")
+    await h.engine.refresh()
+    try checks.check("Incremental pull keeps the local id and drops deleted tasks", h.local("a").id == first && h.engine.store.items.count == 1)
+    try checks.check("Later due observed in sync counts as postponed", h.local("a").postponedCount == 1)
+    await h.engine.confirm(units: [unit("Mover", [TaskWrite(.setDue(TaskDue(date: "2026-11-12")), taskID: first)])])
+    await h.engine.refresh()
+    try checks.check("Later due via Deep Work counts once, not again when synced", h.local("a").postponedCount == 2)
+}
+
+private func retryChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "retry")
+    h.source.seed("a", title: "Diseño"); await h.engine.refresh()
+    // Server applied the create but the response was lost: retry with the same operation id.
+    h.source.lostResponses = [.network("timeout")]
+    let create = TaskWrite(.create(title: "Nueva", due: nil, origin: .todoist, parent: h.local("a").id))
+    let created = await h.engine.confirm(units: [unit("Crear", [create])])
+    try checks.check("Retry of a create with the same id leaves one copy",
+                     created[0].status == .applied && h.source.remote.values.filter { $0.title == "Nueva" }.count == 1 && h.source.applyCalls == 2)
+    try checks.check("Created task enters the cache with its local id and parent", h.engine.store.item(id: create.taskID)?.parentID == h.local("a").id)
+    h.source.applyErrors = [.retryable(status: 429, retryAfter: 7), .retryable(status: 503, retryAfter: nil)]
+    let done = await h.engine.confirm(units: [unit("Hecho", [TaskWrite(.complete, taskID: h.local("a").id)])])
+    try checks.check("429/5xx retried with Retry-After and growing waits", done[0].status == .applied && Array(h.delays.suffix(2)) == [7, 2])
+    // Lost response on an update: the re-read sees the target, nothing is sent twice.
+    h.source.lostResponses = [.network("reset")]; let calls = h.source.applyCalls
+    let renamed = await h.engine.confirm(units: [unit("Renombrar", [TaskWrite(.setTitle("Diseño final"), taskID: h.local("a").id)])])
+    try checks.check("Field already at target after a lost response counts as applied", renamed[0].status == .applied && h.source.applyCalls == calls + 1)
+}
+
+private func stopChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "stop")
+    for id in ["a", "b", "c", "d"] { h.source.seed(id, title: id, due: TaskDue(date: "2026-11-08")) }
+    await h.engine.refresh()
+    let target = TaskDue(date: "2026-11-09")
+    // Phone edit before the retry: never overwritten.
+    h.source.applyErrors = [.network("offline"), .network("offline"), .network("offline")]
+    let moved = await h.engine.confirm(units: [unit("Mover a", [TaskWrite(.setDue(target), taskID: h.local("a").id)])])
+    try checks.check("Exhausted network retries keep the unit pending", moved[0].status == .pending && h.engine.pending.count == 1)
+    h.source.edit("a") { $0.due = TaskDue(date: "2026-11-15") }
+    await h.engine.resume()
+    try checks.check("Field changed on the phone before the retry is a conflict with its value visible",
+                     h.engine.units[0].status == .conflict && h.engine.units[0].writes[0].state == .conflict(.due(TaskDue(date: "2026-11-15")))
+                     && h.source.remote["a"]!.due == TaskDue(date: "2026-11-15"))
+    // Deleted before the retry: stops and reports.
+    h.source.applyErrors = [.network("offline"), .network("offline"), .network("offline")]
+    let gone = await h.engine.confirm(units: [unit("Mover b", [TaskWrite(.setDue(target), taskID: h.local("b").id)])])
+    h.source.delete("b"); await h.engine.resume()
+    try checks.check("Task deleted before the retry stops and reports", h.engine.status(of: gone[0].id) == .failed
+                     && h.engine.units.first { $0.id == gone[0].id }!.writes[0].state == .failed("deleted"))
+    // One failing item never stops the others; other 4xx is not retried.
+    let calls = h.source.applyCalls
+    h.source.beforeApply = nil
+    let units = [unit("c", [TaskWrite(.complete, taskID: h.local("c").id)]),
+                 unit("x", [TaskWrite(.complete, taskID: "missing")]),
+                 unit("d", [TaskWrite(.complete, taskID: h.local("d").id)])]
+    h.source.applyErrors = [.rejected(status: 403, message: "forbidden")]
+    let results = await h.engine.confirm(units: units)
+    try checks.check("One failing item does not stop the others; 4xx is not retried",
+                     results.map(\.status) == [.failed, .failed, .applied] && h.source.applyCalls == calls + 2)
+    // Edit interleaved between read and write: read-back shows a jump beyond the expected version.
+    h.source.seed("e", title: "e"); await h.engine.refresh()
+    h.source.beforeApply = { h.source.edit("e") { $0.title = "e (móvil)" } }
+    let interleaved = await h.engine.confirm(units: [unit("e", [TaskWrite(.complete, taskID: h.local("e").id)])])
+    try checks.check("Interleaved edit between read and write ends in conflict", interleaved[0].status == .conflict)
+    // Accepted but not stored by the origin: a per-item error, not a conflict.
+    h.source.ignoreEstimates = true
+    let ignored = await h.engine.confirm(units: [unit("est", [TaskWrite(.setEstimate(30), taskID: h.local("e").id)])])
+    try checks.check("A change the origin accepts but ignores is an error, not a conflict", ignored[0].writes[0].state == .failed("ignored by origin"))
+    h.source.ignoreEstimates = false
+    // A due moment that already passed is not sent.
+    let calls2 = h.source.applyCalls
+    let late = await h.engine.confirm(units: [unit("late", [TaskWrite(.setDue(TaskDue(date: "2026-11-07")), taskID: h.local("d").id)])])
+    try checks.check("Past target date expires without writing", late[0].status == .expired && h.source.applyCalls == calls2)
+    // Pre-check failure in a multi-write unit sends nothing.
+    h.source.seed("f", title: "f"); h.source.seed("g", title: "g"); await h.engine.refresh()
+    let pair = unit("pair", [TaskWrite(.complete, taskID: h.local("f").id), TaskWrite(.setTitle("g2"), taskID: h.local("g").id)])
+    let confirmedPair = pair
+    h.source.applyErrors = [.network("x"), .network("x"), .network("x")]
+    _ = await h.engine.confirm(units: [confirmedPair])
+    h.source.edit("g") { $0.title = "g (móvil)" }
+    await h.engine.resume()
+    try checks.check("A unit whose pre-check fails writes nothing", h.engine.status(of: pair.id) == .conflict && h.source.remote["f"]!.completed == false)
+    // Dependent unit waits for its prerequisite.
+    h.source.seed("h", title: "h"); h.source.seed("i", title: "i"); await h.engine.refresh()
+    let first = unit("Diseño", [TaskWrite(.setTitle("h2"), taskID: h.local("h").id)])
+    let second = unit("Práctica 4", [TaskWrite(.setTitle("i2"), taskID: h.local("i").id)], dependsOn: [first.id])
+    h.source.applyErrors = [.network("x"), .network("x"), .network("x")]
+    let both = await h.engine.confirm(units: [second, first])
+    try checks.check("Dependents wait for a failed prerequisite and are not sent",
+                     both[0].status == .waiting(on: [first.id]) && h.source.remote["i"]!.title == "i")
+    await h.engine.resume()
+    try checks.check("Waiting unit is sent once its prerequisite applies", h.engine.status(of: second.id) == .applied && h.engine.status(of: first.id) == .applied)
+}
+
+private func uncertainChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "uncertain")
+    h.source.applyErrors = [.uncertain("502")]
+    let lost = TaskWrite(.create(title: "Notion", due: nil, origin: .todoist, parent: nil))
+    let result = await h.engine.confirm(units: [unit("Crear", [lost])])
+    await h.engine.resume()
+    try checks.check("Uncertain create is never retried automatically", result[0].status == .uncertain && h.source.applyCalls == 1)
+    await h.engine.refresh()
+    try checks.check("Not reconciled before the request window ends", h.engine.status(of: result[0].id) == .uncertain)
+    h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
+    try checks.check("Not found after the window: «sin confirmar»", h.engine.status(of: result[0].id) == .unconfirmed)
+    let resent = await h.engine.resendUnconfirmed(unitID: result[0].id)
+    try checks.check("Resend by Ángel keeps the operation id and creates one copy",
+                     resent?.status == .applied && resent?.writes[0].operationID == lost.operationID && h.source.remote.count == 1)
+    // Created on the server, answered with an error: reconciliation finds it by operation id.
+    h.source.lostResponses = [.uncertain("500")]
+    let found = await h.engine.confirm(units: [unit("Crear 2", [TaskWrite(.create(title: "Notion 2", due: nil, origin: .todoist, parent: nil))])])
+    h.now = h.now.addingTimeInterval(200); await h.engine.refresh()
+    try checks.check("Uncertain create found by operation id counts as applied once",
+                     h.engine.status(of: found[0].id) == .applied && h.engine.store.items.filter { $0.title == "Notion 2" }.count == 1)
+}
+
+private func undoChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "undo")
+    h.source.seed("a", title: "Diseño", due: TaskDue(date: "2026-11-08")); h.source.seed("b", title: "Práctica 4", due: TaskDue(date: "2026-11-08"))
+    await h.engine.refresh()
+    let design = unit("Diseño", [TaskWrite(.setDue(TaskDue(date: "2026-11-09")), taskID: h.local("a").id),
+                                 TaskWrite(.setLabel("foco", add: true), taskID: h.local("a").id)])
+    let practice = unit("Práctica 4", [TaskWrite(.setTitle("Práctica 4 (bloque)"), taskID: h.local("b").id)], dependsOn: [design.id])
+    await h.engine.confirm(units: [design, practice])
+    let blocked = await h.engine.undo(unitID: design.id)
+    try checks.check("Cannot undo a prerequisite while its dependent stays applied", blocked?.status == .undoBlocked(by: [practice.id]) && h.source.remote["a"]!.due == TaskDue(date: "2026-11-09"))
+    h.source.edit("b") { $0.title = "Práctica 4 (móvil)" }
+    let changed = await h.engine.undo(unitID: practice.id)
+    try checks.check("Undo after a later change in the origin is refused and warns", changed?.status == .undoConflict && h.source.remote["b"]!.title == "Práctica 4 (móvil)")
+    _ = try h.restart()
+    try checks.check("«Depends on …» survives a restart", h.engine.status(of: design.id) == .undoBlocked(by: [practice.id]))
+    let again = await h.engine.undo(unitID: design.id)
+    try checks.check("Still blocked while the dependent could not be undone", again?.status == .undoBlocked(by: [practice.id]))
+    // A clean pair: undo the dependent, then the prerequisite in reverse write order.
+    h.source.seed("c", title: "c", due: TaskDue(date: "2026-11-08")); h.source.seed("d", title: "d"); await h.engine.refresh()
+    let first = unit("c", [TaskWrite(.setDue(TaskDue(date: "2026-11-10")), taskID: h.local("c").id), TaskWrite(.setTitle("c2"), taskID: h.local("c").id)])
+    let created = TaskWrite(.create(title: "nueva", due: nil, origin: .todoist, parent: nil))
+    let second = unit("d", [TaskWrite(.complete, taskID: h.local("d").id), created], dependsOn: [first.id])
+    await h.engine.confirm(units: [first, second])
+    h.source.log = []
+    let undoneSecond = await h.engine.undo(unitID: second.id)
+    let undoneFirst = await h.engine.undo(unitID: first.id)
+    try checks.check("Undo reverts in reverse order, created tasks are discarded",
+                     undoneSecond?.status == .undone && undoneFirst?.status == .undone && h.source.log.count == 4
+                     && h.source.log[0].hasPrefix("discard:") && h.source.log[1].hasPrefix("d:")
+                     && h.source.log[2] == "c:setTitle(\"c\")" && h.source.log[3].hasPrefix("c:setDue"))
+    // Undo of a create after a later unit on the same task was undone; refused while a later unit keeps the field.
+    let made = TaskWrite(.create(title: "tarea", due: nil, origin: .todoist, parent: nil))
+    let createUnit = unit("crear", [made]); await h.engine.confirm(units: [createUnit])
+    let rename = unit("renombrar", [TaskWrite(.setTitle("tarea 2"), taskID: made.taskID)]); await h.engine.confirm(units: [rename])
+    let refused = await h.engine.undo(unitID: createUnit.id)
+    try checks.check("Undo of a create is refused while a later change to that task stays applied", refused?.status == .undoConflict && h.engine.store.item(id: made.taskID) != nil)
+    let other = unit("otra", [TaskWrite(.setTitle("c3"), taskID: h.local("c").id)]); let last = unit("última", [TaskWrite(.setTitle("c4"), taskID: h.local("c").id)])
+    await h.engine.confirm(units: [other]); await h.engine.confirm(units: [last])
+    let superseded = await h.engine.undo(unitID: other.id)
+    try checks.check("Undo is refused while a later Deep Work change to the same field stays applied", superseded?.status == .undoConflict && h.source.remote["c"]!.title == "c4")
+    let create2 = TaskWrite(.create(title: "tarea b", due: nil, origin: .todoist, parent: nil))
+    let createUnit2 = unit("crear b", [create2]); await h.engine.confirm(units: [createUnit2])
+    let rename2 = unit("renombrar b", [TaskWrite(.setTitle("tarea b2"), taskID: create2.taskID)]); await h.engine.confirm(units: [rename2])
+    await h.engine.undo(unitID: rename2.id)
+    let removed = await h.engine.undo(unitID: createUnit2.id)
+    try checks.check("Undo of a create succeeds once later changes to that task were undone", removed?.status == .undone && h.engine.store.item(id: create2.taskID) == nil)
+    try checks.check("Undo restores the confirmed values", h.source.remote["c"]!.title == "c4" && h.source.remote["c"]!.due == TaskDue(date: "2026-11-08")
+                     && h.source.remote["d"]!.completed == false && h.engine.store.item(id: created.taskID) == nil)
+}
+
+private func deleteChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "delete")
+    h.source.seed("a", title: "Leer", due: TaskDue(date: "2026-11-09"), labels: ["foco"]); h.source.seed("b", title: "Otra")
+    await h.engine.refresh()
+    let id = h.local("a").id
+    let deletion = unit("Borrar Leer", [TaskWrite(.delete, taskID: id)])
+    let done = await h.engine.confirm(units: [deletion])
+    try checks.check("A delete removes the task in its origin and from the cache", done.first?.status == .applied
+        && h.source.remote["a"] == nil && h.engine.store.item(id: id) == nil)
+    _ = try h.restart()
+    let undone = await h.engine.undo(unitID: deletion.id)
+    let back = h.engine.store.item(id: id)
+    try checks.check("Undo of a delete (after a restart) puts the same task back under its local id, with a new origin id",
+        undone?.status == .undone && back?.title == "Leer" && back?.due == TaskDue(date: "2026-11-09") && back?.labels == ["foco"]
+        && back.map { $0.originID != "a" && h.source.remote[$0.originID]?.title == "Leer" } == true)
+
+    h.source.lostResponses = [.network("timeout")]; h.source.applyCalls = 0
+    let lost = unit("Borrar Otra", [TaskWrite(.delete, taskID: h.local("b").id)])
+    let lostDone = await h.engine.confirm(units: [lost])
+    try checks.check("A delete whose answer was lost is applied once the task reads as gone, without a second request",
+        lostDone.first?.status == .applied && h.source.remote["b"] == nil && h.source.applyCalls == 1)
+
+    // The answer is lost and the read after it fails; the app quits. After a restart a refresh sees the task gone first.
+    h.source.seed("e", title: "Reinicio"); await h.engine.refresh()
+    let restartID = h.local("e").id
+    h.source.lostResponses = [.network("timeout")]
+    h.source.beforeApply = { h.source.readErrors = [.network("a"), .network("b"), .network("c")] }
+    let interrupted = unit("Borrar Reinicio", [TaskWrite(.delete, taskID: restartID)])
+    _ = await h.engine.confirm(units: [interrupted])
+    try checks.check("The interrupted delete reached the origin before the restart", h.source.remote["e"] == nil)
+    _ = try h.restart()
+    await h.engine.refresh()
+    _ = await h.engine.resume()
+    let resumed = h.engine.status(of: interrupted.id)
+    let reverted = await h.engine.undo(unitID: interrupted.id)
+    try checks.check("A delete whose answer was lost before a restart is applied after the refresh removed it, and its undo works",
+        resumed == .applied && reverted?.status == .undone && h.engine.store.item(id: restartID)?.title == "Reinicio")
+
+    h.source.seed("c", title: "Fuera"); await h.engine.refresh()
+    let outside = unit("Borrar Fuera", [TaskWrite(.delete, taskID: h.local("c").id)])
+    h.source.delete("c")
+    let gone = await h.engine.confirm(units: [outside])
+    try checks.check("A task deleted elsewhere before the send is reported, not counted as Deep Work's", gone.first?.writes.first?.state == .failed("deleted"))
+}
+
+private func restartChecks(_ checks: Checks, _ root: URL) async throws {
+    let h = try Harness(root, "restart")
+    h.source.seed("a", title: "a"); await h.engine.refresh()
+    h.source.applyErrors = [.network("offline"), .network("offline"), .network("offline")]
+    let pending = await h.engine.confirm(units: [unit("a", [TaskWrite(.complete, taskID: h.local("a").id)])])
+    let operation = pending[0].writes[0].operationID
+    let restarted = try h.restart()
+    try checks.check("Restart restores pending units with their operation ids",
+                     restarted.pending.map(\.id) == [pending[0].id] && restarted.units[0].writes[0].operationID == operation)
+    await restarted.resume()
+    try checks.check("Restored unit completes after restart", restarted.status(of: pending[0].id) == .applied && h.source.remote["a"]!.completed)
+    let raw = try String(contentsOf: h.directory.appendingPathComponent("tasks.json"), encoding: .utf8)
+    try checks.check("Ledger is one JSON file in the given directory", raw.contains(operation))
+}

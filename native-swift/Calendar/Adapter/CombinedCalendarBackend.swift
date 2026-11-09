@@ -1,0 +1,70 @@
+import Foundation
+
+/// Google calendars through the API (the only writer); other accounts stay readable through
+/// EventKit. EventKit copies of the connected Google account are hidden so nothing shows twice,
+/// and their ids stay as aliases of the Google calendars, so saved settings and the session
+/// ledger keep working without rewriting them (events match by iCalUID).
+/// Stable account identity of a calendar's source (titles such as "Google" repeat across accounts).
+public protocol CalendarSourceIdentifying {
+    func sourceIdentifier(calendarID: String) -> String?
+}
+
+final class CombinedCalendarBackend: CalendarBackend {
+    let google: GoogleCalendarBackend, local: (any CalendarBackend)?
+    var onChange: () -> Void = {} {
+        didSet { google.onChange = onChange; local?.onChange = onChange }
+    }
+    init(google: GoogleCalendarBackend, local: (any CalendarBackend)?) {
+        self.google = google; self.local = local
+    }
+    /// Google id → previous EventKit id of the same calendar (same account and title).
+    var aliases: [String: String] = [:]
+    var others: [CalendarOption] = []
+    func calendars() throws -> [CalendarOption] {
+        let remote = try google.calendars(), account = google.session.account
+        let all = (try? local?.calendars()) ?? []
+        // EventKit names the account's source freely ("Google", "Gmail", the address); its primary
+        // calendar is titled with the address, which identifies the source that mirrors this account.
+        let identity = local as? CalendarSourceIdentifying
+        func sourceKey(_ option: CalendarOption) -> String { identity?.sourceIdentifier(calendarID: option.id) ?? option.source }
+        let mirrored = Set(all.filter { !account.isEmpty && ($0.source == account || $0.title == account) }.map(sourceKey))
+        let copies = all.filter { mirrored.contains(sourceKey($0)) }
+        aliases = [:]
+        for calendar in remote {
+            if let copy = copies.first(where: { $0.title == calendar.title }) { aliases[calendar.id] = copy.id }
+        }
+        others = all.filter { !mirrored.contains(sourceKey($0)) }.map {
+            CalendarOption(id: $0.id, title: $0.title, source: $0.source, writable: false, isDefault: false)
+        }
+        return remote.map { CalendarOption(id: aliases[$0.id] ?? $0.id, title: $0.title, source: $0.source, writable: $0.writable, isDefault: $0.isDefault) } + others
+    }
+    func googleID(_ id: String) throws -> String? {
+        if aliases.isEmpty && others.isEmpty { _ = try calendars() }
+        if let found = aliases.first(where: { $0.value == id }) { return found.key }
+        return try google.calendars().contains { $0.id == id } ? id : nil
+    }
+    func shown(_ event: CalendarEvent) -> CalendarEvent {
+        var value = event; value.calendarID = aliases[event.calendarID] ?? event.calendarID; return value
+    }
+    func remote(_ event: CalendarEvent) throws -> CalendarEvent {
+        guard let id = try googleID(event.calendarID) else { throw CalendarFailure.unavailable("Ese calendario es de solo lectura en Deep Work.") }
+        var value = event; value.calendarID = id; return value
+    }
+    func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] {
+        var own: [String] = [], other: [String] = []
+        for id in calendarIDs { if let mapped = try googleID(id) { own.append(mapped) } else { other.append(id) } }
+        let rest = other.isEmpty ? [] : ((try? local?.read(start: start, end: end, calendarIDs: other)) ?? []).map { event -> CalendarEvent in
+            var value = event; value.editable = false; return value
+        }
+        return try google.read(start: start, end: end, calendarIDs: own).map(shown) + rest
+    }
+    func save(_ value: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+        shown(try google.save(try remote(value), replacing: try expected.map(remote)))
+    }
+    func delete(_ value: CalendarEvent) throws { try google.delete(try remote(value)) }
+    var editsOccurrences: Bool { true }
+    func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
+        shown(try google.saveSeries(try remote(fields), occurrence: try remote(occurrence), scope: scope))
+    }
+    func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws { try google.deleteSeries(try remote(occurrence), scope: scope) }
+}

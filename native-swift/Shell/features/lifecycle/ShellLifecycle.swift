@@ -11,7 +11,7 @@ extension ShellHost {
     }
     func reconcilePulse() {
         guard running else { return }
-        let needed = reading.snapshot().active?.deadline != nil || reading.snapshot().active?.phase == "running" || audioNeedsPulse || noticeDeadline != nil || completionDeadline != nil || slots.session.needsPulse()
+        let needed = reading.snapshot().active?.deadline != nil || reading.snapshot().active?.phase == "running" || audioNeedsPulse || noticeDeadline != nil || completionDeadline != nil || restUntil != nil || slots.session.needsPulse()
         if needed && pulseSource == nil {
             let source = factories.pulse(); pulseSource = source
             source.start { [weak self] in self?.pulse() }
