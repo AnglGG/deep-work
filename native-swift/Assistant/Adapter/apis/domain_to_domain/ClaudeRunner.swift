@@ -47,10 +47,12 @@ public final class ClaudeRunner: Sendable {
         }
     }
 
-    /// Sends one turn. `onToken` receives text as it streams. Throws `AssistantUnavailable`, or `CancellationError`
+    /// Sends one turn. `onToken` receives text as it streams; `onThinking` fires once, when the model starts reasoning
+    /// (it reasons for seconds before its first word). Throws `AssistantUnavailable`, or `CancellationError`
     /// when the calling task is cancelled (the CLI is terminated either way).
     public func send(flow: AssistantFlow, context: AssistantContext, messages: [AssistantMessage],
-                     onToken: @escaping @Sendable (String) -> Void) async throws -> AssistantReply {
+                     onToken: @escaping @Sendable (String) -> Void,
+                     onThinking: @escaping @Sendable () -> Void = {}) async throws -> AssistantReply {
         guard context.flow == flow else { throw AssistantUnavailable.failed("el contexto es de otro flujo") }
         let executable = try binary(), token = try token()
         let directory = temporaryDirectory.appendingPathComponent("deep-work-assistant-" + UUID().uuidString,
@@ -64,7 +66,7 @@ public final class ClaudeRunner: Sendable {
                                      arguments: Self.arguments(systemPrompt: AssistantPrompt.system(for: flow)),
                                      environment: environment, directory: directory,
                                      input: Data(AssistantPrompt.user(context: context, messages: messages).utf8))
-        let stream = StreamState(onToken: onToken)
+        let stream = StreamState(onToken: onToken, onThinking: onThinking)
         let result = try await run(launch, stream: stream)
         let outcome = stream.finish()
         if outcome.isolationBroken { throw AssistantUnavailable.failed("Claude Code no se ha lanzado aislado") }
@@ -138,9 +140,12 @@ final class StreamState: @unchecked Sendable {
     }
     private let lock = NSLock()
     private let onToken: @Sendable (String) -> Void
-    private var streamed = "", assistantText = "", result: String?, error: String?, isolationBroken = false
+    private let onThinking: @Sendable () -> Void
+    private var streamed = "", assistantText = "", result: String?, error: String?, isolationBroken = false, thinking = false
 
-    init(onToken: @escaping @Sendable (String) -> Void) { self.onToken = onToken }
+    init(onToken: @escaping @Sendable (String) -> Void, onThinking: @escaping @Sendable () -> Void = {}) {
+        self.onToken = onToken; self.onThinking = onThinking
+    }
 
     /// Returns false to stop the CLI.
     func consume(_ line: String) -> Bool {
@@ -161,6 +166,10 @@ final class StreamState: @unchecked Sendable {
                let text = delta?["text"] as? String {
                 streamed += text
                 onToken(text)
+            } else if event?["type"] as? String == "content_block_delta", delta?["type"] as? String == "thinking_delta", !thinking {
+                // Only the fact that it reasons; its words are never shown or kept.
+                thinking = true
+                onThinking()
             }
         case "assistant":
             let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []

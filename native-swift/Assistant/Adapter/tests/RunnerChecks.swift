@@ -21,11 +21,17 @@ func runnerChecks(_ root: URL, _ checks: Checks) async throws {
     let home = try makeHome(root, "home")
     let proposal = #"{"items":[{"id":"p1","kind":"createBlock","taskID":"t1","start":"2026-11-09T09:00:00+01:00","end":"2026-11-09T10:00:00+01:00","dependsOn":[],"summary":"Práctica 4 a las 9","destination":"Google Calendar: bloque nuevo"}]}"#
     let answer = "Te propongo esto:\n```json\n" + proposal + "\n```"
-    let streaming = FakeProcess(lines: [initLine, delta("Te "), "not json", delta("propongo esto:"),
+    func thought(_ text: String) -> String {
+        json(["type": "stream_event", "event": ["type": "content_block_delta", "index": 0, "delta": ["type": "thinking_delta", "thinking": text]]])
+    }
+    let streaming = FakeProcess(lines: [initLine, thought("Ángel tiene"), thought(" huecos"), delta("Te "), "not json", delta("propongo esto:"),
                                         json(["type": "assistant", "message": ["content": [["type": "text", "text": answer]]]]), result(answer)])
-    let tokens = Box<[String]>([])
+    let tokens = Box<[String]>([]), reasoned = Box<Int>(0)
     let reply = try await runner(home, streaming, temporary: temporary).send(flow: .organizeTomorrow, context: context(),
-        messages: [AssistantMessage(role: .user, text: "Organiza mañana")]) { token in tokens.update { $0.append(token) } }
+        messages: [AssistantMessage(role: .user, text: "Organiza mañana")], onToken: { token in tokens.update { $0.append(token) } },
+        onThinking: { reasoned.update { $0 += 1 } })
+    try checks.expect("Reasoning is signalled once and its words never reach the reply", reasoned.value == 1
+                        && !tokens.value.joined().contains("huecos") && !reply.text.contains("huecos"))
     let launch = streaming.launches.value.first!
     try checks.expect("Streamed text deltas reach onToken in order", tokens.value == ["Te ", "propongo esto:"])
     try checks.expect("The final result is parsed into chat text and a proposal", reply.text == "Te propongo esto:" && reply.proposal?.items.map(\.id) == ["p1"])

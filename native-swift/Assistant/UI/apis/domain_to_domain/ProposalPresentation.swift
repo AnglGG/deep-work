@@ -286,6 +286,32 @@ extension ProposalWording {
         return "del \(parts[2]) " + months[parts[1] - 1]
     }
 
+    /// The row's right column: a type mark and the new time or state — «＋ 15:00–16:00», «→ 10:00 → 11:30»,
+    /// «✕ borrar tarea». Another day adds it («＋ mañana 9:00–10:00»).
+    func brief(_ item: ProposalItem) -> String {
+        func when(_ start: Date, _ end: Date) -> String { sameDay(start, places.now) ? span(start, end) : dated(start, end) }
+        switch item.kind {
+        case .createBlock:
+            guard let start = item.start, let end = item.end else { return "＋ bloque" }
+            return "＋ " + when(start, end)
+        case .moveBlock:
+            guard let start = item.start, let end = item.end else { return "→ mover" }
+            if let old = block(item.blockID).flatMap(interval), sameDay(old.0, start) { return "→ " + time(old.0) + " → " + time(start) }
+            return "→ " + when(start, end)
+        case .deleteOwnBlock:
+            return "✕ quitar " + (block(item.blockID).flatMap(interval).map { span($0.0, $0.1) } ?? "bloque")
+        case .setDue: return "→ " + day(text: item.due ?? "")
+        case .setLabel: return item.label == .waiting ? "→ Esperando" : "→ Algún día"
+        case .split: return "÷ \(item.into.count) partes"
+        case .complete: return "✓ hecha"
+        case .createTask: return "＋ tarea nueva"
+        case .rename: return "✎ renombrar"
+        case .setEstimate: return "≈ " + Self.duration(item.minutes ?? 0)
+        case .reopen: return "↺ reabrir"
+        case .deleteTask: return "✕ borrar tarea"
+        }
+    }
+
     /// What a row is about: its task, or the new task / block title.
     func title(_ item: ProposalItem) -> String {
         let block = block(item.blockID)

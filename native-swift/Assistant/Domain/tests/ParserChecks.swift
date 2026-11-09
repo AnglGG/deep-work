@@ -46,7 +46,7 @@ func parserChecks(_ checks: Checks) throws {
     try checks.expect("Deleting a task is a deleteTask of a known pending task",
                       ProposalParser.parse(items(item("d", "deleteTask", #""taskID":"t-diseno""#)), context: context).proposal?.items.first?.kind == .deleteTask
                         && rejected(item("x", "deleteTask", #""taskID":"t-otra""#)) == ["tarea desconocida"])
-    try checks.expect("Any other destructive kind is rejected", rejected(item("x", "archiveTask", #""taskID":"t-diseno""#)) == ["para borrar una tarea solo vale deleteTask"])
+    try checks.expect("Any other destructive kind is rejected", rejected(item("x", "archiveTask", #""taskID":"t-diseno""#)) == ["una tarea solo se borra si la pides borrar"])
     let chat = AssistantContext(flow: .chat, input: fixtureInput())
     func chatParse(_ value: String) -> Proposal? { ProposalParser.parse(items(value), context: chat).proposal }
     try checks.expect("The chat may rename, estimate, create and reopen tasks",

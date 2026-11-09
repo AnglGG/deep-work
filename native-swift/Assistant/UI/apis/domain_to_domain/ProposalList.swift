@@ -219,8 +219,11 @@ public final class ProposalList: NSView {
             if let reason { extras.append((reason, AssistantStyle.foreground)) }
             if saved { extras.append(sent.contains(item.id) ? status(results[item.id]) : ("No se guarda", AssistantStyle.muted)) }
             let title = wording.title(item) + (proposal?.part(item) ?? ""), badge = proposal.flatMap { wording.badge(item, in: $0) }
-            texts += [title] + (badge.map { [$0] } ?? []) + [item.summary] + extras.map(\.0)
-            return ProposalRow(check: check, title: title, badge: badge, change: item.summary, extras: extras,
+            // The right column is the change itself («＋ 15:00–16:00», «→ 11:30»): the title already names the task, and
+            // repeating the AI's summary there cut both.
+            let change = wording.brief(item)
+            texts += [title] + (badge.map { [$0] } ?? []) + [change] + extras.map(\.0)
+            return ProposalRow(check: check, title: title, badge: badge, change: change, extras: extras,
                                dimmed: reason != nil || (saved && !checked.contains(item.id)),
                                help: wording.targets(item).map(\.spoken).joined(separator: ". "))
         }
@@ -243,7 +246,7 @@ public final class ProposalList: NSView {
     private func rejectedSection() -> [NSView] {
         guard let rejected = proposal?.rejected, !rejected.isEmpty else { return [] }
         return [block("No se incluyen · \(rejected.count)", color: AssistantStyle.foreground, weight: .semibold)] + rejected.map { value in
-            block((value.id ?? "Sin id") + ": " + value.reason, size: 11.5, line: 16.7)
+            block((value.summary.map { "«" + $0 + "»: " } ?? "") + value.reason, size: 11.5, line: 16.7)
         }
     }
 

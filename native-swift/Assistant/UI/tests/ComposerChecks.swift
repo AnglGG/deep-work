@@ -201,8 +201,16 @@ func composerChecks(_ checks: Checks) throws {
                         && AIComposer.breaksLine(#selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)), shift: false))
     chat.field.stringValue = ""
     chat.send("Hola")
-    try checks.expect("while Claude thinks a pulsing «Claude está pensando» line shows", chat.thinking != nil
-                        && chat.thinking?.accessibilityLabel() == "Claude está pensando…")
+    try checks.expect("while Claude starts, a pulsing line says it is reading the tasks and calendar", chat.thinking != nil
+                        && chat.thinking?.accessibilityLabel() == "Leyendo tus tareas y tu calendario…")
+    let reading = chat.thinking
+    chat.reasoning()
+    try checks.expect("when the model starts reasoning the same line says «Claude está pensando», whole, with the dots after it",
+                      chat.thinking === reading && chat.thinking?.accessibilityLabel() == "Claude está pensando…"
+                        && chat.thinking!.label.stringValue == "Claude está pensando"
+                        && chat.thinking!.label.frame.width >= chat.thinking!.label.intrinsicContentSize.width
+                        && chat.thinking!.dots[0].frame.minX > chat.thinking!.label.frame.maxX,
+                      "\(chat.thinking!.label.frame) \(chat.thinking!.dots[0].frame)")
     chat.finish(AssistantReply(text: "Respuesta mala.", proposal: nil))
     try checks.expect("the last reply offers «Regenerar» and the last message «Editar»", chat.thinking == nil
                         && chat.regenerateAction != nil && chat.editBubble != nil)

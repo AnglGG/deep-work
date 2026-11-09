@@ -255,9 +255,11 @@ extension DesktopOrganizer {
         let end = { [weak self] in if self?.aiTurnID == turn { self?.aiTurn = nil; self?.aiTurnID = nil } }
         aiTurn = Task { [weak self] in
             do {
-                let reply = try await send(flow, context, messages) { token in
+                let reply = try await send(flow, context, messages, { token in
                     DispatchQueue.main.async { if !Task.isCancelled { MainActor.assumeIsolated { composer.receive(token: token) } } }
-                }
+                }, {
+                    DispatchQueue.main.async { if !Task.isCancelled { MainActor.assumeIsolated { composer.reasoning() } } }
+                })
                 // Tokens queued before the reply land first.
                 await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
                 guard !Task.isCancelled else { return }

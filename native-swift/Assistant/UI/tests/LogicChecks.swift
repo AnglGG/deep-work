@@ -93,16 +93,20 @@ func listChecks(_ checks: Checks) throws {
     try checks.expect("all ticked again saves all four", saved.last == ["p1", "p2", "p3", "p4"])
     list.buttons["discard"]!.performClick(nil)
     try checks.expect("Descartar fires onDiscard", discarded == 1)
-    try checks.expect("parser rejections stay visible in text",
-                      list.texts.contains("p5: cae encima de un evento o una rutina")
-                        && list.texts.contains("p6: para borrar una tarea solo vale deleteTask"), list.texts.joined(separator: " | "))
+    try checks.expect("parser rejections stay visible, named by their change and never by an internal id",
+                      list.texts.contains("«Responder a Lucía tras comer»: cae encima de un evento o una rutina")
+                        && list.texts.contains("«Borrar «Comprar regalo»»: una tarea solo se borra si la pides borrar")
+                        && !list.texts.contains { $0.hasPrefix("p5") || $0.contains("deleteTask") }, list.texts.joined(separator: " | "))
+    try checks.expect("each row's right column is a type mark and the time or state, not the AI's summary",
+                      list.texts.contains { $0.hasPrefix("＋ ") || $0.hasPrefix("→ ") || $0.hasPrefix("✕ ") }
+                        && !list.texts.contains("Responder a Lucía tras comer"), list.texts.joined(separator: " | "))
     let destination = list.wording!.destination(list.saveBatch)
     try checks.expect("one line says what is written in each calendar and origin and what does not change",
                       destination == "Google «Budgy»: 1 movido. Google «Deep Work»: 3 bloques nuevos. Notion: 2 subtareas nuevas en «Práctica 4». "
                         + "Todoist: «Factura de la luz» pasa a mañana. Notion Budgy: sin cambios. Puedes deshacerlo justo después."
                         && list.texts.contains(destination), destination)
     try checks.expect("rows name the task, what changes and the dependency; VoiceOver hears every place",
-                      list.texts.contains("Práctica 4") && list.texts.contains("«Práctica 4» a primera hora")
+                      list.texts.contains("Práctica 4") && list.texts.contains("＋ mañana 9:00–10:30") && list.texts.contains("→ 9:00 → 11:00")
                         && list.texts.contains("necesita mover «Diseño»") && list.buttons["save"]!.title == "Guardar 4 marcadas"
                         && (list.checks["p1"]!.accessibilityHelp() ?? "").contains("Google · Budgy: mueve el bloque «Diseño» de 9:00–10:30 a 11:00–12:30"),
                       list.texts.joined(separator: " | "))

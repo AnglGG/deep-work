@@ -54,7 +54,7 @@ import PlannerUI
     try check("The reply ends the turn and shows the parsed proposal", spin { composer.phase == .idle && composer.proposals.proposal != nil }
         && composer.messages.last?.text == "Te propongo esto." && composer.proposals.proposal?.items.map(\.id) == ["i1", "i2", "i3"])
     try check("A proposal to archive a task is refused: deleting goes only through deleteTask", composer.proposals.proposal?.rejected
-        .contains { $0.id == "x" && $0.reason == "para borrar una tarea solo vale deleteTask" } == true)
+        .contains { $0.id == "x" && $0.reason == "una tarea solo se borra si la pides borrar" } == true)
     try check("Ticked changes with a time show as dashed proposals in the planner", screen.planner.state.items
         .contains { $0.id == "proposal:i1" && $0.kind == .proposal && $0.taskID == t4 })
 

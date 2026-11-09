@@ -197,6 +197,13 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         rebuildAll()
     }
 
+    /// The model began reasoning (seconds before its first word): the status moves from reading to thinking.
+    public func reasoning() {
+        guard phase == .loading, !reasoningStarted else { return }
+        reasoningStarted = true
+        thinking?.retitle(ThinkingLine.text)
+    }
+
     public func receive(token: String) {
         guard phase == .loading || phase == .streaming else { return }
         let first = phase == .loading
@@ -267,7 +274,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard canSend, let flow, let context else { return }
         messages.append(AssistantMessage(role: .user, text: message))
         if typed { field.stringValue = "" }
-        notice = nil; phase = .loading; following = true
+        notice = nil; phase = .loading; reasoningStarted = false; following = true
         applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
     }
@@ -289,7 +296,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     func retry() {
         guard case .failed = phase, let flow, let context, messages.last?.role == .user else { return }
-        phase = .loading; following = true; rebuildAll()
+        phase = .loading; reasoningStarted = false; following = true; rebuildAll()
         onSend(flow, context, messages)
     }
 
@@ -320,7 +327,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     func regenerate() {
         guard canRedo, let index = lastUserIndex, messages.last?.role == .assistant, let flow, let context else { return }
         dropTurn(from: index + 1)
-        phase = .loading; following = true
+        phase = .loading; reasoningStarted = false; following = true
         applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
     }
@@ -426,7 +433,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     }
 
     private func applyPlaceholder() {
-        let text = running ? "Escribe; se enviará cuando Claude termine" : placeholder ?? {
+        let text = running ? "Se enviará al terminar" : placeholder ?? {
             switch flow {
             case .question?: return "Pregunta sobre tu historial"
             case nil, .chat?: return messages.isEmpty ? "Pregúntale lo que quieras" : "Pide un cambio o pregunta otra cosa"
@@ -600,7 +607,10 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             draftPreparing = Self.spoken(body).preparing
             if draftPreparing { items.append(ThinkingLine(width: columnWidth, text: "Preparando la lista de cambios")) }
         }
-        if phase == .loading { let line = ThinkingLine(width: columnWidth); thinking = line; items.append(line) }
+        if phase == .loading {
+            let line = ThinkingLine(width: columnWidth, text: reasoningStarted ? ThinkingLine.text : ThinkingLine.reading)
+            thinking = line; items.append(line)
+        }
         if let (text, color) = statusText {
             let block = muted(text, color: color); statusBlock = block; items.append(block)
         }
@@ -678,6 +688,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private(set) var regenerateAction: MessageAction?
     private(set) var editBubble: EditableBubble?
     private(set) var thinking: ThinkingLine?
+    /// Whether this turn's model has started reasoning (the status says «pensando» instead of «leyendo»).
+    private var reasoningStarted = false
 
     @objc private func userScrolled() {
         let clip = scroll.contentView

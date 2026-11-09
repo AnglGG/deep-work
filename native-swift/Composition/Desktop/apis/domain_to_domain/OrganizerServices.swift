@@ -45,7 +45,7 @@ public struct OrganizerServices {
                 macUsage: @escaping @Sendable (Date, Date) -> [UsageInterval] = { _, _ in [] },
                 iPhoneUsage: @escaping @Sendable (Date) -> Result<[UsageInterval], OrganizerUnavailable> = { _ in .success([]) },
                 calendar: Calendar = .current, refreshInterval: TimeInterval = 60,
-                assistant: OrganizerAssistant = OrganizerAssistant(unavailable: { .cliMissing }, send: { _, _, _, _ in throw AssistantUnavailable.cliMissing })) {
+                assistant: OrganizerAssistant = OrganizerAssistant(unavailable: { .cliMissing }, send: { _, _, _, _, _ in throw AssistantUnavailable.cliMissing })) {
         self.directory = directory; self.sources = sources; self.origins = origins; self.macUsage = macUsage
         self.iPhoneUsage = iPhoneUsage; self.calendar = calendar; self.refreshInterval = refreshInterval
         self.assistant = assistant
@@ -99,10 +99,12 @@ public struct OrganizerUnavailable: Error, Equatable {
 
 /// The AI: a cheap availability check and one streamed turn. Its reply is untrusted data parsed by `ProposalParser`.
 public struct OrganizerAssistant {
+    /// One turn: flow, context, chat, then the text tokens and the «started reasoning» signal as they stream.
+    public typealias Send = @Sendable (AssistantFlow, AssistantContext, [AssistantMessage], @escaping @Sendable (String) -> Void,
+                                       @escaping @Sendable () -> Void) async throws -> AssistantReply
     public var unavailable: @Sendable () -> AssistantUnavailable?
-    public var send: @Sendable (AssistantFlow, AssistantContext, [AssistantMessage], @escaping @Sendable (String) -> Void) async throws -> AssistantReply
-    public init(unavailable: @escaping @Sendable () -> AssistantUnavailable?,
-                send: @escaping @Sendable (AssistantFlow, AssistantContext, [AssistantMessage], @escaping @Sendable (String) -> Void) async throws -> AssistantReply) {
+    public var send: Send
+    public init(unavailable: @escaping @Sendable () -> AssistantUnavailable?, send: @escaping Send) {
         self.unavailable = unavailable; self.send = send
     }
 }

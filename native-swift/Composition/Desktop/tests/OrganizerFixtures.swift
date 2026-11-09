@@ -86,7 +86,7 @@ final class AssistantFake: @unchecked Sendable {
     }
     private func waiting(_ index: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return state.hold && index >= released }
     var service: OrganizerAssistant {
-        OrganizerAssistant(unavailable: { [self] in with { $0.unavailable } }, send: { [self] flow, context, messages, onToken in
+        OrganizerAssistant(unavailable: { [self] in with { $0.unavailable } }, send: { [self] flow, context, messages, onToken, _ in
             let (tokens, index) = with { state -> ([String], Int) in state.turns.append((flow, context, messages)); return (state.tokens, state.turns.count - 1) }
             if let reason = with({ $0.unavailable }) { throw reason }
             tokens.forEach(onToken)

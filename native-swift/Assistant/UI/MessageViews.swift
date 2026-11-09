@@ -359,28 +359,51 @@ final class EditableBubble: FlippedView {
     func reveal() { hovering = true }
 }
 
-/// «Claude está pensando» with three dots that pulse in turn; still dots under Reduce Motion.
+/// A real phase of the turn («Leyendo tus tareas y tu calendario», then «Claude está pensando») with three dots that
+/// pulse in turn; still dots under Reduce Motion.
 final class ThinkingLine: FlippedView {
     static let text = "Claude está pensando"
+    /// Before the model starts reasoning: the CLI is starting and reading the context.
+    static let reading = "Leyendo tus tareas y tu calendario"
     let dots: [CALayer]
+    private(set) var label: NSTextField!
 
     init(width: CGFloat, text value: String = ThinkingLine.text) {
         let font = AssistantStyle.font(12)
         let label = NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: AssistantStyle.muted])
-        let size = label.size()
         dots = (0..<3).map { _ in CALayer() }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 18))
         wantsLayer = true
         let text = NSTextField(labelWithAttributedString: label)
-        text.frame = NSRect(x: 0, y: ((18 - ceil(size.height)) / 2).rounded(), width: ceil(size.width) + 2, height: ceil(size.height))
         addSubview(text)
-        for (index, dot) in dots.enumerated() {
-            dot.frame = NSRect(x: text.frame.maxX + 3 + CGFloat(index) * 6, y: 8, width: 3.5, height: 3.5)
+        self.label = text
+        for dot in dots {
             dot.cornerRadius = 1.75
             dot.backgroundColor = AssistantStyle.muted.cgColor
             layer?.addSublayer(dot)
         }
-        setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(value + "…")
+        setAccessibilityElement(true); setAccessibilityRole(.staticText)
+        place(value)
+    }
+
+    /// The next phase in place: same view, so the pulsing dots keep their rhythm.
+    func retitle(_ value: String) {
+        label.attributedStringValue = NSAttributedString(string: value, attributes: [.font: AssistantStyle.font(12), .foregroundColor: AssistantStyle.muted])
+        place(value)
+    }
+
+    private func place(_ value: String) {
+        // The label's own fitting width: the string's width alone left out the cell's padding, and AppKit cut
+        // «Claude está pensando» to «Claude está» with the dots far to the right.
+        let fitting = label.intrinsicContentSize
+        label.frame = NSRect(x: 0, y: ((18 - ceil(fitting.height)) / 2).rounded(), width: min(ceil(fitting.width), bounds.width - 24),
+                             height: ceil(fitting.height))
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (index, dot) in dots.enumerated() {
+            dot.frame = NSRect(x: label.frame.maxX + 3 + CGFloat(index) * 6, y: 8, width: 3.5, height: 3.5)
+        }
+        CATransaction.commit()
+        setAccessibilityLabel(value + "…")
     }
     required init?(coder: NSCoder) { fatalError() }
 

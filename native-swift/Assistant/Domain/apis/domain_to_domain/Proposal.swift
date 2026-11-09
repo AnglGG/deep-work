@@ -38,6 +38,9 @@ public struct ProposalItem: Equatable, Sendable {
 public struct ProposalRejection: Equatable, Sendable {
     public let id: String?
     public let reason: String
+    /// The AI's own «qué cambia», so the list names the change instead of its internal id.
+    public let summary: String?
+    public init(id: String?, reason: String, summary: String? = nil) { self.id = id; self.reason = reason; self.summary = summary }
 }
 
 /// A list of AI proposals already checked against the context it was generated from. Nothing here is applied.
@@ -117,7 +120,7 @@ public enum ProposalParser {
                 items.append(item)
             } catch {
                 let reason = (error as? Invalid)?.reason ?? "propuesta no válida"
-                rejected.append(ProposalRejection(id: object["id"] as? String, reason: reason))
+                rejected.append(ProposalRejection(id: object["id"] as? String, reason: reason, summary: object["summary"] as? String))
             }
         }
         items = rejectingOverlaps(items, context: context, dates: dates, rejected: &rejected)
@@ -126,7 +129,7 @@ public enum ProposalParser {
             let accepted = Set(items.map(\.id))
             return !item.dependsOn.allSatisfy { accepted.contains($0) && $0 != item.id } || cycles(item.id, items)
         }) {
-            rejected.append(ProposalRejection(id: broken.id, reason: "depende de una propuesta rechazada o circular"))
+            rejected.append(ProposalRejection(id: broken.id, reason: "depende de una propuesta rechazada o circular", summary: broken.summary))
             items.removeAll { $0.id == broken.id }
         }
         return Proposal(items: items, rejected: rejected)
@@ -169,7 +172,7 @@ public enum ProposalParser {
             let reason = hit < fixedCount ? "cae encima de un evento o una rutina"
                 : occupied[hit].holder != nil ? "usa el hueco que libera otra propuesta sin depender de ella"
                 : "se solapa con otro bloque o propuesta"
-            rejected.append(ProposalRejection(id: item.id, reason: reason))
+            rejected.append(ProposalRejection(id: item.id, reason: reason, summary: item.summary))
             return false
         }
     }
@@ -250,7 +253,7 @@ public enum ProposalParser {
         if let kind = ProposalItem.Kind(rawValue: raw) { return kind }
         let destructive = "delete|archive|remove|trash|borrar|archivar|eliminar"
         if raw.range(of: destructive, options: [.regularExpression, .caseInsensitive]) != nil {
-            throw Invalid(reason: "para borrar una tarea solo vale deleteTask")
+            throw Invalid(reason: "una tarea solo se borra si la pides borrar")
         }
         throw Invalid(reason: "tipo de cambio no permitido")
     }

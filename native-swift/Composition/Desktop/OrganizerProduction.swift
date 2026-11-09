@@ -37,8 +37,8 @@ import DeepWorkMCP
             assistant: OrganizerAssistant(unavailable: {
                 if case let .unavailable(reason) = runner.availability() { return reason }
                 return nil
-            }, send: { flow, context, messages, onToken in
-                try await runner.send(flow: flow, context: context, messages: messages, onToken: onToken)
+            }, send: { flow, context, messages, onToken, onThinking in
+                try await runner.send(flow: flow, context: context, messages: messages, onToken: onToken, onThinking: onThinking)
             }))
         let file = home.appendingPathComponent(OrganizerConfiguration.path)
         services.configure = { [credentials = UncheckedCredentials(credentials)] in Self.configuration(file, credentials.value) }
