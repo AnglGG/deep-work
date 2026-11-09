@@ -25,6 +25,9 @@ public protocol CalendarService: AnyObject {
     func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws
     /// Whether one occurrence of a series can be changed or deleted on its own (Google can; EventKit here cannot).
     var editsOccurrences: Bool { get }
+    /// Access comes from an account sign-in (Google OAuth) that can expire or be revoked: losing it asks to reconnect
+    /// (`CalendarQuery.status == "signin"`) instead of a system permission.
+    var signsIn: Bool { get }
 }
 /// «Solo este / Este y los siguientes / Todos».
 public enum CalendarScope: String, Sendable, CaseIterable { case this, following, all }
@@ -36,6 +39,7 @@ extension CalendarService {
         throw CalendarFailure.invalid("Los eventos recurrentes se eliminan en Calendario de macOS.")
     }
     public var editsOccurrences: Bool { false }
+    public var signsIn: Bool { false }
 }
 // B3 connects this to Sessions' transactional history commands. No Calendar time owner.
 public protocol CalendarSegmentEditing: AnyObject {
@@ -53,6 +57,7 @@ public struct CalendarRange: Equatable, Sendable {
     public init(start: Date, end: Date) { self.start = start; self.end = end }
 }
 public struct CalendarQuery: Sendable {
+    /// off · loading · ready · error · signin (Google needs signing in again; `reconnect` runs the OAuth flow).
     public internal(set) var status = "off", error = "", warning = ""
     public internal(set) var events: [CalendarEvent] = []
     public internal(set) var updatedAt: Date?

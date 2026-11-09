@@ -22,6 +22,8 @@ final class CalendarServiceFake: CalendarService {
     /// Series writes as Google takes them («Este y los siguientes», «Todos»), recorded with their scope.
     var series: [(eventID: String, scope: CalendarScope, deleted: Bool)] = []
     var editsOccurrences: Bool { true }
+    /// Google-like access: losing `permission` reads as «signin» (Reconectar Google).
+    var signsIn = false
     func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
         series.append((occurrence.eventID, scope, false)); return try save(fields, replacing: occurrence)
     }

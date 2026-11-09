@@ -27,14 +27,16 @@ final class Service:CalendarService {
     /// Series writes as «.scope:title»; `occurrences` says the store edits one occurrence alone (Google).
     var series:[String]=[],occurrences=false
     var editsOccurrences:Bool{occurrences}
+    /// `signsIn`: a Google-like sign-in; `signedOut` makes reads fail as a revoked token does.
+    var signsIn=false,signedOut=false
     func saveSeries(_ fields:CalendarEvent,occurrence:CalendarEvent,scope:CalendarScope)throws->CalendarEvent{
         series.append(".\(scope.rawValue):\(fields.title)");return try save(fields,replacing:occurrence)
     }
     func deleteSeries(_ occurrence:CalendarEvent,scope:CalendarScope)throws{series.append(".\(scope.rawValue):delete")}
-    func requestPermission(_ completion:@escaping(CalendarPermission)->Void){permission = .fullAccess;completion(permission)}
+    func requestPermission(_ completion:@escaping(CalendarPermission)->Void){permission = .fullAccess;signedOut=false;completion(permission)}
     func calendars()throws->[CalendarOption]{options}
     func read(start:Date,end:Date,calendarIDs:[String])throws->[CalendarEvent]{
-        reads += 1;if fail{throw CocoaError(.fileReadUnknown)}
+        reads += 1;if fail{throw CocoaError(.fileReadUnknown)};if signedOut{throw CalendarFailure.permission}
         return events.filter{calendarIDs.contains($0.calendarID) && CalendarDates.parse($0.end)!>start && CalendarDates.parse($0.start)!<end}
     }
     func save(_ fields:CalendarEvent,replacing expected:CalendarEvent?)throws->CalendarEvent{

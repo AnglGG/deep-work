@@ -44,6 +44,10 @@ Bloques como Google Calendar (`OrganizerBlocks`): tarjeta al pulsar, editor comp
 arrastrar/redimensionar/crear con título, ⌘E ⌘D ⌘C ⌘V ⌫, color, «Deshacer» y el diálogo
 «Solo este / Este y los siguientes / Todos»; escribe con `CalendarController.create(_:)`,
 `update(_:to:scope:)` y `remove(_:scope:)`. Solo eventos propios; el portapapeles es en memoria.
+Reconectar (`OrganizerReconnect`): con el token de Google caducado o revocado la lectura da
+`CalendarQuery.status == "signin"`; la barra muestra «Reconectar Google», los últimos eventos
+leídos quedan «sin actualizar» y de solo lectura, y «Reconectar» ejecuta el OAuth existente
+(`CalendarController.reconnect`), que guarda el token en el llavero «Deep Work · Google Calendar»/«oauth».
 Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo

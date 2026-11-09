@@ -8,7 +8,7 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
                                       signIn: ((@escaping (CalendarPermission) -> Void) -> Void)? = nil,
                                       pollInterval: TimeInterval? = 15) -> EventKitCalendarService {
     let session = GoogleSession(store: store, transport: transport ?? URLSessionGoogleTransport())
-    return EventKitCalendarService(
+    let service = EventKitCalendarService(
         authorization: { store.load() != nil ? .fullAccess : .unknown },
         request: { completion in
             if store.load() == nil, let signIn { signIn(completion) } else { completion(store.load() != nil ? .fullAccess : .unknown) }
@@ -19,6 +19,8 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
             let other = local.map { $0() } ?? (EventKitCalendarService.systemPermission() == .fullAccess ? EventKitBackend() : nil)
             return CombinedCalendarBackend(google: google, local: other)
         })
+    service.signsIn = true
+    return service
 }
 
 /// Production entry: Google is used once the OAuth client file exists (kept outside Git) or a

@@ -18,6 +18,8 @@ struct OrganizerReading {
     var tasks: [TaskItem] = []
     /// Session id → task id, for sessions started from a task row.
     var sessionTasks: [String: String] = [:]
+    /// Google needs signing in again: `events` are the last ones read, shown «sin actualizar» and read-only.
+    var stale = false
 }
 
 /// Builds planner items from calendar events, the session ledger, routines and usage. Plan = Google blocks,
@@ -87,15 +89,16 @@ enum OrganizerPlan {
             if isBlock(event, kind: kind) {
                 let taskID = taskID(url: event.url), task = taskID.flatMap { tasks[$0] }
                 items.append(PlannerItem(id: event.eventID, kind: .block, title: event.title, start: start, end: end,
-                    depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable, taskID: taskID,
+                    depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable && !reading.stale, taskID: taskID,
                     source: task.map(OrganizerText.source), project: task.flatMap { $0.project.isEmpty ? nil : $0.project },
                     account: event.meetURL.isEmpty ? nil : "Meet", color: Theme.googleColor(event.colorID)))
                 blocks.append(UsageBlock(id: event.eventID, start: start, end: end)); planKeys[event.planKey] = event.eventID
             } else {
                 items.append(PlannerItem(id: event.eventID, kind: .event, title: event.title, start: start, end: end,
-                    depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable,
-                    account: ([event.calendarTitle] + (event.meetURL.isEmpty ? [] : ["Meet"])).filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty,
-                    color: Theme.googleColor(event.colorID)))
+                    depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable && !reading.stale,
+                    account: ((reading.stale ? ["Google · sin actualizar"] : [event.calendarTitle]) + (event.meetURL.isEmpty ? [] : ["Meet"]))
+                        .filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty,
+                    color: reading.stale ? nil : Theme.googleColor(event.colorID), stale: reading.stale))
             }
         }
         let sessions = sessions(reading, now: now, blockIDs: planKeys)

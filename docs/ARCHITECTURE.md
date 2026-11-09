@@ -180,6 +180,12 @@ en `<datos>/Organizer/organizer-state.json`; nunca escribe state.json.
   ⌘Z (`ShellHost.keepUndo`). Solo eventos propios (`ownedEditable`); los ajenos son de solo
   lectura. `ShellHostView.keyFirst` da las teclas al editor abierto y luego al planificador
   (solo con el foco en la cuadrícula). `openURL` (Meet, «Abrir ↗») solo lo pone producción.
+- `OrganizerReconnect` (Reconectar): `CalendarService.signsIn` (solo el servicio de Google)
+  convierte la pérdida de permiso en `status == "signin"`. El organizador guarda los últimos
+  eventos leídos (`googleCache`, `googleUpdated`) y, mientras tanto, los pinta discontinuos en
+  gris «Google · sin actualizar» y sin edición; la píldora «Reconectar Google» abre el popover
+  («Reconectar» / «Ahora no»). `CalendarController.reconnect` pide el permiso al servicio, que
+  abre el OAuth en el navegador y guarda el token en el llavero; «Abriendo Google…» mientras.
 - `OrganizerProduction`: único lugar con servicios reales (TaskCredentials, Notion desde
   `~/.config/deep-work/organizer.json` —si falta, «Notion: sin configurar»—,
   MacUsageRecorder con registro en `<datos>/Organizer/Activity`, CaptureHotKey y

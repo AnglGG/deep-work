@@ -62,6 +62,10 @@ struct OrganizerState: Codable, Equatable {
     private(set) var reading = OrganizerReading()
     /// The Google pill of the bar («Reconectar Google», «Abriendo Google…»), when Google needs Ángel.
     var googleNotice: OrganizerNotice?
+    /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
+    /// needs signing in again (Reconectar).
+    var googleCache: [CalendarEvent] = []
+    var googleUpdated: Date?
     /// Google status of the last planner read (the calendar screen's own schedule is not refreshed here).
     private(set) var calendarQuery = CalendarQuery()
     /// The AI panel (conversation and proposals), inside `screen.aiPanel`.
@@ -214,10 +218,26 @@ struct OrganizerState: Codable, Equatable {
 
     func read(_ range: DateInterval) -> OrganizerReading {
         let controller = runtime.calendar
-        let query = controller.events(in: CalendarRange(start: range.start, end: range.end)), events = query.events
-        if range == visibleRange() { calendarQuery = query }
+        let query = controller.events(in: CalendarRange(start: range.start, end: range.end))
+        var events = query.events, stale = false
+        let inRange: (CalendarEvent) -> Bool = { event in
+            guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return false }
+            return end > range.start && start < range.end
+        }
+        switch query.status {
+        case "ready":
+            googleCache = googleCache.filter { !inRange($0) } + events; googleUpdated = query.updatedAt
+        case "signin":
+            events = googleCache.filter(inRange); stale = true
+        default: break
+        }
+        if range == visibleRange() {
+            calendarQuery = query
+            if query.status == "signin", googleNotice != .opening { googleNotice = .reconnect }
+            if query.status == "ready", googleNotice == .reconnect { googleNotice = nil }
+        }
         var reading = OrganizerReading()
-        reading.events = events
+        reading.events = events; reading.stale = stale
         reading.kinds = Dictionary(events.map { ($0.eventID, controller.workKind($0)) }, uniquingKeysWith: { a, _ in a })
         reading.records = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
         reading.routines = routines.occurrences(from: range.start, to: range.end)
@@ -290,7 +310,7 @@ struct OrganizerState: Codable, Equatable {
 
     static func tone(_ status: String) -> OrganizerStatusLine.Tone {
         switch status {
-        case "error": .error
+        case "error", "signin": .error
         case "loading": .syncing
         case "off", "": .off
         default: .ok
@@ -357,6 +377,7 @@ struct OrganizerState: Codable, Equatable {
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
         planner.onChangeBlock = { [weak self] id, start, end in self?.changeBlock(id, start: start, end: end) }
         connectBlocks()
+        connectReconnect()
     }
 
     /// Confirms one unit through the engine and offers its undo with the shell's notice.

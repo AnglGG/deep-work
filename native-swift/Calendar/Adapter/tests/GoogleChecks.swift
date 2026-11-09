@@ -117,4 +117,10 @@ func googleChecks(_ checks:Checks)throws{
     let revoked=makeGoogleCalendarService(store:credentials,transport:google,local:{nil},pollInterval:nil)
     try checks.rejects("Revoked refresh token is a permission failure"){_ = try revoked.calendars()}
     try checks.check("Revoked credentials are forgotten",credentials.value==nil && revoked.permission != .fullAccess)
+    try checks.check("Google access is a sign-in («Reconectar Google»); plain EventKit is not",revoked.signsIn && !EventKitCalendarService().signsIn)
+    var asked=0
+    let again=makeGoogleCalendarService(store:credentials,transport:google,local:{nil},signIn:{asked+=1;$0(.fullAccess)},pollInterval:nil)
+    var answer:CalendarPermission?
+    again.requestPermission{answer=$0}
+    try checks.check("Reconnecting without a stored token runs the OAuth sign-in",asked==1 && answer == .fullAccess)
 }

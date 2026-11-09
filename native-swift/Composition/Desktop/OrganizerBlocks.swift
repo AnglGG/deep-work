@@ -73,7 +73,7 @@ extension DesktopOrganizer {
             notes: event.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : event.notes,
             task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: source,
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
-            editable: event.ownedEditable && !event.isSegment)
+            editable: event.ownedEditable && !event.isSegment && !reading.stale)
     }
     static func initials(_ name: String) -> String {
         name.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "@" }).prefix(2).map { String($0.prefix(1)).uppercased() }.joined()
@@ -109,7 +109,7 @@ extension DesktopOrganizer {
             guests: guests, task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes)
     }
     func editBlock(_ id: String) {
-        guard let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
+        guard !reading.stale, let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
         openEditor(draft)
     }
     func openEditor(_ draft: PlannerBlockDraft) {

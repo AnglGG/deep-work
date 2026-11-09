@@ -154,6 +154,10 @@ contextual, ⌥-arrastrar, diálogo de alcance y toast; look `block-popover`, `b
 `OrganizerBlockChecks` (Desktop) escribe de punta a punta en el Google falso: crear en línea
 y con editor, tarjeta propia/ajena, editar, duplicar, copiar/pegar, color, eliminar con
 «Deshacer» y ⌘Z, alcance de series (`saveSeries`/`deleteSeries`) y teclas por el shell.
+Reconectar: `BlockEditorChecks` (CalendarDomain) distingue `signin` de `error` y prueba
+`reconnect`; `GoogleChecks` comprueba `signsIn` y que sin token se lanza el inicio de sesión
+(falso, nunca el llavero real); `OrganizerReconnectChecks` cubre píldora, eventos «sin
+actualizar» de solo lectura, popover, «Ahora no» y «Reconectar». Look `reconectar[-oscuro].png`.
 
 ## Guardas y pruebas de comportamiento
 

@@ -60,6 +60,10 @@ final class OrganizerButton: NSControl {
         case theme
         /// The spark and «Claude» (or «Pensando…»).
         case claude
+        /// `dw-btn-primary` («Reconectar»): primary fill, 12 px semibold, 6 × 12 padding, no border.
+        case primary
+        /// `dw-btn` («Ahora no»): control fill, 1 px line, 12 px regular.
+        case plain
     }
     var title: String { didSet { if title != oldValue { setAccessibilityLabel(spoken ?? title); invalidateIntrinsicContentSize(); needsDisplay = true } } }
     var kind: Kind { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
@@ -92,7 +96,8 @@ final class OrganizerButton: NSControl {
 
     var titleFont: NSFont {
         switch kind {
-        case .bordered, .claude: OrganizerStyle.font(12, .semibold)
+        case .bordered, .claude, .primary: OrganizerStyle.font(12, .semibold)
+        case .plain: OrganizerStyle.font(12)
         case .arrow: OrganizerStyle.font(13)
         case .segment: OrganizerStyle.font(12, selected ? .semibold : .regular)
         case .notice: OrganizerStyle.font(12, quiet ? .regular : .semibold)
@@ -102,7 +107,8 @@ final class OrganizerButton: NSControl {
     /// Horizontal and vertical padding plus the border, as in the mockup.
     private var padding: (x: CGFloat, y: CGFloat, border: CGFloat) {
         switch kind {
-        case .bordered: (10, 5, 1)
+        case .bordered, .plain: (10, 5, 1)
+        case .primary: (12, 6, 0)
         case .arrow: (6, 4, 0)
         case .segment: (10, 4, 0)
         case .notice, .theme, .claude: (0, 0, 1)
@@ -142,8 +148,10 @@ final class OrganizerButton: NSControl {
         shape.lineWidth = 1
         var text = Theme.text
         switch kind {
-        case .bordered:
+        case .bordered, .plain:
             Theme.control.setFill(); shape.fill(); Theme.line.setStroke(); shape.stroke()
+        case .primary:
+            Theme.primary.setFill(); shape.fill(); text = Theme.onPrimary
         case .arrow:
             text = Theme.text2
         case .segment:
@@ -180,7 +188,7 @@ final class OrganizerButton: NSControl {
                 Theme.claude.setFill(); NSBezierPath(ovalIn: dot).fill()
             }
         }
-        if [.bordered, .arrow, .segment].contains(kind) {
+        if [.bordered, .plain, .primary, .arrow, .segment].contains(kind) {
             if pressed { Theme.black.withAlphaComponent(0.06).setFill(); NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill() }
             let content = NSRect(x: box.minX + p.x + p.border, y: box.minY + p.border, width: box.width - 2 * (p.x + p.border), height: box.height - 2 * p.border)
             OrganizerStyle.draw(title, in: content, font: font, color: text, x: content.minX)
@@ -443,6 +451,9 @@ final class OrganizerScreen: NSView {
     let theme = OrganizerButton("", kind: .theme)
     let claude = OrganizerButton("Claude", kind: .claude)
     let detailBox = OrganizerStatusDetail()
+    /// Reconectar: the popover under «Reconectar Google» (and «Abriendo Google…», to try again).
+    let reconnectBox = OrganizerReconnect()
+    var reconnectOpen = false { didSet { reconnectBox.isHidden = !reconnectOpen; needsLayout = true } }
     /// The sync detail as text (VoiceOver and checks).
     var detail: String { detailBox.lines.map(\.text).joined(separator: "\n") }
     /// Calendar editing surfaces (start choice, editor) float above the organizer while they are open.
@@ -531,7 +542,7 @@ final class OrganizerScreen: NSView {
         claude.handler = { [weak self] in self?.onClaude() }
         notice.handler = { [weak self] in
             guard let self, let barNotice else { return }
-            if case .error = barNotice { detailOpen.toggle() }
+            if case .error = barNotice { detailOpen.toggle() } else { reconnectOpen.toggle() }
             onNotice(barNotice)
         }
         detailBox.retry.handler = { [weak self] in self?.detailOpen = false; self?.onRetry() }
@@ -543,9 +554,11 @@ final class OrganizerScreen: NSView {
         next.handler = { [weak planner] in planner?.step(1) }
         segments.onSelect = { [weak planner] mode in planner?.select(mode) }
         detailBox.isHidden = true
+        reconnectBox.isHidden = true
+        reconnectBox.later.handler = { [weak self] in self?.reconnectOpen = false }
         aiPanel.isHidden = true
         notice.toolTip = "El acceso a Google caduca cada 7 días mientras la app está en modo de prueba"
-        for view in [column, planner, aiPanel, today, previous, next, title, notice, segments, theme, claude, detailBox] as [NSView] {
+        for view in [column, planner, aiPanel, today, previous, next, title, notice, segments, theme, claude, detailBox, reconnectBox] as [NSView] {
             addSubview(view)
         }
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Organizador")
@@ -559,6 +572,7 @@ final class OrganizerScreen: NSView {
         notice.title = barNotice?.title ?? ""
         notice.quiet = barNotice == .opening
         if case .error = barNotice {} else { detailOpen = false }
+        if barNotice != .reconnect && barNotice != .opening { reconnectOpen = false }
         needsLayout = true
     }
 
@@ -622,6 +636,9 @@ final class OrganizerScreen: NSView {
         let detailHeight = detailBox.height(width: width)
         detailBox.frame = NSRect(x: min(bounds.width - 16, notice.frame.maxX) - width - shadow, y: Self.barHeight + 6 - shadow,
                                  width: width + 2 * shadow, height: detailHeight)
+        let pill = convert(notice.visualRect, from: notice), margin = OrganizerReconnect.shadow
+        reconnectBox.frame = NSRect(x: min(bounds.width - 8 - OrganizerReconnect.width - margin, pill.midX - OrganizerReconnect.width / 2 - margin),
+                                    y: pill.maxY + 10 - margin, width: OrganizerReconnect.width + 2 * shadow, height: reconnectBox.height)
         overlay?.frame = bounds
         blockEditor?.frame = NSRect(x: 0, y: top, width: bounds.width, height: height)
     }

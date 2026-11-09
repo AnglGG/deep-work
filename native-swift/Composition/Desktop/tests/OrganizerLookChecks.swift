@@ -238,6 +238,30 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
                   && view.planner.grid.geometry.y(look(23 + 59 / 60.0), day: 0) < end.maxY)
     }
 
+    // Reconectar: «Reconectar Google» with its popover open; Google events dashed grey «Google · sin actualizar».
+    for dark in [false, true] {
+        let items = mainDays().map { item -> PlannerItem in
+            guard item.kind == .event, item.subtitle?.hasPrefix("Google") == true else { return item }
+            var stale = item; stale.subtitle = item.subtitle!.replacingOccurrences(of: "Google", with: "Google · sin actualizar"); stale.stale = true
+            return stale
+        }
+        var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: items, calendar: lookCalendar)
+        state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
+        let view = LookScreen(state, dark: dark)
+        view.column.update(items: todayTasks + inboxTasks, today: lookToday,
+                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
+                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+        view.screen.barNotice = .reconnect
+        view.screen.reconnectBox.since = "ayer a las 23:10"
+        view.screen.notice.handler()
+        view.screen.syncBar()
+        try view.render(root.appendingPathComponent(dark ? "reconectar-oscuro.png" : "reconectar.png"))
+        try check("look reconectar\(dark ? "-oscuro" : ""): pill, open popover under it, stale events", !view.screen.notice.isHidden
+                  && view.screen.notice.title == "Reconectar Google" && view.screen.reconnectOpen && !view.screen.reconnectBox.isHidden
+                  && abs(view.screen.reconnectBox.box.midX + view.screen.reconnectBox.frame.minX - view.screen.convert(view.screen.notice.visualRect, from: view.screen.notice).midX) < 1
+                  && view.planner.state.items.filter(\.stale).count == items.filter(\.stale).count && items.contains(where: \.stale))
+    }
+
     // MainOscuro: Hoy in the dark theme, the risk notice and the hover «Empezar».
     do {
         var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)

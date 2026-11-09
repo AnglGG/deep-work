@@ -28,4 +28,14 @@ func blockEditorChecks(_ checks:Checks)throws{
     var single=service.events[0];single.title="Solo este"
     _ = try calendar.update(service.events[0],to:single,scope:.this)
     try checks.check("«Solo este» saves the occurrence with undo",service.events[0].title=="Solo este" && calendar.canUndo)
+    // Reconectar: a revoked Google token asks to sign in again; EventKit keeps its own error.
+    service.signedOut=true
+    try checks.check("A lost EventKit permission stays an error",calendar.events(in:calendar.range).status=="error")
+    service.signsIn=true
+    let lost=calendar.events(in:calendar.range)
+    try checks.check("A revoked Google sign-in reads as «signin», not an error",lost.status=="signin" && lost.events.isEmpty
+        && calendar.queryText(lost)=="Sin actualizar: Google necesita volver a entrar")
+    var signedIn:Bool?
+    calendar.reconnect{signedIn=$0}
+    try checks.check("«Reconectar» runs the service sign-in and reads again",signedIn==true && calendar.events(in:calendar.range).status=="ready")
 }

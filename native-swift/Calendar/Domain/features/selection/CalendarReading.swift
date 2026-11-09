@@ -25,8 +25,20 @@ extension CalendarController {
             result.events = try service.read(start: range.start, end: range.end, calendarIDs: ids)
                 .filter { ids.contains($0.calendarID) }.sorted { $0.start < $1.start }
             result.status = "ready"; result.updatedAt = clock()
+        } catch CalendarFailure.permission where service.signsIn {
+            result.status = "signin"; result.error = "Google necesita volver a entrar."
         } catch { result.status = "error"; result.error = error.localizedDescription }
         return result
+    }
+    /// «Reconectar»: the service's own sign-in (Google's OAuth in the browser; the token goes to the keychain), then a
+    /// fresh read. Only when access was lost; `completion(true)` once signed in again.
+    public func reconnect(_ completion: @escaping (Bool) -> Void) {
+        guard service.signsIn else { completion(false); return }
+        service.requestPermission { [weak self] permission in
+            guard let self else { return }
+            if permission == .fullAccess { refresh() }
+            completion(permission == .fullAccess)
+        }
     }
     public var syncText: String {
         if !syncError.isEmpty { return syncError }
@@ -37,6 +49,7 @@ extension CalendarController {
         case "off": return "Calendario desconectado"
         case "loading": return "Actualizando…"
         case "error": return "No se pudo actualizar: " + query.error
+        case "signin": return "Sin actualizar: Google necesita volver a entrar"
         default:
             let minutes = max(0, Int(clock().timeIntervalSince(query.updatedAt ?? clock()) / 60))
             return minutes == 0 ? "Actualizado hace un momento" : "Actualizado hace \(minutes) min"
