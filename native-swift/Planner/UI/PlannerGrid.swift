@@ -410,10 +410,17 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         case let .resize(id, start, end, top)?:
             guard let day = geometry.dayIndex(start) else { return }
             let step = TimeInterval(PlannerGeometry.snapMinutes * 60)
+            // The moving edge stays on the 15-min grid, at least one step from the other (which keeps its minutes).
+            let base = geometry.days[day]
+            func grid(_ date: Date, _ rule: FloatingPointRoundingRule) -> Date {
+                base.addingTimeInterval((date.timeIntervalSince(base) / step).rounded(rule) * step)
+            }
             if top {
-                gesture = .resize(id: id, start: max(geometry.days[day], min(end.addingTimeInterval(-step), geometry.snap(day: day, y: point.y))), end: end, top: true)
+                let latest = grid(end.addingTimeInterval(-step), .down)
+                gesture = .resize(id: id, start: max(base, min(latest, geometry.snap(day: day, y: point.y))), end: end, top: true)
             } else {
-                gesture = .resize(id: id, start: start, end: min(geometry.dayEnd(day), max(start.addingTimeInterval(step), geometry.snap(day: day, y: point.y))), top: false)
+                let earliest = grid(start.addingTimeInterval(step), .up)
+                gesture = .resize(id: id, start: start, end: min(geometry.dayEnd(day), max(earliest, geometry.snap(day: day, y: point.y))), top: false)
             }
             relayout()
         case nil: break

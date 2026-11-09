@@ -78,14 +78,21 @@ func interactionChecks(_ checks:Checks)throws{
         && abs(grid.itemViews["design"]!.frame.maxY-grown.maxY)<0.5)
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:grown.midX,y:top-30)))
     try checks.check("resize from the top edge moves only the start",changed.count==3 && changed[2].1==at(18.5) && changed[2].2==at(21))
+    var odd=view.state;odd.items[odd.items.firstIndex{$0.id=="design"}!].end=at(21+10.0/60);view.update(odd)
+    let oddFrame=grid.itemViews["design"]!.frame
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,NSPoint(x:oddFrame.midX,y:oddFrame.minY+2)))
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:oddFrame.midX,y:oddFrame.maxY)))
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:oddFrame.midX,y:oddFrame.maxY)))
+    try checks.check("a top edge dragged past the end stops on the grid and keeps the end's minutes",changed.count==4
+        && changed[3].1==at(20.75) && changed[3].2==at(21+10.0/60))
     grid.mouseDown(with:mouse(.leftMouseDown,grid,center("tutor")))
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+120)))
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+120)))
-    try checks.check("foreign event is read-only",changed.count==3 && grid.itemViews["tutor"]!.frame.minY==grid.geometry.y(hour:15)+1)
+    try checks.check("foreign event is read-only",changed.count==4 && grid.itemViews["tutor"]!.frame.minY==grid.geometry.y(hour:15)+1)
     grid.mouseDown(with:mouse(.leftMouseDown,grid,center("proposal")))
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+120)))
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+120)))
-    try checks.check("proposals and sessions are not dragged",changed.count==3)
+    try checks.check("proposals and sessions are not dragged",changed.count==4)
 
     // Drop a task from the tasks column.
     let pasteboard=NSPasteboard(name:NSPasteboard.Name("planner-drop-\(ProcessInfo.processInfo.processIdentifier)"))
