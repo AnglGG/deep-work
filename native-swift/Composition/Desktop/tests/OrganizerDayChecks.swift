@@ -277,6 +277,13 @@ import TasksAdapter
     let settled = Date().addingTimeInterval(0.6)
     _ = spin { Date() > settled }
     try check("A slow chat read never replaces the flow chosen after it", organizer.aiContext?.flow == .inbox)
+    organizer.openFlow(.chat)
+    organizer.setAIOpen(false)
+    organizer.setAIOpen(true)
+    let reopened = Date().addingTimeInterval(0.6)
+    _ = spin { Date() > reopened }
+    try check("Closing the panel drops a slow chat read: reopening keeps the conversation that was there",
+              organizer.aiContext?.flow == .inbox && composer(organizer).flow == .inbox)
     organizer.setAIOpen(false)
     let noteFile = root.appendingPathComponent("ACTIVE.md")
     try Data("# Memoria".utf8).write(to: noteFile)

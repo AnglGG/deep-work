@@ -49,6 +49,7 @@ extension DesktopOrganizer {
     /// Opening the panel with nothing under way starts a free conversation (ClaudeVacio).
     func setAIOpen(_ open: Bool) {
         if open, composer.flow == nil { openFlow(.chat); return }
+        if !open { flowOpening += 1 } // a flow still reading when the panel closes never lands
         screen.aiOpen = open
         focusPlanner(on: open ? composer.flow : nil)
         if open {
@@ -142,7 +143,7 @@ extension DesktopOrganizer {
             }.value
             let read = await notes
             // A flow opened after this one, or a closed panel, wins over this slower read.
-            guard let self, opening == flowOpening, screen.aiOpen else { return }
+            guard let self, opening == flowOpening else { return }
             composer.setUnavailable(reason)
             var input = assistantInput(usage: usage)
             input.notes = read.notes + (read.missing.isEmpty ? [] : [AssistantNote(scope: "Sin leer", text: read.missing.joined(separator: "\n"))])
