@@ -40,6 +40,7 @@ import DeepWorkMCP
     try check("⌘K creates the task in its origin through the engine, with its day", created
         && { if case let .create(title, due, origin, parent)? = createWrite?.change { title == "Comprar pilas" && due?.date == tomorrowKey && origin == .todoist && parent == nil } else { false } }())
     try check("The created task joins the column", spin { organizer.tasks.items.contains { $0.title == "Comprar pilas" } })
+    spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
     try check("Undo removes the created task from its origin", spin { !source.items.values.contains { $0.title == "Comprar pilas" } })
     try check("⌘K knows the projects of the open tasks", Set(capture.context.projects.map(\.name)).isSuperset(of: ["Universidad", "CutMax", "Personal"])
@@ -48,6 +49,7 @@ import DeepWorkMCP
     capture.confirm()
     try check("⌘K creates in the project's origin and saves its duration through the engine", spin {
         source.items.values.contains { $0.title == "Comprar cables" && $0.estimateMinutes == 45 && $0.due?.date == tomorrowKey } })
+    spin { !shell.view.undoButton.isHidden }
     shell.undoNotice()
     try check("One undo removes the task created with its duration", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
     capture.text = "Meditar cada día 7:30"

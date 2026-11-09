@@ -676,7 +676,7 @@ do {
         try expect("A change from the system fades in 200 ms", (transition.cover?.layer?.animation(forKey: "theme-fade") as? CABasicAnimation)?.duration == 0.2)
         Motion.settle(content); settle(0.05)
         transition.crossfade(content)
-        try expect("A change the system already applied crossfades the content in 200 ms", (content.layer?.animation(forKey: "theme-crossfade") as? CATransition)?.duration == 0.2)
+        try expect("A change the system already applied crossfades the content in 200 ms", (content.layer?.animation(forKey: kCATransition) as? CATransition)?.duration == 0.2)
         Motion.settle(content)
         try expect("Settling ends the change and removes the image", !transition.running && content.subviews.isEmpty)
         window.close()

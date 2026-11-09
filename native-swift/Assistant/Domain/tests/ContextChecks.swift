@@ -21,6 +21,11 @@ let allowedPayload: [AssistantFlow: (row: String, sections: [String: Set<String>
                  ["inbox": ["id", "title", "project", "source", "postponedCount"], "freeSlots": ["start", "end"]]),
         .review: ("Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria", ["periods": period]),
         .question: ("Lo anterior, solo del periodo preguntado", ["periods": period]),
+        .chat: ("Tareas de hoy a una semana y la bandeja; bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas",
+                ["day": [], "tasks": planTask, "inbox": ["id", "title", "project", "source", "postponedCount"],
+                 "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes"],
+                 "events": slot, "routines": slot, "deepRealByHour": ["hour", "minutes"],
+                 "appIntervals": ["device", "app", "start", "end"], "freeSlots": ["start", "end"], "periods": period]),
     ]
 }()
 

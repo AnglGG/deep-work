@@ -88,8 +88,9 @@ public final class ThemeTransition {
         guard Motion.policy.visible(view), let layer = view.layer else { return }
         let fade = CATransition()
         fade.type = .fade; fade.duration = Motion.reduced ? Self.reducedFade : Self.systemFade
-        layer.add(fade, forKey: "theme-crossfade")
-        Motion.track(layer, key: "theme-crossfade")
+        // Core Animation files every transition under `kCATransition`, whatever key it is given.
+        layer.add(fade, forKey: kCATransition)
+        Motion.track(layer, key: kCATransition)
     }
 
     /// Ends the running change at once: the new theme is what remains.
