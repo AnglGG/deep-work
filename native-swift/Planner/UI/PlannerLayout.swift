@@ -113,7 +113,7 @@ enum PlannerText {
 }
 
 /// Where each visible item sits, in grid coordinates (flipped: y grows with the time of day).
-struct PlannerPlacement {
+struct PlannerPlacement: Equatable {
     let item: PlannerItem, day: Int, lane: Int, lanes: Int
     /// Narrow column: later lanes are offset and drawn over the earlier ones instead of splitting the width.
     let cascaded: Bool
@@ -127,6 +127,8 @@ struct PlannerPlacement {
     var uncovered: CGFloat? = nil
     /// Less than 36 px: one row, the title cut with «…».
     var short: Bool { frame.height < 36 }
+    /// Everything this placement paints in the grid and its overlay: box, fills, hatches and the hover shadow.
+    var reach: NSRect { (fills + hatches).reduce(frame) { $0.union($1) }.insetBy(dx: -12, dy: -12) }
 }
 
 struct PlannerGeometry {
@@ -139,6 +141,9 @@ struct PlannerGeometry {
     static let minimumHeight: CGFloat = 18, routineMinimumHeight: CGFloat = 26
     let days: [Date], calendar: Calendar, width: CGFloat
     let firstHour: Int, lastHour: Int
+    /// Each day's end (the next midnight), and whether its wall clock runs evenly from 0:00 for 24 hours (no time
+    /// change inside): such a day reads hours off the elapsed seconds instead of asking the calendar every time.
+    private let ends: [Date], even: [Bool]
     var height: CGFloat { Self.topPadding + CGFloat(lastHour - firstHour) * Self.hourHeight + Self.bottomPadding }
     var columnWidth: CGFloat { max(1, (width - Self.gutter) / CGFloat(days.count)) }
 
@@ -147,6 +152,12 @@ struct PlannerGeometry {
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
         firstHour = Self.firstHour; lastHour = Self.lastHour
+        let calendar = state.calendar
+        ends = days.map { calendar.date(byAdding: .day, value: 1, to: $0)! }
+        even = zip(days, ends).map { start, end in
+            end.timeIntervalSince(start) == 86400 && calendar.component(.hour, from: start) == 0
+                && calendar.timeZone.secondsFromGMT(for: start) == calendar.timeZone.secondsFromGMT(for: end.addingTimeInterval(-1))
+        }
     }
     /// Where a day opens (Calendario24h): with today visible, the whole hour 4 h before now (12:40 → 8:00; before
     /// 4:00, 0:00); otherwise the first visible block's hour, or 8:00.
@@ -176,7 +187,11 @@ struct PlannerGeometry {
         let start = days[day], end = dayEnd(day), hours: Double
         if date <= start { hours = date.timeIntervalSince(start) / 3600 }
         else if date >= end { hours = 24 + date.timeIntervalSince(end) / 3600 }
-        else {
+        else if even[day], case let elapsed = date.timeIntervalSince(start), elapsed == elapsed.rounded(.down) {
+            // Whole seconds on an even day: the same components the calendar gives, without asking it.
+            let seconds = Int(elapsed)
+            hours = Double(seconds / 3600) + Double(seconds % 3600 / 60) / 60 + Double(seconds % 60) / 3600
+        } else {
             let c = calendar.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
             hours = Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60 + (Double(c.second ?? 0) + Double(c.nanosecond ?? 0) / 1e9) / 3600
         }
@@ -201,7 +216,7 @@ struct PlannerGeometry {
         let hours = Double(min(max(Self.topPadding, y), height - Self.bottomPadding) - Self.topPadding) / Double(Self.hourHeight) + Double(firstHour)
         return date(day: day, minutes: Int((hours * 60 / step).rounded(rule) * step))
     }
-    func dayEnd(_ day: Int) -> Date { calendar.date(byAdding: .day, value: 1, to: days[day])! }
+    func dayEnd(_ day: Int) -> Date { ends[day] }
 
     static func visible(_ items: [PlannerItem], mode: PlannerMode) -> [PlannerItem] {
         items.filter { mode != .week || $0.kind != .routine }

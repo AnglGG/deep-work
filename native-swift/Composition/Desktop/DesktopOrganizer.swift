@@ -258,7 +258,17 @@ struct OrganizerState: Codable, Equatable {
         return reading
     }
 
+    /// While a block is written, the calendar's change notices and the caller each asked for a full render (two or
+    /// three per drop); they now wait and the planner renders once when the write ends.
+    private var renderHeld = 0, renderPending = false
+    func coalescingRenders(_ body: () throws -> Void) rethrows {
+        renderHeld += 1
+        defer { renderHeld -= 1; if renderHeld == 0, renderPending { renderPending = false; render() } }
+        try body()
+    }
+
     func render() {
+        if renderHeld > 0 { renderPending = true; return }
         let now = now(), range = visibleRange()
         reading = read(range)
         // One attribution per render: the planner, the week figures and today's capacity share these items.
@@ -481,9 +491,11 @@ struct OrganizerState: Codable, Equatable {
 
     func createBlock(title: String, start: Date, end: Date, taskID: String?) {
         do {
-            try runtime.calendar.create(title: title, start: CalendarDates.text(start), end: CalendarDates.text(end), kind: "deep",
-                url: taskID.map(OrganizerPlan.blockURL) ?? "")
-            render()
+            try coalescingRenders {
+                try runtime.calendar.create(title: title, start: CalendarDates.text(start), end: CalendarDates.text(end), kind: "deep",
+                    url: taskID.map(OrganizerPlan.blockURL) ?? "")
+                render()
+            }
             shell?.offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
         } catch { shell?.notify(error.localizedDescription) }
     }
@@ -496,8 +508,7 @@ struct OrganizerState: Codable, Equatable {
         withScope(event, verb: "Mover", cancelled: { [weak self] in self?.render() }) { [weak self] scope in
             guard let self else { return }
             do {
-                try runtime.calendar.update(event, to: fields, scope: scope)
-                render()
+                try coalescingRenders { try self.runtime.calendar.update(event, to: fields, scope: scope); self.render() }
                 guard scope == .this else { shell?.notify("Serie movida en Google Calendar."); return }
                 let calendar = calendar, oldDay = CalendarDates.parse(event.start).map { calendar.startOfDay(for: $0) }
                 if let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let oldDay,

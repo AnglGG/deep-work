@@ -32,7 +32,7 @@ final class PlannerStartButton: NSButton {
     var compact = false { didSet { needsDisplay = true } }
     var handler: () -> Void = {}
     static let font = NSFont.systemFont(ofSize: 11, weight: .semibold), text = "▶ Empezar"
-    static var width: CGFloat { PlannerText.width(text, font) + 20 }
+    static let width: CGFloat = PlannerText.width(text, font) + 20
     static func width(room: CGFloat) -> (width: CGFloat, compact: Bool) { room >= width ? (width, false) : (24, true) }
     override var acceptsFirstResponder: Bool { false }
     init() {
@@ -299,30 +299,48 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
             items[index].start = start; items[index].end = end
             items[index].subtitle = clock(start, end) + PlannerText.separator + PlannerText.duration(Int(end.timeIntervalSince(start) / 60))
         }
+        let previous = placements
         placements = geometry.placements(items, mode: state.mode)
+        // While a block moves or resizes, only what changed is laid out and drawn again: the old and new frames of
+        // every placement that differs (its fills, hatches and shadow included) and the ghost.
+        var dirty = NSRect.null, added = false
         var reused: [String: PlannerItemView] = [:]
         for placement in placements {
             let view: PlannerItemView
             if let existing = itemViews[placement.item.id], existing.item.kind == placement.item.kind {
-                existing.now = state.now; existing.calendar = state.calendar; existing.placement = placement; view = existing
+                if existing.placement != placement || existing.now != state.now || existing.calendar != state.calendar {
+                    dirty = dirty.union(existing.placement.reach).union(placement.reach)
+                    existing.now = state.now; existing.calendar = state.calendar; existing.placement = placement
+                }
+                view = existing
             } else {
                 view = PlannerItemView(placement, palette: palette, now: state.now, calendar: state.calendar)
                 view.onStart = { [weak self] in self?.onStart($0) }
                 view.onToggle = { [weak self] in self?.onToggleRoutine($0) }
+                dirty = dirty.union(placement.reach); added = true
             }
             view.hovered = placement.item.id == hoveredID
             view.selected = placement.item.id == selectedID
             reused[placement.item.id] = view
-            // Placement order is drawing order: sessions under the boxes, later lanes on top; all under the overlay.
-            addSubview(view, positioned: .below, relativeTo: overlay)
         }
-        for (id, view) in itemViews where reused[id] !== view { view.removeFromSuperview() }
+        for (id, view) in itemViews where reused[id] !== view { dirty = dirty.union(view.placement.reach); view.removeFromSuperview() }
+        // Placement order is drawing order: sessions under the boxes, later lanes on top; all under the overlay.
+        if added || placements.map(\.item.id) != previous.map(\.item.id) {
+            for placement in placements { addSubview(reused[placement.item.id]!, positioned: .below, relativeTo: overlay) }
+        }
         itemViews = reused
         overlay.frame = bounds
         layoutDraft()
-        removeAllToolTips()
-        for placement in placements { addToolTip(placement.frame, owner: self, userData: nil) }
-        needsDisplay = true; overlay.needsDisplay = true
+        if gesture == nil {
+            removeAllToolTips()
+            for placement in placements { addToolTip(placement.frame, owner: self, userData: nil) }
+        }
+        if gesture != nil, !(gesture.map { if case .create = $0 { return true }; return false } ?? false) {
+            if let ghost { dirty = dirty.union(ghost.frame.insetBy(dx: -2, dy: -2)) }
+            if !dirty.isNull { setNeedsDisplay(dirty); overlay.setNeedsDisplay(dirty) }
+        } else {
+            needsDisplay = true; overlay.needsDisplay = true
+        }
     }
     override func setFrameSize(_ newSize: NSSize) {
         let changed = newSize != frame.size; super.setFrameSize(newSize); if changed { relayout() }
@@ -400,12 +418,14 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         let point = convert(event.locationInWindow, from: nil); moved = true
         switch gesture {
         case let .create(day, from, _)?:
-            gesture = .create(day: day, from: from, to: geometry.snap(day: day, y: point.y)); needsDisplay = true
+            let to = geometry.snap(day: day, y: point.y)
+            if to != gestureEnd { gesture = .create(day: day, from: from, to: to); needsDisplay = true }
         case let .move(id, grab, start, end)?:
             guard let slot = geometry.time(at: point) else { return }
             let duration = end.timeIntervalSince(start)
             var newStart = slot.date.addingTimeInterval(-grab)
             newStart = max(geometry.days[slot.day], min(newStart, geometry.dayEnd(slot.day).addingTimeInterval(-duration)))
+            guard newStart != start else { return }
             gesture = .move(id: id, grab: grab, start: newStart, end: newStart.addingTimeInterval(duration)); relayout()
         case let .resize(id, start, end, top)?:
             guard let day = geometry.dayIndex(start) else { return }
@@ -417,15 +437,20 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
             }
             if top {
                 let latest = grid(end.addingTimeInterval(-step), .down)
-                gesture = .resize(id: id, start: max(base, min(latest, geometry.snap(day: day, y: point.y))), end: end, top: true)
+                let newStart = max(base, min(latest, geometry.snap(day: day, y: point.y)))
+                guard newStart != start else { return }
+                gesture = .resize(id: id, start: newStart, end: end, top: true)
             } else {
                 let earliest = grid(start.addingTimeInterval(step), .up)
-                gesture = .resize(id: id, start: start, end: min(geometry.dayEnd(day), max(earliest, geometry.snap(day: day, y: point.y))), top: false)
+                let newEnd = min(geometry.dayEnd(day), max(earliest, geometry.snap(day: day, y: point.y)))
+                guard newEnd != end else { return }
+                gesture = .resize(id: id, start: start, end: newEnd, top: false)
             }
             relayout()
         case nil: break
         }
     }
+    private var gestureEnd: Date? { if case let .create(_, _, to)? = gesture { return to }; return nil }
     override func mouseUp(with event: NSEvent) {
         let finished = gesture, copy = copying; gesture = nil; ghost = nil; copying = false
         defer { relayout() }
@@ -441,6 +466,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
             if copy { onCopyMove(id, start, end); return }
             // The view shows the change at once; the caller confirms or replaces it with the next state.
             state.items[index].start = start; state.items[index].end = end
+            relayout(); window?.displayIfNeeded(); CATransaction.flush()
             onChangeBlock(id, start, end)
         }
     }
