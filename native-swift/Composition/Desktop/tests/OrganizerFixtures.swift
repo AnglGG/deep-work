@@ -162,9 +162,11 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
 
     func taskID(_ originID: String) -> String { organizer.tasks.items.first { $0.originID == originID }!.id }
 
-    func event(_ title: String, _ start: Date, _ end: Date, url: String = "", account: String = "Trabajo", guests: Bool = false) -> CalendarEvent {
+    func event(_ title: String, _ start: Date, _ end: Date, url: String = "", account: String = "Trabajo", guests: Bool = false, foreign: Bool = false) -> CalendarEvent {
         var event = CalendarEvent(eventID: UUID().uuidString, calendarID: "work", title: title, start: CalendarDates.text(start), end: CalendarDates.text(end))
         event.url = url; event.calendarTitle = account; event.hasOtherAttendees = guests
+        // Someone else's invitation: Google lets Ángel answer it, not change it.
+        if foreign { event.isOwn = false; event.editable = false }
         return event
     }
 

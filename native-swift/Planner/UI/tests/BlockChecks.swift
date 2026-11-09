@@ -1,0 +1,218 @@
+import AppKit
+@testable import PlannerUI
+
+/// Blocks like Google Calendar (BloquePopover, BloqueEditor, BloqueGestos): repetition wording, the card, the editor,
+/// shortcuts, the repeat dialog and the undo toast, with renders in light and dark.
+func blockChecks(_ root:URL,_ checks:Checks)throws{
+    // Repetition: Google's RRULE both ways and the editor's wording.
+    let saturday=Date(timeIntervalSince1970:1794736800) // dom 15 nov 2026, 10:00 UTC (the mockup's «sáb» date falls on a Sunday in 2026)
+    let biweekly=PlannerRepeat(rules:["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;COUNT=6"])
+    try checks.check("repeat reads interval, days and count",biweekly?.interval==2 && biweekly?.weekdays==[7] && biweekly?.end == .count(6))
+    try checks.check("repeat writes the same rule back",biweekly?.rules==["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;COUNT=6"])
+    try checks.check("repeat wording «Cada 2 semanas el domingo · 6 veces»",biweekly?.describe(saturday,utc)=="Cada 2 semanas el domingo · 6 veces")
+    let presets=PlannerRepeat.presets(saturday,utc).map{$0.describe(saturday,utc)}
+    try checks.check("Repetición presets for a Saturday \(presets)",presets==["Cada día","Cada semana el domingo","Cada mes el tercer domingo","Cada año el 15 de noviembre","Cada día laborable (lunes a viernes)"])
+    let last=biweekly!.occurrences(from:saturday,utc).last!
+    try checks.check("the sixth fortnightly Sunday is 24 January",utc.component(.month,from:last)==1 && utc.component(.day,from:last)==24)
+    try checks.check("rules beyond the editor stay unread",PlannerRepeat(rules:["RRULE:FREQ=WEEKLY;BYSETPOS=2"])==nil && PlannerRepeat(rules:[])==nil)
+    let monthly=PlannerRepeat(rules:["RRULE:FREQ=MONTHLY;BYDAY=3SU"])
+    try checks.check("monthly nth weekday round trip",monthly?.describe(saturday,utc)=="Cada mes el tercer domingo" && monthly?.rules==["RRULE:FREQ=MONTHLY;BYDAY=3SU"])
+    let until=PlannerRepeat(rules:["RRULE:FREQ=DAILY;UNTIL=20261120T235959Z"])
+    try checks.check("until ends on that day",until!.occurrences(from:saturday,utc).count==6)
+
+    // The editor: parse what people type and hand back the draft.
+    try checks.check("dates typed as the field shows them",PlannerBlockEditor.parseDate(PlannerBlockEditor.dateText(saturday,utc),utc,near:saturday)==utc.startOfDay(for:saturday))
+    try checks.check("dates typed short",PlannerBlockEditor.parseDate("15/11/2026",utc,near:saturday)==utc.startOfDay(for:saturday) && PlannerBlockEditor.parseDate("15/11",utc,near:saturday)==utc.startOfDay(for:saturday))
+    try checks.check("clock text",PlannerBlockEditor.parseClock("9:30")! == (9,30) && PlannerBlockEditor.parseClock("10")! == (10,0) && PlannerBlockEditor.parseClock("25:00")==nil && PlannerBlockEditor.parseClock("9:75")==nil)
+    let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColors[6].color),
+                   PlannerBlockDraft.CalendarChoice(id:"uni",title:"Universidad",source:"Google",color:Theme.googleColors[2].color)]
+    let task=PlannerBlockDetail.Task(id:"notion:tfg",title:"Presentación del TFG",subtitle:"Universidad · Notion · 2 h",logo:nil)
+    let base=PlannerBlockDraft(id:"ev1",title:"Tutoría del TFG",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:biweekly!.rules,calendarID:"personal",
+        calendars:calendars,colorID:"9",guests:[.init(email:"laura.perez@uni.es",name:"Laura Pérez",note:"tutora · se le enviará la invitación al guardar")],task:task,notes:"Llevar el índice y las dudas del capítulo 3.")
+    let editor=PlannerBlockEditor(base,calendar:utc);editor.frame=NSRect(x:0,y:0,width:1440,height:848)
+    var saved:[PlannerBlockDraft]=[],cancelled=0
+    editor.onSave={saved.append($0)};editor.onCancel={cancelled+=1}
+    let editorWindow=host(editor)
+    try checks.check("editor shows the event's values",editor.title.stringValue=="Tutoría del TFG" && editor.start.text=="10:00" && editor.end.text=="11:00" &&
+        editor.repeats.title=="Cada 2 semanas el domingo · 6 veces" && editor.calendarButton.title=="Personal")
+    editor.start.text="16:00";editor.end.text="17:30";editor.title.stringValue="Tutoría TFG";editor.notes.string="Índice"
+    editor.swatches[3].performClick(nil);editor.meet.performClick(nil)
+    editor.guestInput.text="marta@cutmax.es";editor.guestInput.onEnter?()
+    editor.save.performClick(nil)
+    let out=saved.last
+    try checks.check("Guardar hands back times, title, colour, Meet, guests and notes",saved.count==1 && out?.start==saturday.addingTimeInterval(6*3600) &&
+        out?.end==saturday.addingTimeInterval(7.5*3600) && out?.title=="Tutoría TFG" && out?.colorID==Theme.googleColors[2].id && out?.addMeet==true &&
+        out?.guests.map(\.email)==["laura.perez@uni.es","marta@cutmax.es"] && out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:tfg")
+    editor.end.text="nada";editor.save.performClick(nil)
+    try checks.check("a wrong time is marked and nothing is saved",saved.count==1 && editor.end.invalid)
+    editor.end.text="17:30"
+    editor.guestInput.text="no es correo";editor.guestInput.onEnter?()
+    try checks.check("a guest needs an address",editor.draft.guests.count==2 && editor.guestInput.invalid)
+    editor.guestRemovers[1].performClick(nil)
+    try checks.check("✕ removes a guest",editor.draft.guests.map(\.email)==["laura.perez@uni.es"])
+    editor.allDay.performClick(nil)
+    try checks.check("Todo el día hides the times and spans the day",editor.draft.allDay && editor.start.isHidden && editor.draft.end.timeIntervalSince(editor.draft.start)==86400)
+    editor.allDay.performClick(nil)
+    editor.repeats.performClick(nil)
+    try checks.check("Repetición opens its menu with the custom row ticked",editor.repeatMenu?.rows.last?.on==true && editor.repeats.focused)
+    editor.repeatMenu!.pick(2)
+    try checks.check("a preset sets the rule and closes the menu",editor.draft.recurrence==["RRULE:FREQ=WEEKLY;BYDAY=SU"] && editor.repeatMenu==nil && editor.repeats.title=="Cada semana el domingo")
+    editor.showCustomRepeat()
+    let panel=editor.panel!
+    panel.interval.text="3";panel.interval.onChange("3");panel.days[0].performClick(nil);panel.afterCount.performClick(nil);panel.count.text="4";panel.count.onChange("4")
+    panel.done.performClick(nil)
+    try checks.check("custom repetition: every 3 weeks Monday and Sunday, 4 times",editor.draft.recurrence==["RRULE:FREQ=WEEKLY;INTERVAL=3;BYDAY=MO,SU;COUNT=4"] && editor.panel==nil)
+    editor.repeats.performClick(nil);editor.repeatMenu!.pick(0)
+    try checks.check("No se repite clears the rule",editor.draft.recurrence.isEmpty)
+    try checks.check("esc closes the editor",editor.handleKey(key(53,window:editorWindow)) && cancelled==1)
+    try checks.check("⌘↵ saves",editor.handleKey(key(36,flags:.command,window:editorWindow)) && saved.count==2)
+    try checks.check("editor controls named for VoiceOver",[editor.title,editor.repeats,editor.calendarButton,editor.meet,editor.save,editor.cancel].allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty} &&
+        editor.swatches.allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty})
+
+    // Grid shortcuts and the context menu on a selected block.
+    let view=PlannerView(state:state(.day));view.frame=NSRect(x:0,y:0,width:900,height:640)
+    let window=host(view);view.scroll(toHour:7)
+    var log:[String]=[],pasted:[Date]=[],copyMoves:[(String,Date,Date)]=[]
+    view.onEdit={log.append("edit:"+$0)};view.onDuplicate={log.append("dup:"+$0)};view.onCopy={log.append("copy:"+$0)}
+    view.onDelete={log.append("del:"+$0)};view.onPaste={pasted.append($0)};view.canPaste={true};view.onColor={log.append("color:\($0):\($1)")}
+    view.onCopyMove={copyMoves.append(($0,$1,$2))}
+    view.detail={id in id=="tutor" ? PlannerBlockDetail(id:id,title:"Tutoría SEM",when:"Lunes · 15:00 – 16:00",color:Theme.event,calendar:"Google · Universidad",editable:false) :
+        id=="design" ? PlannerBlockDetail(id:id,title:"Diseño pantalla Hoy",when:"Lunes · 18:00 – 19:30",color:Theme.deep,calendar:"Google · Personal") : nil}
+    let grid=view.grid
+    func center(_ id:String)->NSPoint{let f=grid.itemViews[id]!.frame;return NSPoint(x:f.midX,y:f.minY+min(20,f.height/2))}
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,center("design")));grid.mouseUp(with:mouse(.leftMouseUp,grid,center("design")))
+    try checks.check("a click selects the block and opens its card",view.selectedID=="design" && view.card?.detail.id=="design" && grid.itemViews["design"]!.selected)
+    try checks.check("own blocks show edit, duplicate and delete",!view.card!.edit.isHidden && !view.card!.duplicate.isHidden && !view.card!.delete.isHidden)
+    view.card!.edit.performClick(nil)
+    try checks.check("the pencil edits and closes the card",log==["edit:design"] && view.card==nil)
+    for (code,chars,flags,expected) in [(UInt16(14),"e",NSEvent.ModifierFlags.command,"edit:design"),(2,"d",.command,"dup:design"),(8,"c",.command,"copy:design"),(51,"\u{7f}",[],"del:design")]{
+        log.removeAll()
+        try checks.check("shortcut \(expected)",view.handleKey(key(code,chars:chars,flags:flags,window:window)) && log==[expected])
+    }
+    grid.mouseMoved(with:mouse(.mouseMoved,grid,NSPoint(x:grid.geometry.columnX(0)+200,y:grid.geometry.y(hour:21.1))))
+    try checks.check("⌘V pastes at the slot under the pointer",view.handleKey(key(9,chars:"v",flags:.command,window:window)) && pasted==[at(21)])
+    var changed:[(String,Date,Date)]=[];view.onChangeBlock={changed.append(($0,$1,$2))}
+    try checks.check("⌥↓ adds 15 min",view.handleKey(key(125,flags:.option,window:window)) && changed.count==1 && changed[0].2==at(19.75))
+    let menu=grid.contextMenu(for:grid.selectedItem)
+    try checks.check("context menu as BloqueGestos 4",menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["Abrir","Editar","Duplicar","Copiar","Pegar","Empezar ahora","Color","Eliminar"] &&
+        menu.items.first{$0.title=="Color"}?.submenu?.items.count==12)
+    (menu.items.first{$0.title=="Color"}!.submenu!.items[8] as! PlannerMenuItem).run()
+    try checks.check("Color ▸ Arándano",log.last=="color:design:9")
+    try checks.check("free time offers only Pegar",grid.contextMenu(for:nil).items.map(\.title)==["Pegar"])
+    try checks.check("esc clears the selection",view.handleKey(key(53,window:window)) && view.selectedID==nil)
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,center("tutor")));grid.mouseUp(with:mouse(.leftMouseUp,grid,center("tutor")))
+    try checks.check("foreign events open read-only",view.card?.detail.id=="tutor" && view.card!.edit.isHidden && view.card!.delete.isHidden && !view.card!.close.isHidden)
+    try checks.check("⌫ does not delete a foreign event",!view.handleKey(key(51,chars:"\u{7f}",window:window)) && !log.contains("del:tutor"))
+    try checks.check("esc closes the card",view.handleKey(key(53,window:window)) && view.card==nil)
+    // ⌥ + drag leaves a copy.
+    let frame=grid.itemViews["design"]!.frame,from=NSPoint(x:frame.midX,y:frame.minY+20)
+    grid.mouseDown(with:NSEvent.mouseEvent(with:.leftMouseDown,location:grid.convert(from,to:nil),modifierFlags:.option,timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)!)
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:from.x,y:from.y+grid.geometry.y(hour:1)-grid.geometry.y(hour:0))))
+    try checks.check("moving keeps a dashed ghost where it was",grid.ghost?.frame==frame)
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:from.x,y:from.y+grid.geometry.y(hour:1)-grid.geometry.y(hour:0))))
+    try checks.check("⌥ + drag reports a copy and keeps the original",copyMoves.count==1 && copyMoves[0].1==at(19) && grid.state.items.first{$0.id=="design"}?.start==at(18))
+    // Repeat dialog and toast.
+    var answer:PlannerScope?? = .none
+    view.askScope(verb:"Mover",title:"Reunión CutMax"){answer = .some($0)}
+    try checks.check("the repeat dialog names the action",view.scopeDialog?.heading=="Mover «Reunión CutMax»" && view.scopeDialog?.confirm.title=="Mover")
+    view.scopeDialog!.radios[1].performClick(nil);view.scopeDialog!.confirm.performClick(nil)
+    try checks.check("Este y los siguientes",answer == .some(.following) && view.scopeDialog==nil)
+    view.askScope(verb:"Eliminar",title:"Reunión CutMax"){answer = .some($0)}
+    try checks.check("esc cancels the dialog",view.handleKey(key(53,window:window)) && answer == .some(nil))
+    var undone=0
+    view.showToast("«PR de marketing-hub» eliminado"){undone+=1}
+    view.toast!.undo.performClick(nil)
+    try checks.check("Deshacer runs once and hides the toast",undone==1 && view.toast==nil)
+    try checks.check("blocks views hidden",!window.isVisible && !editorWindow.isVisible && !NSApp.isActive)
+
+    try blockRenders(root,checks)
+}
+
+func key(_ code:UInt16,chars:String="",flags:NSEvent.ModifierFlags=[],window:NSWindow)->NSEvent{
+    NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:window.windowNumber,context:nil,
+        characters:chars,charactersIgnoringModifiers:chars,isARepeat:false,keyCode:code)!
+}
+
+/// Renders against shots/BloquePopover.png, BloqueEditor.png and BloqueGestos.png, light and dark.
+func blockRenders(_ root:URL,_ checks:Checks)throws{
+    let mandarina=Theme.googleColor("6")!
+    for dark in [false,true]{
+        let theme=dark ? "dark":"light"
+        // BloquePopover: «Reunión CutMax» on Monday with Meet, guests, notes, the linked task and the reminder.
+        var items=monday
+        items.append(PlannerItem(id:"cutmax",kind:.event,title:"Reunión CutMax",start:at(16,day:2),end:at(17,day:2),editable:true,subtitle:"Google · Meet",color:mandarina))
+        var popoverState=PlannerState(mode:.threeDays,anchor:at(0),now:now,items:items,calendar:utc)
+        popoverState.risk=nil
+        let view=PlannerView(state:popoverState);view.frame=NSRect(x:0,y:0,width:1110,height:780)
+        let window=host(view,dark:dark);view.scroll(toHour:8)
+        view.detail={_ in PlannerBlockDetail(id:"cutmax",title:"Reunión CutMax",when:"Lunes, 10 de noviembre · 16:00 – 17:00",repeats:"Cada semana el lunes",
+            color:mandarina,meetURL:"https://meet.google.com/xvk-pqrs-tmn",guestsTitle:"3 invitados",guestsSummary:"2 sí · 1 pendiente",
+            guests:[.init(initials:"ÁG",name:"Ángel Gallego",role:"· organizador",mark:"✓",accepted:true),.init(initials:"MR",name:"Marta Ruiz",mark:"✓",accepted:true),
+                    .init(initials:"DS",name:"Diego Sanz",mark:"?",accepted:false)],
+            notes:"Métricas de la semana y la PR de marketing-hub. Traer la demo del nuevo onboarding.",
+            task:.init(id:"todoist:pr",title:"Revisar PR de marketing-hub",subtitle:"CutMax · Todoist · 30 min",logo:nil),
+            calendar:"Google · Personal",reminder:"aviso 10 min antes")}
+        view.showDetail("cutmax")
+        try snapshot(view,root.appendingPathComponent("\(theme)-block-popover.png"))
+        let card=view.card!
+        try checks.check("\(theme) popover sits beside the block, inside the calendar",card.frame.maxX<=view.grid.itemViews["cutmax"]!.frame.minX && card.frame.minY>=view.scroll.frame.minY && card.frame.maxY<=view.bounds.height)
+        try checks.check("\(theme) popover rows fit the card",card.rows().last.map{$0.y+$0.height<=card.frame.height} ?? false)
+
+        // BloqueEditor with the repeat menu and «Repetición personalizada».
+        let saturday=Date(timeIntervalSince1970:1794736800)
+        let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColor("7")!)]
+        let draft=PlannerBlockDraft(id:"ev1",title:"Tutoría del TFG",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;COUNT=6"],
+            calendarID:"personal",calendars:calendars,colorID:"9",guests:[.init(email:"laura.perez@uni.es",name:"Laura Pérez",note:"tutora · se le enviará la invitación al guardar")],
+            task:.init(id:"notion:tfg",title:"Presentación del TFG",subtitle:"Universidad · Notion · 2 h",logo:nil),notes:"Llevar el índice y las dudas del capítulo 3.")
+        let container=NSView(frame:NSRect(x:0,y:0,width:1440,height:848))
+        let behind=PlannerView(state:PlannerState(mode:.threeDays,anchor:saturday,now:saturday,items:[],calendar:utc));behind.frame=NSRect(x:318,y:0,width:1122,height:848)
+        let editor=PlannerBlockEditor(draft,calendar:utc);editor.frame=container.bounds
+        container.addSubview(behind);container.addSubview(editor)
+        let editorWindow=host(container,dark:dark)
+        try snapshot(container,root.appendingPathComponent("\(theme)-block-editor.png"))
+        editor.showRepeatMenu();editor.showCustomRepeat()
+        try snapshot(container,root.appendingPathComponent("\(theme)-block-editor-repeat.png"))
+        try checks.check("\(theme) editor sheet and menus stay on screen",editor.sheet.frame.maxY<=container.bounds.height && (editor.panel?.frame.maxY ?? 0)<=container.bounds.height &&
+            (editor.panel?.frame.maxX ?? 0)<=container.bounds.width)
+        try checks.check("\(theme) custom panel last occurrence",editor.panel?.lastText=="Último: domingo, 24 de enero")
+
+        // BloqueGestos: move, resize, inline create, toast, repeat dialog.
+        var windows:[NSWindow]=[]
+        func pane(_ items:[PlannerItem],from:Double)->PlannerView{
+            var s=PlannerState(mode:.day,anchor:at(0),now:now,items:items,calendar:utc);s.risk=nil
+            let v=PlannerView(state:s);v.showsToolbar=false;v.frame=NSRect(x:0,y:0,width:440,height:400);windows.append(host(v,dark:dark));v.scroll(toHour:from);return v
+        }
+        let organizer=PlannerItem(id:"org",kind:.block,title:"Diseño del organizador",start:at(15.5),end:at(17),depth:.deep,editable:true,source:"Deep Work")
+        let pr=PlannerItem(id:"pr",kind:.block,title:"PR de marketing-hub",start:at(17.5),end:at(18),depth:.shallow,editable:true,project:"CutMax")
+        let lunch=PlannerItem(id:"lunch",kind:.event,title:"Comida",start:at(14),end:at(15),account:"Google")
+        var v=pane([lunch,organizer,pr],from:14.8)
+        var g=v.grid,f=g.itemViews["org"]!.frame
+        g.mouseDown(with:mouse(.leftMouseDown,g,NSPoint(x:f.midX,y:f.minY+20)));g.mouseDragged(with:mouse(.leftMouseDragged,g,NSPoint(x:f.midX+10,y:f.minY+20+g.geometry.y(hour:0.5)-g.geometry.y(hour:0))))
+        try snapshot(v,root.appendingPathComponent("\(theme)-block-gesture-move.png"))
+        try checks.check("\(theme) move shows the new time",g.itemViews["org"]!.item.subtitle=="16:00 – 17:30")
+        g.cancel()
+        try checks.check("\(theme) esc puts the moved block back",g.itemViews["org"]!.frame==f && g.ghost==nil)
+        v=pane([lunch,organizer,pr],from:14.8);g=v.grid;f=g.itemViews["org"]!.frame
+        g.mouseDown(with:mouse(.leftMouseDown,g,NSPoint(x:f.midX,y:f.maxY-2)));g.mouseUp(with:mouse(.leftMouseUp,g,NSPoint(x:f.midX,y:f.maxY-2)))
+        g.mouseDown(with:mouse(.leftMouseDown,g,NSPoint(x:f.midX,y:f.maxY-2)));g.mouseDragged(with:mouse(.leftMouseDragged,g,NSPoint(x:f.midX,y:g.geometry.y(hour:17.5))))
+        v.closeDetail()
+        try snapshot(v,root.appendingPathComponent("\(theme)-block-gesture-resize.png"))
+        try checks.check("\(theme) resize shows time and length",g.itemViews["org"]!.item.subtitle=="15:30 – 17:30 · 2 h")
+        g.mouseUp(with:mouse(.leftMouseUp,g,NSPoint(x:f.midX,y:g.geometry.y(hour:17.5))))
+        let read=PlannerItem(id:"read",kind:.routine,title:"Leer 20 min",start:at(18.25),end:at(18.58),editable:true,streak:12)
+        let football=PlannerItem(id:"ftb",kind:.event,title:"Fútbol",start:at(19),end:at(20),account:"Google")
+        v=pane([read,football],from:18.3);g=v.grid
+        g.beginDraft(at(20),at(21));g.draftTitle="Llamar a mamá"
+        try snapshot(v,root.appendingPathComponent("\(theme)-block-gesture-create.png"))
+        v=pane([organizer,read,football],from:16.9)
+        v.showToast("«PR de marketing-hub» eliminado"){}
+        try snapshot(v,root.appendingPathComponent("\(theme)-block-gesture-toast.png"))
+        v.hideToast()
+        let series=PlannerItem(id:"series",kind:.event,title:"Reunión CutMax",start:at(16.5),end:at(17.5),editable:true,subtitle:"16:30 – 17:30",color:mandarina)
+        v=pane([series],from:14.8);v.select("series")
+        v.askScope(verb:"Mover",title:"Reunión CutMax"){_ in}
+        try snapshot(v,root.appendingPathComponent("\(theme)-block-gesture-repeat.png"))
+        v.closeScope()
+        try checks.check("\(theme) block renders hidden",!window.isVisible && !editorWindow.isVisible && windows.allSatisfy{!$0.isVisible} && !NSApp.isActive)
+    }
+}

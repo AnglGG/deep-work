@@ -16,6 +16,13 @@ final class GoogleCalendarBackend: CalendarBackend {
     var etags: [String: String] = [:]
     /// Client ids of inserts whose outcome is unknown, reused by the next attempt (no duplicates).
     var pendingInserts: [String: String] = [:]
+    /// Each calendar's default popup reminder (minutes), for events that use the defaults.
+    var defaultReminders: [String: Int] { get { seriesLock.withLock { reminderDefaults } } set { seriesLock.withLock { reminderDefaults = newValue } } }
+    /// Series id → its rule lines, read once from the series' first event (instances do not carry them).
+    /// Polling reads them off the main thread, hence the lock.
+    var seriesRules: [String: [String]] { get { seriesLock.withLock { rulesBySeries } } set { seriesLock.withLock { rulesBySeries = newValue } } }
+    private var reminderDefaults: [String: Int] = [:], rulesBySeries: [String: [String]] = [:]
+    private let seriesLock = NSLock()
 
     init(session: GoogleSession, clock: @escaping () -> Date = Date.init, makeID: @escaping () -> String = GoogleCalendarBackend.newID) {
         self.session = session; self.clock = clock; self.makeID = makeID
@@ -44,6 +51,9 @@ final class GoogleCalendarBackend: CalendarBackend {
         } while page != nil
         let list = items.compactMap { item -> (CalendarOption, String)? in
             guard let id = item["id"] as? String else { return nil }
+            if let minutes = (item["defaultReminders"] as? [[String: Any]])?.first(where: { $0["method"] as? String == "popup" })?["minutes"] as? Int {
+                defaultReminders[id] = minutes
+            }
             let role = item["accessRole"] as? String ?? "reader"
             return (CalendarOption(id: id, title: item["summaryOverride"] as? String ?? item["summary"] as? String ?? id,
                 source: "Google · " + session.account, writable: role == "owner" || role == "writer",
@@ -83,7 +93,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             }
             page = json["nextPageToken"] as? String
         } while page != nil
-        return (events, versions)
+        return (rules(events), versions)
     }
     /// Cheap change check per cached calendar; a hit reloads that window and notifies once.
     func poll(_ current: [String: Window]) {
@@ -100,37 +110,158 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
     }
 
-    func save(_ value: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+    /// The fields Deep Work writes: title, description, times (a date when all day), colour, guests, Meet and, for a
+    /// new series, its rule. A recurring write names the time zone the rule expands in.
+    func body(_ value: CalendarEvent, replacing expected: CalendarEvent?, rule: [String]? = nil) -> [String: Any] {
+        let recurring = rule != nil || expected?.recurrent == true
+        func time(_ text: String) -> [String: Any] {
+            let date = CalendarDates.parse(text)!
+            if value.allDay {
+                let formatter = DateFormatter(); formatter.calendar = Calendar(identifier: .gregorian)
+                formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.timeZone = .current; formatter.dateFormat = "yyyy-MM-dd"
+                return ["date": formatter.string(from: date), "dateTime": NSNull()]
+            }
+            var time: [String: Any] = ["dateTime": CalendarDates.text(date)]
+            if recurring { time["timeZone"] = TimeZone.current.identifier }
+            if expected?.allDay == true { time["date"] = NSNull() }
+            return time
+        }
         var body: [String: Any] = ["summary": value.title, "description": value.notes,
-            "start": ["dateTime": CalendarDates.text(CalendarDates.parse(value.start)!)],
-            "end": ["dateTime": CalendarDates.text(CalendarDates.parse(value.end)!)]]
+            "start": time(value.start), "end": time(value.end)]
         if !value.url.isEmpty { body["extendedProperties"] = ["private": ["deepworkURL": value.url]] }
+        if !value.colorID.isEmpty { body["colorId"] = value.colorID } else if expected?.colorID.isEmpty == false { body["colorId"] = NSNull() }
+        if !value.attendees.isEmpty || expected?.attendees.isEmpty == false {
+            body["attendees"] = value.attendees.map { guest -> [String: Any] in
+                var entry: [String: Any] = ["email": guest.email]
+                if !guest.name.isEmpty { entry["displayName"] = guest.name }
+                if guest.status != "needsAction" { entry["responseStatus"] = guest.status }
+                if guest.organizer { entry["organizer"] = true }
+                return entry
+            }
+        }
+        if value.addMeet && value.meetURL.isEmpty {
+            body["conferenceData"] = ["createRequest": ["requestId": makeID(), "conferenceSolutionKey": ["type": "hangoutsMeet"]]]
+        } else if value.meetURL.isEmpty, expected?.meetURL.isEmpty == false { body["conferenceData"] = NSNull() }
+        if let rule { body["recurrence"] = rule }
+        if let expected, expected.reminderMinutes != value.reminderMinutes { body["reminders"] = Self.reminders(value.reminderMinutes) }
+        return body
+    }
+    /// Meet needs `conferenceDataVersion=1`; guests hear about the change from Google.
+    func query(_ value: CalendarEvent, replacing expected: CalendarEvent?) -> [String: String?] {
+        var query: [String: String?] = ["conferenceDataVersion": "1"]
+        if !value.attendees.isEmpty || expected?.attendees.isEmpty == false { query["sendUpdates"] = "all" }
+        return query
+    }
+    static func reminders(_ minutes: Int?) -> [String: Any] {
+        ["useDefault": false, "overrides": minutes.map { [["method": "popup", "minutes": $0]] } ?? [] as [Any]]
+    }
+
+    func save(_ value: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+        var body = self.body(value, replacing: expected, rule: expected == nil && !value.recurrence.isEmpty ? value.recurrence : nil)
+        let query = self.query(value, replacing: expected)
         let json: [String: Any]
         if let expected {
-            json = try write("PATCH", "/calendars/\(escape(expected.calendarID))/events/\(escape(expected.eventID))", body, etag: etags[expected.eventID])
+            json = try write("PATCH", "/calendars/\(escape(expected.calendarID))/events/\(escape(expected.eventID))", body, etag: etags[expected.eventID], query: query)
         } else {
             let key = [value.calendarID, value.url.isEmpty ? value.title + "|" + value.start + "|" + value.end : value.url].joined(separator: "|")
             let id = pendingInserts[key] ?? makeID(); pendingInserts[key] = id
-            body["id"] = id; body["reminders"] = ["useDefault": false, "overrides": [] as [Any]]
-            do { json = try create(calendarID: value.calendarID, body: body) } catch {
+            body["id"] = id
+            body["reminders"] = Self.reminders(value.reminderMinutes)
+            do { json = try create(calendarID: value.calendarID, body: body, query: query) } catch {
                 if case CalendarFailure.unavailable = error {} else { pendingInserts[key] = nil }
                 throw error
             }
             pendingInserts[key] = nil
         }
-        guard let event = snapshot(json, calendarID: expected?.calendarID ?? value.calendarID) else {
+        guard var event = snapshot(json, calendarID: expected?.calendarID ?? value.calendarID) else {
             throw CalendarFailure.unavailable("Google devolvió un evento no válido.")
         }
+        if event.recurrence.isEmpty, let rules = seriesRules[event.seriesID] { event.recurrence = rules }
         store(event, etag: json["etag"] as? String)
         return event
     }
     /// A retry after a lost response sends the same client id; 409 means it already exists,
     /// unless it was deleted meanwhile (Google keeps deleted ids), which is a conflict.
-    func create(calendarID: String, body: [String: Any]) throws -> [String: Any] {
+    func create(calendarID: String, body: [String: Any], query: [String: String?] = [:]) throws -> [String: Any] {
         let path = "/calendars/\(escape(calendarID))/events", id = body["id"] as! String
-        do { return try write("POST", path, body, etag: nil) } catch CalendarFailure.unavailable {
-            do { return try write("POST", path, body, etag: nil) } catch CalendarFailure.conflict { return try existing(path + "/" + id) }
+        do { return try write("POST", path, body, etag: nil, query: query) } catch CalendarFailure.unavailable {
+            do { return try write("POST", path, body, etag: nil, query: query) } catch CalendarFailure.conflict { return try existing(path + "/" + id) }
         } catch CalendarFailure.conflict { return try existing(path + "/" + id) }
+    }
+
+    // MARK: Series (BloqueGestos 6)
+
+    var editsOccurrences: Bool { true }
+    /// Instances carry no rule: each series' first event is read once and its rule copied to them.
+    func rules(_ events: [CalendarEvent]) -> [CalendarEvent] {
+        events.map { event in
+            guard event.recurrent, !event.seriesID.isEmpty else { return event }
+            var value = event
+            if seriesRules[event.seriesID] == nil, let master = try? get("/calendars/\(escape(event.calendarID))/events/\(escape(event.seriesID))", ["fields": "recurrence"]) {
+                seriesRules[event.seriesID] = master["recurrence"] as? [String] ?? []
+            }
+            value.recurrence = seriesRules[event.seriesID] ?? []
+            return value
+        }
+    }
+    func master(_ occurrence: CalendarEvent) throws -> (json: [String: Any], path: String) {
+        let path = "/calendars/\(escape(occurrence.calendarID))/events/\(escape(occurrence.seriesID))"
+        return (try get(path, [:]), path)
+    }
+    /// The series' rule ending just before `occurrence` (UNTIL in UTC; COUNT dropped).
+    static func cut(_ rules: [String], before start: Date) -> [String] {
+        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC"); formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        let until = formatter.string(from: start.addingTimeInterval(-1))
+        return rules.map { line in
+            guard line.hasPrefix("RRULE:") else { return line }
+            let parts = line.dropFirst(6).split(separator: ";").filter { !$0.hasPrefix("UNTIL=") && !$0.hasPrefix("COUNT=") }
+            return "RRULE:" + (parts + ["UNTIL=" + until]).joined(separator: ";")
+        }
+    }
+    /// A rule from this occurrence on: COUNT no longer counts from here, so it is dropped (UNTIL stays).
+    static func following(_ rules: [String]) -> [String] {
+        rules.map { line in
+            guard line.hasPrefix("RRULE:") else { return line }
+            return "RRULE:" + line.dropFirst(6).split(separator: ";").filter { !$0.hasPrefix("COUNT=") }.joined(separator: ";")
+        }
+    }
+    func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
+        guard scope != .this else { return try save(fields, replacing: occurrence) }
+        let (json, path) = try master(occurrence)
+        let rules = json["recurrence"] as? [String] ?? occurrence.recurrence
+        let calendarID = occurrence.calendarID
+        defer { windows[calendarID] = nil; seriesRules[occurrence.seriesID] = nil }
+        guard let oldStart = CalendarDates.parse(occurrence.originalStart.isEmpty ? occurrence.start : occurrence.originalStart),
+              let newStart = CalendarDates.parse(fields.start), let newEnd = CalendarDates.parse(fields.end) else {
+            throw CalendarFailure.invalid("Intervalo no válido.")
+        }
+        switch scope {
+        case .all:
+            guard let masterStart = date(json["start"] as? [String: Any] ?? [:]) else { throw CalendarFailure.unavailable("Google devolvió una serie no válida.") }
+            var whole = fields
+            let shifted = masterStart.addingTimeInterval(newStart.timeIntervalSince(CalendarDates.parse(occurrence.start) ?? oldStart))
+            whole.start = CalendarDates.text(shifted); whole.end = CalendarDates.text(shifted.addingTimeInterval(newEnd.timeIntervalSince(newStart)))
+            let sent = try write("PATCH", path, body(whole, replacing: occurrence, rule: fields.recurrence.isEmpty ? rules : fields.recurrence),
+                                 etag: json["etag"] as? String, query: query(whole, replacing: occurrence))
+            guard let event = snapshot(sent, calendarID: calendarID) else { throw CalendarFailure.unavailable("Google devolvió un evento no válido.") }
+            return event
+        default:
+            _ = try write("PATCH", path, ["recurrence": Self.cut(rules, before: oldStart)], etag: json["etag"] as? String)
+            var next = fields; next.eventID = ""; next.seriesID = ""; next.originalStart = ""
+            next.recurrence = fields.recurrence.isEmpty || fields.recurrence == occurrence.recurrence ? Self.following(rules) : fields.recurrence
+            next.meetURL = ""; next.addMeet = !occurrence.meetURL.isEmpty || fields.addMeet
+            next.attendees = fields.attendees.filter { !$0.isSelf }
+            return try save(next, replacing: nil)
+        }
+    }
+    func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws {
+        guard scope != .this else { return try delete(occurrence) }
+        let (json, path) = try master(occurrence)
+        defer { windows[occurrence.calendarID] = nil; seriesRules[occurrence.seriesID] = nil }
+        if scope == .all { _ = try write("DELETE", path, nil, etag: json["etag"] as? String); return }
+        guard let start = CalendarDates.parse(occurrence.originalStart.isEmpty ? occurrence.start : occurrence.originalStart) else { return }
+        _ = try write("PATCH", path, ["recurrence": Self.cut(json["recurrence"] as? [String] ?? occurrence.recurrence, before: start)], etag: json["etag"] as? String)
     }
     func existing(_ path: String) throws -> [String: Any] {
         let json = try get(path, [:])
@@ -199,6 +330,18 @@ final class GoogleCalendarBackend: CalendarBackend {
         value.hasOtherAttendees = attendees.contains { $0["self"] as? Bool != true && $0["resource"] as? Bool != true }
         value.cancelled = item["status"] as? String == "cancelled"
         value.declined = attendees.contains { $0["self"] as? Bool == true && $0["responseStatus"] as? String == "declined" }
+        value.colorID = item["colorId"] as? String ?? ""
+        value.attendees = attendees.filter { $0["resource"] as? Bool != true }.compactMap { guest in
+            guard let email = guest["email"] as? String else { return nil }
+            return CalendarAttendee(email: email, name: guest["displayName"] as? String ?? "", status: guest["responseStatus"] as? String ?? "needsAction",
+                                    organizer: guest["organizer"] as? Bool == true, isSelf: guest["self"] as? Bool == true)
+        }
+        let video = ((item["conferenceData"] as? [String: Any])?["entryPoints"] as? [[String: Any]])?.first { $0["entryPointType"] as? String == "video" }
+        value.meetURL = video?["uri"] as? String ?? item["hangoutLink"] as? String ?? ""
+        value.recurrence = item["recurrence"] as? [String] ?? []
+        let reminders = item["reminders"] as? [String: Any]
+        if reminders?["useDefault"] as? Bool == true { value.reminderMinutes = defaultReminders[calendarID] }
+        else { value.reminderMinutes = (reminders?["overrides"] as? [[String: Any]])?.first { $0["method"] as? String == "popup" }?["minutes"] as? Int }
         return value
     }
     func date(_ value: [String: Any]) -> Date? {

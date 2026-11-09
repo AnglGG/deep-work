@@ -119,7 +119,10 @@ public final class ShellHostView: NSView {
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         if host.systemDark != dark { host.systemDark = dark }
     }
+    /// The content's own shortcuts before the shell's (a selected calendar block takes ⌘D, ⌘C, ⌘V, ⌘E).
+    public var keyFirst: (NSEvent) -> Bool = { _ in false }
     public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if keyFirst(event) { return true }
         if let host = host, host.handleKey(event, editingText: window?.firstResponder is NSTextView, protectsSession: host.shortcutsProtected()) { return true }
         return super.performKeyEquivalent(with: event)
     }

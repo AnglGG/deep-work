@@ -62,4 +62,9 @@ final class CombinedCalendarBackend: CalendarBackend {
         shown(try google.save(try remote(value), replacing: try expected.map(remote)))
     }
     func delete(_ value: CalendarEvent) throws { try google.delete(try remote(value)) }
+    var editsOccurrences: Bool { true }
+    func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
+        shown(try google.saveSeries(try remote(fields), occurrence: try remote(occurrence), scope: scope))
+    }
+    func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws { try google.deleteSeries(try remote(occurrence), scope: scope) }
 }

@@ -147,6 +147,13 @@ sin red, llavero ni servidor real; las ventanas siguen ocultas. PNG revisados:
 filtro recordado, 35 % en el calendario y guardado solo de `projects` con 0600. Look:
 `proyectos-{a,b,c,d}[-oscuro].png` y `ajustes-proyectos[-oscuro].png` (logos dibujados
 en el test, nunca imágenes personales).
+Bloques: `BlockChecks` (PlannerUI) cubre reglas de repetición, editor (fechas, validación,
+invitados, todo el día, menú y panel de repetición, esc/⌘↵), tarjeta, atajos, menú
+contextual, ⌥-arrastrar, diálogo de alcance y toast; look `block-popover`, `block-editor`,
+`block-editor-repeat` y `block-gesture-{move,resize,create,toast,repeat}` en claro y oscuro.
+`OrganizerBlockChecks` (Desktop) escribe de punta a punta en el Google falso: crear en línea
+y con editor, tarjeta propia/ajena, editar, duplicar, copiar/pegar, color, eliminar con
+«Deshacer» y ⌘Z, alcance de series (`saveSeries`/`deleteSeries`) y teclas por el shell.
 
 ## Guardas y pruebas de comportamiento
 

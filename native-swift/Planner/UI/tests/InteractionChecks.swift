@@ -5,9 +5,9 @@ func interactionChecks(_ checks:Checks)throws{
     let view=PlannerView(state:state(.day));view.frame=NSRect(x:0,y:0,width:900,height:640)
     let window=host(view)
     var ranges:[(PlannerMode,Date)]=[],started:[String]=[],toggled:[String]=[],created:[(Date,Date)]=[]
-    var dropped:[(String,Date)]=[],changed:[(String,Date,Date)]=[],replans=0,asked:[String]=[]
+    var titles:[(String,Bool)]=[],dropped:[(String,Date)]=[],changed:[(String,Date,Date)]=[],replans=0,asked:[String]=[]
     view.onRangeChange={ranges.append(($0,$1))};view.onStart={started.append($0)}
-    view.onToggleRoutine={toggled.append($0)};view.onCreateBlock={created.append(($0,$1))};view.onDropTask={dropped.append(($0,$1))}
+    view.onToggleRoutine={toggled.append($0)};view.onCreateBlock={created.append(($0,$1));titles.append(($2,$3))};view.onDropTask={dropped.append(($0,$1))}
     view.onChangeBlock={changed.append(($0,$1,$2))};view.onReplan={replans+=1};view.onAskHistory={asked.append($0)}
     let grid=view.grid
     func center(_ id:String)->NSPoint{let f=grid.itemViews[id]!.frame;return NSPoint(x:f.midX,y:f.minY+min(20,f.height/2))}
@@ -35,12 +35,23 @@ func interactionChecks(_ checks:Checks)throws{
 
     // Create: double click on a free slot, or drag across free time.
     grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:13.6),clicks:2));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:13.6),clicks:2))
-    try checks.check("double click creates one hour from the slot",created.count==1 && created[0].0==at(13.5) && created[0].1==at(14.5))
+    try checks.check("double click opens a one-hour draft that waits for its title",created.isEmpty && grid.draft?.start==at(13.5) && grid.draft?.end==at(14.5) && !grid.draftField.isHidden && !grid.draftHint.isHidden)
+    grid.draftTitle="Llamar a mamá";grid.commitDraft(more:false)
+    try checks.check("↵ creates it with the typed title",created.count==1 && created[0].0==at(13.5) && created[0].1==at(14.5) && titles[0]==("Llamar a mamá",false) && grid.draft==nil)
     grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:13.25)))
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,point(hour:14.7)))
     try checks.check("drag shows a draft",{if case .create? = grid.gesture{return true};return false}())
     grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:14.7)))
-    try checks.check("drag creates start and end",created.count==2 && created[1].0==at(13.25) && created[1].1==at(14.75))
+    try checks.check("drag drafts start and end",grid.draft?.start==at(13.25) && grid.draft?.end==at(14.75))
+    grid.commitDraft(more:false)
+    try checks.check("an empty title creates nothing",created.count==1 && grid.draft==nil)
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:13.25)))
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,point(hour:14.7)));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:14.7)))
+    grid.commitDraft(more:true)
+    try checks.check("⌘↵ asks for the full editor even untitled",created.count==2 && created[1].0==at(13.25) && created[1].1==at(14.75) && titles[1]==("",true))
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:16.1),clicks:2));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:16.1),clicks:2))
+    grid.cancel()
+    try checks.check("esc drops the draft",grid.draft==nil && grid.draftField.isHidden && created.count==2)
     grid.mouseDown(with:mouse(.leftMouseDown,grid,point(hour:14)));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(hour:14)))
     try checks.check("a single click creates nothing",created.count==2)
 

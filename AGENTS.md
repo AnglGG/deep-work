@@ -40,6 +40,10 @@ leído en ejecución o icono lucide, y listas asignadas a mano; nunca imágenes 
 y `ProjectCatalog` (Notion por base/workspace, Todoist por mismo nombre; manda lo
 elegido). Ajustes · Proyectos solo reescribe esa clave (0600). Filtro y agrupación de
 la columna en el estado propio.
+Bloques como Google Calendar (`OrganizerBlocks`): tarjeta al pulsar, editor completo,
+arrastrar/redimensionar/crear con título, ⌘E ⌘D ⌘C ⌘V ⌫, color, «Deshacer» y el diálogo
+«Solo este / Este y los siguientes / Todos»; escribe con `CalendarController.create(_:)`,
+`update(_:to:scope:)` y `remove(_:scope:)`. Solo eventos propios; el portapapeles es en memoria.
 Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo

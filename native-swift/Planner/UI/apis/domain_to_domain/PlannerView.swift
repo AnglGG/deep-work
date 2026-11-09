@@ -10,8 +10,27 @@ public final class PlannerView: NSView {
     public var onStart: (String) -> Void = { _ in }
     /// The round check of a routine.
     public var onToggleRoutine: (String) -> Void = { _ in }
-    /// Double click on a free slot (one hour) or drag across free time: start and end, snapped to 15 min.
-    public var onCreateBlock: (Date, Date) -> Void = { _, _ in }
+    /// A new block titled in place (BloqueGestos 3): start, end, title and whether ⌘↵ asked for the full editor.
+    public var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }
+    /// What BloquePopover shows for an item; nil: the click only selects it.
+    public var detail: (String) -> PlannerBlockDetail? = { _ in nil }
+    /// The pencil, ⌘E or «Editar»: the caller opens BloqueEditor.
+    public var onEdit: (String) -> Void = { _ in }
+    /// ⌘D or «Duplicar»: a copy right after it.
+    public var onDuplicate: (String) -> Void = { _ in }
+    /// ⌘C, and ⌘V at a time (the slot under the pointer); `canPaste` says whether something was copied.
+    public var onCopy: (String) -> Void = { _ in }
+    public var onPaste: (Date) -> Void = { _ in }
+    public var canPaste: () -> Bool = { false }
+    /// ⌫, the trash or «Eliminar».
+    public var onDelete: (String) -> Void = { _ in }
+    /// «Color ▸»: item id and Google colour id («» = the calendar's).
+    public var onColor: (String, String) -> Void = { _, _ in }
+    /// ⌥ + drag: a copy at the new start and end; the original stays.
+    public var onCopyMove: (String, Date, Date) -> Void = { _, _, _ in }
+    /// «Unirse con Google Meet» (its link) and «Abrir ↗» on the linked task (task id).
+    public var onJoinMeet: (String) -> Void = { _ in }
+    public var onOpenTask: (String) -> Void = { _ in }
     /// A task dropped from the tasks column (`PlannerPasteboard.task`): task id and snapped start.
     public var onDropTask: (String, Date) -> Void = { _, _ in }
     /// An own item moved or resized: id, new start and end.
@@ -54,7 +73,15 @@ public final class PlannerView: NSView {
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
         risk.button.handler = { [weak self] in self?.onReplan() }
         grid.onStart = { [weak self] in self?.onStart($0) }
-        grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1) }
+        grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
+        grid.onOpen = { [weak self] in self?.showDetail($0) }
+        grid.onEdit = { [weak self] in self?.closeDetail(); self?.onEdit($0) }
+        grid.onDuplicate = { [weak self] in self?.closeDetail(); self?.onDuplicate($0) }
+        grid.onCopy = { [weak self] in self?.onCopy($0) }; grid.onPaste = { [weak self] in self?.onPaste($0) }
+        grid.canPaste = { [weak self] in self?.canPaste() ?? false }
+        grid.onDelete = { [weak self] in self?.closeDetail(); self?.onDelete($0) }
+        grid.onColor = { [weak self] in self?.onColor($0, $1) }; grid.onCopyMove = { [weak self] in self?.onCopyMove($0, $1, $2) }
+        grid.onDeselect = { [weak self] in self?.closeDetail() }
         grid.onDropTask = { [weak self] in self?.onDropTask($0, $1) }; grid.onChangeBlock = { [weak self] in self?.onChangeBlock($0, $1, $2) }
         for button in [previous, next, today, reviewToggle] { button.palette = palette }
         modes.palette = palette; risk.palette = palette; rangeLabel.textColor = palette.foreground
@@ -173,8 +200,103 @@ public final class PlannerView: NSView {
         header.columns = grid.geometry
         // Built before it has a size: the opening scroll waits for the first real viewport.
         if pendingOpening && viewport > 0 { pendingOpening = false; scrollToOpening() }
+        layoutOverlays()
+        if let card, let id = grid.selectedID, let item = grid.itemViews[id] { place(card, beside: item) }
     }
     public override func draw(_ dirtyRect: NSRect) { palette.background.setFill(); bounds.fill() }
+
+    // MARK: BloquePopover, the repeat dialog and the undo toast
+
+    private(set) var card: PlannerBlockCard?
+    private(set) var scopeDialog: PlannerScopeDialog?
+    private(set) var scrim: PlannerScrim?
+    private(set) var toast: PlannerToast?
+    private var toastTimer: Timer?
+    /// The block or event the shortcuts act on.
+    public var selectedID: String? { grid.selectedID }
+    public func select(_ id: String?) { grid.select(id) }
+    /// Opens BloquePopover beside the item (a click does it); nothing when the caller has no detail for it.
+    public func showDetail(_ id: String) {
+        closeDetail()
+        grid.select(id)
+        guard let detail = detail(id), let view = grid.itemViews[id] else { return }
+        let card = PlannerBlockCard(detail)
+        card.onClose = { [weak self] in self?.closeDetail() }
+        card.onEdit = { [weak self] in self?.closeDetail(); self?.onEdit(id) }
+        card.onDuplicate = { [weak self] in self?.closeDetail(); self?.onDuplicate(id) }
+        card.onDelete = { [weak self] in self?.closeDetail(); self?.onDelete(id) }
+        card.onJoin = { [weak self] in self?.onJoinMeet($0) }
+        card.onOpenTask = { [weak self] in self?.onOpenTask($0) }
+        self.card = card; addSubview(card)
+        place(card, beside: view)
+    }
+    /// Beside the block, on the side with room (right first), kept inside the calendar; the arrow points at the block.
+    func place(_ card: PlannerBlockCard, beside item: NSView) {
+        let frame = convert(item.frame, from: grid), width = PlannerBlockCard.width, height = card.frame.height
+        let calendarWidth = scroll.frame.width
+        let right = frame.maxX + 10 + width <= calendarWidth
+        let x = right ? frame.maxX + 10 : max(8, frame.minX - 10 - width)
+        let anchor = max(frame.minY, min(frame.maxY, frame.minY + 22))
+        let y = max(scroll.frame.minY + 6, min(anchor - 40, scroll.frame.maxY - height - 6))
+        card.frame = NSRect(x: x, y: y, width: width, height: height)
+        // The arrow sits on the side facing the block.
+        card.arrowRight = !right; card.arrowY = anchor - y
+    }
+    public func closeDetail() { card?.removeFromSuperview(); card = nil }
+    public var detailShown: Bool { card != nil }
+
+    /// BloqueGestos 6 over the calendar: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.
+    public func askScope(verb: String, title: String, _ answer: @escaping (PlannerScope?) -> Void) {
+        closeScope()
+        let scrim = PlannerScrim(), dialog = PlannerScopeDialog(verb: verb, title: title)
+        dialog.onChoose = { [weak self] scope in self?.closeScope(); answer(scope) }
+        dialog.onCancel = { [weak self] in self?.closeScope(); answer(nil) }
+        scrim.onClick = { [weak self] in self?.closeScope(); answer(nil) }
+        self.scrim = scrim; scopeDialog = dialog
+        addSubview(scrim); addSubview(dialog)
+        layoutOverlays()
+    }
+    func closeScope() { scrim?.removeFromSuperview(); scopeDialog?.removeFromSuperview(); scrim = nil; scopeDialog = nil }
+    /// «"X" eliminado · Deshacer ⌘Z» at the bottom of the calendar for 8 s.
+    public func showToast(_ message: String, undo: @escaping () -> Void) {
+        hideToast()
+        let toast = PlannerToast(message)
+        toast.onUndo = { [weak self] in self?.hideToast(); undo() }
+        self.toast = toast; addSubview(toast); layoutOverlays()
+        toastTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.hideToast() } }
+    }
+    public func hideToast() { toastTimer?.invalidate(); toastTimer = nil; toast?.removeFromSuperview(); toast = nil }
+    func layoutOverlays() {
+        let area = NSRect(x: 0, y: header.frame.minY, width: scroll.frame.width, height: max(0, bounds.height - header.frame.minY))
+        scrim?.frame = area
+        scopeDialog?.frame = NSRect(x: area.midX - PlannerScopeDialog.width / 2, y: area.minY + 24, width: PlannerScopeDialog.width, height: PlannerScopeDialog.height)
+        if let toast {
+            let width = min(area.width - 24, max(407, toast.fittingWidth))
+            toast.frame = NSRect(x: area.midX - width / 2, y: scroll.frame.maxY - 38 - 14, width: width, height: 38)
+        }
+    }
+    /// Keys before the window's own shortcuts: the dialog and card first (esc, ↵), then the grid's (⌫ ⌘E ⌘D ⌘C ⌘V ⌥↑↓).
+    public func handleKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        if let dialog = scopeDialog {
+            if event.keyCode == 53 { dialog.onCancel(); return true }
+            if event.keyCode == 36 || event.keyCode == 76 { dialog.onChoose(dialog.scope); return true }
+            return false
+        }
+        // Typing elsewhere (the Claude panel, the draft's title) keeps its keys; the draft still takes ⌘↵.
+        if let text = window?.firstResponder as? NSTextView, !(grid.draft != nil && text.isDescendant(of: grid)) { return false }
+        if card != nil, event.keyCode == 53 { closeDetail(); return true }
+        // Block shortcuts (⌘D, ⌘C, ⌫…) only while the calendar has the focus: the shell keeps its own elsewhere.
+        if let window, window.firstResponder !== grid, grid.draft == nil { return false }
+        return grid.handleKey(event)
+    }
+}
+
+/// The dimmed calendar behind the repeat dialog; a click on it cancels.
+final class PlannerScrim: NSView {
+    var onClick: () -> Void = {}
+    override func draw(_ dirtyRect: NSRect) { Theme.scrim.setFill(); bounds.fill() }
+    override func mouseDown(with event: NSEvent) { onClick() }
 }
 
 final class PlannerRiskBanner: NSView {

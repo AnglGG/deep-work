@@ -20,6 +20,22 @@ public protocol CalendarService: AnyObject {
     // Adapter revalidates identity/version/ownership at the actual write boundary.
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent
     func delete(_ expected: CalendarEvent) throws
+    /// A change to an occurrence's series (BloqueGestos 6): «Este y los siguientes» or «Todos».
+    func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent
+    func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws
+    /// Whether one occurrence of a series can be changed or deleted on its own (Google can; EventKit here cannot).
+    var editsOccurrences: Bool { get }
+}
+/// «Solo este / Este y los siguientes / Todos».
+public enum CalendarScope: String, Sendable, CaseIterable { case this, following, all }
+extension CalendarService {
+    public func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
+        throw CalendarFailure.invalid("Los cambios de serie se hacen en Calendario de macOS.")
+    }
+    public func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws {
+        throw CalendarFailure.invalid("Los eventos recurrentes se eliminan en Calendario de macOS.")
+    }
+    public var editsOccurrences: Bool { false }
 }
 // B3 connects this to Sessions' transactional history commands. No Calendar time owner.
 public protocol CalendarSegmentEditing: AnyObject {

@@ -19,7 +19,11 @@ func boundaryChecks(_ checks:Checks)throws{
     try checks.rejects("Write boundary revalidates version"){_ = try service.save(created,replacing:created)}
     let current=backend.events[0];backend.events[0].hasOtherAttendees=true
     try checks.rejects("Write boundary revalidates ownership"){try service.delete(current)}
-    let guest=backend.events[0];try checks.rejects("Guests cannot be deleted"){try service.delete(guest)}
+    backend.events[0].isOwn=false
+    let foreign=backend.events[0];try checks.rejects("Foreign events stay read-only"){try service.delete(foreign)}
+    backend.events[0].isOwn=true;var invited=backend.events[0];invited.title="Con invitados"
+    let renamed=try service.save(invited,replacing:backend.events[0])
+    try checks.check("Own events with guests are editable (Google notifies them)",renamed.title=="Con invitados" && backend.events[0].title=="Con invitados")
     backend.events[0].hasOtherAttendees=false;backend.events[0].recurrent=true
     try checks.rejects("Recurring event cannot be removed"){try service.delete(backend.events[0])}
     var moved=backend.events[0];moved.start="2026-10-24T09:15:00.000Z";moved.end="2026-10-24T10:15:00.000Z"

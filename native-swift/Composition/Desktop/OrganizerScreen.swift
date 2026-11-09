@@ -448,6 +448,10 @@ final class OrganizerScreen: NSView {
     /// Calendar editing surfaces (start choice, editor) float above the organizer while they are open.
     var overlay: NSView? { didSet { oldValue?.removeFromSuperview(); if let overlay { addSubview(overlay) }; needsLayout = true } }
     var overlayVisible: () -> Bool = { false }
+    /// BloqueEditor: the full block editor over the organizer, under the bar, while it is open.
+    var blockEditor: PlannerBlockEditor? {
+        didSet { oldValue?.removeFromSuperview(); if let blockEditor { addSubview(blockEditor, positioned: .above, relativeTo: nil) }; needsLayout = true }
+    }
     /// Offscreen renders draw the window buttons the real title bar shows in this band.
     var drawsWindowButtons = false { didSet { needsDisplay = true } }
 
@@ -619,6 +623,7 @@ final class OrganizerScreen: NSView {
         detailBox.frame = NSRect(x: min(bounds.width - 16, notice.frame.maxX) - width - shadow, y: Self.barHeight + 6 - shadow,
                                  width: width + 2 * shadow, height: detailHeight)
         overlay?.frame = bounds
+        blockEditor?.frame = NSRect(x: 0, y: top, width: bounds.width, height: height)
     }
 
     /// Flex row (TopBar): padding 16, gap 10, window buttons (3 × 12 + 14), «Ir a hoy», ‹ ›, the title, a spacer,

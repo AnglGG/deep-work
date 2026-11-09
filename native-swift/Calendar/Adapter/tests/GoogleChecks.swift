@@ -11,6 +11,8 @@ final class MemoryCredentials:GoogleCredentialStore{
 /// Minimal Google Calendar API double: one writable calendar, etags bumped on every write.
 final class FakeGoogle:GoogleTransport{
     var events:[String:[String:Any]]=[:],requests:[URLRequest]=[],deleted:Set<String>=[],tokenError=false,failNextInsert=false,deleteLostInsert=false,dropInserts=0
+    /// Series' first events: read by id, never listed (`singleEvents=true` lists only the occurrences).
+    var masters:Set<String>=[]
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
     func send(_ request:URLRequest)throws->GoogleResponse{
         requests.append(request)
@@ -23,7 +25,7 @@ final class FakeGoogle:GoogleTransport{
         case("GET",true):
             let query=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
             if query.contains(where:{$0.name=="updatedMin"}){return reply(200,["items":events.isEmpty ? []:[["id":"x"]]])}
-            return reply(200,["items":Array(events.values)])
+            return reply(200,["items":events.filter{!masters.contains($0.key)}.map(\.value)])
         case("GET",false):
             if deleted.contains(id){return reply(200,["id":id,"status":"cancelled"])}
             return events[id].map{reply(200,$0)} ?? reply(404,[:])
@@ -44,6 +46,10 @@ final class FakeGoogle:GoogleTransport{
     }
     @discardableResult func store(_ id:String,_ body:[String:Any])->[String:Any]{
         var value=body;value["id"]=id;value["iCalUID"]=id+"@google.com";value["status"]="confirmed"
+        if let conference=value["conferenceData"] as? [String:Any],conference["createRequest"] != nil{
+            value["conferenceData"]=["entryPoints":[["entryPointType":"video","uri":"https://meet.google.com/abc-defg-hij"]]];value["hangoutLink"]="https://meet.google.com/abc-defg-hij"
+        }
+        if value["recurrence"] != nil{masters.insert(id)}
         value["organizer"]=["self":true];value["etag"]="\"\(Int.random(in:1...1_000_000_000))\"";events[id]=value;return value
     }
     func edit(_ id:String,_ title:String){var value=events[id]!;value["summary"]=title;store(id,value)}

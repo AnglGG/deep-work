@@ -50,6 +50,11 @@ extension ShellHost {
     public func offerUndo(_ message: String, action: @escaping () throws -> Void) {
         offer(message, button: "Deshacer", seconds: 8, action: action)
     }
+    /// ⌘Z undoes `action` with no notice of the shell's own (the caller shows its toast, BloqueGestos 5); it keeps
+    /// working after the toast goes, until the next notice.
+    public func keepUndo(_ action: @escaping () throws -> Void) {
+        notify(""); undoAction = action; noticeUndoes = true
+    }
     /// A notice with one action button other than undo («Marcar hecha»). ⌘Z never runs it.
     public func offer(_ message: String, button: String, seconds: Double = 12, action: @escaping () throws -> Void) {
         notify(message); undoAction = action; noticeUndoes = button == "Deshacer"; noticeDeadline = clock.now + seconds * 1000

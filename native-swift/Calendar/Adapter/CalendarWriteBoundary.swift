@@ -15,7 +15,7 @@ extension EventKitCalendarService {
     }
     public func delete(_ expected: CalendarEvent) throws {
         let store = try backend(), current = try revalidated(expected, store: store)
-        guard !current.recurrent else { throw CalendarFailure.invalid("Los eventos recurrentes se eliminan en Calendario de macOS.") }
+        guard !current.recurrent || store.editsOccurrences else { throw CalendarFailure.invalid("Los eventos recurrentes se eliminan en Calendario de macOS.") }
         try store.delete(current)
     }
     func revalidated(_ expected: CalendarEvent, store: any CalendarBackend) throws -> CalendarEvent {
@@ -25,7 +25,19 @@ extension EventKitCalendarService {
         let events = try store.read(start: start.addingTimeInterval(-1), end: max(end,start.addingTimeInterval(1)).addingTimeInterval(1), calendarIDs: [expected.calendarID])
         guard let current = events.first(where: { $0.calendarID == expected.calendarID && $0.occurrenceKey == expected.occurrenceKey }),
               current.fingerprint == expected.fingerprint else { throw CalendarFailure.conflict("Conflicto: la ocurrencia cambió. Revísala antes de editar.") }
-        guard current.ownedWithoutGuests else { throw CalendarFailure.invalid("Solo lectura: evento ajeno o con invitados.") }
+        // Own events may carry guests: Google sends them the change. Foreign events stay read-only.
+        guard current.ownedEditable else { throw CalendarFailure.invalid("Solo lectura: evento ajeno.") }
         return current
+    }
+    public var editsOccurrences: Bool { (try? backend())?.editsOccurrences ?? false }
+    public func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
+        let store = try backend(), current = try revalidated(occurrence, store: store)
+        guard current.recurrent else { return try store.save(fields, replacing: current) }
+        return try store.saveSeries(fields, occurrence: current, scope: scope)
+    }
+    public func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws {
+        let store = try backend(), current = try revalidated(occurrence, store: store)
+        guard current.recurrent else { return try store.delete(current) }
+        try store.deleteSeries(current, scope: scope)
     }
 }

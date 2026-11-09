@@ -12,6 +12,11 @@ extension CalendarEvent {
         allDay = try flag("allDay"); recurrent = try flag("recurrent"); editable = try flag("editable", true)
         isOwn = try flag("isOwn"); hasOtherAttendees = try flag("hasOtherAttendees")
         cancelled = try flag("cancelled"); declined = try flag("declined")
+        // BloqueEditor fields; events saved before them decode with the defaults.
+        colorID = try text("colorID"); meetURL = try text("meetURL"); addMeet = try flag("addMeet")
+        attendees = try c.decodeIfPresent([CalendarAttendee].self, forKey: EventField("attendees")) ?? []
+        recurrence = try c.decodeIfPresent([String].self, forKey: EventField("recurrence")) ?? []
+        reminderMinutes = try c.decodeIfPresent(Int.self, forKey: EventField("reminderMinutes"))
     }
 }
 private struct EventField: CodingKey {

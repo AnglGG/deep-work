@@ -169,6 +169,17 @@ en `<datos>/Organizer/organizer-state.json`; nunca escribe state.json.
   `ProjectSettings.save` reescribe solo `projects` (atómico, 0600). El filtro
   (`projectFilter`) y `groupByProject` se guardan en organizer-state.json; con filtro, los
   bloques y sesiones de otros proyectos se dibujan al 35 % (`PlannerItem.dimmed`).
+- `OrganizerBlocks` (BloquePopover, BloqueEditor, BloqueGestos): `PlannerBlockDetail` y
+  `PlannerBlockDraft` desde `CalendarEvent` (cuándo en español, regla legible, invitados con
+  sus respuestas, Meet, tarea enlazada con el logo de su proyecto, calendario y aviso) y de
+  vuelta a campos de Google (`colorId`, descripción, `recurrence`, `attendees`,
+  `conferenceData`). Crear con título en línea (↵) o con el editor (⌘↵), duplicar justo
+  después, copiar/pegar en memoria y ⌥-arrastrar crean copias sin invitados, Meet ni regla.
+  Mover, redimensionar, color, guardar y eliminar un evento recurrente preguntan el alcance
+  (`CalendarScope`) antes de escribir; eliminar uno simple no pregunta y deja «Deshacer» 8 s y
+  ⌘Z (`ShellHost.keepUndo`). Solo eventos propios (`ownedEditable`); los ajenos son de solo
+  lectura. `ShellHostView.keyFirst` da las teclas al editor abierto y luego al planificador
+  (solo con el foco en la cuadrícula). `openURL` (Meet, «Abrir ↗») solo lo pone producción.
 - `OrganizerProduction`: único lugar con servicios reales (TaskCredentials, Notion desde
   `~/.config/deep-work/organizer.json` —si falta, «Notion: sin configurar»—,
   MacUsageRecorder con registro en `<datos>/Organizer/Activity`, CaptureHotKey y

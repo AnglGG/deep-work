@@ -5,6 +5,7 @@ import TasksDomain
 import ActivityDomain
 import RoutinesDomain
 import PlannerUI
+import MotionSystem
 
 /// Everything the planner draws for a range, read once per render.
 struct OrganizerReading {
@@ -86,12 +87,15 @@ enum OrganizerPlan {
             if isBlock(event, kind: kind) {
                 let taskID = taskID(url: event.url), task = taskID.flatMap { tasks[$0] }
                 items.append(PlannerItem(id: event.eventID, kind: .block, title: event.title, start: start, end: end,
-                    depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedWithoutGuests, taskID: taskID,
-                    source: task.map(OrganizerText.source), project: task.flatMap { $0.project.isEmpty ? nil : $0.project }))
+                    depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable, taskID: taskID,
+                    source: task.map(OrganizerText.source), project: task.flatMap { $0.project.isEmpty ? nil : $0.project },
+                    account: event.meetURL.isEmpty ? nil : "Meet", color: Theme.googleColor(event.colorID)))
                 blocks.append(UsageBlock(id: event.eventID, start: start, end: end)); planKeys[event.planKey] = event.eventID
             } else {
                 items.append(PlannerItem(id: event.eventID, kind: .event, title: event.title, start: start, end: end,
-                    depth: kind == "shallow" ? .shallow : .deep, account: event.calendarTitle.isEmpty ? nil : event.calendarTitle))
+                    depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable,
+                    account: ([event.calendarTitle] + (event.meetURL.isEmpty ? [] : ["Meet"])).filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty,
+                    color: Theme.googleColor(event.colorID)))
             }
         }
         let sessions = sessions(reading, now: now, blockIDs: planKeys)

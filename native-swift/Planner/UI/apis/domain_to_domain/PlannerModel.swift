@@ -54,15 +54,21 @@ public struct PlannerItem: Equatable {
     public var subtitle: String?
     /// Another project's block while the column is filtered (Proyectos): drawn at 35 %, still taking its slot.
     public var dimmed = false
+    /// The Google colour chosen for this block or event: only its border takes it (BloqueEditor).
+    public var color: NSColor?
+    /// A Google event shown from the last read while Google needs reconnecting (Reconectar): dashed grey border.
+    public var stale = false
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,
                 iPhoneMinutes: Int = 0, taskID: String? = nil, source: String? = nil, project: String? = nil,
-                account: String? = nil, done: Bool = false, streak: Int? = nil, active: Bool = false, subtitle: String? = nil) {
+                account: String? = nil, done: Bool = false, streak: Int? = nil, active: Bool = false, subtitle: String? = nil,
+                color: NSColor? = nil, stale: Bool = false) {
         self.id = id; self.kind = kind; self.title = title; self.start = start; self.end = end; self.depth = depth
         self.editable = editable; self.session = session; self.iPhone = iPhone; self.realMinutes = realMinutes
         self.iPhoneMinutes = iPhoneMinutes; self.taskID = taskID; self.source = source; self.project = project
         self.account = account; self.done = done; self.streak = streak; self.active = active; self.subtitle = subtitle
+        self.color = color; self.stale = stale
     }
 }
 

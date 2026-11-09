@@ -16,7 +16,7 @@ import TasksDomain
         && fixture.organizer.screen.subviews.contains(fixture.app.calendar))
     try check("Organizer first refresh reads the task origin off the main thread", try fixture.start())
     let block = fixture.event("Práctica 4 de Redes", fixture.at(9), fixture.at(10, 30), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t1")))
-    let meeting = fixture.event("Reunión de equipo", fixture.at(11), fixture.at(12), account: "CutMax", guests: true)
+    let meeting = fixture.event("Reunión de equipo", fixture.at(11), fixture.at(12), account: "CutMax", guests: true, foreign: true)
     let focus = fixture.event("Escribir memoria", fixture.at(16), fixture.at(17, 30))
     fixture.service.events = [block, meeting, focus]
     try fixture.finishedSession(from: block, fixture.at(9, 5), fixture.at(10, 20))

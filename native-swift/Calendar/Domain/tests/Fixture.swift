@@ -24,6 +24,13 @@ final class Service:CalendarService {
     var permission=CalendarPermission.fullAccess,onChange:(CalendarChange)->Void={_ in}
     var options=[CalendarOption(id:"work",title:"Trabajo"),CalendarOption(id:"shared",title:"Equipo",writable:false)]
     var events:[CalendarEvent]=[],fail=false,writes=0,reads=0
+    /// Series writes as «.scope:title»; `occurrences` says the store edits one occurrence alone (Google).
+    var series:[String]=[],occurrences=false
+    var editsOccurrences:Bool{occurrences}
+    func saveSeries(_ fields:CalendarEvent,occurrence:CalendarEvent,scope:CalendarScope)throws->CalendarEvent{
+        series.append(".\(scope.rawValue):\(fields.title)");return try save(fields,replacing:occurrence)
+    }
+    func deleteSeries(_ occurrence:CalendarEvent,scope:CalendarScope)throws{series.append(".\(scope.rawValue):delete")}
     func requestPermission(_ completion:@escaping(CalendarPermission)->Void){permission = .fullAccess;completion(permission)}
     func calendars()throws->[CalendarOption]{options}
     func read(start:Date,end:Date,calendarIDs:[String])throws->[CalendarEvent]{

@@ -55,6 +55,8 @@ final class PlannerItemView: NSView {
     var palette: PlannerPalette { didSet { play?.palette = palette; check?.palette = palette; needsDisplay = true } }
     var now: Date, calendar: Calendar
     var hovered = false { didSet { if hovered != oldValue { refreshPlay(); needsDisplay = true } } }
+    /// Selected (BloqueGestos 2): 1.5 border in its colour and the resize grip at the bottom edge.
+    var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     let play: PlannerStartButton?, check: PlannerIconButton?
     var onStart: (String) -> Void = { _ in }, onToggle: (String) -> Void = { _ in }
     override var isFlipped: Bool { true }
@@ -78,7 +80,7 @@ final class PlannerItemView: NSView {
     func start() { onStart(item.id) }
     func refreshPlay() { play?.isHidden = !(hovered && startable) }
 
-    var border: CGFloat { item.kind == .proposal || item.active ? 1.5 : 1 }
+    var border: CGFloat { item.kind == .proposal || item.active || selected ? 1.5 : 1 }
     var sub: (text: String, explicit: Bool) { PlannerText.sub(item, now: now, calendar: calendar) }
 
     func refresh() {
@@ -137,11 +139,16 @@ final class PlannerItemView: NSView {
         case .proposal:
             palette.background.setFill(); NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
             box.setLineDash([4.5, 3], count: 2, phase: 0); palette.proposal.setStroke()
-        case .event, .routine: palette.event.setStroke()
-        case .block: (item.active ? palette.active : palette.outline(item.depth)).setStroke()
+        case .event, .routine: (item.color ?? (selected ? palette.active : palette.event)).setStroke()
+        case .block: (item.color ?? (item.active || selected ? palette.active : palette.outline(item.depth))).setStroke()
         case .session: break
         }
+        if item.stale { box.setLineDash([4.5, 3], count: 2, phase: 0); palette.event.setStroke() }
         box.stroke()
+        if selected && item.editable && item.kind == .block && bounds.height >= 24 {
+            (item.color ?? palette.active).setFill()
+            NSBezierPath(roundedRect: NSRect(x: bounds.midX - 14, y: bounds.maxY - 7, width: 28, height: 4), xRadius: 2, yRadius: 2).fill()
+        }
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(roundedRect: bounds.insetBy(dx: border, dy: border), xRadius: radius - border, yRadius: radius - border).addClip()
         drawText()
@@ -240,26 +247,57 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
     let overlay = PlannerOverlay()
     private var moved = false
     private(set) var hoveredID: String?
+    /// The block or event last clicked (BloqueGestos): shortcuts and the context menu act on it.
+    private(set) var selectedID: String?
+    /// The item under the press that did not move: a click opens it.
+    private var pressedID: String?
+    /// ⌥ held when the move began: dropping leaves a copy.
+    private(set) var copying = false
+    /// Where the moved block was, drawn as a dashed ghost while it moves.
+    private(set) var ghost: (frame: NSRect, title: String)?
+    /// The new block waiting for its title (BloqueGestos 3).
+    var draft: (start: Date, end: Date)?
+    let draftField = NSTextField(), draftHint = PlannerDraftHint()
+    /// The pointer's last time slot, where ⌘V pastes.
+    private(set) var pointerTime: Date?
     var onStart: (String) -> Void = { _ in }, onToggleRoutine: (String) -> Void = { _ in }
-    var onCreateBlock: (Date, Date) -> Void = { _, _ in }, onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
+    var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }, onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     var onDropTask: (String, Date) -> Void = { _, _ in }
+    var onOpen: (String) -> Void = { _ in }, onEdit: (String) -> Void = { _ in }, onDuplicate: (String) -> Void = { _ in }
+    var onCopy: (String) -> Void = { _ in }, onPaste: (Date) -> Void = { _ in }, onDelete: (String) -> Void = { _ in }
+    var onColor: (String, String) -> Void = { _, _ in }, onCopyMove: (String, Date, Date) -> Void = { _, _, _ in }
+    var onDeselect: () -> Void = {}
+    /// Whether ⌘V has a block to paste (the caller's clipboard).
+    var canPaste: () -> Bool = { false }
     override var isFlipped: Bool { true }
 
     init(state: PlannerState, palette: PlannerPalette) {
         self.state = state; self.palette = palette; geometry = PlannerGeometry(state: state, width: 0)
         super.init(frame: .zero)
         overlay.grid = self; addSubview(overlay)
+        setUpDraft()
         registerForDraggedTypes([PlannerPasteboard.task])
         setAccessibilityRole(.group); setAccessibilityLabel("Calendario")
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func update(_ state: PlannerState) { self.state = state; gesture = nil; relayout() }
+    func update(_ state: PlannerState) {
+        self.state = state; gesture = nil; ghost = nil
+        if let id = selectedID, !state.items.contains(where: { $0.id == id }) { selectedID = nil }
+        relayout()
+    }
     func relayout() {
         geometry = PlannerGeometry(state: state, width: bounds.width)
         var items = state.items
-        if case let .move(id, _, start, end)? = gesture, let index = items.firstIndex(where: { $0.id == id }) { items[index].start = start; items[index].end = end }
-        if case let .resize(id, start, end)? = gesture, let index = items.firstIndex(where: { $0.id == id }) { items[index].start = start; items[index].end = end }
+        // The moving block shows its new hours («16:00 – 17:30»; resizing adds the duration).
+        let clock = { (start: Date, end: Date) in PlannerText.clock(start, self.state.calendar) + " – " + PlannerText.clock(end, self.state.calendar) }
+        if case let .move(id, _, start, end)? = gesture, let index = items.firstIndex(where: { $0.id == id }) {
+            items[index].start = start; items[index].end = end; items[index].subtitle = clock(start, end)
+        }
+        if case let .resize(id, start, end)? = gesture, let index = items.firstIndex(where: { $0.id == id }) {
+            items[index].start = start; items[index].end = end
+            items[index].subtitle = clock(start, end) + PlannerText.separator + PlannerText.duration(Int(end.timeIntervalSince(start) / 60))
+        }
         placements = geometry.placements(items, mode: state.mode)
         var reused: [String: PlannerItemView] = [:]
         for placement in placements {
@@ -272,6 +310,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
                 view.onToggle = { [weak self] in self?.onToggleRoutine($0) }
             }
             view.hovered = placement.item.id == hoveredID
+            view.selected = placement.item.id == selectedID
             reused[placement.item.id] = view
             // Placement order is drawing order: sessions under the boxes, later lanes on top; all under the overlay.
             addSubview(view, positioned: .below, relativeTo: overlay)
@@ -279,6 +318,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         for (id, view) in itemViews where reused[id] !== view { view.removeFromSuperview() }
         itemViews = reused
         overlay.frame = bounds
+        layoutDraft()
         removeAllToolTips()
         for placement in placements { addToolTip(placement.frame, owner: self, userData: nil) }
         needsDisplay = true; overlay.needsDisplay = true
@@ -304,24 +344,42 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         hoveredID = id; for (key, view) in itemViews { view.hovered = key == id }
         needsDisplay = true
     }
-    override func mouseMoved(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        hover(at: point); pointerTime = geometry.time(at: point)?.date
+    }
     override func mouseExited(with event: NSEvent) { hover(at: nil) }
 
-    // MARK: create, move, resize
+    // MARK: select, create, move, resize
+    override var acceptsFirstResponder: Bool { true }
+    func select(_ id: String?) {
+        guard id != selectedID else { return }
+        selectedID = id; for (key, view) in itemViews { view.selected = key == id }
+        needsDisplay = true
+    }
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil); moved = false
+        let point = convert(event.locationInWindow, from: nil); moved = false; pressedID = nil; copying = false
+        if draft != nil { commitDraft(more: false) }
+        window?.makeFirstResponder(self)
         guard let slot = geometry.time(at: point) else { return }
+        pointerTime = slot.date
         if let hit = placement(at: point) {
             let item = hit.item
+            if item.kind == .block || item.kind == .event { pressedID = item.id }
             guard item.editable, [.block, .event, .routine].contains(item.kind) else { gesture = nil; return }
             if point.y >= hit.frame.maxY - 6 && point.y <= hit.frame.maxY + 2 { gesture = .resize(id: item.id, start: item.start, end: item.end) }
-            else { gesture = .move(id: item.id, grab: geometry.snap(day: hit.day, y: point.y).timeIntervalSince(item.start), start: item.start, end: item.end) }
+            else {
+                gesture = .move(id: item.id, grab: geometry.snap(day: hit.day, y: point.y).timeIntervalSince(item.start), start: item.start, end: item.end)
+                copying = event.modifierFlags.contains(.option) && item.kind != .routine
+                ghost = (hit.frame, item.title)
+            }
             return
         }
+        select(nil); onDeselect()
         if event.clickCount == 2 {
             gesture = nil
             let start = geometry.snap(day: slot.day, y: point.y, rule: .down)
-            onCreateBlock(start, min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
+            beginDraft(start, min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
             return
         }
         gesture = .create(day: slot.day, from: slot.date, to: slot.date)
@@ -345,19 +403,101 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         }
     }
     override func mouseUp(with event: NSEvent) {
-        let finished = gesture; gesture = nil
+        let finished = gesture, copy = copying; gesture = nil; ghost = nil; copying = false
         defer { relayout() }
+        if !moved, let id = pressedID { select(id); onOpen(id); return }
         guard moved, let finished else { return }
         switch finished {
         case let .create(_, from, to):
             let start = min(from, to), end = max(from, to)
-            if end.timeIntervalSince(start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) { onCreateBlock(start, end) }
+            if end.timeIntervalSince(start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) { beginDraft(start, end) }
         case let .move(id, _, start, end), let .resize(id, start, end):
             guard let index = state.items.firstIndex(where: { $0.id == id }), state.items[index].start != start || state.items[index].end != end else { return }
+            select(id)
+            if copy { onCopyMove(id, start, end); return }
             // The view shows the change at once; the caller confirms or replaces it with the next state.
             state.items[index].start = start; state.items[index].end = end
             onChangeBlock(id, start, end)
         }
+    }
+    /// esc while dragging puts the block back; otherwise it closes the draft or clears the selection.
+    func cancel() {
+        if gesture != nil { gesture = nil; ghost = nil; moved = false; relayout(); return }
+        if draft != nil { endDraft(); return }
+        select(nil); onDeselect()
+    }
+
+    // MARK: shortcuts and context menu (BloqueGestos 2, 4, 5)
+    var selectedItem: PlannerItem? { selectedID.flatMap { id in state.items.first { $0.id == id } } }
+    /// ⌫ ↵ esc ⌥↑ ⌥↓ and ⌘E ⌘D ⌘C ⌘V with a block selected. True when handled.
+    func handleKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown else { return false }
+        let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        if draft != nil, flags == .command, event.keyCode == 36 || event.keyCode == 76 { commitDraft(more: true); return true }
+        if draft != nil, event.keyCode != 53 { return false }
+        if event.keyCode == 53 { if gesture != nil || draft != nil || selectedID != nil { cancel(); return true }; return false }
+        if flags == .command, event.charactersIgnoringModifiers == "v" {
+            guard canPaste(), let time = pointerTime ?? selectedItem?.end else { return false }
+            onPaste(time); return true
+        }
+        guard let item = selectedItem else { return false }
+        switch (flags, event.keyCode, event.charactersIgnoringModifiers ?? "") {
+        case ([], 51, _), ([], 117, _): guard item.editable else { return false }; onDelete(item.id)
+        case ([], 36, _), ([], 76, _): onOpen(item.id)
+        case (.command, _, "e"): guard item.editable else { return false }; onEdit(item.id)
+        case (.command, _, "d"): guard item.editable else { return false }; onDuplicate(item.id)
+        case (.command, _, "c"): onCopy(item.id)
+        case (.option, 126, _), (.option, 125, _):
+            guard item.editable, item.kind != .routine else { return false }
+            let step = TimeInterval(PlannerGeometry.snapMinutes * 60) * (event.keyCode == 125 ? 1 : -1)
+            let end = max(item.start.addingTimeInterval(TimeInterval(PlannerGeometry.snapMinutes * 60)), item.end.addingTimeInterval(step))
+            guard end != item.end, let index = state.items.firstIndex(where: { $0.id == item.id }) else { return true }
+            state.items[index].end = end; relayout(); onChangeBlock(item.id, item.start, end)
+        default: return false
+        }
+        return true
+    }
+    override func keyDown(with event: NSEvent) { if !handleKey(event) { super.keyDown(with: event) } }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        pointerTime = geometry.time(at: point)?.date
+        let item = placement(at: point)?.item
+        if let item, item.kind == .block || item.kind == .event { select(item.id) } else { select(nil) }
+        return contextMenu(for: item.flatMap { $0.kind == .block || $0.kind == .event ? $0 : nil })
+    }
+    /// Abrir, Editar, Duplicar, Copiar, Pegar · Empezar ahora, Color · Eliminar; on free time only Pegar.
+    func contextMenu(for item: PlannerItem?) -> NSMenu {
+        let menu = NSMenu(); menu.autoenablesItems = false
+        func add(_ title: String, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let entry = PlannerMenuItem(title, key: key, modifiers: modifiers, run: run); entry.isEnabled = enabled; menu.addItem(entry)
+        }
+        let time = pointerTime
+        guard let item else {
+            add("Pegar", "v", enabled: canPaste() && time != nil) { [weak self] in if let time { self?.onPaste(time) } }
+            return menu
+        }
+        let id = item.id, editable = item.editable
+        add("Abrir", "\r", []) { [weak self] in self?.onOpen(id) }
+        add("Editar", "e", enabled: editable) { [weak self] in self?.onEdit(id) }
+        add("Duplicar", "d", enabled: editable) { [weak self] in self?.onDuplicate(id) }
+        add("Copiar", "c") { [weak self] in self?.onCopy(id) }
+        add("Pegar", "v", enabled: canPaste() && time != nil) { [weak self] in if let time { self?.onPaste(time) } }
+        menu.addItem(.separator())
+        if item.kind == .block {
+            add("Empezar ahora", enabled: !item.done && !item.active) { [weak self] in self?.onStart(id) }
+        }
+        let colors = NSMenu()
+        for (colorID, name, color) in [("", "Color del calendario", palette.event)] + Theme.googleColors.map({ ($0.id, $0.name, $0.color) }) {
+            let entry = PlannerMenuItem(name, key: "", modifiers: [], run: { [weak self] in self?.onColor(id, colorID) })
+            entry.image = PlannerMenuItem.swatch(color, dashed: colorID.isEmpty); entry.isEnabled = editable
+            colors.addItem(entry)
+        }
+        let color = NSMenuItem(title: "Color", action: nil, keyEquivalent: ""); color.submenu = colors; color.isEnabled = editable
+        menu.addItem(color)
+        menu.addItem(.separator())
+        add("Eliminar", String(UnicodeScalar(NSBackspaceCharacter)!), [], enabled: editable) { [weak self] in self?.onDelete(id) }
+        return menu
     }
 
     // MARK: drop a task
@@ -413,6 +553,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
             for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill() }
         }
         if case let .create(day, from, to)? = gesture { drawDraft(day: day, start: min(from, to), end: max(from, to)) }
+        if let ghost { drawGhost(ghost.frame, title: ghost.title) }
+        if let draft, let day = geometry.dayIndex(draft.start) { drawTitledDraft(draftRect(day: day, draft.start, draft.end)) }
         if let dropTime, let day = geometry.dayIndex(dropTime) { drawDraft(day: day, start: dropTime, end: dropTime.addingTimeInterval(1800)) }
     }
     private func drawDraft(day: Int, start: Date, end: Date) {

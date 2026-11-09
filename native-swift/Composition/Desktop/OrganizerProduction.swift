@@ -104,6 +104,11 @@ import DeepWorkMCP
     func start(_ organizer: DesktopOrganizer, showWindow: @escaping () -> Void) {
         recording = true; recorder?.start()
         organizer.showWindow = showWindow
+        // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
+        organizer.openURL = { url in
+            guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
+            NSWorkspace.shared.open(url)
+        }
         organizer.copyText = { text in
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
         }

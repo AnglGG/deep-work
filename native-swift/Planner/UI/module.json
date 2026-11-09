@@ -1,7 +1,7 @@
 {
   "name": "PlannerUI",
   "owner": "planner",
-  "state": "presentation only: visible range and mode, hover, drag and drop drafts, review period and panel visibility; items, figures and writes belong to the callers",
+  "state": "presentation only: visible range and mode, hover, selection, drag and drop drafts and the inline title draft, the block card, editor draft, repeat dialog and undo toast, review period and panel visibility; items, details, figures and writes belong to the callers",
   "api": "apis/domain_to_domain",
   "sources": "**/*.swift",
   "consumers": [

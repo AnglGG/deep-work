@@ -42,7 +42,8 @@ struct OrganizerState: Codable, Equatable {
     let routines: RoutineStore
     let runtime: NativeRuntime
     let now: () -> Date
-    weak var shell: ShellHost?
+    /// The shell routes keys to the block editor and the planner (⌘E, ⌘D, ⌘C, ⌘V, ⌫, esc) before its own shortcuts.
+    weak var shell: ShellHost? { didSet { connectKeys() } }
     weak var session: SessionScreen?
     /// «3 días» by default (Main); the AI shows one day while it is open.
     var mode: PlannerMode = .threeDays
@@ -83,6 +84,10 @@ struct OrganizerState: Codable, Equatable {
     var presentCapture: (CapturePanelView) -> Void = { _ in }
     /// Brings the window forward after an explicit request (notch notice, ⌘K result). No-op in fixtures.
     var showWindow: () -> Void = {}
+    /// «Unirse con Google Meet», «Abrir ↗»: the installed app opens the link in the browser. No-op in fixtures.
+    var openURL: (URL) -> Void = { _ in }
+    /// ⌘C on a block: the event ⌘V pastes (in memory, never the general pasteboard).
+    var blockClipboard: CalendarEvent?
     /// Copies the MCP command; the installed app writes the general pasteboard.
     var copyText: (String) -> Void = { _ in }
     /// «Cambiar logo… · Imagen…»: the installed app shows an open panel; fixtures answer nil.
@@ -349,9 +354,9 @@ struct OrganizerState: Codable, Equatable {
         }
         planner.onStart = { [weak self] id in self?.startBlock(id) }
         planner.onToggleRoutine = { [weak self] id in self?.toggleRoutine(id) }
-        planner.onCreateBlock = { [weak self] start, end in self?.createBlock(title: "Nuevo bloque", start: start, end: end, taskID: nil) }
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
         planner.onChangeBlock = { [weak self] id, start, end in self?.changeBlock(id, start: start, end: end) }
+        connectBlocks()
     }
 
     /// Confirms one unit through the engine and offers its undo with the shell's notice.
@@ -449,27 +454,33 @@ struct OrganizerState: Codable, Equatable {
         } catch { shell?.notify(error.localizedDescription) }
     }
 
-    /// Moves or resizes an own block. Moving a task's block to another day also moves the task's day in its origin.
+    /// Moves or resizes an own block (a repeating one asks «Solo este / Este y los siguientes / Todos» first).
+    /// Moving a task's block to another day also moves the task's day in its origin.
     func changeBlock(_ id: String, start: Date, end: Date) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
-        do {
-            try runtime.calendar.edit(event, title: event.title, start: CalendarDates.text(start), end: CalendarDates.text(end))
-            render()
-            let oldDay = CalendarDates.parse(event.start).map { calendar.startOfDay(for: $0) }
-            if let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let oldDay,
-               oldDay != calendar.startOfDay(for: start), item.due?.date == RoutineDays.key(oldDay, calendar) {
-                let due = TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time)
-                Task {
-                    let unit = await tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: taskID)]))
-                    shell?.offerUndo("Bloque y tarea movidos.") { [weak self] in
-                        try self?.runtime.calendar.undo(); self?.render()
-                        if let unit { Task { _ = await self?.tasks.undo(unitID: unit.id) } }
+        var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
+        withScope(event, verb: "Mover", cancelled: { [weak self] in self?.render() }) { [weak self] scope in
+            guard let self else { return }
+            do {
+                try runtime.calendar.update(event, to: fields, scope: scope)
+                render()
+                guard scope == .this else { shell?.notify("Serie movida en Google Calendar."); return }
+                let calendar = calendar, oldDay = CalendarDates.parse(event.start).map { calendar.startOfDay(for: $0) }
+                if let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let oldDay,
+                   oldDay != calendar.startOfDay(for: start), item.due?.date == RoutineDays.key(oldDay, calendar) {
+                    let due = TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time)
+                    Task { [self] in
+                        let unit = await self.tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: taskID)]))
+                        self.shell?.offerUndo("Bloque y tarea movidos.") { [weak self] in
+                            try self?.runtime.calendar.undo(); self?.render()
+                            if let unit { Task { _ = await self?.tasks.undo(unitID: unit.id) } }
+                        }
                     }
+                } else {
+                    shell?.offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
                 }
-            } else {
-                shell?.offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
-            }
-        } catch { shell?.notify(error.localizedDescription); render() }
+            } catch { shell?.notify(error.localizedDescription); render() }
+        }
     }
 }
 

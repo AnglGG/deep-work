@@ -19,6 +19,13 @@ final class CalendarServiceFake: CalendarService {
         events.removeAll { $0.eventID == value.eventID }; events.append(value); return value
     }
     func delete(_ expected: CalendarEvent) throws { if fails { throw CocoaError(.fileWriteUnknown) }; events.removeAll { $0.eventID == expected.eventID } }
+    /// Series writes as Google takes them («Este y los siguientes», «Todos»), recorded with their scope.
+    var series: [(eventID: String, scope: CalendarScope, deleted: Bool)] = []
+    var editsOccurrences: Bool { true }
+    func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
+        series.append((occurrence.eventID, scope, false)); return try save(fields, replacing: occurrence)
+    }
+    func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws { series.append((occurrence.eventID, scope, true)); try delete(occurrence) }
 }
 @MainActor final class Engine: SoundEngine {
     var snapshot = SoundPlayback()
