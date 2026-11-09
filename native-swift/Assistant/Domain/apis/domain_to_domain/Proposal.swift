@@ -283,7 +283,7 @@ public enum ProposalParser {
         if let taskID = item.taskID, !context.taskIDs.contains(taskID) { throw Invalid(reason: "tarea desconocida") }
         // Only a done task can be reopened, and a done task only reopened.
         let done = Set((context.done ?? []).map(\.id))
-        if let taskID = item.taskID, item.kind != .deleteTask, done.contains(taskID) != (item.kind == .reopen) {
+        if let taskID = item.taskID, done.contains(taskID) != (item.kind == .reopen) {
             throw Invalid(reason: item.kind == .reopen ? "la tarea no está hecha" : "la tarea ya está hecha")
         }
         // Outside the coverage the events and routines that could overlap are unknown.

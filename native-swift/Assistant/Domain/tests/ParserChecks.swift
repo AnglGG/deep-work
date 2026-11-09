@@ -43,7 +43,7 @@ func parserChecks(_ checks: Checks) throws {
     }
 
     func rejected(_ value: String) -> [String] { ProposalParser.parse(items(value), context: context).proposal?.rejected.map(\.reason) ?? ["no proposal"] }
-    try checks.expect("Deleting a task is a deleteTask of a known task, pending or done",
+    try checks.expect("Deleting a task is a deleteTask of a known pending task",
                       ProposalParser.parse(items(item("d", "deleteTask", #""taskID":"t-diseno""#)), context: context).proposal?.items.first?.kind == .deleteTask
                         && rejected(item("x", "deleteTask", #""taskID":"t-otra""#)) == ["tarea desconocida"])
     try checks.expect("Any other destructive kind is rejected", rejected(item("x", "archiveTask", #""taskID":"t-diseno""#)) == ["para borrar una tarea solo vale deleteTask"])
@@ -56,7 +56,8 @@ func parserChecks(_ checks: Checks) throws {
                         && chatParse(item("o", "reopen", #""taskID":"t-hecha""#))?.items.count == 1)
     try checks.expect("Only a done task is reopened, and a done task is only reopened",
                       chatParse(item("o", "reopen", #""taskID":"t-diseno""#))?.rejected.map(\.reason) == ["la tarea no está hecha"]
-                        && chatParse(item("x", "complete", #""taskID":"t-hecha""#))?.rejected.map(\.reason) == ["la tarea ya está hecha"])
+                        && chatParse(item("x", "complete", #""taskID":"t-hecha""#))?.rejected.map(\.reason) == ["la tarea ya está hecha"]
+                        && chatParse(item("x", "deleteTask", #""taskID":"t-hecha""#))?.rejected.map(\.reason) == ["la tarea ya está hecha"])
     try checks.expect("Unknown kinds are rejected", rejected(item("x", "runShell", #""taskID":"t-diseno""#)) == ["tipo de cambio no permitido"])
     try checks.expect("Moving an event is rejected", rejected(item("x", "moveBlock", #""blockID":"e-comida","# + times("16:00", "17:00"))) == ["las propuestas no cambian eventos ni rutinas"])
     try checks.expect("Removing a routine is rejected", rejected(item("x", "deleteOwnBlock", #""blockID":"r-gimnasio""#)) == ["las propuestas no cambian eventos ni rutinas"])

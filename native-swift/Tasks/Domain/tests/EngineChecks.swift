@@ -214,6 +214,21 @@ private func deleteChecks(_ checks: Checks, _ root: URL) async throws {
     try checks.check("A delete whose answer was lost is applied once the task reads as gone, without a second request",
         lostDone.first?.status == .applied && h.source.remote["b"] == nil && h.source.applyCalls == 1)
 
+    // The answer is lost and the read after it fails; the app quits. After a restart a refresh sees the task gone first.
+    h.source.seed("e", title: "Reinicio"); await h.engine.refresh()
+    let restartID = h.local("e").id
+    h.source.lostResponses = [.network("timeout")]
+    h.source.readErrors = [.network("a"), .network("b"), .network("c")]
+    let interrupted = unit("Borrar Reinicio", [TaskWrite(.delete, taskID: restartID)])
+    _ = await h.engine.confirm(units: [interrupted])
+    _ = try h.restart()
+    await h.engine.refresh()
+    _ = await h.engine.resume()
+    let resumed = h.engine.status(of: interrupted.id)
+    let reverted = await h.engine.undo(unitID: interrupted.id)
+    try checks.check("A delete whose answer was lost before a restart is applied after the refresh removed it, and its undo works",
+        resumed == .applied && reverted?.status == .undone && h.engine.store.item(id: restartID)?.title == "Reinicio")
+
     h.source.seed("c", title: "Fuera"); await h.engine.refresh()
     let outside = unit("Borrar Fuera", [TaskWrite(.delete, taskID: h.local("c").id)])
     h.source.delete("c")

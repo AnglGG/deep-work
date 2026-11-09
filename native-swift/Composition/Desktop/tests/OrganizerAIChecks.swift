@@ -187,6 +187,21 @@ import PlannerUI
         && { composer.proposals.onUndo()
              return spin { composer.proposals.saving == .editing && organizer.tasks.item(id: t3)?.title == before?.title } }())
 
+    fixture.source.items["t9"] = TaskItem(origin: .todoist, originID: "t9", title: "Subtarea", parentOriginID: "t2", version: "v1")
+    var refreshed = false
+    Task { await organizer.tasks.refresh(now: Date()); refreshed = true }
+    _ = spin { refreshed }
+    ai.answer("""
+    {"message": "La borro.", "items": [{"id": "x2", "kind": "deleteTask", "taskID": "\(t2)", "summary": "Borrar", "destination": "Todoist"}]}
+    """)
+    composer.onAsk("Borra la del presupuesto")
+    _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.map(\.id) == ["x2"] }
+    composer.proposals.save()
+    try check("A Todoist task with subtasks is not deleted: Todoist would take the subtasks and «Deshacer» could not bring them back",
+        spin { saved() != nil } && saved() == ["x2": .failed("Tiene subtareas: bórrala en Todoist.")] && fixture.source.items["t2"] != nil)
+    composer.proposals.onUndo()
+    _ = spin { composer.proposals.saving == .editing }
+
     ai.answer("Uno.", hold: true)
     let base = ai.turns.count
     composer.onAsk("Primera")

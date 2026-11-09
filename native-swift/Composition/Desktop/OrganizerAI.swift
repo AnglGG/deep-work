@@ -425,6 +425,10 @@ extension DesktopOrganizer {
                 return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(change, taskID: taskID)]), task)
             case .deleteTask:
                 guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
+                // Todoist deletes the subtasks too and «Deshacer» only brings the task back.
+                if task.origin == .todoist, tasks.items.contains(where: { $0.parentID == taskID }) {
+                    return (.failed("Tiene subtareas: bórrala en Todoist."), [])
+                }
                 return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(.delete, taskID: taskID)]), task)
             }
         } catch {

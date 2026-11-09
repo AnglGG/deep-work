@@ -141,7 +141,7 @@ public final class TaskSyncEngine {
     /// Reads field and version right before writing.
     func check(unitID: String, index: Int) async -> Check {
         let write = store.units[self.index(of: unitID)!].writes[index]
-        guard let cached = store.item(id: write.taskID), let source = source(for: cached.origin) else {
+        guard let cached = target(write), let source = source(for: cached.origin) else {
             update(unitID, index) { $0.state = .failed("unknown task") }; return .stop
         }
         let current: TaskItem?
@@ -155,7 +155,7 @@ public final class TaskSyncEngine {
             }
             update(unitID, index) { $0.state = .failed("deleted") }; return .stop
         }
-        let merged = store.merge(current)
+        let merged = store.merge(current, id: write.taskID)
         let value = write.change.value(of: merged)
         if value == write.change.target {
             if write.sentAt == nil {
@@ -415,7 +415,7 @@ public final class TaskSyncEngine {
             if await send(unitID: unitID, index: index, fresh: true) { await undoWrite(unitID: unitID, index: index) }
             return
         }
-        guard let cached = store.item(id: write.taskID), let source = source(for: cached.origin) else {
+        guard let cached = target(write), let source = source(for: cached.origin) else {
             update(unitID, index) { $0.undo = .failed("unknown task") }; return
         }
         let current: TaskItem?
@@ -429,7 +429,7 @@ public final class TaskSyncEngine {
             }
             update(unitID, index) { $0.state = .failed("deleted"); $0.undo = .failed("deleted") }; return
         }
-        let merged = store.merge(current)
+        let merged = store.merge(current, id: write.taskID)
         guard write.change.value(of: merged) == write.change.target else {
             update(unitID, index) { $0.state = .cancelled; $0.undo = .undone }; return
         }
@@ -609,6 +609,15 @@ public final class TaskSyncEngine {
             }
         }
         return store.ownVersions[write.taskID] ?? write.appliedVersion
+    }
+
+    /// The task a write targets. A delete that left may already be out of the cache (a refresh after a restart saw
+    /// it gone before its answer was known): the copy it was sent from still names it.
+    func target(_ write: TaskWrite) -> TaskItem? {
+        if let item = store.item(id: write.taskID) { return item }
+        guard write.isDelete, write.sentAt != nil, var copy = write.sentFrom else { return nil }
+        copy.id = write.taskID
+        return copy
     }
 
     func writeOrigin(_ write: TaskWrite) -> TaskOrigin? {
