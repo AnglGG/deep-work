@@ -8,6 +8,7 @@ import Foundation
     try organizerReconnectChecks(root.appendingPathComponent("reconnect"), check)
     try organizerAIChecks(root.appendingPathComponent("ai"), check)
     try organizerDayChecks(root.appendingPathComponent("day"), check)
+    try organizerDistractionChecks(root.appendingPathComponent("distraction"), check)
     try organizerStartupChecks(root.appendingPathComponent("startup"), check)
     try organizerWorkedChecks(root.appendingPathComponent("worked"), check)
     try organizerProjectChecks(root.appendingPathComponent("projects"), check)

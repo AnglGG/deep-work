@@ -157,7 +157,13 @@ public struct DistractionAlert: Equatable, Sendable {
     public static func due(since: Date, now: Date, intervals: [UsageInterval], list: DistractionList = .standard,
                            allowed: Set<String> = [], threshold: TimeInterval = Self.threshold) -> DistractionAlert? {
         guard now > since else { return nil }
-        let report = DistractionReport(spans: [DateInterval(start: since, end: now)], intervals: intervals, list: list, allowed: allowed)
+        return due(spans: [DateInterval(start: since, end: now)], now: now, intervals: intervals, list: list, allowed: allowed, threshold: threshold)
+    }
+
+    /// `spans`: the session's worked segments since the last alert (pauses never count).
+    public static func due(spans: [DateInterval], now: Date, intervals: [UsageInterval], list: DistractionList = .standard,
+                           allowed: Set<String> = [], threshold: TimeInterval = Self.threshold) -> DistractionAlert? {
+        let report = DistractionReport(spans: spans, intervals: intervals, list: list, allowed: allowed)
         guard report.distracted >= threshold, let top = report.apps.first(where: \.distraction) else { return nil }
         let latest = report.spans.map(\.end).max() ?? now
         let entry = list.apps.first { $0.name == top.name }

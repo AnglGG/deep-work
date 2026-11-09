@@ -40,6 +40,8 @@ func distractionChecks(_ checks:Checks)throws{
         && alert?.text(now:at(20))=="iPhone · TikTok · 2 min · hace 12 min")
     try checks.check("After an alert only new distraction counts",DistractionAlert.due(since:at(10),now:at(12),intervals:[phone(tiktok,5,6),phone(instagram,7,7.6)])==nil)
     try checks.check("Allowed apps never alert",DistractionAlert.due(since:start,now:at(10),intervals:[phone(tiktok,1,9)],allowed:["com.ss.iphone.ugc.Ame","com.zhiliaoapp.musically"])==nil)
+    try checks.check("Paused time never counts toward an alert",DistractionAlert.due(spans:[span(0,3),span(8,10)],now:at(10),intervals:[phone(tiktok,3,8)])==nil
+        && DistractionAlert.due(spans:[span(0,3),span(8,10)],now:at(10),intervals:[phone(tiktok,2,9)])?.seconds==120)
     let macAlert=DistractionAlert.due(since:start,now:at(4),intervals:[UsageInterval(device:.mac,bundleID:"com.google.ios.youtube",appName:"YouTube",start:at(1),end:at(3))])
     try checks.check("A Mac distraction alerts without the iPhone prefix",macAlert?.text(now:at(4))=="YouTube · 2 min" && macAlert?.bundleIDs==["com.google.ios.youtube"])
 }

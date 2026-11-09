@@ -20,6 +20,9 @@ struct OrganizerReading {
     var sessionTasks: [String: String] = [:]
     /// Google needs signing in again: `events` are the last ones read, shown «sin actualizar» and read-only.
     var stale = false
+    /// What counts as distraction in a deep block, and the apps allowed per block («Permitir aquí»).
+    var distractions = DistractionList.standard
+    var allowed: [String: [String]] = [:]
 }
 
 /// Builds planner items from calendar events, the session ledger, routines and usage. Plan = Google blocks,
@@ -107,12 +110,17 @@ enum OrganizerPlan {
             blocks: blocks, intervals: reading.usage)
         let usage = Dictionary(attribution.blocks.map { ($0.blockID, $0) }, uniquingKeysWith: { a, _ in a })
         let blockIDs = Set(blocks.map(\.id))
+        let used = UsageIndex(reading.usage)
         for index in items.indices where items[index].kind == .block {
             let own = sessions.filter { $0.blockID == items[index].id }
             guard let first = own.min(by: { $0.start < $1.start }), let last = own.max(by: { $0.end < $1.end }) else {
                 let phone = usage[items[index].id]?.iphone ?? 0
                 items[index].iPhoneMinutes = Int(phone / 60)
                 items[index].iPhone = iphone.clip(DateInterval(start: items[index].start, end: items[index].end))
+                // Without a session «Lo hecho» is what was used inside the block up to now.
+                if items[index].start < now {
+                    done(&items[index], spans: [DateInterval(start: items[index].start, end: min(items[index].end, now))], used: used, reading: reading)
+                }
                 continue
             }
             let span = DateInterval(start: first.start, end: last.end)
@@ -122,22 +130,58 @@ enum OrganizerPlan {
             items[index].realMinutes = Int((usage[items[index].id]?.real ?? 0) / 60)
             items[index].iPhoneMinutes = Int((usage[items[index].id]?.iphone ?? 0) / 60)
             items[index].iPhone = iphone.clip(span)
+            done(&items[index], spans: own.flatMap(\.worked), used: used, reading: reading)
         }
         for session in sessions where session.blockID.map({ !blockIDs.contains($0) }) ?? true {
             let span = DateInterval(start: session.start, end: session.end)
             // Phone time counts only inside worked segments; pauses are not the session's.
             let phone = iphone.clip(span), phoneSeconds = session.worked.flatMap { iphone.clip($0) }.reduce(0) { $0 + $1.duration }
             let task = session.taskID.flatMap { tasks[$0] }
-            items.append(PlannerItem(id: "session:" + session.id, kind: .session, title: task?.title ?? session.title,
+            var item = PlannerItem(id: "session:" + session.id, kind: .session, title: task?.title ?? session.title,
                 start: session.start, end: session.end, depth: session.kind == "shallow" ? .shallow : .deep, session: span,
                 iPhone: phone, realMinutes: Int(max(0, session.elapsed - phoneSeconds) / 60), iPhoneMinutes: Int(phoneSeconds / 60),
-                taskID: session.taskID, source: task.map(OrganizerText.source)))
+                taskID: session.taskID, source: task.map(OrganizerText.source))
+            done(&item, spans: session.worked, used: used, reading: reading, allowedKey: session.id)
+            items.append(item)
         }
         for routine in reading.routines {
             items.append(PlannerItem(id: routineItemID(routine), kind: .routine, title: routine.title, start: routine.start,
                 end: routine.end, editable: false, done: routine.done, streak: reading.streaks[routine.routineID]))
         }
         return items
+    }
+
+    /// «Lo hecho» of a block or session: its apps (Mac and iPhone), and in a deep one the distraction, painted and
+    /// summed («25 de 60 min en TikTok/Instagram»). Apps allowed for the block are named but never a distraction.
+    static func done(_ item: inout PlannerItem, spans: [DateInterval], used: UsageIndex, reading: OrganizerReading, allowedKey: String? = nil) {
+        guard let start = spans.map(\.start).min(), let end = spans.map(\.end).max(), end > start else { return }
+        let report = DistractionReport(spans: spans, intervals: used.overlapping(DateInterval(start: start, end: end)),
+            list: reading.distractions, allowed: Set(reading.allowed[allowedKey ?? item.id] ?? []), deep: item.depth == .deep)
+        item.apps = report.apps.compactMap { app in
+            let minutes = Int((app.seconds / 60).rounded())
+            return minutes > 0 ? PlannerApp(name: app.name, minutes: minutes, iPhone: app.iPhone, distraction: app.distraction) : nil
+        }
+        item.distraction = report.spans
+        item.distractionSummary = report.summary
+    }
+
+    /// Usage sorted once per reading, so each block takes only the uses that reach it.
+    struct UsageIndex {
+        let intervals: [UsageInterval]
+        let reach: [Date]
+        init(_ values: [UsageInterval]) {
+            intervals = values.sorted { $0.start < $1.start }
+            var latest = Date.distantPast
+            reach = intervals.map { latest = max(latest, $0.end); return latest }
+        }
+        func overlapping(_ range: DateInterval) -> [UsageInterval] {
+            var low = 0, high = intervals.count
+            while low < high { let middle = (low + high) / 2; if intervals[middle].start < range.end { low = middle + 1 } else { high = middle } }
+            var hits: [UsageInterval] = []
+            var k = low - 1
+            while k >= 0, reach[k] > range.start { if intervals[k].end > range.start { hits.append(intervals[k]) }; k -= 1 }
+            return hits.reversed()
+        }
     }
 
     static func routineItemID(_ occurrence: RoutineOccurrence) -> String { "routine:" + occurrence.routineID + "|" + occurrence.day }

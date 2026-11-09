@@ -116,5 +116,6 @@ extension DesktopOrganizer {
         }
         watchedSession = active?.phase == "finished" ? nil : active?.id
         advanceCloseDay()
+        watchDistractions()
     }
 }

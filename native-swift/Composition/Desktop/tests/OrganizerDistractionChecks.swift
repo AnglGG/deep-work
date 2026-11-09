@@ -1,0 +1,88 @@
+import AppKit
+@testable import DesktopComposition
+import ActivityDomain
+@testable import AppShell
+
+/// Distraction during a deep session (docs and RESULTS «screen-time-distractions»): the notch alert once 90 s of
+/// distraction are worked, «Permitir aquí», the re-arm after an answer, the summary at the end and no watch in a
+/// shallow session. The clock is the fixture's; usage comes from fakes.
+@MainActor func organizerDistractionChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let fixture = try OrganizerFixture(root.appendingPathComponent("distraction"), usage: [])
+    try check("Distraction fixture starts", try fixture.start())
+    let organizer = fixture.organizer, shell = fixture.app.shell!, watch = organizer.distractionWatch
+    func setClock(_ date: Date) { fixture.clock.now = date.timeIntervalSince1970 * 1000 }
+    func at(_ minute: Int, _ second: Int = 0) -> Date { fixture.at(10, 0).addingTimeInterval(TimeInterval(minute * 60 + second)) }
+    func phone(_ id: String, _ from: Date, _ to: Date) -> UsageInterval { UsageInterval(device: .iphone, bundleID: id, appName: nil, start: from, end: to) }
+    let fake = UsageFake()
+    var evaluations = 0
+    var phoneUse: [UsageInterval] { get { fake.locked { $0.phoneUse } } set { fake.locked { $0.phoneUse = newValue } } }
+    var macReads: Int { fake.locked { $0.macReads } }
+    var phoneReads: Int { fake.locked { $0.phoneReads } }
+    organizer.services.macUsage = { _, _ in fake.locked { $0.macReads += 1 }; return [] }
+    organizer.services.iPhoneUsage = { _ in .success(fake.locked { $0.phoneReads += 1; return $0.phoneUse }) }
+    watch.evaluated = { evaluations += 1 }
+    func evaluate(_ date: Date) -> Bool {
+        let before = evaluations
+        setClock(date); organizer.watchDistractions()
+        return spin { evaluations > before }
+    }
+
+    setClock(at(0))
+    organizer.startSession(title: "Escribir capítulo", minutes: 60, kind: "deep", taskID: nil)
+    let sessionID = fixture.runtime.sessions.snapshot().active?.id
+    try check("A deep session is watched from its start, keyed by itself without a block", watch.watched?.deep == true
+        && watch.watched?.sessionID == sessionID && watch.watched?.key == sessionID && watch.timer != nil)
+    setClock(at(1)); organizer.watchDistractions()
+    try check("Under 90 s worked nothing is read nor shown", macReads == 0 && phoneReads == 0 && shell.notchNotice == nil)
+
+    phoneUse = [phone("com.burbn.instagram", at(0, 30), at(2, 30))]
+    try check("90 s of Instagram on the iPhone are evaluated off the main thread", evaluate(at(3)) && macReads == 1 && phoneReads == 1)
+    try check("The notch says «iPhone · Instagram · 2 min» over the running session, with «Permitir aquí»",
+        shell.notchNotice?.text == "iPhone · Instagram · 2 min" && shell.notchNotice?.fold == "Permitir aquí"
+        && shell.notchNotice?.overSession == true && watch.notice == shell.notchNotice?.text)
+    shell.notchNotice?.onFold()
+    try check("«Permitir aquí» allows Instagram for this session and saves it in the organizer state",
+        shell.notchNotice == nil && organizer.state.distractionAllowed[sessionID ?? ""] == ["com.burbn.instagram"]
+        && (try? JSONDecoder().decode(OrganizerState.self, from: Data(contentsOf: fixture.directory.appendingPathComponent("organizer-state.json"))))?
+            .distractionAllowed[sessionID ?? ""] == ["com.burbn.instagram"])
+
+    phoneUse.append(phone("com.burbn.instagram", at(3), at(6)))
+    try check("An allowed app never alerts again in its session", evaluate(at(6, 30)) && shell.notchNotice == nil)
+    phoneUse.append(phone("com.zhiliaoapp.musically", at(7), at(9)))
+    try check("The iPhone is read at most once a minute", { let reads = phoneReads; _ = evaluate(at(7, 0)); return phoneReads == reads }())
+    try check("Another app re-arms: «iPhone · TikTok · 2 min»", evaluate(at(9, 30)) && shell.notchNotice?.text == "iPhone · TikTok · 2 min")
+    shell.notchNotice?.onOpen()
+    try check("Answering the alert hides it without allowing the app", shell.notchNotice == nil && organizer.state.distractionAllowed[sessionID ?? ""] == ["com.burbn.instagram"])
+    try check("After an answer only new distraction counts", evaluate(at(11)) && shell.notchNotice == nil)
+
+    // A pause never counts: the alert threshold is over worked time only.
+    setClock(at(11)); try fixture.runtime.commands.pause()
+    phoneUse.append(phone("com.zhiliaoapp.musically", at(11), at(14)))
+    setClock(at(14)); organizer.watchDistractions()
+    try check("Paused, nothing is evaluated", shell.notchNotice == nil && watch.watched != nil)
+    setClock(at(14)); try fixture.runtime.commands.resume()
+
+    setClock(at(15)); try fixture.runtime.commands.finish()
+    try check("Ending the session gives the summary of worked time in the notch, outside the session",
+        spin { shell.notchNotice?.text == "2 de 12 min en TikTok" } && shell.notchNotice?.overSession == false
+        && shell.notchNotice?.fold == "Vale" && watch.watched == nil)
+    shell.notchNotice?.onFold()
+    try check("«Vale» hides the summary", shell.notchNotice == nil && watch.notice == nil)
+
+    // A shallow session (uploading a video to TikTok) is never watched.
+    phoneUse = [phone("com.zhiliaoapp.musically", at(16), at(20))]
+    setClock(at(16)); let reads = phoneReads
+    organizer.startSession(title: "Subir vídeo", minutes: 30, kind: "shallow", taskID: nil)
+    setClock(at(20)); organizer.watchDistractions()
+    try check("A shallow session never alerts", watch.watched?.deep == false && shell.notchNotice == nil && phoneReads == reads)
+    setClock(at(21)); try fixture.runtime.commands.finish()
+    try check("…nor sums distraction at its end", shell.notchNotice == nil && watch.watched == nil && watch.timer == nil)
+}
+
+/// Usage the watch reads off the main thread; the checks change and count it on the main thread.
+final class UsageFake: @unchecked Sendable {
+    struct Values { var phoneUse: [UsageInterval] = [], macReads = 0, phoneReads = 0 }
+    private let lock = NSLock()
+    private var values = Values()
+    func locked<T>(_ body: (inout Values) -> T) -> T { lock.lock(); defer { lock.unlock() }; return body(&values) }
+}
