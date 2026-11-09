@@ -269,7 +269,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             proposals.rebuild()
             proposals.frame = NSRect(x: 0, y: 0, width: columnWidth, height: proposals.height)
             items.append(proposals)
-            items += reply(trailing)
+            if !trailing.isEmpty { items.append(muted(trailing)) }
             if [.organizeTomorrow, .replan].contains(flow), proposals.proposal?.items.contains(where: { [.createBlock, .moveBlock, .split].contains($0.kind) }) == true {
                 items.append(muted(calendarHint))
             }
