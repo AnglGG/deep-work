@@ -3,7 +3,7 @@ import ActivityDomain
 import AppShell
 import Sessions
 
-/// Distraction during deep work (docs/DISTRACTIONS.md), as Rize does it: during a deep session, once the use of
+/// Distraction during deep work (docs/ORGANIZER-FEATURES.md «Distracciones»), as Rize does it: during a deep session, once the use of
 /// distraction apps (Mac or iPhone) since the start or the last alert reaches 90 s, the notch says «TikTok · 2 min»
 /// for a while with «Permitir aquí» (the app stops counting in this block). When the session ends, the notch gives
 /// the summary («25 de 60 min en TikTok/Instagram»). Shallow sessions are never watched. Nothing takes focus.

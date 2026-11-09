@@ -82,6 +82,26 @@ registrar → revisar lo previsto frente a lo real**.
   datos del iPhone llegan con intervalos de inicio y fin por app; si no, el iPhone
   sale de la versión 1. No se usa Atajos.
 
+### Distracciones en bloques profundos (09/11/2026)
+Decisiones de Ángel: avisos solo en bloques o sesiones profundas, nunca en superficiales (subir un
+vídeo a TikTok); una app se puede permitir en un bloque concreto; lista razonable y editable.
+- Patrón copiado de Rize (umbral de bloqueo y respuesta «This is not a distraction» para esa sesión),
+  con lista permitida por bloque como Opal/Apple «Siempre permitidas» y resumen final como la
+  revisión de sesión de Rize/RescueTime. Desglose por app al pasar el ratón, como Rize/Timing.
+- Aviso: en una sesión profunda en marcha, al sumar 90 s de apps de la lista (Mac o iPhone) desde el
+  inicio o el último aviso, el notch muestra «iPhone · TikTok · 2 min» sobre la sesión, sin tomar
+  el foco, unos 45 s. «Permitir aquí» deja de contar esa app en ese bloque; tocar el aviso lo
+  descarta y solo cuenta lo nuevo. Las pausas no cuentan.
+- Al terminar: «25 de 60 min en TikTok/Instagram» (o «Sin distracciones · 60 min») en el notch.
+- Calendario: cada bloque lista sus apps (la distracción primero y en color de aviso, con rayado
+  cálido y barra a la izquierda); la tarjeta tiene «Lo hecho» con «Permitir aquí» por app.
+- Ajustes › Distracciones: nombres de la lista estándar (TikTok, Instagram, YouTube, X, Facebook,
+  Threads, Reddit, Snapchat, Pinterest, Twitch, Netflix) o bundle IDs. Se guarda en
+  `organizer-state.json` (`distractions`, `distractionAllowed`), nunca en state.json.
+- Límites: solo apps (las webs del navegador del Mac no se ven: no se guardan URLs). El iPhone
+  llega al Mac cuando Screen Time sincroniza (minutos u horas, ver RESULTS); el aviso dice
+  «hace N min» si el uso tiene 3 min o más, y el calendario se completa cuando llega.
+
 ### Revisión e IA
 - Previsto frente a real por tarea y por bloque (ya existe en parte).
 - Cierre del día como conversación con la IA: resumen breve de lo previsto frente a
