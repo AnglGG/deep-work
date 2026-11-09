@@ -16,11 +16,17 @@ public struct TaskCredentials {
 
     public init(store: TaskSecretStore = KeychainTaskSecrets()) { self.store = store }
 
-    public func todoistToken() throws -> String? { try store.read(service: Self.todoistService, account: Self.account) }
-    public func setTodoistToken(_ token: String?) throws { try store.write(token, service: Self.todoistService, account: Self.account) }
-    public func notionToken(workspace: String) throws -> String? { try store.read(service: Self.notionService(workspace), account: Self.account) }
+    // A pasted token often carries a space or a line break: Notion and Todoist then answer 401. Both ends trim it,
+    // so a token already saved that way also works.
+    public func todoistToken() throws -> String? { Self.clean(try store.read(service: Self.todoistService, account: Self.account)) }
+    public func setTodoistToken(_ token: String?) throws { try store.write(Self.clean(token), service: Self.todoistService, account: Self.account) }
+    public func notionToken(workspace: String) throws -> String? { Self.clean(try store.read(service: Self.notionService(workspace), account: Self.account)) }
     public func setNotionToken(_ token: String?, workspace: String) throws {
-        try store.write(token, service: Self.notionService(workspace), account: Self.account)
+        try store.write(Self.clean(token), service: Self.notionService(workspace), account: Self.account)
+    }
+
+    static func clean(_ token: String?) -> String? {
+        token.map { $0.filter { !$0.isWhitespace && !$0.isNewline } }
     }
 }
 

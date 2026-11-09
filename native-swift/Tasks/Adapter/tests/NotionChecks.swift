@@ -142,4 +142,8 @@ func credentialChecks(_ checks: Checks) throws {
                      && (try credentials.notionToken(workspace: "CutMax")) == "n2")
     try credentials.setTodoistToken(nil)
     try checks.check("Clearing a token deletes it", try credentials.todoistToken() == nil)
+    try credentials.setNotionToken(" ntn_abc\n", workspace: "budgy")
+    secrets.values["Deep Work · Notion viejo/token"] = "ntn_def \n"
+    try checks.check("A pasted token loses spaces and line breaks, also one saved before",
+                     secrets.values["Deep Work · Notion budgy/token"] == "ntn_abc" && (try credentials.notionToken(workspace: "viejo")) == "ntn_def")
 }
