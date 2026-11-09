@@ -79,6 +79,10 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         [scroll, inputBox, footer].forEach(addSubview)
         setAccessibilityRole(.group); setAccessibilityLabel("Conversación con la IA")
         proposals.onDiscard = {}
+        proposals.onHeightChange = { [weak self] in
+            guard let self, !self.laying else { return }
+            self.rebuildConversation()
+        }
         applyPlaceholder()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -113,11 +117,9 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
     public func finish(_ reply: AssistantReply) {
         guard phase == .loading || phase == .streaming, let context, let places else { return }
-        var text = reply.text, after = ""
-        if !reply.after.isEmpty, reply.proposal != nil, text.hasSuffix(reply.after) {
-            after = reply.after; text = String(text.dropLast(after.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if !text.isEmpty || !after.isEmpty { messages.append(AssistantMessage(role: .assistant, text: text)) }
+        // The message keeps the whole reply (the next turn sends it); only its display splits around the list.
+        let after = !reply.after.isEmpty && reply.proposal != nil && reply.text.hasSuffix(reply.after) ? reply.after : ""
+        if !reply.text.isEmpty { messages.append(AssistantMessage(role: .assistant, text: reply.text)) }
         draft = ""; phase = .idle
         // A reply without a list keeps the earlier one where it was: the conversation goes on under it.
         guard reply.proposal != nil else { rebuildAll(); return }
@@ -259,7 +261,9 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         return proposalAnchor.map { messages.count > $0 } ?? false
     }
 
+    private var laying = false
     private func rebuildConversation() {
+        laying = true; defer { laying = false }
         document.subviews.forEach { $0.removeFromSuperview() }
         draftBlock = nil; statusBlock = nil
         var items: [NSView] = []
@@ -277,7 +281,11 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         let showsList = !proposals.isEmpty && proposalAnchor != nil
         for (index, message) in messages.enumerated() {
             if showsList, index == proposalAnchor { addList() }
-            items += message.role == .user ? [bubble(message.text)] : reply(message.text)
+            var text = message.text
+            if showsList, index + 1 == proposalAnchor, message.role == .assistant, !trailing.isEmpty, text.hasSuffix(trailing) {
+                text = String(text.dropLast(trailing.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            items += message.role == .user ? [bubble(text)] : reply(text)
         }
         if showsList, proposalAnchor! >= messages.count { addList() }
         if phase == .streaming {

@@ -150,9 +150,12 @@ struct PlannerGeometry {
         for item in Self.visible(state.items, mode: state.mode) {
             guard let day = days.firstIndex(of: state.calendar.startOfDay(for: item.start)) else { continue }
             let end = state.calendar.date(byAdding: .day, value: 1, to: days[day])!
-            first = min(first, state.calendar.component(.hour, from: item.start))
-            if item.end >= end { last = 24 } else {
-                let parts = state.calendar.dateComponents([.hour, .minute, .second], from: item.end)
+            // Real work and iPhone use can run past the planned box: the range holds them too.
+            let real = [item.session].compactMap { $0 } + item.iPhone
+            let low = real.map(\.start).reduce(item.start, min), high = real.map(\.end).reduce(item.end, max)
+            first = low < days[day] ? 0 : min(first, state.calendar.component(.hour, from: low))
+            if high >= end { last = 24 } else {
+                let parts = state.calendar.dateComponents([.hour, .minute, .second], from: high)
                 last = max(last, (parts.hour ?? 0) + ((parts.minute ?? 0) > 0 || (parts.second ?? 0) > 0 ? 1 : 0))
             }
         }

@@ -52,8 +52,16 @@ func composerChecks(_ checks: Checks) throws {
     composer.send("Otra vez"); composer.finish(after)
     let blocks = composer.scroll.documentView!.subviews
     let listIndex = blocks.firstIndex { $0 === composer.proposals }, trailing = blocks.firstIndex { ($0 as? TextBlock)?.text == "Así cabe todo." }
+    let before = blocks.firstIndex { ($0 as? TextBlock)?.text == "Te propongo esto." }
     try checks.expect("what the AI writes after the proposal goes under the list", after.after == "Así cabe todo."
-                      && composer.messages.last?.text == "Te propongo esto." && listIndex != nil && trailing != nil && trailing! > listIndex!)
+                      && before != nil && listIndex != nil && trailing != nil && before! < listIndex! && trailing! > listIndex!)
+    try checks.expect("the next turn still sends the whole reply", composer.messages.last?.text == after.text && after.text.hasSuffix("Así cabe todo."))
+    let listHeight = composer.proposals.frame.height
+    composer.proposals.saving = .saved(["p1": .failed("Todoist no responde")])
+    let note = composer.scroll.documentView!.subviews.first { ($0 as? TextBlock)?.text == "Así cabe todo." }
+    try checks.expect("what sits under the list follows its new height", composer.proposals.frame.height != listHeight
+                      && note != nil && note!.frame.minY >= composer.proposals.frame.maxY && note!.frame.minY - composer.proposals.frame.maxY <= 24
+                      && composer.scroll.documentView!.frame.height >= note!.frame.maxY)
 
     composer.begin(flow: .question, context: context(.question), places: places)
     try checks.expect("Preguntar waits for Ángel's question", sent.count == 3 && composer.canSend && composer.messages.isEmpty)

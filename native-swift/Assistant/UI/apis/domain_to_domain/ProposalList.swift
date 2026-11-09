@@ -5,6 +5,8 @@ import AppKit
 /// what does not change. Nothing is written here: «Guardar» hands the ticked items to `onSave`.
 public final class ProposalList: NSView {
     public var onSave: ([ProposalItem]) -> Void = { _ in }
+    /// The list grew or shrank (a tick folded a dependency, saving showed results): the host lays it out again.
+    var onHeightChange: () -> Void = {}
     public var onDiscard: () -> Void = {}
     public var onUndo: () -> Void = {}
     /// Cierre: ids of the pending tasks ticked in «Pendiente de hoy».
@@ -143,7 +145,11 @@ public final class ProposalList: NSView {
         subviews.forEach { $0.removeFromSuperview() }
         box.subviews.forEach { $0.removeFromSuperview() }
         buttons = [:]; checks = [:]; texts = []
-        guard let wording, proposal != nil || !pending.isEmpty else { height = 0; invalidateIntrinsicContentSize(); return }
+        guard let wording, proposal != nil || !pending.isEmpty else {
+            let old = height; height = 0; invalidateIntrinsicContentSize()
+            if old != 0 { onHeightChange() }
+            return
+        }
         var y: CGFloat = 0
         let rows = pendingRows(wording) + itemRows(wording)
         if !rows.isEmpty {
@@ -162,7 +168,9 @@ public final class ProposalList: NSView {
             view.frame.origin.y = y; addSubview(view); y = view.frame.maxY + 10
         }
         for view in rejectedSection() { view.frame.origin.y = y; addSubview(view); y = view.frame.maxY + 6 }
+        let old = height
         height = ceil(max(0, y - 10)); frame.size.height = height
+        if height != old { onHeightChange() }
         invalidateIntrinsicContentSize()
     }
 

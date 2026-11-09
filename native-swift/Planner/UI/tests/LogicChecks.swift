@@ -54,6 +54,9 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("a done routine is filled",placed["gym"]!.fills.count==1 && placed["meditate"]!.fills.isEmpty)
     try checks.check("unplanned session is a fill without outline, full column",placed["call"]!.fills.isEmpty && placed["call"]!.frame.minX==geometry.columnX(0)+5 && placed["call"]!.frame.width==geometry.columnWidth-9)
     try checks.check("the day widens to its items' hours",geometry.firstHour==7 && geometry.lastHour==21 && geometry.height==12+14*h+14)
+    let late=PlannerItem(id:"late",kind:.block,title:"Repaso",start:at(19),end:at(20),depth:.deep,editable:true,
+        session:span(19,21.5),realMinutes:150,taskID:"todoist:9",source:"Todoist",project:"Universidad")
+    try checks.check("real work past the planned box widens the day",PlannerGeometry(state:state(.day,items:[late]),width:900).lastHour==22)
     let week=PlannerGeometry(state:state(.week),width:900).placements(state(.week).items,mode:.week)
     try checks.check("week paints no routines",!week.contains{$0.item.kind == .routine} && week.contains{$0.item.id=="b3"} && Set(week.map(\.day))==Set(0..<7))
     let narrowWeek=Dictionary(uniqueKeysWithValues:PlannerGeometry(state:state(.week),width:660).placements(state(.week).items,mode:.week).filter{$0.day==0}.map{($0.item.id,$0)})
