@@ -262,14 +262,16 @@ final class ReplyView: FlippedView {
 final class QuoteStrip: FlippedView {
     static let height: CGFloat = 44
     let quote: String
+    /// «En cola»: a message waiting for Claude to finish, instead of a quote.
+    let label: String?
     let remove: MessageAction
-    init(_ quote: String, width: CGFloat, onRemove: @escaping () -> Void) {
-        self.quote = quote
-        remove = MessageAction("×", accessibility: "Quitar la cita", action: onRemove)
+    init(_ quote: String, width: CGFloat, tag: String? = nil, onRemove: @escaping () -> Void) {
+        self.quote = quote; self.label = tag
+        remove = MessageAction("×", accessibility: tag == nil ? "Quitar la cita" : "Quitar el mensaje en cola", action: onRemove)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         remove.frame = NSRect(x: width - 30, y: (Self.height - MessageAction.height) / 2, width: 24, height: MessageAction.height)
         addSubview(remove)
-        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Cita: " + quote)
+        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel((label ?? "Cita") + ": " + quote)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
@@ -278,9 +280,11 @@ final class QuoteStrip: FlippedView {
         NSBezierPath(roundedRect: NSRect(x: 10, y: 9, width: 3, height: bounds.height - 18), xRadius: 1.5, yRadius: 1.5).fill()
         let style = NSMutableParagraphStyle(); style.lineBreakMode = .byWordWrapping
         let attributes: [NSAttributedString.Key: Any] = [.font: AssistantStyle.font(12), .foregroundColor: AssistantStyle.muted, .paragraphStyle: style]
-        let flat = quote.replacingOccurrences(of: "\n", with: " ")
-        (flat as NSString).draw(with: NSRect(x: 21, y: 6, width: bounds.width - 21 - 36, height: bounds.height - 12),
-                                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+        let flat = NSMutableAttributedString()
+        if let label { flat.append(NSAttributedString(string: label + " · ", attributes: attributes.merging([.font: AssistantStyle.font(12, .semibold), .foregroundColor: AssistantStyle.foreground]) { $1 })) }
+        flat.append(NSAttributedString(string: quote.replacingOccurrences(of: "\n", with: " "), attributes: attributes))
+        flat.draw(with: NSRect(x: 21, y: 6, width: bounds.width - 21 - 36, height: bounds.height - 12),
+                                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 }
 

@@ -92,7 +92,14 @@ func composerChecks(_ checks: Checks) throws {
                       sent.count == 1 && sent[0].0 == .organizeTomorrow && sent[0].1 == .organizeTomorrow
                         && sent[0].2 == [AssistantMessage(role: .user, text: "Organizar mañana")])
     try checks.expect("while waiting it shows loading and offers Cancelar",
-                      composer.phase == .loading && composer.buttons["cancel"] != nil && !composer.field.isEnabled)
+                      composer.phase == .loading && composer.buttons["cancel"] != nil && composer.field.isEnabled)
+    composer.field.stringValue = "Y deja libre el viernes"
+    composer.submit()
+    try checks.expect("writing while Claude answers queues the message over the field", composer.queued == ["Y deja libre el viernes"]
+                        && composer.field.stringValue.isEmpty && sent.count == 1
+                        && composer.subviews.contains { ($0 as? QuoteStrip)?.label == "En cola" })
+    (composer.subviews.compactMap { $0 as? QuoteStrip }.first!).remove.performClick(nil)
+    try checks.expect("«×» drops a queued message", composer.queued.isEmpty && !composer.subviews.contains { $0 is QuoteStrip })
     composer.receive(token: "Te propongo ")
     composer.receive(token: "empezar con «Práctica 4».")
     try checks.expect("streamed tokens build the draft", composer.phase == .streaming && composer.draft == "Te propongo empezar con «Práctica 4».")
@@ -149,6 +156,17 @@ func composerChecks(_ checks: Checks) throws {
                         && composer.buttons["send"]?.isEnabled == false && !composer.field.isEnabled)
     composer.setUnavailable(nil)
     try checks.expect("availability comes back", composer.canSend)
+    composer.begin(flow: .chat, context: context(.chat), places: places)
+    var queuedSent: [String] = []
+    composer.onSend = { queuedSent.append($2.last!.text) }
+    composer.send("Primero"); composer.send("Después")
+    composer.finish(AssistantReply(text: "Hecho.", proposal: nil))
+    try checks.expect("a queued message leaves on its own when the reply ends", queuedSent == ["Primero", "Después"]
+                        && composer.queued.isEmpty && composer.phase == .loading && composer.messages.last?.text == "Después")
+    composer.send("Tercero"); composer.cancel()
+    try checks.expect("Cancelar stops the reply only: the queue goes on", queuedSent.last == "Tercero" && composer.phase == .loading)
+    composer.cancel()
+    composer.onSend = { sent.append(($0, $1.flow, $2)) }
 
     // Cierre: the history chips send their question; once the list is answered it offers «Organizar mañana».
     let closing = AIComposer(frame: NSRect(x: 0, y: 0, width: 1000, height: 848))

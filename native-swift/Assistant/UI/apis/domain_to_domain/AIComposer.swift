@@ -99,6 +99,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     /// What Ángel quoted for his next message, shown over the field.
     public private(set) var quotes: [String] = []
     private var quoteStrips: [QuoteStrip] = []
+    /// Messages written while Claude answers: they leave in order, one per finished reply.
+    public private(set) var queued: [String] = []
     /// «Citar» over the text selected in the conversation.
     private(set) var selectionQuote: AssistantButton?
     private weak var selectionOwner: MessageText?
@@ -146,7 +148,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
             archive.insert(AIConversation(id: archived, flow: current, messages: messages), at: 0)
         }
         self.flow = flow; self.context = context; self.places = places
-        messages = []; draft = ""; notice = nil; proposalAnchor = nil; trailing = ""; followUpDismissed = false; quotes = []
+        messages = []; draft = ""; notice = nil; proposalAnchor = nil; trailing = ""; followUpDismissed = false; quotes = []; queued = []
         if case .unavailable = phase {} else { phase = .idle }
         proposals.show(nil, context: context, places: places)
         applyPlaceholder()
@@ -202,6 +204,8 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         let after = !reply.after.isEmpty && reply.proposal != nil && reply.text.hasSuffix(reply.after) ? reply.after : ""
         if !reply.text.isEmpty { messages.append(AssistantMessage(role: .assistant, text: reply.text)) }
         draft = ""; phase = .idle
+        applyPlaceholder()
+        defer { drainQueue() }
         // A reply without a list keeps the earlier one where it was: the conversation goes on under it.
         guard reply.proposal != nil else { rebuildAll(); return }
         proposals.show(reply.proposal, context: context, places: places)
@@ -233,14 +237,41 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         switch phase { case .idle, .failed: return true; default: return false }
     }
 
+    var running: Bool { phase == .loading || phase == .streaming }
+
     public func send(_ text: String) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend, !value.isEmpty || !quotes.isEmpty, let flow, let context else { return }
-        messages.append(AssistantMessage(role: .user, text: MessageQuote.compose(quotes: quotes, text: value)))
+        guard flow != nil, !value.isEmpty || !quotes.isEmpty else { return }
+        let message = MessageQuote.compose(quotes: quotes, text: value)
+        if running {
+            // Claude is still answering: the message waits over the field and leaves when the reply ends.
+            queued.append(message); quotes = []; field.stringValue = ""
+            rebuildComposer(); needsLayout = true
+            return
+        }
+        guard canSend else { return }
         quotes = []
+        commit(message)
+    }
+
+    private func commit(_ message: String) {
+        guard canSend, let flow, let context else { return }
+        messages.append(AssistantMessage(role: .user, text: message))
         field.stringValue = ""; notice = nil; phase = .loading
         applyPlaceholder(); rebuildAll()
         onSend(flow, context, messages)
+    }
+
+    /// The next queued message, once Claude is free (a failed turn holds the queue until «Reintentar»).
+    private func drainQueue() {
+        guard phase == .idle, !queued.isEmpty else { return }
+        commit(queued.removeFirst())
+    }
+
+    func removeQueued(at index: Int) {
+        guard queued.indices.contains(index) else { return }
+        queued.remove(at: index)
+        rebuildComposer(); needsLayout = true
     }
 
     func retry() {
@@ -253,7 +284,9 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         guard phase == .loading || phase == .streaming else { return }
         onCancel()
         draft = ""; phase = .idle; notice = "Cancelado. No se ha guardado nada."
-        rebuildAll()
+        applyPlaceholder(); rebuildAll()
+        // Cancelar stops this reply only: what was queued goes on.
+        drainQueue()
     }
 
     @objc func submit() { send(field.stringValue) }
@@ -323,7 +356,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     }
 
     private func applyPlaceholder() {
-        let text = placeholder ?? {
+        let text = running ? "Escribe; se enviará cuando Claude termine" : placeholder ?? {
             switch flow {
             case .question?: return "Pregunta sobre tu historial"
             case nil, .chat?: return messages.isEmpty ? "Pregúntale lo que quieras" : "Pide un cambio o pregunta otra cosa"
@@ -547,10 +580,13 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
     private func rebuildComposer() {
         chips?.removeFromSuperview(); chips = nil
         quoteStrips.forEach { $0.removeFromSuperview() }
-        quoteStrips = quotes.enumerated().map { index, quote in
-            let strip = QuoteStrip(quote, width: composerWidth) { [weak self] in self?.removeQuote(at: index) }
-            addSubview(strip); return strip
+        let waiting = queued.enumerated().map { index, message in
+            QuoteStrip(message, width: composerWidth, tag: queued.count > 1 ? "En cola \(index + 1)" : "En cola") { [weak self] in self?.removeQueued(at: index) }
         }
+        quoteStrips = waiting + quotes.enumerated().map { index, quote in
+            QuoteStrip(quote, width: composerWidth) { [weak self] in self?.removeQuote(at: index) }
+        }
+        quoteStrips.forEach(addSubview)
         disclosure?.removeFromSuperview(); disclosure = nil
         // The Cierre's history questions sit over the field once its conversation is under way.
         let entries: [AssistantButton] = flow == nil ? [] : suggestions.enumerated().map { index, text in
@@ -573,7 +609,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         action.isEnabled = running || canSend
         buttons[running ? "cancel" : "send"] = action
         inputBox.addSubview(action); inputBox.action = action
-        field.isEnabled = canSend
+        field.isEnabled = canSend || (running && flow != nil)
         // Footer and «ver qué se envía».
         footer.expanded = disclosureExpanded
         buttons["disclosure"] = footer.link
