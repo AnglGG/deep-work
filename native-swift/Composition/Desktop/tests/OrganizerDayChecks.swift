@@ -327,6 +327,21 @@ import TasksAdapter
       && fixture.runtime.sessions.snapshot().active.flatMap { organizer.state.sessionTasks[$0.id] } == t4)
     try check("…and the finished task session still offers «Marcar hecha»", spin { shell.view.undoButton.title == "Marcar hecha" }
         && shell.view.notice.stringValue.contains("Práctica 4 de Redes"))
+    // The planner's block ▶ takes the same path: the open session is named and switched, never a dead end.
+    let block = try fixture.runtime.calendar.create(title: "Bloque de Redes", start: CalendarDates.text(fixture.at(15)), end: CalendarDates.text(fixture.at(16)),
+        kind: "deep", url: OrganizerPlan.blockURL(taskID: t1))
+    organizer.render()
+    let beforeBlock = fixture.runtime.sessions.snapshot().active?.id
+    organizer.startBlock(block.eventID)
+    try check("A planner block ▶ with a session open offers «Terminar y cambiar» without touching it",
+              shell.view.undoButton.title == "Terminar y cambiar" && !shell.view.undoButton.isHidden
+              && fixture.runtime.sessions.snapshot().active?.id == beforeBlock)
+    shell.undoNotice()
+    try check("«Terminar y cambiar» from a block finishes the open session and starts the block for its task", spin {
+        fixture.runtime.sessions.snapshot().active?.objective == "Práctica 4 de Redes"
+    } && fixture.runtime.sessions.records().contains { $0.id == beforeBlock && $0.phase == "finished" }
+      && fixture.runtime.sessions.snapshot().active.flatMap { organizer.state.sessionTasks[$0.id] } == t1)
+    fixture.service.events.removeAll { $0.eventID == block.eventID }
     try fixture.runtime.commands.finish()
     try check("Day fixtures stay hidden", !fixture.window.window.isVisible && !NSApp.isActive)
 }
