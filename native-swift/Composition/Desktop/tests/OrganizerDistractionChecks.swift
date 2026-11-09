@@ -54,7 +54,7 @@ import ActivityDomain
     try check("Ajustes refuses an unknown name and keeps the list", settings.status.stringValue.contains("Candy Crush") && organizer.state.distractions == nil)
     settings.distractions.stringValue = "TikTok, Instagram, com.ejemplo.Juego"; settings.distractionsSave.performClick(nil)
     try check("Ajustes saves the edited list in the organizer state", organizer.state.distractions?.apps.map(\.name) == ["TikTok", "Instagram", "Juego"]
-        && settings.status.stringValue == "Distracciones: TikTok, Instagram, Juego.")
+        && settings.status.stringValue == "Distracciones: TikTok, Instagram, com.ejemplo.Juego.")
     settings.distractions.stringValue = DistractionList.standard.text; settings.distractionsSave.performClick(nil)
     try check("Back to the standard list it is kept as standard", organizer.state.distractions == nil)
     phoneUse = []
@@ -73,6 +73,8 @@ import ActivityDomain
     try check("The notch says «iPhone · Instagram · 2 min» over the running session, with «Permitir aquí»",
         shell.notchNotice?.text == "iPhone · Instagram · 2 min" && shell.notchNotice?.fold == "Permitir aquí"
         && shell.notchNotice?.overSession == true && watch.notice == shell.notchNotice?.text)
+    organizer.advanceCloseDay()
+    try check("The close-day timer never removes a distraction notice", shell.notchNotice?.text == "iPhone · Instagram · 2 min")
     shell.notchNotice?.onFold()
     try check("«Permitir aquí» allows Instagram for this session and saves it in the organizer state",
         shell.notchNotice == nil && organizer.state.distractionAllowed[sessionID ?? ""] == ["com.burbn.instagram"]

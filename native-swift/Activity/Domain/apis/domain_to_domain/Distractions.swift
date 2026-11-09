@@ -29,8 +29,11 @@ public struct DistractionList: Codable, Equatable, Sendable {
         DistractionApp(name: "Netflix", bundleIDs: ["com.netflix.Netflix"]),
     ])
 
-    /// Ajustes shows the list as names: «TikTok, Instagram, com.ejemplo.app».
-    public var text: String { apps.map(\.name).joined(separator: ", ") }
+    /// Ajustes shows the list as names, and apps outside the standard list as their bundle IDs (only those parse
+    /// back): «TikTok, Instagram, com.ejemplo.app».
+    public var text: String {
+        apps.map { app in Self.standard.apps.contains(app) ? app.name : app.bundleIDs.joined(separator: ", ") }.joined(separator: ", ")
+    }
 
     /// Ajustes: names from the standard list or bundle IDs, separated by commas or new lines. An unknown name is
     /// refused (only its bundle ID can be recognised on the Mac or the iPhone).

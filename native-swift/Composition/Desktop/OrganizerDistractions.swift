@@ -133,6 +133,8 @@ extension DesktopOrganizer {
                 return values
             }.value
             guard let self else { return }
+            // A new session or its alert came first: the old summary is not shown over it.
+            guard self.distractionWatch.watched == nil, self.distractionWatch.notice == nil else { self.distractionWatch.evaluated(); return }
             let report = DistractionReport(spans: session.worked, intervals: intervals, list: list, allowed: allowed)
             let minutes = Int((report.total / 60).rounded())
             guard minutes >= 1 else { self.distractionWatch.evaluated(); return }

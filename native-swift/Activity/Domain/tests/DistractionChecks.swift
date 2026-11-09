@@ -51,4 +51,6 @@ func distractionChecks(_ checks:Checks)throws{
         && DistractionListError(word:"Candy Crush").message.contains("bundle ID"))
     try checks.check("The list text round-trips",(try? DistractionList.parse(DistractionList.standard.text).get())==DistractionList.standard
         && (try? DistractionList.parse("").get())?.apps.isEmpty==true)
+    try checks.check("A custom app comes back as its bundle ID and parses again",(try? parsed.get())?.text=="TikTok, Instagram, com.ejemplo.Juego"
+        && (try? DistractionList.parse((try? parsed.get())?.text ?? "").get())==(try? parsed.get()))
 }
