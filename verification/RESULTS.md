@@ -6834,3 +6834,22 @@ Fallo: `CalendarLatencyChecks` «stopwatch has no quarter-second input/layout st
 - Pendiente fuera de alcance: `preparedEvent` se recalcula ~10 veces por clic de modo; el estado se escribe y relee en el hilo
   principal en cada clic; el dial espera a Metal con `waitUntilCompleted`.
 - Sin instalación, push ni escrituras en el estado real.
+
+## Arrastre y edición de bloques en el planificador — 09/11/2026
+
+Responsable: principal Claude Opus 5.5 (encargo de Ángel: «editar la duración del bloque va fatal»). Commit f6ad313 (rama motion-premium).
+- Causa medida (arnés con semana real: 80 bloques, 7500 usos de iPhone, 1440×900, servicio falso): cada evento de arrastre
+  recalculaba y redibujaba toda la rejilla y la capa de rayado; 120 eventos 560 ms (mover) y 580 ms (redimensionar).
+  Al soltar, el organizador renderizaba 2–3 veces (cambio del calendario + render explícito) antes y después de la escritura.
+- Arreglo: relayout solo cuando cambia la franja de 15 min; solo se actualizan las vistas cambiadas y se invalida su zona
+  (cajas, rellenos, rayado, sombra) más el fantasma; fines de día en caché y y() aritmética en días de 24 h sin cambio horario
+  (resto: componentes del calendario). Al soltar se dibuja antes de la escritura síncrona a Google y se agrupa en un render.
+- Después (mismo arnés): 120 eventos 10,7 ms (mover) y 9,6 ms (redimensionar); soltar 66 → 39–51 ms.
+- Prueba de presupuesto `plannerDragChecks` (OrganizerSwitchingChecks): 120 eventos < 150 ms (en suite: crear 7, mover 9,
+  redimensionar 11 ms), soltar < 100 ms (54 ms), y comprobación de que la nueva hora se escribe. El límite de soltar no
+  fallaba antes del arreglo (66 ms): solo guarda regresiones.
+- Sol r1 (gpt-6.1-sol): APPROVE sin hallazgos.
+- Puerta de entrega `check.sh`: deliveryReady true, 9229 checks, run 20261109-162718-584978-cab9a945; revisión
+  build/reviews/perf-drag-20261109.json con captura organizer/look/hoy.png inspeccionada.
+- Instalado con swap.py tras ⌘Q de Ángel: installedAt 20261109T164843Z-6c6c88d8, firma válida, state.json sin cambios.
+- Pendiente fuera de alcance: la escritura a Google sigue siendo síncrona en el hilo principal (~150 ms de red) tras dibujar.
