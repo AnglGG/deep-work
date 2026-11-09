@@ -6853,3 +6853,34 @@ Responsable: principal Claude Opus 5.5 (encargo de Ángel: «editar la duración
   build/reviews/perf-drag-20261109.json con captura organizer/look/hoy.png inspeccionada.
 - Instalado con swap.py tras ⌘Q de Ángel: installedAt 20261109T164843Z-6c6c88d8, firma válida, state.json sin cambios.
 - Pendiente fuera de alcance: la escritura a Google sigue siendo síncrona en el hilo principal (~150 ms de red) tras dibujar.
+
+## Distracciones en bloques profundos (Mac + iPhone) — 09/11/2026
+
+Responsable: principal Claude Opus 5.5; inicio 2026-11-09T19:38:31Z (baseline build/screen-time-baseline.json).
+Rama screen-time-distractions (base f6ad313), commits 71b6bda, 93e89e5, e0cad60, 657fe4b, 205751a, 7c5c839, 541d90b + docs.
+- Investigación (agent-reach; Exa web válido, X sin resultados útiles para este nicho): Rize (umbral del bloqueador,
+  «This is not a distraction» por sesión, revisión al terminar), RescueTime (resumen sin bloqueo), Opal (lista por sesión),
+  Apple Screen Time («Siempre permitidas»; crítica al «un minuto más» reflejo), Timing/Rize (desglose por app al pasar).
+- Hecho: aviso discreto en el notch sobre la sesión profunda tras 90 s de distracción trabajada (Mac o iPhone; pausas no
+  cuentan; nunca en superficial), «Permitir aquí» por bloque/sesión en organizer-state.json, resumen al terminar, apps por
+  bloque en el calendario con la distracción resaltada y «Lo hecho» en la tarjeta, lista editable en Ajustes.
+- Fallo encontrado en producción y corregido (7c5c839): IPhoneUsageReader cacheaba por tamaño+fecha, pero Biome preasigna
+  sus segmentos (512 KB) y escribe en el sitio por mmap: tamaño y fecha no cambian (fecha del segmento vivo: 8/11 17:47
+  con registros del 9/11 21:18). Deep Work abierto no veía usos nuevos del iPhone. Ahora hash del contenido; la prueba
+  nueva falla con el lector anterior (run 20261109-202956-764988-47a10b17) y pasa con el arreglo.
+- Retraso del iPhone: a las 20:35 el último intervalo sincronizado terminaba 20:18 (~17 min); a las 21:28, 21:18 (~10 min).
+  El primer muestreador (20:36–21:29) no sirve: usaba el lector con el fallo anterior. El segundo (lector corregido, desde
+  21:30) no registró llegadas nuevas hasta el cierre de esta entrada. Conclusión: el aviso del iPhone llega minutos tarde
+  (dice «hace N min» desde 3 min); no se promete tiempo real. Mac: ≤30 s (confirmación del registro) + tick de 15 s.
+- Presupuestos: lectura sin cambios de 3 segmentos de 512 KB < 20 ms (medido 2 ms); iPhone leído como mucho 1/min en sesión.
+- Pruebas: `check.sh --since build/screen-time-baseline.json --quick` verde, 2043 checks, 6 min 44 s
+  (run 20261109-203106-632194-c3830c47); tras Sol, swift-activity-domain 61 + swift-desktop 1123 verdes
+  (run 20261109-203905-476353-2ca096be). Repeticiones: swift-desktop 3 veces por fallos propios de la prueba (clave de
+  sesión con 0 s, conteo de lecturas) y una por nuevas comprobaciones.
+- Intermitentes abiertos, causa no demostrada (carga 12–14): swift-shell «Same notch destination never restarts a live
+  animation» falló 2 veces aquí y en la base 93e89e5; con carga 7 pasó (360 checks). Planner «week of 126 items under 16 ms»
+  21,4 ms una vez; repetido 12,7 ms.
+- Sol (gpt-6.1-sol, codex-founders): r1 CHANGES (S1 cierre del día borraba el aviso, S2 apps propias no reeditables,
+  S3 resumen tardío sobre nueva sesión) → corregidos en 541d90b; r2 APPROVE. Uso no expuesto.
+- Límites: solo apps (las webs del navegador del Mac no se ven: no se guardan URLs). Compilación y pruebas en el Mac:
+  producto AppKit, no ejecutable en el HP. Sin instalación, push ni escrituras en state.json.
