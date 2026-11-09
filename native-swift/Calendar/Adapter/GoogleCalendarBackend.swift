@@ -129,6 +129,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         var body: [String: Any] = ["summary": value.title, "description": value.notes,
             "start": time(value.start), "end": time(value.end)]
         if !value.url.isEmpty { body["extendedProperties"] = ["private": ["deepworkURL": value.url]] }
+        else if expected?.url.isEmpty == false { body["extendedProperties"] = ["private": ["deepworkURL": NSNull()]] }
         if !value.colorID.isEmpty { body["colorId"] = value.colorID } else if expected?.colorID.isEmpty == false { body["colorId"] = NSNull() }
         if !value.attendees.isEmpty || expected?.attendees.isEmpty == false {
             body["attendees"] = value.attendees.map { guest -> [String: Any] in
@@ -156,12 +157,27 @@ final class GoogleCalendarBackend: CalendarBackend {
         ["useDefault": false, "overrides": minutes.map { [["method": "popup", "minutes": $0]] } ?? [] as [Any]]
     }
 
+    /// A single event given a rule becomes a series; one occurrence keeps its series' rule. Another calendar
+    /// moves the event there (Google `move`) after the conditional patch; a lone occurrence cannot move.
     func save(_ value: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
-        var body = self.body(value, replacing: expected, rule: expected == nil && !value.recurrence.isEmpty ? value.recurrence : nil)
+        let startsSeries = expected?.recurrent != true && !value.recurrence.isEmpty
+        let moves = expected.map { $0.calendarID != value.calendarID } ?? false
+        if moves, expected?.recurrent == true {
+            throw CalendarFailure.invalid("Una sola repetición no cambia de calendario: elige «Todos» o «Este y los siguientes».")
+        }
+        var body = self.body(value, replacing: expected, rule: startsSeries ? value.recurrence : nil)
         let query = self.query(value, replacing: expected)
-        let json: [String: Any]
+        var json: [String: Any]
         if let expected {
             json = try write("PATCH", "/calendars/\(escape(expected.calendarID))/events/\(escape(expected.eventID))", body, etag: etags[expected.eventID], query: query)
+            if startsSeries { windows[expected.calendarID] = nil }
+            if moves {
+                do { json = try move(expected.eventID, from: expected.calendarID, to: value.calendarID) } catch {
+                    if let patched = snapshot(json, calendarID: expected.calendarID) { store(patched, etag: json["etag"] as? String) }
+                    throw error
+                }
+                windows[expected.calendarID]?.events.removeAll { $0.eventID == expected.eventID }
+            }
         } else {
             let key = [value.calendarID, value.url.isEmpty ? value.title + "|" + value.start + "|" + value.end : value.url].joined(separator: "|")
             let id = pendingInserts[key] ?? makeID(); pendingInserts[key] = id
@@ -173,12 +189,15 @@ final class GoogleCalendarBackend: CalendarBackend {
             }
             pendingInserts[key] = nil
         }
-        guard var event = snapshot(json, calendarID: expected?.calendarID ?? value.calendarID) else {
+        guard var event = snapshot(json, calendarID: value.calendarID) else {
             throw CalendarFailure.unavailable("Google devolvió un evento no válido.")
         }
         if event.recurrence.isEmpty, let rules = seriesRules[event.seriesID] { event.recurrence = rules }
         store(event, etag: json["etag"] as? String)
         return event
+    }
+    func move(_ eventID: String, from calendarID: String, to destination: String) throws -> [String: Any] {
+        try write("POST", "/calendars/\(escape(calendarID))/events/\(escape(eventID))/move", nil, etag: nil, query: ["destination": destination])
     }
     /// A retry after a lost response sends the same client id; 409 means it already exists,
     /// unless it was deleted meanwhile (Google keeps deleted ids), which is a conflict.
@@ -208,7 +227,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         let path = "/calendars/\(escape(occurrence.calendarID))/events/\(escape(occurrence.seriesID))"
         return (try get(path, [:]), path)
     }
-    /// The series' rule ending just before `occurrence` (UNTIL in UTC; COUNT dropped).
+    /// The series' rule ending just before `occurrence` (UNTIL in UTC; COUNT dropped, UNTIL bounds it).
     static func cut(_ rules: [String], before start: Date) -> [String] {
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC"); formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
@@ -219,12 +238,28 @@ final class GoogleCalendarBackend: CalendarBackend {
             return "RRULE:" + (parts + ["UNTIL=" + until]).joined(separator: ";")
         }
     }
-    /// A rule from this occurrence on: COUNT no longer counts from here, so it is dropped (UNTIL stays).
-    static func following(_ rules: [String]) -> [String] {
+    /// A rule from this occurrence on: COUNT becomes what is left after `before` occurrences (UNTIL stays).
+    static func following(_ rules: [String], before: Int) -> [String] {
         rules.map { line in
             guard line.hasPrefix("RRULE:") else { return line }
-            return "RRULE:" + line.dropFirst(6).split(separator: ";").filter { !$0.hasPrefix("COUNT=") }.joined(separator: ";")
+            return "RRULE:" + line.dropFirst(6).split(separator: ";").map { part in
+                guard part.hasPrefix("COUNT="), let count = Int(part.dropFirst(6)) else { return String(part) }
+                return "COUNT=\(max(1, count - before))"
+            }.joined(separator: ";")
         }
+    }
+    /// Occurrences of the series that started before `start` (cancelled ones count: COUNT includes them).
+    func occurrences(of occurrence: CalendarEvent, before start: Date) throws -> Int {
+        var count = 0, page: String?
+        repeat {
+            let json = try get("/calendars/\(escape(occurrence.calendarID))/events/\(escape(occurrence.seriesID))/instances",
+                ["showDeleted": "true", "maxResults": "2500", "fields": "items(originalStartTime,start),nextPageToken", "pageToken": page])
+            count += (json["items"] as? [[String: Any]] ?? []).filter { item in
+                (date(item["originalStartTime"] as? [String: Any] ?? item["start"] as? [String: Any] ?? [:])).map { $0 < start } ?? false
+            }.count
+            page = json["nextPageToken"] as? String
+        } while page != nil
+        return count
     }
     func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
         guard scope != .this else { return try save(fields, replacing: occurrence) }
@@ -236,23 +271,42 @@ final class GoogleCalendarBackend: CalendarBackend {
               let newStart = CalendarDates.parse(fields.start), let newEnd = CalendarDates.parse(fields.end) else {
             throw CalendarFailure.invalid("Intervalo no válido.")
         }
+        // «No se repite» on a series removes its rule; the same rule (or none read) keeps it.
+        let removed = fields.recurrence.isEmpty && !occurrence.recurrence.isEmpty
+        let unchanged = fields.recurrence == occurrence.recurrence
         switch scope {
         case .all:
             guard let masterStart = date(json["start"] as? [String: Any] ?? [:]) else { throw CalendarFailure.unavailable("Google devolvió una serie no válida.") }
             var whole = fields
-            let shifted = masterStart.addingTimeInterval(newStart.timeIntervalSince(CalendarDates.parse(occurrence.start) ?? oldStart))
-            whole.start = CalendarDates.text(shifted); whole.end = CalendarDates.text(shifted.addingTimeInterval(newEnd.timeIntervalSince(newStart)))
-            let sent = try write("PATCH", path, body(whole, replacing: occurrence, rule: fields.recurrence.isEmpty ? rules : fields.recurrence),
+            // Without a rule the series becomes the one event being edited, at its times.
+            if !removed {
+                let shifted = masterStart.addingTimeInterval(newStart.timeIntervalSince(CalendarDates.parse(occurrence.start) ?? oldStart))
+                whole.start = CalendarDates.text(shifted); whole.end = CalendarDates.text(shifted.addingTimeInterval(newEnd.timeIntervalSince(newStart)))
+            }
+            var sent = try write("PATCH", path, body(whole, replacing: occurrence, rule: removed ? [] : unchanged || fields.recurrence.isEmpty ? rules : fields.recurrence),
                                  etag: json["etag"] as? String, query: query(whole, replacing: occurrence))
-            guard let event = snapshot(sent, calendarID: calendarID) else { throw CalendarFailure.unavailable("Google devolvió un evento no válido.") }
+            if fields.calendarID != calendarID {
+                sent = try move(occurrence.seriesID, from: calendarID, to: fields.calendarID); windows[fields.calendarID] = nil
+            }
+            guard let event = snapshot(sent, calendarID: fields.calendarID) else { throw CalendarFailure.unavailable("Google devolvió un evento no válido.") }
             return event
         default:
-            _ = try write("PATCH", path, ["recurrence": Self.cut(rules, before: oldStart)], etag: json["etag"] as? String)
-            var next = fields; next.eventID = ""; next.seriesID = ""; next.originalStart = ""
-            next.recurrence = fields.recurrence.isEmpty || fields.recurrence == occurrence.recurrence ? Self.following(rules) : fields.recurrence
+            // The continuation is inserted first and the original cut after, so a failure never loses occurrences:
+            // a failed insert changes nothing, a failed cut removes the continuation again.
+            var next = fields; next.eventID = ""; next.seriesID = ""; next.originalStart = ""; next.recurrent = false
+            if removed { next.recurrence = [] } else if unchanged || fields.recurrence.isEmpty {
+                let counted = rules.contains { $0.hasPrefix("RRULE:") && $0.contains("COUNT=") }
+                next.recurrence = try Self.following(rules, before: counted ? occurrences(of: occurrence, before: oldStart) : 0)
+            }
             next.meetURL = ""; next.addMeet = !occurrence.meetURL.isEmpty || fields.addMeet
             next.attendees = fields.attendees.filter { !$0.isSelf }
-            return try save(next, replacing: nil)
+            let continuation = try save(next, replacing: nil), cut = Self.cut(rules, before: oldStart)
+            do { _ = try write("PATCH", path, ["recurrence": cut], etag: json["etag"] as? String) } catch {
+                // A lost answer may hide a cut that did apply; only an uncut series gets the continuation removed.
+                if (try? get(path, [:]))?["recurrence"] as? [String] == cut { return continuation }
+                try? delete(continuation); throw error
+            }
+            return continuation
         }
     }
     func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws {

@@ -70,7 +70,9 @@ extension CalendarController {
             }
             guard !expected.recurrent || service.editsOccurrences else { throw CalendarFailure.invalid("Los cambios de serie se hacen en Calendario de macOS.") }
             let saved = try service.save(fields, replacing: expected)
-            undoReceipt = CalendarUndo(before: expected, after: saved); conflict = nil; refreshSchedule(); return saved
+            // An event that became a series has no undo, like any series change.
+            undoReceipt = saved.recurrent && !expected.recurrent ? nil : CalendarUndo(before: expected, after: saved)
+            conflict = nil; refreshSchedule(); return saved
         } catch let error as CalendarFailure {
             if case .conflict = error { conflict = CalendarEditConflict(message: error.localizedDescription, expected: expected, fields: fields, deleting: false) }
             throw error

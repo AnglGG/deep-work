@@ -13,12 +13,13 @@ final class FakeGoogle:GoogleTransport{
     var events:[String:[String:Any]]=[:],requests:[URLRequest]=[],deleted:Set<String>=[],tokenError=false,failNextInsert=false,deleteLostInsert=false,dropInserts=0
     /// Series' first events: read by id, never listed (`singleEvents=true` lists only the occurrences).
     var masters:Set<String>=[]
+    var calendarItems:[[String:Any]]=[["id":"cal","summary":"Deep Work pruebas","accessRole":"owner","primary":true]],failPatches=0
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
     func send(_ request:URLRequest)throws->GoogleResponse{
         requests.append(request)
         let url=request.url!,path=url.path,method=request.httpMethod ?? "GET"
         if url.host=="oauth2.googleapis.com"{return tokenError ? reply(400,["error":"invalid_grant"]):reply(200,["access_token":"token","expires_in":3600])}
-        if path.hasSuffix("/users/me/calendarList"){return reply(200,["items":[["id":"cal","summary":"Deep Work pruebas","accessRole":"owner","primary":true]]])}
+        if path.hasSuffix("/users/me/calendarList"){return reply(200,["items":calendarItems])}
         let body=request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]
         let parts=path.components(separatedBy:"/events"),id=parts.count>1 ? String(parts[1].dropFirst()):""
         switch(method,id.isEmpty){
@@ -26,6 +27,12 @@ final class FakeGoogle:GoogleTransport{
             let query=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
             if query.contains(where:{$0.name=="updatedMin"}){return reply(200,["items":events.isEmpty ? []:[["id":"x"]]])}
             return reply(200,["items":events.filter{!masters.contains($0.key)}.map(\.value)])
+        case("GET",false) where id.hasSuffix("/instances"):
+            let series=String(id.dropLast(10));return reply(200,["items":events.values.filter{$0["recurringEventId"] as? String==series}])
+        case("POST",false) where id.hasSuffix("/move"):
+            let moved=String(id.dropLast(5))
+            guard var current=events[moved],let destination=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name=="destination"})?.value else{return reply(404,[:])}
+            current["calendar"]=destination;return reply(200,store(moved,current))
         case("GET",false):
             if deleted.contains(id){return reply(200,["id":id,"status":"cancelled"])}
             return events[id].map{reply(200,$0)} ?? reply(404,[:])
@@ -38,6 +45,7 @@ final class FakeGoogle:GoogleTransport{
             return reply(200,store(new,body))
         case("PATCH",_),("DELETE",_):
             guard let current=events[id] else{return reply(410,[:])}
+            if method=="PATCH",failPatches>0{failPatches-=1;return reply(503,[:])}
             if request.value(forHTTPHeaderField:"If-Match") != current["etag"] as? String{return reply(412,[:])}
             if method=="DELETE"{events[id]=nil;deleted.insert(id);return GoogleResponse(status:204,body:Data())}
             var merged=current;body.forEach{merged[$0.key]=$0.value};return reply(200,store(id,merged))

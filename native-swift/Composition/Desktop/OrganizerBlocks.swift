@@ -150,7 +150,7 @@ extension DesktopOrganizer {
             do {
                 try runtime.calendar.update(event, to: changed, scope: scope)
                 closeEditor(); render()
-                if scope == .this { shell?.offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
+                if scope == .this, runtime.calendar.canUndo { shell?.offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
                 else { shell?.notify("Serie guardada en Google Calendar.") }
             } catch { shell?.notify(error.localizedDescription) }
         }

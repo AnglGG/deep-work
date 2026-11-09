@@ -48,6 +48,9 @@ public final class PlannerBlockEditor: NSView {
     let sheet = BlockSheet()
     let title = NSTextField()
     let date = BlockInput("", label: "Fecha"), start = BlockInput("", centered: true, label: "Empieza"), end = BlockInput("", centered: true, label: "Termina")
+    /// The end's own date, on a second «Cuándo» line, for a timed event that ends on another day.
+    let endDate = BlockInput("", label: "Fecha de fin")
+    var spansDays = false
     lazy var allDay = BlockButton("Todo el día", style: .check(false)) { [weak self] in self?.toggleAllDay() }
     lazy var repeats = BlockButton("", style: .field, label: "Repetición") { [weak self] in self?.toggleRepeatMenu() }
     lazy var calendarButton = BlockButton("", style: .field, label: "Calendario") { [weak self] in self?.chooseCalendar() }
@@ -73,12 +76,14 @@ public final class PlannerBlockEditor: NSView {
         title.isBordered = false; title.drawsBackground = false; title.focusRingType = .none
         title.font = NSFont.systemFont(ofSize: 20, weight: .semibold); title.textColor = Theme.text
         title.cell?.isScrollable = true; title.cell?.wraps = false; title.setAccessibilityLabel("Título")
-        for view in [title, date, start, end, allDay, repeats, calendarButton, meet, guestInput, changeTask, removeTask, notesScroll, cancel, save] as [NSView] {
+        for view in [title, date, start, end, endDate, allDay, repeats, calendarButton, meet, guestInput, changeTask, removeTask, notesScroll, cancel, save] as [NSView] {
             sheet.addSubview(view)
         }
         date.text = Self.dateText(draft.start, calendar)
         start.text = PlannerText.clock(draft.start, calendar); end.text = PlannerText.clock(draft.end, calendar)
-        for field in [date, start, end] { field.onChange = { [weak self] _ in self?.readWhen(); self?.sheet.needsDisplay = true } }
+        spansDays = !draft.allDay && calendar.startOfDay(for: draft.end.addingTimeInterval(-1)) != calendar.startOfDay(for: draft.start)
+        endDate.text = Self.dateText(draft.end, calendar)
+        for field in [date, start, end, endDate] { field.onChange = { [weak self] _ in self?.readWhen(); self?.sheet.needsDisplay = true } }
         guestInput.onEnter = { [weak self] in self?.addGuest() }
         repeats.chevron = true; calendarButton.chevron = true
         meet.leading = (.video, Theme.meet); save.trailing = "⌘↵"
@@ -148,13 +153,19 @@ public final class PlannerBlockEditor: NSView {
         guard let from = Self.parseClock(start.text) else { start.invalid = true; return false }
         guard let to = Self.parseClock(end.text) else { end.invalid = true; return false }
         let begin = calendar.date(bySettingHour: from.0, minute: from.1, second: 0, of: day)!
+        if spansDays {
+            guard let last = Self.parseDate(endDate.text, calendar, near: draft.end) else { endDate.invalid = true; return false }
+            let finish = to.0 == 24 ? calendar.date(byAdding: .day, value: 1, to: last)! : calendar.date(bySettingHour: to.0, minute: to.1, second: 0, of: last)!
+            guard finish > begin else { end.invalid = true; return false }
+            draft.start = begin; draft.end = finish; return true
+        }
         var finish = to.0 == 24 ? calendar.date(byAdding: .day, value: 1, to: day)! : calendar.date(bySettingHour: to.0, minute: to.1, second: 0, of: day)!
         if finish <= begin { finish = calendar.date(byAdding: .day, value: 1, to: finish)! }
         draft.start = begin; draft.end = finish
         return true
     }
     func toggleAllDay() {
-        readWhen(); draft.allDay.toggle()
+        readWhen(); draft.allDay.toggle(); spansDays = false
         if draft.allDay {
             let day = calendar.startOfDay(for: draft.start); draft.start = day; draft.end = calendar.date(byAdding: .day, value: 1, to: day)!
         } else {
@@ -251,10 +262,12 @@ public final class PlannerBlockEditor: NSView {
     // MARK: Layout
 
     /// Row tops in the sheet, from the mockup: rows 40 apart, the colour row with its caption, guests and task as they exist.
-    struct Rows { var when: CGFloat = 74.5, repeats: CGFloat = 114.5, calendar: CGFloat = 154.5, color: CGFloat = 194.5, caption: CGFloat = 219
+    struct Rows { var when: CGFloat = 74.5, whenEnd: CGFloat = 0, repeats: CGFloat = 114.5, calendar: CGFloat = 154.5, color: CGFloat = 194.5, caption: CGFloat = 219
         var meet: CGFloat = 243.5, guests: CGFloat = 283, guestList: CGFloat = 0, task: CGFloat = 0, notes: CGFloat = 0, footer: CGFloat = 0 }
     var rows: Rows {
         var rows = Rows()
+        rows.whenEnd = rows.when + 40
+        if spansDays && !draft.allDay { for row in [\Rows.repeats, \.calendar, \.color, \.caption, \.meet, \.guests] { rows[keyPath: row] += 40 } }
         rows.guestList = rows.guests + 28 + 6
         let afterGuests = rows.guestList + CGFloat(draft.guests.count) * 30 + (draft.guests.isEmpty ? 0 : 5)
         rows.task = afterGuests + 5
@@ -274,6 +287,7 @@ public final class PlannerBlockEditor: NSView {
         }
         allDay.style = .check(draft.allDay)
         for field in [start, end] { field.isHidden = draft.allDay }
+        endDate.isHidden = draft.allDay || !spansDays
         if !draft.meetURL.isEmpty { meet.title = "Quitar Google Meet" }
         else { meet.title = draft.addMeet ? "Google Meet · se crea al guardar" : "Añadir Google Meet" }
         guestRemovers.forEach { $0.removeFromSuperview() }
@@ -296,6 +310,10 @@ public final class PlannerBlockEditor: NSView {
         date.frame = NSRect(x: x, y: rows.when, width: dateWidth, height: 28)
         start.frame = NSRect(x: date.frame.maxX + 12.5, y: rows.when, width: 56, height: 28)
         end.frame = NSRect(x: start.frame.maxX + 31.5, y: rows.when, width: 56, height: 28)
+        if spansDays {
+            endDate.frame = NSRect(x: x, y: rows.whenEnd, width: max(123, PlannerText.width(endDate.text, NSFont.systemFont(ofSize: 13)) + 22), height: 28)
+            end.frame = NSRect(x: endDate.frame.maxX + 12.5, y: rows.whenEnd, width: 56, height: 28)
+        }
         allDay.frame = NSRect(x: right - allDay.fittingWidth, y: rows.when, width: allDay.fittingWidth, height: 28)
         repeats.frame = NSRect(x: x, y: rows.repeats, width: min(right - x, repeats.fittingWidth + 4), height: 28)
         calendarButton.frame = NSRect(x: x, y: rows.calendar, width: calendarButton.fittingWidth + 8, height: 28)
@@ -343,7 +361,7 @@ final class BlockSheet: NSView {
         if !draft.allDay {
             BlockText.draw("–", at: NSPoint(x: editor.start.frame.maxX + 12, y: rows.when + 6), font: Self.body, color: Theme.text2)
             let minutes = Int(draft.end.timeIntervalSince(draft.start) / 60)
-            if minutes > 0 { BlockText.draw(PlannerText.duration(minutes), at: NSPoint(x: editor.end.frame.maxX + 13, y: rows.when + 6), font: Self.label, color: Theme.text2) }
+            if minutes > 0 { BlockText.draw(PlannerText.duration(minutes), at: NSPoint(x: editor.end.frame.maxX + 13, y: editor.end.frame.minY + 6), font: Self.label, color: Theme.text2) }
         }
         if let choice = draft.calendar {
             BlockText.draw(choice.source, at: NSPoint(x: editor.calendarButton.frame.maxX + 12, y: rows.calendar + 6), font: Self.body, color: Theme.text2)

@@ -66,6 +66,16 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("No se repite clears the rule",editor.draft.recurrence.isEmpty)
     try checks.check("esc closes the editor",editor.handleKey(key(53,window:editorWindow)) && cancelled==1)
     try checks.check("⌘↵ saves",editor.handleKey(key(36,flags:.command,window:editorWindow)) && saved.count==2)
+    let congress=PlannerBlockDraft(id:"ev2",title:"Congreso",start:saturday,end:saturday.addingTimeInterval(26*3600),calendarID:"personal",calendars:calendars)
+    let long=PlannerBlockEditor(congress,calendar:utc);long.frame=NSRect(x:0,y:0,width:1440,height:848)
+    var kept:[PlannerBlockDraft]=[];long.onSave={kept.append($0)}
+    let longWindow=host(long)
+    long.title.stringValue="Congreso anual";long.save.performClick(nil)
+    try checks.check("a timed event over two days keeps its end when only the title changes",kept.last?.end==congress.end && kept.last?.start==saturday && !long.endDate.isHidden
+        && long.end.frame.minY>long.start.frame.minY && long.repeats.frame.minY>long.end.frame.maxY)
+    long.endDate.text=PlannerBlockEditor.dateText(saturday.addingTimeInterval(2*86400),utc);long.end.text="09:00";long.save.performClick(nil)
+    try checks.check("…and its end date is edited apart from the start",kept.count==2 && kept.last?.start==saturday && kept.last?.end==saturday.addingTimeInterval(47*3600))
+    try snapshot(long,root.appendingPathComponent("light-block-editor-days.png"));_ = longWindow
     try checks.check("editor controls named for VoiceOver",[editor.title,editor.repeats,editor.calendarButton,editor.meet,editor.save,editor.cancel].allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty} &&
         editor.swatches.allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty})
 
