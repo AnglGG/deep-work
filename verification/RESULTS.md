@@ -6894,3 +6894,9 @@ Rama screen-time-distractions (base f6ad313), commits 71b6bda, 93e89e5, e0cad60,
 - Soltar un bloque redimensionado (presupuesto 100 ms): 104 ms una vez con carga 22 (run 20261109-204335-478711-3e0fb1f8).
   A/B misma sesión: base f6ad313 44 ms (carga 6–9), rama 56 ms (carga 14–17); en otras pasadas de la rama 56–92 ms.
   No descartado que «Lo hecho» por bloque añada unos ms; queda abierto como intermitente bajo carga.
+- Retraso del iPhone medido con el lector corregido (muestreo cada 30 s, 21:30–22:30): un lote llegó a las 22:20:32 con 6
+  intervalos; el más reciente terminaba 22:15:59 (4,5 min) y el más antiguo ~59 min antes. Screen Time sincroniza a
+  lotes: el aviso del iPhone llega entre ~5 min y ~1 h tarde; no es tiempo real (por eso «hace N min»).
+- Puerta de entrega final `check.sh --review build/reviews/screen-time-distractions-2.json`: deliveryReady true
+  (run 20261109-212245-941155-ee9ca5d2; ejecutó unit 243 y swift-session-features 463 —el dial pasó—, reutilizó el resto).
+  Fin 2026-11-09T21:25Z; duración total ~1 h 47 min (implementación y pruebas solapadas, no sumables).
