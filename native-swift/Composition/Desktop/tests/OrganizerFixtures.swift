@@ -179,8 +179,9 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
         clock.now = saved
     }
 
-    func render(_ size: NSSize, dark: Bool, to url: URL) throws {
-        app.shell.chooseAppearance(dark ? .dark : .light)
+    /// The organizer is always light; offscreen renders draw the window buttons the title bar would show.
+    func render(_ size: NSSize, to url: URL) throws {
+        organizer.screen.drawsWindowButtons = true
         app.shell.navigate(.calendar)
         app.shell.view.frame.size = size
         app.shell.view.layoutSubtreeIfNeeded()

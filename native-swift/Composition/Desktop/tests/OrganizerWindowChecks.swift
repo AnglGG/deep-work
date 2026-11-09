@@ -30,14 +30,14 @@ import TasksDomain
     try check("Task block names its origin and project", planned?.source == "Todoist" && planned?.project == "Universidad")
     try check("Foreign event is grey and read-only with its account", items.contains { $0.kind == .event && $0.title == "Reunión de equipo" && !$0.editable && $0.account == "CutMax" })
     try check("Own Deep Work block without a task is an editable block", items.contains { $0.kind == .block && $0.title == "Escribir memoria" && $0.editable && $0.taskID == nil })
-    let routines = items.filter { $0.kind == .routine }
+    let routines = items.filter { $0.kind == .routine && fixture.organizer.calendar.isDate($0.start, inSameDayAs: fixture.today) }
     try check("Routines come from RoutinesDomain with done state and streak", routines.count == 2
         && routines.contains { $0.title == "Caminar" && $0.done && $0.streak == 2 } && routines.contains { $0.title == "Leer" && !$0.done })
     let column = fixture.organizer.screen.column
     try check("Column lists the origin's tasks with overdue in Hoy · «Atrasadas»", column.items.count == 5
-        && column.listing.sections.first?.title == "Atrasadas" && column.listing.sections.first?.items.map(\.title) == ["Revisar presupuesto"])
-    try check("Day capacity counts today's estimates against free time", column.capacity?.committedMinutes == 180 && (column.capacity?.freeMinutes ?? 0) > 0)
-    let detail = fixture.organizer.screen.detail.stringValue
+        && (column.listing.sections.first?.title ?? "").hasPrefix("Atrasadas") && column.listing.sections.first?.items.map(\.title) == ["Revisar presupuesto"])
+    try check("Day capacity counts today's estimates against free time", column.context.capacities[.today]?.committedMinutes == 180 && (column.context.capacities[.today]?.freeMinutes ?? 0) > 0)
+    let detail = fixture.organizer.screen.detail
     try check("«Al día» status with detail per origin and Notion off", fixture.organizer.screen.status.title == "Al día"
         && detail.contains("Todoist: al día") && detail.contains("Notion: sin configurar") && detail.contains("Google Calendar:"))
     fixture.organizer.mode = .week; fixture.organizer.render()
@@ -46,19 +46,21 @@ import TasksDomain
         $0.week.deepPlanned == 180 && $0.week.deepReal == 65 && $0.week.iPhone == 10 && $0.week.routinesDone >= 1
             && $0.week.projects.first?.name == "Universidad"
     } ?? false)
-    fixture.organizer.mode = .day; fixture.organizer.render()
+    fixture.organizer.mode = .threeDays; fixture.organizer.render()
+    try check("The bar names the visible range and «3 días» is the default view", fixture.organizer.screen.segments.mode == .threeDays
+        && fixture.organizer.screen.title.text == fixture.organizer.screen.planner.rangeTitle && !fixture.organizer.screen.planner.showsToolbar)
 
     fixture.organizer.screen.detailOpen = true
-    for dark in [false, true] {
-        for (name, size) in [("normal", NSSize(width: 1180, height: 760)), ("compact", NSSize(width: 820, height: 560))] {
-            let url = root.appendingPathComponent("organizer-\(name)-\(dark ? "dark" : "light").png")
-            try fixture.render(size, dark: dark, to: url)
-            let screen = fixture.organizer.screen
-            try check("Organizer \(name) \(dark ? "dark" : "light") lays out column, planner and bar inside the window",
-                screen.column.frame.maxX < screen.planner.frame.minX && screen.planner.frame.maxX <= screen.bounds.width
-                && screen.talk.frame.minY >= screen.chrome.header && screen.column.frame.maxY <= screen.bounds.height - screen.chrome.footer
-                && FileManager.default.fileExists(atPath: url.path))
-        }
+    for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
+        let url = root.appendingPathComponent("organizer-\(name).png")
+        try fixture.render(size, to: url)
+        let screen = fixture.organizer.screen
+        let bar = [screen.today, screen.previous, screen.next, screen.segments, screen.status, screen.search, screen.talk] as [NSView]
+        try check("Organizer \(name) lays out the 52 px bar, the 320 px column and the planner inside the window",
+            screen.column.frame.width == 320 && screen.column.frame.maxX <= screen.planner.frame.minX && screen.planner.frame.maxX <= screen.bounds.width
+            && bar.allSatisfy { !$0.isHidden && $0.frame.minY >= 0 && $0.frame.maxY <= 52 && $0.frame.maxX <= screen.bounds.width }
+            && screen.title.frame.maxX <= screen.segments.frame.minX && screen.column.frame.minY == 53
+            && FileManager.default.fileExists(atPath: url.path))
     }
     fixture.organizer.screen.detailOpen = false
     try check("Organizer fixture stays hidden", !fixture.window.window.isVisible && !NSApp.isActive)

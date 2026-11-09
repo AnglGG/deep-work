@@ -56,7 +56,8 @@ import Progress
             screen.overlay = calendar
             screen.overlayVisible = { [weak calendar] in calendar?.isEditing ?? false }
             calendarContent = ShellContent(view: screen, refresh: { [weak organizer] in organizer?.render() },
-                appearance: { [weak screen, weak calendar] in screen?.setDark($0); calendar?.setDark($0) },
+                // Always light: the organizer's approved design has no dark variant.
+                appearance: { [weak calendar] _ in calendar?.setDark(false) },
                 pulse: { [weak screen] in screen?.refreshOverlay() },
                 needsPulse: { [weak screen, weak calendar] in (calendar?.isEditing ?? false) || screen?.overlay?.isHidden == false })
         } else {
@@ -92,8 +93,9 @@ import Progress
         openCalendarSettings = { [weak shell] in shell?.showCalendarSettings() }
         notices.host = shell
         organizer?.shell = shell; organizer?.session = session
-        organizer?.onPreparationChange = { [weak self] in self?.refreshCalendar() }
         if let organizer {
+            // One screen and one AI: the organizer is the window; the notch keeps the timer.
+            shell.singleScreen = true
             shell.settingsTitle = "Ajustes…"
             shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
         }

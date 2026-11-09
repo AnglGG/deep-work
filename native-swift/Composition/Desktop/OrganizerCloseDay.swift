@@ -114,7 +114,6 @@ extension DesktopOrganizer {
 
     /// A session linked to a task ended: offer to mark the task done in its origin (the write has its own undo).
     func sessionChanged() {
-        consumePendingStart()
         let active = runtime.sessions.snapshot().active
         if let watched = watchedSession, active?.id != watched || active?.phase == "finished" {
             let finished = active?.id == watched && active?.phase == "finished"

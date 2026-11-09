@@ -30,6 +30,8 @@ public enum DesktopProduction {
         let application = try DesktopApplication(runtime: runtime, clock: clock, engine: engine,
             factories: factories, exportDestination: export, importFiles: { picker.choose(completion: $0) },
             organizer: organizer.services)
+        // One screen and one AI: the notch keeps Pausar, Descanso and Terminar, without the sound row.
+        if application.organizer != nil { notch?.view.state.soundControls = false }
         application.shell.notchEnabled = { preferences.notchEnabled }
         application.shell.toggleNotch = { notch?.setEnabled(!preferences.notchEnabled) }
         let launch = DesktopLaunch(application: application, presentationAllowed: true, defaults: defaults)

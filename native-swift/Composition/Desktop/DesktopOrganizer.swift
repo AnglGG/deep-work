@@ -39,7 +39,12 @@ struct OrganizerState: Codable, Equatable {
     let now: () -> Date
     weak var shell: ShellHost?
     weak var session: SessionScreen?
-    var mode: PlannerMode = .day
+    /// «3 días» by default (Main); the AI shows one day while it is open.
+    var mode: PlannerMode = .threeDays
+    /// The range shown before the AI took the planner to one day; restored when it hides.
+    var rangeBeforeAI: (PlannerMode, Date)?
+    /// Tasks whose risk notice was answered with «Ignorar» (until the app restarts).
+    var riskIgnored: Set<String> = []
     var anchor: Date
     var state = OrganizerState()
     private(set) var usage: [UsageInterval] = []
@@ -75,10 +80,6 @@ struct OrganizerState: Codable, Equatable {
     var mcpProblem: String?
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
-    /// What ⌥+▶ prepared in the session panel; the next start consumes it (task link and the block's plan).
-    var pendingStart: OrganizerPendingStart?
-    /// Re-applies the session panel's preparation (the app's calendar refresh), after `pendingStart` changes.
-    var onPreparationChange: () -> Void = {}
     /// The organizer state file has been read: nothing writes it before (it would overwrite the saved links).
     private(set) var stateLoaded = false
     private var timer: Timer?
@@ -87,15 +88,15 @@ struct OrganizerState: Codable, Equatable {
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
     var calendar: Calendar { services.calendar }
 
-    init(services: OrganizerServices, runtime: NativeRuntime, now: @escaping () -> Date, dark: Bool = false) {
+    init(services: OrganizerServices, runtime: NativeRuntime, now: @escaping () -> Date) {
         self.services = services; self.runtime = runtime; self.now = now
         anchor = now()
         let engine = TaskSyncEngine(store: TaskStore(directory: services.directory), sources: services.sources, now: now, calendar: services.calendar)
         tasks = OrganizerTasks(engine: engine)
         routines = RoutineStore(directory: services.directory, calendar: services.calendar)
-        let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 300, height: 600), today: anchor, calendar: services.calendar, dark: dark)
-        let planner = PlannerView(state: PlannerState(mode: .day, anchor: anchor, now: anchor, calendar: services.calendar), dark: dark)
-        screen = OrganizerScreen(column: column, planner: planner, dark: dark)
+        let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: OrganizerScreen.columnWidth, height: 600), today: anchor, calendar: services.calendar)
+        let planner = PlannerView(state: PlannerState(mode: .threeDays, anchor: anchor, now: anchor, calendar: services.calendar))
+        screen = OrganizerScreen(column: column, planner: planner)
         capture = CapturePanelView(context: CaptureContext(now: anchor, calendar: services.calendar, projects: [],
             defaultDestination: CaptureDestination(id: "", label: "")))
         tasks.onChange = { [weak self] in self?.reconcileDayChanges(); self?.render() }
@@ -103,6 +104,7 @@ struct OrganizerState: Codable, Equatable {
         connectAssistant()
         connectCapture()
         screen.onSkip = { [weak self] in self?.skipCloseDay() }
+        screen.onSearch = { [weak self] in self?.openCapture() }
     }
 
     // MARK: Lifecycle
@@ -216,10 +218,12 @@ struct OrganizerState: Codable, Equatable {
         }
         let today = todayItems(now)
         let capacity = OrganizerCapacity(items: today, tasks: tasks.items, now: now, calendar: calendar)
-        if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk) }
+        if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
         screen.planner.update(planner)
+        screen.syncBar()
+        screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist en Ajustes"
         screen.column.update(items: tasks.items, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
-            aiMode: screen.aiOpen, capacity: TaskCapacity(committedMinutes: capacity.committed, freeMinutes: capacity.free))
+            aiMode: screen.aiOpen, context: columnContext(capacity, now: now))
         renderStatus()
         screen.refreshOverlay()
     }
@@ -238,23 +242,59 @@ struct OrganizerState: Codable, Equatable {
         }.count
     }
 
+    /// What the column knows beyond the tasks: the task in progress, today's load and the risk notice.
+    func columnContext(_ capacity: OrganizerCapacity, now: Date) -> TaskColumnContext {
+        var context = TaskColumnContext()
+        if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
+        context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: capacity.free)
+        if let first = capacity.risk.first, !riskIgnored.contains(first.title) {
+            context.alert = TaskAlert(title: "Tarea en riesgo:",
+                text: "«\(first.title)» se entrega hoy: necesita "
+                    + OrganizerText.duration(first.need) + " y solo queda " + OrganizerText.duration(capacity.free) + " en huecos de 30 min o más.",
+                action: "Replanificar el resto del día")
+        }
+        return context
+    }
+
+    static func tone(_ status: String) -> OrganizerStatusLine.Tone {
+        switch status {
+        case "error": .error
+        case "loading": .syncing
+        case "off", "": .off
+        default: .ok
+        }
+    }
+
+    /// «Al día» and its detail (Estados): green when every origin is current, a ring while syncing, amber for
+    /// unsaved changes, grey when nothing is connected (not a warning) and red «Revisar» only for real errors.
     func renderStatus() {
-        var lines: [String] = [], warning = false
+        var lines: [OrganizerStatusLine] = [], error = false
         let errors = tasks.sourceErrors
         for origin in services.origins {
-            if let off = origin.off { lines.append("\(origin.name): \(off)"); continue }
-            if let key = origin.cursorKey, errors[key] != nil { lines.append("\(origin.name): no se pudo actualizar"); warning = true; continue }
-            lines.append("\(origin.name): " + (tasks.refreshedAt == nil ? "actualizando…" : "al día"))
+            if let off = origin.off { lines.append(OrganizerStatusLine(name: origin.name, note: off, tone: .off)); continue }
+            if let key = origin.cursorKey, errors[key] != nil {
+                lines.append(OrganizerStatusLine(name: origin.name, note: "no se pudo actualizar", tone: .error)); error = true; continue
+            }
+            lines.append(OrganizerStatusLine(name: origin.name, note: tasks.refreshedAt == nil ? "actualizando…" : "al día",
+                                             tone: tasks.refreshedAt == nil ? .syncing : .ok))
         }
-        lines.append("Google Calendar: " + runtime.calendar.queryText(calendarQuery))
-        if calendarQuery.status == "error" { warning = true }
-        if let iPhoneMessage { lines.append("iPhone: " + iPhoneMessage) }
-        if let mcpProblem { lines.append("MCP: " + mcpProblem); warning = true }
-        if let error = tasks.persistError ?? tasks.loadError { lines.append("Registro local de tareas: " + error); warning = true }
+        let google = runtime.calendar.queryText(calendarQuery)
+        lines.append(OrganizerStatusLine(name: "Google Calendar", note: google, tone: Self.tone(calendarQuery.status)))
+        if calendarQuery.status == "error" { error = true }
+        if let iPhoneMessage { lines.append(OrganizerStatusLine(name: "iPhone", note: iPhoneMessage, tone: .off)) }
+        if let mcpProblem { lines.append(OrganizerStatusLine(name: "MCP", note: mcpProblem, tone: .error)); error = true }
+        if let problem = tasks.persistError ?? tasks.loadError {
+            lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error)); error = true
+        }
         let pending = tasks.units.filter(\.status.isPending).count
-        if pending > 0 { lines.append(pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía") }
-        let title = refreshing ? "Actualizando…" : pending > 0 ? (pending == 1 ? "1 sin guardar" : "\(pending) sin guardar") : warning ? "Revisar" : "Al día"
-        screen.setStatus(title, warning: warning && !refreshing, detail: lines)
+        if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
+        let connected = services.origins.contains { $0.off == nil } || !["off", ""].contains(calendarQuery.status)
+        let (title, tone): (String, OrganizerStatusLine.Tone) =
+            refreshing ? ("Sincronizando…", .syncing)
+            : pending > 0 ? (pending == 1 ? "1 sin guardar" : "\(pending) sin guardar", .pending)
+            : error ? ("Revisar", .error)
+            : connected ? ("Al día", .ok) : ("Sin conectar", .off)
+        screen.setStatus(title, tone: tone, detail: lines)
     }
 
     // MARK: Actions
@@ -264,14 +304,18 @@ struct OrganizerState: Codable, Equatable {
         column.onComplete = { [weak self] id in self?.complete(id) }
         column.onEdit = { [weak self] id, changes in self?.edit(id, changes) }
         column.onKeepMine = { [weak self] id in self?.keepMine(id) }
-        column.onStart = { [weak self] id, minutes, option in self?.startTask(id, minutes: minutes, option: option) }
+        column.onAlertAction = { [weak self] in self?.openFlow(.replan) }
+        column.onAlertIgnore = { [weak self] in
+            guard let self else { return }
+            riskIgnored.formUnion(OrganizerCapacity(items: todayItems(now()), tasks: tasks.items, now: now(), calendar: calendar).risk.map(\.title)); render()
+        }
+        column.onStart = { [weak self] id, minutes in self?.startTask(id, minutes: minutes) }
         planner.onRangeChange = { [weak self] mode, anchor in
             guard let self else { return }
             self.mode = mode; self.anchor = anchor; render()
             Task { await self.readUsage(); self.render() }
         }
-        planner.onStart = { [weak self] id in self?.startBlock(id, option: false) }
-        planner.onOpenSession = { [weak self] id in self?.startBlock(id, option: true) }
+        planner.onStart = { [weak self] id in self?.startBlock(id) }
         planner.onToggleRoutine = { [weak self] id in self?.toggleRoutine(id) }
         planner.onCreateBlock = { [weak self] start, end in self?.createBlock(title: "Nuevo bloque", start: start, end: end, taskID: nil) }
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
@@ -310,36 +354,22 @@ struct OrganizerState: Codable, Equatable {
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }), notice: "Guardada tu versión en \(OrganizerText.source(item)).")
     }
 
-    /// ▶ on a row: the existing timer with the task's minutes; ⌥ opens the session panel prepared instead.
-    func startTask(_ id: String, minutes: Int?, option: Bool) {
+    /// ▶ on a row: the existing timer with the task's minutes and type; the notch takes it from there.
+    func startTask(_ id: String, minutes: Int?) {
         guard let item = tasks.item(id: id) else { return }
         let block = reading.events.first { OrganizerPlan.taskID(url: $0.url) == id && CalendarDates.parse($0.end).map { $0 > now() } == true }
         let kind = block.map { runtime.calendar.workKind($0) == "shallow" ? "shallow" : "deep" } ?? "deep"
         let duration = minutes ?? item.estimateMinutes ?? block.flatMap(blockMinutes) ?? 45
-        startSession(title: item.title, minutes: duration, kind: kind, taskID: id, option: option)
+        startSession(title: item.title, minutes: duration, kind: kind, taskID: id)
     }
 
-    func startSession(title: String, minutes: Int, kind: String, taskID: String?, option: Bool, block: CalendarEvent? = nil) {
+    func startSession(title: String, minutes: Int, kind: String, taskID: String?) {
         do {
             guard runtime.sessions.snapshot().active == nil else { shell?.notify("Termina la sesión actual antes de empezar otra."); return }
             try runtime.commands.configure(SessionConfiguration(minutes: max(1, min(minutes, 480)), mode: "timer", kind: kind))
-            setPendingStart(option ? OrganizerPendingStart(taskID: taskID, block: block, title: title, calendar: runtime.calendar) : nil)
-            if option { session?.setObjective(title); shell?.navigate(.session); return }
             try runtime.commands.start(objective: title)
             linkActiveSession(taskID)
         } catch { shell?.notify(error.localizedDescription) }
-    }
-
-    func setPendingStart(_ pending: OrganizerPendingStart?) {
-        guard pending != nil || pendingStart != nil else { return }
-        pendingStart = pending; onPreparationChange()
-    }
-
-    /// A session started from the panel after ⌥+▶ takes the prepared task link.
-    func consumePendingStart() {
-        guard let pending = pendingStart, let active = runtime.sessions.snapshot().active, active.phase != "finished" else { return }
-        if let taskID = pending.taskID, state.sessionTasks[active.id] == nil { state.sessionTasks[active.id] = taskID; saveState() }
-        setPendingStart(nil)
     }
 
     func linkActiveSession(_ taskID: String?) {
@@ -352,15 +382,12 @@ struct OrganizerState: Codable, Equatable {
         return Int(end.timeIntervalSince(start) / 60)
     }
 
-    /// ▶ on a block: the prepared session of that block (its duration and type); ⌥ opens the session panel.
-    func startBlock(_ id: String, option: Bool) {
+    /// ▶ on a block: the prepared session of that block (its duration and type).
+    func startBlock(_ id: String) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         let taskID = OrganizerPlan.taskID(url: event.url), title = taskID.flatMap { tasks.item(id: $0)?.title } ?? event.title
-        let kind = runtime.calendar.workKind(event) == "shallow" ? "shallow" : "deep"
-        guard !option else { startSession(title: title, minutes: blockMinutes(event) ?? 45, kind: kind, taskID: taskID, option: true, block: event); return }
         do {
             guard runtime.sessions.snapshot().active == nil else { shell?.notify("Termina la sesión actual antes de empezar otra."); return }
-            setPendingStart(nil)
             try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, objective: title))
             linkActiveSession(taskID)
         } catch { shell?.notify(error.localizedDescription) }
@@ -414,25 +441,13 @@ struct OrganizerState: Codable, Equatable {
     }
 }
 
-/// ⌥+▶'s preparation of the session panel: the task to link and, from a block, the block's plan, revalidated at
-/// start like the calendar's own preparation.
-final class OrganizerPendingStart: SessionPreparationSource {
-    let taskID: String?, block: CalendarEvent?, title: String
-    let calendar: CalendarController
-    init(taskID: String?, block: CalendarEvent?, title: String, calendar: CalendarController) {
-        self.taskID = taskID; self.block = block; self.title = title; self.calendar = calendar
-    }
-    func revalidate() throws -> PreparedSession? {
-        try block.map { try calendar.preparedSession($0, fromSchedule: true, objective: title) }
-    }
-}
-
 /// Day capacity and tasks at risk, with the free-time rule of ORGANIZER-VERIFICATION («Tiempo libre»): gaps of at
 /// least 30 min in the working hours (8:00–20:00), from now, minus events, routines and blocks.
 struct OrganizerCapacity {
     static let workStart = 8, workEnd = 20, minimumGap: TimeInterval = 30 * 60
     var committed = 0, free = 0
-    var risk: [String] = []
+    /// Tasks due today that no longer fit, with what they still need (minutes).
+    var risk: [(title: String, need: Int)] = []
 
     /// Free gaps of `day` from now: working hours minus events, routines and blocks, each at least 30 min.
     static func gaps(items: [PlannerItem], day: Date, now: Date, calendar: Calendar) -> [DateInterval] {
@@ -458,7 +473,7 @@ struct OrganizerCapacity {
         for task in due where task.due?.date == todayKey {
             guard let estimate = task.estimateMinutes else { continue }
             let planned = items.filter { $0.kind == .block && $0.taskID == task.id && $0.start >= now }.reduce(0) { $0 + Int($1.end.timeIntervalSince($1.start) / 60) }
-            if estimate - planned > free { risk.append(task.title) }
+            if estimate - planned > free { risk.append((task.title, estimate - planned)) }
         }
     }
 }

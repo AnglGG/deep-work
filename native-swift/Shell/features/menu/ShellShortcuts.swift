@@ -6,14 +6,15 @@ extension ShellHost {
               !event.modifierFlags.contains(.option) else { return false }
         guard view.modalContent() == nil else { return false }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        if let number = Int(key), (1...3).contains(number) { navigate(ShellDestination(rawValue: number - 1)!); return true }
+        if let number = Int(key), (1...3).contains(number) { guard !view.singleScreen else { return false }; navigate(ShellDestination(rawValue: number - 1)!); return true }
         if editingText && key == "z" { return false }
         if editingText && protectsSession && ["d", ".", "\r"].contains(key) { return false }
         switch key {
-        case "\r": navigate(.session); perform(.toggle)
+        case "\r": if !view.singleScreen { navigate(.session) }; perform(.toggle)
         case "p": perform(.pause)
         case "d": perform(.distraction)
-        case ".": guard reading.snapshot().active != nil else { return false }; navigate(.session); perform(.finish)
+        case ".": guard reading.snapshot().active != nil else { return false }
+            if !view.singleScreen { navigate(.session) }; perform(.finish)
         case "j": perform(.agenda)
         case "z": if undoAction != nil && noticeUndoes { undoNotice() } else { perform(.undo) }
         case "0": reopen()
@@ -32,6 +33,7 @@ extension ShellHost {
         let appearanceItem = NSMenuItem(title: "Apariencia", action: nil, keyEquivalent: "")
         appearanceItem.submenu = appearanceMenu; menu.addItem(appearanceItem)
         menu.addItem(ShellMenuItem(settingsTitle) { [weak self] in self?.showCalendarSettings() })
+        guard !view.singleScreen else { return menu }
         menu.addItem(ShellMenuItem("Exportar historial…") { [weak self] in self?.perform(.exportHistory) })
         menu.addItem(ShellMenuItem("Créditos de la música…") { [weak self] in self?.perform(.credits) })
         return menu
@@ -44,10 +46,12 @@ extension ShellHost {
         let bar = NSMenu()
         let appItem = NSMenuItem(); bar.addItem(appItem)
         let appMenu = NSMenu(title: "Deep Work"); appItem.submenu = appMenu
+        // The single screen drops the history export and the music credits with Historial and Música.
+        let removed: Set<String> = view.singleScreen ? ["Exportar historial…", "Créditos de la música…"] : []
         for (title, key, intent) in [("Acerca de Deep Work", "", ShellAction.about),
             ("Mostrar Deep Work", "0", .show), ("Pausar sesión", "p", .pause),
             ("Exportar historial…", "e", .exportHistory), ("Créditos de la música…", "", .credits),
-            ("Abrir carpeta de datos", "", .revealData), ("Salir de Deep Work", "q", .quit)] {
+            ("Abrir carpeta de datos", "", .revealData), ("Salir de Deep Work", "q", .quit)] where !removed.contains(title) {
             appMenu.addItem(ShellMenuItem(title, key: key) { [weak self] in self?.perform(intent) })
         }
         appMenu.insertItem(ShellMenuItem(settingsTitle, key: ",") { [weak self] in self?.showCalendarSettings() }, at: 1)
@@ -67,6 +71,7 @@ extension ShellHost {
             ("Pegar", "paste:", "v"), ("Seleccionar todo", "selectAll:", "a")] {
             edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key)
         }
+        guard !view.singleScreen else { return bar }
         let navItem = NSMenuItem(); bar.addItem(navItem)
         let nav = NSMenu(title: "Vista"); navItem.submenu = nav
         for (index, title) in ["Sesión", "Historial", "Calendario"].enumerated() {

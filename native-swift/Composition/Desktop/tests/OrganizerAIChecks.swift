@@ -54,15 +54,16 @@ import PlannerUI
     try check("Ticked changes with a time show as dashed proposals in the planner", screen.planner.state.items
         .contains { $0.id == "proposal:i1" && $0.kind == .proposal && $0.taskID == t4 })
 
-    for dark in [false, true] {
-        for (name, size) in [("normal", NSSize(width: 1180, height: 760)), ("compact", NSSize(width: 820, height: 560))] {
-            let url = root.appendingPathComponent("organizer-ai-\(name)-\(dark ? "dark" : "light").png")
-            try fixture.render(size, dark: dark, to: url)
-            try check("AI panel \(name) \(dark ? "dark" : "light") fits next to (or instead of) the planner",
-                screen.aiPanel.frame.maxX <= screen.bounds.width + 0.5 && composer.frame == screen.aiPanel.bounds
-                && (name == "compact" ? screen.planner.isHidden : screen.planner.frame.maxX <= screen.aiPanel.frame.minX)
-                && FileManager.default.fileExists(atPath: url.path))
-        }
+    try check("With the AI open the bar offers «Ocultar IA» instead of the view selector, status and «Hablar con la IA»",
+              !screen.hide.isHidden && screen.talk.isHidden && screen.segments.isHidden && screen.status.isHidden && !screen.today.isHidden
+                && organizer.mode == .day && organizer.anchor > fixture.today && screen.column.tab == .tomorrow)
+    for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
+        let url = root.appendingPathComponent("organizer-ai-\(name).png")
+        try fixture.render(size, to: url)
+        try check("AI panel \(name) is the 420 px aside next to the planner (or replaces it when narrow)",
+            screen.aiPanel.frame.maxX <= screen.bounds.width + 0.5 && composer.frame == screen.aiPanel.bounds
+            && (name == "compact" ? screen.planner.isHidden : screen.planner.frame.maxX <= screen.aiPanel.frame.minX && screen.aiPanel.frame.width == 420)
+            && FileManager.default.fileExists(atPath: url.path))
     }
 
     composer.proposals.save()
@@ -145,7 +146,8 @@ import PlannerUI
         && ai.turns.last?.2.last?.text == "¿Cuándo rindo más?" && !(ai.turns.last?.1.periods ?? []).isEmpty)
 
     composer.onHide(); screen.layoutSubtreeIfNeeded()
-    try check("«Ocultar IA» closes the panel and gives the planner back", !screen.aiOpen && screen.aiPanel.isHidden && !screen.planner.isHidden)
+    try check("«Ocultar IA» closes the panel and gives the planner back with the range it had", !screen.aiOpen && screen.aiPanel.isHidden
+        && !screen.planner.isHidden && organizer.mode == .threeDays && screen.talk.title == "Hablar con la IA" && !screen.talk.isHidden)
 
     // A delayed origin rejection restores Google; a failed restore remains undoable without duplicates.
     let delayed = try OrganizerFixture(root.appendingPathComponent("delayed-day"))

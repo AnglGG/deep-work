@@ -68,7 +68,7 @@ import DeepWorkMCP
     try check("Close day waits before its time", organizer.state.closeDay.status == .waiting && shell.notchNotice == nil
         && screen.talk.title == "Hablar con la IA" && screen.skip.isHidden)
     setClock(fixture.at(19, 30))
-    organizer.startTask(t1, minutes: 60, option: false)
+    organizer.startTask(t1, minutes: 60)
     try check("A task session shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
         && shell.presentation.progressMinutes == "0 / 60 min"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
@@ -80,7 +80,7 @@ import DeepWorkMCP
         && shell.view.notice.stringValue.contains("Práctica 4 de Redes") && source.items["t1"]?.completed == false)
     try check("The close is offered when that session ends", organizer.state.closeDay.status == .pending
         && shell.notchNotice?.text == "¿Cerramos el día?" && shell.notchNotice?.fold == "Más tarde")
-    try check("While offered, the bar says «Cerrar el día» with a dot and «Saltar hoy»", screen.talk.title == "Cerrar el día" && screen.talk.dot
+    try check("While offered, the bar says «Cerrar el día» with a dot and «Saltar hoy»", screen.talk.title == "Cerrar el día" && screen.talk.dot != nil
         && !screen.skip.isHidden && capture.closeDayAvailable)
     shell.undoNotice()
     try check("«Marcar hecha» completes the task in its origin", spin { source.items["t1"]?.completed == true })
@@ -89,17 +89,16 @@ import DeepWorkMCP
     try check("Undo reopens the task in its origin", spin { source.items["t1"]?.completed == false })
 
     // «Cerrar el día»: fold, skip with undo, persistence, expiry at the next day's start, open from the bar.
-    for (name, size) in [("normal", NSSize(width: 1280, height: 800)), ("compact", NSSize(width: 900, height: 560))] {
-        for dark in [false, true] {
-            let url = root.appendingPathComponent("organizer-closeday-\(name)-\(dark ? "dark" : "light").png")
-            try fixture.render(size, dark: dark, to: url)
-            try check("Close-day bar \(name) \(dark ? "dark" : "light") keeps both buttons inside the bar", screen.skip.frame.minX > screen.talk.frame.maxX
-                && screen.skip.frame.maxX < screen.status.frame.minX && FileManager.default.fileExists(atPath: url.path))
-        }
+    for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
+        let url = root.appendingPathComponent("organizer-closeday-\(name).png")
+        try fixture.render(size, to: url)
+        try check("Close-day bar \(name) keeps «Saltar hoy» and «Cerrar el día» inside the bar", screen.skip.frame.maxX < screen.talk.frame.minX
+            && screen.skip.frame.minX > screen.status.frame.maxX && screen.talk.frame.maxX <= size.width - 16 + 0.5
+            && FileManager.default.fileExists(atPath: url.path))
     }
     shell.notchNotice?.onFold()
     try check("«Más tarde» folds the notch notice and keeps the dot in the bar", organizer.state.closeDay.status == .folded
-        && shell.notchNotice == nil && screen.talk.title == "Cerrar el día" && screen.talk.dot)
+        && shell.notchNotice == nil && screen.talk.title == "Cerrar el día" && screen.talk.dot != nil)
     screen.skip.handler()
     try check("«Saltar hoy» answers today's close", organizer.state.closeDay.status == .skipped && screen.talk.title == "Hablar con la IA" && screen.skip.isHidden)
     let present = organizer.presentCapture
@@ -240,7 +239,7 @@ import DeepWorkMCP
             && FileManager.default.fileExists(atPath: url.path))
     }
     organizer.mcp = nil; organizer.mcpProblem = "no se pudo abrir el puerto 52731"; organizer.renderStatus()
-    try check("An MCP that cannot listen says so in «Al día»", screen.detail.stringValue.contains("MCP: no se pudo abrir el puerto 52731"))
+    try check("An MCP that cannot listen says so in «Al día»", screen.detail.contains("MCP: no se pudo abrir el puerto 52731"))
 
     // organizer.json: mappings take NotionDatabaseMapping's defaults; a missing file is «sin configurar».
     let configURL = root.appendingPathComponent("organizer.json")

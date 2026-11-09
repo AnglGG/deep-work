@@ -72,8 +72,10 @@ extension ShellNotchView {
     }
     func layoutControls() {
         let open = state.shown && state.isOpen
-        for (index, key) in ["toggle", "rest", "finish", "sound"].enumerated() {
-            buttons[key]?.frame = NSRect(x: 108 + CGFloat(index * 74), y: state.notchHeight + 51, width: 72, height: 50)
+        let row = state.soundControls ? ["toggle", "rest", "finish", "sound"] : ["toggle", "rest", "finish"]
+        let rowLeft = state.soundControls ? 108 : (bounds.width - CGFloat(row.count * 74 - 2)) / 2
+        for (index, key) in row.enumerated() {
+            buttons[key]?.frame = NSRect(x: rowLeft + CGFloat(index * 74), y: state.notchHeight + 51, width: 72, height: 50)
         }
         // A break starts from a running session; while on it, «Seguir» ends it.
         buttons["rest"]?.isEnabled = state.presentation.phase == "running"
@@ -90,8 +92,9 @@ extension ShellNotchView {
         for (key, button) in buttons {
             if key == "snooze" { button.isHidden = !(state.shown && state.nudging); updateSnoozeTitle(button); continue }
             button.isHidden = !open || (["previous", "next"].contains(key) && !["music", "youtube"].contains(sound.source))
+                || (!state.soundControls && ["sound", "previous", "next"].contains(key))
         }
-        source.isHidden = !open; volume.isHidden = !open
+        source.isHidden = !open || !state.soundControls; volume.isHidden = !open || !state.soundControls
     }
 }
 extension ShellNotchView {

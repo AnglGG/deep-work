@@ -43,52 +43,34 @@ import TasksDomain
     } && fixture.source.writes.filter { if case .setDue = $0.change { true } else { false } }.count == 1)
 
     // ▶ on a row → the existing timer with the task's minutes and type, linked to the task.
-    column.onStart(call, nil, false)
+    column.onStart(call, nil)
     let started = fixture.runtime.sessions.snapshot().active
     try check("▶ on a task starts the timer with its estimate", started.map { $0.objective == "Llamar al gestor" && $0.targetMs == 30 * 60000 && $0.mode == "timer" && $0.kind == "deep" } ?? false)
     try check("The started session is linked to its task in the organizer state", started.map { organizer.state.sessionTasks[$0.id] == call } ?? false)
+    try check("One screen: starting never leaves the organizer for a session panel", shell.destination == .calendar)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
 
-    // ▶ on a block → its prepared session with the block's duration; ⌥ opens the session panel instead.
+    // ▶ on a block → its prepared session with the block's duration and type; the notch takes it from there.
     let shallow = fixture.event("Correo y facturas", fixture.at(15), fixture.at(15, 45))
     fixture.service.events.append(shallow)
     try fixture.runtime.calendar.setKind("shallow", event: shallow)
     organizer.render()
-    planner.onOpenSession(shallow.eventID)
-    try check("⌥▶ opens the session panel prepared, without starting", fixture.runtime.sessions.snapshot().active == nil
-        && shell.destination == .session && fixture.app.session.objective.stringValue == "Correo y facturas")
-    shell.navigate(.calendar)
     planner.onStart(shallow.eventID)
     let fromBlock = fixture.runtime.sessions.snapshot().active
     try check("▶ on a block starts its session with the block's duration and type", fromBlock.map {
         $0.targetMs == 45 * 60000 && $0.kind == "shallow" && $0.calendarSync?.values["plannedEvent"] != nil
-    } ?? false)
+    } ?? false && shell.destination == .calendar)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
-
-    // ⌥▶ keeps what it prepared until the session starts from the panel, even across a calendar refresh.
-    column.onStart(call, nil, true)
-    fixture.app.refreshCalendar()
-    try check("⌥▶ on a task opens the panel with its title and minutes, without starting", fixture.runtime.sessions.snapshot().active == nil
-        && shell.destination == .session && fixture.app.session.objective.stringValue == "Llamar al gestor")
-    fixture.app.session.beginSession()
-    let optioned = fixture.runtime.sessions.snapshot().active
-    try check("Starting after ⌥▶ on a task keeps its minutes and links the session to the task", optioned.map {
-        $0.objective == "Llamar al gestor" && $0.targetMs == 30 * 60000 && organizer.state.sessionTasks[$0.id] == call } ?? false
-        && organizer.pendingStart == nil)
-    try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
-    shell.navigate(.calendar)
     let planned = try fixture.runtime.calendar.create(title: "Revisar presupuesto", start: CalendarDates.text(fixture.at(16)), end: CalendarDates.text(fixture.at(16, 50)),
         kind: "deep", url: OrganizerPlan.blockURL(taskID: budget))
     organizer.render()
-    planner.onOpenSession(planned.eventID)
-    fixture.app.refreshCalendar()
-    fixture.app.session.beginSession()
-    let fromPrepared = fixture.runtime.sessions.snapshot().active
-    try check("Starting after ⌥▶ on a task's block keeps the block's plan and the task link", fromPrepared.map {
+    planner.onStart(planned.eventID)
+    let fromPlanned = fixture.runtime.sessions.snapshot().active
+    try check("▶ on a task's block keeps the block's plan and the task link", fromPlanned.map {
         $0.targetMs == 50 * 60000 && $0.calendarSync?.values["plannedEvent"] != nil && organizer.state.sessionTasks[$0.id] == budget } ?? false)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     fixture.service.events.removeAll { $0.eventID == planned.eventID }
-    shell.navigate(.calendar); organizer.render()
+    organizer.render()
 
     // Complete → one engine write to the origin, with undo through the engine.
     column.onComplete(budget)
@@ -138,6 +120,6 @@ import TasksDomain
     Task { await organizer.refresh() }
     spin { !organizer.refreshing && organizer.screen.status.title == "Revisar" }
     try check("An origin that fails to refresh says so per origin without stopping the rest", organizer.screen.status.title == "Revisar"
-        && organizer.screen.detail.stringValue.contains("Todoist: no se pudo actualizar") && organizer.screen.detail.stringValue.contains("Notion: sin configurar"))
+        && organizer.screen.detail.contains("Todoist: no se pudo actualizar") && organizer.screen.detail.contains("Notion: sin configurar"))
     organizer.stop()
 }

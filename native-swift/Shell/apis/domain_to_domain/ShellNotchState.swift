@@ -13,6 +13,8 @@ public struct ShellNotchState {
     /// A host notice (close the day) shown in the same wings as the nudge, before it; nil when none.
     public var notice: String?
     public var noticeFold = "Más tarde"
+    /// False in the single-screen organizer: the open notch holds Pausar, Descanso and Terminar only (no sound row).
+    public var soundControls = true
     public var presentation: ShellPresentation
     public init(notchWidth: Double = 0, notchHeight: Double = 32, presentation: ShellPresentation) {
         self.notchWidth = notchWidth; self.notchHeight = notchHeight; self.presentation = presentation
@@ -30,7 +32,7 @@ public struct ShellNotchState {
             : presentation.phase == "finished" ? notchWidth + clockWidth * 2 : notchWidth + Self.sessionWing * 2
     }
     public var width: Double { isOpen ? max(collapsedWidth + 60, 420) : collapsedWidth }
-    public var height: Double { isOpen ? notchHeight + 154 : notchHeight }
+    public var height: Double { isOpen ? notchHeight + (soundControls ? 154 : 114) : notchHeight }
     /// Every collapsed shape is symmetric around the physical notch.
     public var collapsedOffset: Double { 0 }
     public mutating func hover(_ inside: Bool) { if !menuTracking { expanded = inside } }

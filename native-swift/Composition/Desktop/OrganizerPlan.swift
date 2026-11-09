@@ -164,6 +164,12 @@ enum OrganizerPlan {
 }
 
 enum OrganizerText {
+    /// «45 min», «2 h», «1 h 30».
+    static func duration(_ minutes: Int) -> String {
+        let hours = minutes / 60, rest = minutes % 60
+        if hours == 0 { return "\(rest) min" }
+        return rest == 0 ? "\(hours) h" : "\(hours) h " + String(format: "%02d", rest)
+    }
     /// Origin named with text, as the task column names it.
     static func source(_ task: TaskItem) -> String { source(origin: task.origin) }
     static func source(origin: TaskOrigin) -> String {

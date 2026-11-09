@@ -83,8 +83,15 @@ public final class ShellHost: NSObject, ShellOutput {
         // ShellSessionStatus is presentation only. Session records remain in SessionsReading.
         refresh(status: status, render: !pulsing && renderingAllowed)
     }
-    public func navigate(_ target: ShellDestination) {
+    /// One screen and one AI (the organizer in the calendar slot): no Sesión/Historial tabs, music or mini timer;
+    /// the notch keeps the timer. Set once by composition.
+    public var singleScreen: Bool {
+        get { view.singleScreen }
+        set { view.singleScreen = newValue; if newValue { navigate(.calendar) }; applyAppearance(); refresh() }
+    }
+    public func navigate(_ requested: ShellDestination) {
         guard view.modalContent() == nil else { return }
+        let target = view.singleScreen ? .calendar : requested
         destination = target; view.select(target); content(target).refresh(); refresh()
     }
     func content(_ target: ShellDestination) -> ShellContent {
@@ -95,8 +102,9 @@ public final class ShellHost: NSObject, ShellOutput {
         catch { failed(error) }
     }
     func applyAppearance() {
-        let dark = appearanceController.isDark(system: systemDark)
-        view.dark = dark; view.appearance = appearanceController.native
+        // The single-screen organizer is always light (aqua), as its approved design.
+        let dark = view.singleScreen ? false : appearanceController.isDark(system: systemDark)
+        view.dark = dark; view.appearance = view.singleScreen ? NSAppearance(named: .aqua) : appearanceController.native
         for item in [slots.session, slots.history, slots.calendar, slots.sound] { item.appearance(dark) }
         onAppearance(appearance); view.needsDisplay = true
     }

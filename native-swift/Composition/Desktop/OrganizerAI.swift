@@ -35,6 +35,7 @@ extension DesktopOrganizer {
             composer.proposals.show(nil, context: context, places: places); closeDayAnswered(); render()
         }
         screen.aiPanel.addSubview(composer)
+        screen.onHide = { [weak self] in self?.setAIOpen(false) }
         // The panel closes with its own «Ocultar IA»; the bar button only opens it, or closes the day while offered.
         screen.onTalk = { [weak self] in
             guard let self else { return }
@@ -46,6 +47,7 @@ extension DesktopOrganizer {
 
     func setAIOpen(_ open: Bool) {
         screen.aiOpen = open
+        focusPlanner(on: open ? composer.flow : nil)
         if open {
             let check = services.assistant.unavailable
             Task { [weak self] in
@@ -58,12 +60,60 @@ extension DesktopOrganizer {
         render()
     }
 
+    /// With the AI open the planner shows the one day the conversation is about (tomorrow when organizing it,
+    /// today otherwise) and the column the matching tab; the Cierre puts the conversation in the middle. Hiding the
+    /// AI gives back the range that was on screen.
+    func focusPlanner(on flow: AssistantFlow?) {
+        screen.closing = screen.aiOpen && flow == .closeDay
+        composer.layoutStyle = screen.closing ? .centered : .aside
+        composer.stamp = screen.aiOpen ? conversationStamp(flow) : nil
+        composer.suggestions = flow == .closeDay ? historySuggestions() : []
+        guard screen.aiOpen else {
+            if let (mode, anchor) = rangeBeforeAI { self.mode = mode; self.anchor = anchor; rangeBeforeAI = nil }
+            return
+        }
+        if rangeBeforeAI == nil { rangeBeforeAI = (mode, anchor) }
+        let today = calendar.startOfDay(for: now())
+        mode = .day
+        anchor = flow == .organizeTomorrow ? calendar.date(byAdding: .day, value: 1, to: today)! : today
+        switch flow {
+        case .organizeTomorrow: screen.column.select(.tomorrow)
+        case .inbox: screen.column.select(.inbox)
+        case .replan, .closeDay: screen.column.select(.today)
+        default: break
+        }
+    }
+
+    /// The muted line on top of the conversation: «Sábado, 20:35»; in the Cierre, the configured close time.
+    func conversationStamp(_ flow: AssistantFlow?) -> String {
+        if flow == .closeDay { return CloseDay.time(state.closeDay.minutes) + " · Deep Work te avisa a la hora de cierre que elijas" }
+        let format = DateFormatter(); format.locale = Locale(identifier: "es_ES"); format.calendar = calendar
+        format.timeZone = calendar.timeZone; format.dateFormat = "EEEE, H:mm"
+        let text = format.string(from: now())
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// Questions the Cierre offers about the history: the week's distractions, this month's main project and the
+    /// same weekday a week ago.
+    func historySuggestions() -> [String] {
+        let now = now(), today = calendar.startOfDay(for: now)
+        let month = calendar.dateInterval(of: .month, for: today) ?? DateInterval(start: today, duration: 86_400)
+        let figures = OrganizerPlan.figures(read(month), range: month, now: now, completed: 0)
+        var questions = ["¿Qué me distrajo esta semana?"]
+        if let project = figures.projects.max(by: { $0.minutes < $1.minutes }) { questions.append("¿Cuánto llevo en \(project.name) este mes?") }
+        let format = DateFormatter(); format.locale = Locale(identifier: "es_ES"); format.calendar = calendar; format.dateFormat = "EEEE"
+        questions.append("Compara con el \(format.string(from: today)) pasado")
+        return questions
+    }
+
     // MARK: Context
 
     /// Opens a flow: reads usage and the AI's availability off the main thread, then hands the composer the flow's
     /// context. A history question is sent as typed.
     func openFlow(_ flow: AssistantFlow, ask question: String? = nil) {
-        if !screen.aiOpen { screen.aiOpen = true; render() }
+        screen.aiOpen = true
+        focusPlanner(on: flow)
+        render()
         let span = assistantSpan(), mac = services.macUsage, phone = services.iPhoneUsage, check = services.assistant.unavailable
         Task { [weak self] in
             let (reason, usage) = await Task.detached { () -> (AssistantUnavailable?, [UsageInterval]) in

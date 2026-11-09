@@ -36,7 +36,7 @@ extension ShellHost {
             view.deepTotal = totals.0; view.total = totals.1
             view.mini.title = "\(phase == "paused" ? "En pausa · " : "")\(ShellFormatting.miniClock(ms))  \(presentation.objective)     Pausar →"
             view.mini.setAccessibilityLabel("Sesión activa, " + presentation.clock + ". Volver a Pausar")
-            view.mini.isHidden = active == nil || destination == .session
+            view.mini.isHidden = active == nil || destination == .session || view.singleScreen
         }
         for surface in surfaces { surface.update(presentation) }
         if render { view.needsLayout = true; view.needsDisplay = true }
@@ -67,7 +67,8 @@ extension ShellHost {
                 refresh(); content(destination).refresh(); return
             }
             switch intent {
-            case .show: navigate(.session); onShow(); slots.session.focusPrimary()
+            case .show:
+                if view.singleScreen { onShow() } else { navigate(.session); onShow(); slots.session.focusPrimary() }
             case .toggle:
                 if reading.snapshot().active == nil { try commands.start(objective: objective()) }
                 else if reading.snapshot().active?.phase == "running" { try commands.pause() }
