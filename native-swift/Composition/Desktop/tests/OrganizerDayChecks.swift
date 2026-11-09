@@ -197,6 +197,8 @@ import DeepWorkMCP
 
     // «Ajustes»: the calendar chooser plus tokens (saved only on «Guardar»), the close-day time and the MCP command.
     try check("The settings menu item reads «Ajustes…» with the organizer", shell.settingsTitle == "Ajustes…")
+    try check("«Ajustes» opens from a visible view while the single screen hides «⋯»",
+              shell.view.more.isHidden && !shell.settingsAnchor.view.isHidden)
     shell.showCalendarSettings()
     let settings = (shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel)?.general
     shell.calendarPopover?.close()
