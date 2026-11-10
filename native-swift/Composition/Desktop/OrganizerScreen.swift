@@ -322,7 +322,7 @@ final class OrganizerSegments: NSView {
 
 /// The calendar card's title (24 px semibold), read by VoiceOver as a heading.
 final class OrganizerTitle: NSView {
-    static let font = OrganizerStyle.font(24, .semibold)
+    static let font = OrganizerStyle.font(26, .bold)
     var text = "" { didSet { setAccessibilityLabel(text); needsDisplay = true } }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -711,7 +711,7 @@ final class OrganizerScreen: NSView {
             card.wantsLayer = true
             guard let layer = card.layer else { continue }
             layer.cornerRadius = Self.cardRadius; layer.cornerCurve = .continuous; layer.masksToBounds = true
-            layer.borderWidth = 1; layer.borderColor = Theme.cgColor(Theme.cardRing, for: effectiveAppearance)
+            layer.borderWidth = 0.5; layer.borderColor = Theme.cgColor(Theme.cardRing, for: effectiveAppearance)
         }
     }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); styleCards() }

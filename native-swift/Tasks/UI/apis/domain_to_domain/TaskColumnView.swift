@@ -225,7 +225,7 @@ public final class TaskColumnView: NSView {
     /// Rows are separate cards: this gap between them.
     static let rowGap: CGFloat = 8
     /// The rows' inset from the card's edges.
-    static let rowInset: CGFloat = 12
+    static let rowInset: CGFloat = 16
     /// The hidden note: margin 12 8 0, a hair line, padding-top 12, one 12 px line.
     static let hiddenHeight: CGFloat = 12 + 1 + 12 + 15
     func layoutRows() {

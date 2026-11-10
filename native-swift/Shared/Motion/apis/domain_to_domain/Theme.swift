@@ -83,7 +83,7 @@ public enum Theme {
     public static let popShadow = color(0x000000, 0x000000, alpha: 0.14, darkAlpha: 0.55)
     public static let popRing = color(0x000000, 0xFFFFFF, alpha: 0.06, darkAlpha: 0.08)
     /// The 1 px edge of an organizer card over the canvas.
-    public static let cardRing = color(0x000000, 0x343436, alpha: 0, darkAlpha: 1)
+    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0, darkAlpha: 0.12)
 
     /// The 11 Google Calendar event colours (same in both themes; in dark they are only borders and dots).
     public static let googleColors: [(id: String, name: String, color: NSColor)] = [
