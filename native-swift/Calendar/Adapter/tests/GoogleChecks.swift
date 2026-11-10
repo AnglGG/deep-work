@@ -17,9 +17,18 @@ final class FakeGoogle:GoogleTransport{
     /// The next PATCH applies but its answer is lost, and the GET right after it fails too.
     var losePatchAndRead=false,failNextGet=false
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
+    /// Calendars whose event list fails, and ones that answer late; requests may come from two threads at once.
+    var brokenCalendars:Set<String>=[],lateCalendars:Set<String>=[]
+    private let lock=NSLock()
     func send(_ request:URLRequest)throws->GoogleResponse{
+        let listed=request.url!.path.components(separatedBy:"/calendars/").last?.components(separatedBy:"/events").first ?? ""
+        if lateCalendars.contains(listed){Thread.sleep(forTimeInterval:0.3)}
+        return try lock.withLock{try answer(request)}
+    }
+    func answer(_ request:URLRequest)throws->GoogleResponse{
         requests.append(request)
         let url=request.url!,path=url.path,method=request.httpMethod ?? "GET"
+        if method=="GET",path.hasSuffix("/events"),brokenCalendars.contains(where:{path.contains("/calendars/\($0)/")}){return reply(503,[:])}
         if url.host=="oauth2.googleapis.com"{return tokenError ? reply(400,["error":"invalid_grant"]):reply(200,["access_token":"token","expires_in":3600])}
         if path.hasSuffix("/users/me/calendarList"){return reply(200,["items":calendarItems])}
         let body=request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]
@@ -143,6 +152,20 @@ func googleChecks(_ checks:Checks)throws{
     var edited=arrived[0];edited.title="Cambiado"
     let rewritten=try lazy.save(edited,replacing:arrived[0])
     try checks.check("After the first load a write and the read after it answer at once",rewritten.title=="Cambiado" && (try lazy.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])).contains{$0.title=="Cambiado"} && slow.requests.count>sentSoFar)
+    // Two calendars read for the first time: one fails first, the other arrives later and must not make the first be asked again.
+    let pair=FakeGoogle();pair.events=google.events
+    pair.calendarItems.append(["id":"roto","summary":"Roto","accessRole":"owner"]);pair.brokenCalendars=["roto"];pair.lateCalendars=["cal"]
+    let twoCalendars=makeGoogleCalendarService(store:credentials,transport:pair,local:{nil},pollInterval:nil,background:true)
+    var told=0;twoCalendars.onChange={_ in told+=1}
+    func settle(_ count:Int){let limit=Date().addingTimeInterval(5);while told<count && Date()<limit{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}}
+    _ = loading{_ = try twoCalendars.calendars()};settle(1)
+    func readBoth()throws{_ = try twoCalendars.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["roto","cal"])}
+    _ = loading{try readBoth()};settle(3)
+    func asks()->Int{pair.requests.filter{$0.url!.path.contains("/calendars/roto/")}.count}
+    let asksBefore=asks()
+    var refused=false;do{try readBoth()}catch CalendarFailure.loading{}catch{refused=true}
+    try checks.check("A calendar that arrives does not forget another calendar's failure: it is not asked again at once",told==3 && refused && asks()==asksBefore)
+
     slow.tokenError=true
     let expired=makeGoogleCalendarService(store:MemoryCredentials(),transport:slow,local:{nil},pollInterval:nil,background:true)
     var failed=0;expired.onChange={_ in failed+=1}

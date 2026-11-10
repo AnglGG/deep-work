@@ -49,20 +49,24 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// Calendars read at least once: after a write empties a window it is read again at once, as before.
     private var loadedOnce: Set<String> = []
     /// A background load that failed: thrown by the next reads for a few seconds instead of asking again at once.
-    private var loadFailure: (error: Error, at: Date)?
-    private func pendingFailure() throws {
-        guard let failure = loadFailure else { return }
-        if clock().timeIntervalSince(failure.at) < 10 { throw failure.error }
-        loadFailure = nil
+    /// Kept per load (the list, each calendar), so one that succeeds does not forget another's failure.
+    private var loadFailures: [String: (error: Error, at: Date)] = [:]
+    private static let listLoad = "\u{0}list"
+    private func pendingFailure(_ loads: [String]) throws {
+        for load in loads {
+            guard let failure = loadFailures[load] else { continue }
+            if clock().timeIntervalSince(failure.at) < 10 { throw failure.error }
+            loadFailures[load] = nil
+        }
     }
-    private func background(_ work: @escaping () throws -> () -> Void, finally done: @escaping () -> Void) {
+    private func background(_ load: String, _ work: @escaping () throws -> () -> Void, finally done: @escaping () -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try work() }
             DispatchQueue.main.async {
                 done()
                 switch result {
-                case .success(let apply): apply(); self.loadFailure = nil
-                case .failure(let error): self.loadFailure = (error, self.clock())
+                case .success(let apply): apply(); self.loadFailures[load] = nil
+                case .failure(let error): self.loadFailures[load] = (error, self.clock())
                 }
                 self.onChange()
             }
@@ -72,10 +76,10 @@ final class GoogleCalendarBackend: CalendarBackend {
     func calendars() throws -> [CalendarOption] {
         if let calendarList { return calendarList.map(\.option) }
         guard loadsInBackground else { let list = try loadList(); calendarList = list; return list.map(\.option) }
-        try pendingFailure()
+        try pendingFailure([Self.listLoad])
         if !listLoading {
             listLoading = true
-            background({ let list = try self.loadList(); return { self.calendarList = list } }, finally: { self.listLoading = false })
+            background(Self.listLoad, { let list = try self.loadList(); return { self.calendarList = list } }, finally: { self.listLoading = false })
         }
         throw CalendarFailure.loading
     }
@@ -105,10 +109,10 @@ final class GoogleCalendarBackend: CalendarBackend {
         // Calendars never read yet load off the main thread; a wider range of a known calendar is read here as before.
         let cold = loadsInBackground ? calendarIDs.filter { windows[$0] == nil && !loadedOnce.contains($0) } : []
         if !cold.isEmpty {
-            try pendingFailure()
+            try pendingFailure(cold)
             let wide = wanted(clock)
             for id in cold where windowsLoading.insert(id).inserted {
-                background({
+                background(id, {
                     let fetched = try self.fetch(calendarID: id, range: wide), now = self.clock()
                     return { self.publish(id, Window(range: wide, events: fetched.events, checked: now), fetched.etags) }
                 }, finally: { self.windowsLoading.remove(id) })
