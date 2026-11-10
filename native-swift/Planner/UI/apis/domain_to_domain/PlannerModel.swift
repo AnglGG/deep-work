@@ -22,6 +22,19 @@ public struct PlannerApp: Equatable {
     }
 }
 
+/// One stretch of what was really used, app by app (Mac or iPhone), drawn on the day view's activity strip.
+public struct PlannerActivity: Equatable {
+    public enum Category: Equatable { case work, distraction, other }
+    public var name: String
+    public var start: Date
+    public var end: Date
+    public var category: Category
+    public var iPhone: Bool
+    public init(name: String, start: Date, end: Date, category: Category, iPhone: Bool = false) {
+        self.name = name; self.start = start; self.end = end; self.category = category; self.iPhone = iPhone
+    }
+}
+
 /// One thing drawn on the calendar. Times are absolute; minutes come already attributed by the caller
 /// (real = session minus iPhone), the view never derives them from the geometry.
 public struct PlannerItem: Equatable {
@@ -129,6 +142,8 @@ public struct PlannerState: Equatable {
     public var calendar: Calendar
     /// Planned minutes shown beside a day's title («Mañana · dom 9  4 h 10»), by start of day.
     public var dayLoads: [Date: Int] = [:]
+    /// What was really used, app by app: the day view draws it as a strip beside the blocks.
+    public var activity: [PlannerActivity] = []
     /// «Hoy» instead of «Hoy · sáb 8» (the narrow calendar of «Cerrar el día»).
     public var shortDayTitles = false
     public init(mode: PlannerMode, anchor: Date, now: Date, items: [PlannerItem] = [], risk: PlannerRisk? = nil,

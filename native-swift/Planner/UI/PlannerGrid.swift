@@ -363,6 +363,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         if gesture == nil {
             removeAllToolTips()
             for placement in placements { addToolTip(placement.frame, owner: self, userData: nil) }
+            for (_, rect) in geometry.activityRects(state.activity) { addToolTip(rect, owner: self, userData: nil) }
         }
         if gesture != nil, !(gesture.map { if case .create = $0 { return true }; return false } ?? false) {
             if let ghost { dirty = dirty.union(ghost.frame.insetBy(dx: -2, dy: -2)) }
@@ -375,7 +376,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         let changed = newSize != frame.size; super.setFrameSize(newSize); if changed { relayout() }
     }
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
-        placement(at: point).flatMap { itemViews[$0.item.id]?.toolTip } ?? ""
+        if let tip = placement(at: point).flatMap({ itemViews[$0.item.id]?.toolTip }) { return tip }
+        return geometry.activityRects(state.activity).last { $0.rect.contains(point) }.map { PlannerText.activity($0.activity, state.calendar) } ?? ""
     }
     func placement(at point: NSPoint) -> PlannerPlacement? { placements.last { $0.frame.contains(point) } }
 
@@ -621,6 +623,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             let text = "\(hour):00" as NSString, width = text.size(withAttributes: labels).width
             text.draw(at: NSPoint(x: PlannerGeometry.gutter - 8 - width, y: geometry.y(hour: Double(hour)) - 7), withAttributes: labels)
         }
+        drawActivity(dirtyRect)
         // Shadows outside the hovered and the active boxes (CSS box-shadow never paints under its box).
         // Only the hovered box lifts: the active one is told by its outline, with no glow.
         for placement in placements where placement.item.kind != .session && placement.item.id == hoveredID {
@@ -644,6 +647,38 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         if let ghost { drawGhost(ghost.frame, title: ghost.title) }
         if let draft, let day = geometry.dayIndex(draft.start) { drawTitledDraft(draftRect(day: day, draft.start, draft.end)) }
         if let dropTime, let day = geometry.dayIndex(dropTime) { drawDraft(day: day, start: dropTime, end: dropTime.addingTimeInterval(1800)) }
+    }
+    /// The day view's activity strip: each app stretch as a soft bar (work ink, distraction warm, other faint), the
+    /// iPhone hatched, named when there is room («T3 Code», then its minutes).
+    private func drawActivity(_ dirtyRect: NSRect) {
+        let rects = geometry.activityRects(state.activity)
+        guard !rects.isEmpty else { return }
+        let name: [NSAttributedString.Key: Any] = [.font: PlannerText.quietTitleFont, .foregroundColor: palette.foreground]
+        let sub: [NSAttributedString.Key: Any] = [.font: PlannerText.subFont, .foregroundColor: palette.muted]
+        for (entry, rect) in rects where rect.intersects(dirtyRect) {
+            let shape = NSBezierPath(roundedRect: rect, xRadius: min(6, rect.height / 2), yRadius: min(6, rect.height / 2))
+            switch entry.category {
+            case .work: palette.activityWork.setFill()
+            case .distraction: palette.distractionFill.setFill()
+            case .other: palette.activityOther.setFill()
+            }
+            shape.fill()
+            if entry.iPhone { PlannerOverlay.hatch(rect, color: palette.hatch, period: 6, radius: min(6, rect.height / 2)) }
+            if entry.category == .distraction { PlannerOverlay.hatch(rect, color: palette.distractionStripe, period: 6, radius: min(6, rect.height / 2)) }
+            if entry.category != .other {
+                (entry.category == .work ? palette.foreground : palette.distraction).setFill()
+                NSBezierPath(roundedRect: NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height), xRadius: 1.5, yRadius: 1.5).fill()
+            }
+            guard rect.height >= 17 else { continue }
+            let inner = NSRect(x: rect.minX + 9, y: rect.minY + 2, width: rect.width - 13, height: rect.height - 4)
+            NSGraphicsContext.saveGraphicsState(); NSBezierPath(rect: inner).addClip()
+            (entry.name as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY), withAttributes: name)
+            if rect.height >= 34 {
+                let text = PlannerText.duration(PlannerText.minutes(entry.start, entry.end)) + (entry.iPhone ? PlannerText.separator + "iPhone" : "")
+                (text as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine), withAttributes: sub)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
     private func drawDraft(day: Int, start: Date, end: Date) {
         let rect = geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)
