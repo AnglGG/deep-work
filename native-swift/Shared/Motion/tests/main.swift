@@ -748,8 +748,8 @@ do {
         try expect("A control that opts out of the scale only changes its fill", still.pressed && lone.layer?.animation(forKey: ControlFeedback.pressKey) == nil && !plain.pressed)
         still.press(false)
         try expect("Every clickable control takes the pointing hand", feedback.cursor === NSCursor.pointingHand && still.cursor === NSCursor.pointingHand)
-        try expect("The feedback asks for the cursor over its control",
-            button.trackingAreas.contains { $0.owner === feedback && $0.options.contains(.cursorUpdate) })
+        try expect("The feedback keeps the cursor while the pointer moves over its control",
+            button.trackingAreas.contains { $0.owner === feedback && $0.options.contains([.cursorUpdate, .mouseMoved]) })
         window.close()
     }
 

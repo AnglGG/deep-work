@@ -66,10 +66,14 @@ public final class ControlFeedback: NSObject {
     public init(_ view: NSView, cursor: NSCursor? = .pointingHand, scales: Bool = true, tracks: Bool = true) {
         self.view = view; self.cursor = cursor; self.scales = scales
         super.init()
-        if tracks { view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self)) }
+        if tracks { view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self)) }
     }
 
-    @objc public func mouseEntered(with event: NSEvent) { hover(true) }
+    // AppKit sends `cursorUpdate` to the view under the pointer, not to this owner, and a control's own answer is the
+    // arrow: the cursor is set on entering and kept on every move (seen in Ángel's recording, 10/11/2026).
+    @objc public func mouseEntered(with event: NSEvent) { hover(true); showCursor() }
+    @objc public func mouseMoved(with event: NSEvent) { showCursor() }
+    private func showCursor() { if enabled, let cursor, NSCursor.current !== cursor { cursor.set() } }
     @objc public func mouseExited(with event: NSEvent) {
         hover(false)
         if let cursor, NSCursor.current === cursor { Pointer.update(event) }
