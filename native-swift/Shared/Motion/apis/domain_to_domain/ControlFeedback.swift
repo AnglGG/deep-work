@@ -69,16 +69,17 @@ public final class ControlFeedback: NSObject {
         if tracks { view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self)) }
     }
 
-    // AppKit sends `cursorUpdate` to the view under the pointer, not to this owner, and a control's own answer is the
-    // arrow: the cursor is set on entering and kept on every move (seen in Ángel's recording, 10/11/2026).
-    @objc public func mouseEntered(with event: NSEvent) { hover(true); showCursor() }
-    @objc public func mouseMoved(with event: NSEvent) { showCursor() }
+    // This owner is not an NSResponder: without explicit selectors Swift exports `mouseEnteredWithEvent:` and AppKit,
+    // which sends `mouseEntered:`, never reached it (no hover and no hand in the installed app, 10/11/2026). The
+    // cursor is also set on entering and kept on every move, in case the view under the pointer answers the arrow.
+    @objc(mouseEntered:) public func mouseEntered(with event: NSEvent) { hover(true); showCursor() }
+    @objc(mouseMoved:) public func mouseMoved(with event: NSEvent) { showCursor() }
     private func showCursor() { if enabled, let cursor, NSCursor.current !== cursor { cursor.set() } }
-    @objc public func mouseExited(with event: NSEvent) {
+    @objc(mouseExited:) public func mouseExited(with event: NSEvent) {
         hover(false)
         if let cursor, NSCursor.current === cursor { Pointer.update(event) }
     }
-    @objc public func cursorUpdate(with event: NSEvent) { if enabled { (cursor ?? .arrow).set() } }
+    @objc(cursorUpdate:) public func cursorUpdate(with event: NSEvent) { if enabled { (cursor ?? .arrow).set() } }
 
     /// The pointer came over the control or left it.
     public func hover(_ inside: Bool) {
