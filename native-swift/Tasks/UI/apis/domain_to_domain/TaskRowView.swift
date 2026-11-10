@@ -211,10 +211,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         if !meta.isEmpty {
             let top = p + Self.titleLine + metaGap, lines = metaLines(width: textWidth - metaIndent)
             if let project {
-                project.draw(in: NSRect(x: textX, y: top + (metaHeight - 14) / 2, width: 14, height: 14), radius: 4)
+                project.draw(in: NSRect(x: textX, y: top + (metaLine - 14) / 2, width: 14, height: 14), radius: 4)
             } else {
                 (projectsShown ? Theme.muted : style.origin(item.origin)).setFill()
-                NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaHeight - 7) / 2, width: 7, height: 7)).fill()
+                NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaLine - 7) / 2, width: 7, height: 7)).fill()
             }
             for (index, line) in lines.enumerated() {
                 style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: textWidth - metaIndent, height: metaLine, font: metaFont, color: style.muted)

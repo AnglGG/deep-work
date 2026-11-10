@@ -392,6 +392,6 @@ final class ProposalRow: FlippedView {
             color: dimmed ? AssistantStyle.muted : AssistantStyle.foreground)
         put(change, x: bounds.width - changeWidth, top: 4 + (content - ProposalList.line) / 2, width: changeWidth, line: ProposalList.line,
             font: ProposalList.font, color: AssistantStyle.muted, alignment: .right)
-        if separator { AssistantStyle.separator.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill() }
+        // Rows share the card's fill without lines, like the task cards; `separator` keeps their 1 px rhythm.
     }
 }

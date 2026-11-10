@@ -215,7 +215,7 @@ public final class TaskColumnView: NSView {
             alertAction.frame = NSRect(x: p + 13, y: alertFrame.maxY - 11 - 24, width: actionWidth, height: 24)
             alertIgnore.frame = NSRect(x: alertAction.frame.maxX + 6, y: alertAction.frame.minY, width: style.width("Ignorar", style.font(12)) + 12, height: 24)
         } else { alertFrame = .zero }
-        headerHeight = y + 12
+        headerHeight = y + (heading == nil ? 12 : 4)
         scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width - 1, height: max(0, bounds.height - headerHeight))
         layoutRows()
     }
