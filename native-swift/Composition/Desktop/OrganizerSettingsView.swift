@@ -10,6 +10,8 @@ final class OrganizerSettingsView: NSView {
         var closeDayTime: String
         /// «TikTok, Instagram, …» (Ajustes › Distracciones).
         var distractions: String = DistractionList.standard.text
+        /// «T3 Code, Xcode, …» (Ajustes › Trabajo: the calendar's activity strip).
+        var work: String = WorkList.standard.text
         /// The full `claude mcp add …` command, and the token it carries (masked on screen).
         var mcp: (command: String, token: String)?
         var mcpProblem: String?
@@ -18,6 +20,7 @@ final class OrganizerSettingsView: NSView {
     var onSaveNotion: (String, String) -> String = { _, _ in "" }
     var onSaveCloseDay: (String) -> String = { _ in "" }
     var onSaveDistractions: (String) -> String = { _ in "" }
+    var onSaveWork: (String) -> String = { _ in "" }
     var onCopy: (String) -> Void = { _ in }
 
     let calendar: NSView
@@ -28,6 +31,8 @@ final class OrganizerSettingsView: NSView {
     let closeDaySave = NSButton(title: "Guardar", target: nil, action: nil)
     let distractions = NSTextField()
     let distractionsSave = NSButton(title: "Guardar", target: nil, action: nil)
+    let work = NSTextField()
+    let workSave = NSButton(title: "Guardar", target: nil, action: nil)
     let mcpCommand = NSTextField(wrappingLabelWithString: "")
     let copy = NSButton(title: "Copiar", target: nil, action: nil)
     let status = NSTextField(wrappingLabelWithString: "")
@@ -74,6 +79,14 @@ final class OrganizerSettingsView: NSView {
         button(distractionsSave, label: "Guardar la lista de distracciones") { [weak self] in
             guard let self else { return }
             show(onSaveDistractions(distractions.stringValue))
+        }
+        heading("Trabajo en el calendario")
+        field(work, placeholder: "T3 Code, Xcode, com.ejemplo.app", label: "Apps que cuentan como trabajo", height: 112)
+        work.cell?.wraps = true; work.cell?.isScrollable = false
+        work.stringValue = values.work
+        button(workSave, label: "Guardar la lista de trabajo") { [weak self] in
+            guard let self else { return }
+            show(onSaveWork(work.stringValue))
         }
         note("Solo apps: las webs del navegador del Mac no se ven. El iPhone llega con retraso.")
         heading("MCP propio")
@@ -154,7 +167,8 @@ extension DesktopOrganizer {
     /// The settings popover content: the calendar's own chooser plus the organizer's settings.
     func settingsView(calendar: NSView) -> OrganizerSettingsView {
         let view = OrganizerSettingsView(calendar: calendar, values: .init(notionWorkspaces: services.notionWorkspaces,
-            closeDayTime: CloseDay.time(state.closeDay.minutes), distractions: (state.distractions ?? .standard).text, mcp: mcp, mcpProblem: mcpProblem))
+            closeDayTime: CloseDay.time(state.closeDay.minutes), distractions: (state.distractions ?? .standard).text,
+            work: (state.work ?? .standard).text, mcp: mcp, mcpProblem: mcpProblem))
         let save = services.saveToken
         view.onSaveTodoist = { token in
             do { try save(.todoist, token); return "Token de Todoist guardado en el llavero. Se conecta al volver a abrir Deep Work." }
@@ -169,6 +183,7 @@ extension DesktopOrganizer {
             return "Cerrar el día a las " + CloseDay.time(state.closeDay.minutes) + "."
         }
         view.onSaveDistractions = { [weak self] text in self?.setDistractions(text) ?? "" }
+        view.onSaveWork = { [weak self] text in self?.setWork(text) ?? "" }
         view.onCopy = { [weak self] in self?.copyText($0) }
         return view
     }

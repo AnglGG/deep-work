@@ -57,6 +57,24 @@ import ActivityDomain
         && settings.status.stringValue == "Distracciones: TikTok, Instagram, com.ejemplo.Juego.")
     settings.distractions.stringValue = DistractionList.standard.text; settings.distractionsSave.performClick(nil)
     try check("Back to the standard list it is kept as standard", organizer.state.distractions == nil)
+
+    // The Day view's activity strip and Ajustes › Trabajo.
+    let modeBefore = organizer.mode, anchorBefore = organizer.anchor
+    organizer.mode = .day; organizer.anchor = fixture.at(8); organizer.render()
+    let strip = organizer.screen.planner.state.activity
+    try check("The Day view shows the day app by app: TikTok as distraction on the iPhone, WhatsApp as other",
+        strip.map { "\($0.name)|\($0.category)|\($0.iPhone)" } == ["TikTok|distraction|true", "WhatsApp|other|true"])
+    try check("Ajustes shows the standard work list", settings.work.stringValue == WorkList.standard.text)
+    settings.work.stringValue = "T3 Code, net.whatsapp.WhatsApp"; settings.workSave.performClick(nil)
+    try check("Ajustes saves the work list and WhatsApp turns into work", organizer.state.work?.apps.map(\.name) == ["T3 Code", "WhatsApp"]
+        && organizer.screen.planner.state.activity.last?.category == .work)
+    settings.work.stringValue = "Trabajo serio"; settings.workSave.performClick(nil)
+    try check("An unknown work name is refused and the list kept", settings.status.stringValue.contains("Trabajo serio") && organizer.state.work?.apps.count == 2)
+    settings.work.stringValue = WorkList.standard.text; settings.workSave.performClick(nil)
+    try check("Back to the standard work list it is kept as standard", organizer.state.work == nil)
+    organizer.mode = .threeDays; organizer.render()
+    try check("Three days show no activity strip", organizer.screen.planner.state.activity.isEmpty)
+    organizer.mode = modeBefore; organizer.anchor = anchorBefore; organizer.render()
     phoneUse = []
 
     setClock(at(0))

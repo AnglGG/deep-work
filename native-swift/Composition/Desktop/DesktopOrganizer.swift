@@ -26,6 +26,8 @@ struct OrganizerState: Codable, Equatable {
     var distractionAllowed: [String: [String]] = [:]
     /// The distraction list as edited in Ajustes; nil: the standard list.
     var distractions: DistractionList?
+    /// The work list as edited in Ajustes (the calendar's activity strip); nil: the standard list.
+    var work: WorkList?
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -36,6 +38,7 @@ struct OrganizerState: Codable, Equatable {
         groupByProject = try values.decodeIfPresent(Bool.self, forKey: .groupByProject) ?? false
         distractionAllowed = try values.decodeIfPresent([String: [String]].self, forKey: .distractionAllowed) ?? [:]
         distractions = try values.decodeIfPresent(DistractionList.self, forKey: .distractions)
+        work = try values.decodeIfPresent(WorkList.self, forKey: .work)
     }
 }
 
@@ -270,6 +273,7 @@ struct OrganizerState: Codable, Equatable {
         reading.tasks = tasks.items
         reading.sessionTasks = state.sessionTasks
         reading.distractions = state.distractions ?? .standard
+        reading.work = state.work ?? .standard
         reading.allowed = state.distractionAllowed
         return reading
     }
@@ -290,6 +294,7 @@ struct OrganizerState: Codable, Equatable {
         // One attribution per render: the planner, the week figures and today's capacity share these items.
         let planned = OrganizerPlan.items(reading, now: now)
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: dimOtherProjects(planned) + proposalItems(), calendar: calendar)
+        if mode == .day { planner.activity = OrganizerPlan.activity(reading, range: range) }
         if mode == .week {
             let month = calendar.dateInterval(of: .month, for: anchor) ?? range
             let monthReading = read(month)
