@@ -330,6 +330,19 @@ import TasksUI
         spin { owner.composer.proposals.saving == .editing } && delayed.service.events.count == 2
             && Set(delayed.service.events.map(\.title)) == ["First", "Second"])
 
+    // Reopened later, a day plan that already went to Claude does not offer the chips again; one made of chips does.
+    let turnsAtReopen = ai.turns.count
+    let opener = AssistantMessage(role: .user, text: "Planificar mi día"), planned = AssistantMessage(role: .assistant, text: "**Te caben…**")
+    let chipsOnly = [opener, planned, AssistantMessage(role: .user, text: "Solo lo urgente"), planned]
+    organizer.openFlow(.replan, resume: AIConversation(id: 998, flow: .replan, messages: chipsOnly))
+    _ = spin { composer.flow == .replan && composer.messages == chipsOnly }
+    let offered = composer.suggestions.count
+    let talked = chipsOnly + [AssistantMessage(role: .user, text: "Quita el informe"), AssistantMessage(role: .assistant, text: "Hecho.")]
+    organizer.openFlow(.replan, resume: AIConversation(id: 999, flow: .replan, messages: talked))
+    _ = spin { composer.flow == .replan && composer.messages == talked }
+    try check("A reopened day plan that already went to Claude has no adjustment chips",
+              composer.messages == talked && composer.suggestions.isEmpty && offered == 3 && ai.turns.count == turnsAtReopen)
+
     let missing = AssistantFake(unavailable: .tokenMissing)
     let other = try OrganizerFixture(root.appendingPathComponent("unavailable"), assistant: missing)
     _ = try other.start()

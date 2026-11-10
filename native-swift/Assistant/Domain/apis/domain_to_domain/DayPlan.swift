@@ -90,10 +90,14 @@ public enum DayPlan {
             else { clashing.append(task) }
         }
         let fixed = Set((timed.map(\.task) + clashing).map(\.id)), flexible = pending.filter { !fixed.contains($0.id) }
-        let initial = freeNow.flatMap { free($0, minus: timed.map(\.slot)) }
+        // A long one keeps its break after it, like the blocks placed below.
+        let timedRests = timed.filter { minutes($0.task) > longBlock }
+        let initial = freeNow.flatMap { free($0, minus: timed.map { entry in
+            DateInterval(start: entry.slot.start, end: entry.slot.end.addingTimeInterval(minutes(entry.task) > longBlock ? TimeInterval(rest * 60) : 0))
+        }) }
         /// First fit in `order`; deep work goes to the hours where Ángel works best.
         func place(_ order: [AssistantContext.PlannedTask]) -> Layout {
-            var gaps = initial, layout: Layout = (timed, clashing, false, [])
+            var gaps = initial, layout: Layout = (timed, clashing, false, timedRests.map(\.task.title))
             for task in order {
                 let length = TimeInterval(minutes(task) * 60)
                 // Where it can start: each gap's start and, for deep work, each full hour inside a gap.

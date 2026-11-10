@@ -84,6 +84,12 @@ func dayPlanChecks(_ checks: Checks) throws {
     let calmer = DayPlan.reply(AssistantContext(flow: .replan, input: calm), adjustments: [.rests])
     try checks.expect("«Más descansos» leaves a break after a 45-minute block too",
                       starts(calmer).prefix(2) == ["c@10:00", "b@10:55"] && calmer?.text.contains("- Dejo 10 min de descanso tras cada bloque de 45 min o más.") == true)
+    var fixedHour = dayPlanInput()
+    fixedHour.tasks = [AssistantTask(id: "f", title: "Clase", project: "U", source: "Todoist", day: "2026-11-09", estimateMinutes: 60, time: "10:00"),
+                       AssistantTask(id: "s", title: "Correo", project: "P", source: "Todoist", day: "2026-11-09", estimateMinutes: 30)]
+    try checks.expect("«Más descansos» also leaves the break after a task with a time",
+                      starts(DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour), adjustments: [.rests])) == ["f@10:00", "s@11:10"]
+                        && starts(DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour))) == ["f@10:00", "s@11:00"])
     let opener = AssistantMessage(role: .user, text: "Planificar mi día"), answer = AssistantMessage(role: .assistant, text: "…")
     try checks.expect("Only a conversation made of adjustment chips is answered here",
                       DayPlan.adjustments([opener]) == [] && DayPlan.adjustments([opener, answer, AssistantMessage(role: .user, text: "Solo lo urgente")]) == [.urgent]

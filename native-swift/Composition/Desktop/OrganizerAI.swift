@@ -150,7 +150,11 @@ extension DesktopOrganizer {
             let (context, places) = freshContext(flow)
             aiPlaces = places; aiContext = context; proposalOrigins = [:]
             composer.begin(flow: flow, context: context, places: places)
-            if let conversation { composer.resume(conversation) }
+            if let conversation {
+                composer.resume(conversation)
+                // A conversation that already went to Claude no longer offers the chips (they would go to Claude too).
+                if DayPlan.adjustments(conversation.messages) == nil { composer.suggestions = [] }
+            }
             if let question { composer.send(question) }
             render()
         }
