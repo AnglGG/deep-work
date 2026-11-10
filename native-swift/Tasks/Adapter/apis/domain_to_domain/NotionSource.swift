@@ -19,15 +19,20 @@ public struct NotionDatabaseMapping: Codable, Hashable {
     public var projectProperty: String?
     /// Rich text property required in every configured database; holds the operation id of a create.
     public var deepWorkIDProperty: String
+    /// People property and the person (name or Notion user id) whose tasks are read: a shared board shows only
+    /// Ángel's tasks, plus the unassigned ones Deep Work created. Both absent: every task is read.
+    public var assigneeProperty: String?
+    public var assignee: String?
 
     public init(databaseID: String, titleProperty: String, dateProperty: String? = nil, statusProperty: String,
                 statusKind: NotionStatusKind = .status, doneValue: String, openValue: String, somedayValue: String? = nil,
                 waitingValue: String? = nil, estimateProperty: String? = nil, projectProperty: String? = nil,
-                deepWorkIDProperty: String = "Deep Work id") {
+                deepWorkIDProperty: String = "Deep Work id", assigneeProperty: String? = nil, assignee: String? = nil) {
         self.databaseID = databaseID; self.titleProperty = titleProperty; self.dateProperty = dateProperty
         self.statusProperty = statusProperty; self.statusKind = statusKind; self.doneValue = doneValue; self.openValue = openValue
         self.somedayValue = somedayValue; self.waitingValue = waitingValue; self.estimateProperty = estimateProperty
         self.projectProperty = projectProperty; self.deepWorkIDProperty = deepWorkIDProperty
+        self.assigneeProperty = assigneeProperty; self.assignee = assignee
     }
 }
 
@@ -74,8 +79,8 @@ public final class NotionSource: TaskSource {
             }
             for page in try await query(mapping, filter: filter) {
                 guard let item = await item(page, mapping) else { continue }
-                items.append(item)
                 if item.version > since[mapping.databaseID] ?? "" { since[mapping.databaseID] = item.version }
+                if Self.assigned(page, mapping) { items.append(item) }
             }
         }
         // Archived pages leave query results: the periodic full read drops them (and the read before a write).
@@ -224,6 +229,22 @@ public final class NotionSource: TaskSource {
                         due: start.map { TaskDue(date: String($0.prefix(10)), time: $0.count > 10 ? String($0.dropFirst(11).prefix(5)) : nil) },
                         estimateMinutes: estimate, completed: status == mapping.doneValue, status: status,
                         version: page["last_edited_time"] as? String ?? "", url: page["url"] as? String ?? "")
+    }
+
+    /// Whether `page` is the configured person's: assigned to them (by name or id), or unassigned and created
+    /// from Deep Work (it carries a «Deep Work id»). A task handed to someone else leaves at the next full read.
+    static func assigned(_ page: [String: Any], _ mapping: NotionDatabaseMapping) -> Bool {
+        guard let property = mapping.assigneeProperty, let wanted = mapping.assignee.map(key), !wanted.isEmpty else { return true }
+        let properties = page["properties"] as? [String: [String: Any]] ?? [:]
+        let people = properties[property]?["people"] as? [[String: Any]] ?? []
+        if people.contains(where: { person in [person["name"], person["id"]].contains { ($0 as? String).map(key) == wanted } }) { return true }
+        let ownID = (properties[mapping.deepWorkIDProperty]?["rich_text"] as? [[String: Any]] ?? []).compactMap { $0["plain_text"] as? String }.joined()
+        return people.isEmpty && !ownID.isEmpty
+    }
+    /// Case, accents and dashes do not matter: «Ángel Gallego» matches «angel gallego».
+    static func key(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "-", with: "")
+            .trimmingCharacters(in: .whitespaces)
     }
 
     func project(_ properties: [String: [String: Any]], _ mapping: NotionDatabaseMapping) async -> String {

@@ -3,7 +3,7 @@ import TasksAdapter
 import TasksDomain
 
 private func page(_ id: String, title: String, status: String, date: String? = nil, edited: String, creator: String = "user",
-                  created: String = "2026-11-08T09:00:00.000Z", deepWorkID: String? = nil) -> [String: Any] {
+                  created: String = "2026-11-08T09:00:00.000Z", deepWorkID: String? = nil, people: [[String: Any]]? = nil) -> [String: Any] {
     var properties: [String: Any] = [
         "Nombre": ["type": "title", "title": [["plain_text": title]]],
         "Estado": ["type": "status", "status": ["name": status]],
@@ -11,6 +11,7 @@ private func page(_ id: String, title: String, status: String, date: String? = n
         "Área": ["type": "select", "select": ["name": "Universidad"]],
     ]
     if let date { properties["Fecha"] = ["type": "date", "date": ["start": date]] }
+    if let people { properties["Persona"] = ["type": "people", "people": people] }
     if let deepWorkID { properties["Deep Work id"] = ["type": "rich_text", "rich_text": [["plain_text": deepWorkID]]] }
     return ["id": id, "object": "page", "last_edited_time": edited, "created_time": created, "created_by": ["id": creator],
             "archived": false, "url": "https://www.notion.so/\(id)", "properties": properties]
@@ -48,6 +49,27 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
                      filter?["timestamp"] as? String == "last_edited_time"
                      && (filter?["last_edited_time"] as? [String: Any])?["on_or_after"] as? String == "2026-11-08T09:20:00.000Z"
                      && second.items.map(\.title) == ["Ensayo final"] && second.items[0].completed && !second.replacesAll)
+
+    // A shared board read for one person: theirs (by name, any case or accent, or by id) and the unassigned
+    // tasks Deep Work created; someone else's and other unassigned tasks stay out, and the cursor still moves.
+    var owned = mapping; owned.assigneeProperty = "Persona"; owned.assignee = "angel gallego"
+    let shared = StubTransport()
+    shared.handler = { _ in Reply(json: ["results": [
+        page("m1", title: "Mía", status: "Pendiente", edited: "2026-11-08T10:00:00.000Z", people: [["object": "user", "id": "u-1", "name": "Ángel Gallego"]]),
+        page("m2", title: "De los dos", status: "Pendiente", edited: "2026-11-08T10:01:00.000Z",
+             people: [["object": "user", "id": "u-2", "name": "David"], ["object": "user", "id": "u-1", "name": "Ángel Gallego"]]),
+        page("o1", title: "De David", status: "Pendiente", edited: "2026-11-08T10:02:00.000Z", people: [["object": "user", "id": "u-2", "name": "David"]]),
+        page("o2", title: "Sin nadie", status: "Pendiente", edited: "2026-11-08T10:03:00.000Z", people: []),
+        page("d1", title: "Creada aquí", status: "Pendiente", edited: "2026-11-08T10:04:00.000Z", deepWorkID: "op-1", people: []),
+        page("o3", title: "Última de David", status: "Pendiente", edited: "2026-11-08T10:05:00.000Z", people: [["object": "user", "id": "u-2"]]),
+    ], "has_more": false]) }
+    let mine = try await NotionSource(workspace: "budgy", token: "secret", databases: [owned], transport: shared).pull(cursor: nil)
+    let cursor = try JSONDecoder().decode([String: String].self, from: Data(mine.cursor.utf8))
+    var byID = owned; byID.assignee = "u-1"
+    let mineByID = try await NotionSource(workspace: "budgy", token: "secret", databases: [byID], transport: shared).pull(cursor: nil)
+    try checks.check("A board with an assignee shows only that person's tasks and the unassigned ones Deep Work created",
+                     mine.items.map(\.originID) == ["m1", "m2", "d1"] && mineByID.items.map(\.originID) == ["m1", "m2", "d1"]
+                     && cursor["db-1"] == "2026-11-08T10:05:00.000Z")
 
     // Writes: status values, date with time zone; create with «Deep Work id».
     transport.requests = []

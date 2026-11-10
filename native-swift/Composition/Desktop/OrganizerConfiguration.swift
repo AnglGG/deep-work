@@ -28,12 +28,14 @@ struct OrganizerConfiguration: Decodable, Equatable {
         var databaseID: String, titleProperty: String, dateProperty: String?, statusProperty: String
         var statusKind: NotionStatusKind?, doneValue: String, openValue: String, somedayValue: String?, waitingValue: String?
         var estimateProperty: String?, projectProperty: String?, deepWorkIDProperty: String?
+        var assigneeProperty: String?, assignee: String?
         var name: String?
         var value: NotionDatabaseMapping {
             NotionDatabaseMapping(databaseID: databaseID, titleProperty: titleProperty, dateProperty: dateProperty,
                 statusProperty: statusProperty, statusKind: statusKind ?? .status, doneValue: doneValue, openValue: openValue,
                 somedayValue: somedayValue, waitingValue: waitingValue, estimateProperty: estimateProperty,
-                projectProperty: projectProperty, deepWorkIDProperty: deepWorkIDProperty ?? "Deep Work id")
+                projectProperty: projectProperty, deepWorkIDProperty: deepWorkIDProperty ?? "Deep Work id",
+                assigneeProperty: assigneeProperty, assignee: assignee)
         }
     }
     /// What the free chat reads besides Deep Work's own data: Ángel's planning notes and his meetings' summaries.

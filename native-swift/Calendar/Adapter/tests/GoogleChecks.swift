@@ -160,11 +160,15 @@ func googleChecks(_ checks:Checks)throws{
     func settle(_ count:Int){let limit=Date().addingTimeInterval(5);while told<count && Date()<limit{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}}
     _ = loading{_ = try twoCalendars.calendars()};settle(1)
     func readBoth()throws{_ = try twoCalendars.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["roto","cal"])}
-    _ = loading{try readBoth()};settle(3)
+    _ = loading{try readBoth()}
+    // Wait for the late calendar itself: the service merges notices less than 0.3 s apart, so counting them races.
+    func calArrived()->Bool{(try? twoCalendars.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])) != nil}
+    let arrival=Date().addingTimeInterval(5);while !calArrived() && Date()<arrival{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}
+    settle(2)
     func asks()->Int{pair.requests.filter{$0.url!.path.contains("/calendars/roto/")}.count}
     let asksBefore=asks()
     var refused=false;do{try readBoth()}catch CalendarFailure.loading{}catch{refused=true}
-    try checks.check("A calendar that arrives does not forget another calendar's failure: it is not asked again at once",told==3 && refused && asks()==asksBefore)
+    try checks.check("A calendar that arrives does not forget another calendar's failure: it is not asked again at once (told \(told), refused \(refused), asks \(asksBefore)→\(asks()))",calArrived() && told>=2 && refused && asks()==asksBefore)
 
     slow.tokenError=true
     let expired=makeGoogleCalendarService(store:MemoryCredentials(),transport:slow,local:{nil},pollInterval:nil,background:true)
