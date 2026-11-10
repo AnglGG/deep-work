@@ -9,13 +9,15 @@ public struct AssistantTask: Equatable, Sendable {
     public var day: String?
     public var due: String?
     public var estimateMinutes: Int?
+    /// The time of day set in the origin («17:30»); nil when the task only has a day.
+    public var time: String?
     public var done: Bool
     public var postponedCount: Int
     public var notes: String
     public init(id: String, title: String, project: String, source: String, day: String?, due: String? = nil,
-                estimateMinutes: Int? = nil, done: Bool = false, postponedCount: Int = 0, notes: String = "") {
+                estimateMinutes: Int? = nil, time: String? = nil, done: Bool = false, postponedCount: Int = 0, notes: String = "") {
         self.id = id; self.title = title; self.project = project; self.source = source; self.day = day
-        self.due = due; self.estimateMinutes = estimateMinutes; self.done = done
+        self.due = due; self.estimateMinutes = estimateMinutes; self.time = time; self.done = done
         self.postponedCount = postponedCount; self.notes = notes
     }
 }
@@ -108,6 +110,8 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     public struct PlannedTask: Encodable, Equatable, Sendable {
         public let id: String, title: String, project: String, source: String
         public let day: String?, due: String?, estimateMinutes: Int?, overdue: Bool
+        /// The time of day set in the origin («17:30»), when it has one.
+        public var time: String? = nil
     }
     public struct InboxTask: Encodable, Equatable, Sendable {
         public let id: String, title: String, project: String, source: String, postponedCount: Int
@@ -290,7 +294,7 @@ private struct ContextBuilder {
             let overdue = (task.day.map { $0 < today } ?? false) || (task.due.map { $0 < today } ?? false)
             return AssistantContext.PlannedTask(id: task.id, title: task.title, project: task.project,
                                                 source: task.source, day: task.day, due: task.due,
-                                                estimateMinutes: task.estimateMinutes, overdue: overdue)
+                                                estimateMinutes: task.estimateMinutes, overdue: overdue, time: task.time)
         }
     }
 

@@ -61,7 +61,7 @@ public enum AssistantPrompt {
             + "en huecos libres, divide las largas en sesiones, deja descansos y pon lo profundo en las franjas en "
             + "que Ángel rinde más según `deepRealByHour`.",
         .replan: "Planifica el resto de hoy desde ahora en un solo paso: coloca las tareas de hoy y las atrasadas en "
-            + "huecos libres con su duración estimada (`minutes`; sin estimación, 30 min), junta las cortas en bloques "
+            + "huecos libres con su duración estimada (`minutes`; sin estimación, 30 min), la que tiene hora (`time`) a esa hora, junta las cortas en bloques "
             + "seguidos, deja 10 min de descanso tras cada bloque de más de 90 min, pon lo profundo en las franjas en "
             + "que Ángel rinde más según `deepRealByHour` y di en la frase en negrita cuántas caben y qué queda fuera.",
         .closeDay: "Cierra el día: resume en dos frases lo previsto frente a lo hecho, haz una pregunta abierta y "

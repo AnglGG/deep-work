@@ -44,15 +44,32 @@ public enum DayPlan {
         let open = calendar.date(bySettingHour: dayStartHour, minute: 0, second: 0, of: day.start) ?? day.start
         let close = calendar.date(bySettingHour: dayEndHour, minute: 0, second: 0, of: day.start) ?? day.end
         let from = max(open, roundUp(context.now, calendar: calendar))
-        let initial = from < close ? free(DateInterval(start: from, end: close), minus: busy) : []
-        let anyGap = !initial.isEmpty
+        let freeNow = from < close ? free(DateInterval(start: from, end: close), minus: busy) : []
+        let anyGap = !freeNow.isEmpty
         let score = Dictionary(context.deepRealByHour?.map { ($0.hour, $0.minutes) } ?? [], uniquingKeysWith: +)
         let minutes = { (task: AssistantContext.PlannedTask) in task.estimateMinutes ?? defaultMinutes }
         typealias Layout = (placed: [(task: AssistantContext.PlannedTask, slot: DateInterval)], left: [AssistantContext.PlannedTask],
                             bestHours: Bool, rests: [String])
+        // A task due today at a time of day still to come goes at that time, before anything else is placed; when that
+        // time is taken it stays out and the plan says so. A time already gone no longer binds it.
+        func appointment(_ task: AssistantContext.PlannedTask) -> Date? {
+            guard task.day == context.day, let parts = task.time?.split(separator: ":").compactMap({ Int($0) }), parts.count == 2,
+                  let start = calendar.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: day.start), start >= context.now else { return nil }
+            return start
+        }
+        var timed: [(task: AssistantContext.PlannedTask, slot: DateInterval)] = [], clashing: [AssistantContext.PlannedTask] = []
+        for task in pending {
+            guard let start = appointment(task) else { continue }
+            let slot = DateInterval(start: start, duration: TimeInterval(minutes(task) * 60))
+            let taken = busy + timed.map(\.slot)
+            if slot.end <= day.end, !taken.contains(where: { $0.start < slot.end && $0.end > slot.start }) { timed.append((task, slot)) }
+            else { clashing.append(task) }
+        }
+        let fixed = Set((timed.map(\.task) + clashing).map(\.id)), flexible = pending.filter { !fixed.contains($0.id) }
+        let initial = freeNow.flatMap { free($0, minus: timed.map(\.slot)) }
         /// First fit in `order`; deep work goes to the hours where Ángel works best.
         func place(_ order: [AssistantContext.PlannedTask]) -> Layout {
-            var gaps = initial, layout: Layout = ([], [], false, [])
+            var gaps = initial, layout: Layout = (timed, clashing, false, [])
             for task in order {
                 let length = TimeInterval(minutes(task) * 60)
                 // Where it can start: each gap's start and, for deep work, each full hour inside a gap.
@@ -91,7 +108,7 @@ public enum DayPlan {
         }
         // Deep work first gets it the best hours; short tasks first win when that fits more tasks. The order inside
         // each group stays.
-        let deep = pending.filter { minutes($0) >= deepMinutes }, shallow = pending.filter { minutes($0) < deepMinutes }
+        let deep = flexible.filter { minutes($0) >= deepMinutes }, shallow = flexible.filter { minutes($0) < deepMinutes }
         let deepFirst = place(deep + shallow), shallowFirst = place(shallow + deep)
         let layout = shallowFirst.placed.count > deepFirst.placed.count ? shallowFirst : deepFirst
         var placed = layout.placed, left = layout.left
@@ -127,7 +144,10 @@ public enum DayPlan {
         if let title = rests.first, placed.contains(where: { $0.task.title == title }) {
             lines.append("- Tras «\(title)» dejo \(rest) min de descanso.")
         }
-        if let long = left.first(where: { minutes($0) >= deepMinutes }), !placed.isEmpty {
+        for task in clashing {
+            lines.append("- «\(task.title)» es a las \(task.time ?? "") y ese rato está ocupado.")
+        }
+        if let long = left.first(where: { minutes($0) >= deepMinutes && !fixed.contains($0.id) }), !placed.isEmpty {
             let length = minutes(long), hours = length / 60, rest = length % 60
             lines.append("- «\(long.title)» (\(hours) h\(rest > 0 ? " \(rest) min" : "")) no cabe entera hoy; dime si la parto.")
         }

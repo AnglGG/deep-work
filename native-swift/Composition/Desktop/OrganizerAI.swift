@@ -180,7 +180,7 @@ extension DesktopOrganizer {
         var input = AssistantInput(now: now, timeZone: calendar.timeZone)
         input.tasks = tasks.items.map { item in
             AssistantTask(id: item.id, title: item.title, project: item.project, source: OrganizerText.source(item),
-                day: item.due?.date, estimateMinutes: item.estimateMinutes, done: item.completed, postponedCount: item.postponedCount)
+                day: item.due?.date, estimateMinutes: item.estimateMinutes, time: item.due?.time, done: item.completed, postponedCount: item.postponedCount)
         }
         input.blocks = items.filter { $0.kind == .block }.map {
             AssistantBlock(id: $0.id, taskID: $0.taskID, title: $0.title, start: $0.start, end: $0.end, deep: $0.depth == .deep,

@@ -52,6 +52,22 @@ func dayPlanChecks(_ checks: Checks) throws {
         && longs[0].end!.addingTimeInterval(600) <= longs[1].start! && longs.contains { $0.start == at("2026-11-09T16:00:00+01:00") })
     try checks.expect("Only the replan flow is planned locally", DayPlan.reply(AssistantContext(flow: .chat, input: dayPlanInput())) == nil)
 
+    var timed = dayPlanInput()
+    timed.tasks.insert(AssistantTask(id: "g", title: "Gestoría", project: "Personal", source: "Todoist", day: "2026-11-09", estimateMinutes: 30, time: "17:30"), at: 0)
+    let timedPlan = DayPlan.reply(AssistantContext(flow: .replan, input: timed))
+    let timedItems = timedPlan?.proposal?.items ?? []
+    try checks.expect("A task with a time of day goes at that time and the rest is laid out around it",
+                      timedItems.first { $0.taskID == "g" }?.start == at("2026-11-09T17:30:00+01:00")
+                        && timedItems.first { $0.taskID == "a" }?.start == at("2026-11-09T15:00:00+01:00")
+                        && timedItems.filter { $0.taskID != "g" }.allSatisfy { $0.end! <= at("2026-11-09T17:30:00+01:00") || $0.start! >= at("2026-11-09T18:00:00+01:00") })
+    timed.tasks[0].time = "14:30"
+    let clash = DayPlan.reply(AssistantContext(flow: .replan, input: timed))
+    try checks.expect("A task whose time is taken stays out and the plan says why",
+                      clash?.proposal?.items.contains { $0.taskID == "g" } == false && clash?.text.contains("- «Gestoría» es a las 14:30 y ese rato está ocupado.") == true)
+    timed.tasks[0].time = "09:00"
+    try checks.expect("A time of day already gone no longer binds the task",
+                      DayPlan.reply(AssistantContext(flow: .replan, input: timed))?.proposal?.items.first { $0.taskID == "g" }?.start == at("2026-11-09T10:45:00+01:00"))
+
     var planned = dayPlanInput()
     planned.blocks = [AssistantBlock(id: "blk", taskID: "a", title: "Informe", start: at("2026-11-09T11:00:00+01:00"), end: at("2026-11-09T13:00:00+01:00"), deep: true, own: true)]
     let around = DayPlan.reply(AssistantContext(flow: .replan, input: planned))?.proposal?.items ?? []
