@@ -7,13 +7,13 @@ final class GoogleCalendarBackend: CalendarBackend {
     struct Window { var range: CalendarRange, events: [CalendarEvent], checked: Date }
     let session: GoogleSession, clock: () -> Date, makeID: () -> String
     var onChange: () -> Void = {}
-    var calendarList: [(option: CalendarOption, role: String)]?
-    var windows: [String: Window] = [:]
+    var calendarList: [(option: CalendarOption, role: String)]? { didSet { persist() } }
+    var windows: [String: Window] = [:] { didSet { persist() } }
     var timer: Timer?
     var polling = false
     /// Versions of the events held in `windows`; both change together on the main thread, so a
     /// write's If-Match is always the version of the content the write boundary revalidated.
-    var etags: [String: String] = [:]
+    var etags: [String: String] = [:] { didSet { persist() } }
     /// Client ids of inserts whose outcome is unknown, reused by the next attempt (no duplicates).
     var pendingInserts: [String: String] = [:]
     /// Each calendar's default popup reminder (minutes), for events that use the defaults.
@@ -28,6 +28,32 @@ final class GoogleCalendarBackend: CalendarBackend {
         self.session = session; self.clock = clock; self.makeID = makeID
     }
     deinit { timer?.invalidate() }
+
+    /// The last list and windows on disk (production): shown at once on launch, then revalidated in the background.
+    private(set) var cache: GoogleCalendarCache?
+    /// Restored from disk and not read from Google yet: the first read of each revalidates it.
+    private var revalidating: Set<String> = [], listStale = false
+    /// Paints `cache`'s snapshot of this account (if any) and keeps it current from now on.
+    func restore(from cache: GoogleCalendarCache) {
+        if let snapshot = cache.load(account: session.account) {
+            calendarList = snapshot.calendars?.map { (option: $0.option, role: $0.role) }
+            windows = snapshot.windows.mapValues { Window(range: CalendarRange(start: $0.start, end: $0.end), events: $0.events, checked: $0.checked) }
+            etags = snapshot.etags; defaultReminders = snapshot.reminders
+            revalidating = Set(windows.keys); loadedOnce = revalidating; listStale = calendarList != nil
+        }
+        self.cache = cache
+    }
+    func persist() {
+        cache?.save { [weak self] in
+            guard let self else { return nil }
+            return GoogleCalendarCache.Snapshot(account: session.account,
+                calendars: calendarList?.map { .init(option: $0.option, role: $0.role) },
+                windows: windows.mapValues { .init(start: $0.range.start, end: $0.range.end, events: $0.events, checked: $0.checked) },
+                etags: etags, reminders: defaultReminders)
+        }
+    }
+    /// A launch read is on its way: the list or a calendar's window, first read or revalidation of the saved copy.
+    var refreshing: Bool { listLoading || !windowsLoading.isEmpty }
     /// Google event ids: base32hex (a–v, 0–9), 5–1024 characters.
     static func newID() -> String {
         let alphabet = Array("0123456789abcdefghijklmnopqrstuv")
@@ -37,7 +63,8 @@ final class GoogleCalendarBackend: CalendarBackend {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             guard let self, !self.polling else { return }
-            self.polling = true; let current = self.windows
+            // A window whose launch read is on its way is not checked twice.
+            self.polling = true; let current = self.windows.filter { !self.windowsLoading.contains($0.key) }
             DispatchQueue.global(qos: .utility).async { self.poll(current) }
         }
     }
@@ -74,7 +101,16 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
 
     func calendars() throws -> [CalendarOption] {
-        if let calendarList { return calendarList.map(\.option) }
+        if let calendarList {
+            // The saved list is shown while Google is asked again (after a failure, not before 10 s).
+            let retry = loadFailures[Self.listLoad].map { clock().timeIntervalSince($0.at) >= 10 } ?? true
+            if listStale, loadsInBackground, !listLoading, retry {
+                listLoading = true
+                background(Self.listLoad, { let list = try self.loadList(); return { self.calendarList = list; self.listStale = false } },
+                           finally: { self.listLoading = false })
+            }
+            return calendarList.map(\.option)
+        }
         guard loadsInBackground else { let list = try loadList(); calendarList = list; return list.map(\.option) }
         try pendingFailure([Self.listLoad])
         if !listLoading {
@@ -107,7 +143,11 @@ final class GoogleCalendarBackend: CalendarBackend {
             return CalendarRange(start: min(start, day.addingTimeInterval(-35 * 86400)), end: max(end, day.addingTimeInterval(120 * 86400)))
         }
         // Calendars never read yet load off the main thread; a wider range of a known calendar is read here as before.
-        let cold = loadsInBackground ? calendarIDs.filter { windows[$0] == nil && !loadedOnce.contains($0) } : []
+        // A saved window that does not cover the range (an old copy) loads the same way instead of on the main thread.
+        let covers = { (id: String) in self.windows[id].map { $0.range.start <= start && $0.range.end >= end } ?? false }
+        let cold = loadsInBackground ? calendarIDs.filter {
+            (windows[$0] == nil && !loadedOnce.contains($0)) || (revalidating.contains($0) && !covers($0))
+        } : []
         if !cold.isEmpty {
             try pendingFailure(cold)
             let wide = wanted(clock)
@@ -115,9 +155,18 @@ final class GoogleCalendarBackend: CalendarBackend {
                 background(id, {
                     let fetched = try self.fetch(calendarID: id, range: wide), now = self.clock()
                     return { self.publish(id, Window(range: wide, events: fetched.events, checked: now), fetched.etags) }
-                }, finally: { self.windowsLoading.remove(id) })
+                }, finally: { self.windowsLoading.remove(id); self.revalidating.remove(id) })
             }
             throw CalendarFailure.loading
+        }
+        // Saved windows are shown as they are and read again once in the background; the poll heals a failed read.
+        for id in calendarIDs where loadsInBackground && revalidating.contains(id) && !windowsLoading.contains(id) {
+            windowsLoading.insert(id)
+            let wide = wanted(clock)
+            background(id, {
+                let fetched = try self.fetch(calendarID: id, range: wide), now = self.clock()
+                return { self.publish(id, Window(range: wide, events: fetched.events, checked: now), fetched.etags) }
+            }, finally: { self.windowsLoading.remove(id); self.revalidating.remove(id) })
         }
         return try calendarIDs.flatMap { id -> [CalendarEvent] in
             if let window = windows[id], window.range.start <= start, window.range.end >= end {

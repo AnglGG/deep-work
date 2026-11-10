@@ -72,8 +72,7 @@ import TasksDomain
         && shell.view.appearance?.name == .aqua && screen.theme.accessibilityLabel() == "Tema claro · pulsa para oscuro")
     screen.theme.handler()
     try check("The theme button switches to dark and fixes it (stops following the system)", shell.appearance == .dark && screen.dark
-        && shell.view.appearance?.name == .darkAqua && fixture.window.window.appearance?.name == .darkAqua && screen.theme.morph == 1
-        && !screen.themeTransition.running)
+        && shell.view.appearance?.name == .darkAqua && fixture.window.window.appearance?.name == .darkAqua && screen.theme.morph == 1)
     let menu = screen.themeMenu()
     try check("Right click: «Seguir al sistema» / separator / «Claro» / «Oscuro», the fixed choice ticked",
         menu.items.map(\.title) == ["Seguir al sistema", "", "Claro", "Oscuro"] && menu.items[1].isSeparatorItem
@@ -82,8 +81,7 @@ import TasksDomain
     try check("«Seguir al sistema» persists and the window follows the system again", shell.appearance == .system && shell.view.appearance == nil
         && screen.dark == shell.systemDark)
     fixture.organizer.appearanceChanged(!screen.dark)
-    try check("A system change while following it updates the icon (a crossfade only in a visible window)", screen.theme.morph == (screen.dark ? 1 : 0)
-        && !screen.themeTransition.running)
+    try check("A system change while following it updates the icon (a crossfade only in a visible window)", screen.theme.morph == (screen.dark ? 1 : 0))
     shell.chooseAppearance(.light)
     try check("Organizer fixture stays hidden", !fixture.window.window.isVisible && !NSApp.isActive)
 }

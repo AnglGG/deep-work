@@ -80,25 +80,20 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
         return Dictionary((group?.animations ?? []).compactMap { $0 as? CABasicAnimation }.map { ($0.keyPath ?? "", $0) }, uniquingKeysWith: { a, _ in a })
     }
     // Poll in small steps so a loaded machine still samples a frame that is genuinely mid-entrance.
-    func drawnBlurRadius() -> Double {
-        let midway = host.view.soundOverlay.layer?.presentation()
-        return (midway?.value(forKeyPath: "filters.\(MotionSystem.Motion.blurFilterName).inputRadius") as? NSNumber)?.doubleValue ?? 0
+    func drawnOffset() -> Bool {
+        host.view.soundOverlay.layer?.presentation().map { !CATransform3DIsIdentity($0.transform) } == true
     }
-    var drawnBlur = 0.0
-    for _ in 0..<20 where drawnBlur <= 0.1 { spin(0.005); drawnBlur = drawnBlurRadius() }
+    var moving = false
+    for _ in 0..<20 where !moving { spin(0.005); moving = drawnOffset() }
     host.view.transition(host.view.soundOverlay, to: 0, duration: 0.4) // long enough to stay mid-fade on a loaded machine
     let closing = parts(host.view.soundOverlay.layer)
     let held = (closing["transform"]?.fromValue as? NSValue)?.caTransform3DValue
     try checks.expect("Closing during the entrance hands over to a single fade", host.view.soundOverlay.layer?.animation(forKey: MotionSystem.Motion.revealKey) == nil
         && host.view.soundOverlay.alphaValue == 0 && closing["opacity"] != nil)
-    try checks.expect("Closing mid-entrance holds the drawn offset and clears the drawn blur with the fade",
-        drawnBlur > 0.1 && held.map { !CATransform3DIsIdentity($0) } == true && closing["transform"]?.toValue as? NSValue == closing["transform"]?.fromValue as? NSValue
-        && abs(((closing["filters.\(MotionSystem.Motion.blurFilterName).inputRadius"]?.fromValue as? NSNumber)?.doubleValue ?? 0) - drawnBlur) < 1.5
-        && (closing["filters.\(MotionSystem.Motion.blurFilterName).inputRadius"]?.toValue as? NSNumber)?.doubleValue == 0
-        && !host.view.soundOverlay.contentFilters.isEmpty)
+    try checks.expect("Closing mid-entrance holds the drawn offset, with no live blur",
+        moving && held.map { !CATransform3DIsIdentity($0) } == true && closing["transform"]?.toValue as? NSValue == closing["transform"]?.fromValue as? NSValue
+        && host.view.soundOverlay.contentFilters.isEmpty)
     spin(0.02)
-    try checks.expect("The replaced entrance does not clear the blur the closing fade is still animating",
-        !host.view.soundOverlay.contentFilters.isEmpty)
     spin(0.01)
     host.view.transition(host.view.soundOverlay, to: 1, duration: 0.14)
     let reopening = parts(host.view.soundOverlay.layer)

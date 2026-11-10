@@ -10,6 +10,8 @@ public protocol CalendarBackend: AnyObject {
     func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent
     func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws
     var editsOccurrences: Bool { get }
+    /// A read is being revalidated in the background while saved events are shown («Sincronizando…»).
+    var refreshing: Bool { get }
 }
 extension CalendarBackend {
     public func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
@@ -19,4 +21,5 @@ extension CalendarBackend {
         throw CalendarFailure.invalid("Los eventos recurrentes se eliminan en Calendario de macOS.")
     }
     public var editsOccurrences: Bool { false }
+    public var refreshing: Bool { false }
 }

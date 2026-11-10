@@ -175,6 +175,42 @@ func googleChecks(_ checks:Checks)throws{
     var permission=false;do{_ = try expired.calendars()}catch CalendarFailure.permission{permission=true}catch{}
     try checks.check("A first load that fails tells why on the next read, without asking Google again at once",failed==1 && permission && slow.requests.count==tokens)
 
+    // Saved calendars (stale-while-revalidate): a launch paints the last list and events at once and says it is
+    // syncing; the background read then replaces them. The copy is the user's alone and tied to the account.
+    let cacheDirectory=FileManager.default.temporaryDirectory.appendingPathComponent("dw-calendar-cache-\(UUID().uuidString)")
+    defer{try? FileManager.default.removeItem(at:cacheDirectory)}
+    let cacheFile=cacheDirectory.appendingPathComponent("google-calendar-cache.json")
+    func wait(_ done:()->Bool){let limit=Date().addingTimeInterval(5);while !done() && Date()<limit{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}}
+    let original=FakeGoogle();original.events=google.events
+    let warm=makeGoogleCalendarService(store:credentials,transport:original,local:{nil},pollInterval:nil,background:true,cacheDirectory:cacheDirectory)
+    let window={(service:EventKitCalendarService)in try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])}
+    try checks.check("Without a saved copy the first launch loads as before",loading{_ = try warm.calendars()})
+    wait{(try? warm.calendars()) != nil};_ = loading{_ = try window(warm)};wait{(try? window(warm)) != nil}
+    let shown=try window(warm)
+    wait{FileManager.default.fileExists(atPath:cacheFile.path)}
+    let mode=(try? FileManager.default.attributesOfItem(atPath:cacheFile.path)[.posixPermissions] as? Int) ?? 0
+    try checks.check("The last list and events are saved on disk, readable only by the user",!shown.isEmpty && mode==0o600)
+    let after=FakeGoogle();after.events=original.events;after.edit(shown[0].eventID,"Cambiado en Google")
+    let relaunch=makeGoogleCalendarService(store:credentials,transport:after,local:{nil},pollInterval:nil,background:true,cacheDirectory:cacheDirectory)
+    var relaunchNotices=0;relaunch.onChange={_ in relaunchNotices+=1}
+    let instantList=try relaunch.calendars(),instant=try window(relaunch)
+    try checks.check("A relaunch shows the saved list and events at once, marked as syncing",instantList.count==1 && instant.map{$0.title}==shown.map{$0.title} && relaunch.refreshing)
+    wait{!relaunch.refreshing && relaunchNotices>0}
+    try checks.check("The background read replaces the saved copy and the syncing mark ends",!relaunch.refreshing && (try window(relaunch)).contains{$0.title=="Cambiado en Google"})
+    // Access revoked while the saved copy is shown: the background read loses the token, so the next read asks to reconnect.
+    let revokedCredentials=MemoryCredentials()
+    let revokedGoogle=FakeGoogle();revokedGoogle.events=after.events;revokedGoogle.tokenError=true
+    let revokedLaunch=makeGoogleCalendarService(store:revokedCredentials,transport:revokedGoogle,local:{nil},pollInterval:nil,background:true,cacheDirectory:cacheDirectory)
+    let savedList=try revokedLaunch.calendars();_ = try? window(revokedLaunch)
+    wait{!revokedLaunch.refreshing && revokedLaunch.permission != .fullAccess}
+    var asksReconnect=false;do{_ = try revokedLaunch.calendars()}catch CalendarFailure.permission{asksReconnect=true}catch{}
+    try checks.check("A revoked token during revalidation ends the saved copy's syncing and asks to reconnect",savedList.count==1 && asksReconnect && revokedLaunch.permission != .fullAccess)
+    let stranger=MemoryCredentials();stranger.value?.account="otro@example.com"
+    let other=makeGoogleCalendarService(store:stranger,transport:after,local:{nil},pollInterval:nil,background:true,cacheDirectory:cacheDirectory)
+    try checks.check("Another account never sees the saved copy, which is deleted",loading{_ = try other.calendars()})
+    wait{!FileManager.default.fileExists(atPath:cacheFile.path)}
+    try checks.check("The other account's copy is gone from disk",!FileManager.default.fileExists(atPath:cacheFile.path))
+
     google.tokenError=true
     let revoked=makeGoogleCalendarService(store:credentials,transport:google,local:{nil},pollInterval:nil)
     try checks.rejects("Revoked refresh token is a permission failure"){_ = try revoked.calendars()}

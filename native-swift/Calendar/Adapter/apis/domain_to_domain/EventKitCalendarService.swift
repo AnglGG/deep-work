@@ -11,6 +11,7 @@ public final class EventKitCalendarService: CalendarService {
     public var permission: CalendarPermission { authorization() }
     /// Set by the Google factory: access is an OAuth sign-in that can expire («Reconectar Google»).
     public var signsIn = false
+    public var refreshing: Bool { loaded?.refreshing ?? false }
     public init() {
         authorization = Self.systemPermission
         request = { completion in

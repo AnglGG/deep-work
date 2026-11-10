@@ -347,10 +347,10 @@ do {
     let takeoverParts = (leaving.layer?.animation(forKey: Motion.fadeKey) as? CAAnimationGroup)?.animations?.compactMap { $0 as? CABasicAnimation } ?? []
     let takeover = takeoverParts.first { $0.keyPath == "opacity" }
     let takeoverBlur = (takeoverParts.first { $0.keyPath == "filters.\(Motion.blurFilterName).inputRadius" }?.fromValue as? NSNumber)?.doubleValue
-    try expect("A control coming back while its image leaves takes over from the image's drawn opacity and blur (\(imageState.map { "\($0.opacity), \($0.blur)" } ?? "-"))",
-        (imageState?.opacity ?? 0) > 0.05 && (imageState?.opacity ?? 1) < 1 && (imageState?.blur ?? 0) > 0.1 && leftImage?.superview == nil
+    try expect("A control coming back while its image leaves takes over from the image's drawn opacity, sharp with no live blur (\(imageState.map { "\($0.opacity), \($0.blur)" } ?? "-"))",
+        (imageState?.opacity ?? 0) > 0.05 && (imageState?.opacity ?? 1) < 1 && leftImage?.superview == nil
         && (takeover?.fromValue as? NSNumber)?.floatValue == imageState?.opacity && takeover?.beginTime == 0
-        && takeoverBlur.map { abs($0 - imageState!.blur) < 0.001 } == true && !leaving.contentFilters.isEmpty
+        && takeoverBlur == nil && !leaving.contentFilters.contains { $0.name == Motion.blurFilterName }
         && leaving.layer?.animation(forKey: Motion.revealKey) == nil)
     // An image holding an offset (a control that was still rising when it left) hands that offset over too.
     Motion.settle(leaving); leaving.isHidden = false
@@ -634,51 +634,29 @@ do {
         try expect("The busiest choreography blur renders within a 60 Hz frame on the GPU", controls < 16.7 && tab < 16.7)
     }
 
-    // Theme change (TemaTransicion): the old theme is held as an image above the content; a circle opens from the
-    // button (420 ms from 30 ms) or the image fades (system 200 ms, Reduce Motion 150 ms); hidden windows change at once.
+    // Theme change (TemaTransicion): a native Core Animation crossfade of the content (200 ms, Reduce Motion 150 ms);
+    // hidden windows change at once.
     do {
         let savedPolicy = Motion.policy
         defer { Motion.policy = savedPolicy }
-        try expect("Theme circle: 30 ms + 420 ms inside the 450 ms storyboard, fades 200/150 ms",
-                   abs(ThemeTransition.circleDelay + ThemeTransition.circleDuration - ThemeTransition.total) < 1e-9
-                   && ThemeTransition.systemFade == 0.2 && ThemeTransition.reducedFade == 0.15)
-        var points: [Float] = [0, 0, 0, 0]
-        ThemeTransition.circleTiming.getControlPoint(at: 1, values: &points[0]); ThemeTransition.circleTiming.getControlPoint(at: 2, values: &points[2])
-        try expect("Theme circle easing is cubic-bezier(.22, 1, .36, 1)", points == [0.22, 1, 0.36, 1])
-        try expect("Theme circle reaches the farthest corner", abs(ThemeTransition.radius(from: NSPoint(x: 1300, y: 26), in: NSRect(x: 0, y: 0, width: 1440, height: 900)) - hypot(1300, 874)) < 0.01)
         let content = Flipped(frame: NSRect(x: 0, y: 0, width: 400, height: 300)); content.wantsLayer = true
         let window = NSWindow(contentRect: content.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = content
         let transition = ThemeTransition()
-        var changed = 0, finished = 0
-        transition.onFinish = { finished += 1 }
         Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in false })
-        transition.reveal(content, from: NSPoint(x: 380, y: 20)) { changed += 1 }
-        try expect("Theme change in a hidden window: at once, no image left", changed == 1 && !transition.running && content.subviews.isEmpty)
-        Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
-        transition.reveal(content, from: NSPoint(x: 380, y: 20)) { changed += 1 }
-        let mask = transition.cover?.layer?.mask as? CAShapeLayer, grow = mask?.animation(forKey: "theme-circle") as? CABasicAnimation
-        try expect("Theme change: the old image sits on top and takes no clicks while the circle opens",
-                   changed == 2 && transition.running && content.subviews.last === transition.cover
-                   && content.hitTest(NSPoint(x: 10, y: 10)) === content && mask?.fillRule == .evenOdd
-                   && grow?.duration == ThemeTransition.circleDuration && grow?.fillMode == .backwards)
-        transition.reveal(content, from: NSPoint(x: 380, y: 20)) { changed += 1 }
-        try expect("Pressing again ends the running change at once and starts the new one", changed == 3 && finished == 1
-                   && content.subviews.filter { $0 is ThemeCover }.count == 1)
-        transition.finish()
-        try expect("Finishing removes the image", !transition.running && content.subviews.isEmpty && finished == 2)
-        Motion.policy = MotionPolicy(reduceMotion: { true }, visible: { _ in true })
-        transition.reveal(content, from: NSPoint(x: 380, y: 20)) { changed += 1 }
-        let fade = transition.cover?.layer?.animation(forKey: "theme-fade") as? CABasicAnimation
-        try expect("Reduce Motion: the button's change is a 150 ms fade, no circle", fade?.duration == 0.15 && transition.cover?.layer?.mask == nil)
-        Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
-        transition.fade(content) { changed += 1 }
-        try expect("A change from the system fades in 200 ms", (transition.cover?.layer?.animation(forKey: "theme-fade") as? CABasicAnimation)?.duration == 0.2)
-        Motion.settle(content); settle(0.05)
         transition.crossfade(content)
-        try expect("A change the system already applied crossfades the content in 200 ms", (content.layer?.animation(forKey: kCATransition) as? CATransition)?.duration == 0.2)
+        try expect("Theme change in a hidden window: at once, nothing animated", content.layer?.animation(forKey: kCATransition) == nil)
+        Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
+        transition.crossfade(content)
+        let fade = content.layer?.animation(forKey: kCATransition) as? CATransition
+        try expect("Theme change crossfades the content natively in 200 ms, with no image of the window",
+                   fade?.type == .fade && fade?.duration == 0.2 && content.subviews.isEmpty)
         Motion.settle(content)
-        try expect("Settling ends the change and removes the image", !transition.running && content.subviews.isEmpty)
+        Motion.policy = MotionPolicy(reduceMotion: { true }, visible: { _ in true })
+        transition.crossfade(content)
+        try expect("Reduce Motion: a 150 ms crossfade", (content.layer?.animation(forKey: kCATransition) as? CATransition)?.duration == 0.15)
+        Motion.settle(content)
+        try expect("Settling ends the crossfade", content.layer?.animation(forKey: kCATransition) == nil)
         window.close()
     }
 

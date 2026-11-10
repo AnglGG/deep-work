@@ -74,7 +74,7 @@ public final class ShellHostView: NSView {
             if index != target.rawValue, !content.view.isHidden { Motion.settle(content.view) }
             content.view.isHidden = index != target.rawValue; buttons[index].selected = index == target.rawValue
             buttons[index].setAccessibilityValue(index == target.rawValue)
-            if changed && index == target.rawValue { Motion.reveal(content.view, blur: 4, rise: 3) }
+            if changed && index == target.rawValue { Motion.reveal(content.view, rise: 3) }
         }
         if changed { selection.move(to: buttons[target.rawValue].frame, animated: true) }
         needsLayout = true; needsDisplay = true
@@ -108,7 +108,7 @@ public final class ShellHostView: NSView {
             // Grows out of Music; when a notice hides Music (opened from the notch or a shortcut), from the centre.
             let anchor = music.isHidden || bounds.width <= 0 || bounds.height <= 0 ? CGPoint(x: 0.5, y: 0.5)
                 : CGPoint(x: music.frame.midX / bounds.width, y: music.frame.midY / bounds.height)
-            Motion.reveal(soundOverlay, blur: 6, rise: 6, scale: 0.96, anchor: anchor, spring: .smooth)
+            Motion.reveal(soundOverlay, rise: 6, scale: 0.96, anchor: anchor, spring: .smooth)
         }
         needsLayout = true
         window?.makeFirstResponder(soundOverlay)

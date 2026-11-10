@@ -24,7 +24,7 @@ extension CalendarController {
             result.warning = ids.count == settings.visibleIDs.count ? "" : "Se han omitido calendarios visibles que ya no están disponibles."
             result.events = try service.read(start: range.start, end: range.end, calendarIDs: ids)
                 .filter { ids.contains($0.calendarID) }.sorted { $0.start < $1.start }
-            result.status = "ready"; result.updatedAt = clock()
+            result.status = "ready"; result.updatedAt = clock(); result.syncing = service.refreshing
         } catch CalendarFailure.loading {
             result.status = "loading"
         } catch CalendarFailure.permission where service.signsIn {
@@ -52,6 +52,7 @@ extension CalendarController {
         case "loading": return "Actualizando…"
         case "error": return "No se pudo actualizar: " + query.error
         case "signin": return "Sin actualizar: Google necesita volver a entrar"
+        case _ where query.syncing: return "Sincronizando…"
         default:
             let minutes = max(0, Int(clock().timeIntervalSince(query.updatedAt ?? clock()) / 60))
             return minutes == 0 ? "Actualizado hace un momento" : "Actualizado hace \(minutes) min"

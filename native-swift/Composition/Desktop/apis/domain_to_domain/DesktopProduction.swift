@@ -12,7 +12,7 @@ public enum DesktopProduction {
         let clock = SystemSessionClock()
         // Google Calendar through its API when configured; EventKit otherwise.
         let googleClient = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/deep-work/google-oauth-client.json")
-        let calendar = makeGoogleCalendarService(clientFile: googleClient, open: { NSWorkspace.shared.open($0) }) ?? EventKitCalendarService()
+        let calendar = makeGoogleCalendarService(clientFile: googleClient, cacheDirectory: directory.appendingPathComponent("Calendar", isDirectory: true), open: { NSWorkspace.shared.open($0) }) ?? EventKitCalendarService()
         let runtime = try NativeRuntime(directory: directory, clock: clock, service: calendar)
         let engine = try NativeSoundEngine(directory: directory,
             bundledDirectory: resources.appendingPathComponent("music"), youtube: IFramePlayback())

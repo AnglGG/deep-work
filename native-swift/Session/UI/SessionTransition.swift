@@ -48,13 +48,10 @@ extension SessionScreen {
                 presetsRowAt = ProcessInfo.processInfo.systemUptime + Self.rowDelay(presets)
             }
         }
-        // Shapes without text (track, capsules, dots) gain nothing visible from a blur: only content blurs,
-        // which keeps the number of live Core Image passes low while the rows overlap.
-        let shapes: [NSView] = [modeTrack, modeHighlight, kindHighlight, presetDots]
+        // Fade and rise only: no live Core Image blur while the rows overlap.
         for (index, row) in rows.enumerated() {
             for view in row where !view.isHidden {
-                let blur: CGFloat = shapes.contains { $0 === view } ? 0 : 5
-                Motion.reveal(view, delay: Self.rowDelay(index), blur: blur, rise: 6, spring: .smooth)
+                Motion.reveal(view, delay: Self.rowDelay(index), rise: 6, spring: .smooth)
             }
         }
     }
@@ -81,7 +78,7 @@ extension SessionScreen {
         contextRevealPending = false
         // Joins the presets row on its own schedule, whichever row index the presets ended up in.
         let delay = presetsRowAt.map { max(0, $0 - ProcessInfo.processInfo.systemUptime) } ?? Self.rowDelay(2)
-        Motion.reveal(view, delay: delay, blur: 5, rise: 6, spring: .smooth)
+        Motion.reveal(view, delay: delay, rise: 6, spring: .smooth)
         // Showing the context moves the dial and objective down: continue their glide to the new place from
         // where they are drawn, instead of letting the next layout jump them.
         let dialBefore = dial.frame, objectiveBefore = objective.frame

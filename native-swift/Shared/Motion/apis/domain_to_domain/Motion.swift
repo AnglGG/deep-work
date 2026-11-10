@@ -176,9 +176,11 @@ public enum Motion {
     }
     public static func canAnimate(_ view: NSView) -> Bool { !policy.reduceMotion() && policy.visible(view) }
 
-    /// Content that has just become visible enters with a short blur, rise and optional scale.
-    /// Under Reduce Motion it keeps only a brief opacity change; invisible views are left untouched.
-    public static func reveal(_ view: NSView, delay: Double = 0, blur: CGFloat = 4, rise: CGFloat = 4,
+    /// Content that has just become visible enters with a fade, a short rise and optional scale, as macOS does.
+    /// `blur` adds a live Core Image pass per view; the app does not use it (15 blurred controls cost 15.5 ms a frame
+    /// against 0.8 ms without, in the swift-motion GPU measurement). Under Reduce Motion it keeps only a brief
+    /// opacity change; invisible views are left untouched.
+    public static func reveal(_ view: NSView, delay: Double = 0, blur: CGFloat = 0, rise: CGFloat = 4,
                               scale: CGFloat = 1, anchor: CGPoint = CGPoint(x: 0.5, y: 0.5),
                               spring: MotionSpring = .snappy) {
         guard policy.visible(view) else { return }
@@ -196,9 +198,9 @@ public enum Motion {
             let offset = carriedOffset(drawn.transform, from: ghost.superview, to: view.superview)
             ghost.removeFromSuperview()
             if drawn.opacity > 0.01 {
-                if drawn.blur > 0.01 { installBlur(view) }
-                // (Under Reduce Motion `fade` changes the opacity at once and drops the blur: "brief opacity or nothing".)
-                fade(view, to: target, duration: 0.2, delay: 0, continuation: true, from: (drawn.opacity, offset, drawn.blur))
+                // The view comes back sharp: the image's soft copy is static, and a live blur on the view would
+                // cost a Core Image pass per frame (see `reveal`'s `blur`).
+                fade(view, to: target, duration: 0.2, delay: 0, continuation: true, from: (drawn.opacity, offset, 0))
                 return
             }
         }

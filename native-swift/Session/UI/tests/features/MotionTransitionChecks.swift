@@ -614,7 +614,7 @@ func motionTransitionChecks(_ root: URL, _ checks: Checks) throws {
     try JSONSerialization.data(withJSONObject: ["startClickWithChoreographyMs": startMs, "startClickMainThreadCPUMs": startCPUMs, "peakBlurredLayers": startBlurred], options: [.prettyPrinted])
         .write(to: root.appendingPathComponent("start-transition-latency.json"))
     try checks.expect("Start with its full choreography stays within two 60 Hz frames on the main thread", startCPUMs < 33)
-    try checks.expect("Start never blurs more than 10 layers at once (within the 15-layer GPU case measured in swift-motion)", startBlurred > 0 && startBlurred <= 10)
+    try checks.expect("Start blurs no layer live (fade and rise only; the GPU cost is measured in swift-motion)", startBlurred == 0)
     try checks.expect("Start dissolves departing preparation controls as inaccessible images", ghosts() >= 5
         && ["timer", "25", "start"].allSatisfy { screen.buttons[$0]!.isHidden })
     let arriving = ["pause", "finish"].compactMap { screen.buttons[$0]?.layer?.animation(forKey: MotionSystem.Motion.revealKey) }
@@ -660,7 +660,7 @@ func motionTransitionChecks(_ root: URL, _ checks: Checks) throws {
     try JSONSerialization.data(withJSONObject: ["finishClickWithChoreographyMs": finishMs, "finishClickMainThreadCPUMs": finishCPUMs, "peakBlurredLayers": finishBlurred], options: [.prettyPrinted])
         .write(to: root.appendingPathComponent("finish-transition-latency.json"))
     try checks.expect("Finish with its full choreography stays within two 60 Hz frames on the main thread", finishCPUMs < 33)
-    try checks.expect("Finish never blurs more than 10 layers at once (within the 15-layer GPU case measured in swift-motion)", finishBlurred > 0 && finishBlurred <= 10)
+    try checks.expect("Finish blurs no layer live (fade and rise only; the GPU cost is measured in swift-motion)", finishBlurred == 0)
     screen.setPreparationContext(context, height: 40, hidden: false)
     try checks.expect("Preparation context shown after finishing enters with the presets",
         (context.layer?.animation(forKey: MotionSystem.Motion.revealKey)?.beginTime ?? 0) > 0)

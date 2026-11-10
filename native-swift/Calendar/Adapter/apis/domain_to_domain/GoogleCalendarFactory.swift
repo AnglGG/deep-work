@@ -6,7 +6,8 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
                                       transport: (any GoogleTransport)? = nil,
                                       local: (() -> (any CalendarBackend)?)? = nil,
                                       signIn: ((@escaping (CalendarPermission) -> Void) -> Void)? = nil,
-                                      pollInterval: TimeInterval? = 15, background: Bool = false) -> EventKitCalendarService {
+                                      pollInterval: TimeInterval? = 15, background: Bool = false,
+                                      cacheDirectory: URL? = nil) -> EventKitCalendarService {
     let session = GoogleSession(store: store, transport: transport ?? URLSessionGoogleTransport())
     let service = EventKitCalendarService(
         authorization: { store.load() != nil ? .fullAccess : .unknown },
@@ -16,6 +17,7 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
         makeBackend: {
             let google = GoogleCalendarBackend(session: session)
             google.loadsInBackground = background
+            if let cacheDirectory { google.restore(from: GoogleCalendarCache(directory: cacheDirectory)) }
             if let pollInterval { google.startPolling(interval: pollInterval) }
             let other = local.map { $0() } ?? (EventKitCalendarService.systemPermission() == .fullAccess ? EventKitBackend() : nil)
             return CombinedCalendarBackend(google: google, local: other)
@@ -27,9 +29,11 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
 /// Production entry: Google is used once the OAuth client file exists (kept outside Git) or a
 /// connection is already stored; otherwise nil and the app keeps the EventKit service.
 /// "Solicitar acceso" opens Google's consent page through `open` (the user's browser).
-public func makeGoogleCalendarService(clientFile: URL, open: @escaping (URL) -> Void) -> EventKitCalendarService? {
+/// `cacheDirectory` keeps the last calendars on disk so a launch shows them at once; without a connection it is cleared.
+public func makeGoogleCalendarService(clientFile: URL, cacheDirectory: URL? = nil, open: @escaping (URL) -> Void) -> EventKitCalendarService? {
     let store = KeychainGoogleCredentialStore()
     let client = GoogleClient.load(from: clientFile)
+    if store.load() == nil, let cacheDirectory { GoogleCalendarCache(directory: cacheDirectory).clear() }
     guard client != nil || store.load() != nil else { return nil }
     var active: GoogleSignIn?
     return makeGoogleCalendarService(store: store, signIn: { completion in
@@ -40,5 +44,5 @@ public func makeGoogleCalendarService(clientFile: URL, open: @escaping (URL) -> 
             active = nil
             if case .failure = result { completion(.unknown) } else { completion(.fullAccess) }
         }
-    }, background: true)
+    }, background: true, cacheDirectory: cacheDirectory)
 }

@@ -416,10 +416,13 @@ enum OrganizerNotice: Equatable {
     case opening
     /// A sync error: «Notion: 1 error · Ver» opens the detail with «Reintentar».
     case error(String)
+    /// Google Calendar is being read (launch): «Sincronizando calendario…», quiet and not clickable.
+    case syncing
     var title: String {
         switch self {
         case .reconnect: "Reconectar Google"
         case .opening: "Abriendo Google…"
+        case .syncing: "Sincronizando calendario…"
         case let .error(text): text + " · Ver"
         }
     }
@@ -515,14 +518,15 @@ final class OrganizerScreen: NSView {
     private let spinClock = MotionClock()
 
     /// The button's change (TemaTransicion): the button presses .92 → 1 in 120 ms, the icon morphs (rays 0–180 ms,
-    /// moon 200–380 ms; backwards towards light) and the new theme opens in a circle from the button. `change`
-    /// switches the app's appearance; pressing again during the change ends it and starts the new one.
+    /// moon 200–380 ms; backwards towards light) and the window crossfades to the new theme as macOS does: a
+    /// Core Animation fade the render server draws, with no copy of the window on the CPU. `change` switches the
+    /// app's appearance; pressing again during the change starts the new fade from what is drawn.
     func switchTheme(toDark target: Bool, change: () -> Void) {
         themeClock.finish()
         let start = theme.morph, goal: CGFloat = target ? 1 : 0
-        let origin = theme.convert(NSPoint(x: theme.bounds.midX, y: theme.bounds.midY), to: self)
         themeAnimating = true
-        themeTransition.reveal(self, from: origin, change: change)
+        themeTransition.crossfade(self)
+        change()
         guard Motion.canAnimate(theme) else { themeAnimating = false; theme.scale = 1; theme.morph = goal; return }
         theme.scale = 0.92
         themeClock.start(for: theme, frame: { [weak self] time in
@@ -555,7 +559,7 @@ final class OrganizerScreen: NSView {
         planner.showsToolbar = false
         claude.handler = { [weak self] in self?.onClaude() }
         notice.handler = { [weak self] in
-            guard let self, let barNotice else { return }
+            guard let self, let barNotice, barNotice != .syncing else { return }
             if case .error = barNotice { detailOpen.toggle() } else { reconnectOpen.toggle() }
             onNotice(barNotice)
         }
@@ -574,7 +578,6 @@ final class OrganizerScreen: NSView {
         reconnectBox.isHidden = true
         reconnectBox.later.handler = { [weak self] in self?.reconnectOpen = false }
         aiPanel.isHidden = true
-        notice.toolTip = "El acceso a Google caduca cada 7 días mientras la app está en modo de prueba"
         for view in [column, planner, aiPanel, today, previous, next, title, notice, segments, theme, claude, detailBox, reconnectBox] as [NSView] {
             addSubview(view)
         }
@@ -587,7 +590,10 @@ final class OrganizerScreen: NSView {
     private func applyNotice() {
         notice.isHidden = barNotice == nil
         notice.title = barNotice?.title ?? ""
-        notice.quiet = barNotice == .opening
+        notice.quiet = barNotice == .opening || barNotice == .syncing
+        // Only the waiting pill is not a button: no hand, no tooltip about Google's access.
+        notice.feedback.cursor = barNotice == .syncing ? nil : .pointingHand
+        notice.toolTip = barNotice == .syncing ? nil : "El acceso a Google caduca cada 7 días mientras la app está en modo de prueba"
         if case .error = barNotice {} else { detailOpen = false }
         if barNotice != .reconnect && barNotice != .opening { reconnectOpen = false }
         needsLayout = true

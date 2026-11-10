@@ -31,6 +31,8 @@ public protocol CalendarService: AnyObject {
     /// Access comes from an account sign-in (Google OAuth) that can expire or be revoked: losing it asks to reconnect
     /// (`CalendarQuery.status == "signin"`) instead of a system permission.
     var signsIn: Bool { get }
+    /// Saved events are on screen while Google is read again (launch): «Sincronizando…».
+    var refreshing: Bool { get }
 }
 /// «Solo este / Este y los siguientes / Todos».
 public enum CalendarScope: String, Sendable, CaseIterable { case this, following, all }
@@ -43,6 +45,7 @@ extension CalendarService {
     }
     public var editsOccurrences: Bool { false }
     public var signsIn: Bool { false }
+    public var refreshing: Bool { false }
 }
 // B3 connects this to Sessions' transactional history commands. No Calendar time owner.
 public protocol CalendarSegmentEditing: AnyObject {
@@ -64,5 +67,7 @@ public struct CalendarQuery: Sendable {
     public internal(set) var status = "off", error = "", warning = ""
     public internal(set) var events: [CalendarEvent] = []
     public internal(set) var updatedAt: Date?
+    /// Ready with the saved events while Google is read again in the background.
+    public internal(set) var syncing = false
     public init() {}
 }
