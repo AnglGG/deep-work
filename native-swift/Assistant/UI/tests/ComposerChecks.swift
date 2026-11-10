@@ -26,7 +26,7 @@ func composerChecks(_ checks: Checks) throws {
     composer.header.compose.performClick(nil)
     try checks.expect("«Nueva conversación» asks the host for a fresh chat", fresh == 1)
     try checks.expect("the header names its icon buttons", composer.header.history.accessibilityLabel() == "Conversaciones anteriores"
-                        && composer.header.compose.accessibilityLabel() == "Nueva conversación" && composer.header.frame.height == 44)
+                        && composer.header.compose.accessibilityLabel() == "Nueva conversación" && composer.header.frame.height == PanelHeader.height)
 
     composer.begin(flow: .chat, context: context(.chat), places: places)
     composer.window?.layoutIfNeeded()

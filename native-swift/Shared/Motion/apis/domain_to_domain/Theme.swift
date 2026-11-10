@@ -23,7 +23,7 @@ public enum Theme {
     }
 
     // Surfaces
-    public static let surface = color(0xFFFFFF, 0x1A1A19)
+    public static let surface = color(0xFFFFFF, 0x1F1F21)
     public static let toolbar = color(0xF6F6F4, 0x232322)
     public static let aside = color(0xFBFBFA, 0x1F1F1E)
     public static let today = color(0xFCFCFB, 0x1D1D1C)
@@ -39,8 +39,8 @@ public enum Theme {
     /// The window behind the organizer's cards (bar, gaps): a step below the cards so tasks, calendar and Claude
     /// read as separate panels.
     /// A list item drawn as its own card inside a panel (task rows).
-    public static let card = color(0xF4F3F1, 0x252523)
-    public static let canvas = color(0x111110, 0x0B0B0A)
+    public static let card = color(0xF4F3F1, 0x2B2B2E)
+    public static let canvas = color(0x111110, 0x0D0D0F)
     // Lines
     public static let line = color(0xE6E6E2, 0x333331)
     public static let lineStrong = color(0xDADAD6, 0x3D3D3A)
@@ -81,7 +81,7 @@ public enum Theme {
     public static let popShadow = color(0x000000, 0x000000, alpha: 0.14, darkAlpha: 0.55)
     public static let popRing = color(0x000000, 0xFFFFFF, alpha: 0.06, darkAlpha: 0.08)
     /// The 1 px edge of an organizer card over the canvas.
-    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0, darkAlpha: 0.06)
+    public static let cardRing = color(0x000000, 0x38383B, alpha: 0, darkAlpha: 1)
 
     /// The 11 Google Calendar event colours (same in both themes; in dark they are only borders and dots).
     public static let googleColors: [(id: String, name: String, color: NSColor)] = [

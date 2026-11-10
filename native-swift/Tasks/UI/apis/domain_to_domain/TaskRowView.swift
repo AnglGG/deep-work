@@ -84,10 +84,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     // MARK: Layout (TaskRow.dc.html)
 
     var quiet: Bool { compact || aiMode }
-    var padding: CGFloat { quiet ? 8 : 10 }
+    var padding: CGFloat { quiet ? 8 : 12 }
     /// Text starts after the 24 px check wrap (margins −5 and −4) and a 10 px gap.
     var textX: CGFloat { quiet ? 10 : 10 + 15 + 10 }
-    static let titleFont = NSFont.systemFont(ofSize: 13, weight: .medium), titleLine: CGFloat = 16.9
+    static let titleFont = NSFont.systemFont(ofSize: 14, weight: .semibold), titleLine: CGFloat = 18
     static let metaLine: CGFloat = 13, childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 92
     var estimate: String? { item.estimateMinutes.map(TaskText.duration) }
     var badge: (text: String, font: NSFont, color: NSColor, kern: CGFloat)? {
@@ -183,7 +183,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
 
     // MARK: Drawing
 
-    static let radius: CGFloat = 12
+    static let radius: CGFloat = 14
     public override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width, p = padding
         let focused = window?.firstResponder === self

@@ -398,7 +398,10 @@ final class PlannerLegend: NSView {
     private func rows(width: CGFloat) -> [[(index: Int, width: CGFloat)]] {
         let widths = [PlannerText.width(Self.intro, Self.font)] + Swatch.allCases.map { 15 + PlannerText.width(Self.name($0), Self.font) }
         var rows: [[(Int, CGFloat)]] = [[]], used: CGFloat = 0
+        // Too narrow for one line: the sentence gets its own line and the swatches the next, never a stray swatch.
+        let oneLine = widths.reduce(0, +) + 14 * CGFloat(widths.count - 1) <= width - 28
         for (index, itemWidth) in widths.enumerated() {
+            if index == 1 && !oneLine { rows.append([(index, itemWidth)]); used = itemWidth; continue }
             let needed = rows[rows.count - 1].isEmpty ? itemWidth : used + 14 + itemWidth
             if needed > width - 28 && !rows[rows.count - 1].isEmpty { rows.append([(index, itemWidth)]); used = itemWidth }
             else { rows[rows.count - 1].append((index, itemWidth)); used = needed }

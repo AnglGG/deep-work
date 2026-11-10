@@ -193,9 +193,9 @@ public final class TaskColumnView: NSView {
     var tabsTop: CGFloat { headingHeight + (projectsShown ? 12 + Self.filterHeight + Self.gap : Self.padding) }
     /// The card's title («Tareas», 24 bold) above everything; nil keeps the plain column.
     public var heading: String? { didSet { if heading != oldValue { needsLayout = true; needsDisplay = true } } }
-    static let headingFont = NSFont.systemFont(ofSize: 24, weight: .bold)
-    /// 20 above the title, its 30 px line, 4 below (the tabs' padding follows).
-    var headingHeight: CGFloat { heading == nil ? 0 : 20 + 30 + 4 }
+    static let headingFont = NSFont.systemFont(ofSize: 28, weight: .bold)
+    /// The 72 px header every card shares (title line 24…58); the tabs' own padding follows it.
+    var headingHeight: CGFloat { heading == nil ? 0 : 72 - Self.padding }
 
     private func layoutFrames() {
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
@@ -223,7 +223,7 @@ public final class TaskColumnView: NSView {
     /// Group titles 11 semibold with padding 12 8 4; rows and titles 1 px apart; the list's padding 0 8 8.
     static let sectionHeight: CGFloat = 12 + 13 + 4
     /// Rows are separate cards: this gap between them.
-    static let rowGap: CGFloat = 6
+    static let rowGap: CGFloat = 8
     /// The rows' inset from the card's edges.
     static let rowInset: CGFloat = 12
     /// The hidden note: margin 12 8 0, a hair line, padding-top 12, one 12 px line.
@@ -286,7 +286,7 @@ public final class TaskColumnView: NSView {
         style.background.setFill(); bounds.fill()
         if drawsEdge { style.line.setFill(); NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill() }
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
-        if let heading { style.line(heading, x: p + 4, top: 20, width: inner, height: 30, font: Self.headingFont, color: style.foreground) }
+        if let heading { style.line(heading, x: p + 8, top: 24, width: inner, height: 34, font: Self.headingFont, color: style.foreground) }
         style.tray.setFill(); NSBezierPath(roundedRect: NSRect(x: p, y: tabsTop, width: inner, height: Self.tabsHeight + 4), xRadius: 8, yRadius: 8).fill()
         if let selected = tabButtons[tab] { style.pill(selected.frame) }
         if let load {

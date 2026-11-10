@@ -274,8 +274,10 @@ struct PlannerGeometry {
         for (day, entries) in byDay.sorted(by: { $0.key < $1.key }) {
             // Unplanned sessions are real fills, never boxes: they take no lane.
             let lanes = Self.lanes(entries.filter { $0.0.kind != .session }.map { ($0.0.id, $0.1, $0.2) })
-            // The column's padding box starts after its 1 px left border; items keep 4 px on each side.
-            let left = columnX(day) + 1 + 4, inner = columnWidth - 1 - 8
+            // The column's padding box starts after its 1 px left border; items keep 4 px on each side, and a wide
+            // column (the day view) leaves 16 px on the right so the blocks breathe inside the calendar card.
+            let right: CGFloat = columnWidth >= 400 ? 16 : 4
+            let left = columnX(day) + 1 + 4, inner = columnWidth - 1 - 4 - right
             for (item, _, _) in entries {
                 let (lane, count) = lanes[item.id] ?? (0, 1)
                 let laneWidth = inner / CGFloat(count), cascaded = count > 1 && laneWidth < Self.minimumLaneWidth

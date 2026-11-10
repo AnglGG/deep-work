@@ -52,7 +52,7 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("the iPhone time is hatched, not filled",s.fills.count==2 && s.hatches.count==1 && s.fills.allSatisfy{!$0.intersects(s.hatches[0].insetBy(dx:0,dy:1))})
     try checks.check("iPhone without session hatches with no fill",placed["paper"]!.fills.isEmpty && placed["paper"]!.hatches.count==1)
     try checks.check("a done routine is filled",placed["gym"]!.fills.count==1 && placed["meditate"]!.fills.isEmpty)
-    try checks.check("unplanned session is a fill without outline, full column",placed["call"]!.fills.isEmpty && placed["call"]!.frame.minX==geometry.columnX(0)+5 && placed["call"]!.frame.width==geometry.columnWidth-9)
+    try checks.check("unplanned session is a fill without outline, full column",placed["call"]!.fills.isEmpty && placed["call"]!.frame.minX==geometry.columnX(0)+5 && placed["call"]!.frame.width==geometry.columnWidth-5-(geometry.columnWidth>=400 ? 16 : 4))
     try checks.check("the day runs 00:00 to 24:00 whatever it holds",geometry.firstHour==0 && geometry.lastHour==24 && geometry.height==12+24*h+14)
     var early=state(.day);early.now=at(3)
     var past=state(.day);past.anchor=at(0,day:-1)

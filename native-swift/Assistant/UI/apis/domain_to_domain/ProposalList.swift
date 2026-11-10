@@ -329,13 +329,10 @@ public final class ProposalList: NSView {
     }
 }
 
-/// The dashed box around the rows (ProposalListV2): `--surface` fill, 1.5 px `--text-2` dashes, radius 10.
+/// The box around the rows: a filled card like the task rows (`card`, radius 14), no outline.
 final class ProposalBox: FlippedView {
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 9.25, yRadius: 9.25)
-        AssistantStyle.surface.setFill(); path.fill()
-        path.lineWidth = 1.5; path.setLineDash([4.5, 3], count: 2, phase: 0)
-        AssistantStyle.proposal.setStroke(); path.stroke()
+        Theme.card.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
     }
 }
 

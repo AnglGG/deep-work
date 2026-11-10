@@ -314,9 +314,9 @@ final class OrganizerSegments: NSView {
     override func accessibilityChildren() -> [Any]? { PlannerMode.allCases.map { buttons[$0]! } }
 }
 
-/// The calendar card's title (24 px bold), read by VoiceOver as a heading.
+/// The calendar card's title (24 px semibold), read by VoiceOver as a heading.
 final class OrganizerTitle: NSView {
-    static let font = OrganizerStyle.font(24, .bold)
+    static let font = OrganizerStyle.font(24, .semibold)
     var text = "" { didSet { setAccessibilityLabel(text); needsDisplay = true } }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -444,7 +444,7 @@ final class OrganizerScreen: NSView {
     static let cardGap: CGFloat = 14
     static let cardRadius: CGFloat = 18
     /// The calendar card's header: its title and the view switch, above the calendar.
-    static let cardHeader: CGFloat = 64
+    static let cardHeader: CGFloat = 72
 
     let column: TaskColumnView
     let planner: PlannerView
@@ -687,13 +687,13 @@ final class OrganizerScreen: NSView {
     private func layoutCalendarHeader() {
         planner.topInset = Self.cardHeader
         title.isHidden = planner.isHidden; segments.isHidden = planner.isHidden
-        let card = planner.frame, inset: CGFloat = 20
+        let card = planner.frame, inset: CGFloat = 24
         let visual = segments.visualSize, height = segments.intrinsicContentSize.height
         let right = card.maxX - inset - planner.topTrailing
-        segments.frame = NSRect(x: right - visual.width, y: card.minY + (Self.cardHeader - height) / 2 + 2, width: visual.width, height: height)
+        segments.frame = NSRect(x: right - visual.width, y: card.minY + 41 - height / 2, width: visual.width, height: height)
         let lineHeight = ceil(OrganizerStyle.lineHeight(OrganizerTitle.font))
         let left = card.minX + inset
-        title.frame = NSRect(x: left, y: card.minY + (Self.cardHeader - lineHeight) / 2 + 2, width: max(0, min(title.textWidth + 2, segments.frame.minX - 12 - left)), height: lineHeight)
+        title.frame = NSRect(x: left, y: card.minY + 41 - lineHeight / 2, width: max(0, min(title.textWidth + 2, segments.frame.minX - 12 - left)), height: lineHeight)
     }
 
     /// Rounds the three panels and rings them, resolving the ring for the current theme.
