@@ -25,6 +25,8 @@ extension CalendarController {
             result.events = try service.read(start: range.start, end: range.end, calendarIDs: ids)
                 .filter { ids.contains($0.calendarID) }.sorted { $0.start < $1.start }
             result.status = "ready"; result.updatedAt = clock()
+        } catch CalendarFailure.loading {
+            result.status = "loading"
         } catch CalendarFailure.permission where service.signsIn {
             result.status = "signin"; result.error = "Google necesita volver a entrar."
         } catch { result.status = "error"; result.error = error.localizedDescription }

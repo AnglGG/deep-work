@@ -126,6 +126,32 @@ func googleChecks(_ checks:Checks)throws{
     try checks.check("Writes to the saved id go to Google",aliased.calendarID=="ek-cal" && google.events[aliased.eventID] != nil)
     try checks.rejects("Other accounts never written"){_ = try combined.save(CalendarEvent(calendarID:"ek-other",title:"x",start:CalendarDates.text(start),end:CalendarDates.text(start.addingTimeInterval(60))),replacing:nil)}
 
+    // Production reads the first time off the main thread: the window paints first and the events arrive with a notice.
+    let slow=FakeGoogle();slow.events=google.events
+    let lazy=makeGoogleCalendarService(store:credentials,transport:slow,local:{nil},pollInterval:nil,background:true)
+    var notices=0;lazy.onChange={_ in notices+=1}
+    func loading(_ work:()throws->Void)->Bool{do{try work();return false}catch CalendarFailure.loading{return true}catch{return false}}
+    func arrive(){let seen=notices,limit=Date().addingTimeInterval(5);while notices==seen && Date()<limit{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}}
+    try checks.check("The first calendar list after launch does not block: it is loading and nothing was asked on this thread",loading{_ = try lazy.calendars()} && loading{_ = try lazy.calendars()})
+    arrive()
+    try checks.check("The calendar list arrives with one notice and was asked once",notices==1 && (try lazy.calendars()).count==1 && slow.requests.filter{$0.url!.path.hasSuffix("/calendarList")}.count==1)
+    try checks.check("The first events of a calendar load the same way",loading{_ = try lazy.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])})
+    arrive()
+    let arrived=try lazy.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])
+    try checks.check("The events arrive with a notice",notices==2 && !arrived.isEmpty)
+    let sentSoFar=slow.requests.count
+    var edited=arrived[0];edited.title="Cambiado"
+    let rewritten=try lazy.save(edited,replacing:arrived[0])
+    try checks.check("After the first load a write and the read after it answer at once",rewritten.title=="Cambiado" && (try lazy.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])).contains{$0.title=="Cambiado"} && slow.requests.count>sentSoFar)
+    slow.tokenError=true
+    let expired=makeGoogleCalendarService(store:MemoryCredentials(),transport:slow,local:{nil},pollInterval:nil,background:true)
+    var failed=0;expired.onChange={_ in failed+=1}
+    _ = loading{_ = try expired.calendars()}
+    let limit=Date().addingTimeInterval(5);while failed==0 && Date()<limit{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}
+    let tokens=slow.requests.count
+    var permission=false;do{_ = try expired.calendars()}catch CalendarFailure.permission{permission=true}catch{}
+    try checks.check("A first load that fails tells why on the next read, without asking Google again at once",failed==1 && permission && slow.requests.count==tokens)
+
     google.tokenError=true
     let revoked=makeGoogleCalendarService(store:credentials,transport:google,local:{nil},pollInterval:nil)
     try checks.rejects("Revoked refresh token is a permission failure"){_ = try revoked.calendars()}

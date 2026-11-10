@@ -250,6 +250,9 @@ struct OrganizerState: Codable, Equatable {
             googleCache = googleCache.filter { !inRange($0) } + events; googleUpdated = query.updatedAt
         case "signin":
             events = googleCache.filter(inRange); stale = true
+        case "loading":
+            // The read is on its way (first one after launch, or a calendar just added): keep what was on screen.
+            events = googleCache.filter(inRange)
         default: break
         }
         if range == visibleRange() {

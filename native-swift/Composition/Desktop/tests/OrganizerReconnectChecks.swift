@@ -18,6 +18,15 @@ import CalendarDomain
     organizer.render()
     try check("Signed in: no notice and current events", screen.barNotice == nil && !screen.planner.state.items.contains(where: \.stale))
 
+    // A read still on its way (a calendar read for the first time) keeps what was on screen, as current.
+    service.loading = true
+    organizer.render()
+    let waiting = screen.planner.state.items
+    try check("While Google is loading the events stay as they were, with no notice",
+              screen.barNotice == nil && !waiting.contains(where: \.stale) && [lunch, meeting, block].allSatisfy { event in waiting.contains { $0.id == event.eventID } })
+    service.loading = false
+    organizer.render()
+
     // The token is revoked: Google's store forgets it and the service loses access.
     service.permission = .unknown
     organizer.render()
