@@ -218,14 +218,19 @@ enum OrganizerPlan {
         }
     }
 
-    /// The Day view's activity strip: app by app, Mac and iPhone, as work or distraction.
-    static func activity(_ reading: OrganizerReading, range: DateInterval) -> [PlannerActivity] {
-        ActivityTimeline.segments(reading.usage, in: range, distractions: reading.distractions).map { segment in
-            let category: PlannerActivity.Category = switch segment.category {
-            case .work: .work
-            case .distraction: .distraction
-            }
-            return PlannerActivity(name: segment.name, start: segment.start, end: segment.end, category: category, iPhone: segment.device == .iphone)
+    /// The activity strip: stretches of real use (Mac and iPhone), each with its apps by minutes used.
+    /// Grouped day by day, so a stretch past midnight counts in each day only its own minutes.
+    static func activity(_ reading: OrganizerReading, range: DateInterval, calendar: Calendar) -> [PlannerActivity] {
+        var days: [DateInterval] = [], start = range.start
+        while start < range.end {
+            let end = min(range.end, calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start)) ?? range.end)
+            days.append(DateInterval(start: start, end: end)); start = end
+        }
+        return days.flatMap { day in ActivityTimeline.blocks(ActivityTimeline.segments(reading.usage, in: day, distractions: reading.distractions)) }.map { block in
+            let apps = block.apps.map { PlannerApp(name: $0.name, minutes: Int(($0.seconds / 60).rounded()),
+                                                   iPhone: $0.device == .iphone, distraction: $0.category == .distraction) }
+            // Apps used under half a minute are left out of the list (the most used one always stays).
+            return PlannerActivity(start: block.start, end: block.end, apps: apps.enumerated().filter { $0.offset == 0 || $0.element.minutes > 0 }.map(\.element))
         }
     }
 

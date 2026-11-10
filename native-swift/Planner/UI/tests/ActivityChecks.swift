@@ -3,10 +3,10 @@ import AppKit
 
 /// The day view's activity strip: what was really used, app by app, beside the planned blocks.
 func activityChecks(_ root:URL,_ checks:Checks)throws{
-    let used=[PlannerActivity(name:"T3 Code",start:at(8.5),end:at(9.66),category:.work),
-              PlannerActivity(name:"TikTok",start:at(9.66),end:at(9.9),category:.distraction,iPhone:true),
-              PlannerActivity(name:"Zen",start:at(9.9),end:at(10.4),category:.work),
-              PlannerActivity(name:"Xcode",start:at(10.5),end:at(11.5),category:.work)]
+    let used=[PlannerActivity(start:at(8.5),end:at(9.75),apps:[PlannerApp(name:"T3 Code",minutes:55),PlannerApp(name:"TikTok",minutes:14,iPhone:true,distraction:true),PlannerApp(name:"Zen",minutes:6)]),
+              PlannerActivity(start:at(9.9),end:at(10.4),apps:[PlannerApp(name:"Zen",minutes:30)]),
+              PlannerActivity(start:at(10.5),end:at(11.5),apps:[PlannerApp(name:"Xcode",minutes:50),PlannerApp(name:"WhatsApp",minutes:10,distraction:true)]),
+              PlannerActivity(start:at(12),end:at(12.3),apps:[PlannerApp(name:"TikTok",minutes:18,iPhone:true,distraction:true)])]
     var day=state(.day,items:[sem,mail]);day.activity=used
     let plain=PlannerGeometry(state:state(.day,items:[sem,mail]),width:900)
     let strip=PlannerGeometry(state:day,width:900)
@@ -16,21 +16,42 @@ func activityChecks(_ root:URL,_ checks:Checks)throws{
         strip.activityWidth==112 && abs(after.minX-(before.minX+120))<0.5 && abs(after.maxX-before.maxX)<0.5)
     let rects=strip.activityRects(used)
     try checks.check("Each stretch sits on the strip at its hours, left of the blocks",rects.count==4
-        && rects.allSatisfy{$0.rect.minX==strip.activityX && $0.rect.maxX<=after.minX-8+0.5}
+        && rects.allSatisfy{$0.rect.minX==strip.activityX(0) && $0.rect.maxX<=after.minX-8+0.5}
         && abs(rects[0].rect.minY-(strip.y(at(8.5),day:0)+1))<0.5)
-    try checks.check("No strip in 3 days or week, in a narrow day, or without activity",
-        { var three=state(.threeDays);three.activity=used;return PlannerGeometry(state:three,width:900).activityWidth==0 }()
-        && PlannerGeometry(state:day,width:380).activityWidth==0 && plain.activityWidth==0)
-    try checks.check("The help tag says the app, its hours, minutes, kind and device",
-        PlannerText.activity(used[1],utc)=="TikTok · 9:39 – 9:54 · 14 min · distracción · iPhone"
-        && PlannerText.activity(used[0],utc)=="T3 Code · 8:30 – 9:39 · 1 h 10 · trabajo · Mac")
+    try checks.check("A slimmer strip in 3 days; none in columns under 240 pt (week, 3 days in a small window) or without activity",
+        { var three=state(.threeDays);three.activity=used;return PlannerGeometry(state:three,width:1000).activityWidth==72
+            && PlannerGeometry(state:three,width:700).activityWidth==0 }()
+        && { var week=state(.week);week.activity=used;return PlannerGeometry(state:week,width:1400).activityWidth==0 }()
+        && PlannerGeometry(state:day,width:380).activityWidth==72 && PlannerGeometry(state:day,width:200).activityWidth==0 && plain.activityWidth==0)
+    // 3 days in a wide window: each column has its strip, and each stretch sits in its own day's column.
+    var wideThree=state(.threeDays);wideThree.activity=used
+    let three=PlannerGeometry(state:wideThree,width:1900),threeRects=three.activityRects(used)
+    try checks.check("3 days in a wide window shows the strip in its day's column",three.activityWidth==112 && threeRects.count==4
+        && threeRects.allSatisfy{r in (0..<3).contains{three.dayIndex(r.activity.start)==$0 && r.rect.minX==three.activityX($0)}})
+    try checks.check("The help tag says the stretch's hours and minutes, then each app with its minutes, distraction and device",
+        PlannerText.activity(used[0],utc)=="8:30 – 9:45 · 1 h 15\nT3 Code 55 min · TikTok 14 min (distracción) · iPhone · Zen 6 min"
+        && PlannerText.activity(used[1],utc)=="9:54 – 10:24 · 30 min\nZen 30 min")
     for dark in [false,true]{
         let view=PlannerView(state:day);view.frame=NSRect(x:0,y:0,width:960,height:700)
         let window=host(view,dark:dark);view.scroll(toHour:8)
         let point=NSPoint(x:rects[0].rect.midX,y:rects[0].rect.midY)
         try checks.check("Hovering a stretch shows its help tag (\(dark ? "dark":"light"))",
-            view.grid.view(view.grid,stringForToolTip:0,point:point,userData:nil).hasPrefix("T3 Code · 8:30"))
+            view.grid.view(view.grid,stringForToolTip:0,point:point,userData:nil).hasPrefix("8:30 – 9:45"))
         try snapshot(view,root.appendingPathComponent("activity-\(dark ? "dark":"light")-day.png"))
+        window.close()
+    }
+    // Ángel's real 10/11 (stretches of use as the organizer builds them), in his usual window (~1000 pt):
+    // 3 days with the slim strip, and the day view with the full one.
+    func app(_ name:String,_ minutes:Int,_ distraction:Bool=false)->PlannerApp{PlannerApp(name:name,minutes:minutes,distraction:distraction)}
+    let real=[PlannerActivity(start:at(9+40/60),end:at(10+4/60),apps:[app("Zen",17),app("T3 Code",7)]),
+              PlannerActivity(start:at(13+4/60),end:at(13+52/60),apps:[app("T3 Code",29),app("WhatsApp",4,true),app("Zen",4),app("Deep Work",3)]),
+              PlannerActivity(start:at(14+13/60),end:at(14+47/60),apps:[app("T3 Code",26),app("WhatsApp",4,true),app("Deep Work",2)]),
+              PlannerActivity(start:at(15+45/60),end:at(16+22/60),apps:[app("T3 Code",26),app("WhatsApp",8,true),app("Deep Work",2)])]
+    for mode in [PlannerMode.threeDays,.day]{
+        var shown=state(mode);shown.activity=real
+        let view=PlannerView(state:shown);view.frame=NSRect(x:0,y:0,width:1000,height:900)
+        let window=host(view,dark:true);view.scroll(toHour:9)
+        try snapshot(view,root.appendingPathComponent("activity-dark-real-\(mode == .day ? "day":"three-days").png"))
         window.close()
     }
 }

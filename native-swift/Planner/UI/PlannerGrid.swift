@@ -648,31 +648,41 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         if let draft, let day = geometry.dayIndex(draft.start) { drawTitledDraft(draftRect(day: day, draft.start, draft.end)) }
         if let dropTime, let day = geometry.dayIndex(dropTime) { drawDraft(day: day, start: dropTime, end: dropTime.addingTimeInterval(1800)) }
     }
-    /// The day view's activity strip: each app stretch as a soft bar (work ink, distraction warm, other faint), the
-    /// iPhone hatched, named when there is room («T3 Code», then its minutes).
+    /// The activity strip: each stretch of real use as one quiet bar with its main app and its minutes. The left
+    /// edge shows how much of it went to distractions (warm, from the bottom); the help tag lists every app.
     private func drawActivity(_ dirtyRect: NSRect) {
         let rects = geometry.activityRects(state.activity)
         guard !rects.isEmpty else { return }
         let name: [NSAttributedString.Key: Any] = [.font: PlannerText.quietTitleFont, .foregroundColor: palette.foreground]
         let sub: [NSAttributedString.Key: Any] = [.font: PlannerText.subFont, .foregroundColor: palette.muted]
+        let warn: [NSAttributedString.Key: Any] = [.font: PlannerText.subFont, .foregroundColor: palette.distraction]
         for (entry, rect) in rects where rect.intersects(dirtyRect) {
-            let shape = NSBezierPath(roundedRect: rect, xRadius: min(6, rect.height / 2), yRadius: min(6, rect.height / 2))
-            switch entry.category {
-            case .work: palette.activityWork.setFill()
-            case .distraction: palette.distractionFill.setFill()
-            }
-            shape.fill()
-            if entry.iPhone { PlannerOverlay.hatch(rect, color: palette.hatch, period: 6, radius: min(6, rect.height / 2)) }
-            if entry.category == .distraction { PlannerOverlay.hatch(rect, color: palette.distractionStripe, period: 6, radius: min(6, rect.height / 2)) }
-            (entry.category == .work ? palette.foreground : palette.distraction).setFill()
-            NSBezierPath(roundedRect: NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height), xRadius: 1.5, yRadius: 1.5).fill()
-            guard rect.height >= 17 else { continue }
+            let radius = min(6, rect.height / 2)
+            palette.activityWork.setFill(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            let share = entry.minutes > 0 ? min(1, CGFloat(entry.distractionMinutes) / CGFloat(entry.minutes)) : 0
+            let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
+            NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: edge, xRadius: 1.5, yRadius: 1.5).addClip()
+            palette.foreground.withAlphaComponent(0.55).setFill(); edge.fill()
+            // The warm share stays visible (at least 6 pt) however little the distraction was.
+            if share > 0 { let warm = min(edge.height, max(6, edge.height * share))
+                palette.distraction.setFill(); NSRect(x: edge.minX, y: edge.maxY - warm, width: 3, height: warm).fill() }
+            NSGraphicsContext.restoreGraphicsState()
+            guard rect.height >= 17, let main = entry.apps.first else { continue }
             let inner = NSRect(x: rect.minX + 9, y: rect.minY + 2, width: rect.width - 13, height: rect.height - 4)
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(rect: inner).addClip()
-            (entry.name as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY), withAttributes: name)
+            // The main app, and its stretch's minutes beside it (below it when the bar is tall enough).
+            let title = NSMutableAttributedString(string: main.name, attributes: main.distraction ? name.merging([.foregroundColor: palette.distraction]) { _, new in new } : name)
+            let minutes = PlannerText.duration(entry.minutes)
             if rect.height >= 34 {
-                let text = PlannerText.duration(PlannerText.minutes(entry.start, entry.end)) + (entry.iPhone ? PlannerText.separator + "iPhone" : "")
-                (text as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine), withAttributes: sub)
+                (minutes as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine), withAttributes: sub)
+            } else {
+                // Beside the name only when both fit; a slim strip keeps the name and leaves the minutes to the help tag.
+                let both = NSAttributedString(string: "  " + minutes, attributes: sub)
+                if title.size().width + both.size().width <= inner.width { title.append(both) }
+            }
+            title.draw(at: NSPoint(x: inner.minX, y: inner.minY))
+            if rect.height >= 51, entry.distractionMinutes > 0 {
+                ("⚠ " + PlannerText.duration(entry.distractionMinutes) as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine * 2), withAttributes: warn)
             }
             NSGraphicsContext.restoreGraphicsState()
         }

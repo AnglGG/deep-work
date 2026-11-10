@@ -20,6 +20,13 @@ func timelineChecks(_ checks:Checks)throws{
     try checks.check("Everything is work except the edited distraction list",ActivityTimeline.segments([mac(zen,0,10),mac(t3,10,20)],in:day,distractions:list).map(\.category)==[.distraction,.work])
     try checks.check("Invisible marks in an app name are dropped",
         ActivityTimeline.segments([UsageInterval(device:.mac,bundleID:"com.example.Chat",appName:"\u{200E}Chat",start:at(0),end:at(5))],in:day).first?.name=="Chat")
+    // Stretches of use: app switches stay in one stretch until a pause over 10 minutes; ones under 10 are left out.
+    let busy=ActivityTimeline.segments([mac(t3,0,20),mac(zen,20,22),phone(tiktok,22,30),mac(t3,30,50),mac(zen,62,74),mac(t3,90,95)],in:day)
+    let blocks=ActivityTimeline.blocks(busy)
+    try checks.check("Switching apps every few minutes reads as one stretch with its apps by time used",
+        blocks.count==2 && Int(minutes(blocks[0].end.timeIntervalSince(blocks[0].start)))==50
+        && blocks[0].apps.map{"\($0.name)|\(Int(minutes($0.seconds)))|\($0.device.rawValue)"}==["t3code|40|mac","TikTok|8|iphone","zen|2|mac"]
+        && blocks[1].apps.map(\.name)==["zen"])
     try checks.check("WhatsApp is a distraction by default",
         ActivityTimeline.segments([mac("net.whatsapp.WhatsApp",0,5)],in:day).first?.category == .distraction)
 }

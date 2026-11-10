@@ -61,14 +61,23 @@ import ActivityDomain
     // The Day view's activity strip: everything is work except the distraction list.
     let modeBefore = organizer.mode, anchorBefore = organizer.anchor
     organizer.mode = .day; organizer.anchor = fixture.at(8); organizer.render()
-    let strip = organizer.screen.planner.state.activity
-    try check("The Day view shows the day app by app: TikTok and WhatsApp as distraction on the iPhone",
-        strip.map { "\($0.name)|\($0.category)|\($0.iPhone)" } == ["TikTok|distraction|true", "WhatsApp|distraction|true"])
+    func apps() -> [String] { organizer.screen.planner.state.activity.flatMap { $0.apps.map { "\($0.name)|\($0.distraction)|\($0.iPhone)" } } }
+    let strip = apps()
+    try check("The Day view shows stretches of use with their apps: TikTok and WhatsApp as distraction on the iPhone (\(strip))",
+        strip == ["TikTok|true|true", "WhatsApp|true|true"])
     settings.distractions.stringValue = "TikTok"; settings.distractionsSave.performClick(nil)
-    try check("Anything out of the distraction list is work", organizer.screen.planner.state.activity.map(\.category) == [.distraction, .work])
+    try check("Anything out of the distraction list is work", apps() == ["TikTok|true|true", "WhatsApp|false|true"])
     settings.distractions.stringValue = DistractionList.standard.text; settings.distractionsSave.performClick(nil)
     organizer.mode = .threeDays; organizer.render()
-    try check("Three days show no activity strip", organizer.screen.planner.state.activity.isEmpty)
+    try check("Three days carry the activity too (the planner draws it where columns have room)",
+        apps() == ["TikTok|true|true", "WhatsApp|true|true"])
+    // A stretch past midnight is split at the day boundary: each day counts only its own minutes.
+    let night = OrganizerReading(usage: [UsageInterval(device: .mac, bundleID: "com.t3tools.t3code", appName: "T3 Code",
+        start: fixture.at(23, 40), end: fixture.at(23, 40).addingTimeInterval(2400))])
+    let split = OrganizerPlan.activity(night, range: DateInterval(start: fixture.at(0), end: fixture.at(0).addingTimeInterval(2 * 86400)), calendar: organizer.calendar)
+    try check("A stretch across midnight shows 20 min in each day (\(split.map(\.minutes)))", split.map(\.minutes) == [20, 20] && split.map { $0.apps.first?.minutes } == [20, 20])
+    organizer.mode = .week; organizer.render()
+    try check("The week carries no activity strip", organizer.screen.planner.state.activity.isEmpty)
     organizer.mode = modeBefore; organizer.anchor = anchorBefore; organizer.render()
     phoneUse = []
 

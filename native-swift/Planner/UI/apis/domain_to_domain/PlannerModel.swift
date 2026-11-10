@@ -22,17 +22,16 @@ public struct PlannerApp: Equatable {
     }
 }
 
-/// One stretch of what was really used, app by app (Mac or iPhone), drawn on the day view's activity strip.
+/// One stretch of real use (Mac and iPhone) on the activity strip, with its apps most used first.
 public struct PlannerActivity: Equatable {
-    public enum Category: Equatable { case work, distraction }
-    public var name: String
     public var start: Date
     public var end: Date
-    public var category: Category
-    public var iPhone: Bool
-    public init(name: String, start: Date, end: Date, category: Category, iPhone: Bool = false) {
-        self.name = name; self.start = start; self.end = end; self.category = category; self.iPhone = iPhone
+    public var apps: [PlannerApp]
+    public init(start: Date, end: Date, apps: [PlannerApp]) {
+        self.start = start; self.end = end; self.apps = apps
     }
+    public var minutes: Int { Int((end.timeIntervalSince(start) / 60).rounded()) }
+    public var distractionMinutes: Int { apps.filter(\.distraction).reduce(0) { $0 + $1.minutes } }
 }
 
 /// One thing drawn on the calendar. Times are absolute; minutes come already attributed by the caller

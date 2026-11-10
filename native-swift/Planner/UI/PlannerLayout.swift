@@ -162,16 +162,20 @@ struct PlannerGeometry {
     private let ends: [Date], even: [Bool]
     var height: CGFloat { Self.topPadding + CGFloat(lastHour - firstHour) * Self.hourHeight + Self.bottomPadding }
     var columnWidth: CGFloat { max(1, (width - Self.gutter) / CGFloat(days.count)) }
-    /// The activity strip of a wide day view with something used in it; 0 when it is not shown.
+    /// The activity strip of every day column with room for it, when something was used in the range: full in a
+    /// wide column (the day view), slimmer in 3 days; none in the week's narrow columns.
     let showsActivity: Bool
-    static let activityWidth: CGFloat = 112, activityGap: CGFloat = 8
-    var activityWidth: CGFloat { showsActivity && days.count == 1 && columnWidth >= 400 ? Self.activityWidth : 0 }
-    /// The strip's place: from the column's left padding, as wide as `activityWidth`.
-    var activityX: CGFloat { columnX(0) + 1 + 4 }
+    static let activityWidth: CGFloat = 112, slimActivityWidth: CGFloat = 72, activityGap: CGFloat = 8
+    var activityWidth: CGFloat {
+        guard showsActivity else { return 0 }
+        return columnWidth >= 400 ? Self.activityWidth : columnWidth >= 240 ? Self.slimActivityWidth : 0
+    }
+    /// The strip's place in `day`: from the column's left padding, as wide as `activityWidth`.
+    func activityX(_ day: Int) -> CGFloat { columnX(day) + 1 + 4 }
 
     init(state: PlannerState, width: CGFloat) {
         calendar = state.calendar; self.width = width
-        showsActivity = state.mode == .day && !state.activity.isEmpty
+        showsActivity = !state.activity.isEmpty
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
         firstHour = Self.firstHour; lastHour = Self.lastHour
@@ -335,17 +339,19 @@ extension PlannerGeometry {
     /// Each stretch of activity with its rect on the strip (none when the strip is not shown).
     func activityRects(_ activity: [PlannerActivity]) -> [(activity: PlannerActivity, rect: NSRect)] {
         guard activityWidth > 0 else { return [] }
-        return activity.compactMap { entry in
-            fill(entry.start, entry.end, day: 0, x: activityX, width: activityWidth).map { (entry, $0) }
+        return activity.flatMap { entry in
+            days.indices.compactMap { day in fill(entry.start, entry.end, day: day, x: activityX(day), width: activityWidth).map { (entry, $0) } }
         }
     }
 }
 
 extension PlannerText {
-    /// The help tag of a stretch: «T3 Code · 10:05 – 11:40 · 1 h 35 · trabajo · Mac».
+    /// The help tag of a stretch: «13:04 – 13:41 · 37 min» and then its apps, «T3 Code 28 min · WhatsApp 4 min (distracción)».
     static func activity(_ entry: PlannerActivity, _ calendar: Calendar) -> String {
-        let category = switch entry.category { case .work: "trabajo"; case .distraction: "distracción" }
-        return [entry.name, clock(entry.start, calendar) + " – " + clock(entry.end, calendar),
-                duration(minutes(entry.start, entry.end)), category, entry.iPhone ? "iPhone" : "Mac"].joined(separator: separator)
+        let head = clock(entry.start, calendar) + " – " + clock(entry.end, calendar) + separator + duration(entry.minutes)
+        let apps = entry.apps.map { app in
+            app.name + " " + duration(app.minutes) + (app.distraction ? " (distracción)" : "") + (app.iPhone ? " · iPhone" : "")
+        }
+        return head + "\n" + apps.joined(separator: separator)
     }
 }

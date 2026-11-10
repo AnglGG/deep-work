@@ -17,6 +17,19 @@ public struct ActivitySegment: Equatable, Sendable {
     public var duration: TimeInterval { max(0, end.timeIntervalSince(start)) }
 }
 
+/// One stretch of use with its apps, most used first: «13:04–13:41 · T3 Code 28 min, WhatsApp 4 min».
+public struct ActivityBlock: Equatable, Sendable {
+    public struct App: Equatable, Sendable {
+        public var name: String
+        public var category: ActivityCategory
+        public var device: UsageDevice
+        public var seconds: TimeInterval
+    }
+    public var start: Date
+    public var end: Date
+    public var apps: [App]
+}
+
 /// What the day really was, app by app, on the Mac and the iPhone, whatever was planned.
 ///
 /// Where both devices overlap the iPhone wins (the Mac was only left open). Consecutive stretches of the same app on
@@ -52,6 +65,35 @@ public enum ActivityTimeline {
                                           start: span.start, end: span.end))
         }
         return result
+    }
+
+    /// Pause that ends a stretch of use, and the shortest stretch worth drawing.
+    /// (Measured on a real day: 232 app switches read as 6 stretches; anything shorter is a glance, not work.)
+    public static let blockGap: TimeInterval = 600, blockMinimum: TimeInterval = 600
+
+    /// The day as readable stretches of use: app switches every few minutes are one stretch until a pause longer
+    /// than `gap`; each stretch lists its apps by time used. Stretches shorter than `minimum` are left out.
+    public static func blocks(_ segments: [ActivitySegment], gap: TimeInterval = blockGap,
+                              minimum: TimeInterval = blockMinimum) -> [ActivityBlock] {
+        var blocks: [ActivityBlock] = []
+        var used: [[ActivityBlock.App]] = []
+        for segment in segments.sorted(by: { $0.start < $1.start }) where segment.duration > 0 {
+            if let last = blocks.last, segment.start.timeIntervalSince(last.end) <= gap {
+                blocks[blocks.count - 1].end = max(last.end, segment.end)
+            } else {
+                blocks.append(ActivityBlock(start: segment.start, end: segment.end, apps: [])); used.append([])
+            }
+            let app = ActivityBlock.App(name: segment.name, category: segment.category, device: segment.device, seconds: segment.duration)
+            if let index = used[used.count - 1].firstIndex(where: { $0.name == app.name && $0.device == app.device }) {
+                used[used.count - 1][index].seconds += app.seconds
+            } else { used[used.count - 1].append(app) }
+        }
+        return zip(blocks, used).compactMap { block, apps in
+            guard block.end.timeIntervalSince(block.start) >= minimum else { return nil }
+            var block = block
+            block.apps = apps.sorted { $0.seconds > $1.seconds }
+            return block
+        }
     }
 
     /// App names can carry invisible marks (WhatsApp's starts with U+200E): they are dropped.
