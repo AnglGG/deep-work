@@ -75,7 +75,7 @@ final class OrganizerSettingsView: NSView {
             guard let self else { return }
             show(onSaveDistractions(distractions.stringValue))
         }
-        note("Solo apps: las webs del navegador del Mac no se ven. El iPhone llega con retraso.")
+        note("Lo demás cuenta como trabajo. Solo apps (no las webs del Mac); el iPhone llega con retraso.")
         heading("MCP propio")
         mcpCommand.font = .monospacedSystemFont(ofSize: 10, weight: .regular); mcpCommand.isSelectable = false
         if let mcp = values.mcp {

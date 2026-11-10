@@ -218,6 +218,17 @@ enum OrganizerPlan {
         }
     }
 
+    /// The Day view's activity strip: app by app, Mac and iPhone, as work or distraction.
+    static func activity(_ reading: OrganizerReading, range: DateInterval) -> [PlannerActivity] {
+        ActivityTimeline.segments(reading.usage, in: range, distractions: reading.distractions).map { segment in
+            let category: PlannerActivity.Category = switch segment.category {
+            case .work: .work
+            case .distraction: .distraction
+            }
+            return PlannerActivity(name: segment.name, start: segment.start, end: segment.end, category: category, iPhone: segment.device == .iphone)
+        }
+    }
+
     /// «Semana · Repaso» figures of one period, from blocks, the session ledger, routines and usage totals.
     /// `planned`: `items(reading, now:)` when the caller already has them.
     static func figures(_ reading: OrganizerReading, range: DateInterval, now: Date, completed: Int, planned: [PlannerItem]? = nil) -> PlannerReview.Figures {

@@ -290,6 +290,7 @@ struct OrganizerState: Codable, Equatable {
         // One attribution per render: the planner, the week figures and today's capacity share these items.
         let planned = OrganizerPlan.items(reading, now: now)
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: dimOtherProjects(planned) + proposalItems(), calendar: calendar)
+        if mode == .day { planner.activity = OrganizerPlan.activity(reading, range: range) }
         if mode == .week {
             let month = calendar.dateInterval(of: .month, for: anchor) ?? range
             let monthReading = read(month)

@@ -27,6 +27,7 @@ public struct DistractionList: Codable, Equatable, Sendable {
         DistractionApp(name: "Pinterest", bundleIDs: ["pinterest"]),
         DistractionApp(name: "Twitch", bundleIDs: ["tv.twitch"]),
         DistractionApp(name: "Netflix", bundleIDs: ["com.netflix.Netflix"]),
+        DistractionApp(name: "WhatsApp", bundleIDs: ["net.whatsapp.WhatsApp"]),
     ])
 
     /// Ajustes shows the list as names, and apps outside the standard list as their bundle IDs (only those parse

@@ -162,9 +162,16 @@ struct PlannerGeometry {
     private let ends: [Date], even: [Bool]
     var height: CGFloat { Self.topPadding + CGFloat(lastHour - firstHour) * Self.hourHeight + Self.bottomPadding }
     var columnWidth: CGFloat { max(1, (width - Self.gutter) / CGFloat(days.count)) }
+    /// The activity strip of a wide day view with something used in it; 0 when it is not shown.
+    let showsActivity: Bool
+    static let activityWidth: CGFloat = 112, activityGap: CGFloat = 8
+    var activityWidth: CGFloat { showsActivity && days.count == 1 && columnWidth >= 400 ? Self.activityWidth : 0 }
+    /// The strip's place: from the column's left padding, as wide as `activityWidth`.
+    var activityX: CGFloat { columnX(0) + 1 + 4 }
 
     init(state: PlannerState, width: CGFloat) {
         calendar = state.calendar; self.width = width
+        showsActivity = state.mode == .day && !state.activity.isEmpty
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
         firstHour = Self.firstHour; lastHour = Self.lastHour
@@ -277,7 +284,8 @@ struct PlannerGeometry {
             // The column's padding box starts after its 1 px left border; items keep 4 px on each side, and a wide
             // column (the day view) leaves 16 px on the right so the blocks breathe inside the calendar card.
             let right: CGFloat = columnWidth >= 400 ? 16 : 4
-            let left = columnX(day) + 1 + 4, inner = columnWidth - 1 - 4 - right
+            let activity = activityWidth > 0 ? activityWidth + Self.activityGap : 0
+            let left = columnX(day) + 1 + 4 + activity, inner = columnWidth - 1 - 4 - right - activity
             for (item, _, _) in entries {
                 let (lane, count) = lanes[item.id] ?? (0, 1)
                 let laneWidth = inner / CGFloat(count), cascaded = count > 1 && laneWidth < Self.minimumLaneWidth
@@ -320,5 +328,24 @@ struct PlannerGeometry {
         // Sessions first (under everything); higher lanes last: they are drawn on top and win hit tests.
         func order(_ p: PlannerPlacement) -> (Int, Int, Int, CGFloat) { (p.item.kind == .session ? 0 : 1, p.lane, p.day, p.frame.minY) }
         return result.sorted { order($0) < order($1) }
+    }
+}
+
+extension PlannerGeometry {
+    /// Each stretch of activity with its rect on the strip (none when the strip is not shown).
+    func activityRects(_ activity: [PlannerActivity]) -> [(activity: PlannerActivity, rect: NSRect)] {
+        guard activityWidth > 0 else { return [] }
+        return activity.compactMap { entry in
+            fill(entry.start, entry.end, day: 0, x: activityX, width: activityWidth).map { (entry, $0) }
+        }
+    }
+}
+
+extension PlannerText {
+    /// The help tag of a stretch: «T3 Code · 10:05 – 11:40 · 1 h 35 · trabajo · Mac».
+    static func activity(_ entry: PlannerActivity, _ calendar: Calendar) -> String {
+        let category = switch entry.category { case .work: "trabajo"; case .distraction: "distracción" }
+        return [entry.name, clock(entry.start, calendar) + " – " + clock(entry.end, calendar),
+                duration(minutes(entry.start, entry.end)), category, entry.iPhone ? "iPhone" : "Mac"].joined(separator: separator)
     }
 }

@@ -39,12 +39,12 @@ import ActivityDomain
     try check("Usage of the block is read", spin { read })
     organizer.render()
     let card = organizer.blockDetail(block.eventID)
-    try check("The block card says «10 de 60 min en TikTok» and lists the apps, the distraction first", card?.doneSummary == "10 de 60 min en TikTok"
+    try check("The block card says «15 de 60 min en TikTok/WhatsApp» and lists the apps, the longest first", card?.doneSummary == "15 de 60 min en TikTok/WhatsApp"
         && card?.done.map(\.name) == ["TikTok", "WhatsApp"] && card?.done.first?.distraction == true && card?.done.first?.iPhone == true)
-    try check("The calendar item paints the distraction span", organizer.screen.planner.state.items.first { $0.id == block.eventID }?.distraction.count == 1)
+    try check("The calendar item paints both distraction spans", organizer.screen.planner.state.items.first { $0.id == block.eventID }?.distraction.count == 2)
     organizer.screen.planner.onAllowApp(block.eventID, "TikTok")
     let allowed = organizer.blockDetail(block.eventID)
-    try check("«Permitir aquí» on the card allows TikTok in that block only", allowed?.doneSummary == nil && allowed?.done.first?.distraction == false
+    try check("«Permitir aquí» on the card allows TikTok in that block only", allowed?.doneSummary == "5 de 60 min en WhatsApp" && allowed?.done.first?.distraction == false
         && organizer.state.distractionAllowed[block.eventID] == ["com.ss.iphone.ugc.Ame", "com.zhiliaoapp.musically"])
 
     // Ajustes › Distracciones.
@@ -57,6 +57,19 @@ import ActivityDomain
         && settings.status.stringValue == "Distracciones: TikTok, Instagram, com.ejemplo.Juego.")
     settings.distractions.stringValue = DistractionList.standard.text; settings.distractionsSave.performClick(nil)
     try check("Back to the standard list it is kept as standard", organizer.state.distractions == nil)
+
+    // The Day view's activity strip: everything is work except the distraction list.
+    let modeBefore = organizer.mode, anchorBefore = organizer.anchor
+    organizer.mode = .day; organizer.anchor = fixture.at(8); organizer.render()
+    let strip = organizer.screen.planner.state.activity
+    try check("The Day view shows the day app by app: TikTok and WhatsApp as distraction on the iPhone",
+        strip.map { "\($0.name)|\($0.category)|\($0.iPhone)" } == ["TikTok|distraction|true", "WhatsApp|distraction|true"])
+    settings.distractions.stringValue = "TikTok"; settings.distractionsSave.performClick(nil)
+    try check("Anything out of the distraction list is work", organizer.screen.planner.state.activity.map(\.category) == [.distraction, .work])
+    settings.distractions.stringValue = DistractionList.standard.text; settings.distractionsSave.performClick(nil)
+    organizer.mode = .threeDays; organizer.render()
+    try check("Three days show no activity strip", organizer.screen.planner.state.activity.isEmpty)
+    organizer.mode = modeBefore; organizer.anchor = anchorBefore; organizer.render()
     phoneUse = []
 
     setClock(at(0))
