@@ -111,13 +111,15 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         let right = rightWidth > 0 ? rightWidth + 10 : 0
         return max(20, bounds.width - textX - Self.inset - right - (showsPlay ? 38 : 0))
     }
+    /// The meta line(s) sit under the title; with no badge the estimate stays on the title line, so they may run under it.
+    var metaWidth: CGFloat { badge == nil && !showsPlay ? max(20, bounds.width - textX - Self.inset) : textWidth }
     var metaText: String { meta.joined(separator: " · ") }
     func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: metaFont) }
     /// The meta line: 12 px, 5 below the title, in the list's cards; the compact rows of ⌘K and Claude keep 11 px, 3 below.
     var metaFont: NSFont { NSFont.systemFont(ofSize: compact ? 11 : 11.5) }
     var metaLine: CGFloat { compact ? 13 : 15 }
     var metaGap: CGFloat { compact ? 3 : 5 }
-    var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: textWidth - metaIndent).count)) * metaLine }
+    var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: metaWidth - metaIndent).count)) * metaLine }
     var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : metaGap + metaHeight) }
     var topHeight: CGFloat { max(middleHeight, quiet ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
     var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
@@ -209,7 +211,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         let titleColor = item.completed ? style.muted : style.foreground
         style.line(item.title, x: textX, top: p, width: textWidth, height: Self.titleLine, font: Self.titleFont, color: titleColor)
         if !meta.isEmpty {
-            let top = p + Self.titleLine + metaGap, lines = metaLines(width: textWidth - metaIndent)
+            let top = p + Self.titleLine + metaGap, lines = metaLines(width: metaWidth - metaIndent)
             if let project {
                 project.draw(in: NSRect(x: textX, y: top + (metaLine - 14) / 2, width: 14, height: 14), radius: 4)
             } else {
@@ -217,7 +219,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
                 NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaLine - 7) / 2, width: 7, height: 7)).fill()
             }
             for (index, line) in lines.enumerated() {
-                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: textWidth - metaIndent, height: metaLine, font: metaFont, color: style.muted)
+                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: metaWidth - metaIndent, height: metaLine, font: metaFont, color: style.muted)
             }
         }
         var y = p
