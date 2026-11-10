@@ -344,7 +344,7 @@ extension PlannerGeometry {
 extension PlannerText {
     /// The help tag of a stretch: «T3 Code · 10:05 – 11:40 · 1 h 35 · trabajo · Mac».
     static func activity(_ entry: PlannerActivity, _ calendar: Calendar) -> String {
-        let category = switch entry.category { case .work: "trabajo"; case .distraction: "distracción"; case .other: "otro" }
+        let category = switch entry.category { case .work: "trabajo"; case .distraction: "distracción" }
         return [entry.name, clock(entry.start, calendar) + " – " + clock(entry.end, calendar),
                 duration(minutes(entry.start, entry.end)), category, entry.iPhone ? "iPhone" : "Mac"].joined(separator: separator)
     }

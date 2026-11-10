@@ -5,7 +5,7 @@ import AppKit
 func activityChecks(_ root:URL,_ checks:Checks)throws{
     let used=[PlannerActivity(name:"T3 Code",start:at(8.5),end:at(9.66),category:.work),
               PlannerActivity(name:"TikTok",start:at(9.66),end:at(9.9),category:.distraction,iPhone:true),
-              PlannerActivity(name:"Zen",start:at(9.9),end:at(10.4),category:.other),
+              PlannerActivity(name:"Zen",start:at(9.9),end:at(10.4),category:.work),
               PlannerActivity(name:"Xcode",start:at(10.5),end:at(11.5),category:.work)]
     var day=state(.day,items:[sem,mail]);day.activity=used
     let plain=PlannerGeometry(state:state(.day,items:[sem,mail]),width:900)

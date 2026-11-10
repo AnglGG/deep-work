@@ -195,15 +195,4 @@ extension DesktopOrganizer {
             return list.apps.isEmpty ? "Sin distracciones: no habrá avisos." : "Distracciones: " + list.text + "."
         }
     }
-
-    /// Ajustes › Trabajo: what the Day view's activity strip counts as work (standard kept as nil, like distractions).
-    func setWork(_ text: String) -> String {
-        switch WorkList.parse(text) {
-        case let .failure(error): return error.message
-        case let .success(list):
-            state.work = list == .standard ? nil : list
-            saveState(); render()
-            return list.apps.isEmpty ? "Sin apps de trabajo: todo saldrá como «otro»." : "Trabajo: " + list.text + "."
-        }
-    }
 }

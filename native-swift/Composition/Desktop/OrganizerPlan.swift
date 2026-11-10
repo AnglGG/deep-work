@@ -22,8 +22,6 @@ struct OrganizerReading {
     var stale = false
     /// What counts as distraction in a deep block, and the apps allowed per block («Permitir aquí»).
     var distractions = DistractionList.standard
-    /// What counts as work on the Day view's activity strip.
-    var work = WorkList.standard
     var allowed: [String: [String]] = [:]
 }
 
@@ -220,13 +218,12 @@ enum OrganizerPlan {
         }
     }
 
-    /// The Day view's activity strip: app by app, Mac and iPhone, as work, distraction or other.
+    /// The Day view's activity strip: app by app, Mac and iPhone, as work or distraction.
     static func activity(_ reading: OrganizerReading, range: DateInterval) -> [PlannerActivity] {
-        ActivityTimeline.segments(reading.usage, in: range, work: reading.work, distractions: reading.distractions).map { segment in
+        ActivityTimeline.segments(reading.usage, in: range, distractions: reading.distractions).map { segment in
             let category: PlannerActivity.Category = switch segment.category {
             case .work: .work
             case .distraction: .distraction
-            case .other: .other
             }
             return PlannerActivity(name: segment.name, start: segment.start, end: segment.end, category: category, iPhone: segment.device == .iphone)
         }

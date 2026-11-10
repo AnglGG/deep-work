@@ -24,7 +24,7 @@ public struct PlannerApp: Equatable {
 
 /// One stretch of what was really used, app by app (Mac or iPhone), drawn on the day view's activity strip.
 public struct PlannerActivity: Equatable {
-    public enum Category: Equatable { case work, distraction, other }
+    public enum Category: Equatable { case work, distraction }
     public var name: String
     public var start: Date
     public var end: Date

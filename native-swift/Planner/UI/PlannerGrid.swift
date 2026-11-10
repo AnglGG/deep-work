@@ -660,15 +660,12 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             switch entry.category {
             case .work: palette.activityWork.setFill()
             case .distraction: palette.distractionFill.setFill()
-            case .other: palette.activityOther.setFill()
             }
             shape.fill()
             if entry.iPhone { PlannerOverlay.hatch(rect, color: palette.hatch, period: 6, radius: min(6, rect.height / 2)) }
             if entry.category == .distraction { PlannerOverlay.hatch(rect, color: palette.distractionStripe, period: 6, radius: min(6, rect.height / 2)) }
-            if entry.category != .other {
-                (entry.category == .work ? palette.foreground : palette.distraction).setFill()
-                NSBezierPath(roundedRect: NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height), xRadius: 1.5, yRadius: 1.5).fill()
-            }
+            (entry.category == .work ? palette.foreground : palette.distraction).setFill()
+            NSBezierPath(roundedRect: NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height), xRadius: 1.5, yRadius: 1.5).fill()
             guard rect.height >= 17 else { continue }
             let inner = NSRect(x: rect.minX + 9, y: rect.minY + 2, width: rect.width - 13, height: rect.height - 4)
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(rect: inner).addClip()
