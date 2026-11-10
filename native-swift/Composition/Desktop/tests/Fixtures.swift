@@ -12,7 +12,9 @@ final class CalendarServiceFake: CalendarService {
     var rejectedCreates: Set<String> = []
     func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) { requests += 1; if permission == .unknown { permission = .fullAccess }; completion(permission) }
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
-    func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] { events }
+    /// A read still on its way, as the first one after launch.
+    var loading = false
+    func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] { if loading { throw CalendarFailure.loading }; return events }
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
         if fails || (expected == nil && rejectedCreates.contains(fields.title)) { throw CocoaError(.fileWriteUnknown) }
         var value = fields; value.eventID = expected?.eventID ?? UUID().uuidString

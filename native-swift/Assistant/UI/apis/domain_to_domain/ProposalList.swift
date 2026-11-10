@@ -284,6 +284,7 @@ public final class ProposalList: NSView {
                     self?.save()
                 }
                 save.isEnabled = canSave
+                save.toolTip = "⌘S"
                 buttons["save"] = save; row.append(save)
             }
             let discard = AssistantButton("Descartar", kind: .secondary) { [weak self] in self?.onDiscard() }

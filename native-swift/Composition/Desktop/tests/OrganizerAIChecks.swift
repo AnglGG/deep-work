@@ -158,11 +158,17 @@ import TasksUI
         try check("A proposed block dragged onto another proposal goes back and the list keeps its time",
                   composer.proposals.proposal?.items.first?.start == later)
     } else { try check("The day plan has two blocks to drag", false) }
+    try check("The day plan offers its adjustment chips over the field",
+              composer.suggestions == ["Empezar una hora más tarde", "Solo lo urgente", "Más descansos"])
+    composer.send("Empezar una hora más tarde")
+    try check("An adjustment chip is answered here at once, without a Claude turn, and the chips stay",
+              composer.phase == .idle && ai.turns.count == turnsBefore && composer.messages.last?.role == .assistant
+                && composer.messages.last?.text.contains("- Empiezo a partir de las ") == true && composer.suggestions.count == 3)
     ai.answer("Vale.", hold: true)
     composer.send("Ponme más descansos")
     _ = spin { ai.turns.last?.0 == .replan }
     try check("A change asked after the day plan goes to Claude in the same flow", ai.turns.count == turnsBefore + 1
-        && ai.turns.last?.0 == .replan && ai.turns.last?.2.last?.text == "Ponme más descansos")
+        && ai.turns.last?.0 == .replan && ai.turns.last?.2.last?.text == "Ponme más descansos" && composer.suggestions.isEmpty)
     composer.cancel()
     ai.release()
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -323,6 +329,19 @@ import TasksUI
     try check("Undo after partial rollback restores only the remaining block, without duplicating the recovered one",
         spin { owner.composer.proposals.saving == .editing } && delayed.service.events.count == 2
             && Set(delayed.service.events.map(\.title)) == ["First", "Second"])
+
+    // Reopened later, a day plan that already went to Claude does not offer the chips again; one made of chips does.
+    let turnsAtReopen = ai.turns.count
+    let opener = AssistantMessage(role: .user, text: "Planificar mi día"), planned = AssistantMessage(role: .assistant, text: "**Te caben…**")
+    let chipsOnly = [opener, planned, AssistantMessage(role: .user, text: "Solo lo urgente"), planned]
+    organizer.openFlow(.replan, resume: AIConversation(id: 998, flow: .replan, messages: chipsOnly))
+    _ = spin { composer.flow == .replan && composer.messages == chipsOnly }
+    let offered = composer.suggestions.count
+    let talked = chipsOnly + [AssistantMessage(role: .user, text: "Quita el informe"), AssistantMessage(role: .assistant, text: "Hecho.")]
+    organizer.openFlow(.replan, resume: AIConversation(id: 999, flow: .replan, messages: talked))
+    _ = spin { composer.flow == .replan && composer.messages == talked }
+    try check("A reopened day plan that already went to Claude has no adjustment chips",
+              composer.messages == talked && composer.suggestions.isEmpty && offered == 3 && ai.turns.count == turnsAtReopen)
 
     let missing = AssistantFake(unavailable: .tokenMissing)
     let other = try OrganizerFixture(root.appendingPathComponent("unavailable"), assistant: missing)

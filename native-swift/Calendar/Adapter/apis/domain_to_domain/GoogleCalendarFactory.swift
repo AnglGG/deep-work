@@ -6,7 +6,7 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
                                       transport: (any GoogleTransport)? = nil,
                                       local: (() -> (any CalendarBackend)?)? = nil,
                                       signIn: ((@escaping (CalendarPermission) -> Void) -> Void)? = nil,
-                                      pollInterval: TimeInterval? = 15) -> EventKitCalendarService {
+                                      pollInterval: TimeInterval? = 15, background: Bool = false) -> EventKitCalendarService {
     let session = GoogleSession(store: store, transport: transport ?? URLSessionGoogleTransport())
     let service = EventKitCalendarService(
         authorization: { store.load() != nil ? .fullAccess : .unknown },
@@ -15,6 +15,7 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
         },
         makeBackend: {
             let google = GoogleCalendarBackend(session: session)
+            google.loadsInBackground = background
             if let pollInterval { google.startPolling(interval: pollInterval) }
             let other = local.map { $0() } ?? (EventKitCalendarService.systemPermission() == .fullAccess ? EventKitBackend() : nil)
             return CombinedCalendarBackend(google: google, local: other)
@@ -39,5 +40,5 @@ public func makeGoogleCalendarService(clientFile: URL, open: @escaping (URL) -> 
             active = nil
             if case .failure = result { completion(.unknown) } else { completion(.fullAccess) }
         }
-    })
+    }, background: true)
 }

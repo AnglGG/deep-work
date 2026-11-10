@@ -4,10 +4,13 @@ public enum CalendarPermission: String, Sendable { case unknown, denied, restric
 public enum CalendarChange: Sendable { case storeChanged, foreground, selection, synchronized }
 public enum CalendarFailure: Error, LocalizedError {
     case invalid(String), conflict(String), permission, unavailable(String)
+    /// The first read is still on its way (it arrives with a change notice); nothing failed.
+    case loading
     public var errorDescription: String? {
         switch self {
         case .invalid(let text), .conflict(let text), .unavailable(let text): return text
         case .permission: return "Sin permiso. Activa el acceso completo en Ajustes del Sistema."
+        case .loading: return "Cargando el calendario…"
         }
     }
 }

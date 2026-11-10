@@ -150,7 +150,11 @@ extension DesktopOrganizer {
             let (context, places) = freshContext(flow)
             aiPlaces = places; aiContext = context; proposalOrigins = [:]
             composer.begin(flow: flow, context: context, places: places)
-            if let conversation { composer.resume(conversation) }
+            if let conversation {
+                composer.resume(conversation)
+                // A conversation that already went to Claude no longer offers the chips (they would go to Claude too).
+                if DayPlan.adjustments(conversation.messages) == nil { composer.suggestions = [] }
+            }
             if let question { composer.send(question) }
             render()
         }
@@ -180,7 +184,7 @@ extension DesktopOrganizer {
         var input = AssistantInput(now: now, timeZone: calendar.timeZone)
         input.tasks = tasks.items.map { item in
             AssistantTask(id: item.id, title: item.title, project: item.project, source: OrganizerText.source(item),
-                day: item.due?.date, estimateMinutes: item.estimateMinutes, done: item.completed, postponedCount: item.postponedCount)
+                day: item.due?.date, estimateMinutes: item.estimateMinutes, time: item.due?.time, done: item.completed, postponedCount: item.postponedCount)
         }
         input.blocks = items.filter { $0.kind == .block }.map {
             AssistantBlock(id: $0.id, taskID: $0.taskID, title: $0.title, start: $0.start, end: $0.end, deep: $0.depth == .deep,
@@ -263,13 +267,17 @@ extension DesktopOrganizer {
         let sentVersions = proposalVersions
         proposalVersions = shownVersions
         if let places, aiSources != nil { composer.refresh(context: context, places: places) }
-        // «Planificar mi día» opens with a plan computed here, at once; Claude answers the changes Ángel asks for.
-        if messages.count == 1, let plan = DayPlan.reply(context) {
+        // «Planificar mi día» opens with a plan computed here, at once, and so do its adjustment chips; Claude answers
+        // whatever else Ángel asks for, and from then on the chips are gone.
+        if let asked = DayPlan.adjustments(messages), let plan = DayPlan.reply(context, adjustments: asked) {
             aiTurn = nil; aiTurnID = nil
             if plan.proposal != nil { aiContext = context; proposalVersions = sentVersions; if let places { aiPlaces = places } }
-            composer.finish(plan); render()
+            composer.finish(plan)
+            composer.suggestions = plan.proposal == nil && asked.isEmpty ? [] : DayPlan.Adjustment.allCases.map(\.rawValue)
+            render()
             return
         }
+        if flow == .replan { composer.suggestions = [] }
         let send = services.assistant.send, composer = composer
         let turn = UUID()
         aiTurnID = turn

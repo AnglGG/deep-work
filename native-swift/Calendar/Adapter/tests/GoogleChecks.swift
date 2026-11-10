@@ -17,9 +17,18 @@ final class FakeGoogle:GoogleTransport{
     /// The next PATCH applies but its answer is lost, and the GET right after it fails too.
     var losePatchAndRead=false,failNextGet=false
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
+    /// Calendars whose event list fails, and ones that answer late; requests may come from two threads at once.
+    var brokenCalendars:Set<String>=[],lateCalendars:Set<String>=[]
+    private let lock=NSLock()
     func send(_ request:URLRequest)throws->GoogleResponse{
+        let listed=request.url!.path.components(separatedBy:"/calendars/").last?.components(separatedBy:"/events").first ?? ""
+        if lateCalendars.contains(listed){Thread.sleep(forTimeInterval:0.3)}
+        return try lock.withLock{try answer(request)}
+    }
+    func answer(_ request:URLRequest)throws->GoogleResponse{
         requests.append(request)
         let url=request.url!,path=url.path,method=request.httpMethod ?? "GET"
+        if method=="GET",path.hasSuffix("/events"),brokenCalendars.contains(where:{path.contains("/calendars/\($0)/")}){return reply(503,[:])}
         if url.host=="oauth2.googleapis.com"{return tokenError ? reply(400,["error":"invalid_grant"]):reply(200,["access_token":"token","expires_in":3600])}
         if path.hasSuffix("/users/me/calendarList"){return reply(200,["items":calendarItems])}
         let body=request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]
@@ -125,6 +134,46 @@ func googleChecks(_ checks:Checks)throws{
     let aliased=try combined.save(CalendarEvent(calendarID:"ek-cal",title:"Vía alias",start:CalendarDates.text(start),end:CalendarDates.text(start.addingTimeInterval(600))),replacing:nil)
     try checks.check("Writes to the saved id go to Google",aliased.calendarID=="ek-cal" && google.events[aliased.eventID] != nil)
     try checks.rejects("Other accounts never written"){_ = try combined.save(CalendarEvent(calendarID:"ek-other",title:"x",start:CalendarDates.text(start),end:CalendarDates.text(start.addingTimeInterval(60))),replacing:nil)}
+
+    // Production reads the first time off the main thread: the window paints first and the events arrive with a notice.
+    let slow=FakeGoogle();slow.events=google.events
+    let lazy=makeGoogleCalendarService(store:credentials,transport:slow,local:{nil},pollInterval:nil,background:true)
+    var notices=0;lazy.onChange={_ in notices+=1}
+    func loading(_ work:()throws->Void)->Bool{do{try work();return false}catch CalendarFailure.loading{return true}catch{return false}}
+    func arrive(){let seen=notices,limit=Date().addingTimeInterval(5);while notices==seen && Date()<limit{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}}
+    try checks.check("The first calendar list after launch does not block: it is loading and nothing was asked on this thread",loading{_ = try lazy.calendars()} && loading{_ = try lazy.calendars()})
+    arrive()
+    try checks.check("The calendar list arrives with one notice and was asked once",notices==1 && (try lazy.calendars()).count==1 && slow.requests.filter{$0.url!.path.hasSuffix("/calendarList")}.count==1)
+    try checks.check("The first events of a calendar load the same way",loading{_ = try lazy.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])})
+    arrive()
+    let arrived=try lazy.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])
+    try checks.check("The events arrive with a notice",notices==2 && !arrived.isEmpty)
+    let sentSoFar=slow.requests.count
+    var edited=arrived[0];edited.title="Cambiado"
+    let rewritten=try lazy.save(edited,replacing:arrived[0])
+    try checks.check("After the first load a write and the read after it answer at once",rewritten.title=="Cambiado" && (try lazy.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])).contains{$0.title=="Cambiado"} && slow.requests.count>sentSoFar)
+    // Two calendars read for the first time: one fails first, the other arrives later and must not make the first be asked again.
+    let pair=FakeGoogle();pair.events=google.events
+    pair.calendarItems.append(["id":"roto","summary":"Roto","accessRole":"owner"]);pair.brokenCalendars=["roto"];pair.lateCalendars=["cal"]
+    let twoCalendars=makeGoogleCalendarService(store:credentials,transport:pair,local:{nil},pollInterval:nil,background:true)
+    var told=0;twoCalendars.onChange={_ in told+=1}
+    func settle(_ count:Int){let limit=Date().addingTimeInterval(5);while told<count && Date()<limit{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}}
+    _ = loading{_ = try twoCalendars.calendars()};settle(1)
+    func readBoth()throws{_ = try twoCalendars.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["roto","cal"])}
+    _ = loading{try readBoth()};settle(3)
+    func asks()->Int{pair.requests.filter{$0.url!.path.contains("/calendars/roto/")}.count}
+    let asksBefore=asks()
+    var refused=false;do{try readBoth()}catch CalendarFailure.loading{}catch{refused=true}
+    try checks.check("A calendar that arrives does not forget another calendar's failure: it is not asked again at once",told==3 && refused && asks()==asksBefore)
+
+    slow.tokenError=true
+    let expired=makeGoogleCalendarService(store:MemoryCredentials(),transport:slow,local:{nil},pollInterval:nil,background:true)
+    var failed=0;expired.onChange={_ in failed+=1}
+    _ = loading{_ = try expired.calendars()}
+    let limit=Date().addingTimeInterval(5);while failed==0 && Date()<limit{RunLoop.current.run(until:Date().addingTimeInterval(0.01))}
+    let tokens=slow.requests.count
+    var permission=false;do{_ = try expired.calendars()}catch CalendarFailure.permission{permission=true}catch{}
+    try checks.check("A first load that fails tells why on the next read, without asking Google again at once",failed==1 && permission && slow.requests.count==tokens)
 
     google.tokenError=true
     let revoked=makeGoogleCalendarService(store:credentials,transport:google,local:{nil},pollInterval:nil)

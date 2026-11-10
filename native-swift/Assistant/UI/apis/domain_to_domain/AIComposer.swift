@@ -235,6 +235,16 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         if !proposals.isEmpty { Motion.reveal(proposals) }
     }
 
+    /// ⌘S applies the ticked changes of the list on screen, as its button does.
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.type == .keyDown, flags == .command, event.charactersIgnoringModifiers?.lowercased() == "s",
+           window != nil, !isHiddenOrHasHiddenAncestor, !proposals.isEmpty, proposals.canSave {
+            proposals.save(); return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     public func fail(_ reason: AssistantUnavailable) {
         guard phase == .loading || phase == .streaming else { return }
         draft = ""

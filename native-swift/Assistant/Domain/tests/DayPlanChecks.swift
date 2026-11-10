@@ -52,6 +52,61 @@ func dayPlanChecks(_ checks: Checks) throws {
         && longs[0].end!.addingTimeInterval(600) <= longs[1].start! && longs.contains { $0.start == at("2026-11-09T16:00:00+01:00") })
     try checks.expect("Only the replan flow is planned locally", DayPlan.reply(AssistantContext(flow: .chat, input: dayPlanInput())) == nil)
 
+    var timed = dayPlanInput()
+    timed.tasks.insert(AssistantTask(id: "g", title: "Gestoría", project: "Personal", source: "Todoist", day: "2026-11-09", estimateMinutes: 30, time: "17:30"), at: 0)
+    let timedPlan = DayPlan.reply(AssistantContext(flow: .replan, input: timed))
+    let timedItems = timedPlan?.proposal?.items ?? []
+    try checks.expect("A task with a time of day goes at that time and the rest is laid out around it",
+                      timedItems.first { $0.taskID == "g" }?.start == at("2026-11-09T17:30:00+01:00")
+                        && timedItems.first { $0.taskID == "a" }?.start == at("2026-11-09T15:00:00+01:00")
+                        && timedItems.filter { $0.taskID != "g" }.allSatisfy { $0.end! <= at("2026-11-09T17:30:00+01:00") || $0.start! >= at("2026-11-09T18:00:00+01:00") })
+    timed.tasks[0].time = "14:30"
+    let clash = DayPlan.reply(AssistantContext(flow: .replan, input: timed))
+    try checks.expect("A task whose time is taken stays out and the plan says why",
+                      clash?.proposal?.items.contains { $0.taskID == "g" } == false && clash?.text.contains("- «Gestoría» es a las 14:30 y ese rato está ocupado.") == true)
+    timed.tasks[0].time = "09:00"
+    try checks.expect("A time of day already gone no longer binds the task",
+                      DayPlan.reply(AssistantContext(flow: .replan, input: timed))?.proposal?.items.first { $0.taskID == "g" }?.start == at("2026-11-09T10:45:00+01:00"))
+
+    // The adjustment chips: answered here, and they add up.
+    func starts(_ reply: AssistantReply?) -> [String] {
+        (reply?.proposal?.items ?? []).map { "\($0.taskID ?? "")@\(format.string(from: $0.start!).dropFirst(11).prefix(5))" }
+    }
+    let delayed = DayPlan.reply(context, adjustments: [.later])
+    try checks.expect("«Empezar una hora más tarde» moves the start an hour and says so",
+                      starts(delayed) == ["c@11:00", "b@11:45", "a@15:00"] && delayed?.text.contains("- Empiezo a partir de las 11:00.") == true)
+    try checks.expect("Asked twice it starts two hours later", starts(DayPlan.reply(context, adjustments: [.later, .later])).first == "c@12:00")
+    let pressing = DayPlan.reply(context, adjustments: [.urgent])
+    try checks.expect("«Solo lo urgente» keeps what is overdue, due today or has a time",
+                      starts(pressing) == ["c@10:00"] && pressing?.text.hasPrefix("**Te cabe la tarea que queda.**") == true
+                        && pressing?.text.contains("- Solo lo atrasado, lo que vence hoy y lo que tiene hora.") == true)
+    var calm = dayPlanInput(); calm.tasks[2].estimateMinutes = 45
+    let calmer = DayPlan.reply(AssistantContext(flow: .replan, input: calm), adjustments: [.rests])
+    try checks.expect("«Más descansos» leaves a break after a 45-minute block too",
+                      starts(calmer).prefix(2) == ["c@10:00", "b@10:55"] && calmer?.text.contains("- Dejo 10 min de descanso tras cada bloque de 45 min o más.") == true)
+    var fixedHour = dayPlanInput()
+    fixedHour.tasks = [AssistantTask(id: "f", title: "Clase", project: "U", source: "Todoist", day: "2026-11-09", estimateMinutes: 60, time: "10:00"),
+                       AssistantTask(id: "s", title: "Correo", project: "P", source: "Todoist", day: "2026-11-09", estimateMinutes: 30)]
+    try checks.expect("«Más descansos» also leaves the break after a task with a time",
+                      starts(DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour), adjustments: [.rests])) == ["f@10:00", "s@11:10"]
+                        && starts(DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour))) == ["f@10:00", "s@11:00"])
+    fixedHour.tasks[1].time = "11:00"
+    let tight = DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour), adjustments: [.rests])
+    try checks.expect("Two tasks with times back to back keep their times and the plan says there is no break",
+                      starts(tight) == ["f@10:00", "s@11:00"] && tight?.text.contains("- Tras «Clase» no queda descanso: lo siguiente tiene hora justo después.") == true
+                        && tight?.text.contains("Dejo 10 min") == false)
+    fixedHour.tasks.append(AssistantTask(id: "m", title: "Memoria", project: "U", source: "Notion", day: "2026-11-09", estimateMinutes: 60))
+    let mixed = DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour), adjustments: [.rests])
+    try checks.expect("With one break kept and one impossible in the same plan, the text promises the break only for the others",
+                      starts(mixed).prefix(2) == ["f@10:00", "s@11:00"] && starts(mixed).count == 3
+                        && mixed?.text.contains("- Tras «Clase» no queda descanso: lo siguiente tiene hora justo después.") == true
+                        && mixed?.text.contains("- Dejo 10 min de descanso tras los demás bloques de 45 min o más.") == true
+                        && mixed?.text.contains("tras cada bloque") == false)
+    let opener = AssistantMessage(role: .user, text: "Planificar mi día"), answer = AssistantMessage(role: .assistant, text: "…")
+    try checks.expect("Only a conversation made of adjustment chips is answered here",
+                      DayPlan.adjustments([opener]) == [] && DayPlan.adjustments([opener, answer, AssistantMessage(role: .user, text: "Solo lo urgente")]) == [.urgent]
+                        && DayPlan.adjustments([opener, answer, AssistantMessage(role: .user, text: "Quita el informe")]) == nil)
+
     var planned = dayPlanInput()
     planned.blocks = [AssistantBlock(id: "blk", taskID: "a", title: "Informe", start: at("2026-11-09T11:00:00+01:00"), end: at("2026-11-09T13:00:00+01:00"), deep: true, own: true)]
     let around = DayPlan.reply(AssistantContext(flow: .replan, input: planned))?.proposal?.items ?? []
