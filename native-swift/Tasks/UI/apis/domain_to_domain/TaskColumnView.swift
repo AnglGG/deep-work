@@ -190,11 +190,16 @@ public final class TaskColumnView: NSView {
 
     /// TareasV2: with projects the header is padding 12 16, the 32 px filter, gap 12, then the tabs.
     static let filterHeight: CGFloat = 32
-    var tabsTop: CGFloat { projectsShown ? 12 + Self.filterHeight + Self.gap : Self.padding }
+    var tabsTop: CGFloat { headingHeight + (projectsShown ? 12 + Self.filterHeight + Self.gap : Self.padding) }
+    /// The card's title («Tareas», 24 bold) above everything; nil keeps the plain column.
+    public var heading: String? { didSet { if heading != oldValue { needsLayout = true; needsDisplay = true } } }
+    static let headingFont = NSFont.systemFont(ofSize: 24, weight: .bold)
+    /// 20 above the title, its 30 px line, 4 below (the tabs' padding follows).
+    var headingHeight: CGFloat { heading == nil ? 0 : 20 + 30 + 4 }
 
     private func layoutFrames() {
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
-        filterButton.frame = NSRect(x: p - 8, y: 12, width: inner + 16, height: Self.filterHeight)
+        filterButton.frame = NSRect(x: p - 8, y: headingHeight + 12, width: inner + 16, height: Self.filterHeight)
         var x = p + 2
         let tabWidth = (inner - 4 - 2 * 4) / 3
         for tab in TaskTab.allCases {
@@ -217,6 +222,10 @@ public final class TaskColumnView: NSView {
 
     /// Group titles 11 semibold with padding 12 8 4; rows and titles 1 px apart; the list's padding 0 8 8.
     static let sectionHeight: CGFloat = 12 + 13 + 4
+    /// Rows are separate cards: this gap between them.
+    static let rowGap: CGFloat = 6
+    /// The rows' inset from the card's edges.
+    static let rowInset: CGFloat = 12
     /// The hidden note: margin 12 8 0, a hair line, padding-top 12, one 12 px line.
     static let hiddenHeight: CGFloat = 12 + 1 + 12 + 15
     func layoutRows() {
@@ -230,10 +239,10 @@ public final class TaskColumnView: NSView {
             }
             for item in section.items {
                 guard let row = rows[item.id] else { continue }
-                if !first { y += 1 }
-                row.frame.size.width = width - 16
+                if !first { y += Self.rowGap }
+                row.frame.size.width = width - 2 * Self.rowInset
                 let height = row.preferredHeight
-                row.frame = NSRect(x: 8, y: y, width: width - 16, height: height); y += height; first = false
+                row.frame = NSRect(x: Self.rowInset, y: y, width: width - 2 * Self.rowInset, height: height); y += height; first = false
             }
         }
         document.sections = sections
@@ -277,6 +286,7 @@ public final class TaskColumnView: NSView {
         style.background.setFill(); bounds.fill()
         if drawsEdge { style.line.setFill(); NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill() }
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
+        if let heading { style.line(heading, x: p + 4, top: 20, width: inner, height: 30, font: Self.headingFont, color: style.foreground) }
         style.tray.setFill(); NSBezierPath(roundedRect: NSRect(x: p, y: tabsTop, width: inner, height: Self.tabsHeight + 4), xRadius: 8, yRadius: 8).fill()
         if let selected = tabButtons[tab] { style.pill(selected.frame) }
         if let load {

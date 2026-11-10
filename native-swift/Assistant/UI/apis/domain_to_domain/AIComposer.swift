@@ -973,7 +973,7 @@ final class DisclosurePanel: FlippedView {
 /// The panel's header (ClaudePanel): 44 px, spark 16 and «Claude» 13/650 from x 16, the two icon buttons at the right
 /// (padding 10, gap 8), 1 px `--hair` under it.
 final class PanelHeader: FlippedView {
-    static let height: CGFloat = 44
+    static let height: CGFloat = 64
     let history = PanelIconButton(.history, label: "Conversaciones anteriores")
     let compose = PanelIconButton(.squarePen, label: "Nueva conversación")
     override init(frame: NSRect) {
@@ -984,16 +984,16 @@ final class PanelHeader: FlippedView {
     required init?(coder: NSCoder) { fatalError() }
     override func layout() {
         super.layout()
-        compose.frame = NSRect(x: bounds.width - 10 - 28, y: 8, width: 28, height: 28)
-        history.frame = NSRect(x: compose.frame.minX - 8 - 28, y: 8, width: 28, height: 28)
+        compose.frame = NSRect(x: bounds.width - 16 - 28, y: 22, width: 28, height: 28)
+        history.frame = NSRect(x: compose.frame.minX - 8 - 28, y: 22, width: 28, height: 28)
     }
     override func draw(_ dirtyRect: NSRect) {
-        ClaudeSpark.draw(in: NSRect(x: 16, y: 14, width: 16, height: 16))
-        let font = AssistantStyle.font(13, NSFont.Weight(rawValue: 0.35))
+        // The card's title, as large as the tasks' and the calendar's.
+        ClaudeSpark.draw(in: NSRect(x: 20, y: 25, width: 22, height: 22))
+        let font = AssistantStyle.font(24, .bold)
         let natural = font.ascender - font.descender + font.leading
-        ("Claude" as NSString).draw(at: NSPoint(x: 40, y: ((bounds.height - natural) / 2).rounded()),
+        ("Claude" as NSString).draw(at: NSPoint(x: 50, y: (36 - natural / 2).rounded()),
                                     withAttributes: [.font: font, .foregroundColor: AssistantStyle.foreground])
-        AssistantStyle.hair.setFill(); NSRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1).fill()
     }
 }
 

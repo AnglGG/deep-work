@@ -183,16 +183,20 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
 
     // MARK: Drawing
 
+    static let radius: CGFloat = 12
     public override func draw(_ dirtyRect: NSRect) {
         let w = bounds.width, p = padding
         let focused = window?.firstResponder === self
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: Self.radius, yRadius: Self.radius)
+        // Each row is a filled card; the hover deepens it.
         if active { style.activeBackground.setFill(); shape.fill() }
-        else if editor != nil { style.soft.setFill(); shape.fill() }
-        else if feedback.amount > 0 { (style.soft.usingColorSpace(.sRGB) ?? style.soft).withAlphaComponent(feedback.amount).setFill(); shape.fill() }
+        else {
+            style.card.setFill(); shape.fill()
+            if editor != nil { style.soft.setFill(); shape.fill() } else { feedback.fill(shape) }
+        }
         if focused {
             style.active.setStroke()
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 7.25, yRadius: 7.25); ring.lineWidth = 1.5; ring.stroke()
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: Self.radius - 0.75, yRadius: Self.radius - 0.75); ring.lineWidth = 1.5; ring.stroke()
         }
         if let editor { drawEditor(editor, width: w); return }
 

@@ -38,7 +38,9 @@ public enum Theme {
     public static let desk = color(0xE9E9E6, 0x0E0E0E)
     /// The window behind the organizer's cards (bar, gaps): a step below the cards so tasks, calendar and Claude
     /// read as separate panels.
-    public static let canvas = color(0xEFEFEC, 0x111110)
+    /// A list item drawn as its own card inside a panel (task rows).
+    public static let card = color(0xF4F3F1, 0x252523)
+    public static let canvas = color(0x111110, 0x0B0B0A)
     // Lines
     public static let line = color(0xE6E6E2, 0x333331)
     public static let lineStrong = color(0xDADAD6, 0x3D3D3A)
@@ -79,7 +81,7 @@ public enum Theme {
     public static let popShadow = color(0x000000, 0x000000, alpha: 0.14, darkAlpha: 0.55)
     public static let popRing = color(0x000000, 0xFFFFFF, alpha: 0.06, darkAlpha: 0.08)
     /// The 1 px edge of an organizer card over the canvas.
-    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0.07, darkAlpha: 0.07)
+    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0, darkAlpha: 0.06)
 
     /// The 11 Google Calendar event colours (same in both themes; in dark they are only borders and dots).
     public static let googleColors: [(id: String, name: String, color: NSColor)] = [

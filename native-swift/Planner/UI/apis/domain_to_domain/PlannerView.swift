@@ -45,6 +45,10 @@ public final class PlannerView: NSView {
     public private(set) var state: PlannerState
     /// The window bar owns the range controls (mode, ‹ ›, Hoy, title) and the risk notice: the view hides its own.
     public var showsToolbar = true { didSet { needsLayout = true } }
+    /// Room left at the top, without the toolbar, for a title its host lays over the calendar.
+    public var topInset: CGFloat = 0 { didSet { if topInset != oldValue { needsLayout = true } } }
+    /// Width the planner keeps at the right of that top room (the week's «Repaso»), so the host's controls end before it.
+    public var topTrailing: CGFloat { state.mode == .week && review != nil ? reviewToggle.fittingWidth + 12 + 8 : 0 }
     let palette = PlannerPalette()
     let modes = PlannerSegments(PlannerMode.allCases.map(\.title), selected: 0, label: "Vista del calendario")
     lazy var previous = PlannerButton("‹", label: "Anterior") { [weak self] in self?.step(-1) }
@@ -172,7 +176,7 @@ public final class PlannerView: NSView {
         super.layout()
         let inset: CGFloat = 12, bar: CGFloat = 28, compact = bounds.width < Self.compactWidth
         for view in [modes, previous, next, today, rangeLabel] as [NSView] { view.isHidden = !showsToolbar }
-        var y: CGFloat = 0
+        var y: CGFloat = showsToolbar ? 0 : topInset
         if showsToolbar {
             modes.frame = NSRect(x: inset, y: 10, width: modes.fittingWidth, height: bar)
             previous.frame = NSRect(x: modes.frame.maxX + 10, y: 10, width: 28, height: bar)
@@ -182,8 +186,8 @@ public final class PlannerView: NSView {
         }
         reviewToggle.isHidden = state.mode != .week || review == nil
         let toggleWidth = reviewToggle.isHidden ? 0 : reviewToggle.fittingWidth
-        if !showsToolbar && !reviewToggle.isHidden { y = 48 }
-        reviewToggle.frame = NSRect(x: bounds.width - inset - toggleWidth, y: 10, width: toggleWidth, height: bar)
+        if !showsToolbar && !reviewToggle.isHidden && topInset == 0 { y = 48 }
+        reviewToggle.frame = NSRect(x: bounds.width - inset - toggleWidth, y: topInset > 0 && !showsToolbar ? topInset - 8 - bar : 10, width: toggleWidth, height: bar)
         let titleX = today.frame.maxX + 12
         rangeLabel.frame = NSRect(x: titleX, y: 15, width: max(0, reviewToggle.frame.minX - 8 - titleX), height: 18)
         risk.isHidden = state.risk == nil || !showsToolbar

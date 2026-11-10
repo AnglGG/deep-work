@@ -24,6 +24,8 @@ final class TaskStyle {
     var tray: NSColor { Theme.sunken }
     /// A hovered or selected row.
     var soft: NSColor { Theme.hover }
+    /// A task row's resting card.
+    var card: NSColor { Theme.card }
     /// The task being worked on now, and its «EN CURSO».
     var activeBackground: NSColor { Theme.activeBackground }
     var active: NSColor { Theme.accent }

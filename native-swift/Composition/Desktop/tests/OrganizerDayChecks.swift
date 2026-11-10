@@ -95,7 +95,7 @@ import TasksAdapter
         let url = root.appendingPathComponent("organizer-closeday-\(name).png")
         try fixture.render(size, to: url)
         try check("Close-day bar \(name) has no close buttons and keeps Claude inside the bar", screen.claude.frame.maxX <= size.width - 16 + 0.5
-            && screen.segments.frame.maxX < screen.theme.frame.minX && screen.title.frame.maxX <= screen.segments.frame.minX
+            && screen.segments.frame.maxX <= screen.planner.frame.maxX && screen.title.frame.maxX <= screen.segments.frame.minX
             && FileManager.default.fileExists(atPath: url.path))
     }
     shell.notchNotice?.onFold()
