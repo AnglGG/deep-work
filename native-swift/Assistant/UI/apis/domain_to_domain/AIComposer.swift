@@ -1001,21 +1001,24 @@ final class PanelHeader: FlippedView {
 final class PanelIconButton: NSButton {
     let icon: ThemeIcon
     var handler: () -> Void = {}
+    private(set) var feedback: ControlFeedback!
     init(_ icon: ThemeIcon, label: String) {
         self.icon = icon
         super.init(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
+        feedback = ControlFeedback(self)
         title = ""; isBordered = false; focusRingType = .none; toolTip = label
         target = self; action = #selector(invoke)
         setAccessibilityLabel(label)
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: 28, height: 28) }
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7)
-        if isHighlighted { AssistantStyle.soft.setFill(); shape.fill() }
-        icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: AssistantStyle.muted)
+        feedback.fill(shape)
+        icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: feedback.blend(AssistantStyle.muted, AssistantStyle.foreground))
         if window?.firstResponder === self {
             AssistantStyle.link.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
             ring.lineWidth = 2; ring.stroke()

@@ -84,10 +84,13 @@ final class OrganizerButton: NSControl {
     /// Right click (the theme button's «Seguir al sistema · Claro · Oscuro»).
     var contextMenu: (() -> NSMenu)?
     private(set) var pressed = false
+    /// Hover and press, as every control of the app answers them (the theme button keeps its own press scale).
+    private(set) var feedback: ControlFeedback!
 
     init(_ title: String, kind: Kind, handler: @escaping () -> Void = {}) {
         self.title = title; self.kind = kind; self.handler = handler
         super.init(frame: .zero)
+        feedback = ControlFeedback(self, scales: kind != .theme)
         setAccessibilityElement(true); setAccessibilityRole(kind == .segment ? .radioButton : .button); setAccessibilityLabel(title)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -153,10 +156,10 @@ final class OrganizerButton: NSControl {
         case .primary:
             Theme.primary.setFill(); shape.fill(); text = Theme.onPrimary
         case .arrow:
-            text = Theme.text2
+            text = feedback.blend(Theme.text2, Theme.text)
         case .segment:
             if selected { OrganizerStyle.softShadow(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius), fill: Theme.segOn) }
-            else { text = Theme.text2 }
+            else { text = feedback.blend(Theme.text2, Theme.text) }
         case .notice:
             (quiet ? Theme.control : Theme.warnBackground).setFill(); shape.fill()
             (quiet ? Theme.line : Theme.warnLine).setStroke(); shape.stroke()
@@ -189,11 +192,11 @@ final class OrganizerButton: NSControl {
             }
         }
         if [.bordered, .plain, .primary, .arrow, .segment].contains(kind) {
-            if pressed { Theme.black.withAlphaComponent(0.06).setFill(); NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill() }
+            if !(kind == .segment && selected) { feedback.fill(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius), kind == .primary ? .primary : .surface) }
             let content = NSRect(x: box.minX + p.x + p.border, y: box.minY + p.border, width: box.width - 2 * (p.x + p.border), height: box.height - 2 * p.border)
             OrganizerStyle.draw(title, in: content, font: font, color: text, x: content.minX)
-        } else if pressed && kind != .theme {
-            Theme.black.withAlphaComponent(0.06).setFill(); NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
+        } else if !quiet {
+            feedback.fill(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius))
         }
         if window?.firstResponder === self {
             NSColor.keyboardFocusIndicatorColor.setStroke()
@@ -201,9 +204,9 @@ final class OrganizerButton: NSControl {
             ring.lineWidth = 2; ring.stroke()
         }
     }
-    override func mouseDown(with event: NSEvent) { pressed = true; needsDisplay = true }
+    override func mouseDown(with event: NSEvent) { pressed = true; feedback.press(true); needsDisplay = true }
     override func mouseUp(with event: NSEvent) {
-        pressed = false; needsDisplay = true
+        pressed = false; feedback.press(false); needsDisplay = true
         if bounds.contains(convert(event.locationInWindow, from: nil)) { handler() }
     }
     override func rightMouseDown(with event: NSEvent) {

@@ -160,10 +160,11 @@ final class MessageText: NSTextView {
 final class MessageAction: NSButton {
     static let height: CGFloat = 22
     var handler: () -> Void
-    private var hovering = false { didSet { needsDisplay = true } }
+    private(set) var feedback: ControlFeedback!
     init(_ title: String, accessibility: String, action: @escaping () -> Void = {}) {
         handler = action
         super.init(frame: .zero)
+        feedback = ControlFeedback(self)
         self.title = title; isBordered = false; focusRingType = .none
         target = self; self.action = #selector(invoke)
         setAccessibilityLabel(accessibility)
@@ -171,6 +172,7 @@ final class MessageAction: NSButton {
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { if isEnabled { handler() } }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     private var titleFont: NSFont { AssistantStyle.font(11.5, .medium) }
     override var intrinsicContentSize: NSSize {
         NSSize(width: ceil((title as NSString).size(withAttributes: [.font: titleFont]).width) + 14, height: Self.height)
@@ -179,8 +181,8 @@ final class MessageAction: NSButton {
     func retitle(_ value: String) { title = value; frame.size.width = intrinsicContentSize.width; needsDisplay = true }
     override func draw(_ dirtyRect: NSRect) {
         let shape = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
-        if hovering || isHighlighted { AssistantStyle.soft.setFill(); shape.fill() }
-        let attributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: hovering ? AssistantStyle.foreground : AssistantStyle.muted]
+        feedback.fill(shape)
+        let attributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: feedback.blend(AssistantStyle.muted, AssistantStyle.foreground)]
         let size = (title as NSString).size(withAttributes: attributes)
         (title as NSString).draw(at: NSPoint(x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded()),
                                  withAttributes: attributes)
@@ -188,13 +190,6 @@ final class MessageAction: NSButton {
             AssistantStyle.link.setStroke(); shape.lineWidth = 2; shape.stroke()
         }
     }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
-    }
-    override func mouseEntered(with event: NSEvent) { hovering = true }
-    override func mouseExited(with event: NSEvent) { hovering = false }
 }
 
 /// Claude's reply: its selectable text and, under it, «Copiar» and «Citar» (on hover; always on the last reply).

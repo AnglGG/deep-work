@@ -93,6 +93,7 @@ final class AssistantButton: NSButton {
     /// Vertical padding (the Cierre's «Organizar mañana» uses 7).
     var padY: CGFloat
     var handler: () -> Void
+    private(set) var feedback: ControlFeedback!
 
     init(_ title: String, kind: Kind = .secondary, accessibility: String? = nil, action: @escaping () -> Void = {}) {
         self.kind = kind; handler = action
@@ -106,8 +107,10 @@ final class AssistantButton: NSButton {
         self.title = title; isBordered = false; focusRingType = .none
         target = self; self.action = #selector(invoke)
         setAccessibilityLabel(accessibility ?? title)
+        feedback = ControlFeedback(self, cursor: kind == .link ? .pointingHand : nil, scales: kind != .link)
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
 
     var titleFont: NSFont {
         switch kind {
@@ -153,13 +156,12 @@ final class AssistantButton: NSButton {
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: border / 2, dy: border / 2), xRadius: radius - border / 2, yRadius: radius - border / 2)
         switch kind {
         case .primary, .send:
-            (isEnabled ? AssistantStyle.primary : AssistantStyle.line).setFill(); shape.fill()
+            (isEnabled ? AssistantStyle.primary : AssistantStyle.line).setFill(); shape.fill(); feedback.fill(shape, .primary)
         case .secondary, .chip:
-            AssistantStyle.white.setFill(); shape.fill()
-            (selected ? AssistantStyle.foreground : AssistantStyle.line).setStroke(); shape.lineWidth = selected ? 1.5 : 1; shape.stroke()
+            AssistantStyle.white.setFill(); shape.fill(); feedback.fill(shape)
+            (selected ? AssistantStyle.foreground : feedback.blend(AssistantStyle.line, Theme.lineStrong)).setStroke(); shape.lineWidth = selected ? 1.5 : 1; shape.stroke()
         case .link: break
         }
-        if isHighlighted && isEnabled && kind != .link { AssistantStyle.foreground.withAlphaComponent(0.08).setFill(); shape.fill() }
         var attributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: textColor]
         if kind == .link { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         let size = (title as NSString).size(withAttributes: attributes)
@@ -182,8 +184,10 @@ final class AssistantButton: NSButton {
 final class AssistantCheck: NSButton {
     static let size: CGFloat = 24
     var handler: (Bool) -> Void = { _ in }
+    private(set) var feedback: ControlFeedback!
     init(_ accessibility: String, checked: Bool) {
         super.init(frame: NSRect(x: 0, y: 0, width: Self.size, height: Self.size))
+        feedback = ControlFeedback(self)
         setButtonType(.switch); title = ""; isBordered = false; focusRingType = .none
         state = checked ? .on : .off
         target = self; action = #selector(toggled)
@@ -191,6 +195,7 @@ final class AssistantCheck: NSButton {
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func toggled() { handler(state == .on) }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { isEnabled }
     override var intrinsicContentSize: NSSize { NSSize(width: Self.size, height: Self.size) }
@@ -198,7 +203,8 @@ final class AssistantCheck: NSButton {
         let box = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
         let tone = isEnabled ? AssistantStyle.primary : AssistantStyle.muted
         if state == .on {
-            tone.setFill(); NSBezierPath(roundedRect: box, xRadius: 3.5, yRadius: 3.5).fill()
+            let filled = NSBezierPath(roundedRect: box, xRadius: 3.5, yRadius: 3.5)
+            tone.setFill(); filled.fill(); feedback.fill(filled, .primary)
             let mark = NSBezierPath()
             mark.move(to: NSPoint(x: box.minX + 4, y: box.midY + 0.5))
             mark.line(to: NSPoint(x: box.minX + 6.8, y: box.maxY - 4.3))
@@ -207,8 +213,8 @@ final class AssistantCheck: NSButton {
             AssistantStyle.onPrimary.setStroke(); mark.stroke()
         } else {
             let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
-            AssistantStyle.white.setFill(); path.fill()
-            AssistantStyle.checkOutline.setStroke(); path.lineWidth = 1; path.stroke()
+            AssistantStyle.white.setFill(); path.fill(); feedback.fill(path)
+            feedback.blend(AssistantStyle.checkOutline, AssistantStyle.muted).setStroke(); path.lineWidth = 1; path.stroke()
         }
         if window?.firstResponder === self {
             AssistantStyle.link.setStroke()

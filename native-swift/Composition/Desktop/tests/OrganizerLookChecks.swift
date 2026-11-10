@@ -343,6 +343,16 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         try check("look claude-conversacion: four changes, none rejected \(reply.proposal?.rejected.map(\.reason) ?? ["no list"])",
                   reply.proposal?.items.count == 4 && reply.proposal?.rejected.isEmpty == true)
         try check("look claude-conversacion: «Aplicar 3 marcadas»", composer.proposals.checked.count == 3)
+        // Every control under the pointer at once: what hover looks like across the bar, the column and the panel.
+        func feedbacks(_ root: NSView) -> [ControlFeedback] {
+            root.trackingAreas.compactMap { $0.owner as? ControlFeedback } + root.subviews.flatMap(feedbacks)
+        }
+        let controls = feedbacks(view.screen)
+        controls.forEach { $0.hover(true) }
+        try view.render(root.appendingPathComponent(dark ? "hover-oscuro.png" : "hover.png"), scrollTo: 11)
+        try check("look hover: the bar, the column and the panel share the hover feedback (\(controls.count) controls)",
+                  controls.count >= 12 && controls.allSatisfy { $0.amount == 1 })
+        controls.forEach { $0.hover(false) }
     }
 
     // Planificar: tomorrow in one day, the column on Mañana (compact), the aside with the proposal list.

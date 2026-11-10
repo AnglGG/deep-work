@@ -88,16 +88,20 @@ final class TaskButton: NSButton {
     var style: TaskStyle
     var handler: () -> Void
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    private(set) var feedback: ControlFeedback!
 
     init(_ kind: Kind, title: String = "", label: String, style: TaskStyle, action: @escaping () -> Void) {
         self.kind = kind; self.style = style; handler = action
         super.init(frame: .zero)
+        feedback = ControlFeedback(self)
+        if case .link = kind { feedback.cursor = .pointingHand }
         self.title = title; isBordered = false; focusRingType = .none; target = self; self.action = #selector(invoke)
         setAccessibilityLabel(label); syncAccessibility()
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }
     override var title: String { didSet { needsDisplay = true } }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
 
     private func syncAccessibility() {
         switch kind {
@@ -115,7 +119,8 @@ final class TaskButton: NSButton {
             let size: CGFloat = small ? 16 : 15
             let box = NSRect(x: ((bounds.width - size) / 2).rounded(), y: ((bounds.height - size) / 2).rounded(), width: size, height: size)
             if done {
-                style.foreground.setFill(); NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3).fill()
+                let filled = NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3)
+                style.foreground.setFill(); filled.fill(); feedback.fill(filled, .primary)
                 let check = NSBezierPath(); check.lineWidth = 1.8; check.lineCapStyle = .round; check.lineJoinStyle = .round
                 check.move(to: NSPoint(x: box.minX + size * 0.24, y: box.minY + size * 0.52))
                 check.line(to: NSPoint(x: box.minX + size * 0.42, y: box.minY + size * 0.70))
@@ -123,34 +128,35 @@ final class TaskButton: NSButton {
                 style.onForeground.setStroke(); check.stroke()
             } else {
                 let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 2.5, yRadius: 2.5)
-                (isHighlighted ? style.soft : style.field).setFill(); path.fill()
-                path.lineWidth = 1; style.control.setStroke(); path.stroke()
+                style.field.setFill(); path.fill(); feedback.fill(path)
+                path.lineWidth = 1; feedback.blend(style.control, style.muted).setStroke(); path.stroke()
             }
         case .play:
-            style.foreground.setFill(); NSBezierPath(ovalIn: bounds).fill()
+            style.foreground.setFill(); NSBezierPath(ovalIn: bounds).fill(); feedback.fill(NSBezierPath(ovalIn: bounds), .primary)
             let font = style.font(10), text = "▶" as NSString, size = text.size(withAttributes: [.font: font])
             text.draw(at: NSPoint(x: (bounds.width - size.width) / 2 + 1, y: (bounds.height - size.height) / 2), withAttributes: [.font: font, .foregroundColor: style.onForeground])
         case let .text(prominent):
             let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
-            if isHighlighted { style.soft.setFill(); shape.fill() }
+            feedback.fill(shape)
             if prominent { style.control.setStroke(); shape.lineWidth = 1; shape.stroke() }
             style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(11, .medium),
-                       color: prominent ? style.foreground : style.muted, alignment: .center)
+                       color: prominent ? style.foreground : feedback.blend(style.muted, style.foreground), alignment: .center)
         case let .tab(selected):
             // The white pill and its shadow (which overflows the button) are drawn by the tray.
             style.line(title, x: 4, top: 0, width: bounds.width - 8, height: bounds.height, font: style.font(12, selected ? .semibold : .regular),
-                       color: selected ? style.foreground : style.muted, alignment: .center)
+                       color: selected ? style.foreground : feedback.blend(style.muted, style.foreground), alignment: .center)
         case .filled:
-            style.foreground.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+            let shape = NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7)
+            style.foreground.setFill(); shape.fill(); feedback.fill(shape, .primary)
             style.line(title, x: 10, top: 0, width: bounds.width - 20, height: bounds.height, font: style.font(12, .semibold), color: style.onForeground)
         case .link:
             // «Ver todos»: 12 px, text colour, underlined.
-            let attributes: [NSAttributedString.Key: Any] = [.font: style.font(12), .foregroundColor: style.foreground,
+            let attributes: [NSAttributedString.Key: Any] = [.font: style.font(12), .foregroundColor: feedback.blend(style.foreground, style.muted),
                                                              .underlineStyle: NSUnderlineStyle.single.rawValue]
             (title as NSString).draw(at: NSPoint(x: 0, y: 0), withAttributes: attributes)
         case .quiet:
-            if isHighlighted { style.soft.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
-            style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(12), color: style.muted)
+            feedback.fill(NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6))
+            style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(12), color: feedback.blend(style.muted, style.foreground))
         }
         if focused {
             style.active.setStroke()

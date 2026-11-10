@@ -17,7 +17,7 @@ final class BlockButton: NSButton {
     var trailing: String?
     /// A leading icon (the Meet camera) in its own colour.
     var leading: (icon: ThemeIcon, color: NSColor)?
-    private var hovering = false
+    private(set) var feedback: ControlFeedback!
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
 
     init(_ title: String, style: Style, label: String? = nil, action: @escaping () -> Void = {}) {
@@ -26,15 +26,12 @@ final class BlockButton: NSButton {
         self.title = title; isBordered = false; focusRingType = .none; target = self; self.action = #selector(invoke)
         setAccessibilityLabel(label ?? title); if case .icon = style { toolTip = label }
         setButtonType(.momentaryChange)
+        feedback = ControlFeedback(self)
+        if case .link = style { feedback.cursor = .pointingHand }
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-    }
-    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
 
     var textFont: NSFont {
         switch style { case .primary: NSFont.systemFont(ofSize: 13, weight: .semibold); case .link: NSFont.systemFont(ofSize: 12); default: font13 }
@@ -58,54 +55,56 @@ final class BlockButton: NSButton {
         var color = Theme.text
         switch style {
         case .primary:
-            Theme.primary.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill(); color = Theme.onPrimary
+            let path = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
+            Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); color = Theme.onPrimary
         case .bordered:
             let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
-            Theme.control.setFill(); path.fill(); Theme.lineStrong.setStroke(); path.stroke()
+            Theme.control.setFill(); path.fill(); feedback.fill(path); Theme.lineStrong.setStroke(); path.stroke()
         case .field:
             let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
             if focused {
                 Theme.accent.withAlphaComponent(0.25).setStroke()
                 let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: -1.5, dy: -1.5), xRadius: 7.5, yRadius: 7.5); ring.lineWidth = 3; ring.stroke()
             }
-            Theme.control.setFill(); path.fill(); (focused ? Theme.accent : Theme.lineStrong).setStroke(); path.stroke()
+            Theme.control.setFill(); path.fill(); feedback.fill(path); (focused ? Theme.accent : feedback.blend(Theme.lineStrong, Theme.muted)).setStroke(); path.stroke()
         case let .icon(icon):
-            if hovering || isHighlighted { Theme.hover.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
-            icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: Theme.text2)
+            feedback.fill(NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6))
+            icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: feedback.blend(Theme.text2, Theme.text))
             return
-        case .link: color = Theme.text2
+        case .link: color = feedback.blend(Theme.text2, Theme.text)
         case let .check(on):
             let box = NSRect(x: 0.5, y: (bounds.height - 15) / 2 + 0.5, width: 14, height: 14)
             let path = NSBezierPath(roundedRect: box, xRadius: 3.5, yRadius: 3.5)
-            if on { Theme.primary.setFill(); path.fill(); ThemeIcon.check.draw(in: box.insetBy(dx: 2, dy: 2), color: Theme.onPrimary) }
-            else { Theme.control.setFill(); path.fill(); Theme.lineStrong.setStroke(); path.stroke() }
+            if on { Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); ThemeIcon.check.draw(in: box.insetBy(dx: 2, dy: 2), color: Theme.onPrimary) }
+            else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.lineStrong, Theme.muted).setStroke(); path.stroke() }
             let font = font13, height = ceil(font.ascender - font.descender)
             PlannerText.draw(title, x: 22, top: (bounds.height - height) / 2, height: height, font: font, color: Theme.text); return
         case let .radio(on):
             let ring = NSBezierPath(ovalIn: NSRect(x: 0.75, y: (bounds.height - 15) / 2 + 0.75, width: 13.5, height: 13.5)); ring.lineWidth = 1.5
-            Theme.control.setFill(); ring.fill(); (on ? Theme.primary : Theme.lineStrong).setStroke(); ring.stroke()
+            Theme.control.setFill(); ring.fill(); feedback.fill(ring)
+            (on ? Theme.primary : feedback.blend(Theme.lineStrong, Theme.muted)).setStroke(); ring.stroke()
             if on { Theme.primary.setFill(); NSBezierPath(ovalIn: NSRect(x: 4, y: (bounds.height - 15) / 2 + 4, width: 7, height: 7)).fill() }
             let font = font13, height = ceil(font.ascender - font.descender)
             PlannerText.draw(title, x: 22, top: (bounds.height - height) / 2, height: height, font: font, color: Theme.text); return
         case let .day(on):
-            (on ? Theme.primary : Theme.sunken).setFill(); NSBezierPath(ovalIn: bounds).fill()
+            (on ? Theme.primary : Theme.sunken).setFill(); NSBezierPath(ovalIn: bounds).fill(); feedback.fill(NSBezierPath(ovalIn: bounds), on ? .primary : .surface)
             let font = NSFont.systemFont(ofSize: 12, weight: .semibold), width = PlannerText.width(title, font)
             PlannerText.draw(title, x: (bounds.width - width) / 2, top: (bounds.height - 15) / 2, height: 15, font: font, color: on ? Theme.onPrimary : Theme.text2); return
         case let .swatch(fill, on):
             let disc = NSRect(x: (bounds.width - 20) / 2, y: (bounds.height - 20) / 2, width: 20, height: 20)
             if let fill {
                 if on { let ring = NSBezierPath(ovalIn: disc.insetBy(dx: -3, dy: -3)); ring.lineWidth = 2; fill.setStroke(); ring.stroke() }
-                fill.setFill(); NSBezierPath(ovalIn: disc).fill()
+                fill.setFill(); NSBezierPath(ovalIn: disc).fill(); feedback.fill(NSBezierPath(ovalIn: disc), .primary)
                 if on { ThemeIcon.check.draw(in: disc.insetBy(dx: 5, dy: 5), color: Theme.white) }
             } else {
                 // The calendar's own colour: dashed ring around its dot.
                 let ring = NSBezierPath(ovalIn: disc.insetBy(dx: 0.75, dy: 0.75)); ring.lineWidth = 1.2; ring.setLineDash([2, 1.6], count: 2, phase: 0)
+                feedback.fill(NSBezierPath(ovalIn: disc))
                 (on ? Theme.text : Theme.lineStrong).setStroke(); ring.stroke()
                 (dot ?? Theme.accent).setFill(); NSBezierPath(ovalIn: disc.insetBy(dx: 6, dy: 6)).fill()
             }
             return
         }
-        if isHighlighted, case .link = style {} else if isHighlighted { Theme.hover.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
         let font = textFont, height = ceil(font.ascender - font.descender)
         var x: CGFloat
         switch style {

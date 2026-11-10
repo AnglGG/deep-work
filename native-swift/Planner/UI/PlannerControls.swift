@@ -6,20 +6,23 @@ final class PlannerButton: NSButton {
     var handler: () -> Void
     var plain = false, emphasized = false
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    private(set) var feedback: ControlFeedback!
     init(_ title: String, label: String? = nil, action: @escaping () -> Void) {
         handler = action
         super.init(frame: .zero)
+        feedback = ControlFeedback(self)
         self.title = title; isBordered = false; focusRingType = .none; target = self; self.action = #selector(invoke)
         setAccessibilityLabel(label ?? title); toolTip = label
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     var fittingWidth: CGFloat { PlannerText.width(title, NSFont.systemFont(ofSize: 12, weight: .medium)) + 24 }
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         if emphasized { palette.foreground.setFill(); path.fill() }
         else if !plain { palette.soft.setFill(); path.fill() }
-        if isHighlighted { palette.hover.setFill(); path.fill() }
+        feedback.fill(path, emphasized ? .primary : .surface)
         let color = emphasized ? palette.onForeground : palette.foreground
         let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byTruncatingTail
         (title as NSString).draw(in: NSRect(x: 6, y: (bounds.height - 16) / 2 - 1, width: bounds.width - 12, height: 17),

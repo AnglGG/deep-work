@@ -321,18 +321,21 @@ final class SettingsLinkButton: NSButton {
     /// A tab of the Ajustes bar: the chosen one sits on `segOn`.
     var tab = false
     var on = false { didSet { needsDisplay = true } }
+    private(set) var feedback: ControlFeedback!
     init(title: String, label: String, size: CGFloat = 12, underline: Bool = false, bordered: Bool = false, color: NSColor = Theme.text2) {
         self.underline = underline; self.boxed = bordered; self.size = size; self.color = bordered ? Theme.text : color
         super.init(frame: .zero)
+        feedback = ControlFeedback(self, cursor: underline ? .pointingHand : nil, scales: bordered)
         self.title = title; isBordered = false; target = self; action = #selector(invoke)
         setAccessibilityLabel(label)
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     override var isFlipped: Bool { true }
     var attributes: [NSAttributedString.Key: Any] {
         var value: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: size, weight: tab && on ? .semibold : .regular),
-            .foregroundColor: !isEnabled ? Theme.muted : tab ? (on ? Theme.text : Theme.text2) : color]
+            .foregroundColor: !isEnabled ? Theme.muted : tab ? (on ? Theme.text : feedback.blend(Theme.text2, Theme.text)) : boxed ? color : feedback.blend(color, Theme.text)]
         if underline { value[.underlineStyle] = NSUnderlineStyle.single.rawValue }
         return value
     }
@@ -342,11 +345,12 @@ final class SettingsLinkButton: NSButton {
     }
     override func draw(_ dirtyRect: NSRect) {
         if tab {
-            if on { Theme.segOn.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
+            let shape = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
+            if on { Theme.segOn.setFill(); shape.fill() } else { feedback.fill(shape) }
         } else if boxed {
             let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6.5, yRadius: 6.5)
-            (isHighlighted ? Theme.hover : Theme.control).setFill(); shape.fill(); Theme.line.setStroke(); shape.lineWidth = 1; shape.stroke()
-        } else if isHighlighted { Theme.hover.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill() }
+            Theme.control.setFill(); shape.fill(); feedback.fill(shape); Theme.line.setStroke(); shape.lineWidth = 1; shape.stroke()
+        } else if !underline { feedback.fill(NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)) }
         let text = title as NSString, measured = text.size(withAttributes: attributes)
         text.draw(at: NSPoint(x: (bounds.width - measured.width) / 2, y: (bounds.height - measured.height) / 2), withAttributes: attributes)
     }

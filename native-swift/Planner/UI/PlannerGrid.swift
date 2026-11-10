@@ -6,22 +6,26 @@ final class PlannerIconButton: NSButton {
     var palette = PlannerPalette() { didSet { needsDisplay = true } }
     var handler: () -> Void = {}
     override var acceptsFirstResponder: Bool { false }
+    private(set) var feedback: ControlFeedback!
     init() {
         super.init(frame: .zero)
         isBordered = false; title = ""; target = self; action = #selector(invoke); focusRingType = .none
+        feedback = ControlFeedback(self)
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     override func draw(_ dirtyRect: NSRect) {
         let circle = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
         if done {
-            palette.foreground.setFill(); NSBezierPath(ovalIn: circle).fill()
+            palette.foreground.setFill(); NSBezierPath(ovalIn: circle).fill(); feedback.fill(NSBezierPath(ovalIn: circle), .primary)
             let font = NSFont.systemFont(ofSize: 9), mark = "✓" as NSString
             let size = mark.size(withAttributes: [.font: font])
             mark.draw(at: NSPoint(x: circle.midX - size.width / 2, y: circle.midY - size.height / 2), withAttributes: [.font: font, .foregroundColor: palette.onForeground])
         } else {
             let ring = NSBezierPath(ovalIn: circle.insetBy(dx: 0.75, dy: 0.75)); ring.lineWidth = 1.5
-            palette.check.setStroke(); ring.stroke()
+            feedback.fill(ring)
+            feedback.blend(palette.check, palette.foreground).setStroke(); ring.stroke()
         }
     }
 }
@@ -35,14 +39,18 @@ final class PlannerStartButton: NSButton {
     static let width: CGFloat = PlannerText.width(text, font) + 20
     static func width(room: CGFloat) -> (width: CGFloat, compact: Bool) { room >= width ? (width, false) : (24, true) }
     override var acceptsFirstResponder: Bool { false }
+    private(set) var feedback: ControlFeedback!
     init() {
         super.init(frame: .zero)
         isBordered = false; title = ""; target = self; action = #selector(invoke); focusRingType = .none
+        feedback = ControlFeedback(self)
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     override func draw(_ dirtyRect: NSRect) {
-        palette.foreground.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12)
+        palette.foreground.setFill(); shape.fill(); feedback.fill(shape, .primary)
         let text = compact ? "▶" : Self.text
         PlannerText.draw(text, x: compact ? (bounds.width - PlannerText.width(text, Self.font)) / 2 : 10, top: 0, height: bounds.height, font: Self.font, color: palette.onForeground)
     }

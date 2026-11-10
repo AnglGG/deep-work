@@ -10,10 +10,12 @@ final class TaskFilterButton: NSButton {
     var onOpen: () -> Void = {}
     var onClear: () -> Void = {}
     override var acceptsFirstResponder: Bool { true }
+    private(set) var feedback: ControlFeedback!
 
     init(style: TaskStyle) {
         self.style = style
         super.init(frame: .zero)
+        feedback = ControlFeedback(self)
         isBordered = false; focusRingType = .none; title = ""; target = self; action = #selector(invoke)
         setAccessibilityRole(.popUpButton)
         syncLabel()
@@ -35,9 +37,11 @@ final class TaskFilterButton: NSButton {
         setAccessibilityValue(projects.label)
     }
     override var isFlipped: Bool { true }
+    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
 
     override func draw(_ dirtyRect: NSRect) {
-        if open || isHighlighted { style.tray.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill() }
+        let shape = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+        if open { style.tray.setFill(); shape.fill() } else { feedback.fill(shape) }
         var x: CGFloat = 8
         let chosen = projects.list.filter { projects.filter.contains($0.name) }
         if chosen.isEmpty {

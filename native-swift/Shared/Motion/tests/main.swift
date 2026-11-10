@@ -681,6 +681,74 @@ do {
         try expect("Settling ends the change and removes the image", !transition.running && content.subviews.isEmpty)
         window.close()
     }
+
+    // Control feedback: every clickable control answers hover and press the same way.
+    do {
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 120), styleMask: [.borderless], backing: .buffered, defer: false)
+        let content = Flipped(frame: NSRect(x: 0, y: 0, width: 300, height: 120)); content.wantsLayer = true
+        window.contentView = content
+        let button = NSButton(frame: NSRect(x: 20, y: 20, width: 100, height: 28)); button.wantsLayer = true
+        content.addSubview(button); settle()
+        let feedback = ControlFeedback(button)
+        try expect("A control at rest draws no wash", feedback.amount == 0 && feedback.wash() == nil && feedback.wash(.primary) == nil)
+        try expect("The feedback tracks the pointer over the whole control by itself",
+            button.trackingAreas.contains { $0.owner === feedback && $0.options.contains([.mouseEnteredAndExited, .inVisibleRect]) })
+
+        Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
+        feedback.hover(true)
+        try expect("Hover starts from rest, not at full strength", feedback.hovering && feedback.amount < 1)
+        settle(ControlFeedback.enter / 3)
+        let partial = feedback.amount
+        try expect("Hover eases in", partial > 0 && partial < 1)
+        feedback.hover(false); settle(0.01)
+        try expect("Leaving mid-way continues from the drawn amount", feedback.amount <= partial && feedback.amount > 0)
+        settle(ControlFeedback.leave + 0.1)
+        try expect("Hover eases back to rest", feedback.amount == 0 && feedback.wash() == nil)
+        feedback.hover(true); feedback.hover(false); settle(ControlFeedback.enter + 0.1)
+        try expect("In and out before a frame stays at rest", !feedback.hovering && feedback.amount == 0)
+        feedback.hover(true); settle(ControlFeedback.enter + 0.1)
+        try expect("Hover settles at full strength within its duration", feedback.amount == 1 && feedback.strength() > 0)
+
+        let over = feedback.strength(), overPrimary = feedback.strength(.primary)
+        feedback.press(true)
+        let down = button.layer?.animation(forKey: ControlFeedback.pressKey) as? CABasicAnimation
+        try expect("A press deepens the wash at once", feedback.pressed && feedback.strength() > over && feedback.strength(.primary) > overPrimary)
+        try expect("A press scales the control down and holds", down?.duration == ControlFeedback.pressDown && down?.fillMode == .forwards && down?.isRemovedOnCompletion == false)
+        let scaled = (down?.toValue as? NSValue)?.caTransform3DValue ?? CATransform3DIdentity
+        try expect("The press scale is about the centre", abs(scaled.m11 - ControlFeedback.scale(for: button.bounds.size)) < 1e-9
+                   && abs(scaled.m41 - button.bounds.width * (1 - scaled.m11) / 2) < 1e-6)
+        feedback.press(false)
+        let up = button.layer?.animation(forKey: ControlFeedback.pressKey) as? CABasicAnimation
+        try expect("Releasing eases back to full size and removes itself",
+            !feedback.pressed && up?.duration == ControlFeedback.pressUp && up?.isRemovedOnCompletion == true
+            && CATransform3DIsIdentity((up?.toValue as? NSValue)?.caTransform3DValue ?? scaled))
+        feedback.press(true); Motion.settle(content)
+        try expect("Settling ends a held press scale", button.layer?.animation(forKey: ControlFeedback.pressKey) == nil)
+        feedback.press(false)
+        try expect("The press scale is tactile on small controls and barely moves wide ones",
+            ControlFeedback.scale(for: NSSize(width: 28, height: 28)) == 0.96 && ControlFeedback.scale(for: NSSize(width: 300, height: 40)) == 0.99)
+
+        feedback.hover(false); Motion.settle(content)
+        Motion.policy = MotionPolicy(reduceMotion: { true }, visible: { _ in true })
+        feedback.hover(true)
+        try expect("Reduce Motion: hover changes at once", feedback.amount == 1)
+        feedback.press(true)
+        try expect("Reduce Motion: a press changes the fill and never scales", feedback.pressed && button.layer?.animation(forKey: ControlFeedback.pressKey) == nil)
+        feedback.press(false)
+        button.isEnabled = false
+        try expect("A disabled control shows no hover or press", feedback.amount == 0 && feedback.wash() == nil && feedback.wash(.primary) == nil)
+        button.isEnabled = true; feedback.hover(false)
+        try expect("Leaving under Reduce Motion clears at once", feedback.amount == 0)
+
+        Motion.policy = MotionPolicy(reduceMotion: { false }, visible: { _ in true })
+        let plain = ControlFeedback(NSButton(frame: NSRect(x: 0, y: 0, width: 40, height: 20)), scales: false)
+        let lone = NSButton(frame: NSRect(x: 140, y: 20, width: 60, height: 28)); content.addSubview(lone)
+        let still = ControlFeedback(lone, scales: false)
+        still.press(true)
+        try expect("A control that opts out of the scale only changes its fill", still.pressed && lone.layer?.animation(forKey: ControlFeedback.pressKey) == nil && !plain.pressed)
+        still.press(false)
+        window.close()
+    }
 } catch { failure = String(describing: error) }
 
 let visible = app.windows.filter(\.isVisible).count
