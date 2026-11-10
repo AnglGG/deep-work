@@ -90,6 +90,11 @@ func dayPlanChecks(_ checks: Checks) throws {
     try checks.expect("«Más descansos» also leaves the break after a task with a time",
                       starts(DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour), adjustments: [.rests])) == ["f@10:00", "s@11:10"]
                         && starts(DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour))) == ["f@10:00", "s@11:00"])
+    fixedHour.tasks[1].time = "11:00"
+    let tight = DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour), adjustments: [.rests])
+    try checks.expect("Two tasks with times back to back keep their times and the plan says there is no break",
+                      starts(tight) == ["f@10:00", "s@11:00"] && tight?.text.contains("- Tras «Clase» no queda descanso: lo siguiente tiene hora justo después.") == true
+                        && tight?.text.contains("Dejo 10 min") == false)
     let opener = AssistantMessage(role: .user, text: "Planificar mi día"), answer = AssistantMessage(role: .assistant, text: "…")
     try checks.expect("Only a conversation made of adjustment chips is answered here",
                       DayPlan.adjustments([opener]) == [] && DayPlan.adjustments([opener, answer, AssistantMessage(role: .user, text: "Solo lo urgente")]) == [.urgent]

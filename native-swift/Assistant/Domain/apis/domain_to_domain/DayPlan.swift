@@ -91,9 +91,16 @@ public enum DayPlan {
         }
         let fixed = Set((timed.map(\.task) + clashing).map(\.id)), flexible = pending.filter { !fixed.contains($0.id) }
         // A long one keeps its break after it, like the blocks placed below.
-        let timedRests = timed.filter { minutes($0.task) > longBlock }
+        // Times set in the origin win: when another timed task or an event starts inside that break, the plan says so.
+        func breakAfter(_ slot: DateInterval) -> DateInterval { DateInterval(start: slot.end, duration: TimeInterval(rest * 60)) }
+        let wantRest = timed.filter { minutes($0.task) > longBlock }
+        let timedRests = wantRest.filter { entry in
+            !(busy + timed.map(\.slot)).contains { $0.start < breakAfter(entry.slot).end && $0.end > entry.slot.end }
+        }
+        let noRest = wantRest.filter { entry in !timedRests.contains { $0.task.id == entry.task.id } }.map(\.task.title)
+        let rested = Set(timedRests.map(\.task.id))
         let initial = freeNow.flatMap { free($0, minus: timed.map { entry in
-            DateInterval(start: entry.slot.start, end: entry.slot.end.addingTimeInterval(minutes(entry.task) > longBlock ? TimeInterval(rest * 60) : 0))
+            rested.contains(entry.task.id) ? DateInterval(start: entry.slot.start, end: breakAfter(entry.slot).end) : entry.slot
         }) }
         /// First fit in `order`; deep work goes to the hours where Ángel works best.
         func place(_ order: [AssistantContext.PlannedTask]) -> Layout {
@@ -171,6 +178,9 @@ public enum DayPlan {
         }
         if delay > 0, !placed.isEmpty { lines.append("- Empiezo a partir de las \(time.string(from: from)).") }
         if adjustments.contains(.urgent) { lines.append("- Solo lo atrasado, lo que vence hoy y lo que tiene hora.") }
+        for title in noRest where placed.contains(where: { $0.task.title == title }) {
+            lines.append("- Tras «\(title)» no queda descanso: lo siguiente tiene hora justo después.")
+        }
         if adjustments.contains(.rests), !rests.isEmpty {
             lines.append("- Dejo \(rest) min de descanso tras cada bloque de \(shortRest) min o más.")
         } else if let title = rests.first, placed.contains(where: { $0.task.title == title }) {
