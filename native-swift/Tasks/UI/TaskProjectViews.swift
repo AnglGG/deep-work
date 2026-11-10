@@ -75,7 +75,7 @@ final class TaskFilterButton: NSButton {
 /// The filter's menu (296 px, pop shadow): «Todos los proyectos», the projects with their task counts and a ✓ on
 /// the chosen ones, «Agrupar por proyecto», «Editar proyectos en Ajustes…» and the hint. A click keeps only that
 /// project and closes; ⌘-click adds or removes it and keeps the menu open.
-final class TaskProjectMenu: NSView {
+final class TaskProjectMenu: NSView, PointerCursor {
     enum Row: Equatable { case all, project(String), group, settings }
     let style: TaskStyle
     var projects: TaskProjects { didSet { needsDisplay = true } }
@@ -120,8 +120,12 @@ final class TaskProjectMenu: NSView {
     }
     func row(at point: NSPoint) -> Row? { rows.first { $0.1.contains(point) }?.0 }
 
-    override func mouseMoved(with event: NSEvent) { hovered = row(at: convert(event.locationInWindow, from: nil)) }
-    override func mouseExited(with event: NSEvent) { hovered = nil }
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        hovered = row(at: point); (pointerCursor(at: point) ?? .arrow).set()
+    }
+    override func mouseExited(with event: NSEvent) { hovered = nil; Pointer.update(event) }
+    func pointerCursor(at point: NSPoint) -> NSCursor? { row(at: point) == nil ? nil : .pointingHand }
     override func mouseDown(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {
         guard let row = row(at: convert(event.locationInWindow, from: nil)) else { return }

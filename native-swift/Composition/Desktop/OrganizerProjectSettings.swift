@@ -6,7 +6,7 @@ import MotionSystem
 /// Ajustes · Proyectos (AjustesProyectos): the projects on the left with their lists and open-task counts, the chosen
 /// one on the right with its name, logo, the lists that go to it, the lists without a project and «Restablecer
 /// automático». Every change goes out through `onChange` with the new settings; the composition saves them.
-final class ProjectSettingsView: NSView, NSTextFieldDelegate {
+final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
     private(set) var catalog: ProjectCatalog
     private(set) var items: [TaskItem]
     private(set) var selected: String?
@@ -293,6 +293,14 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate {
         text("Deshace tus cambios en este proyecto.", x: reset.frame.maxX + 8, y: reset.frame.midY - 8, width: 260, size: 12, color: Theme.text2)
     }
 
+    /// The project rows on the left are clicked to open their settings.
+    func pointerCursor(at point: NSPoint) -> NSCursor? { rowButtons.contains { $0.1.contains(point) } ? .pointingHand : nil }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseMoved(with event: NSEvent) { Pointer.update(event) }
+    override func mouseExited(with event: NSEvent) { Pointer.update(event) }
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let (project, _) = rowButtons.first(where: { $0.1.contains(point) }) { window?.makeFirstResponder(nil); select(project) }
@@ -325,7 +333,7 @@ final class SettingsLinkButton: NSButton {
     init(title: String, label: String, size: CGFloat = 12, underline: Bool = false, bordered: Bool = false, color: NSColor = Theme.text2) {
         self.underline = underline; self.boxed = bordered; self.size = size; self.color = bordered ? Theme.text : color
         super.init(frame: .zero)
-        feedback = ControlFeedback(self, cursor: underline ? .pointingHand : nil, scales: bordered)
+        feedback = ControlFeedback(self, scales: bordered)
         self.title = title; isBordered = false; target = self; action = #selector(invoke)
         setAccessibilityLabel(label)
     }

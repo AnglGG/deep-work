@@ -865,7 +865,7 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
 
 /// The message field's box (AIComposerV2): `--control`, 1 px `--line-strong`, radius 12, `0 1px 3px rgba(0,0,0,.05)`;
 /// padding 10 10 10 14.
-final class InputBox: FlippedView {
+final class InputBox: FlippedView, PointerCursor {
     static let height: CGFloat = 46
     /// A new action (Enviar ↔ Cancelar) is placed on the next layout pass.
     weak var action: AssistantButton? { didSet { needsLayout = true } }
@@ -896,6 +896,19 @@ final class InputBox: FlippedView {
     }
 
     func height(width: CGFloat) -> CGFloat { Self.height + textHeight(width: width) - Self.natural }
+
+    /// The whole box left of the buttons is where one writes: the I-beam there, and a click there puts the caret in.
+    func pointerCursor(at point: NSPoint) -> NSCursor? { field?.isEnabled == true && point.x < buttonsEdge(width: bounds.width) - 4 ? .iBeam : nil }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseMoved(with event: NSEvent) { Pointer.update(event) }
+    override func mouseExited(with event: NSEvent) { Pointer.update(event) }
+    override func mouseDown(with event: NSEvent) {
+        guard let field, field.isEnabled, pointerCursor(at: convert(event.locationInWindow, from: nil)) != nil else { return super.mouseDown(with: event) }
+        window?.makeFirstResponder(field); field.currentEditor()?.moveToEndOfDocument(nil)
+    }
 
     override func layout() {
         super.layout()

@@ -260,7 +260,7 @@ final class PlannerOverlay: NSView {
 }
 
 /// Hour grid with the items of the visible days, what really happened and the drag drafts.
-final class PlannerGrid: NSView, NSViewToolTipOwner {
+final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     enum Gesture {
         case create(day: Int, from: Date, to: Date)
         case move(id: String, grab: TimeInterval, start: Date, end: Date)
@@ -395,7 +395,13 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         hover(at: point); pointerTime = geometry.time(at: point)?.date
-        (edge(at: point) != nil ? NSCursor.resizeUpDown : NSCursor.arrow).set()
+        (pointerCursor(at: point) ?? .arrow).set()
+    }
+    /// The edges of an own block resize; what can be clicked or moved (blocks, events, routines, proposals) takes the hand.
+    func pointerCursor(at point: NSPoint) -> NSCursor? {
+        if edge(at: point) != nil { return .resizeUpDown }
+        guard let item = placement(at: point)?.item, item.editable || [.block, .event].contains(item.kind) else { return nil }
+        return .pointingHand
     }
 
     /// The edge of an own block under the pointer: true for the top, false for the bottom. A short block keeps only
@@ -407,7 +413,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         if hit.frame.height >= 24, point.y >= hit.frame.minY - 2 && point.y <= hit.frame.minY + 6 { return true }
         return nil
     }
-    override func mouseExited(with event: NSEvent) { hover(at: nil) }
+    override func mouseExited(with event: NSEvent) { hover(at: nil); Pointer.update(event) }
 
     // MARK: select, create, move, resize
     override var acceptsFirstResponder: Bool { true }

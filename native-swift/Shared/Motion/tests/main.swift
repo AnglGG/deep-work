@@ -747,6 +747,35 @@ do {
         still.press(true)
         try expect("A control that opts out of the scale only changes its fill", still.pressed && lone.layer?.animation(forKey: ControlFeedback.pressKey) == nil && !plain.pressed)
         still.press(false)
+        try expect("Every clickable control takes the pointing hand", feedback.cursor === NSCursor.pointingHand && still.cursor === NSCursor.pointingHand)
+        try expect("The feedback asks for the cursor over its control",
+            button.trackingAreas.contains { $0.owner === feedback && $0.options.contains(.cursorUpdate) })
+        window.close()
+    }
+
+    // Pointer: the hand over what can be clicked, the I-beam where one writes, the arrow elsewhere.
+    do {
+        final class Clickable: NSView, PointerCursor {
+            func pointerCursor(at point: NSPoint) -> NSCursor? { point.x < 50 ? .pointingHand : nil }
+        }
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 120), styleMask: [.borderless], backing: .buffered, defer: false)
+        let content = Flipped(frame: NSRect(x: 0, y: 0, width: 300, height: 120)); window.contentView = content
+        let row = Clickable(frame: NSRect(x: 0, y: 0, width: 100, height: 40)); content.addSubview(row)
+        let label = NSTextField(labelWithString: "Tarea"); label.frame = NSRect(x: 10, y: 10, width: 30, height: 16); row.addSubview(label)
+        let field = NSTextField(string: ""); field.frame = NSRect(x: 150, y: 10, width: 100, height: 22); content.addSubview(field)
+        let point = { (x: CGFloat, y: CGFloat) in content.convert(NSPoint(x: x, y: y), to: nil) }
+        try expect("A clickable region takes the hand, through a label drawn on it", Pointer.cursor(in: window, at: point(20, 18)) === NSCursor.pointingHand)
+        try expect("Where the region says nothing, the arrow", Pointer.cursor(in: window, at: point(80, 18)) === NSCursor.arrow)
+        try expect("A field one can type in takes the I-beam", Pointer.cursor(in: window, at: point(200, 20)) === NSCursor.iBeam)
+        field.isEnabled = false
+        try expect("A disabled field keeps the arrow", Pointer.cursor(in: window, at: point(200, 20)) === NSCursor.arrow)
+        try expect("Empty space keeps the arrow", Pointer.cursor(in: window, at: point(280, 100)) === NSCursor.arrow)
+        let send = NSButton(frame: NSRect(x: 60, y: 5, width: 30, height: 30)); row.addSubview(send)
+        let sendFeedback = ControlFeedback(send)
+        try expect("A control inside a region answers for itself, not the region behind it",
+            sendFeedback.cursor === NSCursor.pointingHand && Pointer.cursor(in: window, at: point(75, 20)) === NSCursor.pointingHand)
+        send.isEnabled = false
+        try expect("A disabled control gives the arrow", Pointer.cursor(in: window, at: point(75, 20)) === NSCursor.arrow)
         window.close()
     }
 } catch { failure = String(describing: error) }

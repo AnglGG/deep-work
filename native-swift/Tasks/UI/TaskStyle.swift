@@ -96,7 +96,6 @@ final class TaskButton: NSButton {
         self.kind = kind; self.style = style; handler = action
         super.init(frame: .zero)
         feedback = ControlFeedback(self)
-        if case .link = kind { feedback.cursor = .pointingHand }
         self.title = title; isBordered = false; focusRingType = .none; target = self; self.action = #selector(invoke)
         setAccessibilityLabel(label); syncAccessibility()
     }

@@ -27,7 +27,6 @@ final class BlockButton: NSButton {
         setAccessibilityLabel(label ?? title); if case .icon = style { toolTip = label }
         setButtonType(.momentaryChange)
         feedback = ControlFeedback(self)
-        if case .link = style { feedback.cursor = .pointingHand }
     }
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }

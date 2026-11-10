@@ -107,7 +107,7 @@ final class AssistantButton: NSButton {
         self.title = title; isBordered = false; focusRingType = .none
         target = self; self.action = #selector(invoke)
         setAccessibilityLabel(accessibility ?? title)
-        feedback = ControlFeedback(self, cursor: kind == .link ? .pointingHand : nil, scales: kind != .link)
+        feedback = ControlFeedback(self, scales: kind != .link)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }

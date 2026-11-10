@@ -3,7 +3,7 @@ import AppKit
 /// One task as TaskRow.dc.html draws it: checkbox, title, the origin's dot with «origin · project · time · note»,
 /// the estimate with «EN CURSO» or «aplazada N veces» under it, ▶ on hover and the subtasks inside. Done
 /// tasks are dimmed, never struck through.
-public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
+public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, PointerCursor {
     public private(set) var item: TaskItem
     /// ⌘K and AI screens: padding 8 and no checkbox (TaskRow.dc.html `compact`).
     public let compact: Bool
@@ -290,7 +290,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
         // A row that moves or resizes under a still pointer (the hovered row grows and pushes the rest) gets no
         // mouseExited: it would keep its hover and ▶. Ask where the pointer is now.
         if pointerInside, let window, let point = Self.pointer(window), !bounds.contains(convert(point, from: nil)) {
@@ -301,6 +301,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     static var pointer: (NSWindow) -> NSPoint? = { $0.mouseLocationOutsideOfEventStream }
     public override func mouseEntered(with event: NSEvent) { pointerInside = true; hovered = true }
     public override func mouseExited(with event: NSEvent) { pointerInside = false; hovered = false }
+    public override func cursorUpdate(with event: NSEvent) { Pointer.update(event) }
+    /// The card is clicked (focus, double click to edit) and dragged: the hand, except while it is being edited.
+    public func pointerCursor(at point: NSPoint) -> NSCursor? { editor == nil ? .pointingHand : nil }
 
     public override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2 { beginEditing(); return }

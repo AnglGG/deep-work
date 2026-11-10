@@ -412,7 +412,7 @@ final class BlockSheet: NSView {
 }
 
 /// The Repetición menu (BloqueEditor): «No se repite», the five presets for the block's day, «Personalizada…».
-final class PlannerRepeatMenu: NSView {
+final class PlannerRepeatMenu: NSView, PointerCursor {
     let rows: [(title: String, on: Bool)]
     let pick: (Int) -> Void
     var hovered: Int?
@@ -433,8 +433,12 @@ final class PlannerRepeatMenu: NSView {
         super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
-    override func mouseMoved(with event: NSEvent) { hovered = index(at: convert(event.locationInWindow, from: nil)); needsDisplay = true }
-    override func mouseExited(with event: NSEvent) { hovered = nil; needsDisplay = true }
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        hovered = index(at: point); needsDisplay = true; (pointerCursor(at: point) ?? .arrow).set()
+    }
+    override func mouseExited(with event: NSEvent) { hovered = nil; needsDisplay = true; Pointer.update(event) }
+    func pointerCursor(at point: NSPoint) -> NSCursor? { index(at: point) == nil ? nil : .pointingHand }
     override func mouseDown(with event: NSEvent) { if let index = index(at: convert(event.locationInWindow, from: nil)) { pick(index) } }
     override func draw(_ dirtyRect: NSRect) {
         Theme.drawPopover(NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10))

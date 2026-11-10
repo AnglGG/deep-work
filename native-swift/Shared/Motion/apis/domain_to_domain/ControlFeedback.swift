@@ -1,6 +1,42 @@
 import AppKit
 import QuartzCore
 
+/// A view that is clickable in its own regions (a row, a menu, the calendar grid) and owns no control there: it says
+/// which cursor goes where, in its own coordinates; nil leaves the question to the view behind it.
+public protocol PointerCursor: NSView {
+    func pointerCursor(at point: NSPoint) -> NSCursor?
+}
+
+/// The cursor under the pointer: the pointing hand over what can be clicked, the I-beam where one writes.
+public enum Pointer {
+    /// What the views under `point` (window coordinates) want: the nearest `PointerCursor` that answers, else the arrow.
+    public static func cursor(in window: NSWindow, at point: NSPoint) -> NSCursor {
+        guard let content = window.contentView else { return .arrow }
+        var view = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+        while let current = view {
+            if Self.writable(current) { return .iBeam }
+            // A control with its feedback answers for itself: its cursor, or the arrow while disabled.
+            if let feedback = current.trackingAreas.lazy.compactMap({ $0.owner as? ControlFeedback }).first {
+                return (current as? NSControl)?.isEnabled == false ? .arrow : feedback.cursor ?? .arrow
+            }
+            if let owner = current as? PointerCursor, let cursor = owner.pointerCursor(at: owner.convert(point, from: nil)) { return cursor }
+            view = current.superview
+        }
+        return .arrow
+    }
+    /// A field or text view one can type in (or select from) takes the I-beam.
+    static func writable(_ view: NSView) -> Bool {
+        if let field = view as? NSTextField { return field.isEditable && field.isEnabled }
+        if let text = view as? NSTextView { return text.isEditable || text.isSelectable }
+        return false
+    }
+    /// Sets the cursor for where `event` happened (a control the pointer just left hands it back to what is under it).
+    public static func update(_ event: NSEvent) {
+        guard let window = event.window else { return }
+        cursor(in: window, at: event.locationInWindow).set()
+    }
+}
+
 /// Hover and press feedback shared by every clickable control, so they all answer the pointer the same way:
 /// a wash that eases in under the pointer (and out, slower, when it leaves), a deeper wash at once while pressed
 /// and a small press scale. The control owns one, calls `press(_:)` around its click and draws `wash()` (or blends
@@ -17,7 +53,7 @@ public final class ControlFeedback: NSObject {
     public var amount: CGFloat { enabled ? eased : 0 }
     public private(set) var hovering = false
     public private(set) var pressed = false
-    /// The cursor over the control: nil keeps the arrow (buttons); links take the pointing hand.
+    /// The cursor over the control: the pointing hand, as everything that can be clicked; nil keeps the arrow.
     public var cursor: NSCursor?
     /// Whether a press shrinks the control (about 3 pt in all, never below 0.96).
     public var scales: Bool
@@ -27,7 +63,7 @@ public final class ControlFeedback: NSObject {
     private var enabled: Bool { (view as? NSControl)?.isEnabled ?? true }
 
     /// `tracks` false for a view that follows the pointer itself (a row with its own rules) and calls `hover(_:)`.
-    public init(_ view: NSView, cursor: NSCursor? = nil, scales: Bool = true, tracks: Bool = true) {
+    public init(_ view: NSView, cursor: NSCursor? = .pointingHand, scales: Bool = true, tracks: Bool = true) {
         self.view = view; self.cursor = cursor; self.scales = scales
         super.init()
         if tracks { view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self)) }
@@ -36,7 +72,7 @@ public final class ControlFeedback: NSObject {
     @objc public func mouseEntered(with event: NSEvent) { hover(true) }
     @objc public func mouseExited(with event: NSEvent) {
         hover(false)
-        if let cursor, NSCursor.current === cursor { NSCursor.arrow.set() }
+        if let cursor, NSCursor.current === cursor { Pointer.update(event) }
     }
     @objc public func cursorUpdate(with event: NSEvent) { if enabled { (cursor ?? .arrow).set() } }
 
