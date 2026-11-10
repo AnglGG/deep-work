@@ -680,7 +680,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 let both = NSAttributedString(string: "  " + minutes, attributes: sub)
                 if title.size().width + both.size().width <= inner.width { title.append(both) }
             }
-            title.draw(at: NSPoint(x: inner.minX, y: inner.minY))
+            // A name too long for the strip ends in «…» instead of being cut mid-letter.
+            let tail = NSMutableParagraphStyle(); tail.lineBreakMode = .byTruncatingTail
+            title.addAttribute(.paragraphStyle, value: tail, range: NSRange(location: 0, length: title.length))
+            title.draw(with: NSRect(x: inner.minX, y: inner.minY, width: inner.width, height: PlannerText.titleLine), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             if rect.height >= 51, entry.distractionMinutes > 0 {
                 ("⚠ " + PlannerText.duration(entry.distractionMinutes) as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine * 2), withAttributes: warn)
             }

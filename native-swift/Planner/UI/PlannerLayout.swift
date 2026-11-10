@@ -340,7 +340,9 @@ extension PlannerGeometry {
     func activityRects(_ activity: [PlannerActivity]) -> [(activity: PlannerActivity, rect: NSRect)] {
         guard activityWidth > 0 else { return [] }
         return activity.flatMap { entry in
-            days.indices.compactMap { day in fill(entry.start, entry.end, day: day, x: activityX(day), width: activityWidth).map { (entry, $0) } }
+            // Tall enough for its name: a 10-minute stretch is shorter than a line of text.
+            days.indices.compactMap { day in fill(entry.start, entry.end, day: day, x: activityX(day), width: activityWidth).map { rect in
+                (entry, NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(rect.height, 18))) } }
         }
     }
 }

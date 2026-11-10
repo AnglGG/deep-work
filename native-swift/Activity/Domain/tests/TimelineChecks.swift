@@ -20,6 +20,8 @@ func timelineChecks(_ checks:Checks)throws{
     try checks.check("Everything is work except the edited distraction list",ActivityTimeline.segments([mac(zen,0,10),mac(t3,10,20)],in:day,distractions:list).map(\.category)==[.distraction,.work])
     try checks.check("Invisible marks in an app name are dropped",
         ActivityTimeline.segments([UsageInterval(device:.mac,bundleID:"com.example.Chat",appName:"\u{200E}Chat",start:at(0),end:at(5))],in:day).first?.name=="Chat")
+    try checks.check("A release tag at the end of a name is dropped",
+        ActivityTimeline.segments([UsageInterval(device:.mac,bundleID:t3,appName:"T3 Code (Beta)",start:at(0),end:at(5))],in:day).first?.name=="T3 Code")
     // Stretches of use: app switches stay in one stretch until a pause over 10 minutes; ones under 10 are left out.
     let busy=ActivityTimeline.segments([mac(t3,0,20),mac(zen,20,22),phone(tiktok,22,30),mac(t3,30,50),mac(zen,62,74),mac(t3,90,95)],in:day)
     let blocks=ActivityTimeline.blocks(busy)

@@ -96,9 +96,14 @@ public enum ActivityTimeline {
         }
     }
 
-    /// App names can carry invisible marks (WhatsApp's starts with U+200E): they are dropped.
+    /// App names can carry invisible marks (WhatsApp's starts with U+200E): they are dropped,
+    /// and so is a release tag at the end («T3 Code (Beta)» reads «T3 Code»).
     static func clean(_ name: String) -> String {
-        String(name.unicodeScalars.filter { !$0.properties.isDefaultIgnorableCodePoint && $0.properties.generalCategory != .format })
+        var name = String(name.unicodeScalars.filter { !$0.properties.isDefaultIgnorableCodePoint && $0.properties.generalCategory != .format })
             .trimmingCharacters(in: .whitespaces)
+        if let open = name.range(of: " (", options: .backwards), name.hasSuffix(")"), open.lowerBound > name.startIndex {
+            name = String(name[..<open.lowerBound])
+        }
+        return name
     }
 }
