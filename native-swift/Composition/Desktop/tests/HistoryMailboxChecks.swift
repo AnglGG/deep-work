@@ -91,4 +91,22 @@ private final class MailboxNotchPreferences: ShellNotchPreferences { var notchEn
         factories: ShellAdapterFactories(pulse: { Pulse() }))
     try reloaded.replay()
     try check("Reopened composition restores edited totals without stale cache", reopened.shell.presentation.today == "Hoy 0 min profundo · 1 min total")
+    let stamp = { (ms: Double) in ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: ms / 1000)) }
+    let manualID = UUID().uuidString
+    let span = ["--start", stamp(clock.now - 3 * 3600000), "--end", stamp(clock.now - 2 * 3600000)]
+    let registered = try invoke(["register", manualID, "--kind", "shallow", "--objective", "Hecho antes"] + span)
+    let manual = runtime.sessions.records().first { $0.id == manualID }
+    try check("CLI registers past work through the manual history owner", (registered["record"] as? [String: Any])?["kind"] as? String == "shallow"
+        && manual?.source == "manual" && manual?.objective == "Hecho antes" && manual?.elapsedMs == 3600000)
+    _ = try invoke(["register", manualID, "--kind", "shallow", "--objective", "Hecho antes"] + span)
+    try check("Retrying the same registration does not duplicate it", runtime.sessions.records().filter { $0.id == manualID }.count == 1)
+    let changed = try send(["token": token, "operation": "register", "id": manualID, "kind": "deep", "objective": "Hecho antes",
+                            "start": span[1], "end": span[3]])
+    try check("Reusing an id with different content is a conflict", changed["error"] as? String == "conflict"
+        && runtime.sessions.records().first { $0.id == manualID }?.kind == "shallow")
+    let overlapping = try send(["token": token, "operation": "register", "id": UUID().uuidString, "kind": "deep", "objective": "Otro",
+                                "start": stamp(clock.now - 2.5 * 3600000), "end": stamp(clock.now - 1.5 * 3600000)])
+    let future = try send(["token": token, "operation": "register", "id": UUID().uuidString, "kind": "deep", "objective": "Futuro",
+                           "start": stamp(clock.now + 60000), "end": stamp(clock.now + 120000)])
+    try check("Registration rejects overlaps and future work", overlapping["error"] as? String == "overlap" && future["error"] as? String == "invalid_fields")
 }

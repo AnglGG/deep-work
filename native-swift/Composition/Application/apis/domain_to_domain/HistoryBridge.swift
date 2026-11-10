@@ -9,7 +9,7 @@ public final class HistoryBridge {
         public let calendarConflicts: Int
         public let pendingHistory: Bool?
     }
-    public enum Failure: Error { case unavailable, conflict, invalidFields }
+    public enum Failure: Error { case unavailable, conflict, invalidFields, overlap }
     private let runtime: NativeRuntime
     private var versions: [String: SessionRecord] = [:]
     public init(runtime: NativeRuntime) { self.runtime = runtime }
@@ -37,6 +37,22 @@ public final class HistoryBridge {
         _ = try runtime.history.edit(id: id, patch: HistoryPatch(objective: objective, note: note, kind: kind), expected: before)
         versions.removeValue(forKey: version)
         return try read(id: id)
+    }
+    /// Records past work like «Registrar trabajo…». Retrying with the same id is idempotent.
+    public func register(id: String, start: String, end: String, kind: String, objective: String) throws -> Snapshot {
+        guard UUID(uuidString: id) != nil, let a = Self.milliseconds(start), let b = Self.milliseconds(end), b > a
+        else { throw Failure.invalidFields }
+        do {
+            _ = try runtime.history.register(ManualWork(id: id, start: start, end: end, kind: kind, objective: objective, elapsedMs: b - a))
+        } catch ManualWorkFailure.invalid { throw Failure.invalidFields }
+        catch ManualWorkFailure.overlap { throw Failure.overlap }
+        catch ManualWorkFailure.conflict { throw Failure.conflict }
+        return try read(id: id)
+    }
+    private static func milliseconds(_ stamp: String) -> Double? {
+        let precise = ISO8601DateFormatter()
+        precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return (precise.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)).map { $0.timeIntervalSince1970 * 1000 }
     }
     /// Preserve the existing Calendar event when exactly one conflict exists for this record.
     public func keepCalendar(id: String, version: String) throws -> Snapshot {

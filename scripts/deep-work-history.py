@@ -55,12 +55,14 @@ def request(directory, payload, timeout=10):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path.home() / "Library/Application Support/Deep Work Control")
-    parser.add_argument("operation", choices=("read", "edit", "keep_calendar", "notch"))
+    parser.add_argument("operation", choices=("read", "edit", "register", "keep_calendar", "notch"))
     parser.add_argument("id", nargs="?")
     parser.add_argument("--version")
     parser.add_argument("--objective")
     parser.add_argument("--kind", choices=("deep", "shallow"))
     parser.add_argument("--note")
+    parser.add_argument("--start", help="register: ISO 8601 con desfase, p. ej. 2026-11-10T13:05:00+01:00")
+    parser.add_argument("--end")
     args = parser.parse_args()
     payload = {key: value for key, value in vars(args).items() if key != "directory" and value is not None}
     try:

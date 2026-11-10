@@ -8,6 +8,7 @@ import AppShell
         let token: String, operation: String
         let id: String?
         let version: String?, objective: String?, kind: String?, note: String?
+        let start: String?, end: String?
     }
     struct Response: Encodable { let ok: Bool; let error: String?; let record: HistoryBridge.Snapshot?; var notch: NotchDiagnostics? = nil }
     let directory: URL, bridge: HistoryBridge, token = UUID().uuidString + UUID().uuidString

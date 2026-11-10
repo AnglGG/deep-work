@@ -13,6 +13,11 @@ extension LocalHistoryMailbox {
             let record: HistoryBridge.Snapshot
             switch request.operation {
             case "read": record = try bridge.read(id: recordID)
+            case "register":
+                guard let start = request.start, let end = request.end, let kind = request.kind, let objective = request.objective else {
+                    return Response(ok: false, error: "invalid_fields", record: nil)
+                }
+                record = try bridge.register(id: recordID, start: start, end: end, kind: kind, objective: objective)
             case "keep_calendar":
                 guard let version = request.version else { return Response(ok: false, error: "invalid_fields", record: nil) }
                 record = try bridge.keepCalendar(id: recordID, version: version)
@@ -28,6 +33,7 @@ extension LocalHistoryMailbox {
         } catch HistoryBridge.Failure.unavailable { return Response(ok: false, error: "unavailable", record: nil) }
         catch HistoryBridge.Failure.conflict { return Response(ok: false, error: "conflict", record: nil) }
         catch HistoryBridge.Failure.invalidFields { return Response(ok: false, error: "invalid_fields", record: nil) }
+        catch HistoryBridge.Failure.overlap { return Response(ok: false, error: "overlap", record: nil) }
         catch {
             onDiagnostic("handle_request", (error as NSError).code)
             return Response(ok: false, error: "failed", record: nil)
