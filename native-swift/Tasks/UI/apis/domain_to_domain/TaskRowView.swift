@@ -114,7 +114,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     var metaText: String { meta.joined(separator: " · ") }
     func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: metaFont) }
     /// The meta line: 12 px, 5 below the title, in the list's cards; the compact rows of ⌘K and Claude keep 11 px, 3 below.
-    var metaFont: NSFont { NSFont.systemFont(ofSize: compact ? 11 : 12) }
+    var metaFont: NSFont { NSFont.systemFont(ofSize: compact ? 11 : 11.5) }
     var metaLine: CGFloat { compact ? 13 : 15 }
     var metaGap: CGFloat { compact ? 3 : 5 }
     var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: textWidth - metaIndent).count)) * metaLine }

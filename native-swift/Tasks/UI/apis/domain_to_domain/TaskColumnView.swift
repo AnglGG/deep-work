@@ -193,7 +193,7 @@ public final class TaskColumnView: NSView {
     var tabsTop: CGFloat { headingHeight + (projectsShown ? 12 + Self.filterHeight + Self.gap : Self.padding) }
     /// The card's title («Tareas», 24 bold) above everything; nil keeps the plain column.
     public var heading: String? { didSet { if heading != oldValue { needsLayout = true; needsDisplay = true } } }
-    static let headingFont = NSFont.systemFont(ofSize: 32, weight: .bold)
+    static let headingFont = NSFont.systemFont(ofSize: 28, weight: .bold)
     /// The 72 px header every card shares (title line 24…58); the tabs' own padding follows it.
     var headingHeight: CGFloat { heading == nil ? 0 : 72 - Self.padding }
 
@@ -221,7 +221,7 @@ public final class TaskColumnView: NSView {
     }
 
     /// Group titles 12 medium with padding 12 above and 8 below; rows are cards 8 px apart.
-    static let sectionHeight: CGFloat = 12 + 15 + 8
+    static let sectionHeight: CGFloat = 12 + 15 + 12
     /// Rows are separate cards: this gap between them.
     static let rowGap: CGFloat = 8
     /// The rows' inset from the card's edges.
@@ -230,16 +230,16 @@ public final class TaskColumnView: NSView {
     static let hiddenHeight: CGFloat = 12 + 1 + 12 + 15
     func layoutRows() {
         let width = scroll.contentSize.width > 0 ? scroll.contentSize.width : bounds.width - 1
-        var y: CGFloat = 0, first = true
+        var y: CGFloat = 0, first = true, titled = false
         var sections: [(String, CGFloat, TaskProject?)] = []
         for section in emptyHint == nil ? listing.sections : [] {
             if let title = section.title {
                 if !first { y += 1 }
-                sections.append((title, y, section.project)); y += Self.sectionHeight; first = false
+                sections.append((title, y, section.project)); y += Self.sectionHeight; first = false; titled = true
             }
             for item in section.items {
                 guard let row = rows[item.id] else { continue }
-                if !first { y += Self.rowGap }
+                if !first && !titled { y += Self.rowGap }; titled = false
                 row.frame.size.width = width - 2 * Self.rowInset
                 let height = row.preferredHeight
                 row.frame = NSRect(x: Self.rowInset, y: y, width: width - 2 * Self.rowInset, height: height); y += height; first = false

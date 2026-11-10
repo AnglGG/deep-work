@@ -990,7 +990,7 @@ final class PanelHeader: FlippedView {
     override func draw(_ dirtyRect: NSRect) {
         // The card's title, as large as the tasks' and the calendar's.
         ClaudeSpark.draw(in: NSRect(x: 24, y: 29, width: 24, height: 24))
-        let font = AssistantStyle.font(28, .bold)
+        let font = AssistantStyle.font(26, .bold)
         let natural = font.ascender - font.descender + font.leading
         ("Claude" as NSString).draw(at: NSPoint(x: 56, y: (41 - natural / 2).rounded()),
                                     withAttributes: [.font: font, .foregroundColor: AssistantStyle.foreground])
