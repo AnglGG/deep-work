@@ -7,7 +7,7 @@ enum AssistantStyle {
 
     static let foreground = Theme.text
     /// The panel (`--aside`).
-    static let background = Theme.surface
+    static let background = Theme.assistantSurface
     /// Controls: chips, «Descartar», the message field (`--control`).
     static let white = Theme.control
     /// Text on the ink fill (bubbles, «Enviar», a ticked box's mark).

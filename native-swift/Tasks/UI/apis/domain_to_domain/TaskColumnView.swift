@@ -281,9 +281,11 @@ public final class TaskColumnView: NSView {
 
     /// The 1 px line on the right edge; off when the column sits in its own card.
     public var drawsEdge = true { didSet { needsDisplay = true } }
+    /// The fill behind the column; nil keeps the task style's surface (the organizer lays it straight on its canvas).
+    public var surface: NSColor? { didSet { needsDisplay = true } }
 
     public override func draw(_ dirtyRect: NSRect) {
-        style.background.setFill(); bounds.fill()
+        (surface ?? style.background).setFill(); bounds.fill()
         if drawsEdge { style.line.setFill(); NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill() }
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
         if let heading { style.line(heading, x: p + 8, top: 22, width: inner, height: 38, font: Self.headingFont, color: style.foreground) }

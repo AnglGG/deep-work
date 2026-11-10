@@ -40,7 +40,9 @@ public enum Theme {
     /// read as separate panels.
     /// A list item drawn as its own card inside a panel (task rows).
     public static let card = color(0xF4F3F1, 0x242426)
-    public static let canvas = color(0x111110, 0x0D0D0F)
+    /// Claude's panel: a warm paper beside the white calendar, so the two cards read as different places.
+    public static let assistantSurface = color(0xF8F6F1, 0x221F1C)
+    public static let canvas = color(0x0E0E0F, 0x0E0E0F)
     // Lines
     public static let line = color(0xE6E6E2, 0x333331)
     public static let lineStrong = color(0xDADAD6, 0x3D3D3A)

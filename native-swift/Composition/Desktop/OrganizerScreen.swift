@@ -633,6 +633,8 @@ final class OrganizerScreen: NSView {
         let gap = Self.cardGap, top = Self.barHeight, height = max(0, bounds.height - top - gap)
         column.isHidden = false
         column.drawsEdge = false; column.heading = "Tareas"
+        // Woday: the task list is the sidebar, dark on the canvas in both themes; the calendar and Claude are the cards.
+        column.appearance = NSAppearance(named: .darkAqua); column.surface = Theme.canvas
         column.frame = NSRect(x: gap, y: top, width: Self.columnWidth, height: height)
         let rest = column.frame.maxX + gap
         switch layoutKind {
@@ -705,7 +707,7 @@ final class OrganizerScreen: NSView {
 
     /// Rounds the three panels and rings them, resolving the ring for the current theme.
     private func styleCards() {
-        for card in [column, planner, aiPanel] as [NSView] {
+        for card in [planner, aiPanel] as [NSView] {
             card.wantsLayer = true
             guard let layer = card.layer else { continue }
             layer.cornerRadius = Self.cardRadius; layer.cornerCurve = .continuous; layer.masksToBounds = true

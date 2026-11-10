@@ -61,7 +61,7 @@ import TasksDomain
             screen.column.frame.width == 320 && screen.column.frame.maxX <= screen.planner.frame.minX && screen.planner.frame.maxX <= screen.bounds.width
             && bar.allSatisfy { !$0.isHidden && $0.frame.minY >= 0 && $0.frame.maxY <= 52 && $0.frame.maxX <= screen.bounds.width }
             && [screen.title, screen.segments].allSatisfy { !$0.isHidden && screen.planner.frame.contains($0.frame) && $0.frame.maxY <= screen.planner.frame.minY + OrganizerScreen.cardHeader }
-            && screen.title.frame.maxX <= screen.segments.frame.minX && screen.column.frame.minY == OrganizerScreen.barHeight && screen.column.layer?.cornerRadius == OrganizerScreen.cardRadius
+            && screen.title.frame.maxX <= screen.segments.frame.minX && screen.column.frame.minY == OrganizerScreen.barHeight && screen.planner.layer?.cornerRadius == OrganizerScreen.cardRadius
             && FileManager.default.fileExists(atPath: url.path))
     }
     // Theme (TemaTransicion): the button switches and fixes the theme; the right-click menu can follow the system again.
