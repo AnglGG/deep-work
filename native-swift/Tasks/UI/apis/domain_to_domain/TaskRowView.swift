@@ -35,8 +35,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     struct Editor { let title: NSTextField, due: NSTextField, duration: NSTextField; let base: TaskItem; var error: String? }
     private(set) var editor: Editor?
     var hovered = false {
-        didSet { if hovered != oldValue { syncPlay(); needsDisplay = true; if frame.height != preferredHeight { onResize() } } }
+        didSet { if hovered != oldValue { feedback.hover(hovered); syncPlay(); needsDisplay = true; if frame.height != preferredHeight { onResize() } } }
     }
+    /// The hover fill eases in and out like every control's; the row keeps its own pointer tracking.
+    private lazy var feedback = ControlFeedback(self, scales: false, tracks: false)
     private var dragStart: NSPoint?
     /// Hover that came from the pointer (not `showHover`), so a stale one can be checked against the pointer.
     private var pointerInside = false
@@ -186,7 +188,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         let focused = window?.firstResponder === self
         let shape = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
         if active { style.activeBackground.setFill(); shape.fill() }
-        else if editor != nil || hovered { style.soft.setFill(); shape.fill() }
+        else if editor != nil { style.soft.setFill(); shape.fill() }
+        else if feedback.amount > 0 { (style.soft.usingColorSpace(.sRGB) ?? style.soft).withAlphaComponent(feedback.amount).setFill(); shape.fill() }
         if focused {
             style.active.setStroke()
             let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: 7.25, yRadius: 7.25); ring.lineWidth = 1.5; ring.stroke()

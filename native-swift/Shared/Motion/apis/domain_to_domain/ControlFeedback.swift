@@ -26,10 +26,11 @@ public final class ControlFeedback: NSObject {
     private let clock = MotionClock()
     private var enabled: Bool { (view as? NSControl)?.isEnabled ?? true }
 
-    public init(_ view: NSView, cursor: NSCursor? = nil, scales: Bool = true) {
+    /// `tracks` false for a view that follows the pointer itself (a row with its own rules) and calls `hover(_:)`.
+    public init(_ view: NSView, cursor: NSCursor? = nil, scales: Bool = true, tracks: Bool = true) {
         self.view = view; self.cursor = cursor; self.scales = scales
         super.init()
-        view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
+        if tracks { view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self)) }
     }
 
     @objc public func mouseEntered(with event: NSEvent) { hover(true) }
