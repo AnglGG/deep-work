@@ -158,11 +158,17 @@ import TasksUI
         try check("A proposed block dragged onto another proposal goes back and the list keeps its time",
                   composer.proposals.proposal?.items.first?.start == later)
     } else { try check("The day plan has two blocks to drag", false) }
+    try check("The day plan offers its adjustment chips over the field",
+              composer.suggestions == ["Empezar una hora más tarde", "Solo lo urgente", "Más descansos"])
+    composer.send("Empezar una hora más tarde")
+    try check("An adjustment chip is answered here at once, without a Claude turn, and the chips stay",
+              composer.phase == .idle && ai.turns.count == turnsBefore && composer.messages.last?.role == .assistant
+                && composer.messages.last?.text.contains("- Empiezo a partir de las ") == true && composer.suggestions.count == 3)
     ai.answer("Vale.", hold: true)
     composer.send("Ponme más descansos")
     _ = spin { ai.turns.last?.0 == .replan }
     try check("A change asked after the day plan goes to Claude in the same flow", ai.turns.count == turnsBefore + 1
-        && ai.turns.last?.0 == .replan && ai.turns.last?.2.last?.text == "Ponme más descansos")
+        && ai.turns.last?.0 == .replan && ai.turns.last?.2.last?.text == "Ponme más descansos" && composer.suggestions.isEmpty)
     composer.cancel()
     ai.release()
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))

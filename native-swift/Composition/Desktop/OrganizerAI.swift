@@ -263,13 +263,17 @@ extension DesktopOrganizer {
         let sentVersions = proposalVersions
         proposalVersions = shownVersions
         if let places, aiSources != nil { composer.refresh(context: context, places: places) }
-        // «Planificar mi día» opens with a plan computed here, at once; Claude answers the changes Ángel asks for.
-        if messages.count == 1, let plan = DayPlan.reply(context) {
+        // «Planificar mi día» opens with a plan computed here, at once, and so do its adjustment chips; Claude answers
+        // whatever else Ángel asks for, and from then on the chips are gone.
+        if let asked = DayPlan.adjustments(messages), let plan = DayPlan.reply(context, adjustments: asked) {
             aiTurn = nil; aiTurnID = nil
             if plan.proposal != nil { aiContext = context; proposalVersions = sentVersions; if let places { aiPlaces = places } }
-            composer.finish(plan); render()
+            composer.finish(plan)
+            composer.suggestions = plan.proposal == nil && asked.isEmpty ? [] : DayPlan.Adjustment.allCases.map(\.rawValue)
+            render()
             return
         }
+        if flow == .replan { composer.suggestions = [] }
         let send = services.assistant.send, composer = composer
         let turn = UUID()
         aiTurnID = turn

@@ -68,6 +68,27 @@ func dayPlanChecks(_ checks: Checks) throws {
     try checks.expect("A time of day already gone no longer binds the task",
                       DayPlan.reply(AssistantContext(flow: .replan, input: timed))?.proposal?.items.first { $0.taskID == "g" }?.start == at("2026-11-09T10:45:00+01:00"))
 
+    // The adjustment chips: answered here, and they add up.
+    func starts(_ reply: AssistantReply?) -> [String] {
+        (reply?.proposal?.items ?? []).map { "\($0.taskID ?? "")@\(format.string(from: $0.start!).dropFirst(11).prefix(5))" }
+    }
+    let delayed = DayPlan.reply(context, adjustments: [.later])
+    try checks.expect("«Empezar una hora más tarde» moves the start an hour and says so",
+                      starts(delayed) == ["c@11:00", "b@11:45", "a@15:00"] && delayed?.text.contains("- Empiezo a partir de las 11:00.") == true)
+    try checks.expect("Asked twice it starts two hours later", starts(DayPlan.reply(context, adjustments: [.later, .later])).first == "c@12:00")
+    let pressing = DayPlan.reply(context, adjustments: [.urgent])
+    try checks.expect("«Solo lo urgente» keeps what is overdue, due today or has a time",
+                      starts(pressing) == ["c@10:00"] && pressing?.text.hasPrefix("**Te cabe la tarea que queda.**") == true
+                        && pressing?.text.contains("- Solo lo atrasado, lo que vence hoy y lo que tiene hora.") == true)
+    var calm = dayPlanInput(); calm.tasks[2].estimateMinutes = 45
+    let calmer = DayPlan.reply(AssistantContext(flow: .replan, input: calm), adjustments: [.rests])
+    try checks.expect("«Más descansos» leaves a break after a 45-minute block too",
+                      starts(calmer).prefix(2) == ["c@10:00", "b@10:55"] && calmer?.text.contains("- Dejo 10 min de descanso tras cada bloque de 45 min o más.") == true)
+    let opener = AssistantMessage(role: .user, text: "Planificar mi día"), answer = AssistantMessage(role: .assistant, text: "…")
+    try checks.expect("Only a conversation made of adjustment chips is answered here",
+                      DayPlan.adjustments([opener]) == [] && DayPlan.adjustments([opener, answer, AssistantMessage(role: .user, text: "Solo lo urgente")]) == [.urgent]
+                        && DayPlan.adjustments([opener, answer, AssistantMessage(role: .user, text: "Quita el informe")]) == nil)
+
     var planned = dayPlanInput()
     planned.blocks = [AssistantBlock(id: "blk", taskID: "a", title: "Informe", start: at("2026-11-09T11:00:00+01:00"), end: at("2026-11-09T13:00:00+01:00"), deep: true, own: true)]
     let around = DayPlan.reply(AssistantContext(flow: .replan, input: planned))?.proposal?.items ?? []

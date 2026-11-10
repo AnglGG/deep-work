@@ -122,6 +122,20 @@ func composerChecks(_ checks: Checks) throws {
     try checks.expect("the reply joins the chat and its proposals appear",
                       composer.messages.last?.role == .assistant && composer.phase == .idle && composer.proposals.visibleItems.count == 4
                         && composer.proposals.superview != nil && composer.proposalAnchor == composer.messages.count)
+    func command(_ key: String) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: composer.window?.windowNumber ?? 0,
+                         context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 1)!
+    }
+    var shortcutSaves = 0
+    let savedBefore = composer.proposals.onSave
+    composer.proposals.onSave = { _ in shortcutSaves += 1 }
+    let other = composer.performKeyEquivalent(with: command("x"))
+    try checks.expect("⌘S applies the ticked changes of the list, as «Guardar» does; another key does not",
+                      !other && shortcutSaves == 0 && composer.proposals.canSave && composer.performKeyEquivalent(with: command("s")) && shortcutSaves == 1
+                        && composer.proposals.buttons["save"]?.toolTip == "⌘S")
+    composer.proposals.saving = .saving
+    try checks.expect("⌘S does nothing while the list is being saved", !composer.performKeyEquivalent(with: command("s")) && shortcutSaves == 1)
+    composer.proposals.onSave = savedBefore; composer.proposals.saving = .editing
     let bubbles = composer.scroll.documentView!.subviews.compactMap { $0 as? Bubble ?? ($0 as? EditableBubble)?.subviews.first as? Bubble }
     try checks.expect("Ángel's messages are dark bubbles on the right", bubbles.count == 2
                       && bubbles.allSatisfy { abs($0.frame.maxX - composer.scroll.documentView!.frame.width) < 0.5 && $0.frame.width <= 300 })

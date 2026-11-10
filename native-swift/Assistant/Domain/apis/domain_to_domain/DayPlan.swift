@@ -15,8 +15,27 @@ public enum DayPlan {
     /// Gaps shorter than this are left alone.
     static let shortestGap = 15
 
-    /// The reply for the `replan` flow's first turn; nil for any other context.
-    public static func reply(_ context: AssistantContext) -> AssistantReply? {
+    /// A one-tap change to the plan, answered here as well. Its text is what the chip says and sends.
+    public enum Adjustment: String, CaseIterable, Sendable {
+        /// Starts an hour later (each time it is asked).
+        case later = "Empezar una hora más tarde"
+        /// Only what is overdue, due today or has a time today.
+        case urgent = "Solo lo urgente"
+        /// A break after every block of `shortRest` minutes or more.
+        case rests = "Más descansos"
+    }
+    /// With «Más descansos» a block this long already gets its break.
+    static let shortRest = 45
+
+    /// The adjustments asked so far when the conversation is only the opening message and adjustment chips; nil once
+    /// Ángel has written anything else (that goes to Claude).
+    public static func adjustments(_ messages: [AssistantMessage]) -> [Adjustment]? {
+        let asked = messages.dropFirst().filter { $0.role == .user }.map { Adjustment(rawValue: $0.text) }
+        return asked.contains(nil) ? nil : asked.compactMap { $0 }
+    }
+
+    /// The reply for the `replan` flow's first turn, or after adjustment chips; nil for any other context.
+    public static func reply(_ context: AssistantContext, adjustments: [Adjustment] = []) -> AssistantReply? {
         guard context.flow == .replan, let day = context.coverage.first else { return nil }
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = context.timeZone
         let dates = ISO8601DateFormatter(); dates.timeZone = context.timeZone
@@ -36,14 +55,19 @@ public enum DayPlan {
                 let today = context.day ?? ""
                 if (x.due == today) != (y.due == today) { return x.due == today }
                 return a.offset < b.offset
-            }.map(\.element)
+            }.map(\.element).filter { task in
+                !adjustments.contains(.urgent) || task.overdue || task.due == context.day || (task.day == context.day && task.time != nil)
+            }
         guard !pending.isEmpty else {
-            return AssistantReply(text: "**No te quedan tareas por colocar hoy.**", proposal: nil)
+            return AssistantReply(text: adjustments.contains(.urgent) ? "**No tienes nada atrasado ni que venza hoy.**"
+                                                                      : "**No te quedan tareas por colocar hoy.**", proposal: nil)
         }
 
         let open = calendar.date(bySettingHour: dayStartHour, minute: 0, second: 0, of: day.start) ?? day.start
         let close = calendar.date(bySettingHour: dayEndHour, minute: 0, second: 0, of: day.start) ?? day.end
-        let from = max(open, roundUp(context.now, calendar: calendar))
+        let delay = TimeInterval(adjustments.filter { $0 == .later }.count * 3600)
+        let from = max(open, roundUp(context.now, calendar: calendar)).addingTimeInterval(delay)
+        let longBlock = adjustments.contains(.rests) ? shortRest - 1 : Self.longBlock
         let freeNow = from < close ? free(DateInterval(start: from, end: close), minus: busy) : []
         let anyGap = !freeNow.isEmpty
         let score = Dictionary(context.deepRealByHour?.map { ($0.hour, $0.minutes) } ?? [], uniquingKeysWith: +)
@@ -141,7 +165,11 @@ public enum DayPlan {
         if bestHours, let first = placed.first(where: { minutes($0.task) >= deepMinutes }) {
             lines.append("- Lo largo va a las \(time.string(from: first.slot.start)), cuando sueles concentrarte mejor.")
         }
-        if let title = rests.first, placed.contains(where: { $0.task.title == title }) {
+        if delay > 0, !placed.isEmpty { lines.append("- Empiezo a partir de las \(time.string(from: from)).") }
+        if adjustments.contains(.urgent) { lines.append("- Solo lo atrasado, lo que vence hoy y lo que tiene hora.") }
+        if adjustments.contains(.rests), !rests.isEmpty {
+            lines.append("- Dejo \(rest) min de descanso tras cada bloque de \(shortRest) min o más.")
+        } else if let title = rests.first, placed.contains(where: { $0.task.title == title }) {
             lines.append("- Tras «\(title)» dejo \(rest) min de descanso.")
         }
         for task in clashing {
