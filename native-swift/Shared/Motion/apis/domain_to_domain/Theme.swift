@@ -26,7 +26,7 @@ public enum Theme {
     public static let surface = color(0xFFFFFF, 0x19191B)
     public static let toolbar = color(0xF6F6F4, 0x232322)
     public static let aside = color(0xFBFBFA, 0x1F1F1E)
-    public static let today = color(0xFCFCFB, 0x1D1D1C)
+    public static let today = color(0xFCFCFB, 0x1B1B1D)
     public static let track = color(0xEBEBE8, 0x2C2C2A)
     public static let sunken = color(0xF1F1EE, 0x272725)
     public static let hover = color(0xF6F6F4, 0x252524)
@@ -45,7 +45,7 @@ public enum Theme {
     public static let line = color(0xE6E6E2, 0x333331)
     public static let lineStrong = color(0xDADAD6, 0x3D3D3A)
     public static let hair = color(0xEFEFEC, 0x2A2A28)
-    public static let grid = color(0xF1F1EE, 0x252524)
+    public static let grid = color(0xF1F1EE, 0x29292C)
     public static let windowBorder = color(0xDADAD6, 0x3A3A38)
     // Text
     public static let text = color(0x18181A, 0xEDEDEA)

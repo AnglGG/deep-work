@@ -47,6 +47,8 @@ enum OrganizerStyle {
 
 /// One control of the organizer bar. The visible box follows the mockup's padding; the hit area is at least 28 px.
 final class OrganizerButton: NSControl {
+    /// A 32 px pill, like the bar's round controls («Ir a hoy»).
+    var pill = false { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
     enum Kind: Equatable {
         /// «Ir a hoy»: control fill, 1 px line, radius 7, 12 px semibold.
         case bordered
@@ -110,7 +112,7 @@ final class OrganizerButton: NSControl {
     /// Horizontal and vertical padding plus the border, as in the mockup.
     private var padding: (x: CGFloat, y: CGFloat, border: CGFloat) {
         switch kind {
-        case .bordered, .plain: (10, 5, 1)
+        case .bordered, .plain: (pill ? 12 : 10, 5, 1)
         case .primary: (12, 6, 0)
         case .arrow: (6, 4, 0)
         case .segment: (10, 4, 0)
@@ -127,6 +129,7 @@ final class OrganizerButton: NSControl {
         case .claude: return NSSize(width: 10 + 16 + 6 + text + 13 + 2, height: 32)
         default:
             let p = padding
+            if pill { return NSSize(width: ceil(text + 2 * (p.x + p.border)), height: 32) }
             return NSSize(width: ceil(text + 2 * (p.x + p.border)), height: OrganizerStyle.lineHeight(font) + 2 * (p.y + p.border))
         }
     }
@@ -146,7 +149,7 @@ final class OrganizerButton: NSControl {
             box = NSRect(x: box.midX - box.width * scale / 2, y: box.midY - box.height * scale / 2, width: box.width * scale, height: box.height * scale)
         }
         let p = padding, font = titleFont
-        let radius: CGFloat = kind == .segment ? 6 : kind == .notice ? 14 : [.arrow, .theme, .claude].contains(kind) ? box.height / 2 : 7
+        let radius: CGFloat = kind == .segment ? 6 : kind == .notice ? 14 : pill || [.arrow, .theme, .claude].contains(kind) ? box.height / 2 : 7
         let inner = box.insetBy(dx: p.border / 2, dy: p.border / 2)
         let shape = NSBezierPath(roundedRect: inner, xRadius: radius - p.border / 2, yRadius: radius - p.border / 2)
         shape.lineWidth = 1
@@ -564,6 +567,7 @@ final class OrganizerScreen: NSView {
         previous.handler = { [weak planner] in planner?.step(-1) }
         next.handler = { [weak planner] in planner?.step(1) }
         segments.onSelect = { [weak planner] mode in planner?.select(mode) }
+        today.pill = true
         // The bar sits on the dark canvas in both themes.
         for view in [today, previous, next, notice, theme, claude] as [NSView] { view.appearance = NSAppearance(named: .darkAqua) }
         detailBox.isHidden = true
@@ -664,7 +668,7 @@ final class OrganizerScreen: NSView {
     /// (3 × 12 + 14), «Ir a hoy», ‹ ›, a spacer, then the notice (margin-right 4), the theme button (margin-left 4)
     /// and Claude. The title and the view switch head the calendar card instead.
     private func layoutBar() {
-        let bar = Self.barHeight, gap: CGFloat = 10
+        let bar = Self.barHeight, gap: CGFloat = 8
         func place(_ view: NSView, x: CGFloat, visual: NSSize, hit: NSSize) -> CGFloat {
             view.frame = NSRect(x: x - (hit.width - visual.width) / 2, y: ((bar - hit.height) / 2), width: hit.width, height: hit.height)
             return x + visual.width

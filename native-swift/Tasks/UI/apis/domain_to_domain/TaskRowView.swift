@@ -86,9 +86,11 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     var quiet: Bool { compact || aiMode }
     var padding: CGFloat { quiet ? 8 : 12 }
     /// Text starts after the 24 px check wrap (margins −5 and −4) and a 10 px gap.
-    var textX: CGFloat { quiet ? 10 : 10 + 15 + 10 }
+    var textX: CGFloat { quiet ? Self.inset : Self.inset + 15 + 10 }
+    /// The card's horizontal inset (its vertical one is `padding`).
+    static let inset: CGFloat = 14
     static let titleFont = NSFont.systemFont(ofSize: 14, weight: .semibold), titleLine: CGFloat = 18
-    static let metaLine: CGFloat = 13, childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 92
+    static let childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 92
     var estimate: String? { item.estimateMinutes.map(TaskText.duration) }
     var badge: (text: String, font: NSFont, color: NSColor, kern: CGFloat)? {
         if active { return ("EN CURSO", style.font(10, .semibold), style.active, 0.4) }
@@ -107,12 +109,16 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     var showsPlay: Bool { !compact && editor == nil && !item.completed && !active && (hovered || window?.firstResponder === self) }
     var textWidth: CGFloat {
         let right = rightWidth > 0 ? rightWidth + 10 : 0
-        return max(20, bounds.width - textX - padding - right - (showsPlay ? 38 : 0))
+        return max(20, bounds.width - textX - Self.inset - right - (showsPlay ? 38 : 0))
     }
     var metaText: String { meta.joined(separator: " · ") }
-    func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: style.font(11)) }
-    var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: textWidth - metaIndent).count)) * Self.metaLine }
-    var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : 3 + metaHeight) }
+    func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: metaFont) }
+    /// The meta line: 12 px, 5 below the title, in the list's cards; the compact rows of ⌘K and Claude keep 11 px, 3 below.
+    var metaFont: NSFont { NSFont.systemFont(ofSize: compact ? 11 : 12) }
+    var metaLine: CGFloat { compact ? 13 : 15 }
+    var metaGap: CGFloat { compact ? 3 : 5 }
+    var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: textWidth - metaIndent).count)) * metaLine }
+    var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : metaGap + metaHeight) }
     var topHeight: CGFloat { max(middleHeight, quiet ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
     var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
     public var preferredHeight: CGFloat {
@@ -161,12 +167,12 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
     public override func layout() {
         super.layout()
         let w = bounds.width, p = padding
-        checkbox?.frame = NSRect(x: 5, y: p - 3, width: 24, height: 24)
+        checkbox?.frame = NSRect(x: Self.inset - 5, y: p - 3, width: 24, height: 24)
         let right = rightWidth > 0 ? rightWidth + 10 : 0
-        playButton.frame = NSRect(x: w - p - right - 28, y: p + (topHeight - 28) / 2, width: 28, height: 28)
+        playButton.frame = NSRect(x: w - Self.inset - right - 28, y: p + (topHeight - 28) / 2, width: 28, height: 28)
         let childTop = p + topHeight + 8
         for (index, box) in childBoxes.enumerated() {
-            box.frame = NSRect(x: 10 + 25 - 4, y: childTop + CGFloat(index) * (Self.childHeight + 4), width: 24, height: 24)
+            box.frame = NSRect(x: Self.inset + 25 - 4, y: childTop + CGFloat(index) * (Self.childHeight + 4), width: 24, height: 24)
         }
         if let button = keepButton {
             let width = style.width(button.title, style.font(11, .medium)) + 20, top = p + topHeight + childrenHeight
@@ -191,7 +197,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         // Each row is a filled card; the hover deepens it.
         if active { style.activeBackground.setFill(); shape.fill() }
         else {
-            style.card.setFill(); shape.fill()
+            if !compact { style.card.setFill(); shape.fill() }
             if editor != nil { style.soft.setFill(); shape.fill() } else { feedback.fill(shape) }
         }
         if focused {
@@ -203,7 +209,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
         let titleColor = item.completed ? style.muted : style.foreground
         style.line(item.title, x: textX, top: p, width: textWidth, height: Self.titleLine, font: Self.titleFont, color: titleColor)
         if !meta.isEmpty {
-            let top = p + Self.titleLine + 3, lines = metaLines(width: textWidth - metaIndent)
+            let top = p + Self.titleLine + metaGap, lines = metaLines(width: textWidth - metaIndent)
             if let project {
                 project.draw(in: NSRect(x: textX, y: top + (metaHeight - 14) / 2, width: 14, height: 14), radius: 4)
             } else {
@@ -211,25 +217,25 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate {
                 NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaHeight - 7) / 2, width: 7, height: 7)).fill()
             }
             for (index, line) in lines.enumerated() {
-                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * Self.metaLine, width: textWidth - metaIndent, height: Self.metaLine, font: style.font(11), color: style.muted)
+                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: textWidth - metaIndent, height: metaLine, font: metaFont, color: style.muted)
             }
         }
         var y = p
         if let estimate {
-            style.line(estimate, x: w - p - rightWidth, top: y, width: rightWidth, height: 14, font: style.digits(12), color: style.foreground, alignment: .right)
+            style.line(estimate, x: w - Self.inset - rightWidth, top: y, width: rightWidth, height: 14, font: style.digits(12), color: style.foreground, alignment: .right)
             y += 14 + 3
         }
         if let tag = badge {
             let height: CGFloat = active ? 12 : 13, width = tagWidth(tag)
             let natural = tag.font.ascender - tag.font.descender + tag.font.leading
-            (tag.text as NSString).draw(at: NSPoint(x: w - p - width, y: y + (height - natural) / 2),
+            (tag.text as NSString).draw(at: NSPoint(x: w - Self.inset - width, y: y + (height - natural) / 2),
                                         withAttributes: [.font: tag.font, .foregroundColor: tag.color, .kern: tag.kern])
         }
         if !children.isEmpty {
             let top = p + topHeight + 8
             for (index, child) in children.enumerated() {
-                let rowTop = top + CGFloat(index) * (Self.childHeight + 4), x: CGFloat = quiet ? 35 : 35 + 16 + 8
-                style.line(child.title, x: x, top: rowTop, width: w - x - p, height: Self.childHeight, font: style.font(12),
+                let rowTop = top + CGFloat(index) * (Self.childHeight + 4), x: CGFloat = quiet ? 39 : 39 + 16 + 8
+                style.line(child.title, x: x, top: rowTop, width: w - x - Self.inset, height: Self.childHeight, font: style.font(12),
                            color: child.completed || item.completed ? style.muted : style.foreground)
             }
         }

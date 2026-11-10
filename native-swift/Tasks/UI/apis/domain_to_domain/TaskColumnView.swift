@@ -193,7 +193,7 @@ public final class TaskColumnView: NSView {
     var tabsTop: CGFloat { headingHeight + (projectsShown ? 12 + Self.filterHeight + Self.gap : Self.padding) }
     /// The card's title («Tareas», 24 bold) above everything; nil keeps the plain column.
     public var heading: String? { didSet { if heading != oldValue { needsLayout = true; needsDisplay = true } } }
-    static let headingFont = NSFont.systemFont(ofSize: 28, weight: .bold)
+    static let headingFont = NSFont.systemFont(ofSize: 32, weight: .bold)
     /// The 72 px header every card shares (title line 24…58); the tabs' own padding follows it.
     var headingHeight: CGFloat { heading == nil ? 0 : 72 - Self.padding }
 
@@ -286,7 +286,7 @@ public final class TaskColumnView: NSView {
         style.background.setFill(); bounds.fill()
         if drawsEdge { style.line.setFill(); NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill() }
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
-        if let heading { style.line(heading, x: p + 8, top: 24, width: inner, height: 34, font: Self.headingFont, color: style.foreground) }
+        if let heading { style.line(heading, x: p + 8, top: 22, width: inner, height: 38, font: Self.headingFont, color: style.foreground) }
         style.tray.setFill(); NSBezierPath(roundedRect: NSRect(x: p, y: tabsTop, width: inner, height: Self.tabsHeight + 4), xRadius: 8, yRadius: 8).fill()
         if let selected = tabButtons[tab] { style.pill(selected.frame) }
         if let load {

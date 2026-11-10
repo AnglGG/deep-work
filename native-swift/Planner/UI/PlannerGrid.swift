@@ -616,13 +616,14 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
             text.draw(at: NSPoint(x: PlannerGeometry.gutter - 8 - width, y: geometry.y(hour: Double(hour)) - 7), withAttributes: labels)
         }
         // Shadows outside the hovered and the active boxes (CSS box-shadow never paints under its box).
-        for placement in placements where placement.item.kind != .session && (placement.item.active || placement.item.id == hoveredID) {
-            let hovered = placement.item.id == hoveredID, radius: CGFloat = placement.item.kind == .routine ? 14 : 12
+        // Only the hovered box lifts: the active one is told by its outline, with no glow.
+        for placement in placements where placement.item.kind != .session && placement.item.id == hoveredID {
+            let radius: CGFloat = placement.item.kind == .routine ? 14 : 12
             NSGraphicsContext.saveGraphicsState()
             let outside = NSBezierPath(rect: bounds); outside.append(NSBezierPath(roundedRect: placement.frame, xRadius: radius, yRadius: radius))
             outside.windingRule = .evenOdd; outside.addClip()
-            let shadow = NSShadow(); shadow.shadowOffset = NSSize(width: 0, height: -2); shadow.shadowBlurRadius = hovered ? 8 : 6
-            shadow.shadowColor = hovered ? palette.shadow.withAlphaComponent(0.08) : palette.activeShadow.withAlphaComponent(0.16); shadow.set()
+            let shadow = NSShadow(); shadow.shadowOffset = NSSize(width: 0, height: -2); shadow.shadowBlurRadius = 8
+            shadow.shadowColor = palette.shadow.withAlphaComponent(0.08); shadow.set()
             palette.background.setFill(); NSBezierPath(roundedRect: placement.frame, xRadius: radius, yRadius: radius).fill()
             NSGraphicsContext.restoreGraphicsState()
         }
