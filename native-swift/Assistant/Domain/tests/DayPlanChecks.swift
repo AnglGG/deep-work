@@ -95,6 +95,13 @@ func dayPlanChecks(_ checks: Checks) throws {
     try checks.expect("Two tasks with times back to back keep their times and the plan says there is no break",
                       starts(tight) == ["f@10:00", "s@11:00"] && tight?.text.contains("- Tras «Clase» no queda descanso: lo siguiente tiene hora justo después.") == true
                         && tight?.text.contains("Dejo 10 min") == false)
+    fixedHour.tasks.append(AssistantTask(id: "m", title: "Memoria", project: "U", source: "Notion", day: "2026-11-09", estimateMinutes: 60))
+    let mixed = DayPlan.reply(AssistantContext(flow: .replan, input: fixedHour), adjustments: [.rests])
+    try checks.expect("With one break kept and one impossible in the same plan, the text promises the break only for the others",
+                      starts(mixed).prefix(2) == ["f@10:00", "s@11:00"] && starts(mixed).count == 3
+                        && mixed?.text.contains("- Tras «Clase» no queda descanso: lo siguiente tiene hora justo después.") == true
+                        && mixed?.text.contains("- Dejo 10 min de descanso tras los demás bloques de 45 min o más.") == true
+                        && mixed?.text.contains("tras cada bloque") == false)
     let opener = AssistantMessage(role: .user, text: "Planificar mi día"), answer = AssistantMessage(role: .assistant, text: "…")
     try checks.expect("Only a conversation made of adjustment chips is answered here",
                       DayPlan.adjustments([opener]) == [] && DayPlan.adjustments([opener, answer, AssistantMessage(role: .user, text: "Solo lo urgente")]) == [.urgent]

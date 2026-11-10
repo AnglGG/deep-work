@@ -178,11 +178,10 @@ public enum DayPlan {
         }
         if delay > 0, !placed.isEmpty { lines.append("- Empiezo a partir de las \(time.string(from: from)).") }
         if adjustments.contains(.urgent) { lines.append("- Solo lo atrasado, lo que vence hoy y lo que tiene hora.") }
-        for title in noRest where placed.contains(where: { $0.task.title == title }) {
-            lines.append("- Tras «\(title)» no queda descanso: lo siguiente tiene hora justo después.")
-        }
+        let unrested = noRest.filter { title in placed.contains { $0.task.title == title } }
+        for title in unrested { lines.append("- Tras «\(title)» no queda descanso: lo siguiente tiene hora justo después.") }
         if adjustments.contains(.rests), !rests.isEmpty {
-            lines.append("- Dejo \(rest) min de descanso tras cada bloque de \(shortRest) min o más.")
+            lines.append("- Dejo \(rest) min de descanso tras \(unrested.isEmpty ? "cada bloque" : "los demás bloques") de \(shortRest) min o más.")
         } else if let title = rests.first, placed.contains(where: { $0.task.title == title }) {
             lines.append("- Tras «\(title)» dejo \(rest) min de descanso.")
         }
