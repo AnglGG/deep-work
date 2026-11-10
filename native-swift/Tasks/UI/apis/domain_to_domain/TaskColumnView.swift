@@ -181,9 +181,9 @@ public final class TaskColumnView: NSView {
         return text
     }
     private func alertAttributes(_ weight: NSFont.Weight) -> [NSAttributedString.Key: Any] {
-        let paragraph = NSMutableParagraphStyle(); paragraph.minimumLineHeight = 16.8; paragraph.maximumLineHeight = 16.8
-        return [.font: style.font(12, weight), .foregroundColor: style.foreground, .paragraphStyle: paragraph,
-                .baselineOffset: (16.8 - (style.font(12).ascender - style.font(12).descender)) / 2]
+        let paragraph = NSMutableParagraphStyle(); paragraph.minimumLineHeight = 18; paragraph.maximumLineHeight = 18
+        return [.font: style.font(13, weight), .foregroundColor: style.foreground, .paragraphStyle: paragraph,
+                .baselineOffset: (18 - (style.font(13).ascender - style.font(13).descender)) / 2]
     }
     private(set) var alertFrame: NSRect = .zero
     private(set) var headerHeight: CGFloat = 0
@@ -220,8 +220,8 @@ public final class TaskColumnView: NSView {
         layoutRows()
     }
 
-    /// Group titles 11 semibold with padding 12 8 4; rows and titles 1 px apart; the list's padding 0 8 8.
-    static let sectionHeight: CGFloat = 12 + 13 + 4
+    /// Group titles 12 medium with padding 12 above and 8 below; rows are cards 8 px apart.
+    static let sectionHeight: CGFloat = 12 + 15 + 8
     /// Rows are separate cards: this gap between them.
     static let rowGap: CGFloat = 8
     /// The rows' inset from the card's edges.
@@ -302,7 +302,7 @@ public final class TaskColumnView: NSView {
             }
         }
         if let text = alertText, alertFrame != .zero {
-            let box = NSBezierPath(roundedRect: alertFrame.insetBy(dx: 0.5, dy: 0.5), xRadius: 9.5, yRadius: 9.5)
+            let box = NSBezierPath(roundedRect: alertFrame.insetBy(dx: 0.5, dy: 0.5), xRadius: 13.5, yRadius: 13.5)
             style.alertBackground.setFill(); box.fill(); style.alertBorder.setStroke(); box.lineWidth = 1; box.stroke()
             text.draw(with: NSRect(x: alertFrame.minX + 13, y: alertFrame.minY + 11, width: alertFrame.width - 26, height: 1000), options: [.usesLineFragmentOrigin])
         }
@@ -396,7 +396,7 @@ final class TaskDocumentView: NSView {
     /// «N tareas de otros proyectos ocultas» and its frame (the «Ver todos» button sits at its right end).
     var hiddenNote: (String, NSRect)?
     override var isFlipped: Bool { true }
-    static func titleRect(_ y: CGFloat, width: CGFloat) -> NSRect { NSRect(x: 16, y: y + 12, width: width - 32, height: 13) }
+    static func titleRect(_ y: CGFloat, width: CGFloat) -> NSRect { NSRect(x: 16, y: y + 12, width: width - 32, height: 15) }
     override func draw(_ dirtyRect: NSRect) {
         for (title, y, project) in sections {
             var rect = Self.titleRect(y, width: bounds.width)
@@ -405,7 +405,7 @@ final class TaskDocumentView: NSView {
                 project.draw(in: NSRect(x: rect.minX, y: rect.midY - 7, width: 14, height: 14), radius: 4)
                 rect.origin.x += 20; rect.size.width -= 20
             }
-            style.line(title, x: rect.minX, top: rect.minY, width: rect.width, height: rect.height, font: style.font(11, .semibold),
+            style.line(title, x: rect.minX, top: rect.minY, width: rect.width, height: rect.height, font: style.font(12, .medium),
                        color: project == nil ? style.muted : style.foreground)
         }
         if let (text, rect) = hiddenNote {

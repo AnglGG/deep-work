@@ -122,8 +122,9 @@ final class OrganizerButton: NSControl {
         let font = titleFont, text = ceil(OrganizerStyle.width(title, font))
         switch kind {
         case .notice: return NSSize(width: 10 + 7 + 7 + text + 11 + 2, height: 28)
-        case .theme: return NSSize(width: 28, height: 28)
-        case .claude: return NSSize(width: 8 + 16 + 6 + text + 11 + 2, height: 28)
+        // The bar's round controls (Woday's chrome): 32 px circles and a 32 px pill.
+        case .theme, .arrow: return NSSize(width: 32, height: 32)
+        case .claude: return NSSize(width: 10 + 16 + 6 + text + 13 + 2, height: 32)
         default:
             let p = padding
             return NSSize(width: ceil(text + 2 * (p.x + p.border)), height: OrganizerStyle.lineHeight(font) + 2 * (p.y + p.border))
@@ -136,7 +137,7 @@ final class OrganizerButton: NSControl {
     }
     override var intrinsicContentSize: NSSize {
         let size = visualSize
-        return NSSize(width: max(size.width, kind == .arrow ? 28 : size.width), height: max(28, size.height))
+        return NSSize(width: size.width, height: max(28, size.height))
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -145,7 +146,7 @@ final class OrganizerButton: NSControl {
             box = NSRect(x: box.midX - box.width * scale / 2, y: box.midY - box.height * scale / 2, width: box.width * scale, height: box.height * scale)
         }
         let p = padding, font = titleFont
-        let radius: CGFloat = kind == .segment ? 6 : kind == .notice ? 14 : 7
+        let radius: CGFloat = kind == .segment ? 6 : kind == .notice ? 14 : [.arrow, .theme, .claude].contains(kind) ? box.height / 2 : 7
         let inner = box.insetBy(dx: p.border / 2, dy: p.border / 2)
         let shape = NSBezierPath(roundedRect: inner, xRadius: radius - p.border / 2, yRadius: radius - p.border / 2)
         shape.lineWidth = 1
@@ -156,6 +157,7 @@ final class OrganizerButton: NSControl {
         case .primary:
             Theme.primary.setFill(); shape.fill(); text = Theme.onPrimary
         case .arrow:
+            Theme.control.setFill(); shape.fill()
             text = feedback.blend(Theme.text2, Theme.text)
         case .segment:
             if selected { OrganizerStyle.softShadow(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius), fill: Theme.segOn) }
@@ -182,7 +184,7 @@ final class OrganizerButton: NSControl {
                 NSGraphicsContext.restoreGraphicsState()
                 Theme.lineStrong.setStroke(); shape.stroke()
             } else { Theme.control.setFill(); shape.fill(); Theme.line.setStroke(); shape.stroke() }
-            let spark = NSRect(x: box.minX + 1 + 8, y: box.midY - 8, width: 16, height: 16)
+            let spark = NSRect(x: box.minX + 1 + 10, y: box.midY - 8, width: 16, height: 16)
             ClaudeSpark.draw(in: spark, angle: spin ?? 0, alpha: spin == nil ? 1 : 0.75)
             OrganizerStyle.draw(title, in: box, font: font, color: Theme.text, x: spark.maxX + 6)
             if badge {
@@ -194,7 +196,8 @@ final class OrganizerButton: NSControl {
         if [.bordered, .plain, .primary, .arrow, .segment].contains(kind) {
             if !(kind == .segment && selected) { feedback.fill(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius), kind == .primary ? .primary : .surface) }
             let content = NSRect(x: box.minX + p.x + p.border, y: box.minY + p.border, width: box.width - 2 * (p.x + p.border), height: box.height - 2 * p.border)
-            OrganizerStyle.draw(title, in: content, font: font, color: text, x: content.minX)
+            let x = kind == .arrow ? box.midX - ceil(OrganizerStyle.width(title, font)) / 2 : content.minX
+            OrganizerStyle.draw(title, in: content, font: font, color: text, x: x)
         } else if !quiet {
             feedback.fill(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius))
         }

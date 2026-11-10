@@ -115,7 +115,7 @@ final class PlannerItemView: NSView {
         if let check {
             // CSS: a 24 px check with margins −4 −2 −4 −4 in the title row.
             let top = placement.short ? (size.height - 24) / 2 : border + 6 - 4
-            check.frame = NSRect(x: border + 8 - 4, y: top, width: 24, height: 24)
+            check.frame = NSRect(x: border + 11 - 4, y: top, width: 24, height: 24)
             check.done = item.done
             check.setAccessibilityLabel((item.done ? "Hecha: " : "Marcar como hecha: ") + item.title)
         }
@@ -135,12 +135,12 @@ final class PlannerItemView: NSView {
     /// Width available to the text after the routine check and, in a covered cascade, the next lane.
     var textWidth: CGFloat {
         let visible = min(bounds.width, placement.uncovered ?? bounds.width)
-        return max(1, visible - 2 * (border + 8))
+        return max(1, visible - 2 * (border + 11))
     }
 
     override func draw(_ dirtyRect: NSRect) {
         if item.kind == .session { drawUnplanned(); return }
-        let radius: CGFloat = item.kind == .routine ? 14 : 8
+        let radius: CGFloat = item.kind == .routine ? 14 : 12
         let box = NSBezierPath(roundedRect: bounds.insetBy(dx: border / 2, dy: border / 2), xRadius: radius - border / 2, yRadius: radius - border / 2)
         box.lineWidth = border
         switch item.kind {
@@ -163,7 +163,7 @@ final class PlannerItemView: NSView {
         NSGraphicsContext.restoreGraphicsState()
     }
     private func drawText() {
-        let x = border + 8, routine = item.kind == .routine
+        let x = border + 11, routine = item.kind == .routine
         let titleX = routine ? x - 4 + 24 - 2 + 6 : x, titleWidth = textWidth - (titleX - x)
         let sub = sub
         if placement.short {
@@ -617,7 +617,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         }
         // Shadows outside the hovered and the active boxes (CSS box-shadow never paints under its box).
         for placement in placements where placement.item.kind != .session && (placement.item.active || placement.item.id == hoveredID) {
-            let hovered = placement.item.id == hoveredID, radius: CGFloat = placement.item.kind == .routine ? 14 : 8
+            let hovered = placement.item.id == hoveredID, radius: CGFloat = placement.item.kind == .routine ? 14 : 12
             NSGraphicsContext.saveGraphicsState()
             let outside = NSBezierPath(rect: bounds); outside.append(NSBezierPath(roundedRect: placement.frame, xRadius: radius, yRadius: radius))
             outside.windingRule = .evenOdd; outside.addClip()
@@ -629,9 +629,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner {
         // What really happened, under the boxes.
         for placement in placements {
             let color = placement.item.kind == .routine ? palette.routineDone : palette.fill(placement.item.depth)
-            for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill() }
+            for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(roundedRect: rect, xRadius: 11, yRadius: 11).fill() }
             // Distraction's warm ground goes under the text; its stripes and bar are drawn by the overlay.
-            for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionFill.setFill(); NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill() }
+            for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionFill.setFill(); NSBezierPath(roundedRect: rect, xRadius: 11, yRadius: 11).fill() }
         }
         if case let .create(day, from, to)? = gesture { drawDraft(day: day, start: min(from, to), end: max(from, to)) }
         if let ghost { drawGhost(ghost.frame, title: ghost.title) }
