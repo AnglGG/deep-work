@@ -60,7 +60,7 @@ import TasksDomain
         try check("Organizer \(name) lays out the 52 px bar, the 320 px column and the planner inside the window",
             screen.column.frame.width == 320 && screen.column.frame.maxX <= screen.planner.frame.minX && screen.planner.frame.maxX <= screen.bounds.width
             && bar.allSatisfy { !$0.isHidden && $0.frame.minY >= 0 && $0.frame.maxY <= 52 && $0.frame.maxX <= screen.bounds.width }
-            && screen.title.frame.maxX <= screen.segments.frame.minX && screen.column.frame.minY == 53
+            && screen.title.frame.maxX <= screen.segments.frame.minX && screen.column.frame.minY == OrganizerScreen.barHeight && screen.column.layer?.cornerRadius == OrganizerScreen.cardRadius
             && FileManager.default.fileExists(atPath: url.path))
     }
     // Theme (TemaTransicion): the button switches and fixes the theme; the right-click menu can follow the system again.

@@ -419,7 +419,7 @@ enum OrganizerNotice: Equatable {
     }
 }
 
-/// The Claude panel's container: aside background (420 px, line on its left).
+/// The Claude panel's container: aside background, 420 px, a card like the column and the planner.
 final class OrganizerAside: NSView {
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) { Theme.aside.setFill(); bounds.fill() }
@@ -440,6 +440,9 @@ final class OrganizerScreen: NSView {
     static let asideWidth: CGFloat = 420
     /// Below this the aside replaces the planner instead of squeezing it.
     static let compactWidth: CGFloat = 1100
+    /// Tasks, calendar and Claude are cards on the canvas: this gap around and between them, this corner radius.
+    static let cardGap: CGFloat = 8
+    static let cardRadius: CGFloat = 12
 
     let column: TaskColumnView
     let planner: PlannerView
@@ -616,24 +619,27 @@ final class OrganizerScreen: NSView {
     override func layout() {
         super.layout()
         layoutBar()
-        let top = Self.barHeight + 1, height = max(0, bounds.height - top)
+        let gap = Self.cardGap, top = Self.barHeight, height = max(0, bounds.height - top - gap)
         column.isHidden = false
-        column.frame = NSRect(x: 0, y: top, width: Self.columnWidth, height: height)
+        column.drawsEdge = false
+        column.frame = NSRect(x: gap, y: top, width: Self.columnWidth, height: height)
+        let rest = column.frame.maxX + gap
         switch layoutKind {
         case .plain:
             planner.isHidden = false
-            planner.frame = NSRect(x: Self.columnWidth, y: top, width: max(0, bounds.width - Self.columnWidth), height: height)
+            planner.frame = NSRect(x: rest, y: top, width: max(0, bounds.width - gap - rest), height: height)
         case .aside:
-            let aside = NSRect(x: bounds.width - Self.asideWidth, y: top, width: Self.asideWidth, height: height)
+            let aside = NSRect(x: bounds.width - gap - Self.asideWidth, y: top, width: Self.asideWidth, height: height)
             if bounds.width < Self.compactWidth {
                 planner.isHidden = true
-                aiPanel.frame = NSRect(x: Self.columnWidth, y: top, width: max(0, bounds.width - Self.columnWidth), height: height)
+                aiPanel.frame = NSRect(x: rest, y: top, width: max(0, bounds.width - gap - rest), height: height)
             } else {
                 planner.isHidden = false
-                planner.frame = NSRect(x: Self.columnWidth, y: top, width: max(0, aside.minX - 1 - Self.columnWidth), height: height)
+                planner.frame = NSRect(x: rest, y: top, width: max(0, aside.minX - gap - rest), height: height)
                 aiPanel.frame = aside
             }
         }
+        styleCards()
         aiPanel.subviews.first?.frame = aiPanel.bounds
         let width: CGFloat = 340, shadow = OrganizerStatusDetail.shadow
         let detailHeight = detailBox.height(width: width)
@@ -643,7 +649,7 @@ final class OrganizerScreen: NSView {
         reconnectBox.frame = NSRect(x: min(bounds.width - 8 - OrganizerReconnect.width - margin, pill.midX - OrganizerReconnect.width / 2 - margin),
                                     y: pill.maxY + 10 - margin, width: OrganizerReconnect.width + 2 * shadow, height: reconnectBox.height)
         overlay?.frame = bounds
-        blockEditor?.frame = NSRect(x: 0, y: top, width: bounds.width, height: height)
+        blockEditor?.frame = NSRect(x: 0, y: top, width: bounds.width, height: bounds.height - top)
     }
 
     /// Flex row (TopBar): padding 16, gap 10, window buttons (3 × 12 + 14), «Ir a hoy», ‹ ›, the title, a spacer,
@@ -678,18 +684,23 @@ final class OrganizerScreen: NSView {
         title.frame = NSRect(x: titleLeft, y: (bar - lineHeight) / 2, width: max(0, min(title.textWidth + 2, right - titleLeft)), height: lineHeight)
     }
 
+    /// Rounds the three panels and rings them, resolving the ring for the current theme.
+    private func styleCards() {
+        for card in [column, planner, aiPanel] as [NSView] {
+            card.wantsLayer = true
+            guard let layer = card.layer else { continue }
+            layer.cornerRadius = Self.cardRadius; layer.cornerCurve = .continuous; layer.masksToBounds = true
+            layer.borderWidth = 1; layer.borderColor = Theme.cgColor(Theme.cardRing, for: effectiveAppearance)
+        }
+    }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); styleCards() }
+
     override func draw(_ dirtyRect: NSRect) {
-        Theme.surface.setFill(); bounds.fill()
-        Theme.toolbar.setFill(); NSRect(x: 0, y: 0, width: bounds.width, height: Self.barHeight).fill()
-        Theme.line.setFill(); NSRect(x: 0, y: Self.barHeight, width: bounds.width, height: 1).fill()
+        Theme.canvas.setFill(); bounds.fill()
         if drawsWindowButtons {
             for (index, color) in OrganizerStyle.windowButtons.enumerated() {
                 color.setFill(); NSBezierPath(ovalIn: NSRect(x: 16 + CGFloat(index) * 22, y: 20, width: 12, height: 12)).fill()
             }
-        }
-        let top = Self.barHeight + 1
-        if layoutKind == .aside, !planner.isHidden {
-            Theme.line.setFill(); NSRect(x: aiPanel.frame.minX - 1, y: top, width: 1, height: bounds.height - top).fill()
         }
     }
 
