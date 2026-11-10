@@ -64,6 +64,13 @@ func parserChecks(_ checks: Checks) throws {
                       chatParse(item("o", "reopen", #""taskID":"t-diseno""#))?.rejected.map(\.reason) == ["la tarea no está hecha"]
                         && chatParse(item("x", "complete", #""taskID":"t-hecha""#))?.rejected.map(\.reason) == ["la tarea ya está hecha"]
                         && chatParse(item("x", "deleteTask", #""taskID":"t-hecha""#))?.rejected.map(\.reason) == ["la tarea ya está hecha"])
+    let talk = chatParse(item("v", "createEvent", #""title":"Presentación vulnerabilidades hardware","start":"2026-12-30T10:00:00+01:00","end":"2026-12-30T11:00:00+01:00""#))
+    let overLunch = chatParse(item("v", "createEvent", #""title":"Comida con Marta","start":"2026-11-09T14:00:00+01:00","end":"2026-11-09T15:00:00+01:00""#))
+    try checks.expect("An event is created on any future day, even over another event, never in the past or without hours",
+                      talk?.items.first?.kind == .createEvent && talk?.items.first?.title == "Presentación vulnerabilidades hardware"
+                        && overLunch?.items.count == 1
+                        && chatParse(item("v", "createEvent", #""title":"Examen","start":"2026-11-08T09:00:00+01:00","end":"2026-11-08T10:00:00+01:00""#))?.rejected.map(\.reason) == ["empieza antes de ahora"]
+                        && chatParse(item("v", "createEvent", #""title":"Examen","due":"2026-12-30""#))?.rejected.map(\.reason) == ["campos no válidos para createEvent"])
     try checks.expect("Unknown kinds are rejected", rejected(item("x", "runShell", #""taskID":"t-diseno""#)) == ["tipo de cambio no permitido"])
     try checks.expect("Moving an event is rejected", rejected(item("x", "moveBlock", #""blockID":"e-comida","# + times("16:00", "17:00"))) == ["las propuestas no cambian eventos ni rutinas"])
     try checks.expect("Removing a routine is rejected", rejected(item("x", "deleteOwnBlock", #""blockID":"r-gimnasio""#)) == ["las propuestas no cambian eventos ni rutinas"])

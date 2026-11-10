@@ -27,8 +27,10 @@ public struct PlannerActivity: Equatable {
     public var start: Date
     public var end: Date
     public var apps: [PlannerApp]
-    public init(start: Date, end: Date, apps: [PlannerApp]) {
-        self.start = start; self.end = end; self.apps = apps
+    /// When the distraction happened, painted at its hours inside the stretch.
+    public var distraction: [DateInterval]
+    public init(start: Date, end: Date, apps: [PlannerApp], distraction: [DateInterval] = []) {
+        self.start = start; self.end = end; self.apps = apps; self.distraction = distraction
     }
     public var minutes: Int { Int((end.timeIntervalSince(start) / 60).rounded()) }
     public var distractionMinutes: Int { apps.filter(\.distraction).reduce(0) { $0 + $1.minutes } }

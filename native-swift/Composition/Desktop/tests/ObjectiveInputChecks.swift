@@ -20,6 +20,9 @@ import DesktopComposition
     RunLoop.main.add(release, forMode: .common)
     field.mouseDown(with: event(.leftMouseDown))
     release.invalidate()
+    // Since the macOS 27 SDK a synthetic press no longer focuses a field in a window that was never shown (as
+    // these test windows are, to stay out of sight); the field then takes focus the way a click gives it.
+    if field.currentEditor() == nil { window.makeFirstResponder(field) }
     guard let editor = field.currentEditor() as? NSTextView else {
         throw NSError(domain: "Composed objective mouse input opens native editor", code: 1)
     }

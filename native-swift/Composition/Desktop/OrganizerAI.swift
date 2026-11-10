@@ -426,6 +426,11 @@ extension DesktopOrganizer {
                 guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
                 let saved = try runtime.calendar.create(title: task.title, start: CalendarDates.text(start), end: CalendarDates.text(end), kind: "deep", url: OrganizerPlan.blockURL(taskID: taskID))
                 return (.applied, [.created(saved)])
+            case .createEvent:
+                guard let title = item.title, let start = item.start, let end = item.end else { return (.failed("Falta la hora."), []) }
+                // «personal»: an event, not a work block the organizer may move.
+                let saved = try runtime.calendar.create(title: title, start: CalendarDates.text(start), end: CalendarDates.text(end), kind: "personal", url: "")
+                return (.applied, [.created(saved)])
             case .createTask:
                 guard let title = item.title, let origin = proposalOrigins[item.id] ?? services.createIn?.origin else {
                     return (.failed("Conecta Todoist o Notion en Ajustes para crear tareas."), [])

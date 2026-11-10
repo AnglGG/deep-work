@@ -230,7 +230,8 @@ enum OrganizerPlan {
             let apps = block.apps.map { PlannerApp(name: $0.name, minutes: Int(($0.seconds / 60).rounded()),
                                                    iPhone: $0.device == .iphone, distraction: $0.category == .distraction) }
             // Apps used under half a minute are left out of the list (the most used one always stays).
-            return PlannerActivity(start: block.start, end: block.end, apps: apps.enumerated().filter { $0.offset == 0 || $0.element.minutes > 0 }.map(\.element))
+            return PlannerActivity(start: block.start, end: block.end, apps: apps.enumerated().filter { $0.offset == 0 || $0.element.minutes > 0 }.map(\.element),
+                                   distraction: block.distraction)
         }
     }
 

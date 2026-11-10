@@ -18,16 +18,11 @@ func seedLatency(_ directory: URL, count: Int) throws {
     try JSONSerialization.data(withJSONObject: state).write(to: directory.appendingPathComponent("state.json"))
 }
 
-// App-local events exercise NSButton's tracking/action path without injecting global input.
+// An app-local click through the button's own highlight/action path, without injecting global input.
+// (Since the macOS 27 SDK a synthetic mouse-down/up pair no longer reliably runs NSButton's tracking loop.)
 func clickLocally(_ button: NSButton) {
-    guard button.isEnabled, !button.isHiddenOrHasHiddenAncestor, let window = button.window else { return }
-    let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-    func event(_ type: NSEvent.EventType) -> NSEvent {
-        NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-    }
-    NSApp.postEvent(event(.leftMouseUp), atStart: true)
-    button.mouseDown(with: event(.leftMouseDown))
+    guard button.isEnabled, !button.isHiddenOrHasHiddenAncestor, button.window != nil else { return }
+    button.performClick(nil)
 }
 
 func rasterLatency(_ view: NSView) throws -> (layout: Double, paint: Double) {

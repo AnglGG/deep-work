@@ -106,6 +106,13 @@ func listChecks(_ checks: Checks) throws {
     let briefs = (edits?.items ?? []).map(list.wording!.brief)
     try checks.expect("a rename shows the new name and a move that changes length shows both spans",
                       briefs == ["✎ → «Pagar la luz»", "→ 9:00–10:30 → 11:00–13:00"], "\(briefs) \(edits?.rejected ?? [])")
+    let event = ProposalParser.parse("```json\n{\"items\":[" + #"{"id":"v","kind":"createEvent","title":"Presentación","start":"2026-12-30T10:00:00+01:00","end":"2026-12-30T11:00:00+01:00","summary":"Apuntar","destination":"Google"}"#
+        + "]}\n```", context: list.wording!.context).proposal?.items ?? []
+    let eventBrief = event.map(list.wording!.brief).first ?? "", eventLine = list.wording!.destination(event)
+    try checks.expect("a new event shows its day and hours and says it is created in the calendar",
+                      eventBrief.hasPrefix("＋ evento ") && eventBrief.contains("10:00–11:00")
+                        && eventLine == "Google «Deep Work»: se crea el evento «Presentación». Puedes deshacerlo justo después.",
+                      eventBrief + " | " + eventLine)
     let destination = list.wording!.destination(list.saveBatch)
     try checks.expect("one line says what is written in each calendar and origin and what does not change",
                       destination == "Google «Budgy»: 1 movido. Google «Deep Work»: 3 bloques nuevos. Notion: 2 subtareas nuevas en «Práctica 4». "

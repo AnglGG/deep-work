@@ -13,6 +13,8 @@ public struct ProposalItem: Equatable, Sendable {
         case reopen
         /// A task out of its origin, only when Ángel asks: Notion's trash; Todoist deletes it («Deshacer» recreates it).
         case deleteTask
+        /// A new event with a date (a presentation, an exam) that Ángel asks to note down; it may fall on any future day.
+        case createEvent
     }
     public enum Label: String, Sendable { case someday = "algun-dia", waiting = "esperando" }
     public struct Part: Equatable, Sendable { public let title: String, minutes: Int }
@@ -180,7 +182,8 @@ public enum ProposalParser {
             interval(block.start, block.end).map { ($0.0, $0.1, releasers[block.id]) }
         }
         return items.filter { item in
-            guard let start = item.start, let end = item.end else { return true }
+            // An event Ángel asks for is his commitment: it may overlap whatever else is planned.
+            guard item.kind != .createEvent, let start = item.start, let end = item.end else { return true }
             guard let hit = occupied.firstIndex(where: { slot in
                 guard start < slot.end && end > slot.start else { return false }
                 guard let holder = slot.holder else { return true }
@@ -206,7 +209,7 @@ public enum ProposalParser {
         .deleteOwnBlock: ["blockID"], .setDue: ["taskID", "due"], .setLabel: ["taskID", "label"],
         .split: ["taskID", "into"], .complete: ["taskID"], .createTask: ["title"],
         .rename: ["taskID", "title"], .setEstimate: ["taskID", "minutes"], .reopen: ["taskID"],
-        .deleteTask: ["taskID"]]
+        .deleteTask: ["taskID"], .createEvent: ["title", "start", "end"]]
     /// A block names its task, or has its own title when it has none.
     static let optional: [ProposalItem.Kind: Set<String>] = [.moveBlock: ["taskID"], .deleteOwnBlock: ["taskID"],
                                                              .createBlock: ["taskID", "title"], .createTask: ["due", "minutes"]]
@@ -310,11 +313,11 @@ public enum ProposalParser {
             throw Invalid(reason: item.kind == .reopen ? "la tarea no está hecha" : "la tarea ya está hecha")
         }
         // A new or moved block never starts in the past: «¿qué hago ahora?» cannot offer a slot already gone.
-        if [.createBlock, .moveBlock].contains(item.kind), let start = item.start, start < context.now.addingTimeInterval(-60) {
+        if [.createBlock, .moveBlock, .createEvent].contains(item.kind), let start = item.start, start < context.now.addingTimeInterval(-60) {
             throw Invalid(reason: "empieza antes de ahora")
         }
         // Outside the coverage the events and routines that could overlap are unknown.
-        if let start = item.start, let end = item.end,
+        if item.kind != .createEvent, let start = item.start, let end = item.end,
            !context.coverage.contains(where: { $0.start <= start && end <= $0.end }) {
             throw Invalid(reason: context.flow == .inbox ? "no cabe en un hueco libre recibido"
                           : "fuera del día que cubre el contexto")

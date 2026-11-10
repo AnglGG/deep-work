@@ -28,6 +28,8 @@ public struct ActivityBlock: Equatable, Sendable {
     public var start: Date
     public var end: Date
     public var apps: [App]
+    /// When the distraction happened inside the stretch (pauses under two minutes joined), to paint it at its hours.
+    public var distraction: [DateInterval] = []
 }
 
 /// What the day really was, app by app, on the Mac and the iPhone, whatever was planned.
@@ -87,6 +89,13 @@ public enum ActivityTimeline {
             if let index = used[used.count - 1].firstIndex(where: { $0.name == app.name && $0.device == app.device }) {
                 used[used.count - 1][index].seconds += app.seconds
             } else { used[used.count - 1].append(app) }
+            if segment.category == .distraction {
+                var spans = blocks[blocks.count - 1].distraction
+                if let last = spans.last, segment.start.timeIntervalSince(last.end) <= 120 {
+                    spans[spans.count - 1] = DateInterval(start: last.start, end: max(last.end, segment.end))
+                } else { spans.append(DateInterval(start: segment.start, end: segment.end)) }
+                blocks[blocks.count - 1].distraction = spans
+            }
         }
         return zip(blocks, used).compactMap { block, apps in
             guard block.end.timeIntervalSince(block.start) >= minimum else { return nil }

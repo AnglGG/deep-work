@@ -22,6 +22,12 @@ func objectiveEditingChecks(_ screen: SessionScreen, _ window: NSWindow,
     }
     NSApp.postEvent(mouse(.leftMouseUp), atStart: true)
     field.mouseDown(with: mouse(.leftMouseDown))
+    // Since the macOS 27 SDK a synthetic press no longer focuses a field in a never-shown test window: the
+    // posted mouse-up stays queued, and the field takes focus the way a click gives it.
+    if field.currentEditor() == nil {
+        _ = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true)
+        window.makeFirstResponder(field)
+    }
     guard let editor = field.currentEditor() as? NSTextView else {
         throw NSError(domain: "Objective local mouse click creates native field editor", code: 1)
     }

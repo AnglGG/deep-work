@@ -43,12 +43,13 @@ func activityChecks(_ root:URL,_ checks:Checks)throws{
     // Ángel's real 10/11 (stretches of use as the organizer builds them), in his usual window (~1000 pt):
     // 3 days with the slim strip, and the day view with the full one.
     func app(_ name:String,_ minutes:Int,_ distraction:Bool=false)->PlannerApp{PlannerApp(name:name,minutes:minutes,distraction:distraction)}
-    let real=[PlannerActivity(start:at(9+40/60),end:at(10+4/60),apps:[app("Zen",17),app("T3 Code",7)]),
-              PlannerActivity(start:at(13+4/60),end:at(13+52/60),apps:[app("T3 Code",29),app("WhatsApp",4,true),app("Zen",4),app("Deep Work",3)]),
-              PlannerActivity(start:at(14+13/60),end:at(14+47/60),apps:[app("T3 Code",26),app("WhatsApp",4,true),app("Deep Work",2)]),
-              PlannerActivity(start:at(15+45/60),end:at(16+22/60),apps:[app("T3 Code",26),app("WhatsApp",8,true),app("Deep Work",2)]),
-              // A name too long for the strip, and a 10-minute stretch (shorter than a line of text).
-              PlannerActivity(start:at(17),end:at(17.4),apps:[app("Visual Studio Code Insiders",24)]),
+    // Ángel's real 10/11 with the iPhone (TikTok) inside the Mac's work, as the organizer builds them.
+    func span(_ from:Double,_ to:Double)->DateInterval{DateInterval(start:at(from),end:at(to))}
+    let real=[PlannerActivity(start:at(8.6),end:at(10.7),apps:[app("TikTok",47,true),app("Zen",17),app("T3 Code",7)],distraction:[span(9.55,9.7),span(10.02,10.67)]),
+              PlannerActivity(start:at(12),end:at(12.23),apps:[app("TikTok",14,true)],distraction:[span(12,12.23)]),
+              PlannerActivity(start:at(12.8),end:at(15.1),apps:[app("T3 Code",80),app("TikTok",31,true),app("WhatsApp",8,true),app("Zen",4)],distraction:[span(12.83,13),span(13.7,13.75),span(14.03,14.22),span(14.77,14.95)]),
+              PlannerActivity(start:at(15.3),end:at(16.4),apps:[app("T3 Code",40),app("TikTok",17,true),app("WhatsApp",8,true)],distraction:[span(15.5,15.55),span(15.97,16.12)]),
+              PlannerActivity(start:at(17.2),end:at(17.7),apps:[app("Visual Studio Code Insiders",24)]),
               PlannerActivity(start:at(18.5),end:at(18+40/60),apps:[app("T3 Code",10)])]
     try checks.check("A 10-minute stretch is drawn tall enough for its name",
         { var shown=state(.day);shown.activity=real;return PlannerGeometry(state:shown,width:1000).activityRects(real).allSatisfy{$0.rect.height>=18} }())

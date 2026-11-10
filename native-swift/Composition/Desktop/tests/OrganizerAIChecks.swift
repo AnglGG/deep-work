@@ -140,6 +140,22 @@ import TasksUI
     composer.proposals.onUndo()
     _ = spin { composer.proposals.saving == .editing }
 
+    // «Apúntame la presentación del 30»: an event on a day far beyond the context, created in Google and undone.
+    let far = Calendar.current.date(byAdding: .day, value: 40, to: tomorrow)!
+    func farAt(_ hour: Int) -> String { iso.string(from: Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: far)!) }
+    ai.answer("""
+    {"message": "Te la apunto.", "items": [{"id": "v1", "kind": "createEvent", "title": "Presentación vulnerabilidades", "start": "\(farAt(10))", "end": "\(farAt(11))", "summary": "Presentación el día 30", "destination": "Google Calendar"}]}
+    """)
+    composer.send("Apunta la presentación del trabajo")
+    _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.first?.id == "v1" }
+    composer.proposals.save()
+    func talk() -> CalendarEvent? { fixture.service.events.first { $0.title == "Presentación vulnerabilidades" } }
+    try check("«Aplicar» on a new event creates it in Google at its day and hours, without a task link",
+              spin { saved() != nil } && saved() == ["v1": .applied] && talk().map { CalendarDates.parse($0.start) == iso.date(from: farAt(10))
+                && CalendarDates.parse($0.end) == iso.date(from: farAt(11)) && OrganizerPlan.taskID(url: $0.url) == nil } == true)
+    composer.proposals.onUndo()
+    try check("«Deshacer» removes the new event", spin { composer.proposals.saving == .editing && talk() == nil })
+
     let turnsBefore = ai.turns.count
     screen.planner.onReplan()
     _ = spin { composer.flow == .replan && composer.phase == .idle && composer.proposals.proposal != nil }

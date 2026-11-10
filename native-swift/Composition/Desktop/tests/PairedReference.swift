@@ -15,11 +15,14 @@ import SoundDomain
         start: CalendarDates.text(Date(timeIntervalSince1970: clock.now / 1000 - 900)),
         end: CalendarDates.text(Date(timeIntervalSince1970: clock.now / 1000 + 5400)))
     let day = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: clock.now/1000))
-    service.events = [first] + [9, 11].map { hour in
-        CalendarEvent(eventID: "morning-\(hour)", calendarID: "work", title: hour == 9 ? "Diseñar la entrega" : "Revisión del proyecto",
-            start: CalendarDates.text(day.addingTimeInterval(Double(hour)*3600)),
-            end: CalendarDates.text(day.addingTimeInterval(Double(hour)*3600+2700)))
+    // Typed step by step: the Swift 6.4 type checker gives up on the one-expression form.
+    let mornings: [CalendarEvent] = [9, 11].map { (hour: Int) -> CalendarEvent in
+        let start: Date = day.addingTimeInterval(TimeInterval(hour * 3600))
+        let title: String = hour == 9 ? "Diseñar la entrega" : "Revisión del proyecto"
+        return CalendarEvent(eventID: "morning-\(hour)", calendarID: "work", title: title,
+            start: CalendarDates.text(start), end: CalendarDates.text(start.addingTimeInterval(2700)))
     }
+    service.events = [first] + mornings
     try runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
     service.onChange(.storeChanged)
     let records = try JSONSerialization.jsonObject(with: JSONEncoder().encode(runtime.sessions.records()))

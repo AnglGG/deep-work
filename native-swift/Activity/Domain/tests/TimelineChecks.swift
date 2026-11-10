@@ -29,6 +29,8 @@ func timelineChecks(_ checks:Checks)throws{
         blocks.count==2 && Int(minutes(blocks[0].end.timeIntervalSince(blocks[0].start)))==50
         && blocks[0].apps.map{"\($0.name)|\(Int(minutes($0.seconds)))|\($0.device.rawValue)"}==["t3code|40|mac","TikTok|8|iphone","zen|2|mac"]
         && blocks[1].apps.map(\.name)==["zen"])
+    try checks.check("A stretch keeps when its distraction happened",
+        blocks[0].distraction.map{"\(Int(minutes($0.start.timeIntervalSince(at(0)))))-\(Int(minutes($0.end.timeIntervalSince(at(0)))))"}==["22-30"] && blocks[1].distraction.isEmpty)
     try checks.check("WhatsApp is a distraction by default",
         ActivityTimeline.segments([mac("net.whatsapp.WhatsApp",0,5)],in:day).first?.category == .distraction)
 }

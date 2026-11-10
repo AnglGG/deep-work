@@ -659,13 +659,18 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         for (entry, rect) in rects where rect.intersects(dirtyRect) {
             let radius = min(6, rect.height / 2)
             palette.activityWork.setFill(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            let share = entry.minutes > 0 ? min(1, CGFloat(entry.distractionMinutes) / CGFloat(entry.minutes)) : 0
+            // The distraction painted at its own hours: a warm band across the bar and on its edge.
+            let column = geometry.days.indices.first { geometry.activityX($0) == rect.minX } ?? 0
+            let bands = entry.distraction.compactMap { span -> NSRect? in
+                let top = max(rect.minY, geometry.y(max(span.start, entry.start), day: column))
+                let bottom = min(rect.maxY, geometry.y(min(span.end, entry.end), day: column))
+                return bottom > top ? NSRect(x: rect.minX, y: top, width: rect.width, height: max(bottom - top, 2)) : nil
+            }
+            NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+            palette.distraction.withAlphaComponent(0.22).setFill(); bands.forEach { $0.fill() }
             let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
-            NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: edge, xRadius: 1.5, yRadius: 1.5).addClip()
             palette.foreground.withAlphaComponent(0.55).setFill(); edge.fill()
-            // The warm share stays visible (at least 6 pt) however little the distraction was.
-            if share > 0 { let warm = min(edge.height, max(6, edge.height * share))
-                palette.distraction.setFill(); NSRect(x: edge.minX, y: edge.maxY - warm, width: 3, height: warm).fill() }
+            palette.distraction.setFill(); bands.forEach { NSRect(x: edge.minX, y: $0.minY, width: 3, height: $0.height).fill() }
             NSGraphicsContext.restoreGraphicsState()
             guard rect.height >= 17, let main = entry.apps.first else { continue }
             let inner = NSRect(x: rect.minX + 9, y: rect.minY + 2, width: rect.width - 13, height: rect.height - 4)
@@ -685,7 +690,12 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             title.addAttribute(.paragraphStyle, value: tail, range: NSRange(location: 0, length: title.length))
             title.draw(with: NSRect(x: inner.minX, y: inner.minY, width: inner.width, height: PlannerText.titleLine), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
             if rect.height >= 51, entry.distractionMinutes > 0 {
-                ("⚠ " + PlannerText.duration(entry.distractionMinutes) as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine * 2), withAttributes: warn)
+                // One distraction app is named; several are counted (the help tag lists them).
+                let apps = entry.apps.filter(\.distraction)
+                let total = "⚠ " + PlannerText.duration(entry.distractionMinutes)
+                let full = apps.count == 1 ? "⚠ " + apps[0].name + " " + PlannerText.duration(apps[0].minutes) : total + " · \(apps.count) apps"
+                // The slim strip keeps just the minutes when the name does not fit.
+                (((full as NSString).size(withAttributes: warn).width <= inner.width ? full : total) as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine * 2), withAttributes: warn)
             }
             NSGraphicsContext.restoreGraphicsState()
         }

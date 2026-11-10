@@ -160,6 +160,10 @@ struct ProposalWording {
                 let title = item.taskID == nil ? item.title.map { " «" + $0 + "» sin tarea" } ?? "" : ""
                 result.append(google(places.newBlocks, "crea un bloque" + title + " " + dated(start, end)))
             }
+        case .createEvent:
+            if let start = item.start, let end = item.end {
+                result.append(google(places.newBlocks, "crea el evento «" + (item.title ?? "") + "» " + dated(start, end)))
+            }
         case .createTask:
             let when = item.due.map { ", día " + day(text: $0) } ?? ""
             let estimate = item.minutes.map { ", \($0) min" } ?? ""
@@ -309,6 +313,9 @@ extension ProposalWording {
         case .split: return "÷ \(item.into.count) partes"
         case .complete: return "✓ hecha"
         case .createTask: return "＋ tarea nueva"
+        case .createEvent:
+            guard let start = item.start, let end = item.end else { return "＋ evento" }
+            return "＋ evento " + when(start, end)
         case .rename: return "✎ → «" + (item.title ?? "") + "»"
         case .setEstimate: return "≈ " + Self.duration(item.minutes ?? 0)
         case .reopen: return "↺ reabrir"
@@ -342,7 +349,7 @@ extension ProposalWording {
         case .setLabel: return "necesita pasar " + name + " a " + (other.label == .waiting ? "Esperando" : "Algún día")
         case .split: return "necesita dividir " + name
         case .complete: return "necesita marcar " + name + " como hecha"
-        case .createTask: return "necesita crear " + name
+        case .createTask, .createEvent: return "necesita crear " + name
         case .rename: return "necesita renombrar " + name
         case .setEstimate: return "necesita estimar " + name
         case .reopen: return "necesita reabrir " + name
@@ -353,7 +360,7 @@ extension ProposalWording {
     /// One sentence per place: what is written in each Google calendar and origin, what does not change, and that
     /// it can be undone. Built from the same facts as `targets`, for the changes that would be sent.
     func destination(_ items: [ProposalItem]) -> String {
-        struct Calendar { var created = 0, linked = 0, moved = 0, removed: [String] = [] }
+        struct Calendar { var created = 0, linked = 0, moved = 0, removed: [String] = [], events: [String] = [] }
         var calendars: [String: Calendar] = [:], origins: [String: [String]] = [:], involved: [String] = []
         func involve(_ source: String) { if !involved.contains(source) { involved.append(source) } }
         func name(_ value: ProposalCalendar?) -> String { value.map { "Google «" + $0.name + "»" } ?? "Google Calendar" }
@@ -404,6 +411,8 @@ extension ProposalWording {
                         : "«" + task.title + "» se borra; «Deshacer» la vuelve a crear sin comentarios")
                 }
                 onlyDates = false
+            case .createEvent:
+                calendars[name(places.newBlocks), default: Calendar()].events.append(item.title ?? ""); onlyDates = false
             case .createTask:
                 involve(item.destination)
                 origins[item.destination, default: []].append("se crea «" + (item.title ?? "") + "»"); onlyDates = false
@@ -423,6 +432,8 @@ extension ProposalWording {
                     parts.append(plural(value.created, "bloque nuevo", "bloques nuevos")
                         + (value.linked == value.created ? (value.created == 1 ? ", enlazado a su tarea" : ", cada uno enlazado a su tarea") : ""))
                 }
+                if value.events.count == 1 { parts.append("se crea el evento «" + value.events[0] + "»") }
+                else if value.events.count > 1 { parts.append("se crean \(value.events.count) eventos") }
                 if value.moved > 0 { parts.append(plural(value.moved, "movido", "movidos")) }
                 if value.removed.count == 1 { parts.append("se quita el bloque de «" + value.removed[0] + "»") }
                 else if value.removed.count > 1 { parts.append("se quitan \(value.removed.count) bloques") }
