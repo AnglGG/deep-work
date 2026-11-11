@@ -581,7 +581,8 @@ struct OrganizerState: Codable, Equatable {
     func replanActiveSession(from event: CalendarEvent, to fields: CalendarEvent) -> (() -> Void)? {
         guard let active = runtime.sessions.snapshot().active, let raw = active.calendarSync?.values["plannedEvent"],
               let data = try? JSONEncoder().encode(raw), let plan = try? JSONDecoder().decode(CalendarEvent.self, from: data),
-              plan.planKey == event.planKey else { return nil }
+              // Same match as the drawing (OrganizerPlan.sessions): the plan's calendar key may differ from Google's.
+              plan.planKey == event.planKey || plan.eventID == event.eventID else { return nil }
         var moved = plan; moved.start = fields.start; moved.end = fields.end
         do { try runtime.calendar.associate(sessionID: active.id, with: moved, expectedPlanKey: plan.planKey) }
         catch { shell?.notify(error.localizedDescription); return nil }

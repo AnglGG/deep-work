@@ -84,6 +84,9 @@ import TasksDomain
         return (try? JSONDecoder().decode(CalendarEvent.self, from: data))?.end
     }
     func drawnEnd() -> Date? { OrganizerPlan.items(organizer.reading, now: fixture.at(16, 5)).first { $0.id == planned.eventID }?.end }
+    // As in the app: the session keeps the event under another calendar key; the block still matches it by event id.
+    var stored = planned; stored.externalID = planned.eventID + "@google.com"
+    try fixture.runtime.calendar.associate(sessionID: fromPlanned!.id, with: stored, expectedPlanKey: planned.planKey)
     planner.onChangeBlock(planned.eventID, fixture.at(16), fixture.at(17, 15))
     try check("Resizing the running session's block moves its plan, so it stays at the new end",
               plannedEnd() == CalendarDates.text(fixture.at(17, 15)) && drawnEnd() == fixture.at(17, 15)
