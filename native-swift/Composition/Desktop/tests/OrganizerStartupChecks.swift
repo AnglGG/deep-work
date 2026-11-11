@@ -42,6 +42,12 @@ import CalendarDomain
     let item = OrganizerPlan.items(reading, now: fixture.at(10)).first { $0.kind == .session }
     try check("An active session counts only its worked segments; iPhone use during a pause is not its own",
         item.map { $0.realMinutes == 40 && $0.iPhoneMinutes == 0 } ?? false)
+    // Paused at 10:00 and still paused at 10:30: the drawn session stops where the work stopped.
+    try fixture.runtime.commands.pause(); setClock(fixture.at(10, 30))
+    let paused = OrganizerPlan.items(fixture.organizer.read(DateInterval(start: fixture.today, duration: 86400)), now: fixture.at(10, 30))
+        .first { $0.kind == .session }
+    try check("A paused session's span ends at its last worked moment, not now",
+        paused.map { $0.end == fixture.at(10) && $0.realMinutes == 40 } ?? false)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
 
     // Work registered afterwards is the hours Ángel declared: no phone use or distraction guessed into it.

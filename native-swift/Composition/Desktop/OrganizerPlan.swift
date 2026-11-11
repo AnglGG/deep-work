@@ -69,7 +69,9 @@ enum OrganizerPlan {
         reading.records.compactMap { record in
             guard let start = CalendarDates.parse(record.startedAt) else { return nil }
             let running = record.endedAt == nil && ["running", "paused"].contains(record.phase)
-            let end = running ? now : (record.endedAt ?? record.checkpointAt).flatMap(CalendarDates.parse) ?? start
+            var end = running ? now : (record.endedAt ?? record.checkpointAt).flatMap(CalendarDates.parse) ?? start
+            // A paused session stops where its work stopped; the pause is not drawn as session time.
+            if running, record.phase == "paused", let last = worked(record, start: start, end: now, now: now).map(\.end).max() { end = min(last, now) }
             guard end > start else { return nil }
             let worked = worked(record, start: start, end: end, now: now)
             var blockID: String?, plan: DateInterval?
