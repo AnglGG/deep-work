@@ -1,4 +1,5 @@
 """Stable check/verify entry and runtime shared by isolated group workers."""
+import hashlib
 import json
 import plistlib
 from pathlib import Path
@@ -6,9 +7,9 @@ import shutil
 import struct
 import subprocess
 import sys
-import uuid
 import wave
 from groups import GROUPS, SERIAL_GROUPS, VISUAL_GROUPS
+import bundles
 
 PROJECT = Path(__file__).resolve().parents[1]
 WORKTREE = PROJECT
@@ -57,12 +58,19 @@ def validate_report(path, group, theme=None):
     return len(data['checks'])
 
 
+def verification_bundle_id(group):
+    # Stable per checkout and group (one preferences domain, emptied around each use), distinct across worktrees.
+    return 'local.angel.deepwork.verify.' + hashlib.sha256(str(WORKTREE.resolve()).encode()).hexdigest()[:12] + '.' + group
+
+
 def isolated_bundle(root, group, source):
-    app = root / 'Deep Work.app'
+    # One fixed bundle per group (bundles.py): replaced on each use, unregistered and removed when the group ends.
+    app = bundles.bundle_path(group, 'Deep Work.app')
     shutil.copytree(source, app)
     info_path = app / 'Contents/Info.plist'
     info = plistlib.loads(info_path.read_bytes())
-    info['CFBundleIdentifier'] = 'local.angel.deepwork.verify.' + uuid.uuid4().hex + '.' + group
+    info['CFBundleIdentifier'] = verification_bundle_id(group)
+    bundles.forget_preferences(info['CFBundleIdentifier'])
     # AppKit can bring a regular bundle forward before didFinishLaunching sets .prohibited.
     info['LSBackgroundOnly'] = True
     info_path.write_bytes(plistlib.dumps(info))

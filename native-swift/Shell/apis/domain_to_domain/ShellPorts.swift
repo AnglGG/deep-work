@@ -12,6 +12,9 @@ public enum ShellAction: Equatable {
 public struct ShellContent {
     public let view: NSView
     public let refresh: () -> Void
+    /// The pulse's «time passed» render (every second on screen, every 15 s otherwise). Content that only shows
+    /// minutes skips the seconds here; `refresh` stays a full render for real changes. Defaults to `refresh`.
+    public let tick: () -> Void
     public let appearance: (Bool) -> Void
     public let focusPrimary: () -> Void
     public let pulse: () -> Void
@@ -19,8 +22,8 @@ public struct ShellContent {
     public let command: (ShellAction) -> Bool
     public init(view: NSView, refresh: @escaping () -> Void = {},
                 appearance: @escaping (Bool) -> Void = { _ in }, focusPrimary: @escaping () -> Void = {}, command: @escaping (ShellAction) -> Bool = { _ in false }, pulse: @escaping () -> Void = {},
-                needsPulse: @escaping () -> Bool = { false }) {
-        self.view = view; self.refresh = refresh; self.appearance = appearance; self.focusPrimary = focusPrimary; self.command = command
+                needsPulse: @escaping () -> Bool = { false }, tick: (() -> Void)? = nil) {
+        self.view = view; self.refresh = refresh; self.tick = tick ?? refresh; self.appearance = appearance; self.focusPrimary = focusPrimary; self.command = command
         self.pulse = pulse; self.needsPulse = needsPulse
     }
 }

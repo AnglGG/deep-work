@@ -8,6 +8,7 @@ import time
 from groups import GROUPS, SERIAL_GROUPS
 from scenarios import scenario_path
 from swift_contracts import TEST_GROUPS
+import bundles
 import runner as runtime
 
 def run_group(group, root, source):
@@ -76,6 +77,10 @@ def verify_group(group, root, source):
     except Exception as error:
         result['error'] = str(error)
     finally:
+        # The group's test bundles are not evidence: unregister and remove them (bundles.py), pass or fail.
+        bundles.discard(bundles.APPS / group)
+        if group not in TEST_GROUPS and group not in ('unit', 'native-policy', 'native-audio'):
+            bundles.forget_preferences(runtime.verification_bundle_id(group))
         result['elapsedSeconds'] = time.perf_counter() - started
         (root / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(f"{group}: {'OK' if result['passed'] else 'FALLO'} ({result['checks']} checks, {result['elapsedSeconds']:.2f} s); {root}", flush=True)

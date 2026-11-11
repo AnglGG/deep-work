@@ -38,7 +38,7 @@ extension ShellHost {
             let render = renderingAllowed && clock.now - lastRender >= interval
             refresh(render: render)
             if render {
-                content(destination).refresh(); lastRender = clock.now
+                content(destination).tick(); lastRender = clock.now
             }
         } catch { failed(error) }
     }

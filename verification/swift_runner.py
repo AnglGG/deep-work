@@ -11,7 +11,8 @@ def run_swift_session(project, root, log):
     sys.path.insert(0, str(project / 'scripts'))
     from swift_targets import build
     sys.path.insert(0, str(project / 'scripts/tests'))
-    app = root / 'NativeSession.app'
+    from bundles import bundle_path
+    app = bundle_path('swift-session', 'NativeSession.app')
     contents = app / 'Contents'
     built = build(project, root / 'modules', log)
     (contents / 'MacOS').mkdir(parents=True)
