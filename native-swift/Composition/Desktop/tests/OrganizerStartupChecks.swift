@@ -49,6 +49,10 @@ import CalendarDomain
     try check("A paused session's span ends at its last worked moment, not now",
         paused.map { $0.end == fixture.at(10) && $0.realMinutes == 40 } ?? false)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+    let finished = OrganizerPlan.items(fixture.organizer.read(DateInterval(start: fixture.today, duration: 86400)), now: fixture.at(10, 30))
+        .first { $0.kind == .session }
+    try check("A session finished after a pause ends at its last worked moment, not when it was finished",
+        finished.map { $0.end == fixture.at(10) && $0.realMinutes == 40 } ?? false)
 
     // Work registered afterwards is the hours Ángel declared: no phone use or distraction guessed into it.
     let manual = try OrganizerFixture(root.appendingPathComponent("manual"), usage: [UsageInterval(device: .iphone, bundleID: "com.burbn.instagram",
