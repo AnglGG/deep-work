@@ -70,4 +70,23 @@ import CalendarDomain
         .sorted { $0.start < $1.start }
     try check("Noted work skips the distraction of the stretch", gaps == [DateInterval(start: used.at(9, 50), end: used.at(10)),
         DateInterval(start: used.at(10, 10), end: used.at(10, 20)), DateInterval(start: used.at(10, 30), end: used.at(10, 40))])
+
+    // Real usage ends mid-millisecond: the gap must still be written (its stamps keep whole milliseconds).
+    let fine = try OrganizerFixture(root.appendingPathComponent("fine"), usage: [
+        UsageInterval(device: .iphone, bundleID: "com.zhiliaoapp.musically", appName: "TikTok",
+            start: probe.at(13, 22).addingTimeInterval(12.3456789), end: probe.at(13, 37).addingTimeInterval(41.9876543))])
+    try check("Fine fixture starts", try fine.start())
+    fine.clock.now = fine.at(14, 30).timeIntervalSince1970 * 1000 + 0.4; fine.organizer.render()
+    fine.organizer.screen.planner.onLog(fine.at(13, 10).addingTimeInterval(0.7654321), fine.at(14, 0).addingTimeInterval(33.3333333), "Guion", .work)
+    func fineManual() -> [SessionRecord] { fine.runtime.sessions.records().filter { $0.source == "manual" } }
+    try check("Gaps bounded by real (sub-millisecond) times are noted", fineManual().count == 2)
+    // Work that ended mid-second: the next gap starts after it, never a fraction inside it.
+    _ = try fine.runtime.history.register(ManualWork(id: UUID().uuidString, start: CalendarDates.text(fine.at(12)),
+        end: CalendarDates.text(fine.at(12, 20).addingTimeInterval(41.987)), kind: "deep", objective: "Antes", elapsedMs: 1_241_987))
+    fine.organizer.render()
+    fine.organizer.screen.planner.onLog(fine.at(12, 10), fine.at(12, 40), "Después", .work)
+    let after = fineManual().first { $0.objective == "Después" }
+    try check("A gap after work ending mid-second starts on the next whole second",
+        after.flatMap { CalendarDates.parse($0.startedAt) } == fine.at(12, 20).addingTimeInterval(42)
+            && after?.endedAt.flatMap { CalendarDates.parse($0) } == fine.at(12, 40))
 }

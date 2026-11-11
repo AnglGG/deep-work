@@ -36,7 +36,13 @@ extension DesktopOrganizer {
     }
 
     func logWork(_ title: String, start: Date, end: Date) {
-        let parts = freeParts(start, min(end, now()))
+        // Whole seconds, inside each gap (start up, end down): the stored stamps keep milliseconds and the declared
+        // minutes must fit the stored span exactly, and never reach into the session or distraction around it.
+        func second(_ date: Date, _ rule: FloatingPointRoundingRule) -> Date { Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(rule)) }
+        let parts = freeParts(start, min(end, now())).compactMap { part -> DateInterval? in
+            let a = second(part.start, .up), b = second(part.end, .down)
+            return b.timeIntervalSince(a) >= 60 ? DateInterval(start: a, end: b) : nil
+        }
         guard !parts.isEmpty else { shell?.notify("Ese tramo ya está en una sesión o fue distracción."); return }
         var receipts: [HistoryReceipt] = []
         do {
