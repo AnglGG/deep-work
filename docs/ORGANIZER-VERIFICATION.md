@@ -278,11 +278,18 @@ tabla):
 | Flujo | Se envía |
 |---|---|
 | Organizar mañana / Replanificar | Tareas (también las atrasadas), bloques, eventos y rutinas del día; profundo real por franja horaria de las últimas 3 semanas (totales, sin apps) |
-| Cierre (se genera al abrir el aviso, no antes) | Tareas pendientes de hoy y atrasadas; tareas cerradas hoy con su hora; bloques y lo real de hoy; intervalos de uso de apps del Mac y del iPhone de hoy (app, inicio, fin); hilos de T3 Code de ayer y hoy (título, proyecto, cuándo escribió y sus últimos mensajes). «Hoy» dura hasta las 5:00 |
+| Cierre (se genera al abrir el aviso, no antes) | Tareas pendientes de hoy y atrasadas; tareas cerradas hoy con su hora; bloques y lo real de hoy, con lo ya apuntado (ids de «Tareas hechas» y líneas de «Trabajo hecho»); intervalos de uso de apps del Mac y del iPhone de hoy (app, inicio, fin); hilos de T3 Code de ayer y hoy (título, proyecto, cuándo escribió y sus últimos mensajes). «Hoy» dura hasta las 5:00 |
 | Bandeja | Tareas de la bandeja (título, proyecto, origen, veces aplazada) y huecos libres de la semana |
 | Repaso | Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria |
 | Pregunta al historial | Lo anterior, solo del periodo preguntado |
-| Chat libre del panel de Claude | Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas (título, proyecto, origen, hora de cierre; las últimas primero); bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas; memorias de organización (instrucciones del Organizador y ACTIVE.md de cada ámbito, 20 000 caracteres como máximo cada una, desde el principio) hilos de T3 Code de ayer y hoy (solo lo que escribió Ángel, leído sin escribir de `~/.t3/userdata/statev2.sqlite`; 25 hilos, 6 mensajes de 280 caracteres como máximo; «hoy» dura hasta las 5:00) y resúmenes de reuniones de las últimas 2 semanas (base de Notion `assistant.meetings`, 10 como máximo, 6 000 caracteres cada uno; solo lectura, caché de 15 min). Lo que no se pudo leer llega como nota «Sin leer». Claude empieza con «Mirado: …» (se muestra como «Ha mirado …») y solo cambia algo mediante la lista que Ángel aplica |
+| Chat libre del panel de Claude | Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas (título, proyecto, origen, hora de cierre; las últimas primero); bloques con lo real y lo ya apuntado, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas; memorias de organización (instrucciones del Organizador y ACTIVE.md de cada ámbito, 20 000 caracteres como máximo cada una, desde el principio) hilos de T3 Code de ayer y hoy (lo que escribió Ángel y el principio de la última respuesta del agente, 400 caracteres en una línea, leído sin escribir de `~/.t3/userdata/statev2.sqlite`; 25 hilos, 6 mensajes de 280 caracteres como máximo; «hoy» dura hasta las 5:00) y resúmenes de reuniones de las últimas 2 semanas (base de Notion `assistant.meetings`, 10 como máximo, 6 000 caracteres cada uno; solo lectura, caché de 15 min). Lo que no se pudo leer llega como nota «Sin leer». Claude empieza con «Mirado: …» (se muestra como «Ha mirado …») y solo cambia algo mediante la lista que Ángel aplica |
+
+### Apuntar lo hecho en bloques pasados
+Desde el chat o el Cierre, Claude puede proponer `noteDone` (una tarea, pendiente o hecha, en
+«Tareas hechas» del bloque) y `noteWork` (una línea de lo que muestran los hilos de T3 Code,
+en «Trabajo hecho» del bloque). Solo en bloques propios que ya empezaron; no completa la
+tarea (para eso va `complete`) ni repite lo ya apuntado. Se escribe en la descripción del
+evento de Google tal como está al guardar y «Deshacer» devuelve la descripción anterior.
 
 ### Bandeja en el origen
 «Esperando a alguien» y «Algún día» se guardan en el origen: etiqueta `esperando` /

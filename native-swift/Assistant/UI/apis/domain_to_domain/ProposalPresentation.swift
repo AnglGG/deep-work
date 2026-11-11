@@ -139,7 +139,7 @@ struct ProposalWording {
     /// Origin line first, then the calendar line; each says what is written there or «no cambia».
     func targets(_ item: ProposalItem) -> [ProposalTarget] {
         let block = block(item.blockID)
-        let task = task(block?.taskID ?? item.taskID)
+        let task = task(item.kind == .noteDone ? item.taskID : block?.taskID ?? item.taskID)
         let blockCalendar = item.blockID.flatMap { places.blockCalendars[$0] }
         var result: [ProposalTarget] = []
         func add(origin change: String?) { if let task { result.append(origin(task, change)) } }
@@ -216,8 +216,19 @@ struct ProposalWording {
         case .deleteTask:
             add(origin: task?.source.hasPrefix("Notion") == true ? "va a la papelera" : "se borra")
             result.append(google(nil, nil))
+        case .noteDone:
+            add(origin: nil)
+            result.append(google(blockCalendar, "apunta «" + (task?.title ?? "") + "» en Tareas hechas" + blockName(block)))
+        case .noteWork:
+            result.append(google(blockCalendar, "apunta «" + (item.title ?? "") + "» en Trabajo hecho" + blockName(block)))
         }
         return result
+    }
+
+    /// « del bloque «Budky» (10:00–12:30)».
+    func blockName(_ block: AssistantContext.Block?) -> String {
+        guard let block else { return "" }
+        return " del bloque «" + block.title + "»" + (interval(block).map { " (" + span($0.0, $0.1) + ")" } ?? "")
     }
 
     /// A task's blocks created by Deep Work: from `places.blocks` when given, else from the context.
@@ -320,13 +331,16 @@ extension ProposalWording {
         case .setEstimate: return "≈ " + Self.duration(item.minutes ?? 0)
         case .reopen: return "↺ reabrir"
         case .deleteTask: return "✕ borrar tarea"
+        case .noteDone, .noteWork:
+            return "✎ en " + (block(item.blockID).flatMap(interval).map { span($0.0, $0.1) } ?? "el bloque")
         }
     }
 
     /// What a row is about: its task, or the new task / block title.
     func title(_ item: ProposalItem) -> String {
         let block = block(item.blockID)
-        if let task = task(block?.taskID ?? item.taskID) { return task.title }
+        if item.kind == .noteWork { return item.title ?? item.summary }
+        if let task = task(item.kind == .noteDone ? item.taskID : block?.taskID ?? item.taskID) { return task.title }
         return item.title ?? block?.title ?? item.summary
     }
 
@@ -354,21 +368,22 @@ extension ProposalWording {
         case .setEstimate: return "necesita estimar " + name
         case .reopen: return "necesita reabrir " + name
         case .deleteTask: return "necesita borrar " + name
+        case .noteDone, .noteWork: return "necesita apuntar " + name
         }
     }
 
     /// One sentence per place: what is written in each Google calendar and origin, what does not change, and that
     /// it can be undone. Built from the same facts as `targets`, for the changes that would be sent.
     func destination(_ items: [ProposalItem]) -> String {
-        struct Calendar { var created = 0, linked = 0, moved = 0, removed: [String] = [], events: [String] = [] }
+        struct Calendar { var created = 0, linked = 0, moved = 0, removed: [String] = [], events: [String] = [], noted = 0 }
         var calendars: [String: Calendar] = [:], origins: [String: [String]] = [:], involved: [String] = []
         func involve(_ source: String) { if !involved.contains(source) { involved.append(source) } }
         func name(_ value: ProposalCalendar?) -> String { value.map { "Google «" + $0.name + "»" } ?? "Google Calendar" }
         var onlyDates = true
         for item in items {
             let block = block(item.blockID)
-            let task = task(block?.taskID ?? item.taskID)
-            if let task { involve(task.source) }
+            let task = task(item.kind == .noteDone ? item.taskID : block?.taskID ?? item.taskID)
+            if let task, item.kind != .noteDone { involve(task.source) }
             switch item.kind {
             case .createBlock:
                 calendars[name(places.newBlocks), default: Calendar()].created += 1
@@ -416,6 +431,8 @@ extension ProposalWording {
             case .createTask:
                 involve(item.destination)
                 origins[item.destination, default: []].append("se crea «" + (item.title ?? "") + "»"); onlyDates = false
+            case .noteDone, .noteWork:
+                calendars[name(item.blockID.flatMap { places.blockCalendars[$0] }), default: Calendar()].noted += 1; onlyDates = false
             }
         }
         func list(_ values: [String]) -> String {
@@ -435,6 +452,7 @@ extension ProposalWording {
                 if value.events.count == 1 { parts.append("se crea el evento «" + value.events[0] + "»") }
                 else if value.events.count > 1 { parts.append("se crean \(value.events.count) eventos") }
                 if value.moved > 0 { parts.append(plural(value.moved, "movido", "movidos")) }
+                if value.noted > 0 { parts.append(plural(value.noted, "línea apuntada", "líneas apuntadas") + " en bloques que ya empezaron") }
                 if value.removed.count == 1 { parts.append("se quita el bloque de «" + value.removed[0] + "»") }
                 else if value.removed.count > 1 { parts.append("se quitan \(value.removed.count) bloques") }
                 sentences.append(key + ": " + list(parts) + ".")
@@ -488,9 +506,9 @@ extension AssistantFlow {
         case .review: return "Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria"
         case .question: return "Lo anterior, solo del periodo preguntado"
         case .chat:
-            return "Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas; bloques con lo real, eventos y rutinas de esos días; uso "
-                + "de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las "
-                + "últimas semanas"
+            return "Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas; bloques con lo real y lo apuntado, eventos y "
+                + "rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales "
+                + "de las últimas semanas; hilos de T3 Code de ayer y hoy (tus mensajes y el principio de la última respuesta)"
         }
     }
 }

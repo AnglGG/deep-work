@@ -11,6 +11,8 @@ import AssistantUI
 enum OrganizerUndoStep {
     case created(CalendarEvent)
     case edited(saved: CalendarEvent, before: CalendarEvent)
+    /// A block's description written (what was done in it); undone by writing the old description back.
+    case noted(saved: CalendarEvent, before: CalendarEvent)
     case deleted(CalendarEvent, kind: String)
     case unit(String)
     case dayChange(String)
@@ -187,9 +189,12 @@ extension DesktopOrganizer {
                 day: item.due?.date, estimateMinutes: item.estimateMinutes, time: item.due?.time, done: item.completed, postponedCount: item.postponedCount,
                 completedAt: item.completedAt.flatMap(OriginTime.instant))
         }
+        let notes = Dictionary(reading.events.map { ($0.eventID, $0.notes) }, uniquingKeysWith: { a, _ in a })
         input.blocks = items.filter { $0.kind == .block }.map {
-            AssistantBlock(id: $0.id, taskID: $0.taskID, title: $0.title, start: $0.start, end: $0.end, deep: $0.depth == .deep,
-                own: $0.editable, realMinutes: $0.realMinutes, iphoneMinutes: $0.iPhoneMinutes)
+            let written = notes[$0.id] ?? ""
+            return AssistantBlock(id: $0.id, taskID: $0.taskID, title: $0.title, start: $0.start, end: $0.end, deep: $0.depth == .deep,
+                own: $0.editable, realMinutes: $0.realMinutes, iphoneMinutes: $0.iPhoneMinutes,
+                doneTaskIDs: Self.doneTasks(written).map(\.id), work: Self.work(written))
         }
         input.events = items.filter { $0.kind == .event }.map { AssistantSlot(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
         input.routines = items.filter { $0.kind == .routine }.map { AssistantSlot(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
@@ -359,6 +364,7 @@ extension DesktopOrganizer {
                     switch step {
                     case let .created(event): try runtime.calendar.delete(event)
                     case let .edited(saved, before): try runtime.calendar.edit(saved, title: before.title, start: before.start, end: before.end)
+                    case let .noted(saved, before): try unnote(saved, before)
                     case let .deleted(event, kind): try runtime.calendar.create(title: event.title, start: event.start, end: event.end, kind: kind, url: event.url)
                     case let .dayChange(id):
                         let remaining = revert(dayChangeSteps[id] ?? [])
@@ -465,6 +471,8 @@ extension DesktopOrganizer {
                 default: change = .uncomplete
                 }
                 return await confirm(TaskWriteUnit(title: task.title, writes: [TaskWrite(change, taskID: taskID)]), task)
+            case .noteDone, .noteWork:
+                return try note(item)
             case .deleteTask:
                 guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
                 // Todoist deletes the subtasks too and «Deshacer» only brings the task back.
@@ -476,6 +484,34 @@ extension DesktopOrganizer {
         } catch {
             return (.failed(error.localizedDescription), [])
         }
+    }
+
+    /// What was done, written in the description of an own block that already started («Tareas hechas» or «Trabajo
+    /// hecho»), on the block as Google has it now: only the description changes, so a block moved or renamed since the
+    /// proposal still takes it, and several notes on one block follow each other.
+    func note(_ item: ProposalItem) throws -> (ProposalItemResult, [OrganizerUndoStep]) {
+        guard let id = item.blockID, let event = freshEvents().first(where: { $0.eventID == id }), event.ownedEditable,
+              OrganizerPlan.isBlock(event, kind: runtime.calendar.workKind(event)) else {
+            return (.failed("El bloque ya no está o no lo creó Deep Work."), [])
+        }
+        if let start = CalendarDates.parse(event.start), start > now() { return (.failed("El bloque aún no ha empezado."), []) }
+        var fields = event
+        if item.kind == .noteDone {
+            guard let taskID = item.taskID, let task = tasks.item(id: taskID) else { return (.failed("La tarea ya no está."), []) }
+            fields.notes = Self.notes(event.notes, adding: [DoneTask(id: taskID, title: task.title)])
+        } else {
+            fields.notes = Self.notes(event.notes, addingWork: [item.title ?? ""])
+        }
+        guard fields.notes != event.notes else { return (.applied, []) }
+        let saved = try runtime.calendar.update(event, to: fields, scope: .this)
+        return (.applied, [.noted(saved: saved, before: event)])
+    }
+
+    /// The description `before` had, back on the block as it was saved.
+    func unnote(_ saved: CalendarEvent, _ before: CalendarEvent) throws {
+        let current = freshEvents().first { $0.eventID == saved.eventID } ?? saved
+        var fields = current; fields.notes = before.notes
+        try runtime.calendar.update(current, to: fields, scope: .this)
     }
 
     /// A new day for a task; its own unstarted blocks of another day are removed, as the proposal list says. One unit:
@@ -550,6 +586,7 @@ extension DesktopOrganizer {
                 switch step {
                 case let .created(event): try runtime.calendar.delete(event)
                 case let .edited(saved, before): try runtime.calendar.edit(saved, title: before.title, start: before.start, end: before.end)
+                case let .noted(saved, before): try unnote(saved, before)
                 case let .deleted(event, kind): try runtime.calendar.create(title: event.title, start: event.start, end: event.end, kind: kind, url: event.url)
                 case .unit, .dayChange: remaining.append(step)
                 }

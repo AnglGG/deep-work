@@ -64,6 +64,32 @@ func parserChecks(_ checks: Checks) throws {
                       chatParse(item("o", "reopen", #""taskID":"t-diseno""#))?.rejected.map(\.reason) == ["la tarea no está hecha"]
                         && chatParse(item("x", "complete", #""taskID":"t-hecha""#))?.rejected.map(\.reason) == ["la tarea ya está hecha"]
                         && chatParse(item("x", "deleteTask", #""taskID":"t-hecha""#))?.rejected.map(\.reason) == ["la tarea ya está hecha"])
+    // What was done goes in an own block that already started (also one already over), never in one still ahead.
+    var noted = fixtureInput()
+    noted.blocks.append(AssistantBlock(id: "b-manana", taskID: nil, title: "Budky", start: at("2026-11-08T09:00:00+01:00"),
+                                       end: at("2026-11-08T11:30:00+01:00"), deep: true, own: true, realMinutes: 120,
+                                       doneTaskIDs: ["t-hecha-antes"], work: ["Ya apuntado"]))
+    let notedChat = AssistantContext(flow: .chat, input: noted)
+    func noteParse(_ value: String) -> Proposal? { ProposalParser.parse(items(value), context: notedChat).proposal }
+    let notes = noteParse(item("n1", "noteDone", #""blockID":"b-manana","taskID":"t-hecha""#) + ","
+                          + item("n2", "noteDone", #""blockID":"b-manana","taskID":"t-diseno""#) + ","
+                          + item("n3", "noteWork", #""blockID":"b-manana","title":"Granja de móviles: compra cerrada""#))
+    try checks.expect("A past own block takes done and pending tasks and a line of work",
+                      notes?.items.map(\.kind) == [.noteDone, .noteDone, .noteWork] && notes?.rejected == []
+                        && notes?.items.last?.title == "Granja de móviles: compra cerrada")
+    try checks.expect("Noting is refused in a block still ahead, someone else's block, twice, or without what to note",
+                      noteParse(item("x", "noteDone", #""blockID":"b-practica","taskID":"t-hecha""#))?.rejected.map(\.reason) == ["el bloque aún no ha empezado"]
+                        && noteParse(item("x", "noteWork", #""blockID":"b-ajeno","title":"Algo""#))?.rejected.map(\.reason) == ["solo se cambian bloques creados por Deep Work"]
+                        && noteParse(item("x", "noteDone", #""blockID":"b-manana","taskID":"t-hecha-antes""#))?.rejected.map(\.reason) == ["la tarea ya está apuntada en el bloque"]
+                        && noteParse(item("x", "noteWork", #""blockID":"b-manana""#))?.rejected.map(\.reason) == ["campos no válidos para noteWork"]
+                        && noteParse(item("x", "noteDone", #""blockID":"e-hoy","taskID":"t-hecha""#))?.rejected.map(\.reason) == ["las propuestas no cambian eventos ni rutinas"])
+    let sent = AssistantContext(flow: .chat, input: noted).blocks?.first { $0.id == "b-manana" }
+    try checks.expect("The chat sees what a block already has noted, and nothing for a block without notes",
+                      sent?.doneTaskIDs == ["t-hecha-antes"] && sent?.work == ["Ya apuntado"]
+                        && AssistantContext(flow: .chat, input: noted).blocks?.first { $0.id == "b-practica" }?.work == nil)
+    try checks.expect("The prompt offers noting what was done in past blocks",
+                      AssistantPrompt.system(for: .chat).contains("noteDone(blockID de un bloque que ya empezó")
+                        && AssistantPrompt.system(for: .chat).contains("también los ya terminados"))
     let talk = chatParse(item("v", "createEvent", #""title":"Presentación vulnerabilidades hardware","start":"2026-12-30T10:00:00+01:00","end":"2026-12-30T11:00:00+01:00""#))
     let overLunch = chatParse(item("v", "createEvent", #""title":"Comida con Marta","start":"2026-11-09T14:00:00+01:00","end":"2026-11-09T15:00:00+01:00""#))
     try checks.expect("An event is created on any future day, even over another event, never in the past or without hours",
