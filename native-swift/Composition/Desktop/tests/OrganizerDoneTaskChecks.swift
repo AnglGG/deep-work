@@ -29,16 +29,21 @@ import TasksDomain
         $0.doneTasks.map(\.id) == [t1, t2] && $0.doneTasks[0].subtitle.contains("Todoist") && $0.notes == "Capítulo 3"
     } ?? false)
     shell.undoNotice()
-    try check("«Deshacer» restores the description and reopens the task", notes() == "Capítulo 3" && spin { !completed("t1") })
+    try check("«Deshacer» restores the description and reopens the task", notes() == "Capítulo 3"
+        && spin { !completed("t1") && organizer.tasks.item(id: t1)?.completed == false })
 
     // «Deshacer» before the origin answers: the description goes back at once and the completion is reverted when it lands.
-    func reopenings() -> Int { fixture.source.writes.filter { if case .uncomplete = $0.change { $0.originID == "t1" } else { false } }.count }
-    let reopened = reopenings()
+    // Not yet sent when undone, the completion is cancelled; already sent, it is reopened. Either way t1 ends open.
+    let earlier = organizer.tasks.units.filter { $0.title == "Tareas hechas" }.count
+    func settled() -> Bool {
+        let units = organizer.tasks.units.filter { $0.title == "Tareas hechas" }
+        return units.count == earlier + 1 && units.last!.writes.allSatisfy { $0.state == .cancelled || $0.undo == .undone }
+    }
     planner.onAddTasks(block.eventID)
     planner.taskPicker?.onAdd([PlannerTaskPick(id: t1, complete: true)])
     shell.undoNotice()
-    try check("«Deshacer» before the origin answers still reopens the task once it is completed",
-        notes() == "Capítulo 3" && spin { reopenings() == reopened + 1 } && !completed("t1"))
+    try check("«Deshacer» before the origin answers still leaves the task open once the origin answers",
+        notes() == "Capítulo 3" && spin { settled() } && !completed("t1"))
 
     planner.onAddTasks(block.eventID)
     planner.taskPicker?.onAdd([PlannerTaskPick(id: t3, complete: false)])

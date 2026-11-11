@@ -8,7 +8,10 @@ extension ShellNotchView {
             ("finish", "checkmark", "Terminar sesión", .finish), ("sound", "speaker.wave.2.fill", "Sonido", .sound),
             ("previous", "backward.end.fill", "Pista anterior", .previous), ("next", "forward.end.fill", "Pista siguiente", .next)] {
             let button = (key == "previous" || key == "next") ? NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: nil, action: nil) : NotchButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: nil, action: nil)
-            if let round = button as? NotchButton { round.caption = label; round.prominent = key == "toggle" }
+            if let round = button as? NotchButton {
+                round.caption = key == "finish" ? "Terminar" : label; round.prominent = key == "toggle"
+                if key == "finish" { round.accent = .systemGreen }
+            }
             button.isBordered = false; button.contentTintColor = .white
             button.setAccessibilityLabel(label); button.toolTip = label
             let handler = NotchHandler { [weak self] in self?.action(action) }

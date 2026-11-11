@@ -34,8 +34,9 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
             try checks.expect("Notch " + phase + " playback changes preserve native source menu identity", view.source.item(at: 0) === menuItem)
             view.sound.failed = true
             try checks.expect("Notch " + phase + " exposes audio retry without changing session", (view.buttons["sound"] as? NotchButton)?.caption == "Reintentar")
-            try checks.expect("Notch " + phase + " offers Pausar, Descanso and Terminar sesión",
-                (view.buttons["rest"] as? NotchButton)?.caption == "Descanso" && (view.buttons["finish"] as? NotchButton)?.caption == "Terminar sesión"
+            try checks.expect("Notch " + phase + " offers Pausar, Descanso and a green «Terminar» (VoiceOver: «Terminar sesión»)",
+                (view.buttons["rest"] as? NotchButton)?.caption == "Descanso" && (view.buttons["finish"] as? NotchButton)?.caption == "Terminar"
+                    && (view.buttons["finish"] as? NotchButton)?.accent == .systemGreen && view.buttons["finish"]!.accessibilityLabel() == "Terminar sesión"
                     && view.buttons["rest"]!.isEnabled == (phase == "running") && !view.buttons["rest"]!.isHidden)
             view.buttons["toggle"]!.performClick(nil); view.buttons["finish"]!.performClick(nil)
             if phase == "running" { view.buttons["rest"]!.performClick(nil) }
