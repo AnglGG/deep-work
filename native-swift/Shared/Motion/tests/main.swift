@@ -19,6 +19,15 @@ func settle(_ seconds: Double = 0.02) { CATransaction.flush(); RunLoop.current.r
 do {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
+    // Continuous corners: a capsule (radius = half the height) keeps round ends, not bevels; a card keeps its corner inside.
+    let roundCapsule = NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: 30, height: 18), radius: 9)
+    let diagonal = NSPoint(x: 9 - 8.5 * cos(.pi / 4), y: 9 - 8.5 * sin(.pi / 4))
+    try expect("A capsule's ends stay round (a point just inside the circle is inside)", roundCapsule.contains(diagonal) && !roundCapsule.bounds.isEmpty)
+    let card = NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: 200, height: 80), radius: 14)
+    try expect("A continuous card fills its middle and leaves the very corner out",
+        card.contains(NSPoint(x: 100, y: 40)) && !card.contains(NSPoint(x: 0.5, y: 0.5)) && card.bounds.insetBy(dx: -0.01, dy: -0.01).contains(NSRect(x: 0, y: 0, width: 200, height: 80)))
+    try expect("A huge radius clamps to a capsule", NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: 30, height: 18), radius: 40).contains(diagonal))
+
     // Springs: endpoints, near-critical overshoot and settling stay within the documented character.
     for spring in [MotionSpring.snappy, .smooth, .leading, .trailing] {
         let samples = spring.samples()

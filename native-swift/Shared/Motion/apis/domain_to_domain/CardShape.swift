@@ -16,8 +16,8 @@ public extension NSBezierPath {
         let c = r * tan((CGFloat.pi / 2 - beta) / 4) * cos(alpha), d = c * tan(alpha)
         let b = (p - arc - c - d) / 3, a = 2 * b
         let k = 4 / 3 * tan(beta / 4) * r
-        func norm(_ x: CGFloat, _ y: CGFloat) -> (CGFloat, CGFloat) { let l = max((x * x + y * y).squareRoot(), 0.0001); return (x / l, y / l) }
-        let t1 = norm(c, d), t2 = norm(d, c)
+        // The arc's tangents: (c, d) and (d, c) normalised, written by angle so a capsule (alpha 0, c = d = 0) stays round.
+        let t1 = (cos(alpha), sin(alpha)), t2 = (sin(alpha), cos(alpha))
         // Each corner in a local frame: x along the incoming edge, y along the outgoing one, origin at the vertex.
         let corners: [(NSPoint, (CGFloat, CGFloat), (CGFloat, CGFloat))] = [
             (NSPoint(x: rect.maxX, y: rect.maxY), (1, 0), (0, -1)), (NSPoint(x: rect.maxX, y: rect.minY), (0, -1), (-1, 0)),
