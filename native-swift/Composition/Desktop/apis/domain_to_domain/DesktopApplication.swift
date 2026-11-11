@@ -59,7 +59,9 @@ import Progress
                 // Light or dark as the shell's appearance (button, menu or system); the screen plays the transition.
                 appearance: { [weak calendar, weak organizer] dark in calendar?.setDark(dark); organizer?.appearanceChanged(dark) },
                 pulse: { [weak screen] in screen?.refreshOverlay() },
-                needsPulse: { [weak screen, weak calendar] in (calendar?.isEditing ?? false) || screen?.overlay?.isHidden == false })
+                needsPulse: { [weak screen, weak calendar] in (calendar?.isEditing ?? false) || screen?.overlay?.isHidden == false },
+                // The organizer shows minutes: the 1 s pulse renders it again only when the minute changes.
+                tick: { [weak organizer] in organizer?.renderIfMinuteChanged() })
         } else {
             calendarContent = ShellContent(view: calendar, refresh: { [weak calendar] in calendar?.render() },
                 appearance: { [weak calendar] in calendar?.setDark($0) })

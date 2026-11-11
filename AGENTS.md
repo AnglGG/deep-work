@@ -196,25 +196,21 @@ siguen abiertas aunque varias repeticiones pasen.
   Las copias aisladas de verificación se firman ad-hoc, nunca se instalan.
 - El principal implementa. Se permiten revisores de solo lectura cuando corresponda sol-loop o Council según las skills originales de Theo y la petición de Ángel; no delegan a su vez. Council no es obligatorio. Conserva el resto de restricciones y la verificación por impacto.
 
-## Conservación local de pruebas y compilaciones — Ángel, 24/10/2026
+## Apps de prueba y limpieza — Ángel, 11/11/2026 (sustituye la regla del 24/10)
 
-Al cerrar cada entrega verificada, aplica esta regla de mantenimiento local:
+Ángel no quiere que se acumulen apps de prueba: «es completamente innecesario
+que haga todas y consume mucho espacio». El 11/11 había 127 ejecuciones en
+`verification/runtime` (16 GB), 40 backups y ~4.300 bundles registrados en
+LaunchServices, que dejaron a `siriknowledged` 13 h al 100 % de CPU.
 
-- Conserva la aplicación final instalada, su código y toda la evidencia que
-  acredita esa entrega; conserva además las tres ejecuciones de prueba más
-  recientes. Una entrega fallida no sustituye la última entrega válida.
-- Antes de retirar una ejecución antigua, resuelve las referencias de los
-  recibos e informes conservados, incluidas evidencias reutilizadas desde
-  otros runs o worktrees. Conserva la cadena completa de archivos necesarios.
-- Retira audios sintéticos, capturas, bundles de prueba y compilaciones
-  temporales antiguos que queden fuera de ese conjunto. Guarda un resumen
-  pequeño de rutas y tamaños retirados, sin contenido personal.
-- No limpies mientras haya pruebas, builds o instalaciones en curso, ni
-  elimines fuentes, cambios pendientes, datos del usuario o archivos cuya
-  función no esté clara. Respeta las exclusiones obligatorias de este proyecto.
-- Comprueba después que la evidencia final sigue existiendo y que el código
-  y la aplicación instalada no han cambiado por la limpieza. Informa del
-  espacio recuperado medido y de cualquier exclusión.
-
-Es una obligación del cierre ejecutado por el agente; este documento no
-instala un proceso periódico ni un limpiador que funcione con la app cerrada.
+- Conserva solo la app final instalada (`~/Applications/Deep Work.app`), su
+  código, la evidencia de la última entrega válida y un backup (el más reciente).
+- No generes un `.app` nuevo por cada ejecución si puede reutilizarse una ruta
+  fija; evita copias de diagnóstico en `~/.t3/release-artifacts`.
+- Antes de borrar un bundle, desregístralo:
+  `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u <ruta.app>`.
+- Al cerrar cada tarea, retira los runs antiguos, backups sobrantes y bundles de
+  prueba; resuelve antes qué evidencia reutilizada necesita la entrega vigente.
+  No limpies con pruebas, builds o instalaciones en curso. Informa del espacio
+  recuperado y comprueba `lsregister -dump | grep -c 'verification/runtime'`.
+- Red de seguridad en el Mac: `limpiar-apps-fantasma` (desregistra bundles que ya no existen).

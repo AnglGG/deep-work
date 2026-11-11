@@ -14,6 +14,7 @@ do {
         checks.append(["name": name, "passed": passed])
         if !passed { throw NSError(domain: name, code: 1) }
         }
+        if CommandLine.arguments.contains("--energy-only") { try organizerEnergyChecks(root.appendingPathComponent("energy"), check); return }
         try organizerChecks(root.appendingPathComponent("organizer"), check)
         if CommandLine.arguments.contains("--organizer-only") { return }
         try mailboxWakeupChecks(root.appendingPathComponent("mailbox-wakeups"), check)

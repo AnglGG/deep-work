@@ -13,6 +13,7 @@ from build_state import ensure_build, fingerprints
 from evidence import environment_signature
 from inputs import capture, inventory, production_scripts
 from swift_contracts import TEST_GROUPS
+import bundles
 import runner as runtime
 
 def main(args):
@@ -54,7 +55,15 @@ def verify(selected, options):
     inputs = fingerprints(runtime.WORKTREE)
     if fingerprints(frozen) != inputs:
         raise RuntimeError('Las fuentes cambiaron antes de compilar; ejecuta de nuevo.')
-    source = root / 'source.app'
+    # The product copy every group starts from: one fixed path, removed with its registration when the run ends.
+    source = bundles.bundle_path('source.app')
+    try:
+        return run_groups(selected, options, started, root, frozen, captured, inputs, source)
+    finally:
+        bundles.discard(bundles.APPS)
+
+
+def run_groups(selected, options, started, root, frozen, captured, inputs, source):
     if any(group != 'unit' and group not in TEST_GROUPS for group in selected):
         # Copy while holding the build lock: concurrent runs get a coherent snapshot.
         ensure_build(snapshot=source, legacy_reference=True)

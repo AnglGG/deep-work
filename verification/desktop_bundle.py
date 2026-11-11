@@ -10,7 +10,9 @@ def desktop_bundle(project, root, binary, log):
     # Build/validate the real product recipe with ad-hoc identity; never run its personal factories.
     sys.path.insert(0, str(Path(project) / 'scripts'))
     from native_app_build import package
-    app = package(project, root / 'NativeProduct.app', '-', log, modules=binary.parent)
+    # Fixed path (bundles.py): replaced on each use, unregistered and removed when the group ends.
+    from bundles import bundle_path
+    app = package(project, bundle_path('swift-desktop', 'NativeProduct.app'), '-', log, modules=binary.parent)
     contents = app / 'Contents'
     resources = contents / 'Resources'
     assert not (resources / 'web').exists()

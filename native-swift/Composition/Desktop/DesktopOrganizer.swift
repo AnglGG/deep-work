@@ -283,11 +283,21 @@ struct OrganizerState: Codable, Equatable {
         try body()
     }
 
+    /// The minute of the last full render: the planner, the column and the bar show minutes, never seconds.
+    private var renderedMinute: Int?
+    /// The shell's pulse (every second while the window is in front): a full render only when the minute changed.
+    /// Real changes (tasks, calendar, sessions, actions) call `render()` themselves.
+    func renderIfMinuteChanged() {
+        if Self.minute(now()) != renderedMinute { render() }
+    }
+    static func minute(_ date: Date) -> Int { Int((date.timeIntervalSince1970 / 60).rounded(.down)) }
+
     func render() {
         if renderHeld > 0 { renderPending = true; return }
         // «+ Añadir tarea» shows only with somewhere to create (configuration can arrive after start).
         screen.column.createIn = services.createIn?.label
         let now = now(), range = visibleRange()
+        renderedMinute = Self.minute(now)
         reading = read(range)
         // One attribution per render: the planner, the week figures and today's capacity share these items.
         let planned = OrganizerPlan.items(reading, now: now)
