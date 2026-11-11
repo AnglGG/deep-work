@@ -70,6 +70,15 @@ import TasksDomain
         $0.targetMs == 45 * 60000 && $0.kind == "shallow" && $0.calendarSync?.values["plannedEvent"] != nil
     } ?? false && shell.destination == .calendar)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+    // ▶ on a block already under way → the session lasts until the block's end, not its whole length.
+    let clockNow = Date(timeIntervalSince1970: fixture.clock.now / 1000)
+    let underway = fixture.event("Sistema de ideación", clockNow.addingTimeInterval(-90 * 60), clockNow.addingTimeInterval(30 * 60))
+    fixture.service.events.append(underway)
+    organizer.render()
+    planner.onStart(underway.eventID)
+    try check("▶ on a block under way lasts until the block's end", fixture.runtime.sessions.snapshot().active?.targetMs == 30 * 60000)
+    try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+    fixture.service.events.removeAll { $0.eventID == underway.eventID }
     let planned = try fixture.runtime.calendar.create(title: "Revisar presupuesto", start: CalendarDates.text(fixture.at(16)), end: CalendarDates.text(fixture.at(16, 50)),
         kind: "deep", url: OrganizerPlan.blockURL(taskID: budget))
     organizer.render()

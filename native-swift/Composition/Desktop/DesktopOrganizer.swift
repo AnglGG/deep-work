@@ -510,7 +510,10 @@ struct OrganizerState: Codable, Equatable {
         let taskID = OrganizerPlan.taskID(url: event.url), title = taskID.flatMap { tasks.item(id: $0)?.title } ?? event.title
         do {
             guard runtime.sessions.snapshot().active == nil else { shell?.notify("Termina la sesión actual antes de empezar otra."); return }
-            try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, objective: title))
+            // A block already under way runs until its end, not its whole length again.
+            let now = now(), remaining = CalendarDates.parse(event.start).flatMap { start in
+                CalendarDates.parse(event.end).flatMap { end in start < now && end > now ? max(1, Int(ceil(end.timeIntervalSince(now) / 60))) : nil } }
+            try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining, objective: title))
             linkActiveSession(taskID)
         } catch { shell?.notify(error.localizedDescription) }
     }
