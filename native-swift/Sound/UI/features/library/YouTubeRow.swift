@@ -63,7 +63,7 @@ import AppKit
     override func draw(_ dirtyRect: NSRect) {
         if active {
             let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            NSColor(srgbRed: dark ? 17/255 : 250/255, green: dark ? 17/255 : 250/255, blue: dark ? 17/255 : 250/255, alpha: 1).setFill(); NSBezierPath(roundedRect: NSRect(x: 1, y: 3, width: bounds.width - 36, height: bounds.height - 8), xRadius: 8, yRadius: 8).fill(); NSColor.labelColor.setFill(); NSRect(x: 0, y: 4, width: 1, height: bounds.height - 9).fill() }
+            NSColor(srgbRed: dark ? 17/255 : 250/255, green: dark ? 17/255 : 250/255, blue: dark ? 17/255 : 250/255, alpha: 1).setFill(); NSBezierPath(continuousRect: NSRect(x: 1, y: 3, width: bounds.width - 36, height: bounds.height - 8), radius: 8).fill(); NSColor.labelColor.setFill(); NSRect(x: 0, y: 4, width: 1, height: bounds.height - 9).fill() }
 
     }
     override func mouseDown(with event: NSEvent) {

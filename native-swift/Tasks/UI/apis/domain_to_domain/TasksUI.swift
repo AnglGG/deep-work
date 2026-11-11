@@ -85,7 +85,7 @@ extension TaskProject {
     /// The logo in a square of `rect` with its corner `radius` and the theme's thin ring; without a logo, the
     /// initial on the track colour.
     public func draw(in rect: NSRect, radius: CGFloat) {
-        let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let shape = NSBezierPath(continuousRect: rect, radius: radius)
         NSGraphicsContext.saveGraphicsState()
         shape.addClip()
         if let logo, logo.size.width > 0, logo.size.height > 0 {
@@ -103,7 +103,7 @@ extension TaskProject {
             initial.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attributes)
         }
         NSGraphicsContext.restoreGraphicsState()
-        let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -0.5, dy: -0.5), xRadius: radius + 0.5, yRadius: radius + 0.5)
+        let ring = NSBezierPath(continuousRect: rect.insetBy(dx: -0.5, dy: -0.5), radius: radius + 0.5)
         ring.lineWidth = 1; Theme.logoRing.setStroke(); ring.stroke()
     }
 }

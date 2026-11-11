@@ -28,9 +28,9 @@ final class ActiveSessionEditor: NSView {
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     override func draw(_ dirtyRect: NSRect) {
         SessionStyle.color(dark ? 0.14 : 0.97).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+        NSBezierPath(continuousRect: bounds, radius: 12).fill()
         SessionStyle.color(dark ? 0.3 : 0.8).setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12).stroke()
+        NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 12).stroke()
         SessionStyle.text("Editar sesión", in: NSRect(x: 20, y: 16, width: bounds.width - 40, height: 24),
             size: 15, color: SessionStyle.color(dark ? 0.93 : 0.09))
     }

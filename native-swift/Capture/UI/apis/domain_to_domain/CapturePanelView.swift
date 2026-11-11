@@ -161,7 +161,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     override public func draw(_ dirtyRect: NSRect) {
         let style = self.style
-        let panel = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
+        let panel = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 12)
         style.background.setFill(); panel.fill()
         style.line.setStroke(); panel.lineWidth = 1; panel.stroke()
         style.line.setFill()

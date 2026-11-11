@@ -21,7 +21,7 @@ extension CalendarPreparationView {
     func drawInline() {
         if let event = controller.preparedEvent {
             style.soft.setFill()
-            NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: bounds.width, height: 28), xRadius: 8, yRadius: 8).fill()
+            NSBezierPath(continuousRect: NSRect(x: 0, y: 0, width: bounds.width, height: 28), radius: 8).fill()
             let format = DateFormatter(); format.dateFormat = "HH:mm"
             let end = CalendarDates.parse(event.end).map(format.string) ?? "—"
             style.text("🎯 Bloque del calendario · hasta " + end,

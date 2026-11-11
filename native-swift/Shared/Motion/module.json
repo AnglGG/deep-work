@@ -11,7 +11,10 @@
     "DesktopComposition",
     "AssistantUI",
     "PlannerUI",
-    "TasksUI"
+    "TasksUI",
+    "CalendarUI",
+    "CaptureUI",
+    "SoundUI"
   ],
   "dependencies": [],
   "frameworks": [

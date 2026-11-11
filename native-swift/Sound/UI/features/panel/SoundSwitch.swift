@@ -12,7 +12,7 @@ import AppKit
         (title as NSString).draw(with: NSRect(x: 0, y: (bounds.height - height) / 2, width: width, height: height), options: .usesLineFragmentOrigin, attributes: attributes)
         let rect = NSRect(x: bounds.width - 30, y: bounds.midY - 9, width: 30, height: 18)
         (state == .on ? NSColor.labelColor : NSColor.separatorColor).setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).fill()
+        NSBezierPath(continuousRect: rect, radius: 9).fill()
         NSColor.windowBackgroundColor.setFill()
         NSBezierPath(ovalIn: NSRect(x: rect.minX + (state == .on ? 16 : 2), y: rect.minY + 2, width: 14, height: 14)).fill()
     }

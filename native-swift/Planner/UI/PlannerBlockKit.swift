@@ -54,26 +54,26 @@ final class BlockButton: NSButton {
         var color = Theme.text
         switch style {
         case .primary:
-            let path = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
+            let path = NSBezierPath(continuousRect: bounds, radius: 8)
             Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); color = Theme.onPrimary
         case .bordered:
-            let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
-            Theme.control.setFill(); path.fill(); feedback.fill(path); Theme.lineStrong.setStroke(); path.stroke()
+            let path = NSBezierPath(continuousRect: rect, radius: 7.5)
+            Theme.control.setFill(); path.fill(); feedback.fill(path); Theme.cardBorder(Theme.control).setStroke(); path.stroke()
         case .field:
-            let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+            let path = NSBezierPath(continuousRect: rect, radius: 7.5)
             if focused {
                 Theme.accent.withAlphaComponent(0.25).setStroke()
-                let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: -1.5, dy: -1.5), xRadius: 7.5, yRadius: 7.5); ring.lineWidth = 3; ring.stroke()
+                let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: -1.5, dy: -1.5), radius: 9.5); ring.lineWidth = 3; ring.stroke()
             }
-            Theme.control.setFill(); path.fill(); feedback.fill(path); (focused ? Theme.accent : feedback.blend(Theme.lineStrong, Theme.muted)).setStroke(); path.stroke()
+            Theme.control.setFill(); path.fill(); feedback.fill(path); (focused ? Theme.accent : feedback.blend(Theme.cardBorder(Theme.control), Theme.muted)).setStroke(); path.stroke()
         case let .icon(icon):
-            feedback.fill(NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6))
+            feedback.fill(NSBezierPath(continuousRect: bounds, radius: 8))
             icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: feedback.blend(Theme.text2, Theme.text))
             return
         case .link: color = feedback.blend(Theme.text2, Theme.text)
         case let .check(on):
             let box = NSRect(x: 0.5, y: (bounds.height - 15) / 2 + 0.5, width: 14, height: 14)
-            let path = NSBezierPath(roundedRect: box, xRadius: 3.5, yRadius: 3.5)
+            let path = NSBezierPath(continuousRect: box, radius: 3.5)
             if on { Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); ThemeIcon.check.draw(in: box.insetBy(dx: 2, dy: 2), color: Theme.onPrimary) }
             else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.lineStrong, Theme.muted).setStroke(); path.stroke() }
             let font = font13, height = ceil(font.ascender - font.descender)

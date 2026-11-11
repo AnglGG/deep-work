@@ -87,7 +87,7 @@ final class PlannerBlockCard: NSView {
         }
     }
     override func draw(_ dirtyRect: NSRect) {
-        let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+        let box = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 12)
         Theme.drawPopover(box)
         // The arrow towards the block.
         let tip = arrowRight ? bounds.maxX - 1 + 6 : bounds.minX + 1 - 6, base = arrowRight ? bounds.maxX - 1 : bounds.minX + 1
@@ -102,7 +102,7 @@ final class PlannerBlockCard: NSView {
             let icon = NSRect(x: iconX, y: row.y + 1, width: 18, height: 18)
             switch row.row {
             case .head:
-                detail.color.setFill(); NSBezierPath(roundedRect: NSRect(x: iconX + 2, y: row.y + 4, width: 14, height: 14), xRadius: 4, yRadius: 4).fill()
+                detail.color.setFill(); NSBezierPath(continuousRect: NSRect(x: iconX + 2, y: row.y + 4, width: 14, height: 14), radius: 4).fill()
                 var y = row.y
                 for line in BlockText.lines(detail.title, width: textWidth, font: Self.titleFont) {
                     BlockText.draw(line, at: NSPoint(x: Self.textX, y: y), font: Self.titleFont, color: Theme.text); y += 22.5
@@ -143,10 +143,10 @@ final class PlannerBlockCard: NSView {
                 ThemeIcon.link.draw(in: icon.offsetBy(dx: 0, dy: 12), color: Theme.text2)
                 guard let task = detail.task else { break }
                 let box = NSRect(x: Self.textX, y: row.y, width: textWidth, height: row.height)
-                let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8); Theme.line.setStroke(); path.stroke()
+                let path = NSBezierPath(continuousRect: box.insetBy(dx: 0.5, dy: 0.5), radius: 8); Theme.line.setStroke(); path.stroke()
                 let logo = NSRect(x: box.minX + 10, y: box.midY - 10, width: 20, height: 20)
                 if let image = task.logo {
-                    NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: logo, xRadius: 5, yRadius: 5).addClip()
+                    NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: logo, radius: 5).addClip()
                     image.draw(in: logo, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                     NSGraphicsContext.restoreGraphicsState()
                 }

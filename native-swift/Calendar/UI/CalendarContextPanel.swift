@@ -89,8 +89,8 @@ final class CalendarContextPanel: CalendarPopover {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let style = screen?.style else { return }
-        style.background.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
-        style.popoverLine.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12).stroke()
+        style.background.setFill(); NSBezierPath(continuousRect: bounds, radius: 12).fill()
+        style.popoverLine.setStroke(); NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 12).stroke()
     }
     override func cancelOperation(_ sender: Any?) { screen?.dismissContext() }
 }

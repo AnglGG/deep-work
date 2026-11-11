@@ -29,6 +29,6 @@ final class ShellHeader: NSView {
             options: [.usesLineFragmentOrigin])
         setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel(text)
         ShellStyle.gray(shell.dark ? 0.114 : 0.937).setFill()
-        NSBezierPath(roundedRect: NSRect(x: bounds.width - 72 - width, y: compact ? 2 : 10, width: width, height: 32), xRadius: 16, yRadius: 16).fill()
+        NSBezierPath(continuousRect: NSRect(x: bounds.width - 72 - width, y: compact ? 2 : 10, width: width, height: 32), radius: 16).fill()
     }
 }

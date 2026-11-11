@@ -9,11 +9,11 @@ final class PlannerBar: NSView {
         let track = bounds.insetBy(dx: 0.75, dy: 0.75)
         if outlined {
             let plan = NSRect(x: track.minX, y: track.minY, width: track.width * CGFloat(min(planned, total)) / CGFloat(total), height: track.height)
-            let path = NSBezierPath(roundedRect: plan, xRadius: 3, yRadius: 3); path.lineWidth = 1.5; PlannerPalette.deep.setStroke(); path.stroke()
+            let path = NSBezierPath(continuousRect: plan, radius: 3); path.lineWidth = 1.5; PlannerPalette.deep.setStroke(); path.stroke()
             PlannerPalette.deep.withAlphaComponent(0.6).setFill()
         } else { palette.bar.setFill() }
         let width = track.width * CGFloat(min(real, total)) / CGFloat(total)
-        if width > 0 { NSBezierPath(roundedRect: NSRect(x: track.minX, y: track.minY, width: width, height: track.height), xRadius: 3, yRadius: 3).fill() }
+        if width > 0 { NSBezierPath(continuousRect: NSRect(x: track.minX, y: track.minY, width: width, height: track.height), radius: 3).fill() }
     }
 }
 

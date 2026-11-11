@@ -51,7 +51,7 @@ final class OrganizerReconnect: NSView {
         let box = self.box
         let arrow = NSBezierPath()
         arrow.move(to: NSPoint(x: box.midX - 8, y: box.minY + 1)); arrow.line(to: NSPoint(x: box.midX, y: box.minY - 7)); arrow.line(to: NSPoint(x: box.midX + 8, y: box.minY + 1)); arrow.close()
-        let shape = NSBezierPath(roundedRect: box, xRadius: 10, yRadius: 10); shape.append(arrow)
+        let shape = NSBezierPath(continuousRect: box, radius: 10); shape.append(arrow)
         Theme.drawPopover(shape)
         var y = box.minY + 14
         OrganizerStyle.draw(Self.title, in: NSRect(x: box.minX + 16, y: y, width: textWidth, height: OrganizerStyle.lineHeight(Self.titleFont)), font: Self.titleFont, color: Theme.text, x: box.minX + 16)

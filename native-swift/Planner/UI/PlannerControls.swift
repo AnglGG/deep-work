@@ -19,7 +19,7 @@ final class PlannerButton: NSButton {
     override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     var fittingWidth: CGFloat { PlannerText.width(title, NSFont.systemFont(ofSize: 12, weight: .medium)) + 24 }
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        let path = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: bounds.height / 2)
         if emphasized { palette.foreground.setFill(); path.fill() }
         else if !plain { palette.soft.setFill(); path.fill() }
         feedback.fill(path, emphasized ? .primary : .surface)
@@ -28,7 +28,7 @@ final class PlannerButton: NSButton {
         (title as NSString).draw(in: NSRect(x: 6, y: (bounds.height - 16) / 2 - 1, width: bounds.width - 12, height: 17),
             withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: color, .paragraphStyle: paragraph])
         if window?.firstResponder === self {
-            color.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: bounds.height / 2 - 2, yRadius: bounds.height / 2 - 2)
+            color.setStroke(); let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 2, dy: 2), radius: bounds.height / 2 - 2)
             ring.lineWidth = 2; ring.stroke()
         }
     }
@@ -70,7 +70,7 @@ final class PlannerSegments: NSView {
         capsule.move(to: buttons[selected].frame, animated: animated)
     }
     override func draw(_ dirtyRect: NSRect) {
-        palette.soft.setFill(); NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+        palette.soft.setFill(); NSBezierPath(continuousRect: bounds, radius: bounds.height / 2).fill()
     }
 }
 
@@ -82,7 +82,7 @@ final class PlannerCapsule: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         palette.segment.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+        NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: bounds.height / 2).fill()
     }
 }
 

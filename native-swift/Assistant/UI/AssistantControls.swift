@@ -149,11 +149,11 @@ final class AssistantButton: NSButton {
         if kind == .link {
             if window?.firstResponder === self {
                 AssistantStyle.link.setStroke()
-                let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 4), xRadius: 4, yRadius: 4); ring.lineWidth = 2; ring.stroke()
+                let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 4), radius: 4); ring.lineWidth = 2; ring.stroke()
             }
             return
         }
-        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: border / 2, dy: border / 2), xRadius: radius - border / 2, yRadius: radius - border / 2)
+        let shape = NSBezierPath(continuousRect: bounds.insetBy(dx: border / 2, dy: border / 2), radius: radius - border / 2)
         switch kind {
         case .primary, .send:
             (isEnabled ? AssistantStyle.primary : AssistantStyle.line).setFill(); shape.fill(); feedback.fill(shape, .primary)
@@ -174,7 +174,7 @@ final class AssistantButton: NSButton {
         (title as NSString).draw(at: NSPoint(x: textX, y: (bounds.height - natural) / 2), withAttributes: attributes)
         if window?.firstResponder === self {
             AssistantStyle.link.setStroke()
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: -1, dy: -1), xRadius: radius + 1, yRadius: radius + 1)
+            let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: -1, dy: -1), radius: radius + 1)
             ring.lineWidth = 2; ring.stroke()
         }
     }
@@ -203,7 +203,7 @@ final class AssistantCheck: NSButton {
         let box = NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16)
         let tone = isEnabled ? AssistantStyle.primary : AssistantStyle.muted
         if state == .on {
-            let filled = NSBezierPath(roundedRect: box, xRadius: 3.5, yRadius: 3.5)
+            let filled = NSBezierPath(continuousRect: box, radius: 3.5)
             tone.setFill(); filled.fill(); feedback.fill(filled, .primary)
             let mark = NSBezierPath()
             mark.move(to: NSPoint(x: box.minX + 4, y: box.midY + 0.5))
@@ -212,13 +212,13 @@ final class AssistantCheck: NSButton {
             mark.lineWidth = 1.8; mark.lineCapStyle = .round; mark.lineJoinStyle = .round
             AssistantStyle.onPrimary.setStroke(); mark.stroke()
         } else {
-            let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
+            let path = NSBezierPath(continuousRect: box.insetBy(dx: 0.5, dy: 0.5), radius: 3)
             AssistantStyle.white.setFill(); path.fill(); feedback.fill(path)
             feedback.blend(AssistantStyle.checkOutline, AssistantStyle.muted).setStroke(); path.lineWidth = 1; path.stroke()
         }
         if window?.firstResponder === self {
             AssistantStyle.link.setStroke()
-            let ring = NSBezierPath(roundedRect: box.insetBy(dx: -3, dy: -3), xRadius: 6, yRadius: 6)
+            let ring = NSBezierPath(continuousRect: box.insetBy(dx: -3, dy: -3), radius: 6)
             ring.lineWidth = 2; ring.stroke()
         }
     }

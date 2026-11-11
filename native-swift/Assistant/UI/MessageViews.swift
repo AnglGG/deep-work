@@ -149,7 +149,7 @@ final class MessageText: NSTextView {
                 let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
                 let rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
                 AssistantStyle.line.setFill()
-                NSBezierPath(roundedRect: NSRect(x: 0, y: rect.minY + 2, width: 3, height: rect.height - 4), xRadius: 1.5, yRadius: 1.5).fill()
+                NSBezierPath(continuousRect: NSRect(x: 0, y: rect.minY + 2, width: 3, height: rect.height - 4), radius: 1.5).fill()
             }
         }
         super.draw(dirtyRect)
@@ -180,7 +180,7 @@ final class MessageAction: NSButton {
     /// A new title («Copiado») keeps the button hugging it.
     func retitle(_ value: String) { title = value; frame.size.width = intrinsicContentSize.width; needsDisplay = true }
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
+        let shape = NSBezierPath(continuousRect: bounds, radius: 6)
         feedback.fill(shape)
         let attributes: [NSAttributedString.Key: Any] = [.font: titleFont, .foregroundColor: feedback.blend(AssistantStyle.muted, AssistantStyle.foreground)]
         let size = (title as NSString).size(withAttributes: attributes)
@@ -286,9 +286,9 @@ final class QuoteStrip: FlippedView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
-        AssistantStyle.soft.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+        AssistantStyle.soft.setFill(); NSBezierPath(continuousRect: bounds, radius: 10).fill()
         AssistantStyle.muted.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 10, y: 9, width: 3, height: bounds.height - 18), xRadius: 1.5, yRadius: 1.5).fill()
+        NSBezierPath(continuousRect: NSRect(x: 10, y: 9, width: 3, height: bounds.height - 18), radius: 1.5).fill()
         let style = NSMutableParagraphStyle(); style.lineBreakMode = .byWordWrapping
         let attributes: [NSAttributedString.Key: Any] = [.font: AssistantStyle.font(12), .foregroundColor: AssistantStyle.muted, .paragraphStyle: style]
         let flat = NSMutableAttributedString()

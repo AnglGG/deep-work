@@ -242,7 +242,7 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
             .draw(with: NSRect(x: 16, y: 14, width: Self.listWidth - 32, height: 40), options: .usesLineFragmentOrigin)
         for (project, rect) in rowButtons {
             let on = project == selected
-            if on { Theme.accent.setFill(); NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill() }
+            if on { Theme.accent.setFill(); NSBezierPath(continuousRect: rect, radius: 7).fill() }
             let settings = catalog.settings.list.first { $0.name == project }
             TaskProject(name: project, logo: settings.flatMap(ProjectLogos.image)).draw(in: NSRect(x: rect.minX + 10, y: rect.midY - 10, width: 20, height: 20), radius: 5)
             let secondary = on ? NSColor.white.withAlphaComponent(0.8) : Theme.text2
@@ -255,15 +255,15 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
         guard let project else { return }
         let x = detailX
         // The name field (`.dw-input`): control fill, line-strong border, radius 6.
-        let field = NSBezierPath(roundedRect: name.frame.insetBy(dx: -8.5, dy: -0.5), xRadius: 6, yRadius: 6)
+        let field = NSBezierPath(continuousRect: name.frame.insetBy(dx: -8.5, dy: -0.5), radius: 6)
         Theme.control.setFill(); field.fill(); Theme.lineStrong.setStroke(); field.lineWidth = 1; field.stroke()
         let logo = NSRect(x: x, y: 22, width: 48, height: 48)
         TaskProject(name: project.name, logo: ProjectLogos.image(project)).draw(in: logo, radius: 11)
-        Theme.line.setStroke(); let ring = NSBezierPath(roundedRect: logo.insetBy(dx: -0.5, dy: -0.5), xRadius: 11.5, yRadius: 11.5); ring.lineWidth = 1; ring.stroke()
+        Theme.line.setStroke(); let ring = NSBezierPath(continuousRect: logo.insetBy(dx: -0.5, dy: -0.5), radius: 11.5); ring.lineWidth = 1; ring.stroke()
         text("· imagen o icono", x: changeLogo.frame.maxX + 4, y: changeLogo.frame.minY, width: 200, size: 12, color: Theme.text2)
         caption("Listas que van a \(project.name)", y: listsTop)
         let box = NSRect(x: x, y: listsTop + 15 + 8, width: detailWidth, height: max(1, CGFloat(mine.count)) * 38)
-        let border = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 7.5, yRadius: 7.5)
+        let border = NSBezierPath(continuousRect: box.insetBy(dx: 0.5, dy: 0.5), radius: 7.5)
         Theme.line.setStroke(); border.lineWidth = 1; border.stroke()
         if mine.isEmpty { text("Ninguna lista todavía", x: box.minX + 12, y: box.minY + 10, width: box.width - 24, size: 13, color: Theme.text2) }
         for (index, list) in mine.enumerated() {
@@ -278,7 +278,7 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
             caption("Sin proyecto · \(loose.count)", y: looseTop)
             for (index, list) in loose.enumerated() {
                 let row = NSRect(x: x, y: looseTop + 15 + 8 + CGFloat(index) * 46, width: detailWidth, height: 42)
-                let dashed = NSBezierPath(roundedRect: row.insetBy(dx: 0.5, dy: 0.5), xRadius: 7.5, yRadius: 7.5)
+                let dashed = NSBezierPath(continuousRect: row.insetBy(dx: 0.5, dy: 0.5), radius: 7.5)
                 dashed.setLineDash([4, 3], count: 2, phase: 0); Theme.lineStrong.setStroke(); dashed.lineWidth = 1; dashed.stroke()
                 dot(list.key, at: NSPoint(x: row.minX + 12, y: row.midY - 4))
                 let name = catalog.listName(list.key), tasks = list.count == 1 ? " · 1 tarea" : " · \(list.count) tareas"
@@ -288,7 +288,7 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
             }
         }
         let note = NSRect(x: x, y: noteTop, width: detailWidth, height: noteHeight)
-        Theme.sunken.setFill(); NSBezierPath(roundedRect: note, xRadius: 8, yRadius: 8).fill()
+        Theme.sunken.setFill(); NSBezierPath(continuousRect: note, radius: 8).fill()
         noteText.draw(with: note.insetBy(dx: 12, dy: 10), options: .usesLineFragmentOrigin)
         text("Deshace tus cambios en este proyecto.", x: reset.frame.maxX + 8, y: reset.frame.midY - 8, width: 260, size: 12, color: Theme.text2)
     }
@@ -353,12 +353,12 @@ final class SettingsLinkButton: NSButton {
     }
     override func draw(_ dirtyRect: NSRect) {
         if tab {
-            let shape = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
+            let shape = NSBezierPath(continuousRect: bounds, radius: 6)
             if on { Theme.segOn.setFill(); shape.fill() } else { feedback.fill(shape) }
         } else if boxed {
-            let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6.5, yRadius: 6.5)
+            let shape = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 6.5)
             Theme.control.setFill(); shape.fill(); feedback.fill(shape); Theme.line.setStroke(); shape.lineWidth = 1; shape.stroke()
-        } else if !underline { feedback.fill(NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)) }
+        } else if !underline { feedback.fill(NSBezierPath(continuousRect: bounds, radius: 6)) }
         let text = title as NSString, measured = text.size(withAttributes: attributes)
         text.draw(at: NSPoint(x: (bounds.width - measured.width) / 2, y: (bounds.height - measured.height) / 2), withAttributes: attributes)
     }

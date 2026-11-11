@@ -14,7 +14,7 @@ import AppKit
         let rect = bounds.insetBy(dx: 2, dy: 2)
         if !selectionRow && (!plain || state == .on) {
             let appearanceDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let path = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+            let path = NSBezierPath(continuousRect: rect, radius: rect.height / 2)
             if dark { NSColor.labelColor.setFill(); path.fill() }
             else {
                 func color(_ value: CGFloat) -> NSColor { NSColor(srgbRed: value, green: value, blue: value, alpha: 1) }
@@ -24,7 +24,7 @@ import AppKit
         }
         if isHighlighted && isEnabled && (!selectionControl || state == .on || selectionRow) {
             NSColor.labelColor.withAlphaComponent(0.10).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
+            NSBezierPath(continuousRect: rect, radius: rect.height / 2).fill()
         }
         let color: NSColor = !isEnabled ? .tertiaryLabelColor : dark ? .windowBackgroundColor : .labelColor
         if selectionRow && state == .on, let image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) {
@@ -47,7 +47,7 @@ import AppKit
         }
         if window?.firstResponder === self {
             NSColor.labelColor.withAlphaComponent(0.75).setStroke()
-            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5)
+            let path = NSBezierPath(continuousRect: rect.insetBy(dx: 1, dy: 1), radius: 5)
             path.lineWidth = 2; path.stroke()
         }
     }

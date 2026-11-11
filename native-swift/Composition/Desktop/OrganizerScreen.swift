@@ -151,7 +151,7 @@ final class OrganizerButton: NSControl {
         let p = padding, font = titleFont
         let radius: CGFloat = kind == .segment ? 6 : kind == .notice ? 14 : pill || [.arrow, .theme, .claude].contains(kind) ? box.height / 2 : 7
         let inner = box.insetBy(dx: p.border / 2, dy: p.border / 2)
-        let shape = NSBezierPath(roundedRect: inner, xRadius: radius - p.border / 2, yRadius: radius - p.border / 2)
+        let shape = NSBezierPath(continuousRect: inner, radius: radius - p.border / 2)
         shape.lineWidth = 1
         var text = Theme.text
         switch kind {
@@ -163,7 +163,7 @@ final class OrganizerButton: NSControl {
             Theme.control.setFill(); shape.fill()
             text = feedback.blend(Theme.text2, Theme.text)
         case .segment:
-            if selected { OrganizerStyle.softShadow(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius), fill: Theme.segOn) }
+            if selected { OrganizerStyle.softShadow(NSBezierPath(continuousRect: box, radius: radius), fill: Theme.segOn) }
             else { text = feedback.blend(Theme.text2, Theme.text) }
         case .notice:
             (quiet ? Theme.control : Theme.warnBackground).setFill(); shape.fill()
@@ -180,7 +180,7 @@ final class OrganizerButton: NSControl {
                 Theme.track.setFill(); shape.fill()
                 // inset 0 1px 2px rgba(0,0,0,.08)
                 NSGraphicsContext.saveGraphicsState(); shape.addClip()
-                let inset = NSBezierPath(rect: inner.insetBy(dx: -6, dy: -6)); inset.append(NSBezierPath(roundedRect: inner.offsetBy(dx: 0, dy: 1), xRadius: radius, yRadius: radius))
+                let inset = NSBezierPath(rect: inner.insetBy(dx: -6, dy: -6)); inset.append(NSBezierPath(continuousRect: inner.offsetBy(dx: 0, dy: 1), radius: radius))
                 inset.windingRule = .evenOdd
                 let shadow = NSShadow(); shadow.shadowColor = Theme.black.withAlphaComponent(0.08); shadow.shadowOffset = NSSize(width: 0, height: -1); shadow.shadowBlurRadius = 2; shadow.set()
                 Theme.black.setFill(); inset.fill()
@@ -197,16 +197,16 @@ final class OrganizerButton: NSControl {
             }
         }
         if [.bordered, .plain, .primary, .arrow, .segment].contains(kind) {
-            if !(kind == .segment && selected) { feedback.fill(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius), kind == .primary ? .primary : .surface) }
+            if !(kind == .segment && selected) { feedback.fill(NSBezierPath(continuousRect: box, radius: radius), kind == .primary ? .primary : .surface) }
             let content = NSRect(x: box.minX + p.x + p.border, y: box.minY + p.border, width: box.width - 2 * (p.x + p.border), height: box.height - 2 * p.border)
             let x = kind == .arrow ? box.midX - ceil(OrganizerStyle.width(title, font)) / 2 : content.minX
             OrganizerStyle.draw(title, in: content, font: font, color: text, x: x)
         } else if !quiet {
-            feedback.fill(NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius))
+            feedback.fill(NSBezierPath(continuousRect: box, radius: radius))
         }
         if window?.firstResponder === self {
             NSColor.keyboardFocusIndicatorColor.setStroke()
-            let ring = NSBezierPath(roundedRect: box.insetBy(dx: -2, dy: -2), xRadius: radius + 2, yRadius: radius + 2)
+            let ring = NSBezierPath(continuousRect: box.insetBy(dx: -2, dy: -2), radius: radius + 2)
             ring.lineWidth = 2; ring.stroke()
         }
     }
@@ -315,7 +315,7 @@ final class OrganizerSegments: NSView {
         }
     }
     override func draw(_ dirtyRect: NSRect) {
-        Theme.track.setFill(); NSBezierPath(roundedRect: trayRect, xRadius: 8, yRadius: 8).fill()
+        Theme.track.setFill(); NSBezierPath(continuousRect: trayRect, radius: 8).fill()
     }
     override func accessibilityChildren() -> [Any]? { PlannerMode.allCases.map { buttons[$0]! } }
 }
@@ -373,7 +373,7 @@ final class OrganizerStatusDetail: NSView {
         box.contains(convert(point, from: superview)) ? super.hitTest(point) : nil
     }
     override func draw(_ dirtyRect: NSRect) {
-        let box = self.box, shape = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 11.5, yRadius: 11.5)
+        let box = self.box, shape = NSBezierPath(continuousRect: box.insetBy(dx: 0.5, dy: 0.5), radius: 11.5)
         Theme.drawPopover(shape)
         let font = OrganizerStyle.font(12)
         for (index, line) in lines.enumerated() {

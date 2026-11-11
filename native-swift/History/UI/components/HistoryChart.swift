@@ -49,7 +49,7 @@ final class HistoryChart: NSView {
             NSGraphicsContext.saveGraphicsState()
             let total = max(2, deep + shallow)
             let bar = NSRect(x: x + (width - barWidth) / 2, y: 109 - total, width: barWidth, height: total + 3)
-            NSBezierPath(roundedRect: bar, xRadius: 3, yRadius: 3).addClip()
+            NSBezierPath(continuousRect: bar, radius: 3).addClip()
             HistoryStyle.foreground(dark).withAlphaComponent(day.totalMs > 0 ? 1 : 0.12).setFill()
             NSRect(x: x + (width - barWidth) / 2, y: 109 - max(2, deep), width: barWidth, height: max(2, deep)).fill()
             if shallow > 0 { HistoryStyle.color((dark ? 237.0 : 22.0) / 255 * 0.38 + (dark ? 17.0 : 250.0) / 255 * 0.62).setFill()

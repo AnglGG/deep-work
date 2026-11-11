@@ -929,9 +929,9 @@ final class InputBox: FlippedView, PointerCursor {
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow(); shadow.shadowOffset = NSSize(width: 0, height: -1); shadow.shadowBlurRadius = 3
         shadow.shadowColor = AssistantStyle.shadow; shadow.set()
-        AssistantStyle.white.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+        AssistantStyle.white.setFill(); NSBezierPath(continuousRect: bounds, radius: 12).fill()
         NSGraphicsContext.restoreGraphicsState()
-        let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 11.5, yRadius: 11.5)
+        let border = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 11.5)
         AssistantStyle.field.setStroke(); border.lineWidth = 1; border.stroke()
     }
 }
@@ -989,7 +989,7 @@ final class FooterLine: FlippedView {
 /// «Qué recibe Claude» unfolded: `--hover`, radius 10.
 final class DisclosurePanel: FlippedView {
     override func draw(_ dirtyRect: NSRect) {
-        AssistantStyle.soft.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+        AssistantStyle.soft.setFill(); NSBezierPath(continuousRect: bounds, radius: 10).fill()
     }
 }
 
@@ -1039,11 +1039,11 @@ final class PanelIconButton: NSButton {
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: 28, height: 28) }
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7)
+        let shape = NSBezierPath(continuousRect: bounds, radius: 7)
         feedback.fill(shape)
         icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: feedback.blend(AssistantStyle.muted, AssistantStyle.foreground))
         if window?.firstResponder === self {
-            AssistantStyle.link.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 6, yRadius: 6)
+            AssistantStyle.link.setStroke(); let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 6)
             ring.lineWidth = 2; ring.stroke()
         }
     }

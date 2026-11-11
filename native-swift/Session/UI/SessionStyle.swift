@@ -44,7 +44,7 @@ final class SessionButton: NSButton {
             press.concat()
         }
         let inset: CGFloat = 0.5
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        let path = NSBezierPath(continuousRect: bounds.insetBy(dx: inset, dy: inset), radius: bounds.height / 2)
         if primary || capsule || (selected && !externalSelection) {
             let top: CGFloat = primary ? (dark ? 0.98 : 0.16) : selected ? (dark ? 0.282 : 1) : (dark ? 0.188 : 1)
             let bottom: CGFloat = primary ? (dark ? 0.94 : 0.125) : selected ? (dark ? 0.208 : 0.953) : (dark ? 0.141 : 0.94)

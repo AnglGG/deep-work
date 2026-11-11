@@ -37,7 +37,7 @@ final class CalendarButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         if !plain {
             let radius = wrapsTitle ? 8 : bounds.height/2
-            let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+            let path = NSBezierPath(continuousRect: bounds, radius: radius)
             if emphasized { style.foreground.setFill();path.fill() }
             else if completed { NSColor(red:0.83,green:0.96,blue:0.60,alpha:1).setFill(); path.fill() }
             else {
@@ -48,7 +48,7 @@ final class CalendarButton: NSButton {
         }
         if isHighlighted && isEnabled {
             style.foreground.withAlphaComponent(0.10).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+            NSBezierPath(continuousRect: bounds, radius: bounds.height / 2).fill()
         }
         let color = completed ? NSColor(red:0.14,green:0.22,blue:0.05,alpha:1) : isEnabled ? (emphasized ? style.background : style.foreground) : style.muted
         if wrapsTitle {
@@ -60,7 +60,7 @@ final class CalendarButton: NSButton {
         }
         if window?.firstResponder === self {
             color.setStroke(); let radius: CGFloat = wrapsTitle ? 6 : 12
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: radius, yRadius: radius)
+            let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 2, dy: 2), radius: radius)
             ring.lineWidth = 2; ring.stroke()
         }
     }

@@ -40,7 +40,7 @@ final class TaskFilterButton: NSButton {
     override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
+        let shape = NSBezierPath(continuousRect: bounds, radius: 8)
         if open { style.tray.setFill(); shape.fill() } else { feedback.fill(shape) }
         var x: CGFloat = 8
         let chosen = projects.list.filter { projects.filter.contains($0.name) }
@@ -67,7 +67,7 @@ final class TaskFilterButton: NSButton {
         }
         if window?.firstResponder === self {
             style.active.setStroke()
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7); ring.lineWidth = 1.5; ring.stroke()
+            let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 7); ring.lineWidth = 1.5; ring.stroke()
         }
     }
 }
@@ -133,13 +133,13 @@ final class TaskProjectMenu: NSView, PointerCursor {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10)
+        let shape = NSBezierPath(continuousRect: bounds, radius: 10)
         Theme.popBackground.setFill(); shape.fill()
-        let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 9.5, yRadius: 9.5)
+        let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 9.5)
         Theme.popRing.setStroke(); ring.lineWidth = 1; ring.stroke()
         let font = style.font(13)
         for (row, rect) in rows {
-            if row == hovered { style.tray.setFill(); NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6).fill() }
+            if row == hovered { style.tray.setFill(); NSBezierPath(continuousRect: rect, radius: 6).fill() }
             let icon = NSRect(x: rect.minX + 8, y: rect.minY + 7, width: 16, height: 16)
             let textX = icon.maxX + 9, checkX = rect.maxX - 8 - 16
             func count(_ n: Int) {
@@ -161,9 +161,9 @@ final class TaskProjectMenu: NSView, PointerCursor {
                     style.line("✓", x: checkX, top: rect.minY, width: 16, height: rect.height, font: style.font(13, .bold), color: style.active, alignment: .center)
                 }
             case .group:
-                let box = NSBezierPath(roundedRect: icon.insetBy(dx: 0.75, dy: 0.75), xRadius: 3.25, yRadius: 3.25)
+                let box = NSBezierPath(continuousRect: icon.insetBy(dx: 0.75, dy: 0.75), radius: 3.25)
                 if projects.grouped {
-                    style.foreground.setFill(); NSBezierPath(roundedRect: icon, xRadius: 4, yRadius: 4).fill()
+                    style.foreground.setFill(); NSBezierPath(continuousRect: icon, radius: 4).fill()
                     style.line("✓", x: icon.minX, top: icon.minY, width: 16, height: 16, font: style.font(11, .bold), color: style.onForeground, alignment: .center)
                 } else { box.lineWidth = 1.5; Theme.muted.setStroke(); box.stroke() }
                 style.line("Agrupar por proyecto", x: textX, top: rect.minY, width: checkX - textX, height: rect.height, font: font, color: style.foreground)

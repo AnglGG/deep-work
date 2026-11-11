@@ -29,7 +29,7 @@ final class PlannerScopeDialog: NSView {
         cancel.frame = NSRect(x: confirm.frame.minX - 9 - 79, y: 116, width: 79, height: 27)
     }
     override func draw(_ dirtyRect: NSRect) {
-        Theme.drawPopover(NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12))
+        Theme.drawPopover(NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 12))
         let font = NSFont.systemFont(ofSize: 14, weight: .semibold)
         BlockText.draw(PlannerText.ellipsized(heading, width: bounds.width - 36, font: font), at: NSPoint(x: 18, y: 16), font: font, color: Theme.text)
     }
@@ -56,7 +56,7 @@ final class PlannerToast: NSView {
         undo.frame = NSRect(x: bounds.width - 14 - keys - 14 - width, y: (bounds.height - 18) / 2, width: width, height: 18)
     }
     override func draw(_ dirtyRect: NSRect) {
-        Theme.drawPopover(NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8), fill: Theme.toastBackground, blur: 16, offset: 4)
+        Theme.drawPopover(NSBezierPath(continuousRect: bounds, radius: 8), fill: Theme.toastBackground, blur: 16, offset: 4)
         let room = undo.frame.minX - 14 - 24
         PlannerText.draw(PlannerText.ellipsized(message, width: room, font: Self.font), x: 14, top: 0, height: bounds.height, font: Self.font, color: Theme.toastText)
         let link = undo.frame

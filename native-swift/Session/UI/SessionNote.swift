@@ -21,7 +21,7 @@ final class SessionNote: NSTextField, NSTextFieldDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
     override func draw(_ dirtyRect: NSRect) {
         SessionStyle.color(dark ? 0.114 : 0.937).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(continuousRect: bounds, radius: 8).fill()
         super.draw(dirtyRect)
     }
     func controlTextDidChange(_ notification: Notification) {

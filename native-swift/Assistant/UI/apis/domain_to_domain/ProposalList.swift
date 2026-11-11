@@ -333,7 +333,7 @@ public final class ProposalList: NSView {
 /// The box around the rows: a filled card like the task rows (`card`, radius 14), no outline.
 final class ProposalBox: FlippedView {
     override func draw(_ dirtyRect: NSRect) {
-        Theme.card.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
+        Theme.card.setFill(); NSBezierPath(continuousRect: bounds, radius: 14).fill()
     }
 }
 

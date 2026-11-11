@@ -10,11 +10,11 @@ import AppKit
     override func draw(_ dirtyRect: NSRect) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         SoundSurface.fill(dark: dark).setFill()
-        let surface = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 14, yRadius: 14)
+        let surface = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 14)
         surface.fill()
         NSColor.separatorColor.setStroke(); surface.lineWidth = 1; surface.stroke()
         NSColor.labelColor.withAlphaComponent(0.05).setFill()
-        NSBezierPath(roundedRect: sourceTrack, xRadius: 15, yRadius: 15).fill()
+        NSBezierPath(continuousRect: sourceTrack, radius: 15).fill()
         for y in dividers { NSColor.separatorColor.setFill(); NSRect(x: 14, y: y, width: bounds.width - 28, height: 1).fill() }
     }
 }

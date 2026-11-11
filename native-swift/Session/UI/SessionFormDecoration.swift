@@ -23,7 +23,7 @@ final class SessionFormDecoration: NSView {
         switch shape {
         case .track:
             // Same path as before, with its stroke kept whole inside the view.
-            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: Self.trackOutset, dy: Self.trackOutset), xRadius: 18, yRadius: 18)
+            let path = NSBezierPath(continuousRect: bounds.insetBy(dx: Self.trackOutset, dy: Self.trackOutset), radius: 18)
             SessionStyle.color(dark ? 0.14 : 0.97).setFill(); path.fill()
             SessionStyle.color(dark ? 0.18 : 0.93).setStroke(); path.stroke()
         case .dots:

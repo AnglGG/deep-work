@@ -48,8 +48,8 @@ extension CalendarChooser {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let style = screen?.style else { return }
-        style.background.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
-        style.line.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8).stroke()
+        style.background.setFill(); NSBezierPath(continuousRect: bounds, radius: 8).fill()
+        style.line.setStroke(); NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 8).stroke()
         style.text("Calendario", in: NSRect(x: 12, y: 12, width: bounds.width-24, height: 22), size: 16, weight: .medium)
         style.text("Destino de escritura", in: NSRect(x: 12, y: 134, width: bounds.width-24, height: 18), size: 11, color: style.muted)
         style.text("Calendarios visibles · lectura independiente", in: NSRect(x: 12, y: 186, width: bounds.width-24, height: 18), size: 11, color: style.muted)

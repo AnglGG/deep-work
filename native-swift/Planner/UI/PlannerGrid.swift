@@ -49,7 +49,7 @@ final class PlannerStartButton: NSButton {
     @objc func invoke() { handler() }
     override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12)
+        let shape = NSBezierPath(continuousRect: bounds, radius: 12)
         palette.foreground.setFill(); shape.fill(); feedback.fill(shape, .primary)
         let text = compact ? "▶" : Self.text
         PlannerText.draw(text, x: compact ? (bounds.width - PlannerText.width(text, Self.font)) / 2 : 10, top: 0, height: bounds.height, font: Self.font, color: palette.onForeground)
@@ -141,11 +141,11 @@ final class PlannerItemView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if item.kind == .session { drawUnplanned(); return }
         let radius: CGFloat = item.kind == .routine ? 14 : 12
-        let box = NSBezierPath(roundedRect: bounds.insetBy(dx: border / 2, dy: border / 2), xRadius: radius - border / 2, yRadius: radius - border / 2)
+        let box = NSBezierPath(continuousRect: bounds.insetBy(dx: border / 2, dy: border / 2), radius: radius - border / 2)
         box.lineWidth = border
         switch item.kind {
         case .proposal:
-            palette.background.setFill(); NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+            palette.background.setFill(); NSBezierPath(continuousRect: bounds, radius: radius).fill()
             box.setLineDash([4.5, 3], count: 2, phase: 0); palette.proposal.setStroke()
         case .event, .routine: (item.color ?? (selected ? palette.active : palette.event)).setStroke()
         case .block: (item.color ?? (item.active || selected ? palette.active : palette.outline(item.depth))).setStroke()
@@ -155,10 +155,10 @@ final class PlannerItemView: NSView {
         box.stroke()
         if selected && item.editable && item.kind == .block && bounds.height >= 24 {
             (item.color ?? palette.active).setFill()
-            NSBezierPath(roundedRect: NSRect(x: bounds.midX - 14, y: bounds.maxY - 7, width: 28, height: 4), xRadius: 2, yRadius: 2).fill()
+            NSBezierPath(continuousRect: NSRect(x: bounds.midX - 14, y: bounds.maxY - 7, width: 28, height: 4), radius: 2).fill()
         }
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: border, dy: border), xRadius: radius - border, yRadius: radius - border).addClip()
+        NSBezierPath(continuousRect: bounds.insetBy(dx: border, dy: border), radius: radius - border).addClip()
         drawText()
         NSGraphicsContext.restoreGraphicsState()
     }
@@ -208,7 +208,7 @@ final class PlannerItemView: NSView {
     }
     /// The title on the fill, and «13:05 – 13:50 · 45 min» below it when there is room (one line otherwise), cut with «…».
     private func drawUnplanned() {
-        palette.fill(item.depth).setFill(); NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+        palette.fill(item.depth).setFill(); NSBezierPath(continuousRect: bounds, radius: 7).fill()
         guard bounds.height >= 14 else { return }
         // Only the part a later cascaded lane leaves uncovered carries text.
         let width = max(1, min(bounds.width, placement.uncovered ?? bounds.width) - 16)
@@ -251,7 +251,7 @@ final class PlannerOverlay: NSView {
     /// CSS `repeating-linear-gradient(135deg, colour 0 1.5px, transparent 1.5px period)`, clipped to radius 7.
     static func hatch(_ rect: NSRect, color: NSColor, period: CGFloat, radius: CGFloat = 7) {
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+        NSBezierPath(continuousRect: rect, radius: radius).addClip()
         let root = sqrt(2.0) / 2, length = rect.width + rect.height
         let stripes = NSBezierPath(); stripes.lineWidth = 1.5
         // Along the gradient axis (down-right) from the top-left corner; each stripe runs up-right.
@@ -637,19 +637,19 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         for placement in placements where placement.item.kind != .session && placement.item.id == hoveredID {
             let radius: CGFloat = placement.item.kind == .routine ? 14 : 12
             NSGraphicsContext.saveGraphicsState()
-            let outside = NSBezierPath(rect: bounds); outside.append(NSBezierPath(roundedRect: placement.frame, xRadius: radius, yRadius: radius))
+            let outside = NSBezierPath(rect: bounds); outside.append(NSBezierPath(continuousRect: placement.frame, radius: radius))
             outside.windingRule = .evenOdd; outside.addClip()
             let shadow = NSShadow(); shadow.shadowOffset = NSSize(width: 0, height: -2); shadow.shadowBlurRadius = 8
             shadow.shadowColor = palette.shadow.withAlphaComponent(0.08); shadow.set()
-            palette.background.setFill(); NSBezierPath(roundedRect: placement.frame, xRadius: radius, yRadius: radius).fill()
+            palette.background.setFill(); NSBezierPath(continuousRect: placement.frame, radius: radius).fill()
             NSGraphicsContext.restoreGraphicsState()
         }
         // What really happened, under the boxes.
         for placement in placements {
             let color = placement.item.kind == .routine ? palette.routineDone : palette.fill(placement.item.depth)
-            for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(roundedRect: rect, xRadius: 11, yRadius: 11).fill() }
+            for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
             // Distraction's warm ground goes under the text; its stripes and bar are drawn by the overlay.
-            for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionFill.setFill(); NSBezierPath(roundedRect: rect, xRadius: 11, yRadius: 11).fill() }
+            for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionFill.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
         }
         if case let .create(day, from, to)? = gesture { drawDraft(day: day, start: min(from, to), end: max(from, to)) }
         if let ghost { drawGhost(ghost.frame, title: ghost.title) }
@@ -666,7 +666,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         let warn: [NSAttributedString.Key: Any] = [.font: PlannerText.subFont, .foregroundColor: palette.distraction]
         for (entry, rect) in rects where rect.intersects(dirtyRect) {
             let radius = min(6, rect.height / 2)
-            palette.activityWork.setFill(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            palette.activityWork.setFill(); NSBezierPath(continuousRect: rect, radius: radius).fill()
             // The distraction painted at its own hours: a warm band across the bar and on its edge.
             let column = geometry.days.indices.first { geometry.activityX($0) == rect.minX } ?? 0
             let bands = Self.bands(entry.distraction.compactMap { span -> (CGFloat, CGFloat)? in
@@ -674,7 +674,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 let bottom = min(rect.maxY, geometry.y(min(span.end, entry.end), day: column))
                 return bottom > top ? (top, bottom) : nil
             }, within: rect)
-            NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
+            NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: rect, radius: radius).addClip()
             palette.distraction.withAlphaComponent(0.22).setFill(); bands.forEach { $0.fill() }
             let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
             palette.foreground.withAlphaComponent(0.55).setFill(); edge.fill()
@@ -724,7 +724,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     }
     private func drawDraft(day: Int, start: Date, end: Date) {
         let rect = geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)
-        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), xRadius: 7.25, yRadius: 7.25); path.lineWidth = 1.5
+        let path = NSBezierPath(continuousRect: rect.insetBy(dx: 0.75, dy: 0.75), radius: 7.25); path.lineWidth = 1.5
         palette.hover.setFill(); path.fill(); path.setLineDash([4.5, 3], count: 2, phase: 0); palette.proposal.setStroke(); path.stroke()
         let text = PlannerText.clock(start, state.calendar) + " – " + PlannerText.clock(end, state.calendar)
         (text as NSString).draw(at: NSPoint(x: rect.minX + 9, y: rect.minY + 4), withAttributes: [.font: PlannerText.subFont, .foregroundColor: palette.foreground])

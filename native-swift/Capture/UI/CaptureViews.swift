@@ -28,7 +28,7 @@ final class CaptureRowView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let box = bounds.insetBy(dx: 6, dy: 1)
         if selected {
-            let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
+            let path = NSBezierPath(continuousRect: box.insetBy(dx: 0.5, dy: 0.5), radius: 7)
             style.soft.setFill(); path.fill()
             style.selection.setStroke(); path.lineWidth = 1; path.stroke()
         }
@@ -74,7 +74,7 @@ final class CaptureChipsView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         for (chip, frame) in zip(chips, chipFrames) {
-            style.soft.setFill(); NSBezierPath(roundedRect: frame, xRadius: 6, yRadius: 6).fill()
+            style.soft.setFill(); NSBezierPath(continuousRect: frame, radius: 6).fill()
             style.draw(chip, in: frame.insetBy(dx: 9, dy: 4), font: CaptureStyle.chipFont, color: style.foreground)
         }
     }

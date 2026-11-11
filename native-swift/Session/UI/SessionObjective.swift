@@ -37,14 +37,14 @@ final class SessionObjective: NSTextField, NSTextFieldDelegate {
                 .paragraphStyle: paragraph])
             return
         }
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
+        let path = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 8)
         SessionStyle.color(dark ? 0.114 : 0.937).setFill()
         path.fill()
         SessionStyle.color(dark ? 0.2 : 0.902).setStroke()
         path.stroke()
         if let editor = currentEditor(), window?.firstResponder === editor {
             SessionStyle.color(dark ? 0.72 : 0.3).setStroke()
-            let focus = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 7, yRadius: 7)
+            let focus = NSBezierPath(continuousRect: bounds.insetBy(dx: 1.5, dy: 1.5), radius: 7)
             focus.lineWidth = 1.5; focus.stroke()
         }
         super.draw(dirtyRect)

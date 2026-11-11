@@ -12,7 +12,7 @@ final class CalendarTextField: NSTextField, NSTextFieldDelegate {
     private var dark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
     override func draw(_ dirtyRect: NSRect) {
         let style = CalendarStyle(dark: dark)
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+        let path = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 5)
         style.soft.setFill(); path.fill()
         if let editor = currentEditor(), window?.firstResponder === editor {
             style.foreground.withAlphaComponent(0.75).setStroke(); path.lineWidth = 1.5; path.stroke()

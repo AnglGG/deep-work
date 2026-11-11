@@ -26,7 +26,7 @@ final class ShellButton: NSButton {
             text.draw(in: NSRect(x: 0, y: (bounds.height - 15) / 2, width: bounds.width, height: 16))
             return
         }
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        let path = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: bounds.height / 2)
         if (selected && drawsSelection) || capsule {
             NSGradient(starting: ShellStyle.gray(dark ? 0.188 : 1), ending: ShellStyle.gray(dark ? 0.141 : 0.94))!.draw(in: path, angle: 90)
         }

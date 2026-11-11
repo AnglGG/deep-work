@@ -45,17 +45,17 @@ class HistoryButton: NSButton {
         let color = secondary ? HistoryStyle.muted(dark) : HistoryStyle.foreground(dark)
         if selected {
             HistoryStyle.background(dark).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+            NSBezierPath(continuousRect: bounds, radius: 6).fill()
         }
         if isHighlighted && isEnabled {
             HistoryStyle.foreground(dark).withAlphaComponent(0.10).setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+            NSBezierPath(continuousRect: bounds, radius: 6).fill()
         }
         let style = NSMutableParagraphStyle(); style.alignment = alignment
         (title as NSString).draw(in: NSRect(x: 3, y: (bounds.height - 15) / 2, width: bounds.width - 6, height: 16),
             withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: color, .paragraphStyle: style])
         if window?.firstResponder === self {
-            color.setStroke(); NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 4, yRadius: 4).stroke()
+            color.setStroke(); NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 4).stroke()
         }
     }
     @objc func fire() { invoke() }
@@ -68,7 +68,7 @@ final class HistoryPeriodTrack: NSView {
     var dark = false
     override func draw(_ dirtyRect: NSRect) {
         HistoryStyle.color(dark ? 0.114 : 0.937).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
+        NSBezierPath(continuousRect: bounds, radius: 8).fill()
     }
 }
 

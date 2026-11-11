@@ -47,9 +47,9 @@ final class SessionExtensionView: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         SessionStyle.color(screen?.dark == true ? 0.067 : 0.98).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 12, yRadius: 12).fill()
+        NSBezierPath(continuousRect: bounds, radius: 12).fill()
         SessionStyle.color(screen?.dark == true ? 0.2 : 0.8).setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12).stroke()
+        NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 12).stroke()
     }
     override func layout() {
         super.layout()

@@ -61,7 +61,7 @@ extension PlannerGrid: NSTextFieldDelegate {
     }
 
     func drawTitledDraft(_ rect: NSRect) {
-        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), xRadius: 7.25, yRadius: 7.25); path.lineWidth = 1.5
+        let path = NSBezierPath(continuousRect: rect.insetBy(dx: 0.75, dy: 0.75), radius: 7.25); path.lineWidth = 1.5
         Theme.activeBackground.setFill(); path.fill(); palette.active.setStroke(); path.stroke()
         guard let draft else { return }
         let text = PlannerText.clock(draft.start, state.calendar) + " – " + PlannerText.clock(draft.end, state.calendar)
@@ -69,7 +69,7 @@ extension PlannerGrid: NSTextFieldDelegate {
     }
     /// The block's old place while it moves: dashed outline and its title at low contrast.
     func drawGhost(_ frame: NSRect, title: String) {
-        let path = NSBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: 7.5, yRadius: 7.5)
+        let path = NSBezierPath(continuousRect: frame.insetBy(dx: 0.5, dy: 0.5), radius: 7.5)
         path.setLineDash([4.5, 3], count: 2, phase: 0); palette.border.setStroke(); path.stroke()
         let line = PlannerText.ellipsized(title, width: frame.width - 18, font: PlannerText.titleFont)
         PlannerText.draw(line, x: frame.minX + 9, top: frame.minY + 6, height: PlannerText.titleLine, font: PlannerText.titleFont, color: palette.muted.withAlphaComponent(0.6))
@@ -84,7 +84,7 @@ final class PlannerDraftHint: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
         let box = NSRect(x: 0, y: 0, width: bounds.width - 8, height: 20)
-        Theme.drawPopover(NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6), blur: 12, offset: 3)
+        Theme.drawPopover(NSBezierPath(continuousRect: box, radius: 6), blur: 12, offset: 3)
         PlannerText.draw(Self.text, x: 8, top: 3, height: 14, font: PlannerText.labelFont, color: Theme.text2)
     }
 }

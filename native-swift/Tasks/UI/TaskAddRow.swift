@@ -68,10 +68,10 @@ final class TaskAddRow: NSView, NSTextFieldDelegate, PointerCursor {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14)
+        let shape = NSBezierPath(continuousRect: bounds, radius: 14)
         if let field {
             style.card.setFill(); shape.fill()
-            let box = NSBezierPath(roundedRect: field.frame.insetBy(dx: -6, dy: -3), xRadius: 6, yRadius: 6)
+            let box = NSBezierPath(continuousRect: field.frame.insetBy(dx: -6, dy: -3), radius: 6)
             style.field.setFill(); box.fill(); box.lineWidth = 1.5; style.active.setStroke(); box.stroke()
             let when = preview(field.stringValue).map { " para " + $0 } ?? ""
             let hint = "↵ crea" + (destination.isEmpty ? "" : " en \(destination)") + when + " · esc cierra"

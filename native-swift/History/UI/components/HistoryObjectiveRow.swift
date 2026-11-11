@@ -27,8 +27,8 @@ final class HistoryObjectiveRow: NSView {
         let percent = NumberFormatter(); percent.locale = Locale(identifier: "es"); percent.maximumFractionDigits = 1
         ((percent.string(from: NSNumber(value: value.percent))! + " %") as NSString).draw(in: NSRect(x: bounds.width - 48, y: 8, width: 48, height: 18),
             withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: muted, .paragraphStyle: right])
-        HistoryStyle.color(dark ? 0.2 : 0.902).setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: 30, width: bounds.width, height: 2), xRadius: 2, yRadius: 2).fill()
-        muted.setFill(); NSBezierPath(roundedRect: NSRect(x: 0, y: 30, width: bounds.width * value.percent / 100, height: 2), xRadius: 2, yRadius: 2).fill()
+        HistoryStyle.color(dark ? 0.2 : 0.902).setFill(); NSBezierPath(continuousRect: NSRect(x: 0, y: 30, width: bounds.width, height: 2), radius: 2).fill()
+        muted.setFill(); NSBezierPath(continuousRect: NSRect(x: 0, y: 30, width: bounds.width * value.percent / 100, height: 2), radius: 2).fill()
         (HistoryStyle.breakdown(deep: value.deepMs, shallow: value.shallowMs) as NSString).draw(at: NSPoint(x: 0, y: 37),
             withAttributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: muted])
     }

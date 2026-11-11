@@ -329,7 +329,7 @@ public final class TaskColumnView: NSView {
         if drawsEdge { style.line.setFill(); NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill() }
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
         if let heading { style.line(heading, x: p + 8, top: 22, width: inner, height: 38, font: Self.headingFont, color: style.foreground) }
-        style.tray.setFill(); NSBezierPath(roundedRect: NSRect(x: p, y: tabsTop, width: inner, height: Self.tabsHeight + 4), xRadius: 8, yRadius: 8).fill()
+        style.tray.setFill(); NSBezierPath(continuousRect: NSRect(x: p, y: tabsTop, width: inner, height: Self.tabsHeight + 4), radius: 8).fill()
         if let selected = tabButtons[tab] { style.pill(selected.frame) }
         if let load {
             let top = tabsTop + Self.tabsHeight + 4 + Self.gap, font = style.digits(12)
@@ -337,14 +337,14 @@ public final class TaskColumnView: NSView {
             style.line(load.right, x: p + inner - rightWidth, top: top, width: rightWidth, height: 14, font: font, color: style.muted, alignment: .right)
             style.line(load.left, x: p, top: top, width: inner - rightWidth - 8, height: 14, font: font, color: style.foreground)
             let track = NSRect(x: p, y: top + 14 + 6, width: inner, height: 4)
-            style.track.setFill(); NSBezierPath(roundedRect: track, xRadius: 2, yRadius: 2).fill()
+            style.track.setFill(); NSBezierPath(continuousRect: track, radius: 2).fill()
             if load.ratio > 0 {
                 style.foreground.setFill()
-                NSBezierPath(roundedRect: NSRect(x: p, y: track.minY, width: (inner * min(1, load.ratio)).rounded(), height: 4), xRadius: 2, yRadius: 2).fill()
+                NSBezierPath(continuousRect: NSRect(x: p, y: track.minY, width: (inner * min(1, load.ratio)).rounded(), height: 4), radius: 2).fill()
             }
         }
         if let text = alertText, alertFrame != .zero {
-            let box = NSBezierPath(roundedRect: alertFrame.insetBy(dx: 0.5, dy: 0.5), xRadius: 13.5, yRadius: 13.5)
+            let box = NSBezierPath(continuousRect: alertFrame.insetBy(dx: 0.5, dy: 0.5), radius: 13.5)
             style.alertBackground.setFill(); box.fill(); style.alertBorder.setStroke(); box.lineWidth = 1; box.stroke()
             text.draw(with: NSRect(x: alertFrame.minX + 13, y: alertFrame.minY + 11, width: alertFrame.width - 26, height: 1000), options: [.usesLineFragmentOrigin])
         }

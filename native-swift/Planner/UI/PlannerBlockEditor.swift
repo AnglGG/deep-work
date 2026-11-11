@@ -20,8 +20,8 @@ final class BlockInput: NSView, NSTextFieldDelegate {
     var text: String { get { field.stringValue } set { field.stringValue = newValue } }
     override func layout() { super.layout(); field.frame = NSRect(x: 8, y: (bounds.height - 17) / 2, width: bounds.width - 16, height: 17) }
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
-        Theme.control.setFill(); path.fill(); (invalid ? Theme.error : Theme.lineStrong).setStroke(); path.stroke()
+        let path = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 7.5)
+        Theme.control.setFill(); path.fill(); (invalid ? Theme.error : Theme.cardBorder(Theme.control)).setStroke(); path.stroke()
     }
     func controlTextDidChange(_ notification: Notification) { invalid = false; onChange(field.stringValue) }
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -348,9 +348,11 @@ final class BlockSheet: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let editor else { return }
         let draft = editor.draft, rows = editor.rows, calendar = editor.calendar
-        let path = NSBezierPath(roundedRect: NSRect(x: 0, y: -12, width: bounds.width, height: bounds.height + 12), xRadius: 12, yRadius: 12)
+        let path = NSBezierPath(continuousRect: NSRect(x: 0, y: -16, width: bounds.width, height: bounds.height + 16), radius: 18)
         Theme.drawPopover(path, fill: Theme.surface)
-        Theme.accent.setFill(); NSRect(x: 22, y: 53.5, width: bounds.width - 44, height: 2).fill()
+        // The title reads as text, Apple-style: a hairline under it instead of an accent rule.
+        Theme.line.setFill()
+        NSRect(x: 22, y: 54, width: bounds.width - 44, height: 1).fill()
         func label(_ text: String, _ top: CGFloat, center: Bool = true) {
             BlockText.draw(text, at: NSPoint(x: PlannerBlockEditor.labelX, y: center ? top + 6 : top), font: Self.label, color: Theme.text2)
         }
@@ -364,7 +366,9 @@ final class BlockSheet: NSView {
             if minutes > 0 { BlockText.draw(PlannerText.duration(minutes), at: NSPoint(x: editor.end.frame.maxX + 13, y: editor.end.frame.minY + 6), font: Self.label, color: Theme.text2) }
         }
         if let choice = draft.calendar {
-            BlockText.draw(choice.source, at: NSPoint(x: editor.calendarButton.frame.maxX + 12, y: rows.calendar + 6), font: Self.body, color: Theme.text2)
+            // «Google · cuenta» repeats the calendar's own name when the calendar is the account: then only «Google».
+            let source = choice.source.contains(choice.title) ? (choice.source.components(separatedBy: " · ").first ?? choice.source) : choice.source
+            BlockText.draw(source, at: NSPoint(x: editor.calendarButton.frame.maxX + 12, y: rows.calendar + 6), font: Self.body, color: Theme.text2)
         }
         Theme.line.setFill(); NSRect(x: x + 28, y: rows.color + 1, width: 1, height: 18).fill()
         let name = Theme.googleColors.first { $0.id == draft.colorID }?.name
@@ -384,12 +388,12 @@ final class BlockSheet: NSView {
         }
         let right = bounds.width - 22
         let box = NSRect(x: x, y: rows.task, width: right - x, height: 43)
-        let boxPath = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
+        let boxPath = NSBezierPath(continuousRect: box.insetBy(dx: 0.5, dy: 0.5), radius: 10)
         if let task = draft.task {
-            Theme.line.setStroke(); boxPath.stroke()
+            Theme.cardBorder(Theme.surface).setStroke(); boxPath.stroke()
             if let logo = task.logo {
                 let rect = NSRect(x: box.minX + 10, y: box.midY - 10, width: 20, height: 20)
-                NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).addClip()
+                NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: rect, radius: 5).addClip()
                 logo.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                 NSGraphicsContext.restoreGraphicsState()
             }
@@ -401,12 +405,15 @@ final class BlockSheet: NSView {
         } else {
             boxPath.setLineDash([4, 3], count: 2, phase: 0); Theme.line.setStroke(); boxPath.stroke()
         }
-        let notesBox = NSBezierPath(roundedRect: NSRect(x: x + 0.5, y: rows.notes + 0.5, width: right - x - 1, height: 58), xRadius: 6, yRadius: 6)
-        Theme.control.setFill(); notesBox.fill(); Theme.lineStrong.setStroke(); notesBox.stroke()
+        let notesBox = NSBezierPath(continuousRect: NSRect(x: x + 0.5, y: rows.notes + 0.5, width: right - x - 1, height: 58), radius: 10)
+        Theme.control.setFill(); notesBox.fill(); Theme.cardBorder(Theme.control).setStroke(); notesBox.stroke()
         Theme.line.setFill(); NSRect(x: 0, y: rows.footer, width: bounds.width, height: 1).fill()
+        // The footer keeps the sheet's rounded bottom corners.
+        NSGraphicsContext.saveGraphicsState(); path.addClip()
         Theme.sunken.withAlphaComponent(0.5).setFill(); NSRect(x: 0, y: rows.footer + 1, width: bounds.width, height: bounds.height - rows.footer - 1).fill()
-        let source = draft.calendar.map { "Se guarda en \($0.source) · \($0.title)" } ?? ""
-        BlockText.draw(source, at: NSPoint(x: 22, y: rows.footer + 19), font: Self.label, color: Theme.text2)
+        NSGraphicsContext.restoreGraphicsState()
+        let source = draft.calendar.map { $0.source.contains($0.title) ? "Se guarda en \($0.source)" : "Se guarda en \($0.source) · \($0.title)" } ?? ""
+        BlockText.draw(PlannerText.ellipsized(source, width: editor.cancel.frame.minX - 12 - 22, font: Self.label), at: NSPoint(x: 22, y: rows.footer + 19), font: Self.label, color: Theme.text2)
         _ = calendar
     }
 }
@@ -441,12 +448,12 @@ final class PlannerRepeatMenu: NSView, PointerCursor {
     func pointerCursor(at point: NSPoint) -> NSCursor? { index(at: point) == nil ? nil : .pointingHand }
     override func mouseDown(with event: NSEvent) { if let index = index(at: convert(event.locationInWindow, from: nil)) { pick(index) } }
     override func draw(_ dirtyRect: NSRect) {
-        Theme.drawPopover(NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10))
+        Theme.drawPopover(NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 10))
         Theme.line.setFill(); NSRect(x: 5, y: rowRect(rows.count - 1).minY - 5.5, width: bounds.width - 10, height: 1).fill()
         let font = NSFont.systemFont(ofSize: 13)
         for (index, row) in rows.enumerated() {
             let rect = rowRect(index), lit = row.on || hovered == index
-            if lit { (row.on ? Theme.menuHighlight : Theme.hover).setFill(); NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill() }
+            if lit { (row.on ? Theme.menuHighlight : Theme.hover).setFill(); NSBezierPath(continuousRect: rect, radius: 5).fill() }
             let color = row.on ? Theme.white : Theme.text
             if row.on { ThemeIcon.check.draw(in: NSRect(x: rect.minX + 8, y: rect.midY - 6, width: 12, height: 12), color: color) }
             PlannerText.draw(row.title, x: rect.minX + 28, top: rect.minY + 4, height: 16, font: font, color: color)
@@ -556,7 +563,7 @@ final class PlannerRepeatPanel: NSView {
         cancel.frame = NSRect(x: done.frame.minX - 10 - 80.5, y: 258, width: 80.5, height: 29)
     }
     override func draw(_ dirtyRect: NSRect) {
-        Theme.drawPopover(NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12))
+        Theme.drawPopover(NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 12))
         let label = NSFont.systemFont(ofSize: 12)
         BlockText.draw("Repetición personalizada", at: NSPoint(x: 18, y: 15), font: NSFont.systemFont(ofSize: 15, weight: .semibold), color: Theme.text)
         BlockText.draw("Cada", at: NSPoint(x: 18, y: 53), font: label, color: Theme.text2)

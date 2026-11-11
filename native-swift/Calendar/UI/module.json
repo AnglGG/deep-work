@@ -9,7 +9,8 @@
     "verification"
   ],
   "dependencies": [
-    "CalendarDomain"
+    "CalendarDomain",
+    "MotionSystem"
   ],
   "frameworks": [
     "Foundation",

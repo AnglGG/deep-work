@@ -330,7 +330,7 @@ final class PlannerRiskBanner: NSView {
         text.frame = NSRect(x: 12, y: 9, width: max(0, button.frame.minX - 20), height: 18)
     }
     override func draw(_ dirtyRect: NSRect) {
-        palette.riskBackground.setFill(); NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+        palette.riskBackground.setFill(); NSBezierPath(continuousRect: bounds, radius: 10).fill()
     }
 }
 
@@ -435,7 +435,7 @@ final class PlannerLegend: NSView {
     }
     private func drawSwatch(_ swatch: Swatch, _ rect: NSRect) {
         let radius: CGFloat = swatch == .routine ? 5 : 3
-        let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let shape = NSBezierPath(continuousRect: rect, radius: radius)
         switch swatch {
         case .deep: palette.fill(.deep).setFill(); shape.fill()
         case .shallow: palette.fill(.shallow).setFill(); shape.fill()
@@ -444,7 +444,7 @@ final class PlannerLegend: NSView {
         case .iPhone: PlannerOverlay.hatch(rect, color: palette.hatchSwatch, period: 4, radius: radius)
         }
         let stroke: NSColor = switch swatch { case .deep: palette.outline(.deep); case .shallow: palette.outline(.shallow); case .routine, .event: palette.event; case .iPhone: palette.hatchBorder }
-        let border = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius - 0.5, yRadius: radius - 0.5)
+        let border = NSBezierPath(continuousRect: rect.insetBy(dx: 0.5, dy: 0.5), radius: radius - 0.5)
         border.lineWidth = 1; stroke.setStroke(); border.stroke()
     }
 }

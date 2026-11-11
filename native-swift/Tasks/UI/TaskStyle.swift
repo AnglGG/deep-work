@@ -64,7 +64,7 @@ final class TaskStyle {
     func pill(_ rect: NSRect, radius: CGFloat = 6) {
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow(); shadow.shadowOffset = NSSize(width: 0, height: -1); shadow.shadowBlurRadius = 2; shadow.shadowColor = self.shadow; shadow.set()
-        pillBackground.setFill(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        pillBackground.setFill(); NSBezierPath(continuousRect: rect, radius: radius).fill()
         NSGraphicsContext.restoreGraphicsState()
     }
     func draw(_ text: String, in rect: NSRect, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left) {
@@ -120,7 +120,7 @@ final class TaskButton: NSButton {
             let size: CGFloat = small ? 16 : 15
             let box = NSRect(x: ((bounds.width - size) / 2).rounded(), y: ((bounds.height - size) / 2).rounded(), width: size, height: size)
             if done {
-                let filled = NSBezierPath(roundedRect: box, xRadius: 3, yRadius: 3)
+                let filled = NSBezierPath(continuousRect: box, radius: 3)
                 style.foreground.setFill(); filled.fill(); feedback.fill(filled, .primary)
                 let check = NSBezierPath(); check.lineWidth = 1.8; check.lineCapStyle = .round; check.lineJoinStyle = .round
                 check.move(to: NSPoint(x: box.minX + size * 0.24, y: box.minY + size * 0.52))
@@ -128,7 +128,7 @@ final class TaskButton: NSButton {
                 check.line(to: NSPoint(x: box.minX + size * 0.77, y: box.minY + size * 0.31))
                 style.onForeground.setStroke(); check.stroke()
             } else {
-                let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: 2.5, yRadius: 2.5)
+                let path = NSBezierPath(continuousRect: box.insetBy(dx: 0.5, dy: 0.5), radius: 2.5)
                 style.field.setFill(); path.fill(); feedback.fill(path)
                 path.lineWidth = 1; feedback.blend(style.control, style.muted).setStroke(); path.stroke()
             }
@@ -146,7 +146,7 @@ final class TaskButton: NSButton {
                 NSBezierPath(ovalIn: NSRect(x: bounds.midX + offset - 1.5, y: bounds.midY - 1.5, width: 3, height: 3)).fill()
             }
         case let .text(prominent):
-            let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+            let shape = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: bounds.height / 2)
             feedback.fill(shape)
             if prominent { style.control.setStroke(); shape.lineWidth = 1; shape.stroke() }
             style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(11, .medium),
@@ -156,7 +156,7 @@ final class TaskButton: NSButton {
             style.line(title, x: 4, top: 0, width: bounds.width - 8, height: bounds.height, font: style.font(12, selected ? .semibold : .regular),
                        color: selected ? style.foreground : feedback.blend(style.muted, style.foreground), alignment: .center)
         case .filled:
-            let shape = NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7)
+            let shape = NSBezierPath(continuousRect: bounds, radius: 7)
             style.foreground.setFill(); shape.fill(); feedback.fill(shape, .primary)
             style.line(title, x: 10, top: 0, width: bounds.width - 20, height: bounds.height, font: style.font(12, .semibold), color: style.onForeground)
         case .link:
@@ -165,12 +165,12 @@ final class TaskButton: NSButton {
                                                              .underlineStyle: NSUnderlineStyle.single.rawValue]
             (title as NSString).draw(at: NSPoint(x: 0, y: 0), withAttributes: attributes)
         case .quiet:
-            feedback.fill(NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6))
+            feedback.fill(NSBezierPath(continuousRect: bounds, radius: 6))
             style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(12), color: feedback.blend(style.muted, style.foreground))
         }
         if focused {
             style.active.setStroke()
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: min(bounds.height / 2, 7), yRadius: min(bounds.height / 2, 7))
+            let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: min(bounds.height / 2, 7))
             ring.lineWidth = 1.5; ring.stroke()
         }
     }

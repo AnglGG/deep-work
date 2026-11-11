@@ -7,7 +7,7 @@ import AppKit
         super.draw(dirtyRect)
         if let editor = currentEditor(), window?.firstResponder === editor {
             NSColor.labelColor.setStroke()
-            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 4, yRadius: 4)
+            let path = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 4)
             path.lineWidth = 1.5; path.stroke()
         }
     }
