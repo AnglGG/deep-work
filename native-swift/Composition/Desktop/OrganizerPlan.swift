@@ -38,7 +38,9 @@ enum OrganizerPlan {
     }
 
     static func isBlock(_ event: CalendarEvent, kind: String) -> Bool {
-        taskID(url: event.url) != nil || (event.ownedWithoutGuests && ["deep", "shallow"].contains(kind)
+        // Time noted as lost on an app is an event, never a work block.
+        guard !event.notes.contains(DesktopOrganizer.wasteMarker) else { return false }
+        return taskID(url: event.url) != nil || (event.ownedWithoutGuests && ["deep", "shallow"].contains(kind)
             && !event.hasOtherAttendees && event.isOwn && !event.recurrent && event.eventType != "outOfOffice"
             && OrganizerPlan.isFocus(event))
     }
@@ -235,12 +237,18 @@ enum OrganizerPlan {
             let end = min(range.end, calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start)) ?? range.end)
             days.append(DateInterval(start: start, end: end)); start = end
         }
-        return days.flatMap { day in ActivityTimeline.blocks(ActivityTimeline.segments(reading.usage, in: day, distractions: reading.distractions)) }.map { block in
-            let apps = block.apps.map { PlannerApp(name: $0.name, minutes: Int(($0.seconds / 60).rounded()),
-                                                   iPhone: $0.device == .iphone, distraction: $0.category == .distraction) }
+        return days.flatMap { day -> [PlannerActivity] in
+            let segments = ActivityTimeline.segments(reading.usage, in: day, distractions: reading.distractions)
+            return ActivityTimeline.blocks(segments).map { block in
+            // A distraction app keeps its own hours in the stretch, so «Pérdida de tiempo · App» notes only its time.
+            let apps = block.apps.map { app in PlannerApp(name: app.name, minutes: Int((app.seconds / 60).rounded()),
+                iPhone: app.device == .iphone, distraction: app.category == .distraction,
+                spans: app.category != .distraction ? [] : segments.filter { $0.name == app.name && $0.device == app.device
+                    && $0.start < block.end && $0.end > block.start }.map { DateInterval(start: max($0.start, block.start), end: min($0.end, block.end)) }) }
             // Apps used under half a minute are left out of the list (the most used one always stays).
             return PlannerActivity(start: block.start, end: block.end, apps: apps.enumerated().filter { $0.offset == 0 || $0.element.minutes > 0 }.map(\.element),
                                    distraction: block.distraction)
+            }
         }
     }
 

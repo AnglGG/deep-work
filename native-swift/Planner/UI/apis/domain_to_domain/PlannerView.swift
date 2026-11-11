@@ -35,6 +35,8 @@ public final class PlannerView: NSView {
     public var onAllowApp: (String, String) -> Void = { _, _ in }
     /// A task dropped from the tasks column (`PlannerPasteboard.task`): task id and snapped start.
     public var onDropTask: (String, Date) -> Void = { _, _ in }
+    /// Past time noted from the activity strip or a free slot: start, end, what (the title or the app) and its kind.
+    public var onLog: (Date, Date, String, PlannerLog) -> Void = { _, _, _, _ in }
     /// An own item moved or resized: id, new start and end.
     public var onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     /// «Replanificar el resto del día» on the risk notice.
@@ -80,6 +82,7 @@ public final class PlannerView: NSView {
         risk.button.handler = { [weak self] in self?.onReplan() }
         grid.onStart = { [weak self] in self?.onStart($0) }
         grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
+        grid.onLog = { [weak self] in self?.onLog($0, $1, $2, $3) }
         grid.onOpen = { [weak self] in self?.showDetail($0) }
         grid.onEdit = { [weak self] in self?.closeDetail(); self?.onEdit($0) }
         grid.onDuplicate = { [weak self] in self?.closeDetail(); self?.onDuplicate($0) }

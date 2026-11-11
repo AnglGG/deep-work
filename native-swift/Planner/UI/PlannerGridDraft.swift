@@ -25,21 +25,25 @@ extension PlannerGrid: NSTextFieldDelegate {
         draftHint.frame = NSRect(x: rect.minX, y: min(rect.maxY + 7, bounds.maxY - size.height - 2), width: size.width, height: size.height)
         draftHint.needsDisplay = true
     }
-    /// A dragged or double-clicked slot waits for its title; nothing is written yet.
-    func beginDraft(_ start: Date, _ end: Date) {
-        draft = (start, end); draftField.stringValue = ""
+    /// A dragged or double-clicked slot waits for its title; nothing is written yet. With `log` it notes past
+    /// time instead of planning a block: what was done (`.work`) or the time lost on an app (`.waste`).
+    func beginDraft(_ start: Date, _ end: Date, log: PlannerLog? = nil, title: String = "") {
+        draft = (start, end); draftLog = log; draftField.stringValue = title
+        draftField.placeholderString = log == .work ? "¿Qué hiciste?" : log == .waste ? "¿En qué app?" : "Título"
+        draftHint.text = log == nil ? PlannerDraftHint.create : PlannerDraftHint.note
         layoutDraft(); needsDisplay = true
         window?.makeFirstResponder(draftField)
     }
     func endDraft() {
-        draft = nil; draftField.isHidden = true; draftHint.isHidden = true; needsDisplay = true
+        draft = nil; draftLog = nil; draftField.isHidden = true; draftHint.isHidden = true; needsDisplay = true
         if window?.firstResponder === draftField.currentEditor() { window?.makeFirstResponder(self) }
     }
     /// ↵ creates it with the typed title (empty: nothing); ⌘↵ opens the full editor with it.
     func commitDraft(more: Bool) {
         guard let draft else { return }
-        let title = draftField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = draftField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), log = draftLog
         endDraft()
+        if let log { if !title.isEmpty { onLog(draft.start, draft.end, title, log) }; return }
         if !title.isEmpty || more { onCreateBlock(draft.start, draft.end, title, more) }
     }
     /// The title typed so far (checks and renders).
@@ -78,14 +82,15 @@ extension PlannerGrid: NSTextFieldDelegate {
 
 /// «↵ crear · ⌘↵ más opciones · esc cancelar» under the draft, on the pop background.
 final class PlannerDraftHint: NSView {
-    static let text = "↵ crear · ⌘↵ más opciones · esc cancelar"
+    static let create = "↵ crear · ⌘↵ más opciones · esc cancelar", note = "↵ apuntar · esc cancelar"
+    var text = PlannerDraftHint.create
     override var isFlipped: Bool { true }
-    override var fittingSize: NSSize { NSSize(width: ceil(PlannerText.width(Self.text, PlannerText.labelFont)) + 16 + 8, height: 20 + 8) }
+    override var fittingSize: NSSize { NSSize(width: ceil(PlannerText.width(text, PlannerText.labelFont)) + 16 + 8, height: 20 + 8) }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
         let box = NSRect(x: 0, y: 0, width: bounds.width - 8, height: 20)
         Theme.drawPopover(NSBezierPath(continuousRect: box, radius: 6), blur: 12, offset: 3)
-        PlannerText.draw(Self.text, x: 8, top: 3, height: 14, font: PlannerText.labelFont, color: Theme.text2)
+        PlannerText.draw(text, x: 8, top: 3, height: 14, font: PlannerText.labelFont, color: Theme.text2)
     }
 }
 

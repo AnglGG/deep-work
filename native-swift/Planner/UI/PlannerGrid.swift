@@ -295,12 +295,15 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     private(set) var ghost: (frame: NSRect, title: String)?
     /// The new block waiting for its title (BloqueGestos 3).
     var draft: (start: Date, end: Date)?
+    /// What the draft notes instead of a new block (nil: a block).
+    var draftLog: PlannerLog?
     let draftField = NSTextField(), draftHint = PlannerDraftHint()
     /// The pointer's last time slot, where ⌘V pastes.
     private(set) var pointerTime: Date?
     var onStart: (String) -> Void = { _ in }, onToggleRoutine: (String) -> Void = { _ in }
     var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }, onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     var onDropTask: (String, Date) -> Void = { _, _ in }
+    var onLog: (Date, Date, String, PlannerLog) -> Void = { _, _, _, _ in }
     var onOpen: (String) -> Void = { _ in }, onEdit: (String) -> Void = { _ in }, onDuplicate: (String) -> Void = { _ in }
     var onCopy: (String) -> Void = { _ in }, onPaste: (Date) -> Void = { _ in }, onDelete: (String) -> Void = { _ in }
     var onColor: (String, String) -> Void = { _, _ in }, onCopyMove: (String, Date, Date) -> Void = { _, _, _ in }
@@ -410,6 +413,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     /// The edges of an own block resize; what can be clicked or moved (blocks, events, routines, proposals) takes the hand.
     func pointerCursor(at point: NSPoint) -> NSCursor? {
         if edge(at: point) != nil { return .resizeUpDown }
+        if placement(at: point) == nil, activity(at: point) != nil { return .pointingHand }
         guard let item = placement(at: point)?.item, item.editable || [.block, .event].contains(item.kind) else { return nil }
         return .pointingHand
     }
@@ -451,6 +455,11 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             return
         }
         select(nil); onDeselect()
+        // A click on the activity strip offers to note that stretch: what was done, or the time lost.
+        if let entry = activity(at: point) {
+            gesture = nil
+            NSMenu.popUpContextMenu(activityMenu(entry, at: slot.date), with: event, for: self); return
+        }
         if event.clickCount == 2 {
             gesture = nil
             let start = geometry.snap(day: slot.day, y: point.y, rule: .down)
@@ -559,6 +568,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         pointerTime = geometry.time(at: point)?.date
         let item = placement(at: point)?.item
         if let item, item.kind == .block || item.kind == .event { select(item.id) } else { select(nil) }
+        if item == nil, let entry = activity(at: point), let time = pointerTime { return activityMenu(entry, at: time) }
         return contextMenu(for: item.flatMap { $0.kind == .block || $0.kind == .event ? $0 : nil })
     }
     /// Abrir, Editar, Duplicar, Copiar, Pegar · Empezar ahora, Color · Eliminar; on free time only Pegar.
@@ -570,6 +580,14 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         let time = pointerTime
         guard let item else {
             add("Pegar", "v", enabled: canPaste() && time != nil) { [weak self] in if let time { self?.onPaste(time) } }
+            // Past free time can be noted: «Apuntar trabajo aquí…» or the time lost on an app.
+            if let time, let range = logRange(at: time) {
+                menu.addItem(.separator())
+                add("Apuntar trabajo aquí…", "", []) { [weak self] in self?.beginDraft(range.start, range.end, log: .work) }
+                add("Apuntar pérdida de tiempo…", "", []) { [weak self] in
+                    self?.beginDraft(range.start, range.end, log: .waste, title: self?.lostApp(at: time) ?? "")
+                }
+            }
             return menu
         }
         let id = item.id, editable = item.editable

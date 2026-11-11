@@ -17,10 +17,15 @@ public struct PlannerApp: Equatable {
     public var iPhone: Bool
     /// A distraction app inside a deep block: drawn in the warning colour.
     public var distraction: Bool
-    public init(name: String, minutes: Int, iPhone: Bool = false, distraction: Bool = false) {
-        self.name = name; self.minutes = minutes; self.iPhone = iPhone; self.distraction = distraction
+    /// When this app was used inside its stretch (the activity strip's apps), to note the time lost on it alone.
+    public var spans: [DateInterval]
+    public init(name: String, minutes: Int, iPhone: Bool = false, distraction: Bool = false, spans: [DateInterval] = []) {
+        self.name = name; self.minutes = minutes; self.iPhone = iPhone; self.distraction = distraction; self.spans = spans
     }
 }
+
+/// Past time noted from the planner: work done (a registered session) or time lost on an app.
+public enum PlannerLog: Equatable { case work, waste }
 
 /// One stretch of real use (Mac and iPhone) on the activity strip, with its apps most used first.
 public struct PlannerActivity: Equatable {

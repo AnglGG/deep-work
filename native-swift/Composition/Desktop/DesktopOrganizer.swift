@@ -427,7 +427,7 @@ struct OrganizerState: Codable, Equatable {
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
         planner.onChangeBlock = { [weak self] id, start, end in self?.changeBlock(id, start: start, end: end) }
         planner.onAllowApp = { [weak self] id, name in self?.allowDistraction(itemID: id, name: name) }
-        connectBlocks()
+        connectBlocks(); connectLog()
         connectReconnect()
     }
 
