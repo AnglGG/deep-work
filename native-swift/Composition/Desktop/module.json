@@ -41,7 +41,7 @@
     "AppKit"
   ],
   "kind": "composition",
-  "impact": "all",
+  "impact": "local",
   "extraSources": [],
   "tests": {
     "group": "swift-desktop",

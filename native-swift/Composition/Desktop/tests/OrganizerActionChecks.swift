@@ -17,6 +17,15 @@ import TasksDomain
     let column = organizer.screen.column, planner = organizer.screen.planner
     let practice = fixture.taskID("t1"), budget = fixture.taskID("t2"), call = fixture.taskID("t3")
 
+    // The notch's sound row keeps working in the organizer: «Sonido» plays and pauses, volume applies.
+    let app = fixture.app
+    try app.route(.sound)
+    try check("«Sonido» in the notch plays in the organizer", app.sound.snapshot.playback.playing)
+    try app.route(.volume(40))
+    try check("The notch's volume applies in the organizer", Int(app.sound.snapshot.volume) == 40)
+    try app.route(.sound)
+    try check("«Sonido» again pauses", !app.sound.snapshot.playback.playing)
+
     // Drop a task on the calendar → a Google block linked to the task, with undo.
     planner.onDropTask(practice, fixture.at(15))
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }

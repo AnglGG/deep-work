@@ -4,8 +4,8 @@ import SoundDomain
 
 extension DesktopApplication {
     func route(_ action: ShellAction) throws {
-        // The single-screen organizer has no Música: sound intents are ignored there.
-        if organizer != nil, action.isSound { return }
+        // The single-screen organizer has no Música screen; the notch's sound row still plays, pauses and changes track.
+        if organizer != nil, case .musicLibrary = action { return }
         switch action {
         case .sound: confirmSoundSession(); try sound.toggle()
         case .previous: try sound.move(-1)
@@ -36,11 +36,3 @@ extension DesktopApplication {
     }
 }
 
-private extension ShellAction {
-    var isSound: Bool {
-        switch self {
-        case .sound, .previous, .next, .musicLibrary, .source, .track, .youtubeSource, .volume: true
-        default: false
-        }
-    }
-}
