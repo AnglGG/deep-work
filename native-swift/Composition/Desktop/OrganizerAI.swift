@@ -135,7 +135,7 @@ extension DesktopOrganizer {
         flowOpening += 1
         let opening = flowOpening
         Task { [weak self] in
-            async let notes = flow == .chat ? reference(now) : AssistantReference()
+            async let notes = flow == .chat || flow == .closeDay ? reference(now) : AssistantReference()
             let (reason, usage) = await Task.detached { () -> (AssistantUnavailable?, [UsageInterval]) in
                 var all = mac(span.start, span.end)
                 if case let .success(values) = phone(span.start) { all += values.filter { $0.end > span.start && $0.start < span.end } }
@@ -146,7 +146,7 @@ extension DesktopOrganizer {
             guard let self, opening == flowOpening else { return }
             composer.setUnavailable(reason)
             aiSources = (usage, read.notes + (read.missing.isEmpty ? [] : [AssistantNote(scope: "Sin leer", text: read.missing.joined(separator: "\n"))]),
-                         read.meetings, flow == .question ? span : nil)
+                         read.meetings, flow == .question ? span : nil, read.threads)
             let (context, places) = freshContext(flow)
             aiPlaces = places; aiContext = context; proposalOrigins = [:]
             composer.begin(flow: flow, context: context, places: places)
@@ -162,9 +162,9 @@ extension DesktopOrganizer {
 
     /// The flow's context as of now: the calendar and tasks as they are, plus what the flow read when it opened.
     func freshContext(_ flow: AssistantFlow) -> (AssistantContext, ProposalPlaces) {
-        let sources = aiSources ?? ([], [], [], nil)
+        let sources = aiSources ?? ([], [], [], nil, [])
         var input = assistantInput(usage: sources.usage)
-        input.notes = sources.notes; input.meetings = sources.meetings
+        input.notes = sources.notes; input.meetings = sources.meetings; input.threads = sources.threads
         return (AssistantContext(flow: flow, input: input, period: sources.period), proposalPlaces(input))
     }
 
@@ -184,7 +184,8 @@ extension DesktopOrganizer {
         var input = AssistantInput(now: now, timeZone: calendar.timeZone)
         input.tasks = tasks.items.map { item in
             AssistantTask(id: item.id, title: item.title, project: item.project, source: OrganizerText.source(item),
-                day: item.due?.date, estimateMinutes: item.estimateMinutes, time: item.due?.time, done: item.completed, postponedCount: item.postponedCount)
+                day: item.due?.date, estimateMinutes: item.estimateMinutes, time: item.due?.time, done: item.completed, postponedCount: item.postponedCount,
+                completedAt: item.completedAt.flatMap(OriginTime.instant))
         }
         input.blocks = items.filter { $0.kind == .block }.map {
             AssistantBlock(id: $0.id, taskID: $0.taskID, title: $0.title, start: $0.start, end: $0.end, deep: $0.depth == .deep,

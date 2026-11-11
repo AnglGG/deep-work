@@ -20,7 +20,10 @@ func fixtureInput() -> AssistantInput {
         AssistantTask(id: "t-practica", title: "Práctica 4", project: "Universidad", source: "Notion", day: "2026-11-08", due: "2026-11-10", estimateMinutes: 120, notes: "NOTA-SECRETA contraseña"),
         AssistantTask(id: "t-diseno", title: "Diseño", project: "Budgy", source: "Notion Budgy", day: "2026-11-09", estimateMinutes: 90),
         AssistantTask(id: "t-atrasada", title: "Factura", project: "Personal", source: "Todoist", day: "2026-11-05", estimateMinutes: 30),
-        AssistantTask(id: "t-hecha", title: "Hecha", project: "Personal", source: "Todoist", day: "2026-11-08", done: true),
+        AssistantTask(id: "t-hecha", title: "Hecha", project: "Personal", source: "Todoist", day: "2026-11-08", done: true,
+                      completedAt: at("2026-11-08T11:00:00+01:00")),
+        AssistantTask(id: "t-hecha-antes", title: "Hecha antes", project: "Personal", source: "Todoist", day: "2026-11-07", done: true,
+                      completedAt: at("2026-11-07T18:00:00+01:00")),
         AssistantTask(id: "t-lejana", title: "Lejana", project: "Personal", source: "Todoist", day: "2026-11-20"),
         AssistantTask(id: "t-bandeja", title: "Llamar al banco", project: "Personal", source: "Todoist", day: nil, postponedCount: 4, notes: "NOTA-SECRETA iban"),
     ]
@@ -39,6 +42,12 @@ func fixtureInput() -> AssistantInput {
         AssistantAppInterval(device: .mac, app: "Xcode", start: at("2026-11-08T15:00:00+01:00"), end: at("2026-11-08T16:00:00+01:00"), windowTitle: "VENTANA-SECRETA banco.swift"),
         AssistantAppInterval(device: .iphone, app: "Instagram", start: at("2026-11-08T16:00:00+01:00"), end: at("2026-11-08T16:15:00+01:00")),
         AssistantAppInterval(device: .mac, app: "Safari", start: at("2026-11-07T10:00:00+01:00"), end: at("2026-11-07T11:00:00+01:00")),
+    ]
+    input.threads = [
+        AssistantThread(title: "Blockchain", project: "Universidad", first: at("2026-11-07T17:00:00+01:00"), last: at("2026-11-07T18:00:00+01:00"),
+                        messages: ["¿Cuánto cuesta en Base?"]),
+        AssistantThread(title: "Deep Work · franja de actividad", project: "Deep Work", first: at("2026-11-08T10:00:00+01:00"),
+                        last: at("2026-11-08T11:30:00+01:00"), messages: ["Así se lee mejor", "Instálalo"]),
     ]
     input.freeSlots = [
         DateInterval(start: at("2026-11-09T10:30:00+01:00"), end: at("2026-11-09T14:00:00+01:00")),

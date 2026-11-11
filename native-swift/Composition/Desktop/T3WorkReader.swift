@@ -1,0 +1,94 @@
+import Foundation
+import AssistantDomain
+
+/// What Ángel wrote in T3 Code, read-only from T3's local database (`~/.t3/userdata/statev2.sqlite`): for each
+/// conversation he wrote in, its title, its project, when he wrote and his own messages. Agents' messages, subagent
+/// threads, slash commands and deleted threads are left out. It never writes to T3 and never copies the database
+/// (it is several GB); `sqlite3 -readonly` reads it while T3 keeps writing.
+struct T3WorkReader: Sendable {
+    let database: URL
+    let timeout: TimeInterval
+    /// At most this many of Ángel's messages per read, the latest kept.
+    static let rowLimit = 600, textLimit = 400
+
+    init(database: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3/userdata/statev2.sqlite"),
+         timeout: TimeInterval = 8) {
+        self.database = database; self.timeout = timeout
+    }
+
+    enum Failure: Error, Equatable { case missing, unreadable, timedOut }
+
+    func threads(from start: Date, to end: Date) -> Result<[AssistantThread], Failure> {
+        guard FileManager.default.isReadableFile(atPath: database.path) else { return .failure(.missing) }
+        let process = Process(), output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        process.arguments = ["-readonly", "-json", database.path, Self.query(from: start, to: end)]
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+        do { try process.run() } catch { return .failure(.unreadable) }
+        // Read while it runs: a full pipe would block sqlite3 before it exits.
+        var data = Data()
+        let reading = DispatchQueue.global(qos: .utility)
+        let read = DispatchSemaphore(value: 0)
+        reading.async { data = output.fileHandleForReading.readDataToEndOfFile(); read.signal() }
+        if finished.wait(timeout: .now() + timeout) == .timedOut {
+            process.terminate(); _ = read.wait(timeout: .now() + 1)
+            return .failure(.timedOut)
+        }
+        read.wait()
+        guard process.terminationStatus == 0 else { return .failure(.unreadable) }
+        // No rows prints nothing.
+        if data.allSatisfy({ $0 == 0x0A || $0 == 0x20 }) { return .success([]) }
+        guard let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return .failure(.unreadable) }
+        return .success(Self.group(rows))
+    }
+
+    /// Ángel's messages in [start, end), oldest first, as `thread`, `title`, `project`, `at`, `text`.
+    static func query(from start: Date, to end: Date) -> String {
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        format.timeZone = TimeZone(identifier: "UTC")
+        // Literals only from our own formatted dates: no outside text reaches the SQL.
+        return """
+        SELECT * FROM (
+          SELECT m.thread_id AS thread, t.title AS title, COALESCE(p.title, '') AS project, m.created_at AS at,
+                 substr(json_extract(m.payload_json, '$.text'), 1, \(textLimit)) AS text
+          FROM orchestration_v2_projection_messages m
+          JOIN orchestration_v2_projection_threads t ON t.thread_id = m.thread_id
+          LEFT JOIN projection_projects p ON p.project_id = t.project_id
+          WHERE m.role = 'user' AND COALESCE(json_extract(m.payload_json, '$.createdBy'), 'user') = 'user'
+            AND t.deleted_at IS NULL
+            AND COALESCE(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') <> 'subagent'
+            AND m.created_at >= '\(format.string(from: start))' AND m.created_at < '\(format.string(from: end))'
+          ORDER BY m.created_at DESC LIMIT \(rowLimit)
+        ) ORDER BY at ASC;
+        """
+    }
+
+    static func group(_ rows: [[String: Any]]) -> [AssistantThread] {
+        var order: [String] = [], threads: [String: AssistantThread] = [:]
+        for row in rows {
+            guard let id = row["thread"] as? String, let stamp = row["at"] as? String, let at = OriginTime.instant(stamp) else { continue }
+            let text = clean(row["text"] as? String ?? "")
+            if var thread = threads[id] {
+                thread.last = max(thread.last, at)
+                if !text.isEmpty { thread.messages.append(text) }
+                threads[id] = thread
+            } else {
+                order.append(id)
+                threads[id] = AssistantThread(title: row["title"] as? String ?? "", project: row["project"] as? String ?? "",
+                                              first: at, last: at, messages: text.isEmpty ? [] : [text])
+            }
+        }
+        return order.compactMap { threads[$0] }
+    }
+
+    /// One line; a slash command («/compact») says nothing about the work and a quote link becomes «(cita)».
+    static func clean(_ text: String) -> String {
+        let line = text.replacingOccurrences(of: #"\[[^\]]*\]\(t3-[a-z]+://[^)]*\)"#, with: "(cita)", options: .regularExpression)
+            .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        return line.hasPrefix("/") ? "" : line
+    }
+}

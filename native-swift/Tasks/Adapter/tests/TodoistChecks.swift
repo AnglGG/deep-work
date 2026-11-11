@@ -58,8 +58,14 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
                          "due": ["date": "2026-11-08T15:00:00"], "duration": ["amount": 90, "unit": "minute"], "checked": false, "updated_at": "u1"]
     server.items["b"] = ["id": "b", "content": "Sub", "project_id": "p1", "parent_id": "a", "priority": 1, "labels": ["algun-dia"],
                          "checked": false, "updated_at": "u1"]
+    server.items["c"] = ["id": "c", "content": "Cerrada", "project_id": "p1", "priority": 1, "labels": [String](),
+                         "checked": true, "completed_at": "2026-11-10T15:22:41.612000Z", "updated_at": "u1"]
     let source = TodoistSource(token: "secret", transport: transport)
     let first = try await source.pull(cursor: nil)
+    try checks.check("A done Todoist task keeps when it was closed; an open one has no time",
+                     first.items.first { $0.originID == "c" }?.completedAt == "2026-11-10T15:22:41.612000Z"
+                     && first.items.first { $0.originID == "a" }?.completedAt == nil)
+    server.items["c"] = nil
     let a = first.items.first { $0.originID == "a" }!
     try checks.check("Todoist full sync maps project/section, priority, labels, due time, duration and subtasks",
                      first.replacesAll && a.project == "Inbox / Deep Work pruebas" && a.priority == 1 && a.labels == ["foco"]

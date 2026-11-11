@@ -88,7 +88,7 @@ struct OrganizerState: Codable, Equatable {
     var aiContext: AssistantContext?
     /// What a flow read off the main thread when it opened (usage, notes, meetings, the question's period): each send
     /// rebuilds its context from these and the calendar as it is then, so «ahora» and the free slots never go stale.
-    var aiSources: (usage: [UsageInterval], notes: [AssistantNote], meetings: [AssistantMeeting], period: DateInterval?)?
+    var aiSources: (usage: [UsageInterval], notes: [AssistantNote], meetings: [AssistantMeeting], period: DateInterval?, threads: [AssistantThread])?
     /// Counts flow openings, so a slow read for an earlier one never replaces the flow chosen after it.
     var flowOpening = 0
     /// Google versions (`CalendarEvent.fingerprint`) of the events that context was built from: a proposal only

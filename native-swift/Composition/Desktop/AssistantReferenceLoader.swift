@@ -8,6 +8,8 @@ import AssistantDomain
 final class AssistantReferenceLoader: @unchecked Sendable {
     let notes: [(scope: String, url: URL)]
     let reader: NotionMeetingReader?
+    /// nil turns the T3 Code read off (tests that do not exercise it).
+    let t3: T3WorkReader?
     let unreadable: String?
     let calendar: Calendar
     let lifetime: TimeInterval, wait: TimeInterval
@@ -17,7 +19,9 @@ final class AssistantReferenceLoader: @unchecked Sendable {
 
     init(_ settings: OrganizerConfiguration.Assistant, credentials: TaskCredentials,
          home: URL = FileManager.default.homeDirectoryForCurrentUser, calendar: Calendar = .current,
-         transport: TaskTransport = URLSessionTaskTransport(), lifetime: TimeInterval = 15 * 60, wait: TimeInterval = 6) {
+         transport: TaskTransport = URLSessionTaskTransport(), lifetime: TimeInterval = 15 * 60, wait: TimeInterval = 6,
+         t3: T3WorkReader? = nil) {
+        self.t3 = t3
         notes = settings.notes.map { note in
             let path = note.path.hasPrefix("~/") ? home.appendingPathComponent(String(note.path.dropFirst(2))).path : note.path
             return (note.scope, URL(fileURLWithPath: path))
@@ -43,6 +47,17 @@ final class AssistantReferenceLoader: @unchecked Sendable {
             else { reference.missing.append("\(note.scope): no se pudo leer \(note.url.path)") }
         }
         if let unreadable { reference.missing.append(unreadable) }
+        if let t3 {
+            // From the start of yesterday's working day (it runs until 5:00) to now.
+            let shifted = calendar.date(byAdding: .hour, value: -5, to: now) ?? now
+            let from = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: shifted)) ?? now
+            switch t3.threads(from: calendar.date(byAdding: .hour, value: 5, to: from) ?? from, to: now) {
+            case let .success(threads): reference.threads = threads
+            case .failure(.missing): break
+            case .failure(.timedOut): reference.missing.append("T3 Code: la lectura tardó demasiado")
+            case .failure(.unreadable): reference.missing.append("T3 Code: no se pudo leer su base de datos")
+            }
+        }
         guard let reader else { return reference }
         if let cached = cachedMeetings(now) { reference.meetings = cached; return reference }
         let task = start(reader, now)

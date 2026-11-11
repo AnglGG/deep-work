@@ -150,6 +150,7 @@ public final class TodoistSource: TaskSource {
                         estimateMinutes: amount.map { duration?["unit"] as? String == "day" ? $0 * 1440 : $0 },
                         parentOriginID: object["parent_id"] as? String, completed: object["checked"] as? Bool ?? false,
                         version: object["updated_at"] as? String ?? "", url: "https://app.todoist.com/app/task/\(id)")
+        task.completedAt = task.completed ? object["completed_at"] as? String : nil
         task.placeID = (object["project_id"] as? String).map { project in
             (object["section_id"] as? String).map { project + "/" + $0 } ?? project
         }

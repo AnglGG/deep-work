@@ -64,7 +64,7 @@ public enum AssistantPrompt {
             + "huecos libres con su duración estimada (`minutes`; sin estimación, 30 min), la que tiene hora (`time`) a esa hora, junta las cortas en bloques "
             + "seguidos, deja 10 min de descanso tras cada bloque de más de 90 min, pon lo profundo en las franjas en "
             + "que Ángel rinde más según `deepRealByHour` y di en la frase en negrita cuántas caben y qué queda fuera.",
-        .closeDay: "Cierra el día: resume en dos frases lo previsto frente a lo hecho, haz una pregunta abierta y "
+        .closeDay: AssistantPrompt.work + " Cierra el día: resume en dos frases lo previsto frente a lo hecho, haz una pregunta abierta y "
             + "propone qué pasar a mañana. Las tareas atrasadas o que vencen hoy no se pasan a mañana salvo que "
             + "Ángel lo pida.",
         .inbox: "Ordena la bandeja: propone para cada tarea un día, esperar a alguien (`esperando`), Algún día "
@@ -79,8 +79,11 @@ public enum AssistantPrompt {
             + "Si Ángel pide un cambio, o uno le ayuda claramente, propónlo; nada se aplica sin que él lo apruebe. "
             + "`notes` son sus memorias de organización por ámbito (Organizador, Personal, Universidad, Budgy, "
             + "CutMax) y `meetings` los resúmenes de sus reuniones recientes: úsalos para entender prioridades, "
-            + "compromisos y próximos pasos, y di de dónde sale cada dato."
+            + "compromisos y próximos pasos, y di de dónde sale cada dato. " + AssistantPrompt.work
     ]
+
+    /// What the free chat and the close of the day share about what Ángel did.
+    static let work: String = "El día de Ángel dura hasta las 5:00: antes de esa hora, «hoy» es `day`, el día que aún no ha cerrado. `threads` son sus conversaciones en T3 Code (título, proyecto, cuándo escribió y sus últimos mensajes): dicen en qué trabajó y de qué habló; un hilo no es una tarea terminada. `done` lleva `completedAt`: muchas tareas cerradas en el mismo minuto son una limpieza, no trabajo hecho a esa hora."
 
     /// System prompt for one flow. The reply format matches `ProposalParser`.
     public static func system(for flow: AssistantFlow) -> String {

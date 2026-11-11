@@ -73,8 +73,10 @@ public struct AssistantReference: Sendable {
     public var notes: [AssistantNote] = []
     public var meetings: [AssistantMeeting] = []
     public var missing: [String] = []
-    public init(notes: [AssistantNote] = [], meetings: [AssistantMeeting] = [], missing: [String] = []) {
-        self.notes = notes; self.meetings = meetings; self.missing = missing
+    /// What Ángel wrote in T3 Code over his current and previous day.
+    public var threads: [AssistantThread] = []
+    public init(notes: [AssistantNote] = [], meetings: [AssistantMeeting] = [], missing: [String] = [], threads: [AssistantThread] = []) {
+        self.notes = notes; self.meetings = meetings; self.missing = missing; self.threads = threads
     }
 }
 

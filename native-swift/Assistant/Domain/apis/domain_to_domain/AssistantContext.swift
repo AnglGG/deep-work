@@ -14,11 +14,14 @@ public struct AssistantTask: Equatable, Sendable {
     public var done: Bool
     public var postponedCount: Int
     public var notes: String
+    /// When a done task was closed in its origin (Todoist `completed_at`), when known.
+    public var completedAt: Date?
     public init(id: String, title: String, project: String, source: String, day: String?, due: String? = nil,
-                estimateMinutes: Int? = nil, time: String? = nil, done: Bool = false, postponedCount: Int = 0, notes: String = "") {
+                estimateMinutes: Int? = nil, time: String? = nil, done: Bool = false, postponedCount: Int = 0, notes: String = "",
+                completedAt: Date? = nil) {
         self.id = id; self.title = title; self.project = project; self.source = source; self.day = day
         self.due = due; self.estimateMinutes = estimateMinutes; self.time = time; self.done = done
-        self.postponedCount = postponedCount; self.notes = notes
+        self.postponedCount = postponedCount; self.notes = notes; self.completedAt = completedAt
     }
 }
 
@@ -85,6 +88,16 @@ public struct AssistantMeeting: Equatable, Sendable {
     public init(title: String, day: String, text: String) { self.title = title; self.day = day; self.text = text }
 }
 
+/// A T3 Code conversation Ángel worked in: its title and project, when he wrote in it and what he wrote (his own
+/// messages only, newest last).
+public struct AssistantThread: Equatable, Sendable {
+    public var title: String, project: String, first: Date, last: Date
+    public var messages: [String]
+    public init(title: String, project: String, first: Date, last: Date, messages: [String]) {
+        self.title = title; self.project = project; self.first = first; self.last = last; self.messages = messages
+    }
+}
+
 public struct AssistantInput: Sendable {
     public var now: Date
     public var timeZone: TimeZone
@@ -101,6 +114,8 @@ public struct AssistantInput: Sendable {
     /// Only the free chat receives these.
     public var notes: [AssistantNote] = []
     public var meetings: [AssistantMeeting] = []
+    /// T3 Code conversations (free chat and closing the day).
+    public var threads: [AssistantThread] = []
     public init(now: Date, timeZone: TimeZone = .current) { self.now = now; self.timeZone = timeZone }
 }
 
@@ -119,7 +134,13 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     /// A task already done that Deep Work still knows (it can be reopened).
     public struct DoneTask: Encodable, Equatable, Sendable {
         public let id: String, title: String, project: String, source: String
+        public var completedAt: String? = nil
     }
+    public struct Thread: Encodable, Equatable, Sendable {
+        public let title: String, project: String, start: String, end: String, messages: [String]
+    }
+    /// Caps for T3 Code: the threads with the latest activity, the last messages of each, each message's start.
+    public static let threadCount = 25, threadMessages = 6, threadMessageLimit = 280
     /// How many done tasks the free chat receives.
     public static let doneCount = 30
     public struct Block: Encodable, Equatable, Sendable {
@@ -159,6 +180,7 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     public private(set) var periods: [Period]?
     public private(set) var notes: [Note]?
     public private(set) var meetings: [Meeting]?
+    public private(set) var threads: [Thread]?
     /// Where a proposed time can be checked against everything it could overlap (not sent to the AI): the target
     /// day for planning flows, the received free slots for the inbox, nothing for the others.
     private(set) var coverage: [DateInterval] = []
@@ -183,11 +205,13 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
             deepRealByHour = input.deepRealByHour
             coverage = [range]
         case .closeDay:
-            let range = build.dayRange(offset: 0)
-            day = build.today
-            tasks = build.tasks(upTo: build.today)
+            let range = build.workdayRange(offset: 0)
+            day = build.workday
+            tasks = build.tasks(upTo: build.workday)
+            done = build.done(since: range.start)
             blocks = build.blocks(in: range, real: true)
             appIntervals = build.appIntervals(in: range)
+            threads = build.threads(in: range)
         case .inbox:
             inbox = input.tasks.filter { $0.day == nil && !$0.done }.map {
                 InboxTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source,
@@ -206,21 +230,21 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
         case .chat:
             // Today to a week ahead (tasks, blocks with what was done, events, routines, free slots), today's app
             // use and the last weeks' totals.
-            let range = DateInterval(start: build.dayRange(offset: 0).start, end: build.dayRange(offset: 7).end)
-            day = build.today
+            // Ángel's day runs until 5:00: just after midnight «hoy» is still the day he is closing.
+            let range = DateInterval(start: build.workdayRange(offset: 0).start, end: build.dayRange(offset: 7).end)
+            day = build.workday
             tasks = build.tasks(upTo: build.dayString(build.dayRange(offset: 7).start))
             inbox = input.tasks.filter { $0.day == nil && $0.due == nil && !$0.done }.map {
                 InboxTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source,
                           postponedCount: $0.postponedCount)
             }
-            done = input.tasks.filter(\.done).prefix(AssistantContext.doneCount).map {
-                DoneTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source)
-            }
+            done = build.done(since: nil)
             blocks = build.blocks(in: range, real: true)
             events = build.slots(input.events, in: range)
             routines = build.slots(input.routines, in: range)
             deepRealByHour = input.deepRealByHour
-            appIntervals = build.appIntervals(in: build.dayRange(offset: 0))
+            appIntervals = build.appIntervals(in: build.workdayRange(offset: 0))
+            threads = build.threads(in: DateInterval(start: build.workdayRange(offset: -1).start, end: build.workdayRange(offset: 0).end))
             let free = build.freeSlotsThisWeek()
             freeSlots = free.map { AssistantContext.Interval(start: build.format.string(from: $0.start),
                                                              end: build.format.string(from: $0.end)) }
@@ -233,6 +257,7 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case flow, day, tasks, inbox, done, blocks, events, routines, deepRealByHour, appIntervals, freeSlots, periods, notes, meetings
+        case threads
     }
 
     public func json() -> String {
@@ -262,6 +287,10 @@ private struct ContextBuilder {
     let format = ISO8601DateFormatter()
     let todayStart: Date
     var today: String { dayString(todayStart) }
+    /// Ángel's day runs until this hour: before it, his «hoy» is still the calendar day before.
+    static let workdayEndHour = 5
+    let workdayStart: Date
+    var workday: String { dayString(workdayStart) }
 
     init(input: AssistantInput) {
         self.input = input
@@ -269,6 +298,7 @@ private struct ContextBuilder {
         calendar.timeZone = input.timeZone
         self.calendar = calendar
         todayStart = calendar.startOfDay(for: input.now)
+        workdayStart = calendar.startOfDay(for: calendar.date(byAdding: .hour, value: -Self.workdayEndHour, to: input.now) ?? input.now)
         format.timeZone = input.timeZone
     }
 
@@ -280,6 +310,38 @@ private struct ContextBuilder {
     func dayRange(offset: Int) -> DateInterval {
         let start = calendar.date(byAdding: .day, value: offset, to: todayStart) ?? todayStart
         return DateInterval(start: start, end: calendar.date(byAdding: .day, value: 1, to: start) ?? start)
+    }
+
+    /// The calendar day plus its night, up to 5:00 of the next one.
+    func workdayRange(offset: Int) -> DateInterval {
+        let start = calendar.date(byAdding: .day, value: offset, to: workdayStart) ?? workdayStart
+        let next = calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        return DateInterval(start: start, end: calendar.date(byAdding: .hour, value: Self.workdayEndHour, to: next) ?? next)
+    }
+
+    /// Done tasks, latest closed first (unknown times last); `since` keeps only those closed from then on.
+    func done(since: Date?) -> [AssistantContext.DoneTask]? {
+        let values = input.tasks.filter { task in
+            guard task.done else { return false }
+            guard let since else { return true }
+            return task.completedAt.map { $0 >= since } ?? false
+        }.sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
+            .prefix(AssistantContext.doneCount).map {
+                AssistantContext.DoneTask(id: $0.id, title: $0.title, project: $0.project, source: $0.source,
+                                          completedAt: $0.completedAt.map(format.string(from:)))
+            }
+        return values.isEmpty && since != nil ? nil : Array(values)
+    }
+
+    /// T3 Code threads Ángel wrote in during `range`, latest activity first.
+    func threads(in range: DateInterval) -> [AssistantContext.Thread]? {
+        let values = input.threads.filter { overlaps($0.first, $0.last, range) || range.contains($0.last) }
+            .sorted { $0.last > $1.last }.prefix(AssistantContext.threadCount)
+            .map { AssistantContext.Thread(title: $0.title, project: $0.project, start: format.string(from: $0.first),
+                                           end: format.string(from: $0.last),
+                                           messages: $0.messages.suffix(AssistantContext.threadMessages)
+                                               .map { Self.cut($0, AssistantContext.threadMessageLimit) }) }
+        return values.isEmpty ? nil : Array(values)
     }
 
     func overlaps(_ start: Date, _ end: Date, _ range: DateInterval) -> Bool { start < range.end && end > range.start }

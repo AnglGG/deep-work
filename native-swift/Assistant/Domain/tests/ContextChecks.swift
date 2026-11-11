@@ -6,6 +6,8 @@ import AssistantDomain
 let allowedPayload: [AssistantFlow: (row: String, sections: [String: Set<String>])] = {
     let planTask: Set<String> = ["id", "title", "project", "source", "day", "due", "estimateMinutes", "overdue"]
     let slot: Set<String> = ["id", "title", "start", "end"]
+    let done: Set<String> = ["id", "title", "project", "source", "completedAt"]
+    let thread: Set<String> = ["title", "project", "start", "end", "messages"]
     let plan: [String: Set<String>] = [
         "day": [], "tasks": planTask, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own"],
         "events": slot, "routines": slot, "deepRealByHour": ["hour", "minutes"]]
@@ -14,19 +16,19 @@ let allowedPayload: [AssistantFlow: (row: String, sections: [String: Set<String>
     return [
         .organizeTomorrow: ("Tareas (también las atrasadas), bloques, eventos y rutinas del día; profundo real por franja horaria de las últimas 3 semanas (totales, sin apps)", plan),
         .replan: ("Tareas (también las atrasadas), bloques, eventos y rutinas del día; profundo real por franja horaria de las últimas 3 semanas (totales, sin apps)", plan),
-        .closeDay: ("Tareas pendientes de hoy y atrasadas; bloques y lo real de hoy; intervalos de uso de apps del Mac y del iPhone de hoy (app, inicio, fin)",
-                    ["day": [], "tasks": planTask, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes"],
-                     "appIntervals": ["device", "app", "start", "end"]]),
+        .closeDay: ("Tareas pendientes de hoy y atrasadas; tareas cerradas hoy con su hora; bloques y lo real de hoy; intervalos de uso de apps del Mac y del iPhone de hoy (app, inicio, fin); hilos de T3 Code de ayer y hoy (título, proyecto, cuándo escribió y sus últimos mensajes). «Hoy» dura hasta las 5:00",
+                    ["day": [], "tasks": planTask, "done": done, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes"],
+                     "appIntervals": ["device", "app", "start", "end"], "threads": thread]),
         .inbox: ("Tareas de la bandeja (título, proyecto, origen, veces aplazada) y huecos libres de la semana",
                  ["inbox": ["id", "title", "project", "source", "postponedCount"], "freeSlots": ["start", "end"]]),
         .review: ("Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria", ["periods": period]),
         .question: ("Lo anterior, solo del periodo preguntado", ["periods": period]),
-        .chat: ("Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas (título, proyecto, origen); bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas; memorias de organización (instrucciones del Organizador y ACTIVE.md de cada ámbito) y resúmenes de reuniones de las últimas 2 semanas",
+        .chat: ("Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas (título, proyecto, origen, hora de cierre; las últimas primero); bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas; memorias de organización (instrucciones del Organizador y ACTIVE.md de cada ámbito), hilos de T3 Code de ayer y hoy y resúmenes de reuniones de las últimas 2 semanas",
                 ["day": [], "tasks": planTask, "inbox": ["id", "title", "project", "source", "postponedCount"],
-                 "done": ["id", "title", "project", "source"], "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes"],
+                 "done": done, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes"],
                  "events": slot, "routines": slot, "deepRealByHour": ["hour", "minutes"],
                  "appIntervals": ["device", "app", "start", "end"], "freeSlots": ["start", "end"], "periods": period,
-                 "notes": ["scope", "text"], "meetings": ["title", "day", "text"]]),
+                 "notes": ["scope", "text"], "meetings": ["title", "day", "text"], "threads": thread]),
     ]
 }()
 
@@ -63,6 +65,39 @@ func contextChecks(_ checks: Checks) throws {
         let json = AssistantContext(flow: flow, input: input).json()
         try checks.expect("\(flow) never receives notes or meetings", !json.contains("Plan realista") && !json.contains("granja"))
     }
+    for flow in AssistantFlow.allCases where flow != .chat && flow != .closeDay {
+        try checks.expect("\(flow) never receives T3 Code threads", !AssistantContext(flow: flow, input: input).json().contains("franja de actividad"))
+    }
+
+    // Ángel's day runs until 5:00.
+    var night = input
+    night.now = at("2026-11-09T00:27:00+01:00")
+    night.appIntervals.append(AssistantAppInterval(device: .mac, app: "T3 Code", start: at("2026-11-09T00:24:00+01:00"), end: at("2026-11-09T00:27:00+01:00")))
+    let lateChat = AssistantContext(flow: .chat, input: night), lateClose = object(AssistantContext(flow: .closeDay, input: night))
+    try checks.expect("Before 5:00 the chat's «hoy» is still the day being closed, with all its app use",
+                      lateChat.day == "2026-11-08" && lateChat.appIntervals?.map(\.app) == ["Xcode", "Instagram", "T3 Code"])
+    try checks.expect("Before 5:00 closing the day closes the day before", lateClose["day"] as? String == "2026-11-08"
+                      && (lateClose["blocks"] as! [[String: Any]]).map { $0["id"] as! String } == ["b-practica"])
+    night.now = at("2026-11-09T05:00:00+01:00")
+    try checks.expect("From 5:00 «hoy» is the calendar day", AssistantContext(flow: .chat, input: night).day == "2026-11-09")
+
+    // Done tasks carry when they were closed; closing the day keeps only today's.
+    try checks.expect("Chat sends done tasks latest closed first, with their time",
+                      chat.done?.map(\.id) == ["t-hecha", "t-hecha-antes"] && chat.done?.first?.completedAt == "2026-11-08T11:00:00+01:00")
+    try checks.expect("Close day sends only the tasks closed today", (object(AssistantContext(flow: .closeDay, input: input))["done"] as! [[String: Any]]).map { $0["id"] as! String } == ["t-hecha"])
+
+    // T3 Code: yesterday's and today's threads, latest first, capped.
+    try checks.expect("Chat sends yesterday's and today's T3 threads, latest first",
+                      chat.threads?.map(\.title) == ["Deep Work · franja de actividad", "Blockchain"])
+    try checks.expect("Close day sends only today's T3 threads", (object(AssistantContext(flow: .closeDay, input: input))["threads"] as! [[String: Any]]).map { $0["title"] as! String } == ["Deep Work · franja de actividad"])
+    var busy = input
+    busy.threads = (0..<40).map { AssistantThread(title: "H\($0)", project: "P", first: at("2026-11-08T09:00:00+01:00"),
+        last: at("2026-11-08T09:00:00+01:00").addingTimeInterval(Double($0) * 60),
+        messages: (0..<10).map { "m\($0) " + String(repeating: "x", count: 400) }) }
+    let many = AssistantContext(flow: .chat, input: busy)
+    try checks.expect("At most 25 threads, the last 6 messages of each, each cut", many.threads?.count == AssistantContext.threadCount
+                      && many.threads?.first?.title == "H39" && many.threads!.allSatisfy { $0.messages.count == AssistantContext.threadMessages }
+                      && many.threads!.first!.messages.first!.hasPrefix("m4 ") && many.threads!.first!.messages.allSatisfy { $0.hasSuffix("…[recortado]") })
 
     let tomorrow = object(AssistantContext(flow: .organizeTomorrow, input: input))
     let tomorrowTasks = (tomorrow["tasks"] as! [[String: Any]]).map { $0["id"] as! String }

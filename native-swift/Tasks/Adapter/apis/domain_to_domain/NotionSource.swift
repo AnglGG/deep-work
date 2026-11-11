@@ -224,11 +224,14 @@ public final class NotionSource: TaskSource {
         if status == mapping.waitingValue { labels.append(TaskLabels.waiting) }
         let start = mapping.dateProperty.flatMap { (properties[$0]?["date"] as? [String: Any])?["start"] as? String }
         let estimate = mapping.estimateProperty.flatMap { properties[$0]?["number"] as? Double }.map { Int($0) }
-        return TaskItem(origin: .notion(workspace: workspace, database: mapping.databaseID), originID: id, title: title,
+        var task = TaskItem(origin: .notion(workspace: workspace, database: mapping.databaseID), originID: id, title: title,
                         project: await project(properties, mapping), labels: labels,
                         due: start.map { TaskDue(date: String($0.prefix(10)), time: $0.count > 10 ? String($0.dropFirst(11).prefix(5)) : nil) },
                         estimateMinutes: estimate, completed: status == mapping.doneValue, status: status,
                         version: page["last_edited_time"] as? String ?? "", url: page["url"] as? String ?? "")
+        // Notion keeps no completion time: a done page's last edit is the closest one.
+        if task.completed { task.completedAt = task.version.isEmpty ? nil : task.version }
+        return task
     }
 
     /// Whether `page` is the configured person's: assigned to them (by name or id), or unassigned and created
