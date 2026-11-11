@@ -7032,3 +7032,9 @@ Revisión sol-loop: 1 ronda, `gpt-6.1-sol` (Codex), APPROVE sin hallazgos. Uso n
 Límites: `check.sh` sin flags no puede dar `deliveryReady:true` mientras falle la latencia previa del cronómetro. «Terminar y cambiar» no se puede deshacer (el dominio de sesión no descarta una sesión activa). El inicio desde el propio Calendario (agenda/editor) sigue bloqueando con «Termina la sesión actual…».
 
 **Puerta de entrega tras rebase sobre `motion-premium` (`7a5777a`, con el arreglo de latencia `9ea7071`):** feedback `check.py --since build/ux-quick-wins-baseline.json --quick --jobs 1`, run `20261109-154840-367155`, 1499 checks verdes (unit 243, swift-desktop 1094, swift-tasks-ui 101, activity 61). Tres intentos previos fallaron solo por el tope «Unit suite must finish under one second» (1,26–1,61 s, 178/178 tests OK) con carga 19; pasó con carga < 5. Revisión registrada en `build/reviews/ux-quick-wins.json` con `hoy.png` y `sin-conectar.png` de ese run. `check.sh` sin flags: run `20261109-155618-137081`, **9298 checks, salida 0, `deliveryReady:true`**. Sin instalación ni push.
+
+## Fusión de main (PR #2) en motion-premium — 11/11/2026
+
+- Conflictos combinados: «Terminar y cambiar» envuelve el inicio de bloque con los minutos restantes; la carga de Hoy cuenta propuesta y tareas sin hueco; la columna vacía conserva «+ Añadir tarea» y su acción siguiente bajo ella.
+- `check.sh --quick --base 4161fe5`: unit 243, swift-tasks-ui 141, swift-desktop 1204 — passed (runtime `20261111-161819-197261-c4645fd8`).
+- Instalado `20261111T162340Z-6ec3c2a0` (firma válida, contenido igual al candidato, estado sin cambios).
