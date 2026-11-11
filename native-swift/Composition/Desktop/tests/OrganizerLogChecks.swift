@@ -23,12 +23,14 @@ import CalendarDomain
     setClock(fixture.at(11)); organizer.render()
     func manual() -> [SessionRecord] { fixture.runtime.sessions.records().filter { $0.source == "manual" } }
 
-    // «Apuntar trabajo…» over 9:00–10:00: only 9:30–10:00 is free.
+    // «Apuntar trabajo…» over 9:00–10:00: the session took 9:00–9:30 and Instagram 9:40–9:50 (the fixture's phone use).
     planner.onLog(fixture.at(9), fixture.at(10), "Ideación de vídeos", .work)
-    let noted = manual().first
-    let notedStart = noted.flatMap { CalendarDates.parse($0.startedAt) }, notedEnd = noted?.endedAt.flatMap { CalendarDates.parse($0) }
-    try check("Noting work registers only the minutes no session worked", manual().count == 1 && notedStart == fixture.at(9, 30)
-        && notedEnd == fixture.at(10) && noted?.objective == "Ideación de vídeos" && noted?.kind == "deep")
+    let noted = manual().sorted { $0.startedAt < $1.startedAt }
+    let notedSpans = noted.map { (CalendarDates.parse($0.startedAt), $0.endedAt.flatMap { CalendarDates.parse($0) }) }
+    try check("Noting work registers only the minutes no session worked and no distraction took", noted.count == 2
+        && notedSpans[0].0 == fixture.at(9, 30) && notedSpans[0].1 == fixture.at(9, 40)
+        && notedSpans[1].0 == fixture.at(9, 50) && notedSpans[1].1 == fixture.at(10)
+        && noted.allSatisfy { $0.objective == "Ideación de vídeos" && $0.kind == "deep" })
     try check("The noted work shows in the planner",
         planner.state.items.contains { $0.kind == .session && $0.title == "Ideación de vídeos" && $0.start == fixture.at(9, 30) })
     shell.undoNotice()
@@ -59,4 +61,13 @@ import CalendarDomain
     try check("Each distraction app of a stretch carries its own hours",
         apps.first { $0.name == "TikTok" }?.spans == [DateInterval(start: used.at(10), end: used.at(10, 10))]
         && apps.first { $0.name == "Instagram" }?.spans == [DateInterval(start: used.at(10, 20), end: used.at(10, 30))])
+
+    // «Apuntar trabajo…» over the stretch fills only its gaps: never the distraction (orange) nor a session (blue).
+    used.clock.now = used.at(11).timeIntervalSince1970 * 1000; used.organizer.render()
+    used.organizer.screen.planner.onLog(used.at(9, 50), used.at(10, 40), "Guion", .work)
+    let gaps = used.runtime.sessions.records().filter { $0.source == "manual" }
+        .compactMap { record in CalendarDates.parse(record.startedAt).flatMap { start in record.endedAt.flatMap(CalendarDates.parse).map { DateInterval(start: start, end: $0) } } }
+        .sorted { $0.start < $1.start }
+    try check("Noted work skips the distraction of the stretch", gaps == [DateInterval(start: used.at(9, 50), end: used.at(10)),
+        DateInterval(start: used.at(10, 10), end: used.at(10, 20)), DateInterval(start: used.at(10, 30), end: used.at(10, 40))])
 }

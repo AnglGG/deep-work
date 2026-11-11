@@ -2,6 +2,7 @@ import Foundation
 import Sessions
 import CalendarDomain
 import PlannerUI
+import ActivityDomain
 
 /// Past time noted from the planner (activity strip or a free slot). Work done becomes registered sessions — only
 /// over the minutes no session already covers — and time lost on an app becomes a Tomato event in Google Calendar,
@@ -18,9 +19,13 @@ extension DesktopOrganizer {
         }
     }
 
-    /// The parts of `start`–`end` that no session worked, a minute or longer.
+    /// The parts of `start`–`end` that no session worked and no distraction took, a minute or longer: the gaps
+    /// between the blue and the orange.
     func freeParts(_ start: Date, _ end: Date) -> [DateInterval] {
-        let worked = OrganizerPlan.sessions(reading, now: now(), blockIDs: [:]).flatMap(\.worked).sorted { $0.start < $1.start }
+        guard start < end else { return [] }
+        let distraction = ActivityTimeline.segments(reading.usage, in: DateInterval(start: start, end: end), distractions: reading.distractions)
+            .filter { $0.category == .distraction }.map { DateInterval(start: $0.start, end: $0.end) }
+        let worked = (OrganizerPlan.sessions(reading, now: now(), blockIDs: [:]).flatMap(\.worked) + distraction).sorted { $0.start < $1.start }
         var parts: [DateInterval] = [], cursor = start
         for span in worked where span.end > cursor && span.start < end {
             if span.start > cursor { parts.append(DateInterval(start: cursor, end: span.start)) }
@@ -32,7 +37,7 @@ extension DesktopOrganizer {
 
     func logWork(_ title: String, start: Date, end: Date) {
         let parts = freeParts(start, min(end, now()))
-        guard !parts.isEmpty else { shell?.notify("Ese tramo ya está en una sesión."); return }
+        guard !parts.isEmpty else { shell?.notify("Ese tramo ya está en una sesión o fue distracción."); return }
         var receipts: [HistoryReceipt] = []
         do {
             for part in parts {

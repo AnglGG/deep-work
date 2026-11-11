@@ -268,7 +268,7 @@ enum OrganizerPlan {
         return PlannerReview.Figures(deepPlanned: deepPlanned, deepReal: real.reduce(0) { $0 + $1.realMinutes }, tasksDone: completed,
             iPhone: Int((totals.devices[.iphone] ?? 0) / 60), routinesDone: routines.filter(\.done).count, routinesTotal: routines.count,
             projects: projects.map { PlannerReview.Project(name: $0.key, source: $0.value.source, minutes: $0.value.minutes) }
-                .sorted { $0.minutes > $1.minutes }.prefix(5).map { $0 })
+                .sorted { ($0.minutes, $1.name) > ($1.minutes, $0.name) }.prefix(5).map { $0 })
     }
 }
 
