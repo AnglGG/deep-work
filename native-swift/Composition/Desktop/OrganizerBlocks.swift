@@ -72,11 +72,12 @@ extension DesktopOrganizer {
             color: Theme.googleColor(event.colorID) ?? base, meetURL: event.meetURL.isEmpty ? nil : event.meetURL,
             guestsTitle: guests.isEmpty ? nil : "\(guests.count) invitado\(guests.count == 1 ? "" : "s")",
             guestsSummary: summary.isEmpty ? nil : summary.joined(separator: " · "), guests: guests,
-            notes: event.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : event.notes,
+            notes: Self.notesWithoutDoneTasks(event.notes).nilIfEmpty,
             task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: source,
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
             editable: event.ownedEditable && !event.isSegment && !reading.stale)
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
+        detail.doneTasks = Self.doneTasks(event.notes).map { linkedTask($0.id) ?? .init(id: $0.id, title: $0.title, subtitle: "", logo: nil) }
         return detail
     }
     static func initials(_ name: String) -> String {

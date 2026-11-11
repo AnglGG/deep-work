@@ -194,6 +194,8 @@ public struct PlannerBlockDetail: Equatable {
     /// «Lo hecho»: the apps used in the block, longest first, and «25 de 60 min en TikTok/Instagram».
     public var done: [PlannerApp] = []
     public var doneSummary: String?
+    /// «Tareas hechas»: the tasks noted as done in this block («+ Añadir» on own blocks).
+    public var doneTasks: [Task] = []
     public init(id: String, title: String, when: String, repeats: String? = nil, color: NSColor, meetURL: String? = nil,
                 guestsTitle: String? = nil, guestsSummary: String? = nil, guests: [Guest] = [], notes: String? = nil, task: Task? = nil,
                 calendar: String, reminder: String? = nil, editable: Bool = true) {
@@ -201,6 +203,12 @@ public struct PlannerBlockDetail: Equatable {
         self.guestsTitle = guestsTitle; self.guestsSummary = guestsSummary; self.guests = guests; self.notes = notes; self.task = task
         self.calendar = calendar; self.reminder = reminder; self.editable = editable
     }
+}
+
+/// A task picked in «Tareas hechas» and whether to complete it in its origin too.
+public struct PlannerTaskPick: Equatable {
+    public var id: String, complete: Bool
+    public init(id: String, complete: Bool) { self.id = id; self.complete = complete }
 }
 
 /// The fields of BloqueEditor. The caller fills it from the event and turns the result back into a write.

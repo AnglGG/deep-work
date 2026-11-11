@@ -37,6 +37,8 @@ public final class PlannerView: NSView {
     public var onDropTask: (String, Date) -> Void = { _, _ in }
     /// Past time noted from the activity strip or a free slot: start, end, what (the title or the app) and its kind.
     public var onLog: (Date, Date, String, PlannerLog) -> Void = { _, _, _, _ in }
+    /// «+ Añadir» on a block's «Tareas hechas» (its id): the caller answers with `showTaskPicker`.
+    public var onAddTasks: (String) -> Void = { _ in }
     /// An own item moved or resized: id, new start and end.
     public var onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     /// «Replanificar el resto del día» on the risk notice.
@@ -237,6 +239,7 @@ public final class PlannerView: NSView {
         card.onJoin = { [weak self] in self?.onJoinMeet($0) }
         card.onOpenTask = { [weak self] in self?.onOpenTask($0) }
         card.onAllow = { [weak self] in self?.closeDetail(); self?.onAllowApp(id, $0) }
+        card.onAddTasks = { [weak self] in self?.onAddTasks(id) }
         self.card = card; addSubview(card)
         place(card, beside: view)
     }
@@ -252,7 +255,26 @@ public final class PlannerView: NSView {
         // The arrow sits on the side facing the block.
         card.arrowRight = !right; card.arrowY = anchor - y
     }
-    public func closeDetail() { card?.removeFromSuperview(); card = nil }
+    public func closeDetail() { card?.removeFromSuperview(); card = nil; closeTaskPicker() }
+    /// The open tasks to pick the ones done in block `id`, where its card was; `onAdd` gets the picks.
+    public func showTaskPicker(_ id: String, choices: [PlannerBlockDetail.Task], onAdd: @escaping ([PlannerTaskPick]) -> Void) {
+        card?.removeFromSuperview(); card = nil; closeTaskPicker()
+        guard let item = grid.itemViews[id] else { return }
+        let picker = PlannerTaskPicker(choices)
+        picker.onCancel = { [weak self] in self?.closeTaskPicker() }
+        picker.onAdd = { [weak self] picks in self?.closeTaskPicker(); onAdd(picks) }
+        taskPicker = picker; addSubview(picker)
+        let frame = convert(item.frame, from: grid), width = PlannerTaskPicker.width, height = picker.frame.height
+        let right = frame.maxX + 10 + width <= scroll.frame.width
+        let x = right ? frame.maxX + 10 : max(8, frame.minX - 10 - width)
+        let anchor = max(frame.minY, min(frame.maxY, frame.minY + 22))
+        let y = max(scroll.frame.minY + 6, min(anchor - 40, scroll.frame.maxY - height - 6))
+        picker.frame = NSRect(x: x, y: y, width: width, height: height)
+        picker.arrowRight = !right; picker.arrowY = anchor - y
+        window?.makeFirstResponder(picker.search.field)
+    }
+    public func closeTaskPicker() { taskPicker?.removeFromSuperview(); taskPicker = nil }
+    private(set) var taskPicker: PlannerTaskPicker?
     public var detailShown: Bool { card != nil }
 
     /// BloqueGestos 6 over the calendar: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.
@@ -295,6 +317,7 @@ public final class PlannerView: NSView {
         }
         // Typing elsewhere (the Claude panel, the draft's title) keeps its keys; the draft still takes ⌘↵.
         if let text = window?.firstResponder as? NSTextView, !(grid.draft != nil && text.isDescendant(of: grid)) { return false }
+        if taskPicker != nil, event.keyCode == 53 { closeTaskPicker(); return true }
         if card != nil, event.keyCode == 53 { closeDetail(); return true }
         // Block shortcuts (⌘D, ⌘C, ⌫…) only while the calendar has the focus: the shell keeps its own elsewhere.
         if let window, window.firstResponder !== grid, grid.draft == nil { return false }

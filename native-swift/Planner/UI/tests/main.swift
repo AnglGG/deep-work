@@ -4,7 +4,7 @@ import AppKit
 let app=NSApplication.shared;app.setActivationPolicy(.prohibited)
 let root=URL(fileURLWithPath:CommandLine.arguments[1]);try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
 let checks=Checks();var errorText=""
-do{try logicChecks(checks);try paletteChecks(checks);try interactionChecks(checks);try visualChecks(root,checks);try blockChecks(root,checks);try distractionChecks(root,checks);try activityChecks(root,checks);try activityLogChecks(root,checks)}catch{errorText=String(describing:error)}
+do{try logicChecks(checks);try paletteChecks(checks);try interactionChecks(checks);try visualChecks(root,checks);try blockChecks(root,checks);try distractionChecks(root,checks);try activityChecks(root,checks);try activityLogChecks(root,checks);try doneTaskChecks(root,checks)}catch{errorText=String(describing:error)}
 let report:[String:Any]=["passed":errorText.isEmpty,"checks":checks.values,"error":errorText,
     "verification":["becameActive":app.isActive],"windowCountVisible":app.windows.filter(\.isVisible).count,
     "nativeAudio":["outputMuted":true],"services":"pure presentation; synthetic items and events in hidden borderless windows; private pasteboard"]
