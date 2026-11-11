@@ -2,6 +2,7 @@ import AppKit
 @testable import DesktopComposition
 import ActivityDomain
 import Sessions
+import CalendarDomain
 
 /// Startup work that must stay off the main thread: the Mac usage log and the origins' configuration.
 @MainActor func organizerStartupChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -42,4 +43,16 @@ import Sessions
     try check("An active session counts only its worked segments; iPhone use during a pause is not its own",
         item.map { $0.realMinutes == 40 && $0.iPhoneMinutes == 0 } ?? false)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+
+    // Work registered afterwards is the hours Ángel declared: no phone use or distraction guessed into it.
+    let manual = try OrganizerFixture(root.appendingPathComponent("manual"), usage: [UsageInterval(device: .iphone, bundleID: "com.burbn.instagram",
+        appName: "Instagram", start: probe.at(11, 10), end: probe.at(11, 20))])
+    try check("Manual fixture starts", try manual.start())
+    manual.clock.now = manual.at(12).timeIntervalSince1970 * 1000
+    _ = try manual.runtime.history.register(ManualWork(id: UUID().uuidString, start: CalendarDates.text(manual.at(11)),
+        end: CalendarDates.text(manual.at(11, 45)), kind: "deep", objective: "Investigación", elapsedMs: 2700000))
+    let declared = OrganizerPlan.items(manual.organizer.read(DateInterval(start: manual.today, duration: 86400)), now: manual.at(12))
+        .first { $0.kind == .session }
+    try check("Registered work keeps its declared minutes with no iPhone hatching or distraction",
+        declared.map { $0.realMinutes == 45 && $0.iPhone.isEmpty && $0.iPhoneMinutes == 0 && $0.distraction.isEmpty } ?? false)
 }

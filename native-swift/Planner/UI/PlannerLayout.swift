@@ -62,9 +62,11 @@ enum PlannerText {
         let head = item.distractionSummary.map { "Distracción: " + $0 }
         return lines.isEmpty && head == nil ? nil : ([head].compactMap { $0 } + lines).joined(separator: "\n")
     }
-    /// «Sin planificar · llamada con Budgy · 25 min».
-    static func unplanned(_ item: PlannerItem) -> String {
-        ["Sin planificar", item.title, duration(item.realMinutes)].joined(separator: separator)
+    /// «Llamada con Budgy · 25 min»: work with no planned block is told by its fill, not by a prefix.
+    static func unplanned(_ item: PlannerItem) -> String { item.title + separator + duration(item.realMinutes) }
+    /// Second line of a tall unplanned session: «13:05 – 13:50 · 45 min».
+    static func unplannedSub(_ item: PlannerItem, _ calendar: Calendar) -> String {
+        range(item, calendar) + separator + duration(item.realMinutes)
     }
     /// One line with the whole label, as the help tag shows it.
     static func full(_ item: PlannerItem, now: Date, calendar: Calendar) -> String {
@@ -283,8 +285,8 @@ struct PlannerGeometry {
         }
         var result: [PlannerPlacement] = []
         for (day, entries) in byDay.sorted(by: { $0.key < $1.key }) {
-            // Unplanned sessions are real fills, never boxes: they take no lane.
-            let lanes = Self.lanes(entries.filter { $0.0.kind != .session }.map { ($0.0.id, $0.1, $0.2) })
+            // Unplanned sessions take a lane like boxes: an event at the same hour sits beside them, never on their text.
+            let lanes = Self.lanes(entries.map { ($0.0.id, $0.1, $0.2) })
             // The column's padding box starts after its 1 px left border; items keep 4 px on each side, and a wide
             // column (the day view) leaves 16 px on the right so the blocks breathe inside the calendar card.
             let right: CGFloat = columnWidth >= 400 ? 16 : 4
@@ -299,7 +301,7 @@ struct PlannerGeometry {
                 var fills: [NSRect] = []
                 switch item.kind {
                 case .session:
-                    frame = fill(item.start, item.end, day: day, x: left, width: inner) ?? .zero
+                    frame = fill(item.start, item.end, day: day, x: x, width: width) ?? .zero
                 case .block:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                     if let session = item.session {
@@ -317,16 +319,15 @@ struct PlannerGeometry {
                 case .event, .proposal:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
-                let strip = item.kind == .session ? (left, inner) : (x, width)
-                let hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: strip.0, width: strip.1) }
-                let distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: strip.0, width: strip.1) }
+                let hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
+                let distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
                     hatches: hatches, distractions: distractions))
             }
         }
         for index in result.indices where result[index].cascaded {
             let own = result[index]
-            let over = result.filter { $0.day == own.day && $0.lane > own.lane && $0.item.kind != .session && $0.frame.minY < own.frame.maxY && $0.frame.maxY > own.frame.minY }
+            let over = result.filter { $0.day == own.day && $0.lane > own.lane && $0.frame.minY < own.frame.maxY && $0.frame.maxY > own.frame.minY }
             if let left = over.map(\.frame.minX).min() { result[index].uncovered = left - own.frame.minX }
         }
         // Sessions first (under everything); higher lanes last: they are drawn on top and win hit tests.

@@ -79,6 +79,17 @@ public enum UsageNames {
         "com.google.chrome.ios": "Chrome", "com.todoist.ios": "Todoist", "notion.id": "Notion",
     ]
 
+    /// Intervals recorded without their app's name take the name another interval of the same app has, so one app
+    /// never shows under two names («t3code» and «T3 Code»).
+    public static func named(_ intervals: [UsageInterval]) -> [UsageInterval] {
+        var names: [String: String] = [:]
+        for interval in intervals { if let name = interval.appName, !name.isEmpty { names[canonical(interval.bundleID)] = name } }
+        return intervals.map { interval in
+            guard interval.appName?.isEmpty ?? true, let name = names[canonical(interval.bundleID)] else { return interval }
+            var named = interval; named.appName = name; return named
+        }
+    }
+
     public static func canonical(_ bundleID: String) -> String {
         bundleID.hasPrefix("maccatalyst.") ? String(bundleID.dropFirst("maccatalyst.".count)) : bundleID
     }

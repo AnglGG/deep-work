@@ -9,7 +9,7 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("block with session and iPhone",figure(sem)=="1 h 40 de 2 h · iPhone 15 min")
     try checks.check("iPhone in a block without session",figure(paper)=="0 min de 1 h 30 · iPhone 1 h 24")
     try checks.check("overrun keeps its figure",figure(mail)=="1 h de 45 min · iPhone 10 min")
-    try checks.check("unplanned session label",PlannerText.unplanned(call)=="Sin planificar · Llamada con Budgy · 25 min")
+    try checks.check("unplanned session label",PlannerText.unplanned(call)=="Llamada con Budgy · 25 min" && PlannerText.unplannedSub(call,utc)=="12:40 – 13:05 · 25 min")
     try checks.check("future block shows its origin and plan",figure(design)==nil && sub(design)==("Deep Work · 1 h 30",true))
     var missed=design;missed.start=at(6);missed.end=at(7);missed.done=true
     try checks.check("a done block without session reads zero",figure(missed)=="0 de 60 min")
@@ -53,6 +53,14 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("iPhone without session hatches with no fill",placed["paper"]!.fills.isEmpty && placed["paper"]!.hatches.count==1)
     try checks.check("a done routine is filled",placed["gym"]!.fills.count==1 && placed["meditate"]!.fills.isEmpty)
     try checks.check("unplanned session is a fill without outline, full column",placed["call"]!.fills.isEmpty && placed["call"]!.frame.minX==geometry.columnX(0)+5 && placed["call"]!.frame.width==geometry.columnWidth-5-(geometry.columnWidth>=400 ? 16 : 4))
+    let standup=PlannerItem(id:"standup",kind:.event,title:"Daily",start:at(12.75),end:at(13),account:"CutMax")
+    let crowded=Dictionary(uniqueKeysWithValues:geometry.placements([call,standup],mode:.day).map{($0.item.id,$0)})
+    try checks.check("an event during unplanned work sits beside it, not over its text",crowded["call"]!.lanes==2 && crowded["standup"]!.lanes==2
+        && !crowded["call"]!.frame.intersects(crowded["standup"]!.frame))
+    let bar=NSRect(x:0,y:100,width:112,height:120)
+    let bands=PlannerGrid.bands([(110,111),(114,115),(118,119),(160,180)],within:bar)
+    try checks.check("close distraction glances on the strip read as one band, each tall enough to see",bands.count==2
+        && bands[0].minY==110 && bands[0].maxY==119 && bands[1].height==20 && PlannerGrid.bands([(150,150.5)],within:bar)[0].height==5)
     try checks.check("the day runs 00:00 to 24:00 whatever it holds",geometry.firstHour==0 && geometry.lastHour==24 && geometry.height==12+24*h+14)
     var early=state(.day);early.now=at(3)
     var past=state(.day);past.anchor=at(0,day:-1)

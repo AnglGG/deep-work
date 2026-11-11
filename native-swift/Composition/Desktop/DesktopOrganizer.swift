@@ -219,7 +219,7 @@ struct OrganizerState: Codable, Equatable {
             }
             return (all, message)
         }.value
-        usage = intervals; iPhoneMessage = message
+        usage = UsageNames.named(intervals); iPhoneMessage = message
     }
 
     func saveState() {

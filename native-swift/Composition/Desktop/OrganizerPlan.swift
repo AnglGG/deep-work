@@ -50,7 +50,9 @@ enum OrganizerPlan {
 
     /// `worked` are the ledger's effective segments (pauses and deleted segments left out); `start`–`end` is the
     /// whole span the planner draws.
-    struct Session { var id: String; var blockID: String?; var taskID: String?; var start: Date; var end: Date; var kind: String; var title: String; var elapsed: TimeInterval; var plan: DateInterval?; var worked: [DateInterval] }
+    struct Session { var id: String; var blockID: String?; var taskID: String?; var start: Date; var end: Date; var kind: String; var title: String; var elapsed: TimeInterval; var plan: DateInterval?; var worked: [DateInterval]
+        /// Registered afterwards (manual history), not timed live.
+        var manual = false }
 
     /// Effective worked intervals of a record: its live segments, the running one up to now. A record without
     /// segments (older ledgers) counts its whole span.
@@ -78,7 +80,7 @@ enum OrganizerPlan {
             }
             return Session(id: record.id, blockID: blockID, taskID: reading.sessionTasks[record.id], start: start, end: end,
                 kind: record.kind, title: record.objective, elapsed: running ? worked.reduce(0) { $0 + $1.duration } : record.elapsedMs / 1000,
-                plan: plan, worked: worked)
+                plan: plan, worked: worked, manual: record.source == "manual")
         }
     }
 
@@ -142,6 +144,11 @@ enum OrganizerPlan {
                 iPhone: phone, realMinutes: Int(max(0, session.elapsed - phoneSeconds) / 60), iPhoneMinutes: Int(phoneSeconds / 60),
                 taskID: session.taskID, source: task.map(OrganizerText.source))
             done(&item, spans: session.worked, used: used, reading: reading, allowedKey: session.id)
+            if session.manual {
+                // Registered afterwards: the hours Ángel declared, whole. Phone use and distraction are not guessed into it.
+                item.iPhone = []; item.iPhoneMinutes = 0; item.realMinutes = Int(session.elapsed / 60)
+                item.distraction = []; item.distractionSummary = nil
+            }
             items.append(item)
         }
         for routine in reading.routines {

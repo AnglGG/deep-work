@@ -50,7 +50,6 @@ struct PlannerPalette {
     /// Distraction inside a deep block: its stripes and its app names.
     var distraction: NSColor { Theme.warnText }
     var distractionFill: NSColor { Theme.warnBackground }
-    var distractionStripe: NSColor { Theme.warnText.withAlphaComponent(0.35) }
     var now: NSColor { Theme.now }
     /// Neutral project bars of the review panel.
     var bar: NSColor { Theme.color(0x18181A, 0xEDEDEA, alpha: 0.6) }

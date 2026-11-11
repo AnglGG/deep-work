@@ -30,6 +30,9 @@ func distractionChecks(_ checks:Checks)throws{
     try checks.check("The edited list decides what is a distraction",named("Instagram",custom)?.distraction==false && named("WhatsApp",custom)?.distraction==true)
     try checks.check("Unknown iPhone apps get a readable name",UsageNames.name(bundleID:"es.lacaixa.mobile.imaginBank",appName:nil)=="imaginBank"
         && UsageNames.name(bundleID:"net.whatsapp.WhatsApp",appName:nil)=="WhatsApp")
+    let unnamed=UsageNames.named([UsageInterval(device:.mac,bundleID:"com.t3tools.t3code",start:Date(timeIntervalSince1970:0),end:Date(timeIntervalSince1970:60)),
+        UsageInterval(device:.mac,bundleID:"com.t3tools.t3code",appName:"T3 Code (Beta)",start:Date(timeIntervalSince1970:60),end:Date(timeIntervalSince1970:120))])
+    try checks.check("An interval recorded without its name takes the app's name, so one app has one name",unnamed.map(\.appName)==["T3 Code (Beta)","T3 Code (Beta)"])
 
     // Alert rule: threshold since the session start or the last answer.
     let start=at(0)

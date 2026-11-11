@@ -206,12 +206,21 @@ final class PlannerItemView: NSView {
             if shown != text { break }
         }
     }
-    /// «Sin planificar · llamada con Budgy · 25 min» on the shallow fill, cut with «…».
+    /// The title on the fill, and «13:05 – 13:50 · 45 min» below it when there is room (one line otherwise), cut with «…».
     private func drawUnplanned() {
         palette.fill(item.depth).setFill(); NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
         guard bounds.height >= 14 else { return }
-        let text = PlannerText.ellipsized(PlannerText.unplanned(item), width: bounds.width - 16, font: PlannerText.labelFont)
-        (text as NSString).draw(at: NSPoint(x: 8, y: 4), withAttributes: [.font: PlannerText.labelFont, .foregroundColor: palette.foreground])
+        // Only the part a later cascaded lane leaves uncovered carries text.
+        let width = max(1, min(bounds.width, placement.uncovered ?? bounds.width) - 16)
+        if bounds.height >= 36 {
+            PlannerText.draw(PlannerText.ellipsized(item.title, width: width, font: PlannerText.titleFont), x: 8, top: 4,
+                             height: PlannerText.titleLine, font: PlannerText.titleFont, color: palette.foreground)
+            PlannerText.draw(PlannerText.ellipsized(PlannerText.unplannedSub(item, calendar), width: width, font: PlannerText.subFont),
+                             x: 8, top: 4 + PlannerText.titleLine, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
+        } else {
+            let text = PlannerText.ellipsized(PlannerText.unplanned(item), width: width, font: PlannerText.labelFont)
+            (text as NSString).draw(at: NSPoint(x: 8, y: 4), withAttributes: [.font: PlannerText.labelFont, .foregroundColor: palette.foreground])
+        }
     }
 }
 
@@ -224,10 +233,9 @@ final class PlannerOverlay: NSView {
         guard let grid else { return }
         let palette = grid.palette
         for placement in grid.placements { for rect in placement.hatches where rect.intersects(dirtyRect) { Self.hatch(rect, color: palette.hatch, period: 6) } }
-        // Distraction over the fill and the iPhone hatching: warm stripes (as light as the iPhone's) and a bar on the left.
+        // Distraction over the fill: its warm ground is drawn by the grid; here only a bar on the left, no stripes.
         for placement in grid.placements {
             for rect in placement.distractions where rect.intersects(dirtyRect) {
-                Self.hatch(rect, color: palette.distractionStripe, period: 6)
                 palette.distraction.setFill(); NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height).fill()
             }
         }
@@ -661,11 +669,11 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             palette.activityWork.setFill(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
             // The distraction painted at its own hours: a warm band across the bar and on its edge.
             let column = geometry.days.indices.first { geometry.activityX($0) == rect.minX } ?? 0
-            let bands = entry.distraction.compactMap { span -> NSRect? in
+            let bands = Self.bands(entry.distraction.compactMap { span -> (CGFloat, CGFloat)? in
                 let top = max(rect.minY, geometry.y(max(span.start, entry.start), day: column))
                 let bottom = min(rect.maxY, geometry.y(min(span.end, entry.end), day: column))
-                return bottom > top ? NSRect(x: rect.minX, y: top, width: rect.width, height: max(bottom - top, 2)) : nil
-            }
+                return bottom > top ? (top, bottom) : nil
+            }, within: rect)
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).addClip()
             palette.distraction.withAlphaComponent(0.22).setFill(); bands.forEach { $0.fill() }
             let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
@@ -698,6 +706,20 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 (((full as NSString).size(withAttributes: warn).width <= inner.width ? full : total) as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine * 2), withAttributes: warn)
             }
             NSGraphicsContext.restoreGraphicsState()
+        }
+    }
+    /// Distraction bands of a strip bar: pieces closer than `join` px are one band, and each band is at least `minimum`
+    /// px tall, so a stretch with many short glances reads as a few warm bands instead of a stack of thin lines.
+    static func bands(_ spans: [(CGFloat, CGFloat)], within rect: NSRect, join: CGFloat = 6, minimum: CGFloat = 5) -> [NSRect] {
+        var merged: [(CGFloat, CGFloat)] = []
+        for (top, bottom) in spans.sorted(by: { $0.0 < $1.0 }) {
+            if let last = merged.last, top - last.1 <= join { merged[merged.count - 1].1 = max(last.1, bottom) }
+            else { merged.append((top, bottom)) }
+        }
+        return merged.map { top, bottom in
+            let height = min(rect.height, max(bottom - top, minimum))
+            let start = min(max(rect.minY, (top + bottom - height) / 2), rect.maxY - height)
+            return NSRect(x: rect.minX, y: start, width: rect.width, height: height)
         }
     }
     private func drawDraft(day: Int, start: Date, end: Date) {

@@ -298,7 +298,9 @@ private struct ContextBuilder {
         calendar.timeZone = input.timeZone
         self.calendar = calendar
         todayStart = calendar.startOfDay(for: input.now)
-        workdayStart = calendar.startOfDay(for: calendar.date(byAdding: .hour, value: -Self.workdayEndHour, to: input.now) ?? input.now)
+        // Local 5:00, not five elapsed hours: a time change at night must not move where the day ends.
+        let cutoff = Self.fiveOClock(of: todayStart, calendar)
+        workdayStart = input.now < cutoff ? (calendar.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart) : todayStart
         format.timeZone = input.timeZone
     }
 
@@ -316,7 +318,13 @@ private struct ContextBuilder {
     func workdayRange(offset: Int) -> DateInterval {
         let start = calendar.date(byAdding: .day, value: offset, to: workdayStart) ?? workdayStart
         let next = calendar.date(byAdding: .day, value: 1, to: start) ?? start
-        return DateInterval(start: start, end: calendar.date(byAdding: .hour, value: Self.workdayEndHour, to: next) ?? next)
+        return DateInterval(start: start, end: Self.fiveOClock(of: next, calendar))
+    }
+
+    /// The local `workdayEndHour` of `day` (the next valid time if a clock change skips it).
+    static func fiveOClock(of day: Date, _ calendar: Calendar) -> Date {
+        calendar.date(bySettingHour: workdayEndHour, minute: 0, second: 0, of: day, matchingPolicy: .nextTime)
+            ?? day.addingTimeInterval(TimeInterval(workdayEndHour * 3600))
     }
 
     /// Done tasks, latest closed first (unknown times last); `since` keeps only those closed from then on.

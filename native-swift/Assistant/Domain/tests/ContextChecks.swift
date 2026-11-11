@@ -80,6 +80,14 @@ func contextChecks(_ checks: Checks) throws {
                       && (lateClose["blocks"] as! [[String: Any]]).map { $0["id"] as! String } == ["b-practica"])
     night.now = at("2026-11-09T05:00:00+01:00")
     try checks.expect("From 5:00 «hoy» is the calendar day", AssistantContext(flow: .chat, input: night).day == "2026-11-09")
+    // The night the clocks go forward (2:00 → 3:00) the day still ends at local 5:00, not five elapsed hours later.
+    var spring = night
+    spring.timeZone = TimeZone(identifier: "Europe/Madrid")!
+    spring.now = at("2026-03-29T05:30:00+02:00")
+    var fall = spring
+    fall.now = at("2026-10-25T04:30:00+01:00")
+    try checks.expect("A clock change at night does not move the 5:00 boundary",
+                      AssistantContext(flow: .chat, input: spring).day == "2026-03-29" && AssistantContext(flow: .chat, input: fall).day == "2026-10-24")
 
     // Done tasks carry when they were closed; closing the day keeps only today's.
     try checks.expect("Chat sends done tasks latest closed first, with their time",

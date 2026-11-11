@@ -42,7 +42,7 @@ public struct PlannerItem: Equatable {
     public enum Kind: Equatable {
         /// Planned task block (outline). `session` and `iPhone` paint what really happened inside it.
         case block
-        /// Session with no planned block: fill without outline, «Sin planificar · título · minutos».
+        /// Session with no planned block: fill without outline, «título · minutos».
         case session
         /// Google event: grey outline, never filled.
         case event
