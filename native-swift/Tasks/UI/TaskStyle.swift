@@ -85,7 +85,7 @@ final class TaskStyle {
 
 /// Borderless button drawn with the column's tokens. Kinds keep the drawing in one place.
 final class TaskButton: NSButton {
-    enum Kind { case checkbox(done: Bool, small: Bool), play, text(prominent: Bool), tab(selected: Bool), filled, quiet, link }
+    enum Kind { case checkbox(done: Bool, small: Bool), play, more, text(prominent: Bool), tab(selected: Bool), filled, quiet, link }
     var kind: Kind { didSet { needsDisplay = true; syncAccessibility() } }
     var style: TaskStyle
     var handler: () -> Void
@@ -136,6 +136,15 @@ final class TaskButton: NSButton {
             style.foreground.setFill(); NSBezierPath(ovalIn: bounds).fill(); feedback.fill(NSBezierPath(ovalIn: bounds), .primary)
             let font = style.font(10), text = "▶" as NSString, size = text.size(withAttributes: [.font: font])
             text.draw(at: NSPoint(x: (bounds.width - size.width) / 2 + 1, y: (bounds.height - size.height) / 2), withAttributes: [.font: font, .foregroundColor: style.onForeground])
+        case .more:
+            // «⋯»: three dots on a soft circle that deepens on hover.
+            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
+            style.soft.setFill(); circle.fill(); feedback.fill(circle)
+            let color = feedback.blend(style.muted, style.foreground)
+            color.setFill()
+            for offset: CGFloat in [-5, 0, 5] {
+                NSBezierPath(ovalIn: NSRect(x: bounds.midX + offset - 1.5, y: bounds.midY - 1.5, width: 3, height: 3)).fill()
+            }
         case let .text(prominent):
             let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
             feedback.fill(shape)

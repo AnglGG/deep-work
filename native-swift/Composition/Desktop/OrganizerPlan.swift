@@ -279,4 +279,29 @@ enum OrganizerText {
                 : "Notion " + workspace.prefix(1).uppercased() + workspace.dropFirst()
         }
     }
+
+    /// The undo notice of a row edit: what happened to the task («Para mañana en Todoist.», «Eliminada en Todoist.»).
+    static func editNotice(_ changes: [TaskChange], source: String, today: Date, calendar: Calendar) -> String {
+        func key(_ offset: Int) -> String {
+            let day = calendar.date(byAdding: .day, value: offset, to: today)!
+            let parts = calendar.dateComponents([.year, .month, .day], from: day)
+            return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+        }
+        let what: String
+        if changes.contains(.delete) { what = "Eliminada" }
+        else if changes.contains(.setLabel(TaskLabels.someday, add: true)) { what = "A Algún día" }
+        else if changes.contains(.setLabel(TaskLabels.waiting, add: true)) { what = "A Esperando a alguien" }
+        else if changes.count <= 3, let due = changes.lazy.compactMap({ change -> TaskDue?? in
+            if case let .setDue(due) = change { return .some(due) } else { return nil } }).first,
+            changes.allSatisfy({ if case .setDue = $0 { true } else if case .setLabel(_, false) = $0 { true } else { false } }) {
+            switch due?.date {
+            case nil: what = "A la bandeja"
+            case key(0): what = "Para hoy"
+            case key(1): what = "Para mañana"
+            default: what = "Fecha cambiada"
+            }
+        } else if changes.allSatisfy({ if case .setLabel(_, false) = $0 { true } else { false } }) { what = "A la bandeja" }
+        else { what = "Guardada" }
+        return "\(what) en \(source)."
+    }
 }

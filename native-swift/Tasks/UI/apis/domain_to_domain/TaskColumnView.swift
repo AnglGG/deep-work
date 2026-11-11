@@ -31,6 +31,10 @@ public final class TaskColumnView: NSView {
     public var onGroupByProject: (Bool) -> Void = { _ in }
     /// «Editar proyectos en Ajustes…».
     public var onEditProjects: () -> Void = {}
+    /// «+ Añadir tarea»: the title and the tab's day (nil in the Bandeja).
+    public var onCreate: (String, TaskDue?) -> Void = { _, _ in }
+    /// Where «+ Añadir tarea» creates («Todoist»); nil hides it (nothing connected to create in).
+    public var createIn: String? { didSet { if createIn != oldValue { render() } } }
 
     let style = TaskStyle()
     private(set) var tabButtons: [TaskTab: TaskButton] = [:]
@@ -43,6 +47,7 @@ public final class TaskColumnView: NSView {
     private let catcher = TaskMenuCatcher()
     /// «N tareas de otros proyectos ocultas» and its «Ver todos», at the end of the filtered list.
     let showAll: TaskButton
+    let addRow: TaskAddRow
     /// Tasks of the visible tab whatever the filter, and those the filter hides.
     private(set) var tabTotal = 0, hiddenCount = 0
     private var projectCounts: [String: Int] = [:]
@@ -56,7 +61,10 @@ public final class TaskColumnView: NSView {
         alertIgnore = TaskButton(.quiet, title: "Ignorar", label: "Ignorar el aviso", style: style) {}
         filterButton = TaskFilterButton(style: style)
         showAll = TaskButton(.link, title: "Ver todos", label: "Ver las tareas de todos los proyectos", style: style) {}
+        addRow = TaskAddRow(style: style)
         super.init(frame: frame)
+        addRow.onCreate = { [weak self] title in self?.create(title) }
+        addRow.onResize = { [weak self] in self?.layoutRows() }
         filterButton.onOpen = { [weak self] in self?.toggleMenu() }
         filterButton.onClear = { [weak self] in self?.chooseFilter([]) }
         showAll.handler = { [weak self] in self?.chooseFilter([]) }
@@ -74,6 +82,7 @@ public final class TaskColumnView: NSView {
         scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = document
         document.addSubview(showAll)
+        document.addSubview(addRow)
         addSubview(scroll)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Tareas")
         render()
@@ -91,6 +100,19 @@ public final class TaskColumnView: NSView {
         guard tab != self.tab else { return }
         self.tab = tab; render(); onSelectTab(tab)
     }
+
+    /// The day «+ Añadir tarea» gives a new task on the visible tab.
+    var createDue: TaskDue? {
+        switch tab {
+        case .today: TaskDue(date: TaskText.dayKey(today, calendar))
+        case .tomorrow: TaskDue(date: TaskText.dayKey(TaskText.shift(today, 1, calendar), calendar))
+        case .inbox: nil
+        }
+    }
+    func create(_ title: String) { onCreate(title, createDue) }
+    /// Opens «+ Añadir tarea» (N on the column).
+    public func beginAdding() { guard showsAdd else { return }; addRow.open(); addRow.scrollToVisible(addRow.bounds) }
+    var showsAdd: Bool { createIn != nil && !aiMode && emptyHint == nil }
     /// Open tasks of a tab, as its title counts them («Bandeja · 6»; Claude's «Ordenar bandeja · 6» chip).
     public func openCount(_ tab: TaskTab) -> Int { TaskListing.openCount(tab, items: items, today: today, calendar: calendar) }
 
@@ -117,6 +139,8 @@ public final class TaskColumnView: NSView {
         filterButton.projects = projects; filterButton.count = tabTotal - hiddenCount; filterButton.open = projectMenu != nil
         projectMenu?.projects = projects; projectMenu?.counts = projectCounts; projectMenu?.total = tabTotal
         showAll.isHidden = projects.filter.isEmpty || emptyHint != nil
+        addRow.isHidden = !showsAdd; addRow.destination = createIn ?? ""
+        if !showsAdd { addRow.close() }
         let counted = projects.filter.isEmpty ? items : items.filter { projects.shows($0.id) }
         for (tab, button) in tabButtons {
             // Only the Bandeja names its count: «Bandeja · 6» (of the filtered projects).
@@ -231,6 +255,10 @@ public final class TaskColumnView: NSView {
     func layoutRows() {
         let width = scroll.contentSize.width > 0 ? scroll.contentSize.width : bounds.width - 1
         var y: CGFloat = 0, first = true, titled = false
+        if showsAdd {
+            addRow.frame = NSRect(x: Self.rowInset, y: 0, width: width - 2 * Self.rowInset, height: addRow.preferredHeight)
+            y = addRow.frame.maxY + Self.rowGap
+        }
         var sections: [(String, CGFloat, TaskProject?)] = []
         for section in emptyHint == nil ? listing.sections : [] {
             if let title = section.title {
@@ -247,9 +275,10 @@ public final class TaskColumnView: NSView {
         }
         document.sections = sections
         document.empty = emptyHint ?? (listing.sections.isEmpty ? emptyText : nil)
+        document.emptyTop = showsAdd ? y + 16 : 24
         document.hiddenNote = nil
         if !projects.filter.isEmpty && emptyHint == nil {
-            let top = listing.sections.isEmpty ? 24 + 17 : y
+            let top = listing.sections.isEmpty ? document.emptyTop + 17 : y
             let note = NSRect(x: 16, y: top + 12, width: width - 32, height: Self.hiddenHeight - 12)
             document.hiddenNote = (hiddenCount == 1 ? "1 tarea de otros proyectos oculta" : "\(hiddenCount) tareas de otros proyectos ocultas", note)
             let linkWidth = style.width("Ver todos", style.font(12))
@@ -341,6 +370,12 @@ public final class TaskColumnView: NSView {
         guard filter != projects.filter else { return }
         projects.filter = filter; onFilterProjects(filter)
     }
+    /// N opens «+ Añadir tarea» from anywhere in the column (a focused row passes the key up).
+    public override func keyDown(with event: NSEvent) {
+        if event.modifierFlags.intersection([.command, .control, .option]).isEmpty, event.charactersIgnoringModifiers?.lowercased() == "n", showsAdd {
+            beginAdding()
+        } else { super.keyDown(with: event) }
+    }
     public override func cancelOperation(_ sender: Any?) { if projectMenu != nil { closeMenu() } else { super.cancelOperation(sender) } }
 
     public override func accessibilityChildren() -> [Any]? {
@@ -395,6 +430,8 @@ final class TaskDocumentView: NSView {
     var style = TaskStyle()
     var sections: [(String, CGFloat, TaskProject?)] = [] { didSet { needsDisplay = true } }
     var empty: String?
+    /// Where the empty text starts: under «+ Añadir tarea» when it shows.
+    var emptyTop: CGFloat = 24
     /// «N tareas de otros proyectos ocultas» and its frame (the «Ver todos» button sits at its right end).
     var hiddenNote: (String, NSRect)?
     override var isFlipped: Bool { true }
@@ -415,7 +452,7 @@ final class TaskDocumentView: NSView {
             style.line(text, x: rect.minX, top: rect.minY + 13, width: rect.width - 70, height: 15, font: style.font(12), color: style.muted)
         }
         if let empty {
-            style.draw(empty, in: NSRect(x: 16, y: 24, width: bounds.width - 32, height: 17), font: style.font(12), color: style.muted, alignment: .center)
+            style.draw(empty, in: NSRect(x: 16, y: emptyTop, width: bounds.width - 32, height: 17), font: style.font(12), color: style.muted, alignment: .center)
         }
     }
     override func isAccessibilityElement() -> Bool { false }

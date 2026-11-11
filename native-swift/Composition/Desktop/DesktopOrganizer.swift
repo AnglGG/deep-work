@@ -285,6 +285,8 @@ struct OrganizerState: Codable, Equatable {
 
     func render() {
         if renderHeld > 0 { renderPending = true; return }
+        // «+ Añadir tarea» shows only with somewhere to create (configuration can arrive after start).
+        screen.column.createIn = services.createIn?.label
         let now = now(), range = visibleRange()
         reading = read(range)
         // One attribution per render: the planner, the week figures and today's capacity share these items.
@@ -406,6 +408,7 @@ struct OrganizerState: Codable, Equatable {
         let column = screen.column, planner = screen.planner
         column.onComplete = { [weak self] id in self?.complete(id) }
         column.onEdit = { [weak self] id, changes in self?.edit(id, changes) }
+        column.onCreate = { [weak self] title, due in self?.createFromColumn(title: title, due: due) }
         column.onKeepMine = { [weak self] id in self?.keepMine(id) }
         // «Preguntar a Claude» opens the panel (its chips include «Replanificar el resto del día»).
         column.onAlertAction = { [weak self] in self?.setAIOpen(true) }
@@ -449,7 +452,20 @@ struct OrganizerState: Codable, Equatable {
 
     func edit(_ id: String, _ changes: [TaskChange]) {
         guard let item = tasks.item(id: id), !changes.isEmpty else { return }
-        write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }), notice: "Guardada en \(OrganizerText.source(item)).")
+        write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }),
+              notice: OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar))
+    }
+
+    /// «+ Añadir tarea» in the column: a task in the default origin (Ajustes) for the tab's day, with its undo.
+    func createFromColumn(title: String, due: TaskDue?) {
+        guard let destination = services.createIn else { shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return }
+        Task {
+            let (result, steps) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil)
+            render()
+            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
+            guard !steps.isEmpty else { return }
+            shell?.offerUndo("Creada en \(destination.label).") { [weak self] in Task { await self?.undoUnits(steps) } }
+        }
     }
 
     /// «Quedarme con esta»: sends Deep Work's value again over the one changed in the origin.

@@ -83,6 +83,27 @@ import TasksDomain
     try check("Undo reverts the completion in the origin", fixture.source.items["t2"]?.completed == false
         && fixture.source.writes.last?.change == .uncomplete)
 
+    // «+ Añadir tarea» and the row actions: create in the default origin, move to today, delete — each with undo.
+    try check("The column offers «+ Añadir tarea» towards the default origin", column.createIn == "Todoist" && !column.addRow.isHidden)
+    column.onCreate("Comprar regalo", nil)
+    spin { fixture.source.items.values.contains { $0.title == "Comprar regalo" } && organizer.tasks.items.contains { $0.title == "Comprar regalo" } }
+    try check("Intro in «+ Añadir tarea» creates the task in the origin without a day, with undo",
+        fixture.source.items.values.contains { $0.title == "Comprar regalo" && $0.due == nil }
+        && shell.undoAction != nil && shell.view.notice.stringValue == "Creada en Todoist.")
+    let gift = organizer.tasks.items.first { $0.title == "Comprar regalo" }!
+    column.onEdit(gift.id, [.setDue(TaskDue(date: OrganizerFixture.day(fixture.today, 0)))])
+    spin { fixture.source.items[gift.originID]?.due?.date == OrganizerFixture.day(fixture.today, 0) }
+    try check("«Para hoy» writes the day and says so", fixture.source.items[gift.originID]?.due?.date == OrganizerFixture.day(fixture.today, 0)
+        && shell.view.notice.stringValue == "Para hoy en Todoist.")
+    column.onEdit(gift.id, [.delete])
+    spin { fixture.source.items[gift.originID] == nil }
+    try check("«Eliminar» deletes it in the origin with undo", fixture.source.items[gift.originID] == nil
+        && shell.undoAction != nil && shell.view.notice.stringValue == "Eliminada en Todoist.")
+    shell.undoNotice()
+    spin { fixture.source.items.values.contains { $0.title == "Comprar regalo" } }
+    try check("Undo brings the deleted task back", fixture.source.items.values.contains { $0.title == "Comprar regalo" })
+    if let back = fixture.source.items.first(where: { $0.value.title == "Comprar regalo" })?.key { fixture.source.items[back] = nil }
+
     // Per-item error: a rejected write marks only that row; others keep working.
     fixture.source.rejected = ["t3"]
     column.onEdit(call, [.setTitle("Llamar al gestor hoy")])

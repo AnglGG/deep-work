@@ -30,6 +30,12 @@ registrar → revisar lo previsto frente a lo real**.
   (ref. Open Sunsama, Woday). ⌘K también crea rutinas («gimnasio cada día 8:00»).
 - Editar una tarea (título, fecha, estimación, prioridad, subtareas) en la propia
   fila, sin panel de detalle; se guarda en el origen.
+- Acciones de cada tarea (11/11/2026): «⋯» al pasar el ratón, clic derecho o teclas
+  sobre la fila — T hoy, M mañana, D elegir día, B a la bandeja, A Algún día,
+  W Esperando, E editar, ⌫ eliminar —; cada una se escribe en el origen con deshacer.
+  Poner fecha saca la tarea de Algún día o Esperando. «+ Añadir tarea» (o N) arriba de
+  cada pestaña crea en el origen predeterminado de Ajustes con el día de la pestaña
+  (ref. Todoist, Things).
 - Organización con IA en lugar de listas (decisión del 08/11/2026): la columna de
   tareas tiene Hoy, Mañana y Bandeja; en la bandeja la IA propone el destino de cada
   tarea (un día, esperar a alguien o Algún día) y Ángel lo aplica. Algún día queda
@@ -120,6 +126,10 @@ vídeo a TikTok); una app se puede permitir en un bloque concreto; lista razonab
   (ref. Dayflow).
 
 ## Siguiente versión
+- Tareas, frente a Todoist/Things/Sunsama/Akiflow (11/11/2026, de memoria, sin probar
+  esas apps): cambiar prioridad, notas y subtareas nuevas, mover de proyecto, acciones
+  sobre varias tareas, arrastrar a una pestaña, buscar o filtrar en la bandeja, mostrar
+  la repetición y fechas en lenguaje natural al crear («viernes 10:00»).
 - Modos Pomodoro y Flowtime del temporizador (aplazado el 08/11/2026).
 - Vista Mes del calendario (aplazado el 08/11/2026; el repaso mensual sí está).
 - Webs visitadas en el registro del Mac.
