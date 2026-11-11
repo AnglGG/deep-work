@@ -35,8 +35,12 @@ public struct TaskCapacity: Hashable {
     public var withProposal: Bool
     /// The filtered projects' label: the planned figure reads «3 h 20 de Budgy y Universidad».
     public var scope: String?
-    public init(committedMinutes: Int, freeMinutes: Int, withProposal: Bool = false, scope: String? = nil) {
+    /// What the committed tasks still need outside their future blocks; above `freeMinutes` the load reads «N de más».
+    /// nil: unknown, and the load only compares planned and free.
+    public var unplacedMinutes: Int?
+    public init(committedMinutes: Int, freeMinutes: Int, withProposal: Bool = false, scope: String? = nil, unplacedMinutes: Int? = nil) {
         self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes; self.withProposal = withProposal; self.scope = scope
+        self.unplacedMinutes = unplacedMinutes
     }
 }
 

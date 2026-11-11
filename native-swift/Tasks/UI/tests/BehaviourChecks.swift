@@ -68,6 +68,16 @@ func textChecks(_ checks: Checks) throws {
                      && TaskText.load(TaskCapacity(committedMinutes: 250, freeMinutes: 250, withProposal: true)).right == "4 h 10 libres · con la propuesta"
                      && TaskText.load(TaskCapacity(committedMinutes: 390, freeMinutes: 0, withProposal: true)).right == "0 libre · con la propuesta"
                      && TaskText.load(TaskCapacity(committedMinutes: 0, freeMinutes: 0)).ratio == 0)
+    let over = TaskText.load(TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140))
+    let exact = TaskText.load(TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 60))
+    try checks.check("Load: an unplaced need above the free gaps reads «N de más» on a full bar",
+                     over.right == "1 h 20 de más" && over.ratio == 1 && over.excess == 80
+                     && exact.right == "1 h libre" && exact.excess == 0 && abs(exact.ratio - 0.846) < 0.001
+                     && TaskText.load(TaskCapacity(committedMinutes: 120, freeMinutes: 0, withProposal: true, unplacedMinutes: 45)).right == "45 min de más · con la propuesta")
+    let overColumn = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 600), today: today, calendar: calendar)
+    overColumn.update(items: [], today: today, context: TaskColumnContext(capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+    try checks.check("VoiceOver reads the day's excess", overColumn.accessibilityChildren()?.contains {
+        ($0 as? NSAccessibilityElement)?.accessibilityLabel() == "5 h 30 planificadas, 1 h 20 de más" } == true)
     try checks.check("Overdue notes", TaskText.overdue("2026-11-05", today: today, calendar: calendar) == "del jueves"
                      && TaskText.overdue("2026-10-30", today: today, calendar: calendar) == "del 30 oct" && TaskText.clock("09:30") == "9:30" && TaskText.clock("17:30") == "17:30")
     let essay = items["essay"]!, children = dayItems().filter { $0.parentID == "essay" }
@@ -258,9 +268,35 @@ func interactionChecks(_ checks: Checks) throws {
     try checks.check("The notice sits under the load on Hoy", column.scroll.frame.minY > 16 + 29 + 12 + 24 + 12 + 60 && column.load?.right == "1 h libre")
     try checks.check("Only the Bandeja names its count", column.tabButtons[.today]!.title == "Hoy" && column.tabButtons[.inbox]!.title == "Bandeja · 4"
                      && column.tabButtons[.today]!.accessibilityLabel() == "Hoy, 6 tareas" && column.tabButtons[.tomorrow]!.accessibilityValue() as? Int == 0)
-    column.emptyHint = "Conecta Todoist en Ajustes"
-    try checks.check("Nothing connected: the hint instead of rows", column.rows.isEmpty && column.document.empty == "Conecta Todoist en Ajustes")
+    column.emptyHint = "Conecta Todoist o Notion para ver tus tareas"
+    try checks.check("Nothing connected: the hint instead of rows", column.rows.isEmpty && column.document.empty == "Conecta Todoist o Notion para ver tus tareas")
+    try checks.check("Nothing connected without a settings action: no button", column.emptyAction.isHidden)
+    var connected = 0
+    column.onConnect = { connected += 1 }
+    column.captureHint = "⌥Espacio para apuntar"
+    column.layoutSubtreeIfNeeded()
+    try checks.check("Nothing connected: «Abrir Ajustes» under the hint, and no capture line",
+                     !column.emptyAction.isHidden && column.emptyAction.title == "Abrir Ajustes" && column.document.emptyDetail == nil
+                     && column.emptyAction.accessibilityRole() == .button && column.emptyAction.frame.minY > column.document.emptyTop + 17)
+    column.emptyAction.performClick(nil)
+    try checks.check("«Abrir Ajustes» runs the connect action", connected == 1)
     column.emptyHint = nil
+    let inboxOnly = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 600), today: today, calendar: calendar)
+    inboxOnly.captureHint = "⌥Espacio para apuntar"
+    inboxOnly.update(items: dayItems().filter { $0.due == nil }, today: today)
+    inboxOnly.select(.today); inboxOnly.layoutSubtreeIfNeeded()
+    let waiting = inboxOnly.openCount(.inbox)
+    try checks.check("An empty Hoy says how to add a task and offers the Bandeja's tasks",
+                     inboxOnly.openCount(.today) == 0 && waiting > 0 && inboxOnly.document.empty == "Nada para hoy"
+                     && inboxOnly.document.emptyDetail == "⌥Espacio para apuntar"
+                     && !inboxOnly.emptyAction.isHidden && inboxOnly.emptyAction.title == "Ver la bandeja · \(waiting)"
+                     && inboxOnly.emptyAction.frame.minY >= inboxOnly.document.detailRect(width: 320).maxY)
+    inboxOnly.emptyAction.performClick(nil)
+    try checks.check("«Ver la bandeja» opens the Bandeja", inboxOnly.tab == .inbox && inboxOnly.emptyAction.isHidden)
+    inboxOnly.update(items: [], today: today)
+    try checks.check("An empty Bandeja reads as done, with the capture line and no button",
+                     inboxOnly.document.empty == "Todo ordenado: la bandeja está vacía" && inboxOnly.document.emptyDetail == "⌥Espacio para apuntar"
+                     && inboxOnly.emptyAction.isHidden && (inboxOnly.document.accessibilityChildren()?.count ?? 0) >= 2)
 
     // AI mode
     column.update(items: dayItems(), today: today, states: dayStates, aiMode: true, context: column.context)

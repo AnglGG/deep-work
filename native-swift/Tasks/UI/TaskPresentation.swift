@@ -349,13 +349,16 @@ enum TaskText {
         return changes
     }
 
-    /// «5 h 30 planificadas», «1 h libre» (or «4 h 10 libres · con la propuesta») and the bar's share.
-    static func load(_ value: TaskCapacity) -> (left: String, right: String, ratio: CGFloat) {
+    /// «5 h 30 planificadas», «1 h libre» (or «4 h 10 libres · con la propuesta») and the bar's share. When what is
+    /// still unplaced needs more than the free gaps, the right side says by how much («1 h de más») and the bar is full.
+    static func load(_ value: TaskCapacity) -> (left: String, right: String, ratio: CGFloat, excess: Int) {
         let free = max(0, value.freeMinutes), planned = max(0, value.committedMinutes)
-        let freeText = free == 0 ? "0 libre" : free == 60 ? "1 h libre" : duration(free) + " libres"
+        let excess = max(0, (value.unplacedMinutes ?? 0) - free)
+        let freeText = excess > 0 ? duration(excess) + " de más"
+            : free == 0 ? "0 libre" : free == 60 ? "1 h libre" : duration(free) + " libres"
         let total = planned + free
         return (duration(planned, zero: true) + (value.scope.map { " de " + $0 } ?? " planificadas"), freeText + (value.withProposal ? " · con la propuesta" : ""),
-                total == 0 ? 0 : CGFloat(planned) / CGFloat(total))
+                excess > 0 ? 1 : total == 0 ? 0 : CGFloat(planned) / CGFloat(total), excess)
     }
     static func duration(_ minutes: Int, zero: Bool) -> String { minutes == 0 ? "0 h" : duration(minutes) }
 }

@@ -209,7 +209,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
         view.column.showHover("diseno"); view.planner.showHover("b-diseno")
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("hoy.png"))
@@ -250,7 +250,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state, dark: dark)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
         view.screen.barNotice = .reconnect
         view.screen.reconnectBox.since = "ayer a las 23:10"
         view.screen.notice.handler()
@@ -269,7 +269,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state, dark: true)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
         view.column.showHover("diseno"); view.planner.showHover("b-diseno")
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("main-oscuro.png"), scrollTo: 8)
@@ -528,11 +528,13 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
     // Nothing connected: the empty layout and how to connect, no sample content.
     do {
         let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, calendar: lookCalendar))
-        view.column.emptyHint = "Conecta Todoist en Ajustes"
+        view.column.emptyHint = "Conecta Todoist o Notion para ver tus tareas"
+        view.column.captureHint = "⌥Espacio para apuntar"; view.column.onConnect = {}
         view.column.update(items: [], today: lookToday)
         view.screen.setStatus([OrganizerStatusLine(name: "Todoist", note: "sin conectar", tone: .off)])
         try view.render(root.appendingPathComponent("sin-conectar.png"))
-        try check("look sin conectar: no notice, the column's hint", view.screen.notice.isHidden && view.column.emptyHint != nil)
+        try check("look sin conectar: no notice, the column's hint and «Abrir Ajustes»", view.screen.notice.isHidden && view.column.emptyHint != nil
+                  && !view.column.emptyAction.isHidden && view.column.emptyAction.title == "Abrir Ajustes")
     }
 
     try projectLooks(root, now: now, check)

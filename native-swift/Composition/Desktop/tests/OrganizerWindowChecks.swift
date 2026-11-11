@@ -3,6 +3,7 @@ import AppKit
 import NativeApp
 import AppShell
 import CalendarDomain
+import RoutinesDomain
 import TasksDomain
 @testable import TasksUI
 @testable import PlannerUI
@@ -38,6 +39,16 @@ import TasksDomain
     try check("Column lists the origin's tasks with overdue in Hoy · «Atrasadas»", column.items.count == 5
         && (column.listing.sections.first?.title ?? "").hasPrefix("Atrasadas") && column.listing.sections.first?.items.map(\.title) == ["Revisar presupuesto"])
     try check("Day capacity counts today's estimates against free time", column.context.capacities[.today]?.committedMinutes == 180 && (column.context.capacities[.today]?.freeMinutes ?? 0) > 0)
+    try check("Day capacity: unplaced is what the open tasks need outside their future blocks", {
+        let now = fixture.at(12), key = RoutineDays.key(now, fixture.organizer.calendar)
+        func due(_ id: String, _ minutes: Int, _ date: String = key) -> TaskItem {
+            TaskItem(id: id, origin: .todoist, originID: id, title: id, due: TaskDue(date: date), estimateMinutes: minutes, version: "1")
+        }
+        let placed = PlannerItem(id: "b", kind: .block, title: "a", start: fixture.at(13), end: fixture.at(14), taskID: "a")
+        let capacity = OrganizerCapacity(items: [placed], tasks: [due("a", 90), due("b", 120), due("c", 30, "2000-01-01")],
+                                         now: now, calendar: fixture.organizer.calendar)
+        return capacity.committed == 240 && capacity.unplaced == 30 + 120 + 30
+    }())
     let detail = fixture.organizer.screen.detail
     try check("No notice while everything is current; the detail lists each origin and Notion off", fixture.organizer.screen.barNotice == nil
         && fixture.organizer.screen.notice.isHidden

@@ -136,7 +136,7 @@ Buscar o crear ⌘K, Hablar con la IA / Cerrar el día / Ocultar IA / Saltar hoy
 disposición: normal, aside de 420 px o Cierre (planificador de 380 px y conversación
 centrada de 640 px). Sus colores viven en `OrganizerStyle`. `OrganizerLookChecks` rehace
 las maquetas aprobadas con contenido de ejemplo solo de prueba; la app sin orígenes
-muestra la disposición vacía y «Conecta Todoist en Ajustes».
+muestra la disposición vacía, «Conecta Todoist o Notion para ver tus tareas» y «Abrir Ajustes».
 Dueños: TaskSyncEngine posee caché, escrituras y deshacer de tareas (refresco cada
 60 s y al volver al primer plano); CalendarDomain los bloques; RoutinesDomain las
 rutinas; AssistantDomain valida propuestas (borrar tareas solo con `deleteTask`). El

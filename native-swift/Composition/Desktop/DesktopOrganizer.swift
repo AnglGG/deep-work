@@ -305,7 +305,7 @@ struct OrganizerState: Codable, Equatable {
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
         screen.planner.update(planner)
         screen.syncBar()
-        screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist en Ajustes"
+        screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist o Notion para ver tus tareas"
         screen.column.projects = columnProjects()
         screen.column.update(items: tasks.items, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             aiMode: screen.aiOpen, context: columnContext(capacity, now: now, today: today))
@@ -339,12 +339,14 @@ struct OrganizerState: Codable, Equatable {
         let items = today ?? todayItems(now)
         let proposed = todayWithProposal(items, day: visibleRange(mode: .day, anchor: now))
         let free = proposed.map { OrganizerCapacity(items: $0, tasks: [], now: now, calendar: calendar).free } ?? capacity.free
-        context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil)
+        context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil,
+                                                  unplacedMinutes: capacity.unplaced)
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = tasks.items.filter { catalog.project($0).map(projectFilter.contains) == true }
             let filtered = OrganizerCapacity(items: items, tasks: mine, now: now, calendar: calendar)
-            context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil, scope: scope)
+            context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil,
+                                                      scope: scope, unplacedMinutes: filtered.unplaced)
         }
         if let first = capacity.risk.first, !riskIgnored.contains(first.title) {
             context.alert = TaskAlert(title: "Tarea en riesgo:",
@@ -486,12 +488,34 @@ struct OrganizerState: Codable, Equatable {
     }
 
     func startSession(title: String, minutes: Int, kind: String, taskID: String?) {
+        switchingSession(to: title) { [weak self] in
+            guard let self else { return }
+            do {
+                try runtime.commands.configure(SessionConfiguration(minutes: max(1, min(minutes, 480)), mode: "timer", kind: kind))
+                try runtime.commands.start(objective: title)
+                linkActiveSession(taskID)
+            } catch { shell?.notify(error.localizedDescription) }
+        }
+    }
+
+    /// Starts at once when no session is open. Otherwise the notice names the open one and offers «Terminar y
+    /// cambiar»: it saves that session as finished (its effective time is kept, and a linked task gets its «Marcar
+    /// hecha») and then starts the new one. Ignoring the notice leaves everything as it was.
+    func switchingSession(to title: String, start: @escaping () -> Void) {
+        guard let active = runtime.sessions.snapshot().active else { start(); return }
+        let current = active.objective.isEmpty ? "Deep work" : active.objective
+        shell?.offer("«\(current)» sigue en curso. ¿Empezar «\(title)»?", button: "Terminar y cambiar") { [weak self] in
+            // After the shell clears this notice, so the switch's own notices («Marcar hecha», errors) stay visible.
+            DispatchQueue.main.async { [weak self] in self?.switchSession(from: current, start: start) }
+        }
+    }
+
+    func switchSession(from current: String, start: () -> Void) {
         do {
-            guard runtime.sessions.snapshot().active == nil else { shell?.notify("Termina la sesión actual antes de empezar otra."); return }
-            try runtime.commands.configure(SessionConfiguration(minutes: max(1, min(minutes, 480)), mode: "timer", kind: kind))
-            try runtime.commands.start(objective: title)
-            linkActiveSession(taskID)
-        } catch { shell?.notify(error.localizedDescription) }
+            if runtime.sessions.snapshot().active.map({ $0.phase != "finished" }) == true { try runtime.commands.finish() }
+        } catch { shell?.notify(error.localizedDescription); return }
+        guard runtime.sessions.snapshot().active == nil else { shell?.notify("No se pudo terminar «\(current)»."); return }
+        start()
     }
 
     func linkActiveSession(_ taskID: String?) {
@@ -508,14 +532,16 @@ struct OrganizerState: Codable, Equatable {
     func startBlock(_ id: String) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         let taskID = OrganizerPlan.taskID(url: event.url), title = taskID.flatMap { tasks.item(id: $0)?.title } ?? event.title
-        do {
-            guard runtime.sessions.snapshot().active == nil else { shell?.notify("Termina la sesión actual antes de empezar otra."); return }
-            // A block already under way runs until its end, not its whole length again.
-            let now = now(), remaining = CalendarDates.parse(event.start).flatMap { start in
-                CalendarDates.parse(event.end).flatMap { end in start < now && end > now ? max(1, Int(ceil(end.timeIntervalSince(now) / 60))) : nil } }
-            try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining, objective: title))
-            linkActiveSession(taskID)
-        } catch { shell?.notify(error.localizedDescription) }
+        switchingSession(to: title) { [weak self] in
+            guard let self else { return }
+            do {
+                // A block already under way runs until its end, not its whole length again.
+                let now = self.now(), remaining = CalendarDates.parse(event.start).flatMap { start in
+                    CalendarDates.parse(event.end).flatMap { end in start < now && end > now ? max(1, Int(ceil(end.timeIntervalSince(now) / 60))) : nil } }
+                try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining, objective: title))
+                linkActiveSession(taskID)
+            } catch { shell?.notify(error.localizedDescription) }
+        }
     }
 
     func toggleRoutine(_ id: String) {
@@ -603,6 +629,8 @@ struct OrganizerState: Codable, Equatable {
 struct OrganizerCapacity {
     static let workStart = 8, workEnd = 20, minimumGap: TimeInterval = 30 * 60
     var committed = 0, free = 0
+    /// What the committed tasks still need outside their blocks from now on (minutes): above `free`, the day is over.
+    var unplaced = 0
     /// Tasks due today that no longer fit, with what they still need (minutes).
     var risk: [(title: String, need: Int)] = []
 
@@ -627,10 +655,11 @@ struct OrganizerCapacity {
         let todayKey = RoutineDays.key(now, calendar)
         let due = tasks.filter { !$0.completed && ($0.due?.date ?? "9999") <= todayKey }
         committed = due.compactMap(\.estimateMinutes).reduce(0, +)
-        for task in due where task.due?.date == todayKey {
+        for task in due {
             guard let estimate = task.estimateMinutes else { continue }
             let planned = items.filter { $0.kind == .block && $0.taskID == task.id && $0.start >= now }.reduce(0) { $0 + Int($1.end.timeIntervalSince($1.start) / 60) }
-            if estimate - planned > free { risk.append((task.title, estimate - planned)) }
+            unplaced += max(0, estimate - planned)
+            if task.due?.date == todayKey, estimate - planned > free { risk.append((task.title, estimate - planned)) }
         }
     }
 }

@@ -38,7 +38,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             column.select(.inbox); try snapshot(column, root.appendingPathComponent("tasks-\(name)-inbox.png"))
             column.update(items: [], today: today)
             try snapshot(column, root.appendingPathComponent("tasks-\(name)-inbox-empty.png"))
-            column.select(.today); column.emptyHint = "Conecta Todoist en Ajustes"
+            column.select(.today); column.emptyHint = "Conecta Todoist o Notion para ver tus tareas"
             try snapshot(column, root.appendingPathComponent("tasks-\(name)-not-connected.png"))
             column.emptyHint = nil
             try checks.check("\(name): hidden fixture", !window.isVisible && !NSApp.isActive)
