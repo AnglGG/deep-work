@@ -94,6 +94,17 @@ import TasksDomain
     shell.undoNotice()
     try check("Undo puts the block and the session's plan back", plannedEnd() == CalendarDates.text(fixture.at(16, 50)) && drawnEnd() == fixture.at(16, 50))
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+    // Finished, the block is still drawn from the session's plan: resizing it must keep the new hours too.
+    organizer.render()
+    func finishedEnd() -> String? {
+        guard let raw = fixture.runtime.sessions.records().first(where: { $0.id == fromPlanned!.id })?.calendarSync?.values["plannedEvent"],
+              let data = try? JSONEncoder().encode(raw) else { return nil }
+        return (try? JSONDecoder().decode(CalendarEvent.self, from: data))?.end
+    }
+    planner.onChangeBlock(planned.eventID, fixture.at(16), fixture.at(17, 15))
+    try check("Resizing a finished session's block keeps the new hours", finishedEnd() == CalendarDates.text(fixture.at(17, 15)) && drawnEnd() == fixture.at(17, 15))
+    shell.undoNotice()
+    try check("Undo puts a finished session's plan back", finishedEnd() == CalendarDates.text(fixture.at(16, 50)) && drawnEnd() == fixture.at(16, 50))
     fixture.service.events.removeAll { $0.eventID == planned.eventID }
     organizer.render()
 
