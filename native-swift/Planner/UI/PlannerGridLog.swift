@@ -19,6 +19,36 @@ extension PlannerGrid {
         let end = min(start.addingTimeInterval(1800), now)
         return end > start ? DateInterval(start: start, end: end) : nil
     }
+    /// The grey of a stretch up to now: what no session (blue) and no distraction (orange) took, a minute or longer.
+    func workGaps(_ entry: PlannerActivity) -> [DateInterval] {
+        let end = min(entry.end, state.now)
+        guard end > entry.start else { return [] }
+        let sessions = state.items.compactMap { item -> DateInterval? in
+            item.kind == .session ? DateInterval(start: item.start, end: max(item.start, item.end)) : item.session
+        }
+        let taken = (sessions + entry.distraction + entry.apps.filter(\.distraction).flatMap(\.spans)).sorted { $0.start < $1.start }
+        var gaps: [DateInterval] = [], cursor = entry.start
+        for span in taken where span.end > cursor && span.start < end {
+            if span.start > cursor { gaps.append(DateInterval(start: cursor, end: span.start)) }
+            cursor = max(cursor, span.end)
+        }
+        if cursor < end { gaps.append(DateInterval(start: cursor, end: end)) }
+        return gaps.filter { $0.duration >= 60 }
+    }
+    /// The gap holding `time`, else the nearest one.
+    static func gap(_ gaps: [DateInterval], near time: Date) -> DateInterval? {
+        func distance(_ gap: DateInterval) -> TimeInterval {
+            time < gap.start ? gap.start.timeIntervalSince(time) : time > gap.end ? time.timeIntervalSince(gap.end) : 0
+        }
+        return gaps.min { distance($0) < distance($1) }
+    }
+    /// What «Apuntar trabajo aquí…» drafts: the grey gap of the stretch at `time`, or the slot's half hour without one.
+    func workRange(at time: Date) -> DateInterval? {
+        guard let entry = state.activity.first(where: { $0.start <= time && time < $0.end }), entry.start < state.now else {
+            return logRange(at: time)
+        }
+        return Self.gap(workGaps(entry), near: time)
+    }
     /// The distraction app used around `time`, to prefill «Apuntar pérdida de tiempo…».
     func lostApp(at time: Date) -> String? {
         let lost = state.activity.first { $0.start <= time && time < $0.end }?.apps.filter(\.distraction) ?? []
@@ -38,17 +68,28 @@ extension PlannerGrid {
         }
         return runs.min { distance($0) < distance($1) }
     }
-    /// «Apuntar trabajo…» over the stretch, and «Pérdida de tiempo · App (hh:mm – hh:mm)» for each distraction app (its
-    /// own run around the click) or, without distraction, for its main app over the whole stretch.
+    /// «Apuntar trabajo…» over the grey gap at the click (and over every gap when there are several), and «Pérdida de
+    /// tiempo · App (hh:mm – hh:mm)» for each distraction app (its own run around the click) or, without distraction,
+    /// for its main app over the whole stretch.
     func activityMenu(_ entry: PlannerActivity, at time: Date) -> NSMenu {
         let menu = NSMenu(); menu.autoenablesItems = false
         let end = min(entry.end, state.now), calendar = state.calendar
         func hours(_ range: DateInterval) -> String { PlannerText.clock(range.start, calendar) + " – " + PlannerText.clock(range.end, calendar) }
         guard end > entry.start else { return menu }
         let whole = DateInterval(start: entry.start, end: end)
-        menu.addItem(PlannerMenuItem("Apuntar trabajo… (" + hours(whole) + ")", key: "", modifiers: []) { [weak self] in
-            self?.beginDraft(whole.start, whole.end, log: .work)
-        })
+        let gaps = workGaps(entry)
+        if let gap = Self.gap(gaps, near: time) {
+            menu.addItem(PlannerMenuItem("Apuntar trabajo… (" + hours(gap) + ")", key: "", modifiers: []) { [weak self] in
+                self?.beginDraft(gap.start, gap.end, log: .work)
+            })
+        }
+        if gaps.count > 1 {
+            // The draft spans the stretch; the caller writes only its gaps.
+            let minutes = PlannerText.duration(Int((gaps.reduce(0) { $0 + $1.duration } / 60).rounded()))
+            menu.addItem(PlannerMenuItem("Apuntar trabajo en los \(gaps.count) huecos… (" + minutes + ")", key: "", modifiers: []) { [weak self] in
+                self?.beginDraft(whole.start, whole.end, log: .work)
+            })
+        }
         let lost = entry.apps.filter(\.distraction)
         for app in lost.isEmpty ? Array(entry.apps.prefix(1)) : lost {
             // Each app its own hours; an app given without them falls back on the stretch's distraction.

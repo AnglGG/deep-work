@@ -583,7 +583,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             // Past free time can be noted: «Apuntar trabajo aquí…» or the time lost on an app.
             if let time, let range = logRange(at: time) {
                 menu.addItem(.separator())
-                add("Apuntar trabajo aquí…", "", []) { [weak self] in self?.beginDraft(range.start, range.end, log: .work) }
+                if let work = workRange(at: time) {
+                    add("Apuntar trabajo aquí…", "", []) { [weak self] in self?.beginDraft(work.start, work.end, log: .work) }
+                }
                 add("Apuntar pérdida de tiempo…", "", []) { [weak self] in
                     self?.beginDraft(range.start, range.end, log: .waste, title: self?.lostApp(at: time) ?? "")
                 }

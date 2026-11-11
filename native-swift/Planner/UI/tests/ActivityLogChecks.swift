@@ -19,26 +19,36 @@ func activityLogChecks(_ root:URL,_ checks:Checks)throws{
     func titles(_ menu:NSMenu)->[String]{menu.items.map(\.title)}
     func run(_ menu:NSMenu,_ prefix:String){(menu.items.first{$0.title.hasPrefix(prefix)} as? PlannerMenuItem)?.run()}
 
-    let menu=grid.activityMenu(work,at:at(11.25))
-    try checks.check("A stretch offers «Apuntar trabajo…» up to now and the lost run around the click",
-        titles(menu)==["Apuntar trabajo… (11:00 – 13:30)","Pérdida de tiempo · TikTok (11:12 – 11:27)","Pérdida de tiempo · Instagram (12:30 – 12:36)"])
+    let menu=grid.activityMenu(work,at:at(12))
+    try checks.check("A stretch offers «Apuntar trabajo…» over the grey gap at the click, all its gaps, and the lost runs",
+        titles(menu)==["Apuntar trabajo… (11:27 – 12:30)","Apuntar trabajo en los 4 huecos… (2 h 12)",
+            "Pérdida de tiempo · TikTok (11:12 – 11:27)","Pérdida de tiempo · Instagram (12:30 – 12:36)"])
     run(menu,"Pérdida de tiempo")
     try checks.check("«Pérdida de tiempo · TikTok» notes that run at once",
         logged.count==1 && logged[0].0==at(11.2) && logged[0].1==at(11.45) && logged[0].2=="TikTok" && logged[0].3 == .waste)
     try checks.check("Each app keeps its own hours: Instagram is never noted over TikTok's time",
-        titles(grid.activityMenu(work,at:at(12.55))).dropFirst()==["Pérdida de tiempo · TikTok (11:12 – 11:27)","Pérdida de tiempo · Instagram (12:30 – 12:36)"])
+        titles(grid.activityMenu(work,at:at(12.55))).filter{$0.hasPrefix("Pérdida")}==["Pérdida de tiempo · TikTok (11:12 – 11:27)","Pérdida de tiempo · Instagram (12:30 – 12:36)"])
     let many=PlannerActivity(start:at(8),end:at(8.9),apps:["TikTok","Instagram","WhatsApp","YouTube"].enumerated().map{
         PlannerApp(name:$0.element,minutes:5,distraction:true,spans:[span(8+Double($0.offset)*0.2,8.1+Double($0.offset)*0.2)])})
-    try checks.check("Every distraction app of the stretch gets its option",grid.activityMenu(many,at:at(8.05)).items.count==5)
+    try checks.check("Every distraction app of the stretch gets its option",titles(grid.activityMenu(many,at:at(8.05))).filter{$0.hasPrefix("Pérdida")}.count==4)
     try checks.check("A stretch without distraction offers its main app",
         titles(grid.activityMenu(quiet,at:at(9.5)))==["Apuntar trabajo… (9:00 – 10:00)","Pérdida de tiempo · Xcode (9:00 – 10:00)"])
     run(menu,"Apuntar trabajo")
-    try checks.check("«Apuntar trabajo…» opens a draft over the stretch that asks what was done",
-        grid.draft?.start==at(11) && grid.draft?.end==at(13.5) && grid.draftLog == .work && grid.draftField.placeholderString=="¿Qué hiciste?"
+    try checks.check("«Apuntar trabajo…» opens a draft over that gap that asks what was done",
+        grid.draft?.start==at(11.45) && grid.draft?.end==at(12.5) && grid.draftLog == .work && grid.draftField.placeholderString=="¿Qué hiciste?"
         && grid.draftHint.text=="↵ apuntar · esc cancelar")
     grid.draftTitle="Ideación de vídeos";grid.commitDraft(more:true)
     try checks.check("↵ (even ⌘↵) notes it as work, never as a new block",
-        logged.count==2 && logged[1].0==at(11) && logged[1].1==at(13.5) && logged[1].2=="Ideación de vídeos" && logged[1].3 == .work && grid.draft==nil)
+        logged.count==2 && logged[1].0==at(11.45) && logged[1].1==at(12.5) && logged[1].2=="Ideación de vídeos" && logged[1].3 == .work && grid.draft==nil)
+
+    run(menu,"Apuntar trabajo en los")
+    try checks.check("«Apuntar trabajo en los N huecos…» drafts the stretch (only its gaps are written)",
+        grid.draft?.start==at(11) && grid.draft?.end==at(13.5) && grid.draftLog == .work)
+    grid.endDraft()
+    var withSession=day;withSession.items=[PlannerItem(id:"s",kind:.session,title:"Informe",start:at(12.8),end:at(13))]
+    let sessionView=PlannerView(state:withSession);sessionView.frame=view.frame
+    try checks.check("A session (blue) is not a gap either",sessionView.grid.workGaps(work).suffix(2)==[span(12.6,12.8),span(13,13.5)])
+    try checks.check("«Apuntar trabajo aquí…» in a stretch takes the gap at the slot",grid.workRange(at:at(12.1))==span(11.45,12.5))
 
     // A free slot: the stretch under it, or the half hour from the slot; never the future.
     try checks.check("A free slot inside a stretch takes the stretch, up to now",grid.logRange(at:at(12.1))==span(11,13.5))
