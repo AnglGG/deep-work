@@ -9,12 +9,12 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
     func available(_ id: String) -> [TaskAction] { TaskActions.available(items[id]!, today: today, calendar: calendar) }
 
     try checks.check("A Bandeja task offers every day and bucket, then edit and delete; never «A la bandeja»",
-                     available("gift") == [.today, .tomorrow, .pickDay, .someday, .waiting, .edit, .delete])
+                     available("gift") == [.today, .tomorrow, .pickDay, .someday, .waiting, .priority(1), .priority(2), .priority(3), .edit, .delete])
     try checks.check("A task of today does not offer «Para hoy»; one of tomorrow not «Para mañana»",
                      !available("gestor").contains(.today) && available("gestor").contains(.inbox)
                      && !available("gym").contains(.tomorrow) && available("gym").contains(.today))
     try checks.check("Algún día offers its way back to the Bandeja and to a day, not Algún día again",
-                     available("rust") == [.today, .tomorrow, .pickDay, .inbox, .waiting, .edit, .delete])
+                     available("rust") == [.today, .tomorrow, .pickDay, .inbox, .waiting, .priority(1), .priority(2), .priority(3), .edit, .delete])
     try checks.check("A done task can only be edited or deleted", available("mail") == [.edit, .delete])
 
     try checks.check("«Para hoy» on an overdue task keeps its time and moves the day",
@@ -33,11 +33,40 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("Keys: T M D B A W E and ⌫/⌦", TaskActions.action(forKey: "t", keyCode: 17) == .today
                      && TaskActions.action(forKey: "M", keyCode: 46) == .tomorrow && TaskActions.action(forKey: "a", keyCode: 0) == .someday
                      && TaskActions.action(forKey: "", keyCode: 51) == .delete && TaskActions.action(forKey: "", keyCode: 117) == .delete
-                     && TaskActions.action(forKey: "x", keyCode: 7) == nil)
+                     && TaskActions.action(forKey: "x", keyCode: 7) == nil && TaskActions.action(forKey: "1", keyCode: 18) == .priority(1)
+                     && TaskActions.action(forKey: "4", keyCode: 21) == .priority(4))
+    try checks.check("A task offers the priorities it does not have; one writes only the priority",
+                     available("invoice").filter { if case .priority = $0 { true } else { false } } == [.priority(1), .priority(3), .priority(4)]
+                     && changes(.priority(1), "invoice") == [.setPriority(1)] && changes(.priority(4), "invoice") == [.setPriority(4)])
     let menu = TaskActions.menu(available("gym")) { _ in }
     try checks.check("The menu groups days · buckets · edit and delete with separators, shortcuts without modifiers",
-                     menu.items.map { $0.isSeparatorItem ? "—" : $0.title } == ["Para hoy", "Elegir día…", "—", "A la bandeja (sin fecha)", "Algún día", "Esperando a alguien", "—", "Editar", "Eliminar"]
+                     menu.items.map { $0.isSeparatorItem ? "—" : $0.title } == ["Para hoy", "Elegir día…", "—", "A la bandeja (sin fecha)", "Algún día", "Esperando a alguien", "—", "Prioridad", "—", "Editar", "Eliminar"]
                      && menu.items.filter { !$0.isSeparatorItem }.allSatisfy { $0.keyEquivalentModifierMask.isEmpty })
+    let priorities = TaskActions.menu(available("invoice")) { _ in }.items.first { $0.title == "Prioridad" }?.submenu?.items ?? []
+    try checks.check("«Prioridad» lists 1, 2, 3 and «Sin prioridad» with keys 1–4; the task's own is ticked and disabled",
+                     priorities.map(\.title) == ["Prioridad 1", "Prioridad 2", "Prioridad 3", "Sin prioridad"]
+                     && priorities.map(\.keyEquivalent) == ["1", "2", "3", "4"]
+                     && priorities.map { $0.state == .on } == [false, true, false, false] && priorities.map(\.isEnabled) == [true, false, true, true])
+
+    // A day and a time written at the end of a new task's title (today is Monday 9 Nov 2026).
+    func quick(_ text: String, _ base: TaskDue? = nil) -> (String, TaskDue?) {
+        let parsed = TaskText.quickAdd(text, base: base, today: today, calendar: calendar); return (parsed.title, parsed.due)
+    }
+    try checks.check("«viernes 10:00» at the end becomes Friday 13 at 10:00 and leaves the title",
+                     quick("Llamar al gestor viernes 10:00") == ("Llamar al gestor", TaskDue(date: "2026-11-13", time: "10:00")))
+    try checks.check("«el 1/12», «mañana a las 18», «pasado mañana», «10h» and a weekday that is today",
+                     quick("Pagar el alquiler el 1/12") == ("Pagar el alquiler", TaskDue(date: "2026-12-01"))
+                     && quick("Gimnasio mañana a las 18") == ("Gimnasio", TaskDue(date: "2026-11-10", time: "18:00"))
+                     && quick("Revisar notas pasado mañana") == ("Revisar notas", TaskDue(date: "2026-11-11"))
+                     && quick("Dentista miércoles 10h") == ("Dentista", TaskDue(date: "2026-11-11", time: "10:00"))
+                     && quick("Reunión lunes") == ("Reunión", TaskDue(date: "2026-11-09")))
+    try checks.check("A time alone keeps the tab's day; no date keeps the tab's; a title made only of a date stays as typed",
+                     quick("Llamar 17:30", TaskDue(date: "2026-11-10")) == ("Llamar", TaskDue(date: "2026-11-10", time: "17:30"))
+                     && quick("Llamar 17:30") == ("Llamar", TaskDue(date: "2026-11-09", time: "17:30"))
+                     && quick("Comprar 2 pilas", TaskDue(date: "2026-11-10")) == ("Comprar 2 pilas", TaskDue(date: "2026-11-10"))
+                     && quick("mañana") == ("mañana", nil) && quick("viernes 10:00") == ("viernes 10:00", nil))
+    try checks.check("The editor's date field takes weekdays too",
+                     (try? TaskText.parseDue("viernes 9:30", current: nil, today: today, calendar: calendar)) == TaskDue(date: "2026-11-13", time: "09:30"))
 
     // The column: rows run the actions, «+ Añadir tarea» creates for the tab's day.
     let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 760), today: today, calendar: calendar)
@@ -93,8 +122,17 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
     type(column.addRow.field!, "Comprar pan")
     command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
     try checks.check("In Mañana it is created for tomorrow", created.last?.1 == TaskDue(date: "2026-11-10"))
+    type(column.addRow.field!, "Llamar al gestor viernes 10:00")
+    column.addRow.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+    try checks.check("While typing a date the hint says where it goes", column.createPreview(column.addRow.field!.stringValue) == "13 nov 10:00"
+                     && column.createPreview("Comprar pan") == nil)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    try snapshot(column, root.appendingPathComponent("tasks-light-320-tomorrow-add-date.png"))
     command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
-    try checks.check("Intro on an empty field closes it without creating", created.count == 2 && !column.addRow.isOpen)
+    try checks.check("Intro creates it for the written date, not the tab's",
+                     created.last?.0 == "Llamar al gestor" && created.last?.1 == TaskDue(date: "2026-11-13", time: "10:00"))
+    command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
+    try checks.check("Intro on an empty field closes it without creating", created.count == 3 && !column.addRow.isOpen)
     column.update(items: [], today: today)
     try snapshot(column, root.appendingPathComponent("tasks-light-320-tomorrow-empty-add.png"))
     try checks.check("An empty tab draws its text under «+ Añadir tarea»", column.document.emptyTop > column.addRow.frame.maxY)

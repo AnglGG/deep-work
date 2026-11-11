@@ -1,13 +1,16 @@
 import AppKit
 
 /// «+ Añadir tarea» at the top of each tab: a click (or N on the column) opens a field; Intro creates the task
-/// for that tab's day (none in the Bandeja) and keeps the field open for the next one; Esc closes it.
+/// for that tab's day (none in the Bandeja), or for the day written at the end («… viernes 10:00»), and keeps the
+/// field open for the next one; Esc closes it.
 final class TaskAddRow: NSView, NSTextFieldDelegate, PointerCursor {
     let style: TaskStyle
     /// The title typed; the column adds the tab's day.
     var onCreate: (String) -> Void = { _ in }
     /// Where new tasks go («Todoist»), shown in the field's hint.
     var destination = "" { didSet { needsDisplay = true } }
+    /// The date the text being typed would get when it differs from the tab's («viernes 13 nov 10:00»).
+    var preview: (String) -> String? = { _ in nil }
     private(set) var field: NSTextField?
     private lazy var feedback = ControlFeedback(self, scales: false)
     var onResize: () -> Void = {}
@@ -70,7 +73,8 @@ final class TaskAddRow: NSView, NSTextFieldDelegate, PointerCursor {
             style.card.setFill(); shape.fill()
             let box = NSBezierPath(roundedRect: field.frame.insetBy(dx: -6, dy: -3), xRadius: 6, yRadius: 6)
             style.field.setFill(); box.fill(); box.lineWidth = 1.5; style.active.setStroke(); box.stroke()
-            let hint = "↵ crea" + (destination.isEmpty ? "" : " en \(destination)") + " · esc cierra"
+            let when = preview(field.stringValue).map { " para " + $0 } ?? ""
+            let hint = "↵ crea" + (destination.isEmpty ? "" : " en \(destination)") + when + " · esc cierra"
             style.line(hint, x: 14, top: 40, width: bounds.width - 28, height: 16, font: style.font(11), color: style.muted)
         } else {
             feedback.fill(shape)
@@ -78,6 +82,8 @@ final class TaskAddRow: NSView, NSTextFieldDelegate, PointerCursor {
                        color: feedback.blend(style.muted, style.foreground))
         }
     }
+
+    func controlTextDidChange(_ notification: Notification) { needsDisplay = true }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {

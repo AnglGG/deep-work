@@ -56,7 +56,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         playButton.handler = { [weak self] in self?.start() }
         playButton.toolTip = "Empezar ahora (inicia el temporizador del notch)"
         moreButton.handler = { [weak self] in self?.showActions() }
-        moreButton.toolTip = "Hoy, mañana, otro día, Algún día, eliminar…"
+        moreButton.toolTip = "Hoy, mañana, otro día, Algún día, prioridad, eliminar…"
         addSubview(playButton); addSubview(moreButton)
         meta = TaskRowView.defaultMeta(item)
         rebuild()

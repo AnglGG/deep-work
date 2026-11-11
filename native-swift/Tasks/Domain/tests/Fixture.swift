@@ -78,6 +78,7 @@ final class FakeSource: TaskSource {
             case let .setDue(due): remote[id]!.due = due
             case let .setTitle(title): remote[id]!.title = title
             case let .setEstimate(minutes): if !ignoreEstimates { remote[id]!.estimateMinutes = minutes }
+            case let .setPriority(value): remote[id]!.priority = value
             case let .setLabel(label, add):
                 remote[id]!.labels.removeAll { $0 == label }; if add { remote[id]!.labels.append(label) }
             case let .setStatus(status): remote[id]!.status = status

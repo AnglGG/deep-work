@@ -15,6 +15,8 @@ public struct NotionDatabaseMapping: Codable, Hashable {
     public var somedayValue: String?
     public var waitingValue: String?
     public var estimateProperty: String?
+    /// Select with options «P1»…«P4»; empty reads as priority 4.
+    public var priorityProperty: String?
     /// Select, multi-select (first value) or relation (title of the first related page).
     public var projectProperty: String?
     /// Rich text property required in every configured database; holds the operation id of a create.
@@ -27,12 +29,13 @@ public struct NotionDatabaseMapping: Codable, Hashable {
     public init(databaseID: String, titleProperty: String, dateProperty: String? = nil, statusProperty: String,
                 statusKind: NotionStatusKind = .status, doneValue: String, openValue: String, somedayValue: String? = nil,
                 waitingValue: String? = nil, estimateProperty: String? = nil, projectProperty: String? = nil,
-                deepWorkIDProperty: String = "Deep Work id", assigneeProperty: String? = nil, assignee: String? = nil) {
+                deepWorkIDProperty: String = "Deep Work id", assigneeProperty: String? = nil, assignee: String? = nil,
+                priorityProperty: String? = nil) {
         self.databaseID = databaseID; self.titleProperty = titleProperty; self.dateProperty = dateProperty
         self.statusProperty = statusProperty; self.statusKind = statusKind; self.doneValue = doneValue; self.openValue = openValue
         self.somedayValue = somedayValue; self.waitingValue = waitingValue; self.estimateProperty = estimateProperty
         self.projectProperty = projectProperty; self.deepWorkIDProperty = deepWorkIDProperty
-        self.assigneeProperty = assigneeProperty; self.assignee = assignee
+        self.assigneeProperty = assigneeProperty; self.assignee = assignee; self.priorityProperty = priorityProperty
     }
 }
 
@@ -205,6 +208,9 @@ public final class NotionSource: TaskSource {
         case let .setEstimate(minutes):
             guard let property = mapping.estimateProperty else { throw TaskSourceError.rejected(status: 0, message: "no estimate property") }
             return [property: ["number": minutes.map { $0 as Any } ?? NSNull()]]
+        case let .setPriority(value):
+            guard let property = mapping.priorityProperty else { throw TaskSourceError.rejected(status: 0, message: "no priority property") }
+            return [property: ["select": ["name": "P\(value)"]]]
         case let .setLabel(label, add):
             let value = label == TaskLabels.someday ? mapping.somedayValue : label == TaskLabels.waiting ? mapping.waitingValue : nil
             guard let value else { throw TaskSourceError.rejected(status: 0, message: "label not mapped in Notion") }
@@ -224,8 +230,10 @@ public final class NotionSource: TaskSource {
         if status == mapping.waitingValue { labels.append(TaskLabels.waiting) }
         let start = mapping.dateProperty.flatMap { (properties[$0]?["date"] as? [String: Any])?["start"] as? String }
         let estimate = mapping.estimateProperty.flatMap { properties[$0]?["number"] as? Double }.map { Int($0) }
+        let priority = mapping.priorityProperty.flatMap { ((properties[$0]?["select"] as? [String: Any])?["name"] as? String) }
+            .flatMap { Int($0.uppercased().replacingOccurrences(of: "P", with: "")) }.flatMap { (1...4).contains($0) ? $0 : nil } ?? 4
         var task = TaskItem(origin: .notion(workspace: workspace, database: mapping.databaseID), originID: id, title: title,
-                        project: await project(properties, mapping), labels: labels,
+                        project: await project(properties, mapping), priority: priority, labels: labels,
                         due: start.map { TaskDue(date: String($0.prefix(10)), time: $0.count > 10 ? String($0.dropFirst(11).prefix(5)) : nil) },
                         estimateMinutes: estimate, completed: status == mapping.doneValue, status: status,
                         version: page["last_edited_time"] as? String ?? "", url: page["url"] as? String ?? "")

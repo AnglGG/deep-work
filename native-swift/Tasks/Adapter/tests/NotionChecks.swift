@@ -1,5 +1,5 @@
 import Foundation
-import TasksAdapter
+@testable import TasksAdapter
 import TasksDomain
 
 private func page(_ id: String, title: String, status: String, date: String? = nil, edited: String, creator: String = "user",
@@ -9,6 +9,7 @@ private func page(_ id: String, title: String, status: String, date: String? = n
         "Estado": ["type": "status", "status": ["name": status]],
         "Minutos": ["type": "number", "number": 45],
         "Área": ["type": "select", "select": ["name": "Universidad"]],
+        "Prioridad": ["type": "select", "select": title == "Ensayo" ? ["name": "P2"] as Any : NSNull()],
     ]
     if let date { properties["Fecha"] = ["type": "date", "date": ["start": date]] }
     if let people { properties["Persona"] = ["type": "people", "people": people] }
@@ -20,7 +21,7 @@ private func page(_ id: String, title: String, status: String, date: String? = n
 func notionChecks(_ checks: Checks, _ root: URL) async throws {
     let mapping = NotionDatabaseMapping(databaseID: "db-1", titleProperty: "Nombre", dateProperty: "Fecha", statusProperty: "Estado",
                                         doneValue: "Hecho", openValue: "Pendiente", somedayValue: "Algún día", waitingValue: "Esperando",
-                                        estimateProperty: "Minutos", projectProperty: "Área")
+                                        estimateProperty: "Minutos", projectProperty: "Área", priorityProperty: "Prioridad")
     let transport = StubTransport()
     var queryReplies: [[[String: Any]]] = [
         [page("p1", title: "Ensayo", status: "Pendiente", date: "2026-11-08T15:00:00.000+01:00", edited: "2026-11-08T09:10:00.000Z"),
@@ -39,6 +40,10 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
                      && essay.estimateMinutes == 45 && essay.project == "Universidad" && essay.version == "2026-11-08T09:10:00.000Z"
                      && essay.origin == .notion(workspace: "personal", database: "db-1"))
     try checks.check("Configured someday status surfaces as the bucket label", first.items.first { $0.originID == "p2" }!.labels == [TaskLabels.someday])
+    try checks.check("«Prioridad» P2 reads as 2; an empty one as 4", essay.priority == 2 && first.items.first { $0.originID == "p2" }!.priority == 4)
+    try checks.check("A priority is written as the select «P1»…«P4»",
+                     ((try? source.properties(.setPriority(1), mapping))?["Prioridad"] as? [String: Any])
+                        .flatMap { ($0["select"] as? [String: Any])?["name"] as? String } == "P1")
     try checks.check("Notion requests carry the documented version header and no filter on a full read",
                      transport.requests[0].value(forHTTPHeaderField: "Notion-Version") == "2022-06-28" && transport.requests[0].json["filter"] == nil)
     try checks.check("A database removed from organizer.json still belongs to its workspace, so a full read drops its tasks",

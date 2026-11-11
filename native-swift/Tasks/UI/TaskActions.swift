@@ -1,10 +1,12 @@
 import AppKit
 
 /// What a row offers from its «⋯» menu, its right click and its keys: send it to a day, back to the Bandeja,
-/// to «Algún día» or «Esperando a alguien», edit it or delete it. Each one becomes the origin changes the
+/// to «Algún día» or «Esperando a alguien», change its priority, edit it or delete it. Each one becomes the origin changes the
 /// composition writes as one unit (one undo).
 enum TaskAction: Equatable {
     case today, tomorrow, pickDay, inbox, someday, waiting, edit, delete
+    /// 1 (most urgent) … 4 (none), keys 1–4.
+    case priority(Int)
 
     /// Menu title and the key that runs it on a focused row.
     var title: String {
@@ -17,6 +19,7 @@ enum TaskAction: Equatable {
         case .waiting: "Esperando a alguien"
         case .edit: "Editar"
         case .delete: "Eliminar"
+        case let .priority(value): value == 4 ? "Sin prioridad" : "Prioridad \(value)"
         }
     }
     var key: String {
@@ -29,6 +32,7 @@ enum TaskAction: Equatable {
         case .waiting: "w"
         case .edit: "e"
         case .delete: "\u{8}"
+        case let .priority(value): "\(value)"
         }
     }
 }
@@ -47,6 +51,7 @@ enum TaskActions {
         if day != nil || someday || waiting { actions.append(.inbox) }
         if !someday { actions.append(.someday) }
         if !waiting { actions.append(.waiting) }
+        actions += (1...4).filter { $0 != item.priority }.map(TaskAction.priority)
         return actions + [.edit, .delete]
     }
 
@@ -74,6 +79,7 @@ enum TaskActions {
         case .someday: return bucket(TaskLabels.someday)
         case .waiting: return bucket(TaskLabels.waiting)
         case .delete: return [.delete]
+        case let .priority(value): return [.setPriority(value)]
         case .edit, .pickDay: return nil
         }
     }
@@ -89,28 +95,56 @@ enum TaskActions {
         case "a": return .someday
         case "w": return .waiting
         case "e": return .edit
+        case "1", "2", "3", "4": return .priority(Int(characters)!)
         default: return nil
         }
     }
 
-    /// The menu of a row: days, then the Bandeja's buckets, then edit and delete.
+    /// The menu of a row: days, then the Bandeja's buckets, then «Prioridad» (a submenu, the current one ticked),
+    /// then edit and delete.
     static func menu(_ actions: [TaskAction], run: @escaping (TaskAction) -> Void) -> NSMenu {
         let menu = NSMenu(title: "Tarea")
         menu.autoenablesItems = false
         var previousGroup: Int?
+        let priorities = actions.compactMap { if case let .priority(value) = $0 { value } else { nil } }
         for action in actions {
             let group: Int = switch action {
             case .today, .tomorrow, .pickDay: 0
             case .inbox, .someday, .waiting: 1
-            case .edit, .delete: 2
+            case .priority: 2
+            case .edit, .delete: 3
             }
             if let previousGroup, previousGroup != group { menu.addItem(.separator()) }
             previousGroup = group
+            if case .priority = action {
+                guard action == .priority(priorities[0]) else { continue }
+                menu.addItem(priorityMenu(offered: priorities, run: run))
+                continue
+            }
             let item = TaskMenuAction(title: action.title, keyEquivalent: action.key) { run(action) }
             item.keyEquivalentModifierMask = []
             menu.addItem(item)
         }
         return menu
+    }
+}
+
+extension TaskActions {
+    /// «Prioridad ▸ Prioridad 1 · 2 · 3 · Sin prioridad»: the one the task has is ticked and does nothing.
+    static func priorityMenu(offered: [Int], run: @escaping (TaskAction) -> Void) -> NSMenuItem {
+        let parent = NSMenuItem(title: "Prioridad", action: nil, keyEquivalent: "")
+        parent.keyEquivalentModifierMask = []
+        let submenu = NSMenu(title: "Prioridad")
+        submenu.autoenablesItems = false
+        for value in 1...4 {
+            let action = TaskAction.priority(value)
+            let item = TaskMenuAction(title: action.title, keyEquivalent: action.key) { run(action) }
+            item.keyEquivalentModifierMask = []
+            if !offered.contains(value) { item.state = .on; item.isEnabled = false }
+            submenu.addItem(item)
+        }
+        parent.submenu = submenu
+        return parent
     }
 }
 

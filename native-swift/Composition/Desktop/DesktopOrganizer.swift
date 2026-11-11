@@ -550,7 +550,13 @@ struct OrganizerState: Codable, Equatable {
         withScope(event, verb: "Mover", cancelled: { [weak self] in self?.render() }) { [weak self] scope in
             guard let self else { return }
             do {
-                try coalescingRenders { try self.runtime.calendar.update(event, to: fields, scope: scope); self.render() }
+                var replanned: (() -> Void)?
+                try coalescingRenders {
+                    try self.runtime.calendar.update(event, to: fields, scope: scope)
+                    // The dragged occurrence is the session's, whatever the scope.
+                    replanned = self.replanActiveSession(from: event, to: fields)
+                    self.render()
+                }
                 guard scope == .this else { shell?.notify("Serie movida en Google Calendar."); return }
                 let calendar = calendar, oldDay = CalendarDates.parse(event.start).map { calendar.startOfDay(for: $0) }
                 if let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let oldDay,
@@ -559,15 +565,27 @@ struct OrganizerState: Codable, Equatable {
                     Task { [self] in
                         let unit = await self.tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: taskID)]))
                         self.shell?.offerUndo("Bloque y tarea movidos.") { [weak self] in
-                            try self?.runtime.calendar.undo(); self?.render()
+                            try self?.runtime.calendar.undo(); replanned?(); self?.render()
                             if let unit { Task { _ = await self?.tasks.undo(unitID: unit.id) } }
                         }
                     }
                 } else {
-                    shell?.offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+                    shell?.offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() }
                 }
             } catch { shell?.notify(error.localizedDescription); render() }
         }
+    }
+
+    /// The running session's block is drawn with the plan the session keeps (`plannedEvent`), so moving or resizing
+    /// that block moves the plan too; otherwise the block would snap back to its old hours. Returns the undo.
+    func replanActiveSession(from event: CalendarEvent, to fields: CalendarEvent) -> (() -> Void)? {
+        guard let active = runtime.sessions.snapshot().active, let raw = active.calendarSync?.values["plannedEvent"],
+              let data = try? JSONEncoder().encode(raw), let plan = try? JSONDecoder().decode(CalendarEvent.self, from: data),
+              plan.planKey == event.planKey else { return nil }
+        var moved = plan; moved.start = fields.start; moved.end = fields.end
+        do { try runtime.calendar.associate(sessionID: active.id, with: moved, expectedPlanKey: plan.planKey) }
+        catch { shell?.notify(error.localizedDescription); return nil }
+        return { [weak self] in try? self?.runtime.calendar.associate(sessionID: active.id, with: plan, expectedPlanKey: moved.planKey) }
     }
 }
 

@@ -6,6 +6,8 @@ public enum TaskChange: Codable, Hashable {
     case setDue(TaskDue?)
     case setTitle(String)
     case setEstimate(Int?)
+    /// 1 (most urgent) … 4 (none), as Todoist's apps show it.
+    case setPriority(Int)
     case setLabel(String, add: Bool)
     /// Restores an exact origin status (`TaskItem.status`): the undo of a status write in Notion.
     case setStatus(String)
@@ -23,6 +25,7 @@ public enum TaskFieldValue: Codable, Hashable {
     case due(TaskDue?)
     case title(String)
     case estimate(Int?)
+    case priority(Int)
     case label(String, present: Bool)
     case exists(Bool)
     case status(String?)
@@ -36,6 +39,7 @@ extension TaskChange {
         case let .setDue(due): .due(due)
         case let .setTitle(title): .title(title)
         case let .setEstimate(minutes): .estimate(minutes)
+        case let .setPriority(value): .priority(value)
         case let .setLabel(label, add): .label(label, present: add)
         case let .setStatus(status): .status(status)
         case .create, .restore: .exists(true)
@@ -50,6 +54,7 @@ extension TaskChange {
         case .setDue: return .due(item.due)
         case .setTitle: return .title(item.title)
         case .setEstimate: return .estimate(item.estimateMinutes)
+        case .setPriority: return .priority(item.priority)
         case let .setLabel(label, _): return .label(label, present: item.labels.contains(label))
         case .setStatus: return .status(item.status)
         case .create, .delete, .restore: return .exists(true)
@@ -63,6 +68,7 @@ extension TaskChange {
         case .setDue: "due"
         case .setTitle: "title"
         case .setEstimate: "estimate"
+        case .setPriority: "priority"
         case let .setLabel(label, _): "label:" + label
         case .setStatus: "status"
         case .create, .delete, .restore: "exists"
@@ -77,6 +83,7 @@ extension TaskChange {
         case let .due(due): .setDue(due)
         case let .title(title): .setTitle(title)
         case let .estimate(minutes): .setEstimate(minutes)
+        case let .priority(value): .setPriority(value)
         case let .label(label, present): .setLabel(label, add: present)
         case let .status(status): status.map { .setStatus($0) }
         case .exists: nil
@@ -91,6 +98,7 @@ extension TaskChange {
         case let .setDue(due): item.due = due
         case let .setTitle(title): item.title = title
         case let .setEstimate(minutes): item.estimateMinutes = minutes
+        case let .setPriority(value): item.priority = value
         case let .setLabel(label, add):
             item.labels.removeAll { $0 == label }
             if add { item.labels.append(label) }

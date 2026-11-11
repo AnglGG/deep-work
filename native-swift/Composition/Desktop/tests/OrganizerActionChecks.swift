@@ -77,6 +77,19 @@ import TasksDomain
     let fromPlanned = fixture.runtime.sessions.snapshot().active
     try check("▶ on a task's block keeps the block's plan and the task link", fromPlanned.map {
         $0.targetMs == 50 * 60000 && $0.calendarSync?.values["plannedEvent"] != nil && organizer.state.sessionTasks[$0.id] == budget } ?? false)
+    // Resizing the running session's block keeps the new hours (the block is drawn from the session's plan).
+    func plannedEnd() -> String? {
+        guard let raw = fixture.runtime.sessions.snapshot().active?.calendarSync?.values["plannedEvent"],
+              let data = try? JSONEncoder().encode(raw) else { return nil }
+        return (try? JSONDecoder().decode(CalendarEvent.self, from: data))?.end
+    }
+    func drawnEnd() -> Date? { OrganizerPlan.items(organizer.reading, now: fixture.at(16, 5)).first { $0.id == planned.eventID }?.end }
+    planner.onChangeBlock(planned.eventID, fixture.at(16), fixture.at(17, 15))
+    try check("Resizing the running session's block moves its plan, so it stays at the new end",
+              plannedEnd() == CalendarDates.text(fixture.at(17, 15)) && drawnEnd() == fixture.at(17, 15)
+              && shell.view.notice.stringValue == "Bloque movido.")
+    shell.undoNotice()
+    try check("Undo puts the block and the session's plan back", plannedEnd() == CalendarDates.text(fixture.at(16, 50)) && drawnEnd() == fixture.at(16, 50))
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     fixture.service.events.removeAll { $0.eventID == planned.eventID }
     organizer.render()

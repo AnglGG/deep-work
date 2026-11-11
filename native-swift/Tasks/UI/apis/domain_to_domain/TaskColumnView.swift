@@ -64,6 +64,7 @@ public final class TaskColumnView: NSView {
         addRow = TaskAddRow(style: style)
         super.init(frame: frame)
         addRow.onCreate = { [weak self] title in self?.create(title) }
+        addRow.preview = { [weak self] text in self?.createPreview(text) }
         addRow.onResize = { [weak self] in self?.layoutRows() }
         filterButton.onOpen = { [weak self] in self?.toggleMenu() }
         filterButton.onClear = { [weak self] in self?.chooseFilter([]) }
@@ -109,7 +110,17 @@ public final class TaskColumnView: NSView {
         case .inbox: nil
         }
     }
-    func create(_ title: String) { onCreate(title, createDue) }
+    /// The title typed, with a date written at its end taking the place of the tab's day.
+    func create(_ text: String) {
+        let parsed = TaskText.quickAdd(text, base: createDue, today: today, calendar: calendar)
+        onCreate(parsed.title, parsed.due)
+    }
+    /// «viernes 13 nov 10:00» while the typed text carries its own date; nil while it takes the tab's.
+    func createPreview(_ text: String) -> String? {
+        let due = TaskText.quickAdd(text, base: createDue, today: today, calendar: calendar).due
+        guard let due, due != createDue else { return nil }
+        return TaskText.due(due, today: today, calendar: calendar)
+    }
     /// Opens «+ Añadir tarea» (N on the column).
     public func beginAdding() { guard showsAdd else { return }; addRow.open(); addRow.scrollToVisible(addRow.bounds) }
     var showsAdd: Bool { createIn != nil && !aiMode && emptyHint == nil }

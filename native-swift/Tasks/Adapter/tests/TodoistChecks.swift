@@ -96,6 +96,9 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
     let created = tasks.store.item(id: create.taskID)!
     let labelled = await tasks.confirm(units: [TaskWriteUnit(title: "Esperando", writes: [TaskWrite(.setLabel(TaskLabels.waiting, add: true), taskID: created.id)])])
     try checks.check("Label change sends the full label list", labelled[0].status == .applied && server.items[created.originID]!["labels"] as? [String] == ["esperando"])
+    let prioritized = await tasks.confirm(units: [TaskWriteUnit(title: "Prioridad", writes: [TaskWrite(.setPriority(1), taskID: created.id)])])
+    try checks.check("Priority 1 is Todoist's 4 and reads back as 1", prioritized[0].status == .applied
+                     && server.items[created.originID]!["priority"] as? Int == 4 && tasks.store.item(id: created.id)?.priority == 1)
     server.commandStatus = ["error_code": 22, "error": "Item not found", "http_code": 404]
     let rejected = await tasks.confirm(units: [TaskWriteUnit(title: "Hecho", writes: [TaskWrite(.complete, taskID: created.id)])])
     try checks.check("Command error in sync_status is a per-item rejection", rejected[0].status == .failed)

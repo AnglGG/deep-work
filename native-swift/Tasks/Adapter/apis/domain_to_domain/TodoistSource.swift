@@ -67,6 +67,7 @@ public final class TodoistSource: TaskSource {
         case let .setDue(due): args["due"] = Self.due(due)
         case let .setTitle(title): args["content"] = title
         case let .setEstimate(minutes): args["duration"] = minutes.map { ["amount": $0, "unit": "minute"] } ?? NSNull()
+        case let .setPriority(value): args["priority"] = 5 - value
         case let .setLabel(label, add):
             var labels = write.current?.labels ?? []
             labels.removeAll { $0 == label }

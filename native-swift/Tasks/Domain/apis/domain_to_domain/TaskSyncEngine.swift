@@ -297,7 +297,7 @@ public final class TaskSyncEngine {
             && (field == "estimate" || lhs.estimateMinutes == rhs.estimateMinutes)
             && (field == "completed" || status || lhs.completed == rhs.completed) && (status || lhs.status == rhs.status)
             && labels(lhs) == labels(rhs)
-            && lhs.priority == rhs.priority && lhs.project == rhs.project && lhs.parentOriginID == rhs.parentOriginID
+            && (field == "priority" || lhs.priority == rhs.priority) && lhs.project == rhs.project && lhs.parentOriginID == rhs.parentOriginID
     }
 
     /// Where the origin keeps completion and the someday/waiting buckets in one status (Notion), a change to any

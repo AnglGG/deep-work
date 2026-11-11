@@ -224,7 +224,7 @@ enum TaskText {
     static func message(_ error: EditError) -> String {
         switch error {
         case .title: "El título no puede quedar vacío"
-        case .due: "Fecha no válida. Ejemplos: hoy 9:30, mañana, 12/11"
+        case .due: "Fecha no válida. Ejemplos: hoy 9:30, mañana, viernes 10:00, 12/11"
         case .duration: "Duración no válida. Ejemplos: 45, 1 h 30"
         }
     }
@@ -243,7 +243,13 @@ enum TaskText {
         return TaskDue(date: day ?? current?.date ?? dayKey(today, calendar), time: time)
     }
 
+    /// «9:30», «09:30», «10h», «10:30h».
     static func parseTime(_ token: String) -> String? {
+        var token = token
+        if token.hasSuffix("h") {
+            token.removeLast()
+            if let h = Int(token), (0...23).contains(h) { return String(format: "%02d:00", h) }
+        }
         let parts = token.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, parts[1].count == 2, let h = Int(parts[0]), let m = Int(parts[1]), (0...23).contains(h), (0...59).contains(m) else { return nil }
         return String(format: "%02d:%02d", h, m)
@@ -255,6 +261,12 @@ enum TaskText {
         case "mañana", "manana": return dayKey(shift(today, 1, calendar), calendar)
         default: break
         }
+        // A weekday is its next date, today included («viernes» on a Friday is today).
+        let plain = token.folding(options: .diacriticInsensitive, locale: nil)
+        if let index = weekdays.firstIndex(where: { $0.folding(options: .diacriticInsensitive, locale: nil) == plain }) {
+            let ahead = (index + 1 - calendar.component(.weekday, from: today) + 7) % 7
+            return dayKey(shift(today, ahead, calendar), calendar)
+        }
         var y = calendar.component(.year, from: today), m = 0, d = 0
         let iso = token.split(separator: "-").compactMap { Int($0) }, slash = token.split(separator: "/").compactMap { Int($0) }
         if iso.count == 3, token.split(separator: "-").count == 3 { (y, m, d) = (iso[0], iso[1], iso[2]) }
@@ -264,6 +276,45 @@ enum TaskText {
         guard let date = calendar.date(from: DateComponents(year: y, month: m, day: d)),
               calendar.component(.month, from: date) == m, calendar.component(.day, from: date) == d else { return nil }
         return dayKey(date, calendar)
+    }
+
+    /// «+ Añadir tarea»: a day and/or a time written at the end of the title become its date
+    /// («Llamar al gestor viernes 10:00», «Pagar el alquiler el 1/12», «Gimnasio mañana a las 18»). A time alone
+    /// keeps `base`'s day (today when there is none). Nothing is taken when it would leave the title empty.
+    static func quickAdd(_ text: String, base: TaskDue?, today: Date, calendar: Calendar) -> (title: String, due: TaskDue?) {
+        var words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        var day: String?, time: String?
+        func lower(_ index: Int) -> String { words[index].lowercased() }
+        func take(_ count: Int) { words.removeLast(count) }
+        while words.count > 1 {
+            let last = lower(words.count - 1)
+            if time == nil, let t = parseTime(last) {
+                time = t; take(1)
+                // «a las 18», «a la 1»
+                if words.count > 2, ["las", "la"].contains(lower(words.count - 1)), lower(words.count - 2) == "a" { take(2) }
+                continue
+            }
+            if time == nil, let h = Int(last), (0...23).contains(h), words.count > 3,
+               ["las", "la"].contains(lower(words.count - 2)), lower(words.count - 3) == "a" {
+                time = String(format: "%02d:00", h); take(3); continue
+            }
+            if day == nil, ["mañana", "manana"].contains(last), words.count > 2, lower(words.count - 2) == "pasado" {
+                day = dayKey(shift(today, 2, calendar), calendar); take(2); continue
+            }
+            if day == nil, let d = parseDay(last, today: today, calendar: calendar) {
+                day = d; take(1)
+                if words.count > 1, ["el", "este", "para"].contains(lower(words.count - 1)) { take(1) }
+                continue
+            }
+            break
+        }
+        let title = words.joined(separator: " ")
+        // «viernes 10:00» alone is a date, not a task called «viernes».
+        let onlyDate = words.count == 1 && (parseDay(title.lowercased(), today: today, calendar: calendar) != nil || parseTime(title.lowercased()) != nil)
+        guard day != nil || time != nil, !title.isEmpty, !onlyDate else {
+            return (text.trimmingCharacters(in: .whitespacesAndNewlines), base)
+        }
+        return (title, TaskDue(date: day ?? base?.date ?? dayKey(today, calendar), time: time))
     }
 
     /// «45», «45 min», «1 h», «1h30», «1 h 30», «1:30»; empty clears the estimate. 1–1440 minutes.

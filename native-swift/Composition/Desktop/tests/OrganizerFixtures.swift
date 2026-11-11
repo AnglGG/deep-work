@@ -54,6 +54,7 @@ final class TaskSourceFake: TaskSource {
         case let .setDue(due): item.due = due
         case let .setTitle(title): item.title = title
         case let .setEstimate(minutes): item.estimateMinutes = minutes
+        case let .setPriority(value): item.priority = value
         case let .setLabel(label, add): item.labels = add ? item.labels + [label] : item.labels.filter { $0 != label }
         case let .setStatus(status): item.status = status
         case .create, .delete, .restore: break

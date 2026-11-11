@@ -291,6 +291,7 @@ enum OrganizerText {
         if changes.contains(.delete) { what = "Eliminada" }
         else if changes.contains(.setLabel(TaskLabels.someday, add: true)) { what = "A Algún día" }
         else if changes.contains(.setLabel(TaskLabels.waiting, add: true)) { what = "A Esperando a alguien" }
+        else if changes.count == 1, case let .setPriority(value) = changes[0] { what = value == 4 ? "Sin prioridad" : "Prioridad \(value)" }
         else if changes.count <= 3, let due = changes.lazy.compactMap({ change -> TaskDue?? in
             if case let .setDue(due) = change { return .some(due) } else { return nil } }).first,
             changes.allSatisfy({ if case .setDue = $0 { true } else if case .setLabel(_, false) = $0 { true } else { false } }) {

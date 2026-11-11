@@ -36,6 +36,10 @@ registrar → revisar lo previsto frente a lo real**.
   Poner fecha saca la tarea de Algún día o Esperando. «+ Añadir tarea» (o N) arriba de
   cada pestaña crea en el origen predeterminado de Ajustes con el día de la pestaña
   (ref. Todoist, Things).
+- Prioridad y fecha escrita (11/11/2026): teclas 1–4 o submenú «Prioridad» en la fila
+  (Todoist y la propiedad «Prioridad» P1–P4 de Notion). Al crear, una fecha escrita al
+  final («… viernes 10:00», «mañana a las 18») fija el día y la hora; la pista lo muestra.
+- Ampliar o mover el bloque de la sesión en curso mueve también su horario previsto.
 - Organización con IA en lugar de listas (decisión del 08/11/2026): la columna de
   tareas tiene Hoy, Mañana y Bandeja; en la bandeja la IA propone el destino de cada
   tarea (un día, esperar a alguien o Algún día) y Ángel lo aplica. Algún día queda
@@ -127,9 +131,9 @@ vídeo a TikTok); una app se puede permitir en un bloque concreto; lista razonab
 
 ## Siguiente versión
 - Tareas, frente a Todoist/Things/Sunsama/Akiflow (11/11/2026, de memoria, sin probar
-  esas apps): cambiar prioridad, notas y subtareas nuevas, mover de proyecto, acciones
+  esas apps): notas y subtareas nuevas, mover de proyecto, acciones
   sobre varias tareas, arrastrar a una pestaña, buscar o filtrar en la bandeja, mostrar
-  la repetición y fechas en lenguaje natural al crear («viernes 10:00»).
+  la repetición.
 - Modos Pomodoro y Flowtime del temporizador (aplazado el 08/11/2026).
 - Vista Mes del calendario (aplazado el 08/11/2026; el repaso mensual sí está).
 - Webs visitadas en el registro del Mac.
