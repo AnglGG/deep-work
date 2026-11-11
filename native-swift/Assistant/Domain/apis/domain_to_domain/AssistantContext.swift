@@ -31,10 +31,13 @@ public struct AssistantBlock: Equatable, Sendable {
     /// Created by Deep Work (only those can be moved or removed by a proposal).
     public var own: Bool
     public var realMinutes: Int, iphoneMinutes: Int
+    /// What is already noted in the block: the ids under «Tareas hechas» and the lines under «Trabajo hecho».
+    public var doneTaskIDs: [String], work: [String]
     public init(id: String, taskID: String?, title: String, start: Date, end: Date, deep: Bool, own: Bool,
-                realMinutes: Int = 0, iphoneMinutes: Int = 0) {
+                realMinutes: Int = 0, iphoneMinutes: Int = 0, doneTaskIDs: [String] = [], work: [String] = []) {
         self.id = id; self.taskID = taskID; self.title = title; self.start = start; self.end = end
         self.deep = deep; self.own = own; self.realMinutes = realMinutes; self.iphoneMinutes = iphoneMinutes
+        self.doneTaskIDs = doneTaskIDs; self.work = work
     }
 }
 
@@ -88,13 +91,15 @@ public struct AssistantMeeting: Equatable, Sendable {
     public init(title: String, day: String, text: String) { self.title = title; self.day = day; self.text = text }
 }
 
-/// A T3 Code conversation Ángel worked in: its title and project, when he wrote in it and what he wrote (his own
-/// messages only, newest last).
+/// A T3 Code conversation Ángel worked in: its title and project, when he wrote in it, what he wrote (his own
+/// messages only, newest last) and the start of the agent's last answer (what came out of it), when there is one.
 public struct AssistantThread: Equatable, Sendable {
     public var title: String, project: String, first: Date, last: Date
     public var messages: [String]
-    public init(title: String, project: String, first: Date, last: Date, messages: [String]) {
+    public var result: String?
+    public init(title: String, project: String, first: Date, last: Date, messages: [String], result: String? = nil) {
         self.title = title; self.project = project; self.first = first; self.last = last; self.messages = messages
+        self.result = result
     }
 }
 
@@ -138,14 +143,18 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     }
     public struct Thread: Encodable, Equatable, Sendable {
         public let title: String, project: String, start: String, end: String, messages: [String]
+        /// The start of the agent's last answer: what was done or decided.
+        public var result: String? = nil
     }
     /// Caps for T3 Code: the threads with the latest activity, the last messages of each, each message's start.
-    public static let threadCount = 25, threadMessages = 6, threadMessageLimit = 280
+    public static let threadCount = 25, threadMessages = 6, threadMessageLimit = 280, threadResultLimit = 400
     /// How many done tasks the free chat receives.
     public static let doneCount = 30
     public struct Block: Encodable, Equatable, Sendable {
         public let id: String, taskID: String?, title: String, start: String, end: String, kind: String, own: Bool
         public let realMinutes: Int?, iphoneMinutes: Int?
+        /// Already noted in the block (absent when nothing is).
+        public var doneTaskIDs: [String]? = nil, work: [String]? = nil
     }
     public struct Slot: Encodable, Equatable, Sendable {
         public let id: String, title: String, start: String, end: String
@@ -348,7 +357,8 @@ private struct ContextBuilder {
             .map { AssistantContext.Thread(title: $0.title, project: $0.project, start: format.string(from: $0.first),
                                            end: format.string(from: $0.last),
                                            messages: $0.messages.suffix(AssistantContext.threadMessages)
-                                               .map { Self.cut($0, AssistantContext.threadMessageLimit) }) }
+                                               .map { Self.cut($0, AssistantContext.threadMessageLimit) },
+                                           result: $0.result.map { Self.cut($0, AssistantContext.threadResultLimit) }) }
         return values.isEmpty ? nil : Array(values)
     }
 
@@ -373,7 +383,8 @@ private struct ContextBuilder {
             AssistantContext.Block(id: $0.id, taskID: $0.taskID, title: $0.title, start: format.string(from: $0.start),
                                    end: format.string(from: $0.end), kind: $0.deep ? "deep" : "shallow", own: $0.own,
                                    realMinutes: real ? $0.realMinutes : nil,
-                                   iphoneMinutes: real ? $0.iphoneMinutes : nil)
+                                   iphoneMinutes: real ? $0.iphoneMinutes : nil,
+                                   doneTaskIDs: $0.doneTaskIDs.isEmpty ? nil : $0.doneTaskIDs, work: $0.work.isEmpty ? nil : $0.work)
         }
     }
 

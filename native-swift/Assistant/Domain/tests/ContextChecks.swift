@@ -7,7 +7,7 @@ let allowedPayload: [AssistantFlow: (row: String, sections: [String: Set<String>
     let planTask: Set<String> = ["id", "title", "project", "source", "day", "due", "estimateMinutes", "overdue"]
     let slot: Set<String> = ["id", "title", "start", "end"]
     let done: Set<String> = ["id", "title", "project", "source", "completedAt"]
-    let thread: Set<String> = ["title", "project", "start", "end", "messages"]
+    let thread: Set<String> = ["title", "project", "start", "end", "messages", "result"]
     let plan: [String: Set<String>] = [
         "day": [], "tasks": planTask, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own"],
         "events": slot, "routines": slot, "deepRealByHour": ["hour", "minutes"]]
@@ -17,7 +17,7 @@ let allowedPayload: [AssistantFlow: (row: String, sections: [String: Set<String>
         .organizeTomorrow: ("Tareas (también las atrasadas), bloques, eventos y rutinas del día; profundo real por franja horaria de las últimas 3 semanas (totales, sin apps)", plan),
         .replan: ("Tareas (también las atrasadas), bloques, eventos y rutinas del día; profundo real por franja horaria de las últimas 3 semanas (totales, sin apps)", plan),
         .closeDay: ("Tareas pendientes de hoy y atrasadas; tareas cerradas hoy con su hora; bloques y lo real de hoy; intervalos de uso de apps del Mac y del iPhone de hoy (app, inicio, fin); hilos de T3 Code de ayer y hoy (título, proyecto, cuándo escribió y sus últimos mensajes). «Hoy» dura hasta las 5:00",
-                    ["day": [], "tasks": planTask, "done": done, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes"],
+                    ["day": [], "tasks": planTask, "done": done, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes", "doneTaskIDs", "work"],
                      "appIntervals": ["device", "app", "start", "end"], "threads": thread]),
         .inbox: ("Tareas de la bandeja (título, proyecto, origen, veces aplazada) y huecos libres de la semana",
                  ["inbox": ["id", "title", "project", "source", "postponedCount"], "freeSlots": ["start", "end"]]),
@@ -25,7 +25,7 @@ let allowedPayload: [AssistantFlow: (row: String, sections: [String: Set<String>
         .question: ("Lo anterior, solo del periodo preguntado", ["periods": period]),
         .chat: ("Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas (título, proyecto, origen, hora de cierre; las últimas primero); bloques con lo real, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales de las últimas semanas; memorias de organización (instrucciones del Organizador y ACTIVE.md de cada ámbito), hilos de T3 Code de ayer y hoy y resúmenes de reuniones de las últimas 2 semanas",
                 ["day": [], "tasks": planTask, "inbox": ["id", "title", "project", "source", "postponedCount"],
-                 "done": done, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes"],
+                 "done": done, "blocks": ["id", "taskID", "title", "start", "end", "kind", "own", "realMinutes", "iphoneMinutes", "doneTaskIDs", "work"],
                  "events": slot, "routines": slot, "deepRealByHour": ["hour", "minutes"],
                  "appIntervals": ["device", "app", "start", "end"], "freeSlots": ["start", "end"], "periods": period,
                  "notes": ["scope", "text"], "meetings": ["title", "day", "text"], "threads": thread]),
@@ -106,6 +106,11 @@ func contextChecks(_ checks: Checks) throws {
     try checks.expect("At most 25 threads, the last 6 messages of each, each cut", many.threads?.count == AssistantContext.threadCount
                       && many.threads?.first?.title == "H39" && many.threads!.allSatisfy { $0.messages.count == AssistantContext.threadMessages }
                       && many.threads!.first!.messages.first!.hasPrefix("m4 ") && many.threads!.first!.messages.allSatisfy { $0.hasSuffix("…[recortado]") })
+    var answered = input
+    answered.threads[1].result = String(repeating: "r", count: AssistantContext.threadResultLimit + 20)
+    let answer = AssistantContext(flow: .chat, input: answered).threads?.first?.result
+    try checks.expect("A thread's last answer travels cut", answer?.hasPrefix(String(repeating: "r", count: AssistantContext.threadResultLimit)) == true
+                      && answer?.hasSuffix("…[recortado]") == true && AssistantContext(flow: .chat, input: input).threads?.first?.result == nil)
 
     let tomorrow = object(AssistantContext(flow: .organizeTomorrow, input: input))
     let tomorrowTasks = (tomorrow["tasks"] as! [[String: Any]]).map { $0["id"] as! String }

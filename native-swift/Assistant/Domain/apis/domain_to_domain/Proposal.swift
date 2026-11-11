@@ -15,6 +15,12 @@ public struct ProposalItem: Equatable, Sendable {
         case deleteTask
         /// A new event with a date (a presentation, an exam) that Ángel asks to note down; it may fall on any future day.
         case createEvent
+        /// A task done in the time of a block that already started, noted under «Tareas hechas» of that block (the task
+        /// itself does not change; `complete` closes it).
+        case noteDone
+        /// One line of work done in a block that already started (what his T3 Code threads say he did), noted under
+        /// «Trabajo hecho» of that block.
+        case noteWork
     }
     public enum Label: String, Sendable { case someday = "algun-dia", waiting = "esperando" }
     public struct Part: Equatable, Sendable { public let title: String, minutes: Int }
@@ -209,7 +215,8 @@ public enum ProposalParser {
         .deleteOwnBlock: ["blockID"], .setDue: ["taskID", "due"], .setLabel: ["taskID", "label"],
         .split: ["taskID", "into"], .complete: ["taskID"], .createTask: ["title"],
         .rename: ["taskID", "title"], .setEstimate: ["taskID", "minutes"], .reopen: ["taskID"],
-        .deleteTask: ["taskID"], .createEvent: ["title", "start", "end"]]
+        .deleteTask: ["taskID"], .createEvent: ["title", "start", "end"],
+        .noteDone: ["blockID", "taskID"], .noteWork: ["blockID", "title"]]
     /// A block names its task, or has its own title when it has none.
     static let optional: [ProposalItem.Kind: Set<String>] = [.moveBlock: ["taskID"], .deleteOwnBlock: ["taskID"],
                                                              .createBlock: ["taskID", "title"], .createTask: ["due", "minutes"]]
@@ -307,9 +314,9 @@ public enum ProposalParser {
 
     static func check(_ item: ProposalItem, context: AssistantContext) throws {
         if let taskID = item.taskID, !context.taskIDs.contains(taskID) { throw Invalid(reason: "tarea desconocida") }
-        // Only a done task can be reopened, and a done task only reopened.
+        // Only a done task can be reopened, and a done task only reopened (or noted in the block it was done in).
         let done = Set((context.done ?? []).map(\.id))
-        if let taskID = item.taskID, done.contains(taskID) != (item.kind == .reopen) {
+        if let taskID = item.taskID, item.kind != .noteDone, done.contains(taskID) != (item.kind == .reopen) {
             throw Invalid(reason: item.kind == .reopen ? "la tarea no está hecha" : "la tarea ya está hecha")
         }
         // A new or moved block never starts in the past: «¿qué hago ahora?» cannot offer a slot already gone.
@@ -328,6 +335,14 @@ public enum ProposalParser {
         }
         guard let block = context.blockByID[blockID] else { throw Invalid(reason: "bloque desconocido") }
         guard block.own else { throw Invalid(reason: "solo se cambian bloques creados por Deep Work") }
+        guard [.noteDone, .noteWork].contains(item.kind) else { return }
+        // What was done goes in a block that already started; one still ahead has nothing done yet.
+        if let start = ISO8601DateFormatter().date(from: block.start), start > context.now {
+            throw Invalid(reason: "el bloque aún no ha empezado")
+        }
+        if item.kind == .noteDone, let taskID = item.taskID, (block.doneTaskIDs ?? []).contains(taskID) {
+            throw Invalid(reason: "la tarea ya está apuntada en el bloque")
+        }
     }
 
     static func cycles(_ id: String, _ items: [ProposalItem]) -> Bool { depends(id, on: id, items) }

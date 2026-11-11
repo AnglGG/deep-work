@@ -83,7 +83,10 @@ public enum AssistantPrompt {
     ]
 
     /// What the free chat and the close of the day share about what Ángel did.
-    static let work: String = "El día de Ángel dura hasta las 5:00: antes de esa hora, «hoy» es `day`, el día que aún no ha cerrado. `threads` son sus conversaciones en T3 Code (título, proyecto, cuándo escribió y sus últimos mensajes): dicen en qué trabajó y de qué habló; un hilo no es una tarea terminada. `done` lleva `completedAt`: muchas tareas cerradas en el mismo minuto son una limpieza, no trabajo hecho a esa hora."
+    static let work: String = "El día de Ángel dura hasta las 5:00: antes de esa hora, «hoy» es `day`, el día que aún no ha cerrado. `threads` son sus conversaciones en T3 Code (título, proyecto, cuándo escribió, sus últimos mensajes y en `result` el principio de la última respuesta del agente): dicen en qué trabajó, qué se hizo y qué tareas creó o cerró; un hilo no es una tarea terminada. `done` lleva `completedAt`: muchas tareas cerradas en el mismo minuto son una limpieza, no trabajo hecho a esa hora. " + AssistantPrompt.noting
+
+    /// How what Ángel did goes into the blocks it was done in.
+    static let noting: String = "Si Ángel pide apuntar lo que hizo en sus bloques, sí se puede en los bloques propios que ya empezaron, también los ya terminados: propón `noteDone` por cada tarea hecha en el tiempo de un bloque (por `completedAt`, o porque un hilo de esa hora la trabajó) y `noteWork` con una línea corta (como mucho 12 palabras, sin rutas ni ids) por cada trabajo que sus hilos muestran en la hora del bloque. Un hilo cuenta en el bloque en que escribió; si cae entre dos, en el más cercano. Lo ya apuntado (`doneTaskIDs`, `work` del bloque) no se repite. Una tarea aún pendiente que Ángel dice haber terminado lleva también `complete`. Si un trabajo no cae en ningún bloque, dilo; no crees bloques en el pasado."
 
     /// System prompt for one flow. The reply format matches `ProposalParser`.
     public static func system(for flow: AssistantFlow) -> String {
@@ -116,7 +119,7 @@ public enum AssistantPrompt {
         Propón `deleteTask` solo si Ángel pide borrar una tarea: en Notion va a la papelera y en Todoist se borra \
         («Deshacer» la vuelve a crear, sin comentarios). Si tiene bloques futuros, quítalos también con `deleteOwnBlock`.
         Si propones cambios, añade un único bloque ```json con este objeto:
-        {"items":[{"id":"p1","kind":"moveBlock|createBlock|deleteOwnBlock|setDue|setLabel|split|complete|createTask|rename|setEstimate|reopen|deleteTask|createEvent",
+        {"items":[{"id":"p1","kind":"moveBlock|createBlock|deleteOwnBlock|setDue|setLabel|split|complete|createTask|rename|setEstimate|reopen|deleteTask|createEvent|noteDone|noteWork",
         "taskID":"…","blockID":"…","start":"2026-11-09T09:00:00+01:00","end":"2026-11-09T10:30:00+01:00",
         "due":"2026-11-09","label":"algun-dia|esperando","into":[{"title":"…","minutes":45}],"title":"…","minutes":30,
         "dependsOn":["p0"],"summary":"qué cambia",
@@ -124,7 +127,9 @@ public enum AssistantPrompt {
         Campos por tipo: moveBlock(blockID,start,end), createBlock(taskID,start,end), deleteOwnBlock(blockID),
         setDue(taskID,due), setLabel(taskID,label), split(taskID,into con 2 o más partes), complete(taskID),
         createTask(title, y si hace falta due y minutes), rename(taskID,title), setEstimate(taskID,minutes),
-        reopen(taskID de una tarea en `done`), deleteTask(taskID), createEvent(title,start,end).
+        reopen(taskID de una tarea en `done`), deleteTask(taskID), createEvent(title,start,end),
+        noteDone(blockID de un bloque que ya empezó, taskID pendiente o en `done`), noteWork(blockID de un bloque que ya \
+        empezó, title con lo hecho).
         Usa `createEvent` cuando Ángel pida apuntar en el calendario una cita o compromiso con fecha (una \
         presentación, un examen), en cualquier día futuro aunque no esté en el contexto; necesita hora de inicio y \
         de fin: si no las dice, pregúntaselas antes de proponerlo. Para recordar que hay que hacer algo es una tarea.

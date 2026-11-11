@@ -28,6 +28,10 @@ func t3WorkReaderChecks(_ root: URL, _ check: (String, Bool) throws -> Void) thr
         message("m7", "sub", "user", "2026-11-10T11:30:00.000Z", "Revisión", by: nil),
         message("m8", "gone", "user", "2026-11-10T11:40:00.000Z", "Borrado"),
         message("m9", "t2", "user", "2026-11-09T11:00:00.000Z", "Fuera de rango"),
+        message("a1", "t1", "assistant", "2026-11-10T10:05:00.000Z", "**Hecho:** ![Vídeo v3](/Users/x/v3.mp4)\ninstalado", by: nil),
+        message("a2", "t1", "assistant", "2026-11-10T10:06:00.000Z", "  ", by: nil),
+        message("a3", "t1", "assistant", "2026-11-11T01:00:00.000Z", "Después del rango", by: nil),
+        message("a4", "sub", "assistant", "2026-11-10T11:31:00.000Z", "Del subagente", by: nil),
     ].joined(separator: "\n")
     let create = Process()
     create.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
@@ -46,6 +50,8 @@ func t3WorkReaderChecks(_ root: URL, _ check: (String, Bool) throws -> Void) thr
               threads[0].messages == ["Mira la franja de hoy", "(cita) ¿y esto? It's ok"])
     try check("T3 thread spans from Ángel's first to his last message (commands count as activity)",
               threads[0].first == iso.date(from: "2026-11-10T09:00:00Z") && threads[0].last == iso.date(from: "2026-11-10T10:00:00Z"))
+    try check("T3 thread carries the agent's last non-empty answer before the end, as one line without Markdown paths",
+              threads[0].result == "Hecho: Vídeo v3 instalado" && threads[1].result == nil)
     let empty = reader.threads(from: iso.date(from: "2026-11-12T00:00:00Z")!, to: iso.date(from: "2026-11-13T00:00:00Z")!)
     try check("A day without T3 messages is empty, not an error", empty == .success([]))
     let missing = T3WorkReader(database: root.appendingPathComponent("none.sqlite")).threads(from: .distantPast, to: .distantFuture)

@@ -2,14 +2,15 @@ import Foundation
 import AssistantDomain
 
 /// What Ángel wrote in T3 Code, read-only from T3's local database (`~/.t3/userdata/statev2.sqlite`): for each
-/// conversation he wrote in, its title, its project, when he wrote and his own messages. Agents' messages, subagent
-/// threads, slash commands and deleted threads are left out. It never writes to T3 and never copies the database
+/// conversation he wrote in, its title, its project, when he wrote, his own messages and the start of the agent's last
+/// answer up to the end of the range (what came out of it). Other agent messages, subagent threads, slash commands and
+/// deleted threads are left out. It never writes to T3 and never copies the database
 /// (it is several GB); `sqlite3 -readonly` reads it while T3 keeps writing.
 struct T3WorkReader: Sendable {
     let database: URL
     let timeout: TimeInterval
     /// At most this many of Ángel's messages per read, the latest kept.
-    static let rowLimit = 600, textLimit = 400
+    static let rowLimit = 600, textLimit = 400, resultLimit = 500
 
     init(database: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3/userdata/statev2.sqlite"),
          timeout: TimeInterval = 8) {
@@ -45,32 +46,51 @@ struct T3WorkReader: Sendable {
         return .success(Self.group(rows))
     }
 
-    /// Ángel's messages in [start, end), oldest first, as `thread`, `title`, `project`, `at`, `text`.
+    /// Ángel's messages in [start, end), oldest first, as `thread`, `title`, `project`, `at`, `text` (`kind` «user»),
+    /// then for each of those threads the agent's last non-empty answer before `end` (`kind` «result»).
     static func query(from start: Date, to end: Date) -> String {
         let format = ISO8601DateFormatter()
         format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         format.timeZone = TimeZone(identifier: "UTC")
         // Literals only from our own formatted dates: no outside text reaches the SQL.
+        let from = format.string(from: start), until = format.string(from: end)
         return """
+        WITH mine AS (
+          SELECT * FROM (
+            SELECT m.thread_id AS thread, t.title AS title, COALESCE(p.title, '') AS project, m.created_at AS at,
+                   substr(json_extract(m.payload_json, '$.text'), 1, \(textLimit)) AS text
+            FROM orchestration_v2_projection_messages m
+            JOIN orchestration_v2_projection_threads t ON t.thread_id = m.thread_id
+            LEFT JOIN projection_projects p ON p.project_id = t.project_id
+            WHERE m.role = 'user' AND COALESCE(json_extract(m.payload_json, '$.createdBy'), 'user') = 'user'
+              AND t.deleted_at IS NULL
+              AND COALESCE(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') <> 'subagent'
+              AND m.created_at >= '\(from)' AND m.created_at < '\(until)'
+            ORDER BY m.created_at DESC LIMIT \(rowLimit)
+          ) ORDER BY at ASC
+        )
         SELECT * FROM (
-          SELECT m.thread_id AS thread, t.title AS title, COALESCE(p.title, '') AS project, m.created_at AS at,
-                 substr(json_extract(m.payload_json, '$.text'), 1, \(textLimit)) AS text
-          FROM orchestration_v2_projection_messages m
-          JOIN orchestration_v2_projection_threads t ON t.thread_id = m.thread_id
-          LEFT JOIN projection_projects p ON p.project_id = t.project_id
-          WHERE m.role = 'user' AND COALESCE(json_extract(m.payload_json, '$.createdBy'), 'user') = 'user'
-            AND t.deleted_at IS NULL
-            AND COALESCE(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') <> 'subagent'
-            AND m.created_at >= '\(format.string(from: start))' AND m.created_at < '\(format.string(from: end))'
-          ORDER BY m.created_at DESC LIMIT \(rowLimit)
+        SELECT 'user' AS kind, thread, title, project, at, text FROM mine
+        UNION ALL
+        SELECT 'result' AS kind, a.thread_id, '', '', a.created_at, substr(json_extract(a.payload_json, '$.text'), 1, \(resultLimit))
+        FROM orchestration_v2_projection_messages a
+        WHERE a.role = 'assistant' AND a.thread_id IN (SELECT DISTINCT thread FROM mine)
+          AND a.created_at = (SELECT max(b.created_at) FROM orchestration_v2_projection_messages b
+                              WHERE b.thread_id = a.thread_id AND b.role = 'assistant' AND b.created_at < '\(until)'
+                                AND length(trim(COALESCE(json_extract(b.payload_json, '$.text'), ''))) > 0)
         ) ORDER BY at ASC;
         """
     }
 
     static func group(_ rows: [[String: Any]]) -> [AssistantThread] {
-        var order: [String] = [], threads: [String: AssistantThread] = [:]
+        var order: [String] = [], threads: [String: AssistantThread] = [:], results: [String: String] = [:]
         for row in rows {
             guard let id = row["thread"] as? String, let stamp = row["at"] as? String, let at = OriginTime.instant(stamp) else { continue }
+            if row["kind"] as? String == "result" {
+                let text = line(row["text"] as? String ?? "")
+                if !text.isEmpty { results[id] = text }
+                continue
+            }
             let text = clean(row["text"] as? String ?? "")
             if var thread = threads[id] {
                 thread.last = max(thread.last, at)
@@ -82,13 +102,20 @@ struct T3WorkReader: Sendable {
                                               first: at, last: at, messages: text.isEmpty ? [] : [text])
             }
         }
-        return order.compactMap { threads[$0] }
+        return order.compactMap { id in threads[id].map { var thread = $0; thread.result = results[id]; return thread } }
     }
 
     /// One line; a slash command («/compact») says nothing about the work and a quote link becomes «(cita)».
     static func clean(_ text: String) -> String {
-        let line = text.replacingOccurrences(of: #"\[[^\]]*\]\(t3-[a-z]+://[^)]*\)"#, with: "(cita)", options: .regularExpression)
+        let value = line(text)
+        return value.hasPrefix("/") ? "" : value
+    }
+
+    /// One line, a quote link as «(cita)» and a Markdown image or link as its words (paths say nothing of the work).
+    static func line(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\[[^\]]*\]\(t3-[a-z]+://[^)]*\)"#, with: "(cita)", options: .regularExpression)
+            .replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: "**", with: "")
             .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
-        return line.hasPrefix("/") ? "" : line
     }
 }
