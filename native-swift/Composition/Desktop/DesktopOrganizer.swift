@@ -166,8 +166,10 @@ struct OrganizerState: Codable, Equatable {
         render()
         await refresh()
         timer = Timer.scheduledTimer(withTimeInterval: services.refreshInterval, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.refresh() }
+            Task { @MainActor in await self?.refreshOnSchedule() }
         }
+        // The system may group it with other wake-ups: nothing here needs the exact second.
+        timer?.tolerance = services.refreshInterval / 10
         closeTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.advanceCloseDay() }
         }
@@ -198,9 +200,23 @@ struct OrganizerState: Codable, Equatable {
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
     }
 
+    /// Scheduled refreshes skipped since the last one that ran.
+    private(set) var skippedRefreshes = 0
+    static let restingTicks = 5
+    /// With the window out of sight and no session running nobody is looking at this data: it is read one tick
+    /// in five. Coming back to the app refreshes at once, and so does whoever reads without the window (MCP).
+    func refreshOnSchedule() async {
+        if shell?.windowVisible != true, watchedSession == nil, skippedRefreshes < Self.restingTicks - 1 {
+            skippedRefreshes += 1; return
+        }
+        await refresh()
+    }
+    func refreshIfResting() async { if skippedRefreshes > 0 { await refresh() } }
+
     /// Tasks from every origin, then usage of the visible range. Never blocks the main thread.
     func refresh() async {
         guard !refreshing else { return }
+        skippedRefreshes = 0
         refreshing = true; render()
         await tasks.refresh(now: now())
         await readUsage()
@@ -247,7 +263,9 @@ struct OrganizerState: Codable, Equatable {
         }
         switch query.status {
         case "ready":
-            googleCache = googleCache.filter { !inRange($0) } + events; googleUpdated = query.updatedAt
+            // What Google just gave replaces every copy kept of it, also one kept under the hours it had before.
+            let fresh = Set(events.map(\.occurrenceKey))
+            googleCache = googleCache.filter { !inRange($0) && !fresh.contains($0.occurrenceKey) } + events; googleUpdated = query.updatedAt
         case "signin":
             events = googleCache.filter(inRange); stale = true
         case "loading":
@@ -621,8 +639,7 @@ struct OrganizerState: Codable, Equatable {
         let records = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
         var undo: [() -> Void] = []
         for record in records {
-            guard let raw = record.calendarSync?.values["plannedEvent"], let data = try? JSONEncoder().encode(raw),
-                  let plan = try? JSONDecoder().decode(CalendarEvent.self, from: data),
+            guard let plan = PlannedEvents.event(record),
                   // Same match as the drawing (OrganizerPlan.sessions): the plan's calendar key may differ from Google's.
                   plan.planKey == event.planKey || plan.eventID == event.eventID else { continue }
             var moved = plan; moved.start = fields.start; moved.end = fields.end

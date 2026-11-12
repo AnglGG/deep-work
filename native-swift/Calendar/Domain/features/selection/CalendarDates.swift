@@ -36,10 +36,10 @@ public enum CalendarDates {
 
 private enum CalendarDateParser {
     static let lock = NSLock()
-    static let parsed: NSCache<NSString, NSDate> = {
-        let value = NSCache<NSString, NSDate>(); value.countLimit = 512
-        return value
-    }()
+    /// Every stamp already parsed, canonical ones included: a render reads the same event dates many times, and
+    /// parsing one costs far more than finding it here. Bounded: it starts again once it holds `limit` stamps.
+    nonisolated(unsafe) static var parsed: [String: Date] = [:]
+    static let limit = 4096
     static let fractional: ISO8601DateFormatter = {
         let value = ISO8601DateFormatter()
         value.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -66,12 +66,12 @@ private enum CalendarDateParser {
         return Date(timeIntervalSince1970: (date.timeIntervalSince1970 * 1000).rounded() / 1000)
     }
     static func parse(_ text: String) -> Date? {
-        if let date = canonical(text) { return date }
         // Keep formatter setup out of repeated layout/preparation reads, without sharing mutable options.
         lock.lock(); defer { lock.unlock() }
-        if let date = parsed.object(forKey: text as NSString) { return date as Date }
-        guard let date = fractional.date(from: text) ?? whole.date(from: text) else { return nil }
-        parsed.setObject(date as NSDate, forKey: text as NSString)
+        if let date = parsed[text] { return date }
+        guard let date = canonical(text) ?? fractional.date(from: text) ?? whole.date(from: text) else { return nil }
+        if parsed.count >= limit { parsed.removeAll(keepingCapacity: true) }
+        parsed[text] = date
         return date
     }
 }
