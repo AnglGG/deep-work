@@ -33,6 +33,10 @@ public protocol CalendarService: AnyObject {
     var signsIn: Bool { get }
     /// Saved events are on screen while Google is read again (launch): «Sincronizando…».
     var refreshing: Bool { get }
+    /// The service sends `saveInBackground` without holding its caller (Google). Others keep the synchronous `save`.
+    var savesInBackground: Bool { get }
+    /// Same write as `save`, answered later: `completion` runs on the main queue, never inside this call's wait.
+    func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void)
 }
 /// «Solo este / Este y los siguientes / Todos».
 public enum CalendarScope: String, Sendable, CaseIterable { case this, following, all }
@@ -46,6 +50,10 @@ extension CalendarService {
     public var editsOccurrences: Bool { false }
     public var signsIn: Bool { false }
     public var refreshing: Bool { false }
+    public var savesInBackground: Bool { false }
+    public func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
+        completion(Result { try save(fields, replacing: expected) })
+    }
 }
 // B3 connects this to Sessions' transactional history commands. No Calendar time owner.
 public protocol CalendarSegmentEditing: AnyObject {

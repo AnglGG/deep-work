@@ -12,6 +12,9 @@ public protocol CalendarBackend: AnyObject {
     var editsOccurrences: Bool { get }
     /// A read is being revalidated in the background while saved events are shown («Sincronizando…»).
     var refreshing: Bool { get }
+    /// `saveInBackground` answers later (Google); otherwise it is `save` called at once.
+    var savesInBackground: Bool { get }
+    func saveInBackground(_ value: CalendarEvent, replacing: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void)
 }
 extension CalendarBackend {
     public func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
@@ -22,4 +25,8 @@ extension CalendarBackend {
     }
     public var editsOccurrences: Bool { false }
     public var refreshing: Bool { false }
+    public var savesInBackground: Bool { false }
+    public func saveInBackground(_ value: CalendarEvent, replacing: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
+        completion(Result { try save(value, replacing: replacing) })
+    }
 }

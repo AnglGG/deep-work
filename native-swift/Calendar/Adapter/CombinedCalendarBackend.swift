@@ -63,6 +63,13 @@ final class CombinedCalendarBackend: CalendarBackend {
     }
     func delete(_ value: CalendarEvent) throws { try google.delete(try remote(value)) }
     var editsOccurrences: Bool { true }
+    var savesInBackground: Bool { google.savesInBackground }
+    func saveInBackground(_ value: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
+        do {
+            let target = try remote(value), previous = try expected.map(remote)
+            google.saveInBackground(target, replacing: previous) { [self] result in completion(result.map(shown)) }
+        } catch { DispatchQueue.main.async { completion(.failure(error)) } }
+    }
     var refreshing: Bool { google.refreshing }
     func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
         shown(try google.saveSeries(try remote(fields), occurrence: try remote(occurrence), scope: scope))
