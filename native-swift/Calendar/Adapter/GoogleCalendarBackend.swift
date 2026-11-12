@@ -264,6 +264,29 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// A single event given a rule becomes a series; one occurrence keeps its series' rule. Another calendar
     /// moves the event there (Google `move`) after the conditional patch; a lone occurrence cannot move.
     func save(_ value: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+        let plan = try planSave(value, replacing: expected)
+        return try finishSave(plan, send(plan))
+    }
+    /// A save in three steps: planned and finished on the main thread (they read and change the cached windows, versions and
+    /// pending ids), sent anywhere. `save` runs the three in a row; `saveInBackground` sends on `writes`, one request at a time.
+    struct SavePlan {
+        let value: CalendarEvent, expected: CalendarEvent?, startsSeries: Bool, moves: Bool
+        let body: [String: Any], query: [String: String?], etag: String?, insertKey: String?
+    }
+    struct SaveAnswer { var patched: [String: Any]?, json: [String: Any]?, failure: Error? }
+    let writes = DispatchQueue(label: "deepwork.google.writes", qos: .userInitiated)
+    var savesInBackground: Bool { loadsInBackground }
+    func saveInBackground(_ value: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
+        let plan: SavePlan
+        do { plan = try planSave(value, replacing: expected) } catch {
+            DispatchQueue.main.async { completion(.failure(error)) }; return
+        }
+        writes.async {
+            let answer = self.send(plan)
+            DispatchQueue.main.async { completion(Result { try self.finishSave(plan, answer) }) }
+        }
+    }
+    func planSave(_ value: CalendarEvent, replacing expected: CalendarEvent?) throws -> SavePlan {
         let startsSeries = expected?.recurrent != true && !value.recurrence.isEmpty
         let moves = expected.map { $0.calendarID != value.calendarID } ?? false
         if moves, expected?.recurrent == true {
@@ -271,30 +294,49 @@ final class GoogleCalendarBackend: CalendarBackend {
         }
         var body = self.body(value, replacing: expected, rule: startsSeries ? value.recurrence : nil)
         let query = self.query(value, replacing: expected)
-        var json: [String: Any]
-        if let expected {
-            json = try write("PATCH", "/calendars/\(escape(expected.calendarID))/events/\(escape(expected.eventID))", body, etag: etags[expected.eventID], query: query)
-            if startsSeries { windows[expected.calendarID] = nil }
-            if moves {
-                do { json = try move(expected.eventID, from: expected.calendarID, to: value.calendarID) } catch {
-                    if let patched = snapshot(json, calendarID: expected.calendarID) { store(patched, etag: json["etag"] as? String) }
-                    throw error
-                }
-                windows[expected.calendarID]?.events.removeAll { $0.eventID == expected.eventID }
-                if startsSeries { windows[value.calendarID] = nil }
-            }
-        } else {
+        guard let expected else {
             let key = [value.calendarID, value.url.isEmpty ? value.title + "|" + value.start + "|" + value.end : value.url].joined(separator: "|")
             let id = pendingInserts[key] ?? makeID(); pendingInserts[key] = id
             body["id"] = id
             body["reminders"] = Self.reminders(value.reminderMinutes)
-            do { json = try create(calendarID: value.calendarID, body: body, query: query) } catch {
-                if case CalendarFailure.unavailable = error {} else { pendingInserts[key] = nil }
-                throw error
+            return SavePlan(value: value, expected: nil, startsSeries: startsSeries, moves: moves, body: body, query: query, etag: nil, insertKey: key)
+        }
+        return SavePlan(value: value, expected: expected, startsSeries: startsSeries, moves: moves, body: body, query: query, etag: etags[expected.eventID], insertKey: nil)
+    }
+    /// Requests only: touches no cached state, so it may run off the main thread.
+    func send(_ plan: SavePlan) -> SaveAnswer {
+        var answer = SaveAnswer()
+        if let expected = plan.expected {
+            do {
+                let json = try write("PATCH", "/calendars/\(escape(expected.calendarID))/events/\(escape(expected.eventID))", plan.body, etag: plan.etag, query: plan.query)
+                answer.patched = json; answer.json = json
+                if plan.moves { answer.json = try move(expected.eventID, from: expected.calendarID, to: plan.value.calendarID) }
+            } catch { answer.json = nil; answer.failure = error }
+        } else {
+            do { answer.json = try create(calendarID: plan.value.calendarID, body: plan.body, query: plan.query) } catch { answer.failure = error }
+        }
+        return answer
+    }
+    func finishSave(_ plan: SavePlan, _ answer: SaveAnswer) throws -> CalendarEvent {
+        let value = plan.value
+        if let expected = plan.expected {
+            if answer.patched != nil, plan.startsSeries { windows[expected.calendarID] = nil }
+            if let failure = answer.failure {
+                if let patched = answer.patched, let event = snapshot(patched, calendarID: expected.calendarID) { store(event, etag: patched["etag"] as? String) }
+                throw failure
+            }
+            if plan.moves {
+                windows[expected.calendarID]?.events.removeAll { $0.eventID == expected.eventID }
+                if plan.startsSeries { windows[value.calendarID] = nil }
+            }
+        } else if let key = plan.insertKey {
+            if let failure = answer.failure {
+                if case CalendarFailure.unavailable = failure {} else { pendingInserts[key] = nil }
+                throw failure
             }
             pendingInserts[key] = nil
         }
-        guard var event = snapshot(json, calendarID: value.calendarID) else {
+        guard let json = answer.json, var event = snapshot(json, calendarID: value.calendarID) else {
             throw CalendarFailure.unavailable("Google devolvió un evento no válido.")
         }
         if event.recurrence.isEmpty, let rules = seriesRules[event.seriesID] { event.recurrence = rules }

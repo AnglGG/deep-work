@@ -56,6 +56,9 @@ extension ShellHostView {
         undoButton.frame = NSRect(x: notice.frame.maxX + 12, y: toast.frame.minY + 6, width: actionWidth, height: 24)
         undoButton.needsDisplay = true
     }
+    // One screen covers the whole host: its backdrop is the layer's colour, not a bitmap the size of the window.
+    public override var wantsUpdateLayer: Bool { singleScreen }
+    public override func updateLayer() { layer?.backgroundColor = NSColor.white.cgColor }
     public override func draw(_ dirtyRect: NSRect) {
         if singleScreen { NSColor.white.setFill(); bounds.fill(); return }
         ShellBackdrop.draw(bounds, dark: dark)

@@ -47,7 +47,7 @@ enum SessionEffectJournal {
         for record in records(after) {
             guard let id = record["id"] as? String else { continue }
             if let previous = old[id] {
-                if NSDictionary(dictionary: previous).isEqual(to: record) { continue }
+                if SessionJSON.same(previous, record) { continue }
                 if try signature(previous) == signature(record) { continue }
             }
             pending.removeAll { $0.id == id }

@@ -214,6 +214,9 @@ public final class PlannerView: NSView {
         layoutOverlays()
         if let card, let id = grid.selectedID, let item = grid.itemViews[id] { place(card, beside: item) }
     }
+    // A flat colour is the layer's own: no bitmap the size of the planner is kept for it.
+    public override var wantsUpdateLayer: Bool { true }
+    public override func updateLayer() { layer?.backgroundColor = Theme.cgColor(palette.background, for: effectiveAppearance) }
     public override func draw(_ dirtyRect: NSRect) { palette.background.setFill(); bounds.fill() }
 
     // MARK: BloquePopover, the repeat dialog and the undo toast
@@ -476,9 +479,20 @@ final class PlannerLegend: NSView {
 }
 
 enum PlannerDates {
+    private struct FormatterKey: Hashable { let format: String, calendar: Calendar }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var formatters: [FormatterKey: DateFormatter] = [:]
+    /// One formatter per format and calendar: every render titles each visible day, and building a formatter costs
+    /// far more than using it. Callers only format with it.
     static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {
+        lock.lock(); defer { lock.unlock() }
+        let key = FormatterKey(format: format, calendar: calendar)
+        if let known = formatters[key] { return known }
         let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es_ES"); formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone; formatter.dateFormat = format; return formatter
+        formatter.timeZone = calendar.timeZone; formatter.dateFormat = format
+        if formatters.count >= 32 { formatters.removeAll() }
+        formatters[key] = formatter
+        return formatter
     }
     /// «lun 9».
     static func dayTitle(_ day: Date, calendar: Calendar) -> String {

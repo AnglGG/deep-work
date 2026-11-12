@@ -23,7 +23,7 @@ extension CalendarController: CalendarSessionSync {
                         }
                         if item.fields["calendarConflict"] != nil { continue }
                         if item.fields["calendarAccepted"] == .bool(true), item.fields["calendarPending"] != .bool(true) { continue }
-                        try saveLedgerItem(&item)
+                        try startLedgerSave(&item)
                     } catch { failures.append(error) }
                 }
                 if record.segments?.isEmpty == false {
@@ -34,10 +34,17 @@ extension CalendarController: CalendarSessionSync {
             syncError = ""; onChange(.synchronized)
         } catch { syncError = error.localizedDescription; throw error }
     }
-    func saveLedgerItem(_ item: inout CalendarLedgerItem) throws {
+    enum LedgerWrite {
+        case skip
+        /// Calendar already holds the desired content: only the ledger catches up.
+        case adopt(CalendarEvent, separate: Bool)
+        case send(CalendarEvent, replacing: CalendarEvent?, separate: Bool)
+    }
+    /// `asked`: what the ledger wanted when the write left, to tell afterwards whether it moved on (the sent event may differ: planned blocks).
+    struct SentWrite { let key: String, sessionID: String, index: Int?, separate: Bool, asked: CalendarEvent }
+    /// Everything before the service effect: target and attempted fingerprint are persisted for crash recovery.
+    func prepareLedgerWrite(_ item: inout CalendarLedgerItem) throws -> LedgerWrite {
         var desired = desiredEvent(item)
-        // Persist target and attempted fingerprint before the service effect for crash recovery.
-        do {
         let current = try findLedgerEvent(item, desired: desired)
         if let plan = plannedEvent(item) {
             guard let current else { throw CalendarFailure.conflict("El evento previsto ya no existe; no se creará un duplicado.") }
@@ -46,26 +53,99 @@ extension CalendarController: CalendarSessionSync {
             else {
                 item.fields["calendarEvent"] = .object(["separate": .string("true")])
                 item.fields["calendarTarget"] = .string(settings.destination)
-                try saveLedgerItem(&item); return
+                return try prepareLedgerWrite(&item)
             }
         }
-        if let current, sameContent(current, desired) && item.fields["calendarPending"] != .bool(true) { return }
-            if let current { try validateLedger(current, item: item, desired: desired) }
-            item.fields["calendarTarget"] = .string(desired.calendarID)
-            item.fields["calendarPending"] = .bool(true)
-            let attempt = try calendarValue(desired)
-            item.fields["calendarAttempt"] = attempt; try writeMetadata(item, fields: item.fields)
-            let saved: CalendarEvent
-            if let current, sameContent(current, desired) { saved = current }
-            else { saved = try service.save(desired, replacing: current) }
-            item.fields["calendarEvent"] = reference(saved, separate: plannedEvent(item) == nil)
-            item.fields["calendarPending"] = .bool(false); item.fields.removeValue(forKey: "calendarAttempt")
-            item.fields.removeValue(forKey: "calendarRestore"); try writeMetadata(item, fields: item.fields)
-        } catch let error as CalendarFailure {
-            if case .conflict = error {
-                item.fields["calendarConflict"] = .string(error.localizedDescription); try writeMetadata(item, fields: item.fields)
+        if let current, sameContent(current, desired) && item.fields["calendarPending"] != .bool(true) { return .skip }
+        if let current { try validateLedger(current, item: item, desired: desired) }
+        item.fields["calendarTarget"] = .string(desired.calendarID)
+        item.fields["calendarPending"] = .bool(true)
+        let attempt = try calendarValue(desired)
+        item.fields["calendarAttempt"] = attempt; try writeMetadata(item, fields: item.fields)
+        let separate = plannedEvent(item) == nil
+        if let current, sameContent(current, desired) { return .adopt(current, separate: separate) }
+        return .send(desired, replacing: current, separate: separate)
+    }
+    func finishLedgerWrite(_ item: inout CalendarLedgerItem, saved: CalendarEvent, separate: Bool) throws {
+        item.fields["calendarEvent"] = reference(saved, separate: separate)
+        item.fields["calendarPending"] = .bool(false); item.fields.removeValue(forKey: "calendarAttempt")
+        item.fields.removeValue(forKey: "calendarRestore"); try writeMetadata(item, fields: item.fields)
+    }
+    func markConflict(_ item: CalendarLedgerItem, _ error: CalendarFailure) throws {
+        guard case .conflict = error else { return }
+        var item = item
+        item.fields["calendarConflict"] = .string(error.localizedDescription); try writeMetadata(item, fields: item.fields)
+    }
+    func saveLedgerItem(_ item: inout CalendarLedgerItem) throws {
+        do {
+            switch try prepareLedgerWrite(&item) {
+            case .skip: return
+            case .adopt(let current, let separate): try finishLedgerWrite(&item, saved: current, separate: separate)
+            case .send(let desired, let current, let separate):
+                try finishLedgerWrite(&item, saved: try service.save(desired, replacing: current), separate: separate)
             }
-            throw error
+        } catch let error as CalendarFailure { try markConflict(item, error); throw error }
+    }
+    /// A pass over a pending item. With a background service the write is persisted as pending and sent without waiting;
+    /// its answer finishes the ledger in `completeBackgroundWrite`.
+    func startLedgerSave(_ item: inout CalendarLedgerItem) throws {
+        guard service.savesInBackground else { try saveLedgerItem(&item); return }
+        guard !inFlight.contains(item.key) else { resyncAfterFlight.insert(item.key); return }
+        do {
+            switch try prepareLedgerWrite(&item) {
+            case .skip: return
+            case .adopt(let current, let separate): try finishLedgerWrite(&item, saved: current, separate: separate)
+            case .send(let desired, let current, let separate):
+                let sent = SentWrite(key: item.key, sessionID: item.record.id, index: item.index, separate: separate, asked: desiredEvent(item))
+                inFlight.insert(sent.key)
+                service.saveInBackground(desired, replacing: current) { [weak self] result in self?.completeBackgroundWrite(sent, result) }
+            }
+        } catch let error as CalendarFailure { try markConflict(item, error); throw error }
+    }
+    /// Main queue. The ledger is read again: the session may have moved on (pause, finish, edit) or vanished while Google answered.
+    func completeBackgroundWrite(_ sent: SentWrite, _ result: Result<CalendarEvent, Error>) {
+        inFlight.remove(sent.key)
+        var failure: Error?, again = resyncAfterFlight.remove(sent.key) != nil
+        do {
+            let record = reading.records().first(where: { $0.id == sent.sessionID })
+                ?? reading.snapshot().active.flatMap { $0.id == sent.sessionID ? $0 : nil }
+            let fresh = record.flatMap { ledgerItems($0).first(where: { $0.index == sent.index }) }
+            switch result {
+            case .success(let saved):
+                try handOverToQueuedDeletions(saved, sent)
+                if var item = fresh {
+                    // Pending until the ledger asks for nothing more than what was sent.
+                    let moved = !sameContent(sent.asked, desiredEvent(item))
+                    item.fields["calendarEvent"] = reference(saved, separate: sent.separate)
+                    item.fields.removeValue(forKey: "calendarAttempt")
+                    if moved { again = true } else { item.fields["calendarPending"] = .bool(false); item.fields.removeValue(forKey: "calendarRestore") }
+                    try writeMetadata(item, fields: item.fields); try updateRecordPending(sent.sessionID)
+                }
+            case .failure(let error):
+                failure = error
+                if let error = error as? CalendarFailure, let item = fresh { try markConflict(item, error) }
+            }
+        } catch { failure = failure ?? error }
+        if let failure { syncError = failure.localizedDescription; onFailure(failure) } else { syncError = "" }
+        onChange(.synchronized)
+        guard failure == nil, again else { return }
+        if let requestSynchronization { requestSynchronization() } else { do { try synchronize() } catch { onFailure(error) } }
+    }
+    /// A deletion queued while the create was in flight cannot know the event it made (the session may even have moved
+    /// to other times): it receives the reference, as a settled item would hold it.
+    func handOverToQueuedDeletions(_ saved: CalendarEvent, _ sent: SentWrite) throws {
+        // Only entries that hold this segment: an older snapshot without it must not take another segment's event.
+        let queued = try deletions.loadDeletions().filter { entry in
+            guard entry.object["id"]?.string == sent.sessionID else { return false }
+            guard let index = sent.index else { return true }
+            if case .array(let segments) = entry.object["segments"] { return segments.indices.contains(index) }
+            return false
+        }
+        guard !queued.isEmpty else { return }
+        let value = try JSONDecoder().decode(StoredValue.self, from: JSONEncoder().encode(reference(saved, separate: sent.separate)))
+        for entry in queued {
+            try patchDeletion(recordID: sent.sessionID, operationID: entry.object["calendarOperationID"]?.string, index: sent.index,
+                              values: ["calendarEvent": value])
         }
     }
 }

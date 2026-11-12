@@ -36,6 +36,12 @@ extension DesktopApplication {
             self?.shell.sessionPresentationChanged()
         }
         runtime.onChange = { [weak self] in self?.refresh() }
+        // One session command publishes its change to the calendar and to the screens: the planner renders once,
+        // after all of it, instead of once per notice.
+        let changed = runtime.commands.changed
+        runtime.commands.changed = { [weak self] in
+            if let organizer = self?.organizer { organizer.coalescingRenders(changed) } else { changed() }
+        }
         runtime.onError = { [weak self] in self?.calendar.reportError($0) }
         runtime.commands.sound = { [weak self] intent in
             // No Música in the single-screen organizer: sessions never start or stop sound there.

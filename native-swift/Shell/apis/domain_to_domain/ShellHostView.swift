@@ -60,6 +60,7 @@ public final class ShellHostView: NSView {
         for view in [header, selection, more, music] as [NSView] + buttons { view.isHidden = singleScreen }
         if singleScreen { mini.isHidden = true }
         undoButton.plain = singleScreen
+        if !singleScreen { layer?.backgroundColor = nil }
         needsLayout = true; needsDisplay = true
     }
     func select(_ target: ShellDestination) {

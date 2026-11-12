@@ -1,5 +1,6 @@
 import AppKit
 import NativeApp
+import CalendarDomain
 import Sessions
 import SessionUI
 import HistoryUI
@@ -34,11 +35,7 @@ import Progress
         sessionContext = DesktopSessionContext(session: session, runtime: runtime)
         preparation = DesktopPreparation(calendar: runtime.calendar)
         calendar = CalendarScreen(controller: runtime.calendar, presentationNow: { Date(timeIntervalSince1970: clock.now / 1000) }, finishedPlanKeys: {
-            Set(runtime.sessions.records().filter { $0.phase == "finished" }.compactMap { record in
-                guard let raw = record.calendarSync?.values["plannedEvent"], let data = try? JSONEncoder().encode(raw),
-                      let event = try? JSONDecoder().decode(CalendarEvent.self, from: data) else { return nil }
-                return event.planKey
-            })
+            Set(runtime.sessions.records().filter { $0.phase == "finished" }.compactMap { PlannedEvents.event($0)?.planKey })
         }) { plan in
             try runtime.commands.startPrepared(runtime.calendar.preparedSession(plan.plannedEvent, fromSchedule: true, minutes: plan.minutes, until: plan.limitEvent, objective: plan.objective))
         }

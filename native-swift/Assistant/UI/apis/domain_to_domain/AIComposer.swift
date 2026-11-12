@@ -858,6 +858,9 @@ public final class AIComposer: NSView, NSTextFieldDelegate {
         }
     }
 
+    // A flat colour is the layer's own: no bitmap the size of the panel is kept for it.
+    public override var wantsUpdateLayer: Bool { true }
+    public override func updateLayer() { layer?.backgroundColor = Theme.cgColor(AssistantStyle.background, for: effectiveAppearance) }
     public override func draw(_ dirtyRect: NSRect) {
         AssistantStyle.background.setFill(); bounds.fill()
     }

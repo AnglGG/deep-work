@@ -431,6 +431,9 @@ enum OrganizerNotice: Equatable {
 /// The Claude panel's container: aside background, 420 px, a card like the column and the planner.
 final class OrganizerAside: NSView {
     override var isFlipped: Bool { true }
+    // A flat colour is the layer's own: no bitmap the size of the panel is kept for it.
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = Theme.cgColor(Theme.aside, for: effectiveAppearance) }
     override func draw(_ dirtyRect: NSRect) { Theme.aside.setFill(); bounds.fill() }
 }
 
@@ -722,6 +725,9 @@ final class OrganizerScreen: NSView {
     }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); styleCards() }
 
+    // In the window the canvas is the layer's colour (no bitmap the size of the window); offscreen renders draw.
+    override var wantsUpdateLayer: Bool { !drawsWindowButtons }
+    override func updateLayer() { layer?.backgroundColor = Theme.cgColor(Theme.canvas, for: effectiveAppearance) }
     override func draw(_ dirtyRect: NSRect) {
         Theme.canvas.setFill(); bounds.fill()
         if drawsWindowButtons {

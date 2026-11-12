@@ -2,7 +2,8 @@ import Foundation
 
 extension CalendarController {
     func updateRecordPending(_ id:String) throws {
-        guard let record=(reading.records()+(reading.snapshot().active.map{[$0]} ?? [])).first(where:{$0.id==id}),
+        // Asked once per record on every synchronization: looks it up without copying the whole history each time.
+        guard let record=reading.records().first(where:{$0.id==id}) ?? reading.snapshot().active.flatMap({$0.id==id ? $0 : nil}),
               record.segments?.isEmpty == false else {return}
         let items=ledgerItems(record)
         var fields=record.calendarSync?.values ?? [:]

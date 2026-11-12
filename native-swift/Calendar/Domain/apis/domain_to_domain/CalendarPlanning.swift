@@ -47,7 +47,7 @@ extension CalendarController {
         var finished = Set<String>(), open = Set<String>()
         let snapshot = reading.snapshot()
         for record in records.reversed() {
-            guard let raw = record.calendarSync?.values["plannedEvent"], let event = try? eventValue(raw) else { continue }
+            guard let event = PlannedEvents.event(record) else { continue }
             if elapsed[event.planKey] == nil && settings.plans[event.planKey]?.object["event"] == nil { events[event.planKey] = presentation(event) }
             elapsed[event.planKey, default: 0] += record.id == snapshot.active?.id ? snapshot.elapsedMs : record.elapsedMs
             if record.phase == "finished" { finished.insert(event.planKey) } else { open.insert(event.planKey) }
@@ -73,4 +73,20 @@ extension CalendarController {
 }
 func eventValue(_ value: CalendarValue) throws -> CalendarEvent {
     try JSONDecoder().decode(CalendarEvent.self, from: JSONEncoder().encode(value))
+}
+
+/// The block a session worked (`plannedEvent` in its calendar metadata). Every render and every session change
+/// asks for it on each record of the history: it is decoded once per stored value.
+public enum PlannedEvents {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var decoded: [String: (raw: CalendarValue, event: CalendarEvent?)] = [:]
+    public static func event(_ record: SessionRecord) -> CalendarEvent? {
+        guard let raw = record.calendarSync?.values["plannedEvent"] else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        if let known = decoded[record.id], known.raw == raw { return known.event }
+        let event = try? eventValue(raw)
+        if decoded.count >= 4096 { decoded.removeAll(keepingCapacity: true) }
+        decoded[record.id] = (raw, event)
+        return event
+    }
 }

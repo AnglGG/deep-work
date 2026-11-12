@@ -77,8 +77,7 @@ enum OrganizerPlan {
             guard end > start else { return nil }
             let worked = worked(record, start: start, end: end, now: now)
             var blockID: String?, plan: DateInterval?
-            if let raw = record.calendarSync?.values["plannedEvent"], let data = try? JSONEncoder().encode(raw),
-               let event = try? JSONDecoder().decode(CalendarEvent.self, from: data) {
+            if let event = PlannedEvents.event(record) {
                 blockID = blockIDs[event.planKey] ?? event.eventID
                 if let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > start { plan = DateInterval(start: start, end: end) }
             }

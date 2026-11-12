@@ -17,6 +17,14 @@ public final class CalendarController {
     public internal(set) var week = false
     public var beforeSynchronization: () throws -> Void = {}
     public var onChange: (CalendarChange) -> Void = { _ in }
+    /// A write sent in the background that Google refused or never answered; the item stays pending for the next pass.
+    public var onFailure: (Error) -> Void = { _ in }
+    /// Asks the owner of the synchronization passes for another one (an answer left work behind). Without an owner the controller runs it.
+    public var requestSynchronization: (() -> Void)?
+    /// Ledger keys whose write was sent and not answered yet: one request per item at a time, so its events stay in order.
+    var inFlight: Set<String> = []
+    /// Keys a pass skipped (an item or its deletion) because their write was in flight: their own answer asks for another pass.
+    var resyncAfterFlight: Set<String> = []
     var dismissed: Set<String> = [], detached: String?, lastPreparation: CalendarEvent?
     var previousObjective = "", preparedKey: String?, preparedTitle = ""
     var undoReceipt: CalendarUndo?, overlapUndo: CalendarUndo?, overlapExpiry: Date?
