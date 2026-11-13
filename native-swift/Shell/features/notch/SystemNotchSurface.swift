@@ -12,6 +12,7 @@ public final class SystemNotchSurface: ShellSoundSurface, ShellNoticeSurface {
     var spaceRecoveryNeeded: (NSPanel) -> Bool = { $0.isVisible && !$0.isOnActiveSpace }
     private var tokens: [NSObjectProtocol] = []
     var spaceObserver: NSObjectProtocol?
+    var captureObservers: [NSObjectProtocol] = []
     private var updateCount = 0, presentCount = 0
     var spaceMismatchCount = 0, spaceEpoch = 0, recoveryAttempted = false
     private var lastUpdate: Date?
@@ -31,6 +32,7 @@ public final class SystemNotchSurface: ShellSoundSurface, ShellNoticeSurface {
             })
         }
         observeSpaceChanges()
+        observeScreenCapture()
         attachNudge(nudge)
     }
     /// Replaces the nudge driver (tests inject a clock and frontmost app). Starts its coarse timer.
@@ -112,6 +114,7 @@ public final class SystemNotchSurface: ShellSoundSurface, ShellNoticeSurface {
     deinit {
         stop(); tokens.forEach { NotificationCenter.default.removeObserver($0) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+        captureObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
     }
 }
 public final class ShellDefaultsPreferences: ShellNotchPreferences {

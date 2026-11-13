@@ -17,6 +17,8 @@ public struct ShellNotchState {
     public var noticeOverSession = false
     /// False in the single-screen organizer: the open notch holds Pausar, Descanso and Terminar only (no sound row).
     public var soundControls = true
+    /// macOS screen recording is active: its stop button can sit beside the notch, so the wings step aside.
+    public var screenCapture = false
     public var presentation: ShellPresentation
     public init(notchWidth: Double = 0, notchHeight: Double = 32, presentation: ShellPresentation) {
         self.notchWidth = notchWidth; self.notchHeight = notchHeight; self.presentation = presentation
@@ -25,7 +27,7 @@ public struct ShellNotchState {
         (nudge || notice != nil) && presentation.phase == "ready"
             || notice != nil && noticeOverSession && ["running", "paused"].contains(presentation.phase)
     }
-    public var shown: Bool { enabled && (presentation.phase != "ready" || nudging) }
+    public var shown: Bool { enabled && !screenCapture && (presentation.phase != "ready" || nudging) }
     public var isOpen: Bool { expanded && presentation.phase != "finished" && presentation.phase != "ready" && !nudging }
     /// Each side of the physical notch holds one half of the nudge (question left, dismissal right).
     public static let nudgeWing: Double = 150

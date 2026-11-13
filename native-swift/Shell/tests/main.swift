@@ -27,6 +27,7 @@ do {
         try footerChecks(root, checks)
         try systemNotchMotionChecks(root, checks)
         try systemNotchSpaceRecoveryChecks(checks)
+        try systemNotchScreenCaptureChecks(checks)
         try notchMotionChecks(root, checks)
         try notchChecks(root, checks)
         try workNudgeChecks(root, checks)
