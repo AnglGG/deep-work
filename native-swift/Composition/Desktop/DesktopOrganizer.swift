@@ -301,6 +301,16 @@ struct OrganizerState: Codable, Equatable {
         try body()
     }
 
+    /// The day the planner showed as today in the last render.
+    private var shownToday: Date?
+    /// After midnight a planner that was showing today moves on to the new day; one moved elsewhere stays there.
+    func followToday(_ now: Date) {
+        let today = calendar.startOfDay(for: now)
+        // The range's end is the next day's midnight, so it does not count: a view of yesterday stays there.
+        if let shown = shownToday, shown != today, case let range = visibleRange(), shown >= range.start, shown < range.end { anchor = now }
+        shownToday = today
+    }
+
     /// The minute of the last full render: the planner, the column and the bar show minutes, never seconds.
     private var renderedMinute: Int?
     /// The shell's pulse (every second while the window is in front): a full render only when the minute changed.
@@ -314,7 +324,9 @@ struct OrganizerState: Codable, Equatable {
         if renderHeld > 0 { renderPending = true; return }
         // «+ Añadir tarea» shows only with somewhere to create (configuration can arrive after start).
         screen.column.createIn = services.createIn?.label
-        let now = now(), range = visibleRange()
+        let now = now()
+        followToday(now)
+        let range = visibleRange()
         renderedMinute = Self.minute(now)
         reading = read(range)
         // One attribution per render: the planner, the week figures and today's capacity share these items.
