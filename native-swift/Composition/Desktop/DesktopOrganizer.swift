@@ -608,6 +608,16 @@ struct OrganizerState: Codable, Equatable {
             guard let self else { return }
             do {
                 var replanned: (() -> Void)?
+                // One occurrence goes to Google in the background: the block stays where it was dropped and the
+                // window keeps answering; the notice (or the error, with the block back) comes with Google's answer.
+                if scope == .this, try runtime.calendar.updateInBackground(event, to: fields, done: { [weak self] error in
+                    guard let self else { return }
+                    if let error { replanned?(); shell?.notify(error.localizedDescription); render(); return }
+                    movedBlock(event, start: start, replanned: replanned)
+                }) {
+                    replanned = replanSessions(from: event, to: fields)
+                    render(); return
+                }
                 try coalescingRenders {
                     try self.runtime.calendar.update(event, to: fields, scope: scope)
                     // The dragged occurrence is the sessions', whatever the scope.
@@ -615,21 +625,26 @@ struct OrganizerState: Codable, Equatable {
                     self.render()
                 }
                 guard scope == .this else { shell?.notify("Serie movida en Google Calendar."); return }
-                let calendar = calendar, oldDay = CalendarDates.parse(event.start).map { calendar.startOfDay(for: $0) }
-                if let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let oldDay,
-                   oldDay != calendar.startOfDay(for: start), item.due?.date == RoutineDays.key(oldDay, calendar) {
-                    let due = TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time)
-                    Task { [self] in
-                        let unit = await self.tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: taskID)]))
-                        self.shell?.offerUndo("Bloque y tarea movidos.") { [weak self] in
-                            try self?.runtime.calendar.undo(); replanned?(); self?.render()
-                            if let unit { Task { _ = await self?.tasks.undo(unitID: unit.id) } }
-                        }
-                    }
-                } else {
-                    shell?.offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() }
-                }
+                movedBlock(event, start: start, replanned: replanned)
             } catch { shell?.notify(error.localizedDescription); render() }
+        }
+    }
+
+    /// After a block moved: a task's block taken to another day moves the task's day too; «Deshacer» undoes both.
+    func movedBlock(_ event: CalendarEvent, start: Date, replanned: (() -> Void)?) {
+        let calendar = calendar, oldDay = CalendarDates.parse(event.start).map { calendar.startOfDay(for: $0) }
+        if let taskID = OrganizerPlan.taskID(url: event.url), let item = tasks.item(id: taskID), let oldDay,
+           oldDay != calendar.startOfDay(for: start), item.due?.date == RoutineDays.key(oldDay, calendar) {
+            let due = TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time)
+            Task { [self] in
+                let unit = await self.tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: taskID)]))
+                self.shell?.offerUndo("Bloque y tarea movidos.") { [weak self] in
+                    try self?.runtime.calendar.undo(); replanned?(); self?.render()
+                    if let unit { Task { _ = await self?.tasks.undo(unitID: unit.id) } }
+                }
+            }
+        } else {
+            shell?.offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() }
         }
     }
 

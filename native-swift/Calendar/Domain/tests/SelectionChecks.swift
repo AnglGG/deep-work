@@ -18,6 +18,9 @@ func selectionChecks(_ checks:Checks)throws{
     try checks.rejects("Start revalidates current event"){_ = try calendar.prepareStart(event())}
     calendar.refreshUpcoming();calendar.detachDuration()
     try checks.check("Detached duration retains free timer",try calendar.prepareStart(service.events[0]).minutes==45)
+    let later=event("Bloque de otro día",offset:2*86400,minutes:45);service.events.append(later)
+    try checks.check("Block outside the schedule day still starts",try calendar.prepareStart(later,fromSchedule:true).minutes==45)
+    service.events.removeLast()
     calendar.dismissPreparation();try checks.check("Dismissed preparation stays hidden",calendar.preparedEvent==nil)
     try calendar.configure(enabled:true,visibleIDs:[]);calendar.refresh()
     try checks.check("Explicit empty selection reads nothing",calendar.schedule.events.isEmpty && calendar.settings.visibleIDs.isEmpty)

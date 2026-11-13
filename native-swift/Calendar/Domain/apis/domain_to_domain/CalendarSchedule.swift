@@ -78,6 +78,29 @@ extension CalendarController {
             throw error
         }
     }
+    /// `update` of one occurrence without waiting for the store (a dragged block): on return the event reads with
+    /// its new fields; `done` runs on the main thread when the store answers, with the undo ready or the error
+    /// (the old fields are back). False: the store writes only synchronously, so the caller uses `update`.
+    public func updateInBackground(_ expected: CalendarEvent, to fields: CalendarEvent,
+                                   done: @escaping (Error?) -> Void) throws -> Bool {
+        try validateOwned(expected); try validateFields(fields)
+        guard service.savesInBackground, !expected.recurrent || service.editsOccurrences else { return false }
+        if fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
+        service.saveInBackground(fields, replacing: expected) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let saved):
+                undoReceipt = CalendarUndo(before: expected, after: saved); conflict = nil; refreshSchedule(); done(nil)
+            case .failure(let error):
+                if case CalendarFailure.conflict = error {
+                    conflict = CalendarEditConflict(message: error.localizedDescription, expected: expected, fields: fields, deleting: false)
+                }
+                refreshSchedule(); done(error)
+            }
+        }
+        undoReceipt = nil; refreshSchedule()
+        return true
+    }
     /// The organizer's delete («Deshacer» recreates one occurrence or block; a series has no undo).
     public func remove(_ expected: CalendarEvent, scope: CalendarScope = .this) throws {
         try validateOwned(expected)

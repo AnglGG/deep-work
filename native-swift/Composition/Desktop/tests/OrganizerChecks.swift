@@ -5,6 +5,7 @@ import Foundation
     try organizerWindowChecks(root.appendingPathComponent("window"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
     try organizerBlockChecks(root.appendingPathComponent("blocks"), check)
+    try organizerDragChecks(root.appendingPathComponent("drag"), check)
     try organizerReconnectChecks(root.appendingPathComponent("reconnect"), check)
     try organizerAIChecks(root.appendingPathComponent("ai"), check)
     try organizerDayChecks(root.appendingPathComponent("day"), check)
