@@ -119,5 +119,67 @@ func googleBlockChecks(_ checks:Checks)throws{
     let reread=google.requests.count
     _ = try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["otro"])
     try checks.check("A series moved to a cached calendar is read again there",google.requests[reread...].contains{$0.httpMethod=="GET" && $0.url!.path.hasSuffix("/calendars/otro/events")})
+
+    // A dragged block: the window keeps answering while Google takes its time, and a refusal puts the block back.
+    let block=try service.save(CalendarEvent(calendarID:"cal",title:"Arrastrado",start:CalendarDates.text(start.addingTimeInterval(18000)),end:CalendarDates.text(start.addingTimeInterval(21600))),replacing:nil)
+    func later(_ event:CalendarEvent,_ seconds:Double)->CalendarEvent{
+        var value=event;value.start=CalendarDates.text(CalendarDates.parse(event.start)!.addingTimeInterval(seconds));value.end=CalendarDates.text(CalendarDates.parse(event.end)!.addingTimeInterval(seconds));return value
+    }
+    func shown()throws->CalendarEvent?{try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.eventID==block.eventID}}
+    func wait(_ condition:()->Bool){let limit=Date().addingTimeInterval(3);while !condition() && Date()<limit{RunLoop.main.run(until:Date().addingTimeInterval(0.005))}}
+    google.patchDelay=0.3
+    var answer:Result<CalendarEvent,Error>?
+    let dragged=later(block,3600),clock=Date()
+    service.saveInBackground(dragged,replacing:block){answer=$0}
+    let returned=Date().timeIntervalSince(clock)
+    try checks.check("A block's move returns before Google answers",returned<0.1 && answer==nil)
+    try checks.check("The moved block reads at its new hours at once",try shown()?.start==dragged.start)
+    wait{answer != nil}
+    let confirmed=try shown()
+    try checks.check("Google's answer arrives on the main thread with the saved block",(try? answer?.get())?.start==dragged.start
+        && (google.events[block.eventID]?["start"] as? [String:Any])?["dateTime"] as? String==dragged.start && confirmed?.start==dragged.start)
+    // Two quick moves go out in order, each with the etag the one before left.
+    answer=nil;var second:Result<CalendarEvent,Error>?
+    let twice=later(confirmed!,1800)
+    service.saveInBackground(twice,replacing:confirmed!){answer=$0}
+    let third=later(try shown()!,900)
+    service.saveInBackground(third,replacing:try shown()!){second=$0}
+    wait{answer != nil && second != nil}
+    try checks.check("Moves in a row reach Google in order",(try? second?.get()) != nil && (google.events[block.eventID]?["start"] as? [String:Any])?["dateTime"] as? String==third.start)
+    google.patchDelay=0;google.failPatches=1;answer=nil
+    let before=try shown()!,refused=later(before,3600)
+    service.saveInBackground(refused,replacing:before){answer=$0}
+    wait{answer != nil}
+    try checks.check("A refused move puts the block back and reports why",(try? answer?.get())==nil && (try shown())?.start==before.start)
+
+    // Two moves in a row, the second refused: the first answer keeps the newest place on screen, and the refusal
+    // goes back to what Google confirmed (the first move), not to a place Google never had.
+    google.patchDelay=0.2;answer=nil;second=nil
+    let base=try shown()!,firstMove=later(base,3600)
+    service.saveInBackground(firstMove,replacing:base){answer=$0}
+    let secondMove=later(try shown()!,1800)
+    service.saveInBackground(secondMove,replacing:try shown()!){second=$0}
+    wait{answer != nil}
+    try checks.check("The first answer keeps the second move on screen",(try shown())?.start==secondMove.start)
+    google.failPatches=1
+    wait{second != nil}
+    try checks.check("A refused second move goes back to the first, which Google confirmed",(try? second?.get())==nil
+        && (try shown())?.start==firstMove.start && (google.events[block.eventID]?["start"] as? [String:Any])?["dateTime"] as? String==firstMove.start)
+    google.patchDelay=0
+
+    // A change made elsewhere while a move is on its way is never overwritten, even when a poll brings its etag first.
+    let polled=makeGoogleCalendarService(store:credentials,transport:google,local:{nil},pollInterval:0.05)
+    _ = try polled.calendars()
+    func seen()throws->CalendarEvent?{try polled.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"]).first{$0.eventID==block.eventID}}
+    let original=try seen()!
+    google.patchDelay=0.3;answer=nil;second=nil
+    polled.saveInBackground(later(original,600),replacing:original){answer=$0}
+    polled.saveInBackground(later(try seen()!,600),replacing:try seen()!){second=$0}
+    var external=google.events[block.eventID]!;external["summary"]="Cambiado en el móvil";google.store(block.eventID,external)
+    wait{answer != nil && second != nil}
+    google.patchDelay=0
+    wait{(try? seen())??.title=="Cambiado en el móvil"}
+    try checks.check("A move never overwrites a change made elsewhere meanwhile",(try? second?.get())==nil
+        && google.events[block.eventID]?["summary"] as? String=="Cambiado en el móvil" && (try seen())?.start==original.start)
 }
 private func sentBody(_ request:URLRequest)->[String:Any]{request.httpBody.flatMap{try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]}
