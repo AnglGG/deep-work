@@ -35,15 +35,19 @@ registrar → revisar lo previsto frente a lo real**.
   W Esperando, E editar, ⌫ eliminar —; cada una se escribe en el origen con deshacer.
   Poner fecha saca la tarea de Algún día o Esperando. «+ Añadir tarea» (o N) arriba de
   cada pestaña crea en el origen predeterminado de Ajustes con el día de la pestaña
-  (ref. Todoist, Things).
+  (hoy en Ahora, mañana en Todavía no, sin día en Bandeja y Todo) (ref. Todoist, Things).
+- Pestañas por estado (decisión del 14/11/2026): Ahora (atrasadas y de hoy) · Bandeja
+  (sin día ni Esperando/Algún día) · Todavía no (Mañana, Más adelante con «vuelve el…»,
+  Esperando a alguien, Algún día) · Todo (todo lo abierto por estado). La fecha es un
+  dato de la tarea, no la pestaña; Todoist sigue siendo la fuente.
 - Prioridad y fecha escrita (11/11/2026): teclas 1–4 o submenú «Prioridad» en la fila
   (Todoist y la propiedad «Prioridad» P1–P4 de Notion). Al crear, una fecha escrita al
   final («… viernes 10:00», «mañana a las 18») fija el día y la hora; la pista lo muestra.
 - Ampliar o mover el bloque de la sesión en curso mueve también su horario previsto.
 - Organización con IA en lugar de listas (decisión del 08/11/2026): la columna de
-  tareas tiene Hoy, Mañana y Bandeja; en la bandeja la IA propone el destino de cada
-  tarea (un día, esperar a alguien o Algún día) y Ángel lo aplica. Algún día queda
-  dentro de la bandeja, separado de lo comprometido. Sustituye a las listas GTD y al
+  tareas tenía Hoy, Mañana y Bandeja (desde el 14/11/2026, pestañas por estado); en la
+  bandeja la IA propone el destino de cada tarea (un día, esperar a alguien o Algún día)
+  y Ángel lo aplica. Algún día queda en Todavía no, separado de lo comprometido. Sustituye a las listas GTD y al
   Kanban. Diseño en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md).
 - Hábitos como rutinas: bloques recurrentes en el calendario con check y racha, sin
   pantalla propia (ref. Routines de Morgen). Las rutinas viven en Deep Work; no se
@@ -116,7 +120,7 @@ vídeo a TikTok); una app se puede permitir en un bloque concreto; lista razonab
 - Previsto frente a real por tarea y por bloque (ya existe en parte).
 - Cierre del día como conversación con la IA: resumen breve de lo previsto frente a
   lo hecho, pasar lo pendiente (también lo atrasado) y organizar el día siguiente.
-- Tareas atrasadas (día ya pasado en el origen) en «Hoy», grupo «Atrasadas».
+- Tareas atrasadas (día ya pasado en el origen) en «Ahora», grupo «Atrasadas».
 - Repaso semanal o mensual en la vista Semana: profundo previsto frente a real,
   tareas hechas, tiempo de iPhone, horas por proyecto y comentario de la IA
   (adelantado desde la siguiente versión el 08/11/2026).

@@ -83,9 +83,9 @@ extension DesktopOrganizer {
         mode = .day
         anchor = flow == .organizeTomorrow ? calendar.date(byAdding: .day, value: 1, to: today)! : today
         switch flow {
-        case .organizeTomorrow: screen.column.select(.tomorrow)
+        case .organizeTomorrow: screen.column.select(.later)
         case .inbox: screen.column.select(.inbox)
-        case .replan, .closeDay: screen.column.select(.today)
+        case .replan, .closeDay: screen.column.select(.now)
         default: break
         }
     }

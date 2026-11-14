@@ -110,17 +110,17 @@ extension DesktopOrganizer {
         } catch { shell?.notify("No se pudo guardar la rutina.") }
     }
 
-    /// A search result: the window comes forward, the planner goes to the task's day and the column to its tab.
+    /// A search result: the window comes forward, the planner goes to the task's day and the column to its tab (a later day, Esperando or Algún día go to Todavía no).
     func openResult(_ row: CaptureRow) {
         showWindow()
         shell?.navigate(.calendar)
         guard let item = tasks.item(id: row.id) else { return }
-        let today = RoutineDays.key(now(), calendar), tomorrow = RoutineDays.key(calendar.date(byAdding: .day, value: 1, to: now())!, calendar)
+        let today = RoutineDays.key(now(), calendar)
         if let due = item.due?.date, let day = RoutineDays.date(due, calendar) {
             anchor = day; mode = .day
             Task { await readUsage(); render() }
-            if due <= today { screen.column.select(.today) } else if due == tomorrow { screen.column.select(.tomorrow) }
-        } else { screen.column.select(.inbox) }
+            screen.column.select(due <= today ? .now : .later)
+        } else { screen.column.select(item.labels.contains(TaskLabels.someday) || item.labels.contains(TaskLabels.waiting) ? .later : .inbox) }
         render()
     }
 }

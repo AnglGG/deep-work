@@ -38,7 +38,7 @@ import TasksDomain
     let column = fixture.organizer.screen.column
     try check("Column lists the origin's tasks with overdue in Hoy · «Atrasadas»", column.items.count == 5
         && (column.listing.sections.first?.title ?? "").hasPrefix("Atrasadas") && column.listing.sections.first?.items.map(\.title) == ["Revisar presupuesto"])
-    try check("Day capacity counts today's estimates against free time", column.context.capacities[.today]?.committedMinutes == 180 && (column.context.capacities[.today]?.freeMinutes ?? 0) > 0)
+    try check("Day capacity counts today's estimates against free time", column.context.capacities[.now]?.committedMinutes == 180 && (column.context.capacities[.now]?.freeMinutes ?? 0) > 0)
     try check("Day capacity: unplaced is what the open tasks need outside their future blocks", {
         let now = fixture.at(12), key = RoutineDays.key(now, fixture.organizer.calendar)
         func due(_ id: String, _ minutes: Int, _ date: String = key) -> TaskItem {

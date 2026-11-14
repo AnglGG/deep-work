@@ -90,8 +90,9 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
     gift.keyDown(with: key("d", 2))
     try checks.check("D opens the editor on the date, selected", gift.editor != nil && window.firstResponder === gift.editor?.due.currentEditor())
     command(gift.editor!.title, #selector(NSResponder.cancelOperation(_:)))
+    column.select(.later)
     for (id, label) in [("rust", TaskLabels.someday), ("quote", TaskLabels.waiting)] {
-        guard let row = column.rows[id] else { try checks.check("\(id) is in the Bandeja", false); continue }
+        guard let row = column.rows[id] else { try checks.check("\(id) is in Todavía no", false); continue }
         window.makeFirstResponder(row)
         row.keyDown(with: key("d", 2))
         row.editor!.due.stringValue = "mañana"
@@ -100,6 +101,7 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
                          edits.last?.0 == id && edits.last?.1 == [.setLabel(label, add: false), .setDue(TaskDue(date: "2026-11-10"))]
                          && window.firstResponder === row)
     }
+    column.select(.inbox)
     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     hover(gift, true); gift.layoutSubtreeIfNeeded()
     try checks.check("Hover shows «⋯» left of ▶ without covering the title", !gift.moreButton.isHidden && !gift.playButton.isHidden
@@ -118,23 +120,23 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
     try snapshot(column, root.appendingPathComponent("tasks-light-320-inbox-add.png"))
     command(column.addRow.field!, #selector(NSResponder.cancelOperation(_:)))
     try checks.check("Esc closes it", !column.addRow.isOpen)
-    column.select(.tomorrow); column.beginAdding()
+    column.select(.later); column.beginAdding()
     type(column.addRow.field!, "Comprar pan")
     command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
-    try checks.check("In Mañana it is created for tomorrow", created.last?.1 == TaskDue(date: "2026-11-10"))
+    try checks.check("In Todavía no it is created for tomorrow", created.last?.1 == TaskDue(date: "2026-11-10"))
     type(column.addRow.field!, "Llamar al gestor viernes 10:00")
     column.addRow.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
     try checks.check("While typing a date the hint says where it goes", column.createPreview(column.addRow.field!.stringValue) == "13 nov 10:00"
                      && column.createPreview("Comprar pan") == nil)
     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-    try snapshot(column, root.appendingPathComponent("tasks-light-320-tomorrow-add-date.png"))
+    try snapshot(column, root.appendingPathComponent("tasks-light-320-later-add-date.png"))
     command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
     try checks.check("Intro creates it for the written date, not the tab's",
                      created.last?.0 == "Llamar al gestor" && created.last?.1 == TaskDue(date: "2026-11-13", time: "10:00"))
     command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
     try checks.check("Intro on an empty field closes it without creating", created.count == 3 && !column.addRow.isOpen)
     column.update(items: [], today: today)
-    try snapshot(column, root.appendingPathComponent("tasks-light-320-tomorrow-empty-add.png"))
+    try snapshot(column, root.appendingPathComponent("tasks-light-320-later-empty-add.png"))
     try checks.check("An empty tab draws its text under «+ Añadir tarea»", column.document.emptyTop > column.addRow.frame.maxY)
     column.update(items: dayItems(), today: today, aiMode: true)
     try checks.check("AI screens have no «+ Añadir tarea» and no «⋯»", column.addRow.isHidden && column.rows.values.allSatisfy { $0.actions.isEmpty })

@@ -1,6 +1,6 @@
 import AppKit
 
-/// Tasks column: tabs Hoy · Mañana · Bandeja, the day's load, the risk notice and the grouped rows. Pure
+/// Tasks column: tabs Ahora · Bandeja · Todavía no · Todo, the day's load, the risk notice and the grouped rows. Pure
 /// presentation: inputs are plain values set with `update`, every action leaves through a callback. The
 /// composition turns edits into a confirmed `TaskWriteUnit` and feeds the resulting per-task states back.
 public final class TaskColumnView: NSView {
@@ -10,7 +10,7 @@ public final class TaskColumnView: NSView {
     /// AI screens: compact rows without the completion checkbox, so it is not mistaken for a proposal's checkbox.
     public private(set) var aiMode = false
     public private(set) var context = TaskColumnContext()
-    public private(set) var tab: TaskTab = .today
+    public private(set) var tab: TaskTab = .now
     public let calendar: Calendar
     /// Shown instead of the rows while no task source is connected («Conecta Todoist o Notion para ver tus tareas»).
     public var emptyHint: String? { didSet { if emptyHint != oldValue { render() } } }
@@ -62,7 +62,7 @@ public final class TaskColumnView: NSView {
 
     public init(frame: NSRect, today: Date, calendar: Calendar = .current) {
         self.today = today; self.calendar = calendar
-        listing = TaskListing(tab: .today, items: [], today: today, calendar: calendar)
+        listing = TaskListing(tab: .now, items: [], today: today, calendar: calendar)
         alertAction = TaskButton(.filled, title: "", label: "", style: style) {}
         alertIgnore = TaskButton(.quiet, title: "Ignorar", label: "Ignorar el aviso", style: style) {}
         filterButton = TaskFilterButton(style: style)
@@ -111,12 +111,13 @@ public final class TaskColumnView: NSView {
         self.tab = tab; render(); onSelectTab(tab)
     }
 
-    /// The day «+ Añadir tarea» gives a new task on the visible tab.
+    /// The day «+ Añadir tarea» gives a new task on the visible tab: today on Ahora, tomorrow on Todavía no, none
+    /// (the Bandeja) on Bandeja and Todo.
     var createDue: TaskDue? {
         switch tab {
-        case .today: TaskDue(date: TaskText.dayKey(today, calendar))
-        case .tomorrow: TaskDue(date: TaskText.dayKey(TaskText.shift(today, 1, calendar), calendar))
-        case .inbox: nil
+        case .now: TaskDue(date: TaskText.dayKey(today, calendar))
+        case .later: TaskDue(date: TaskText.dayKey(TaskText.shift(today, 1, calendar), calendar))
+        case .inbox, .all: nil
         }
     }
     /// The title typed, with a date written at its end taking the place of the tab's day.
@@ -169,7 +170,7 @@ public final class TaskColumnView: NSView {
             button.kind = .tab(selected: tab == self.tab)
             button.setAccessibilityLabel(count == 1 ? "\(tab.title), 1 tarea" : "\(tab.title), \(count) tareas")
         }
-        let alert = tab == .today ? context.alert : nil
+        let alert = tab == .now ? context.alert : nil
         alertAction.isHidden = alert == nil; alertIgnore.isHidden = alert == nil
         if let alert { alertAction.title = alert.action; alertAction.setAccessibilityLabel(alert.action) }
         var visible: [String: TaskRowView] = [:]
@@ -209,17 +210,22 @@ public final class TaskColumnView: NSView {
     /// The load line for the visible tab: «5 h 30 planificadas» · «1 h libre», or the Bandeja's counts.
     var load: (left: String, right: String, ratio: CGFloat, excess: Int)? {
         switch tab {
-        case .today, .tomorrow:
+        case .now:
             guard let capacity = context.capacities[tab] else { return nil }
             return TaskText.load(capacity)
-        case .inbox:
+        case .inbox, .later:
+            // An AI screen about tomorrow may give Todavía no its day's load («· con la propuesta»).
+            if let capacity = context.capacities[tab] { return TaskText.load(capacity) }
             guard emptyHint == nil else { return nil }
             let groups = TaskGroups.groups(for: today, items: items.filter { $0.parentID == nil && projects.shows($0.id) }, calendar: calendar)
-            return ("\(groups.inbox.count) sin ordenar", "\(groups.waiting.count + groups.someday.count) en espera o Algún día", 0, 0)
+            let dated = groups.tomorrow.count + groups.later.count, parked = groups.waiting.count + groups.someday.count
+            return tab == .inbox ? ("\(groups.inbox.count) sin ordenar", "\(dated + parked) en Todavía no", 0, 0)
+                : ("\(dated) con día", "\(parked) en espera o Algún día", 0, 0)
+        case .all: return nil
         }
     }
     var alertText: NSAttributedString? {
-        guard tab == .today, let alert = context.alert else { return nil }
+        guard tab == .now, let alert = context.alert else { return nil }
         let text = NSMutableAttributedString(string: alert.title, attributes: alertAttributes(.semibold))
         text.append(NSAttributedString(string: " " + alert.text, attributes: alertAttributes(.regular)))
         return text
@@ -244,9 +250,14 @@ public final class TaskColumnView: NSView {
     private func layoutFrames() {
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
         filterButton.frame = NSRect(x: p - 8, y: headingHeight + 12, width: inner + 16, height: Self.filterHeight)
+        // Four tabs share the tray by their titles' widths («Bandeja · 12» needs more than «Todo»), the spare space evenly.
         var x = p + 2
-        let tabWidth = (inner - 4 - 2 * 4) / 3
-        for tab in TaskTab.allCases {
+        let tabs = TaskTab.allCases, available = inner - 4 - CGFloat(tabs.count - 1) * 4
+        let natural = tabs.map { style.width(tabButtons[$0]!.title, style.font(12, .semibold)) + 12 }
+        let spare = (available - natural.reduce(0, +)) / CGFloat(tabs.count)
+        let scale = spare < 0 ? available / natural.reduce(0, +) : 1
+        for (tab, width) in zip(tabs, natural) {
+            let tabWidth = (spare < 0 ? width * scale : width + spare).rounded(.down)
             tabButtons[tab]!.frame = NSRect(x: x, y: tabsTop + 2, width: tabWidth, height: Self.tabsHeight); x += tabWidth + 4
         }
         var y = tabsTop + Self.tabsHeight + 4
@@ -324,16 +335,17 @@ public final class TaskColumnView: NSView {
 
     var emptyText: String {
         switch tab {
-        case .today: "Nada para hoy"
-        case .tomorrow: "Nada para mañana"
+        case .now: "Nada para ahora"
         case .inbox: "Todo ordenado: la bandeja está vacía"
+        case .later: "Nada aparcado para más tarde"
+        case .all: "No hay tareas abiertas"
         }
     }
 
-    /// The empty state's action, if any: connect an origin, or bring the Bandeja's tasks into an empty Hoy.
+    /// The empty state's action, if any: connect an origin, or bring the Bandeja's tasks into an empty Ahora.
     var emptyActionTitle: String? {
         if emptyHint != nil { return onConnect == nil ? nil : "Abrir Ajustes" }
-        guard tab == .today else { return nil }
+        guard tab == .now else { return nil }
         let inbox = TaskListing.openCount(.inbox, items: items, today: today, calendar: calendar)
         return inbox > 0 ? "Ver la bandeja · \(inbox)" : nil
     }
