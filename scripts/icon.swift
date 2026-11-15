@@ -71,10 +71,10 @@ context.restoreGState()
 // Wells: each step is smaller, darker and lower, so the eye travels down the tunnel.
 let top = CGPoint(x: 512, y: 548)
 let wells: [(radius: CGFloat, drop: CGFloat, fill: UInt32)] = [
-    (330, 0, 0xE9E9EB),
-    (262, 44, 0xCDCDD1),
-    (200, 80, 0x8C8C92),
-    (146, 106, 0x2A2A2E),
+    (330, 0, 0x1E1E20),
+    (262, 44, 0x151516),
+    (200, 80, 0x0D0D0E),
+    (146, 106, 0x060607),
 ]
 let corePoint = CGPoint(x: top.x, y: top.y - 120)
 let coreRadius: CGFloat = 84
@@ -92,14 +92,14 @@ for (index, well) in wells.enumerated() {
                                startCenter: corePoint, startRadius: coreRadius,
                                endCenter: corePoint, endRadius: well.radius * 1.15, options: [])
     context.restoreGState()
-    innerShadow(shape, offset: CGSize(width: 0, height: -16), blur: 26, color(0x000000, 0.38))
+    innerShadow(shape, offset: CGSize(width: 0, height: -16), blur: 26, color(0x000000, 0.75))
     // Fine highlight on the lower lip, the edge facing the overhead light.
     context.saveGState()
     context.addPath(shape)
     context.clip()
     context.addPath(disc(CGPoint(x: center.x, y: center.y + 5), well.radius))
     context.setLineWidth(6)
-    context.setStrokeColor(color(0xFFFFFF, 0.55))
+    context.setStrokeColor(color(0xFFFFFF, 0.09))
     context.strokePath()
     context.restoreGState()
 }
