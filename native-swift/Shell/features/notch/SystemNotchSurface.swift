@@ -21,7 +21,8 @@ public final class SystemNotchSurface: ShellSoundSurface, ShellNoticeSurface {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
     }, present: @escaping (NSPanel) -> Void = { $0.orderFrontRegardless() },
         makeWindow: @escaping () -> NSPanel = { NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false) },
-        reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }, action: @escaping (ShellAction) -> Void) {
+        reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+        watchesScreenCapture: Bool = true, action: @escaping (ShellAction) -> Void) {
         self.preferences = preferences; self.screen = screen; self.present = present; self.makeWindow = makeWindow; self.reduceMotion = reduceMotion
         let status = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: "")
         view = ShellNotchView(state: ShellNotchState(presentation: status), action: action)
@@ -32,7 +33,7 @@ public final class SystemNotchSurface: ShellSoundSurface, ShellNoticeSurface {
             })
         }
         observeSpaceChanges()
-        observeScreenCapture()
+        if watchesScreenCapture { observeScreenCapture() }
         attachNudge(nudge)
     }
     /// Replaces the nudge driver (tests inject a clock and frontmost app). Starts its coarse timer.

@@ -8,7 +8,7 @@ func systemNotchSpaceRecoveryChecks(_ checks: Checks) throws {
         makeWindow: {
             let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panels.append(panel); return panel
-        }, reduceMotion: { true }) { _ in }
+        }, reduceMotion: { true }, watchesScreenCapture: false) { _ in }
     defer { surface.stop() }
     let running = ShellPresentation(phase: "running", clock: "25:00", objective: "Test", worked: "0 min", mode: "timer", today: "")
     surface.update(running)
@@ -45,7 +45,7 @@ func systemNotchScreenCaptureChecks(_ checks: Checks) throws {
 func systemNotchMotionChecks(_ root: URL, _ checks: Checks) throws {
     var reduced = true, presented = 0, frames = 0
     let panel = NSPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-    let surface = SystemNotchSurface(preferences:NotchPreferencesFixture(),present:{ _ in presented += 1 },makeWindow:{ panel },reduceMotion:{ reduced }) { _ in }
+    let surface = SystemNotchSurface(preferences:NotchPreferencesFixture(),present:{ _ in presented += 1 },makeWindow:{ panel },reduceMotion:{ reduced },watchesScreenCapture:false) { _ in }
     defer { surface.stop() }
     let running = ShellPresentation(phase:"running",clock:"25:00",objective:String(repeating:"Long objective ",count:20),worked:"12 min",mode:"timer",today:"")
     surface.update(running); reduced = false; surface.update(running)
