@@ -460,6 +460,7 @@ struct OrganizerState: Codable, Equatable {
             riskIgnored.formUnion(OrganizerCapacity(items: todayItems(now()), tasks: tasks.items, now: now(), calendar: calendar).risk.map(\.title)); render()
         }
         column.onStart = { [weak self] id, minutes in self?.startTask(id, minutes: minutes) }
+        column.onOpen = { [weak self] id in self?.openTask(id) }
         planner.onRangeChange = { [weak self] mode, anchor in
             guard let self else { return }
             self.mode = mode; self.anchor = anchor; render()

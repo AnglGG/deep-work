@@ -15,6 +15,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     public var onKeepMine: (String) -> Void = { _ in }
     var onResize: () -> Void = {}
     var onMove: (Int) -> Void = { _ in }
+    /// A click (no drag) on the card: its detail card beside the column.
+    var onShowDetail: () -> Void = {}
+    /// Esc on the row: true when it closed the detail card.
+    var onDismissDetail: () -> Bool = { false }
 
     private(set) var children: [TaskItem] = []
     private(set) var state: TaskRowState?
@@ -316,6 +320,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         var actions: [NSAccessibilityCustomAction] = []
         if !item.completed && !active { actions.append(NSAccessibilityCustomAction(name: "Empezar") { [weak self] in self?.start(); return true }) }
         if !compact { actions.append(NSAccessibilityCustomAction(name: "Editar") { [weak self] in self?.beginEditing(); return true }) }
+        if !quiet { actions.append(NSAccessibilityCustomAction(name: "Ver detalles") { [weak self] in self?.onShowDetail(); return true }) }
         if !quiet {
             actions.append(NSAccessibilityCustomAction(name: item.completed ? "Marcar como pendiente" : "Completar") { [weak self] in self?.toggleComplete(); return true })
         }
@@ -348,7 +353,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     public func pointerCursor(at point: NSPoint) -> NSCursor? { editor == nil ? .pointingHand : nil }
 
     public override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 { beginEditing(); return }
+        if event.clickCount == 2 { dragStart = nil; _ = onDismissDetail(); beginEditing(); return }
         dragStart = convert(event.locationInWindow, from: nil)
         if editor == nil { window?.makeFirstResponder(self) }
     }
@@ -361,7 +366,12 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         dragging.setDraggingFrame(bounds, contents: snapshot())
         beginDraggingSession(with: [dragging], event: event, source: self)
     }
-    public override func mouseUp(with event: NSEvent) { dragStart = nil }
+    /// A plain click opens (or closes) the detail card; a drag or a double click does not.
+    public override func mouseUp(with event: NSEvent) {
+        let clicked = dragStart != nil && event.clickCount == 1
+        dragStart = nil
+        if clicked && editor == nil && !quiet { onShowDetail() }
+    }
 
     /// What a drag carries: the task id under `TasksUI.dragType`, and the title as plain text.
     public func pasteboardItem() -> NSPasteboardItem {
@@ -383,6 +393,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         switch event.keyCode {
         case 36, 76: beginEditing()
         case 49: toggleComplete()
+        case 53: if !onDismissDetail() { super.keyDown(with: event) }
         case 125: onMove(1)
         case 126: onMove(-1)
         default:

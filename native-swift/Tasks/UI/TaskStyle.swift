@@ -85,7 +85,7 @@ final class TaskStyle {
 
 /// Borderless button drawn with the column's tokens. Kinds keep the drawing in one place.
 final class TaskButton: NSButton {
-    enum Kind { case checkbox(done: Bool, small: Bool), play, more, text(prominent: Bool), tab(selected: Bool), filled, quiet, link }
+    enum Kind { case checkbox(done: Bool, small: Bool), play, more, text(prominent: Bool), tab(selected: Bool), filled, quiet, link, icon(ThemeIcon) }
     var kind: Kind { didSet { needsDisplay = true; syncAccessibility() } }
     var style: TaskStyle
     var handler: () -> Void
@@ -164,6 +164,10 @@ final class TaskButton: NSButton {
             let attributes: [NSAttributedString.Key: Any] = [.font: style.font(12), .foregroundColor: feedback.blend(style.foreground, style.muted),
                                                              .underlineStyle: NSUnderlineStyle.single.rawValue]
             (title as NSString).draw(at: NSPoint(x: 0, y: 0), withAttributes: attributes)
+        case let .icon(icon):
+            // The cards' toolbar: an 18 px lucide icon on a hover fill.
+            feedback.fill(NSBezierPath(continuousRect: bounds, radius: 7))
+            icon.draw(in: NSRect(x: bounds.midX - 9, y: bounds.midY - 9, width: 18, height: 18), color: feedback.blend(style.muted, style.foreground))
         case .quiet:
             feedback.fill(NSBezierPath(continuousRect: bounds, radius: 6))
             style.line(title, x: 6, top: 0, width: bounds.width - 12, height: bounds.height, font: style.font(12), color: feedback.blend(style.muted, style.foreground))

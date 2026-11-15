@@ -37,6 +37,8 @@ public final class TaskColumnView: NSView {
     public var onEditProjects: () -> Void = {}
     /// «+ Añadir tarea»: the title and the tab's day (nil in the Bandeja).
     public var onCreate: (String, TaskDue?) -> Void = { _, _ in }
+    /// «Abrir en Todoist ↗» on a task's detail card: the task id.
+    public var onOpen: (String) -> Void = { _ in }
     /// Where «+ Añadir tarea» creates («Todoist»); nil hides it (nothing connected to create in).
     public var createIn: String? { didSet { if createIn != oldValue { render() } } }
 
@@ -186,6 +188,7 @@ public final class TaskColumnView: NSView {
         }
         for (id, row) in rows where visible[id] == nil { row.removeFromSuperview() }
         rows = visible
+        if let id = detailID { rows[id] == nil ? closeDetail() : showDetail(id) }
         needsDisplay = true
         layoutFrames()
     }
@@ -198,6 +201,9 @@ public final class TaskColumnView: NSView {
         row.onKeepMine = { [weak self] in self?.onKeepMine($0) }
         row.onResize = { [weak self] in self?.layoutRows() }
         row.onMove = { [weak self, weak row] step in if let self, let row { moveFocus(from: row, by: step) } }
+        let id = item.id
+        row.onShowDetail = { [weak self] in guard let self else { return }; detailID == id ? closeDetail() : showDetail(id) }
+        row.onDismissDetail = { [weak self] in guard let self, detail != nil else { return false }; closeDetail(); return true }
         document.addSubview(row)
         return row
     }
@@ -401,6 +407,63 @@ public final class TaskColumnView: NSView {
     // MARK: Project filter
 
     /// Opens or closes the filter's menu under the button (left 12, top 48).
+    // MARK: TareaPopover
+
+    private(set) var detail: TaskDetailCard?
+    private(set) var detailID: String?
+    private var detailMonitor: Any?
+    /// The view the card lives in: the screen holding the column, so it can sit beside it over the planner.
+    var detailHost: NSView {
+        var view: NSView = self
+        while view !== window?.contentView, let parent = view.superview { view = parent }
+        return view
+    }
+
+    /// Opens (or refreshes in place) the detail card of task `id` beside its row.
+    public func showDetail(_ id: String) {
+        guard let row = rows[id], !aiMode else { closeDetail(); return }
+        let card = TaskDetailCard(item: row.item, children: row.children, state: row.state, active: row.active, project: row.project,
+                                  today: today, calendar: calendar, style: style)
+        card.onClose = { [weak self] in self?.closeDetail() }
+        card.onEdit = { [weak self, weak row] in self?.closeDetail(); row?.beginEditing() }
+        card.onStart = { [weak self, weak row] in self?.closeDetail(); row?.start() }
+        card.onOpen = { [weak self] in self?.onOpen(id) }
+        card.onToggle = { [weak row] in row?.toggleComplete() }
+        card.onToggleChild = { [weak self] child, done in done ? self?.onEdit(child, [.uncomplete]) : self?.onComplete(child) }
+        detail?.removeFromSuperview()
+        detail = card; detailID = id
+        let host = detailHost
+        host.addSubview(card)
+        place(card, beside: row, in: host)
+        if detailMonitor == nil {
+            // A click anywhere else closes it and still does what it was for; a click on its own row toggles it there.
+            detailMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, let card = detail, event.window === card.window else { return event }
+                let inCard = card.bounds.contains(card.convert(event.locationInWindow, from: nil))
+                let inRow = detailID.flatMap { self.rows[$0] }.map { $0.bounds.contains($0.convert(event.locationInWindow, from: nil)) } ?? false
+                if !inCard && !(inRow && event.type == .leftMouseDown) { closeDetail() }
+                return event
+            }
+        }
+    }
+    /// Right of the column, level with the row (kept inside the host); over the column when the host has no room.
+    func place(_ card: TaskDetailCard, beside row: TaskRowView, in host: NSView) {
+        let rowRect = row.convert(row.bounds, to: host), column = convert(bounds, to: host)
+        let hostHeight = host.bounds.height, height = card.frame.height
+        // Tops measured from the host's top, whatever its flipping.
+        let rowTop = host.isFlipped ? rowRect.minY : hostHeight - rowRect.maxY
+        let anchor = rowTop + min(rowRect.height / 2, 28)
+        let top = max(8, min(anchor - 40, hostHeight - height - 8))
+        let roomRight = column.maxX + 10 + TaskDetailCard.width <= host.bounds.width - 8
+        let x = roomRight ? column.maxX + 10 : max(8, column.maxX - TaskDetailCard.width - 8)
+        card.frame = NSRect(x: x, y: host.isFlipped ? top : hostHeight - top - height, width: TaskDetailCard.width, height: height)
+        card.arrowY = roomRight ? anchor - top : 0
+    }
+    public func closeDetail() {
+        detail?.removeFromSuperview(); detail = nil; detailID = nil
+        if let detailMonitor { NSEvent.removeMonitor(detailMonitor) }; detailMonitor = nil
+    }
+
     public func toggleMenu() { projectMenu == nil ? openMenu() : closeMenu() }
     func openMenu() {
         guard projectsShown, projectMenu == nil else { return }

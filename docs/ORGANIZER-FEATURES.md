@@ -29,7 +29,13 @@ registrar → revisar lo previsto frente a lo real**.
 - Captura rápida con un atajo global ⌥Espacio que abre ⌘K encima de cualquier app
   (ref. Open Sunsama, Woday). ⌘K también crea rutinas («gimnasio cada día 8:00»).
 - Editar una tarea (título, fecha, estimación, prioridad, subtareas) en la propia
-  fila, sin panel de detalle; se guarda en el origen.
+  fila; se guarda en el origen.
+- Ver una tarea (15/11/2026): un clic en la fila abre una ficha al lado de la columna, como
+  la de los bloques del calendario: título completo, día, hora y estimación, proyecto y
+  origen, fecha límite, prioridad, etiquetas y aplazamientos, subtareas con su casilla y
+  estado de guardado; «Empezar», lápiz (editar en la fila), ✕ y «Abrir en Todoist ↗».
+  Otro clic en la misma fila, esc o un clic fuera la cierran; doble clic sigue editando.
+  Aún no muestra la descripción de la tarea (Deep Work no la lee del origen).
 - Acciones de cada tarea (11/11/2026): «⋯» al pasar el ratón, clic derecho o teclas
   sobre la fila — T hoy, M mañana, D elegir día, B a la bandeja, A Algún día,
   W Esperando, E editar, ⌫ eliminar —; cada una se escribe en el origen con deshacer.

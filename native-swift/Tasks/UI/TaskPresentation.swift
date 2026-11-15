@@ -206,6 +206,19 @@ enum TaskText {
         return text.isEmpty ? nil : text
     }
 
+    /// The card's day: «Hoy», «Mañana», «Ayer», «Viernes 21 nov» or «Sin fecha».
+    static func longDay(_ due: TaskDue?, today: Date, calendar: Calendar) -> String {
+        guard let due else { return "Sin fecha" }
+        let short = day(due.date, today: today, calendar: calendar)
+        let parts = due.date.split(separator: "-").compactMap { Int($0) }
+        guard !["hoy", "mañana", "ayer"].contains(short), parts.count == 3,
+              let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else {
+            return short.prefix(1).uppercased() + short.dropFirst()
+        }
+        let weekday = weekdays[calendar.component(.weekday, from: date) - 1]
+        return weekday.prefix(1).uppercased() + weekday.dropFirst() + " " + short
+    }
+
     static func priority(_ value: Int) -> String? { (1...3).contains(value) ? "P\(value)" : nil }
     static func postponed(_ count: Int) -> String? { count > 1 ? "aplazada \(count) veces" : count == 1 ? "aplazada 1 vez" : nil }
     static func subtasks(_ children: [TaskItem]) -> String {
