@@ -11,6 +11,8 @@ final class TaskDetailCard: NSView {
     /// The description: the task's own (Todoist) or the one read when the card opened (Notion page body).
     let notes: String?
     var onClose: () -> Void = {}, onEdit: () -> Void = {}, onStart: () -> Void = {}, onOpen: () -> Void = {}
+    /// The bin: deletes the task (with the column's usual undo).
+    var onDelete: () -> Void = {}
     var onToggle: () -> Void = {}
     /// A subtask's checkbox: its id and whether it is done now.
     var onToggleChild: (String, Bool) -> Void = { _, _ in }
@@ -19,7 +21,7 @@ final class TaskDetailCard: NSView {
 
     private(set) var checkbox: TaskButton?
     private(set) var childBoxes: [TaskButton] = []
-    let edit: TaskButton, close: TaskButton
+    let edit: TaskButton, close: TaskButton, delete: TaskButton
     private(set) var start: TaskButton?
     private(set) var open: TaskButton?
 
@@ -39,10 +41,12 @@ final class TaskDetailCard: NSView {
         self.notes = (item.notes ?? notes).flatMap(Self.plain)
         edit = TaskButton(.icon(.pencil), label: "Editar (↵)", style: style) {}
         close = TaskButton(.icon(.x), label: "Cerrar (esc)", style: style) {}
+        delete = TaskButton(.icon(.trash), label: "Eliminar «\(item.title)»", style: style) {}
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 100))
         edit.handler = { [weak self] in self?.onEdit() }; edit.toolTip = "Editar (↵)"
         close.handler = { [weak self] in self?.onClose() }; close.toolTip = "Cerrar (esc)"
-        addSubview(edit); addSubview(close)
+        delete.handler = { [weak self] in self?.onDelete() }; delete.toolTip = "Eliminar la tarea (se puede deshacer)"
+        addSubview(delete); addSubview(edit); addSubview(close)
         let box = TaskButton(.checkbox(done: item.completed, small: false),
                              label: item.completed ? "Marcar como pendiente «\(item.title)»" : "Completar «\(item.title)»", style: style) { [weak self] in self?.onToggle() }
         addSubview(box); checkbox = box
@@ -155,6 +159,7 @@ final class TaskDetailCard: NSView {
         super.layout()
         close.frame = NSRect(x: Self.width - 8 - 28, y: 8, width: 28, height: 28)
         edit.frame = NSRect(x: close.frame.minX - 2 - 28, y: 8, width: 28, height: 28)
+        delete.frame = NSRect(x: edit.frame.minX - 2 - 28, y: 8, width: 28, height: 28)
         for row in rows() {
             switch row.row {
             case .head: checkbox?.frame = NSRect(x: 8 + 12 - 3, y: row.y - 1, width: 24, height: 24)

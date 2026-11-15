@@ -436,6 +436,7 @@ public final class TaskColumnView: NSView {
         card.onEdit = { [weak self, weak row] in self?.closeDetail(); row?.beginEditing() }
         card.onStart = { [weak self, weak row] in self?.closeDetail(); row?.start() }
         card.onOpen = { [weak self] in self?.onOpen(id) }
+        card.onDelete = { [weak self, weak row] in self?.closeDetail(); row?.perform(.delete) }
         card.onToggle = { [weak row] in row?.toggleComplete() }
         card.onToggleChild = { [weak self] child, done in done ? self?.onEdit(child, [.uncomplete]) : self?.onComplete(child) }
         detail?.removeFromSuperview()

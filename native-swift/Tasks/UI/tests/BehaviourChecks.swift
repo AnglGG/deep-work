@@ -257,6 +257,47 @@ func interactionChecks(_ checks: Checks) throws {
     recorder.edits.removeAll()
     column.update(items: dayItems(), today: today, states: [:], context: column.context)
 
+    // The editor never traps: buttons under the fields, and a click outside saves.
+    func settle() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+    let other = column.rows.values.first { $0 !== essay && !$0.item.completed }!
+    essay.beginEditing()
+    try checks.check("The editor shows «Guardar», «Cancelar» and the bin", essay.editor.map { e in
+        e.buttons.allSatisfy { !$0.isHidden && $0.superview === essay && essay.bounds.contains($0.frame) }
+        && !e.save.frame.intersects(e.duration.frame) && !e.delete.frame.intersects(e.cancel.frame) } == true)
+    type(essay.editor!.title, "Otro título"); essay.editor!.cancel.performClick(nil)
+    try checks.check("«Cancelar» closes the editor without changes", essay.editor == nil && recorder.edits.isEmpty)
+    essay.beginEditing(); type(essay.editor!.title, "Ensayo por botón"); essay.editor!.save.performClick(nil)
+    try checks.check("«Guardar» saves like Intro", essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].1 == [.setTitle("Ensayo por botón")])
+    recorder.edits.removeAll()
+    essay.beginEditing(); type(essay.editor!.title, "Ensayo al salir")
+    window.makeFirstResponder(essay.editor!.due); settle()
+    try checks.check("Moving between the editor's own fields keeps it open", essay.editor != nil && recorder.edits.isEmpty)
+    window.makeFirstResponder(other); settle()
+    try checks.check("Clicking another task saves the editor and leaves focus there",
+                     essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].1 == [.setTitle("Ensayo al salir")] && window.firstResponder === other)
+    recorder.edits.removeAll()
+    essay.beginEditing(); type(essay.editor!.due, "32/13"); window.makeFirstResponder(other); settle()
+    try checks.check("A wrong value on leaving shows the error, keeps the editor and does not pull focus back",
+                     essay.editor?.error?.hasPrefix("Fecha no válida") == true && recorder.edits.isEmpty && window.firstResponder === other
+                     && essay.frame.height == essay.preferredHeight && essay.editor!.save.frame.minY > 66)
+    essay.editor!.cancel.performClick(nil)
+    essay.beginEditing()
+    if let e = essay.editor {
+        try checks.check("⇥ reaches «Guardar», «Cancelar» and the bin, then the title again",
+                         e.duration.nextKeyView === e.save && e.save.nextKeyView === e.cancel && e.cancel.nextKeyView === e.delete
+                         && e.delete.nextKeyView === e.title)
+        window.makeFirstResponder(e.delete); settle(); key(essay, 53, "\u{1b}")
+        try checks.check("Esc on an editor button cancels it and leaves focus on the row", essay.editor == nil && recorder.edits.isEmpty
+                         && window.firstResponder === essay)
+        essay.beginEditing(); window.makeFirstResponder(essay.editor!.cancel); essay.editor!.cancel.performClick(nil)
+        try checks.check("«Cancelar» reached with ⇥ hands focus back to the row", essay.editor == nil && window.firstResponder === essay)
+    }
+    essay.beginEditing(); essay.editor!.delete.performClick(nil)
+    try checks.check("The editor's bin deletes the task", essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].0 == "essay"
+                     && recorder.edits[0].1 == [.delete])
+    recorder.edits.removeAll()
+    column.update(items: dayItems(), today: today, states: [:], context: column.context)
+
     window.makeFirstResponder(essay); key(essay, 49, " ")
     key(essay, 125, "")
     try checks.check("Space completes the focused row; arrows move between rows",

@@ -54,6 +54,9 @@ func detailChecks(_ root: URL, _ checks: Checks) throws {
                      && card.map { card in let order = card.rows().map(\.row)
                          return order.firstIndex(of: .details)! + 1 == order.firstIndex(of: .notes) && order.firstIndex(of: .notes)! + 1 == order.firstIndex(of: .subtasks) } == true)
     try checks.check("A synced description is not asked for again", askedNotes.isEmpty)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    try checks.check("The focused row takes the height its wrapped meta needs (subtasks stay under it)",
+                     essay.frame.height == essay.preferredHeight && essay.childBoxes.allSatisfy { essay.bounds.contains($0.frame) })
     try snapshot(screen, root.appendingPathComponent("tasks-detail-light.png"))
     window.appearance = NSAppearance(named: .darkAqua)
     try snapshot(screen, root.appendingPathComponent("tasks-detail-dark.png"))
@@ -93,6 +96,13 @@ func detailChecks(_ root: URL, _ checks: Checks) throws {
     column.detail?.edit.performClick(nil)
     try checks.check("The pencil closes the card and edits the row", column.detail == nil && column.rows["gestor"]!.editor != nil)
     column.rows["gestor"]!.cancelEditing()
+    recorder.edits.removeAll()
+    click(column.rows["gestor"]!)
+    try checks.check("The card's bin sits beside the pencil", column.detail.map { !$0.delete.isHidden && $0.delete.frame.maxX < $0.edit.frame.minX } == true)
+    column.detail?.delete.performClick(nil)
+    try checks.check("The card's bin closes it and deletes the task", column.detail == nil
+                     && recorder.edits.count == 1 && recorder.edits[0].0 == "gestor" && recorder.edits[0].1 == [.delete])
+    recorder.edits.removeAll()
 
     click(essay, count: 2)
     try checks.check("A double click edits without leaving a card", column.detail == nil && essay.editor != nil)
