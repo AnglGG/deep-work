@@ -30,6 +30,11 @@ registrar → revisar lo previsto frente a lo real**.
   (ref. Open Sunsama, Woday). ⌘K también crea rutinas («gimnasio cada día 8:00»).
 - Editar una tarea (título, fecha, estimación, prioridad, subtareas) en la propia
   fila; se guarda en el origen.
+  Desde el 15/11/2026 el editor lleva «Guardar ↵», «Cancelar» y una papelera bajo los
+  campos; un clic fuera guarda (si un valor no vale, muestra el error sin robar el foco),
+  ⇥ recorre campos y botones y esc cancela también desde un botón.
+- Eliminar una tarea directamente (15/11/2026): papelera en el editor de la fila y en la
+  ficha, además de ⌫ y «⋯ → Eliminar»; se puede deshacer.
 - Ver una tarea (15/11/2026): un clic en la fila abre una ficha al lado de la columna, como
   la de los bloques del calendario: título completo, día, hora y estimación, proyecto y
   origen, fecha límite, prioridad, etiquetas y aplazamientos, subtareas con su casilla y
