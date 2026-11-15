@@ -51,17 +51,17 @@ let bodyRect = CGRect(x: 100, y: 100, width: 824, height: 824)
 let body = squircle(bodyRect)
 let lime: UInt32 = 0xC8F53C
 
-// Body: graphite with a soft overhead light and the standard drop shadow.
+// Body: porcelain white with a soft overhead light and the standard drop shadow.
 context.saveGState()
-context.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: color(0x000000, 0.38))
+context.setShadow(offset: CGSize(width: 0, height: -12), blur: 28, color: color(0x000000, 0.28))
 context.addPath(body)
-context.setFillColor(color(0x0C0C0D))
+context.setFillColor(color(0xF2F2F3))
 context.fillPath()
 context.restoreGState()
 context.saveGState()
 context.addPath(body)
 context.clip()
-context.drawLinearGradient(gradient([(0x2A2A2C, 1, 0), (0x161617, 1, 0.55), (0x0B0B0C, 1, 1)]),
+context.drawLinearGradient(gradient([(0xFFFFFF, 1, 0), (0xF6F6F7, 1, 0.55), (0xE7E7E9, 1, 1)]),
                            start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
 context.drawRadialGradient(gradient([(0xFFFFFF, 0.08, 0), (0xFFFFFF, 0, 1)]),
                            startCenter: CGPoint(x: 512, y: 900), startRadius: 0,
@@ -71,10 +71,10 @@ context.restoreGState()
 // Wells: each step is smaller, darker and lower, so the eye travels down the tunnel.
 let top = CGPoint(x: 512, y: 548)
 let wells: [(radius: CGFloat, drop: CGFloat, fill: UInt32)] = [
-    (330, 0, 0x1E1E20),
-    (262, 44, 0x151516),
-    (200, 80, 0x0D0D0E),
-    (146, 106, 0x060607),
+    (330, 0, 0xE9E9EB),
+    (262, 44, 0xCDCDD1),
+    (200, 80, 0x8C8C92),
+    (146, 106, 0x2A2A2E),
 ]
 let corePoint = CGPoint(x: top.x, y: top.y - 120)
 let coreRadius: CGFloat = 84
@@ -92,14 +92,14 @@ for (index, well) in wells.enumerated() {
                                startCenter: corePoint, startRadius: coreRadius,
                                endCenter: corePoint, endRadius: well.radius * 1.15, options: [])
     context.restoreGState()
-    innerShadow(shape, offset: CGSize(width: 0, height: -16), blur: 26, color(0x000000, 0.75))
+    innerShadow(shape, offset: CGSize(width: 0, height: -16), blur: 26, color(0x000000, 0.38))
     // Fine highlight on the lower lip, the edge facing the overhead light.
     context.saveGState()
     context.addPath(shape)
     context.clip()
     context.addPath(disc(CGPoint(x: center.x, y: center.y + 5), well.radius))
     context.setLineWidth(6)
-    context.setStrokeColor(color(0xFFFFFF, 0.09))
+    context.setStrokeColor(color(0xFFFFFF, 0.55))
     context.strokePath()
     context.restoreGState()
 }
@@ -126,13 +126,13 @@ context.drawRadialGradient(gradient([(0xFFFFFF, 0.35, 0), (0xFFFFFF, 0, 1)]),
                            endCenter: CGPoint(x: corePoint.x - 24, y: corePoint.y + 34), endRadius: 46, options: [])
 context.restoreGState()
 
-// Glass rim: bright at the top, fading down, keeps the body visible on a dark Dock.
+// Glass rim: bright at the top, fading down, darker at the bottom so the body holds its edge on a light Dock.
 context.saveGState()
 context.addPath(squircle(bodyRect.insetBy(dx: 2, dy: 2)))
 context.setLineWidth(5)
 context.replacePathWithStrokedPath()
 context.clip()
-context.drawLinearGradient(gradient([(0xFFFFFF, 0.30, 0), (0xFFFFFF, 0.06, 0.5), (0xFFFFFF, 0.12, 1)]),
+context.drawLinearGradient(gradient([(0xFFFFFF, 0.9, 0), (0x000000, 0.04, 0.5), (0x000000, 0.10, 1)]),
                            start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
 context.restoreGState()
 
