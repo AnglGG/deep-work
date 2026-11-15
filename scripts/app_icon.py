@@ -6,11 +6,12 @@ import subprocess
 def ensure_icon(project, log=None):
     root = Path(project) / 'build'
     icon = root / 'AppIcon.icns'
-    if icon.exists(): return icon
+    source = Path(project) / 'scripts/icon.swift'
+    if icon.exists() and icon.stat().st_mtime >= source.stat().st_mtime: return icon
     images = root / 'AppIcon.iconset'
     images.mkdir(parents=True, exist_ok=True)
     original = root / 'icon.png'
-    subprocess.run(['xcrun', 'swift', str(Path(project) / 'scripts/icon.swift'), str(original)],
+    subprocess.run(['xcrun', 'swift', str(source), str(original)],
                    check=True, stdout=log, stderr=log)
     for size in (16, 32, 128, 256, 512):
         for factor, suffix in ((1, ''), (2, '@2x')):
