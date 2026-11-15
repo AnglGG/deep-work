@@ -73,6 +73,18 @@ registrar → revisar lo previsto frente a lo real**.
 - Los bloques de tareas también aparecen en Google (Open Sunsama no lo hace y es una
   de sus críticas).
 - Varias cuentas de calendario en una sola vista (ref. Morgen).
+- Fechas límite como marcadores (implementado el 15/11/2026): bajo el título de cada día
+  (Día, 3 días, Semana) una bandera compacta «⚑ título · vence · origen», con «+N» si hay
+  más ese día; no es un bloque ni reserva horas, y es de solo lectura (no se arrastra;
+  replanificar nunca la toca). Ámbar si la tarea está en riesgo (el mismo cálculo que el
+  aviso y la fila), gris neutro si no. Sale del campo `deadline` de Todoist, distinto de
+  `due` (el día previsto); sin `deadline` no hay bandera. Notion queda fuera de esta
+  versión hasta que Ángel elija qué propiedad de fecha es la límite (ref. Morgen).
+- Qué recibe Google, explicado en Ajustes › Calendario (implementado el 15/11/2026): bajo
+  el estado de conexión, «Google recibe solo los bloques que creas o confirmas. Si la
+  sincronización de Todoist con Google está activa, verás cada tarea dos veces en el
+  móvil: desactívala en Todoist › Ajustes › Calendario.» Sin cambios de comportamiento:
+  Deep Work es el único publicador y las rutinas siguen locales.
 
 ### Ejecución
 - Se conservan el temporizador actual (dial) y sus modos existentes: cuenta atrás y

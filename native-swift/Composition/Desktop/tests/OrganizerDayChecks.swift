@@ -204,6 +204,14 @@ import TasksAdapter
     let settings = (shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel)?.general
     shell.calendarPopover?.close()
     try check("«Ajustes» shows the calendar chooser and the organizer settings", settings != nil && settings?.calendar.frame.width == 320)
+    if let chooser = settings?.calendar {
+        chooser.layoutSubtreeIfNeeded()
+        let note = chooser.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == DesktopOrganizer.calendarNote }
+        let destination = chooser.subviews.compactMap { $0 as? NSPopUpButton }.first
+        try check("Ajustes › Calendario says what Google receives, between the status and «Destino de escritura»",
+                  note != nil && destination != nil && note!.frame.maxY <= destination!.frame.minY - 18
+                  && chooser.bounds.contains(note!.frame) && chooser.bounds.contains(destination!.frame))
+    } else { try check("Ajustes › Calendario says what Google receives", false) }
     organizer.mcp = ("claude mcp add --transport http --scope user deep-work http://127.0.0.1:52731/mcp --header 'Authorization: Bearer s3cr3t-token'", "s3cr3t-token")
     var copied: [String] = []
     organizer.copyText = { copied.append($0) }
@@ -225,7 +233,7 @@ import TasksAdapter
         // The popover draws the background in the app; the snapshot gives the view the same window colour.
         // The calendar chooser follows the app theme, so each appearance gets the view as the app would build it.
         shell.chooseAppearance(dark ? .dark : .light)
-        let shot = organizer.settingsView(calendar: fixture.app.calendar.settingsView())
+        let shot = organizer.settingsView(calendar: fixture.app.calendar.settingsView(note: DesktopOrganizer.calendarNote))
         shot.show(view.status.stringValue)
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!, backdrop = NSView(frame: shot.bounds)
         backdrop.appearance = appearance; backdrop.wantsLayer = true

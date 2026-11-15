@@ -343,6 +343,7 @@ struct OrganizerState: Codable, Equatable {
         let today = todayItems(now, planned: planned)
         let capacity = OrganizerCapacity(items: today, tasks: tasks.items, now: now, calendar: calendar)
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
+        planner.deadlines = OrganizerPlan.deadlines(tasks.items, range: range, atRisk: Set(capacity.risk.map(\.id)), calendar: calendar)
         screen.planner.update(planner)
         screen.syncBar()
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist o Notion para ver tus tareas"
@@ -686,7 +687,7 @@ struct OrganizerCapacity {
     /// What the committed tasks still need outside their blocks from now on (minutes): above `free`, the day is over.
     var unplaced = 0
     /// Tasks due today that no longer fit, with what they still need (minutes).
-    var risk: [(title: String, need: Int)] = []
+    var risk: [(id: String, title: String, need: Int)] = []
 
     /// Free gaps of `day` from now: working hours minus events, routines and blocks, each at least 30 min.
     static func gaps(items: [PlannerItem], day: Date, now: Date, calendar: Calendar) -> [DateInterval] {
@@ -713,7 +714,7 @@ struct OrganizerCapacity {
             guard let estimate = task.estimateMinutes else { continue }
             let planned = items.filter { $0.kind == .block && $0.taskID == task.id && $0.start >= now }.reduce(0) { $0 + Int($1.end.timeIntervalSince($1.start) / 60) }
             unplaced += max(0, estimate - planned)
-            if task.due?.date == todayKey, estimate - planned > free { risk.append((task.title, estimate - planned)) }
+            if task.due?.date == todayKey, estimate - planned > free { risk.append((task.id, task.title, estimate - planned)) }
         }
     }
 }

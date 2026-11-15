@@ -53,6 +53,9 @@ public struct TaskItem: Codable, Hashable, Identifiable {
     public var placeID: String?
     /// When a done task was closed (ISO 8601): Todoist `completed_at`; for Notion, the last edit of a done page.
     public var completedAt: String?
+    /// The day the task must be done by ("yyyy-MM-dd"), separate from `due` (the planned day): Todoist `deadline`.
+    /// Read-only here: nothing in Deep Work writes or moves it.
+    public var deadline: String?
 
     public init(id: String = "", origin: TaskOrigin, originID: String, title: String, project: String = "", priority: Int = 4,
                 labels: [String] = [], due: TaskDue? = nil, estimateMinutes: Int? = nil, parentID: String? = nil,

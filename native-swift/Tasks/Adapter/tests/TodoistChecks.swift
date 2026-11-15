@@ -55,7 +55,8 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
     let server = FakeTodoist(), transport = StubTransport()
     transport.handler = server.handle
     server.items["a"] = ["id": "a", "content": "Práctica 4", "project_id": "p1", "section_id": "s1", "priority": 4, "labels": ["foco"],
-                         "due": ["date": "2026-11-08T15:00:00"], "duration": ["amount": 90, "unit": "minute"], "checked": false, "updated_at": "u1"]
+                         "due": ["date": "2026-11-08T15:00:00"], "deadline": ["date": "2026-11-12", "lang": "es"],
+                         "duration": ["amount": 90, "unit": "minute"], "checked": false, "updated_at": "u1"]
     server.items["b"] = ["id": "b", "content": "Sub", "project_id": "p1", "parent_id": "a", "priority": 1, "labels": ["algun-dia"],
                          "checked": false, "updated_at": "u1"]
     server.items["c"] = ["id": "c", "content": "Cerrada", "project_id": "p1", "priority": 1, "labels": [String](),
@@ -67,6 +68,8 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
                      && first.items.first { $0.originID == "a" }?.completedAt == nil)
     server.items["c"] = nil
     let a = first.items.first { $0.originID == "a" }!
+    try checks.check("Todoist `deadline` is read apart from `due`; a task without one has none",
+                     a.deadline == "2026-11-12" && a.due?.date == "2026-11-08" && first.items.first { $0.originID == "b" }?.deadline == nil)
     try checks.check("Todoist full sync maps project/section, priority, labels, due time, duration and subtasks",
                      first.replacesAll && a.project == "Inbox / Deep Work pruebas" && a.priority == 1 && a.labels == ["foco"]
                      && a.due == TaskDue(date: "2026-11-08", time: "15:00") && a.estimateMinutes == 90 && a.version == "u1"
@@ -122,5 +125,6 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
                      && sent.map { $0["type"] as! String } == ["item_delete", "item_add"]
                      && add?["project_id"] as? String == "p1" && add?["section_id"] as? String == "s1" && add?["labels"] as? [String] == practice.labels
                      && (add?["duration"] as? [String: Any])?["amount"] as? Int == practice.estimateMinutes
+                     && (add?["deadline"] as? [String: Any])?["date"] as? String == "2026-11-12"
                      && back.map { $0.originID != "a" && server.items[$0.originID] != nil && $0.title == practice.title } == true)
 }

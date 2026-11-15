@@ -1,9 +1,10 @@
 import AppKit
 
 extension CalendarScreen {
-    public func settingsView(onDismiss: (() -> Void)? = nil) -> NSView {
-        let view = CalendarChooser(screen: self, onDismiss: onDismiss)
-        view.frame.size = NSSize(width: 320, height: 380)
+    /// `note`: a line the composition adds under the connection status (what the calendar receives).
+    public func settingsView(note: String? = nil, onDismiss: (() -> Void)? = nil) -> NSView {
+        let view = CalendarChooser(screen: self, note: note, onDismiss: onDismiss)
+        view.frame.size = NSSize(width: 320, height: 380 + view.noteHeight)
         return view
     }
     public func settingsLink(open: @escaping () -> Void) -> NSView {

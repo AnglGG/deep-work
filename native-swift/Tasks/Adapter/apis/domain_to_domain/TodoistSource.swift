@@ -86,6 +86,7 @@ public final class TodoistSource: TaskSource {
             type = "item_add"; args = ["content": copy.title, "priority": 5 - copy.priority, "labels": copy.labels]
             if let due = copy.due { args["due"] = Self.due(due) }
             if let minutes = copy.estimateMinutes { args["duration"] = ["amount": minutes, "unit": "minute"] }
+            if let deadline = copy.deadline { args["deadline"] = ["date": deadline] }
             if let parent = copy.parentOriginID { args["parent_id"] = parent }
             else if let place = copy.placeID?.split(separator: "/").map(String.init), let project = place.first {
                 args["project_id"] = project
@@ -152,6 +153,7 @@ public final class TodoistSource: TaskSource {
                         parentOriginID: object["parent_id"] as? String, completed: object["checked"] as? Bool ?? false,
                         version: object["updated_at"] as? String ?? "", url: "https://app.todoist.com/app/task/\(id)")
         task.completedAt = task.completed ? object["completed_at"] as? String : nil
+        task.deadline = ((object["deadline"] as? [String: Any])?["date"] as? String).map { String($0.prefix(10)) }
         task.placeID = (object["project_id"] as? String).map { project in
             (object["section_id"] as? String).map { project + "/" + $0 } ?? project
         }
