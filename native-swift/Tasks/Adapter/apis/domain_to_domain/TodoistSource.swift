@@ -153,6 +153,7 @@ public final class TodoistSource: TaskSource {
                         parentOriginID: object["parent_id"] as? String, completed: object["checked"] as? Bool ?? false,
                         version: object["updated_at"] as? String ?? "", url: "https://app.todoist.com/app/task/\(id)")
         task.completedAt = task.completed ? object["completed_at"] as? String : nil
+        task.notes = (object["description"] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         task.deadline = ((object["deadline"] as? [String: Any])?["date"] as? String).map { String($0.prefix(10)) }
         task.placeID = (object["project_id"] as? String).map { project in
             (object["section_id"] as? String).map { project + "/" + $0 } ?? project

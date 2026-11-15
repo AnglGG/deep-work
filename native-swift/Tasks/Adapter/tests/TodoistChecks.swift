@@ -56,7 +56,8 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
     transport.handler = server.handle
     server.items["a"] = ["id": "a", "content": "Práctica 4", "project_id": "p1", "section_id": "s1", "priority": 4, "labels": ["foco"],
                          "due": ["date": "2026-11-08T15:00:00"], "deadline": ["date": "2026-11-12", "lang": "es"],
-                         "duration": ["amount": 90, "unit": "minute"], "checked": false, "updated_at": "u1"]
+                         "duration": ["amount": 90, "unit": "minute"], "checked": false, "updated_at": "u1",
+                         "description": "Entregar en **PDF**\n- portada"]
     server.items["b"] = ["id": "b", "content": "Sub", "project_id": "p1", "parent_id": "a", "priority": 1, "labels": ["algun-dia"],
                          "checked": false, "updated_at": "u1"]
     server.items["c"] = ["id": "c", "content": "Cerrada", "project_id": "p1", "priority": 1, "labels": [String](),
@@ -68,6 +69,10 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
                      && first.items.first { $0.originID == "a" }?.completedAt == nil)
     server.items["c"] = nil
     let a = first.items.first { $0.originID == "a" }!
+    let onDemand = try await source.notes(.todoist, originID: "a")
+    try checks.check("Todoist `description` is kept as the task's notes; a task without one has none, and no extra request is made",
+                     a.notes == "Entregar en **PDF**\n- portada" && first.items.first { $0.originID == "b" }?.notes == nil
+                     && onDemand == nil)
     try checks.check("Todoist `deadline` is read apart from `due`; a task without one has none",
                      a.deadline == "2026-11-12" && a.due?.date == "2026-11-08" && first.items.first { $0.originID == "b" }?.deadline == nil)
     try checks.check("Todoist full sync maps project/section, priority, labels, due time, duration and subtasks",

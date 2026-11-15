@@ -98,6 +98,34 @@ public final class NotionSource: TaskSource {
         return await item(page, mapping)
     }
 
+    /// The page body as plain text, read when the task's card opens: one `GET blocks/{page}/children` (its first 100
+    /// top-level blocks; nested ones are left out). Text blocks keep their words, list items a «• », «1. » or «☐ »/«☑ »
+    /// mark; images, tables and other blocks are skipped. nil when the body has no text.
+    public func notes(_ origin: TaskOrigin, originID: String) async throws -> String? {
+        guard case let .notion(_, database) = origin, mapping(database) != nil else { return nil }
+        let (data, response) = try await transport.send(request("blocks/\(originID)/children", "GET"))
+        if response.statusCode == 404 { return nil }
+        return Self.plainText(try HTTP.json(HTTP.checked(data, response))["results"] as? [[String: Any]] ?? [])
+    }
+
+    static func plainText(_ blocks: [[String: Any]]) -> String? {
+        var lines: [String] = [], number = 0
+        for block in blocks {
+            guard let type = block["type"] as? String, let content = block[type] as? [String: Any],
+                  let rich = content["rich_text"] as? [[String: Any]] else { number = 0; continue }
+            let text = rich.compactMap { $0["plain_text"] as? String }.joined()
+            number = type == "numbered_list_item" ? number + 1 : 0
+            switch type {
+            case "bulleted_list_item": lines.append("• " + text)
+            case "numbered_list_item": lines.append("\(number). " + text)
+            case "to_do": lines.append((content["checked"] as? Bool == true ? "☑ " : "☐ ") + text)
+            default: lines.append(text)
+            }
+        }
+        let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
     public func apply(_ write: TaskSourceWrite) async throws -> String? {
         guard case let .notion(_, database) = write.origin, let mapping = mapping(database) else {
             throw TaskSourceError.rejected(status: 0, message: "database not configured")

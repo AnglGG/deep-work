@@ -2,12 +2,14 @@ import AppKit
 
 /// TareaPopover: the card a click on a task opens beside the column, like the planner's block card. The whole title
 /// (the row cuts it), when it is planned and its estimate, the project and origin, the deadline, priority, labels and
-/// postponements, the subtasks with their checkboxes and the sync state; «Empezar», pencil (Editar), ✕ and «Abrir en
+/// postponements, the description (plain text, cut at 8 lines), the subtasks with their checkboxes and the sync state; «Empezar», pencil (Editar), ✕ and «Abrir en
 /// Todoist ↗». Values come from the row; every action leaves through the closures.
 final class TaskDetailCard: NSView {
     static let width: CGFloat = 340
     let item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, project: TaskProject?
     let today: Date, calendar: Calendar, style: TaskStyle
+    /// The description: the task's own (Todoist) or the one read when the card opened (Notion page body).
+    let notes: String?
     var onClose: () -> Void = {}, onEdit: () -> Void = {}, onStart: () -> Void = {}, onOpen: () -> Void = {}
     var onToggle: () -> Void = {}
     /// A subtask's checkbox: its id and whether it is done now.
@@ -28,11 +30,13 @@ final class TaskDetailCard: NSView {
     static let textX: CGFloat = 8 + 12 + 18 + 14
     var textWidth: CGFloat { Self.width - Self.textX - 20 }
     static let maxChildren = 8
+    static let maxNoteLines = 8
 
     init(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, project: TaskProject?,
-         today: Date, calendar: Calendar, style: TaskStyle) {
+         today: Date, calendar: Calendar, style: TaskStyle, notes: String? = nil) {
         self.item = item; self.children = children; self.state = state; self.active = active; self.project = project
         self.today = today; self.calendar = calendar; self.style = style
+        self.notes = (item.notes ?? notes).flatMap(Self.plain)
         edit = TaskButton(.icon(.pencil), label: "Editar (↵)", style: style) {}
         close = TaskButton(.icon(.x), label: "Cerrar (esc)", style: style) {}
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 100))
@@ -59,6 +63,7 @@ final class TaskDetailCard: NSView {
             addSubview(button); open = button
         }
         setAccessibilityElement(true); setAccessibilityRole(.popover); setAccessibilityLabel(item.title)
+        if let notes = self.notes { setAccessibilityHelp(notes) }
         frame.size.height = (rows().last.map { $0.y + $0.height } ?? 60) + 16
         layout()
     }
@@ -97,7 +102,39 @@ final class TaskDetailCard: NSView {
         return text.isEmpty ? nil : text
     }
 
-    enum Row { case head, project, deadline, details, subtasks, state, actions }
+    /// Markdown as plain text: links keep their words, emphasis and code marks go, headings and «- » items read as lines
+    /// and bullets. nil when nothing is left.
+    static func plain(_ markdown: String) -> String? {
+        var text = markdown.replacingOccurrences(of: "\r\n", with: "\n")
+        for (pattern, template) in [(#"!?\[([^\]]*)\]\([^)]*\)"#, "$1"), (#"(\*\*|__|~~|`)"#, ""),
+                                    (#"(?<!\w)[*_](\S[^*_\n]*?)[*_](?!\w)"#, "$1"),
+                                    (#"(?m)^\s{0,3}#{1,6}\s+"#, ""), (#"(?m)^(\s*)[-*+]\s+\[ \]\s+"#, "$1☐ "),
+                                    (#"(?m)^(\s*)[-*+]\s+\[[xX]\]\s+"#, "$1☑ "), (#"(?m)^(\s*)[-*+]\s+"#, "$1• "),
+                                    (#"\n{3,}"#, "\n\n")] {
+            text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
+        }
+        text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+    /// The description wrapped to the column, at most 8 lines; a longer one ends in «…».
+    var noteLines: [String] {
+        guard let notes else { return [] }
+        var lines: [String] = []
+        for paragraph in notes.components(separatedBy: "\n") {
+            let trimmed = paragraph.trimmingCharacters(in: .whitespaces)
+            lines += trimmed.isEmpty ? [""] : TaskText.wrap(trimmed, width: textWidth, font: Self.smallFont)
+            if lines.count > Self.maxNoteLines { break }
+        }
+        guard lines.count > Self.maxNoteLines else { return lines }
+        lines = Array(lines.prefix(Self.maxNoteLines))
+        var last = lines[lines.count - 1]
+        func fits(_ s: String) -> Bool { (s as NSString).size(withAttributes: [.font: Self.smallFont]).width <= textWidth }
+        while !last.isEmpty && !fits(last + "…") { last = String(last.dropLast()) }
+        lines[lines.count - 1] = last.trimmingCharacters(in: .whitespaces) + "…"
+        return lines
+    }
+
+    enum Row { case head, project, deadline, details, notes, subtasks, state, actions }
     /// Each row's top and height: rows 12 apart under the 28 pt toolbar and a 10 gap.
     func rows() -> [(row: Row, y: CGFloat, height: CGFloat)] {
         var result: [(Row, CGFloat, CGFloat)] = [], y: CGFloat = 8 + 28 + 10
@@ -106,6 +143,7 @@ final class TaskDetailCard: NSView {
         add(.project, 18)
         if deadlineText != nil { add(.deadline, 18) }
         if let details = detailsText { add(.details, CGFloat(TaskText.wrap(details, width: textWidth, font: Self.smallFont).count) * 17) }
+        if !noteLines.isEmpty { add(.notes, CGFloat(noteLines.count) * 17) }
         if !children.isEmpty { add(.subtasks, 18 + 4 + CGFloat(childRows) * 24) }
         if state != nil { add(.state, 17) }
         if start != nil || open != nil { add(.actions, 30) }
@@ -176,6 +214,12 @@ final class TaskDetailCard: NSView {
                 ThemeIcon.layers.draw(in: icon, color: style.muted)
                 var y = row.y
                 for line in TaskText.wrap(detailsText ?? "", width: textWidth, font: Self.smallFont) {
+                    style.line(line, x: Self.textX, top: y, width: textWidth, height: 17, font: Self.smallFont, color: style.foreground); y += 17
+                }
+            case .notes:
+                ThemeIcon.alignLeft.draw(in: icon, color: style.muted)
+                var y = row.y
+                for line in noteLines {
                     style.line(line, x: Self.textX, top: y, width: textWidth, height: 17, font: Self.smallFont, color: style.foreground); y += 17
                 }
             case .subtasks:

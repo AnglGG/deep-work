@@ -135,6 +135,34 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     let lookup = transport.requests.last { $0.path.hasSuffix("/query") }!.json["filter"] as? [String: Any]
     try checks.check("Uncertain create is confirmed only by a page this integration created in the window",
                      found?.originID == "mine" && lookup?["property"] as? String == "Deep Work id")
+
+    // The page body is the description, read on demand: one request, text blocks only, nil for an empty body.
+    func block(_ type: String, _ text: String, checked: Bool? = nil) -> [String: Any] {
+        var content: [String: Any] = ["rich_text": [["plain_text": text]]]
+        if let checked { content["checked"] = checked }
+        return ["type": type, type: content]
+    }
+    var bodies: [String: [[String: Any]]] = [
+        "p1": [block("heading_2", "Objetivo"), block("paragraph", "Leer el capítulo 3"), ["type": "image", "image": ["type": "external"]],
+               block("numbered_list_item", "Resumen"), block("numbered_list_item", "Esquema"), block("to_do", "Citas", checked: true),
+               block("bulleted_list_item", "Bibliografía")],
+        "p2": [block("paragraph", "  ")],
+    ]
+    transport.handler = { request in
+        let parts = request.path.split(separator: "/")
+        guard parts.count == 4, parts[1] == "blocks", parts[3] == "children", let body = bodies[String(parts[2])] else { return Reply(status: 404) }
+        return Reply(json: ["results": body, "has_more": false])
+    }
+    let bodyStart = transport.requests.count
+    let notes = try await source.notes(essay.origin, originID: "p1")
+    let empty = try await source.notes(essay.origin, originID: "p2"), missing = try await source.notes(essay.origin, originID: "gone")
+    let foreign = try await source.notes(.notion(workspace: "personal", database: "other"), originID: "p1")
+    try checks.check("A Notion page body reads as plain text with list marks, skipping non-text blocks, in one GET per page",
+                     notes == "Objetivo\nLeer el capítulo 3\n1. Resumen\n2. Esquema\n☑ Citas\n• Bibliografía"
+                     && transport.requests[bodyStart].httpMethod == "GET" && transport.requests[bodyStart].path == "/v1/blocks/p1/children")
+    try checks.check("An empty or deleted body, or a database not configured, has no description",
+                     empty == nil && missing == nil && foreign == nil && transport.requests.count == bodyStart + 3)
+    bodies = [:]
     try await statusChecks(checks, root, mapping)
     try await archivedChecks(checks, mapping)
 }

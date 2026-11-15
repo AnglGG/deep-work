@@ -39,6 +39,9 @@ public final class TaskColumnView: NSView {
     public var onCreate: (String, TaskDue?) -> Void = { _, _ in }
     /// «Abrir en Todoist ↗» on a task's detail card: the task id.
     public var onOpen: (String) -> Void = { _ in }
+    /// A detail card opened on a task without a synced description (Notion keeps it in the page body): the task id.
+    /// The answer comes back through `setNotes(_:for:version:)`; each task version is asked once.
+    public var onLoadNotes: ((String) -> Void)?
     /// Where «+ Añadir tarea» creates («Todoist»); nil hides it (nothing connected to create in).
     public var createIn: String? { didSet { if createIn != oldValue { render() } } }
 
@@ -412,6 +415,9 @@ public final class TaskColumnView: NSView {
     private(set) var detail: TaskDetailCard?
     private(set) var detailID: String?
     private var detailMonitor: Any?
+    /// Descriptions read on demand, by task id, for the version they were read at.
+    private var loadedNotes: [String: (version: String, text: String?)] = [:]
+    private var askedNotes: Set<String> = []
     /// The view the card lives in: the screen holding the column, so it can sit beside it over the planner.
     var detailHost: NSView {
         var view: NSView = self
@@ -422,8 +428,10 @@ public final class TaskColumnView: NSView {
     /// Opens (or refreshes in place) the detail card of task `id` beside its row.
     public func showDetail(_ id: String) {
         guard let row = rows[id], !aiMode else { closeDetail(); return }
+        let loaded = loadedNotes[id].flatMap { $0.version == row.item.version ? $0 : nil }
+        if row.item.notes == nil, loaded == nil, let onLoadNotes, askedNotes.insert(id + "@" + row.item.version).inserted { onLoadNotes(id) }
         let card = TaskDetailCard(item: row.item, children: row.children, state: row.state, active: row.active, project: row.project,
-                                  today: today, calendar: calendar, style: style)
+                                  today: today, calendar: calendar, style: style, notes: loaded?.text)
         card.onClose = { [weak self] in self?.closeDetail() }
         card.onEdit = { [weak self, weak row] in self?.closeDetail(); row?.beginEditing() }
         card.onStart = { [weak self, weak row] in self?.closeDetail(); row?.start() }
@@ -459,6 +467,12 @@ public final class TaskColumnView: NSView {
         card.frame = NSRect(x: x, y: host.isFlipped ? top : hostHeight - top - height, width: TaskDetailCard.width, height: height)
         card.arrowY = roomRight ? anchor - top : 0
     }
+    /// The description read for task `id` at `version`; an open card on it grows to show it.
+    public func setNotes(_ text: String?, for id: String, version: String) {
+        loadedNotes[id] = (version, text)
+        if detailID == id, rows[id]?.item.version == version, text != nil { showDetail(id) }
+    }
+
     public func closeDetail() {
         detail?.removeFromSuperview(); detail = nil; detailID = nil
         if let detailMonitor { NSEvent.removeMonitor(detailMonitor) }; detailMonitor = nil

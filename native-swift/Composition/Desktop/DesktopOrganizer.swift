@@ -461,6 +461,10 @@ struct OrganizerState: Codable, Equatable {
         }
         column.onStart = { [weak self] id, minutes in self?.startTask(id, minutes: minutes) }
         column.onOpen = { [weak self] id in self?.openTask(id) }
+        column.onLoadNotes = { [weak self] id in
+            guard let self, let item = tasks.item(id: id) else { return }
+            Task { @MainActor in self.screen.column.setNotes(await self.tasks.notes(item), for: id, version: item.version) }
+        }
         planner.onRangeChange = { [weak self] mode, anchor in
             guard let self else { return }
             self.mode = mode; self.anchor = anchor; render()

@@ -19,10 +19,14 @@ public protocol TaskSource: AnyObject {
     /// The origin ignores a second create with the same operation id (Todoist `uuid`), so a create whose answer was
     /// lost may be sent again. False (Notion): it stays uncertain until found by its operation id.
     var idempotentCreates: Bool { get }
+    /// The description kept outside the synced fields (Notion page body), read on demand when a task's card opens:
+    /// one request per call. nil where the description already comes with each sync (Todoist) or there is none.
+    func notes(_ origin: TaskOrigin, originID: String) async throws -> String?
 }
 
 extension TaskSource {
     public var idempotentCreates: Bool { false }
+    public func notes(_ origin: TaskOrigin, originID: String) async throws -> String? { nil }
 }
 
 public struct TaskPull {

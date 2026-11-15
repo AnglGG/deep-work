@@ -35,7 +35,12 @@ registrar → revisar lo previsto frente a lo real**.
   origen, fecha límite, prioridad, etiquetas y aplazamientos, subtareas con su casilla y
   estado de guardado; «Empezar», lápiz (editar en la fila), ✕ y «Abrir en Todoist ↗».
   Otro clic en la misma fila, esc o un clic fuera la cierran; doble clic sigue editando.
-  Aún no muestra la descripción de la tarea (Deep Work no la lee del origen).
+  Descripción (15/11/2026), solo lectura y en texto plano (el Markdown pierde sus marcas),
+  recortada a 8 líneas con «…»: en Todoist es el campo `description`, que llega con cada
+  sincronización y se guarda en la caché; en Notion es el cuerpo de la página, que no viene
+  en la consulta de la base: se lee al abrir la ficha con una petición (`blocks/{página}/children`,
+  primeros 100 bloques de primer nivel, sin anidados ni imágenes) y se recuerda mientras la
+  página no cambie de versión. La ficha crece cuando llega; si falla, no se muestra.
 - Acciones de cada tarea (11/11/2026): «⋯» al pasar el ratón, clic derecho o teclas
   sobre la fila — T hoy, M mañana, D elegir día, B a la bandeja, A Algún día,
   W Esperando, E editar, ⌫ eliminar —; cada una se escribe en el origen con deshacer.
