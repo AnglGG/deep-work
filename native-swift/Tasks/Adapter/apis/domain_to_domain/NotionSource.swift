@@ -272,3 +272,26 @@ public final class NotionSource: TaskSource {
         return title
     }
 }
+
+/// Notion workspaces taken out of organizer.json: every read is an empty full read, so their cached tasks leave at
+/// the next refresh instead of staying beside the boards that replaced them. Nothing is sent to Notion.
+public final class RetiredNotionSource: TaskSource {
+    public let cursorKey = "notion/*retired"
+    let active: Set<String>
+
+    /// `active`: the workspaces still listed in organizer.json, which keep their own source.
+    public init(active: [String]) { self.active = Set(active) }
+
+    public func handles(_ origin: TaskOrigin) -> Bool {
+        if case let .notion(workspace, _) = origin { !active.contains(workspace) } else { false }
+    }
+    public func pull(cursor: String?) async throws -> TaskPull { TaskPull(items: [], cursor: "", replacesAll: true) }
+    public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? { nil }
+    public func apply(_ write: TaskSourceWrite) async throws -> String? {
+        throw TaskSourceError.rejected(status: 0, message: "workspace no longer configured")
+    }
+    public func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws {
+        throw TaskSourceError.rejected(status: 0, message: "workspace no longer configured")
+    }
+    public func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
+}

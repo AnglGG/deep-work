@@ -76,6 +76,22 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
                      mine.items.map(\.originID) == ["m1", "m2", "d1"] && mineByID.items.map(\.originID) == ["m1", "m2", "d1"]
                      && cursor["db-1"] == "2026-11-08T10:05:00.000Z")
 
+    // A workspace taken out of organizer.json: its cached tasks leave at the next refresh, the others stay,
+    // and nothing is sent for it.
+    let store = TaskStore(directory: root.appendingPathComponent("retired-\(UUID().uuidString)"))
+    _ = await TaskSyncEngine(store: store, sources: [NotionSource(workspace: "budgy", token: "secret", databases: [owned], transport: shared)]).refresh()
+    let kept = StubTransport()
+    kept.handler = { _ in Reply(json: ["results": [page("c1", title: "De CutMax", status: "Pendiente", edited: "2026-11-08T11:00:00.000Z")],
+                                       "has_more": false]) }
+    let retired = RetiredNotionSource(active: ["cutmax"])
+    let before = store.items.count
+    await TaskSyncEngine(store: store, sources: [NotionSource(workspace: "cutmax", token: "secret", databases: [mapping], transport: kept), retired]).refresh()
+    let budgy = TaskOrigin.notion(workspace: "budgy", database: "db-1")
+    let refused = (try? await retired.apply(TaskSourceWrite(operationID: "op-9", change: .complete, origin: budgy, originID: "m1", localID: "x"))) == nil
+    try checks.check("Tasks of a Notion workspace removed from organizer.json leave at the next refresh; the configured ones stay",
+                     before == 3 && store.items.map(\.originID) == ["c1"] && retired.handles(budgy) && !retired.handles(.todoist)
+                     && !retired.handles(.notion(workspace: "cutmax", database: "db-1")) && refused && shared.requests.count == 3)
+
     // Writes: status values, date with time zone; create with «Deep Work id».
     transport.requests = []
     transport.handler = { _ in Reply(json: ["id": "p1"]) }
