@@ -19,7 +19,7 @@ Se consultaron las páginas oficiales y se inspeccionaron las imágenes oficiale
 - «Pausar sesión» y «Pausar sonido» son acciones distintas y se identifican con texto.
 - La opción menos frecuente —si el sonido continúa durante una pausa— vive en un desplegable secundario, accesible desde «Opciones de sonido».
 - La ventana principal muestra una sola cuenta atrás y el total del día. El notch muestra el tiempo restante; al desplegarse añade «Llevas» con el tiempo efectivo. Las pausas congelan el reloj.
-- La barra de menús muestra el tiempo restante; su descripción incluye el tiempo efectivo, el total del día y el estado de pausa.
+- Sin icono en la barra de menús (retirado el 15/11/2026): el tiempo vive solo en el notch.
 - Se conserva la pausa manual del sonido durante la sesión, incluso al reabrir la app. Cerrar la ventana o suspender el Mac detiene el audio siempre.
 - Se reduce el espacio vertical para mantener accesibles los controles durante el trabajo. Las cifras mantienen ancho estable y la interfaz respeta la preferencia de reducir movimiento.
 

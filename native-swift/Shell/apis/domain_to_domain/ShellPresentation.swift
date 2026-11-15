@@ -11,14 +11,6 @@ public struct ShellPresentation: Equatable {
     public var progress = "", progressMinutes = ""
     /// While on a break: «quedan 3:12», then «fin del descanso» until the session continues.
     public var rest: String?
-    public var statusTitle: String {
-        phase == "finished" ? "✓ " + worked : phase == "ready" ? "◒" : (phase == "paused" ? "Ⅱ " : "") + clock
-    }
-    public var tooltip: String {
-        if phase == "ready" { return "Deep Work · " + today }
-        if phase == "finished" { return "Sesión guardada · Llevas " + worked + " · " + today }
-        return "\(mode == "stopwatch" ? "Transcurrido" : "Quedan") \(clock) · Llevas \(worked) · \(today)" + (phase == "paused" ? " · En pausa" : "")
-    }
     public init(phase: String, clock: String, objective: String, worked: String, mode: String, today: String) {
         self.phase = phase; self.clock = clock; self.objective = objective
         self.worked = worked; self.mode = mode; self.today = today

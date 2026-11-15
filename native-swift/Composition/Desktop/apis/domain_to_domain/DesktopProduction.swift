@@ -21,7 +21,7 @@ public enum DesktopProduction {
         let factories = ShellAdapterFactories(pulse: { ShellTimerPulse() }, surfaces: { action in
             let surface = SystemNotchSurface(preferences: preferences, action: action)
             notch = surface
-            return [SystemStatusSurface(completionFeedback: true) { action(.show) }, surface]
+            return [SessionFeedbackSurface(completionFeedback: true), surface]
         })
         let picker = SoundFilePicker()
         let export = DesktopExportDestination()

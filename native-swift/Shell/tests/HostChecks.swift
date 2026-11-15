@@ -178,7 +178,7 @@ func hostChecks(_ root: URL, _ checks: Checks) throws {
     host.perform(.toggle)
     try checks.expect("«Seguir» ends the break", owner.snapshot().active?.phase == "running" && host.presentation.rest == nil)
     clock.now += 1000; host.perform(.finish)
-    try checks.expect("Finish publishes native completion without another record owner", owner.records().count == 1 && host.presentation.phase == "finished" && host.presentation.statusTitle.hasPrefix("✓"))
+    try checks.expect("Finish publishes native completion without another record owner", owner.records().count == 1 && host.presentation.phase == "finished")
     try checks.expect("Successful termination stops sole timer and surfaces", window.shouldTerminate() == .terminateNow && surface.stopped && pulse.callback == nil)
     let json = try JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("state.json"))) as! [String: Any]
     try checks.expect("Legacy settings and compensation envelope survive shell persistence", json["foreign"] as? String == "retained" && (json["calendarDeletions"] as? [[String: String]])?.first?["id"] == "keep")
