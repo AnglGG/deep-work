@@ -48,6 +48,18 @@ Reconectar (`OrganizerReconnect`): con el token de Google caducado o revocado la
 `CalendarQuery.status == "signin"`; la barra muestra «Reconectar Google», los últimos eventos
 leídos quedan «sin actualizar» y de solo lectura, y «Reconectar» ejecuta el OAuth existente
 (`CalendarController.reconnect`), que guarda el token en el llavero «Deep Work · Google Calendar»/«oauth».
+Repaso del día y entregas (`OrganizerDayPlan`): el repaso se abre una vez al día
+(`OrganizerServices.opensDayReview`, solo producción) junto a Día/3 días: vencidas
+(Hoy / Otro día ▾ / Borrar, escritas en el origen con «Deshacer»), entregas y carga.
+Soltar una tarea pide la duración: estimación (o 1 h) + 25 %. Una entrega no es una
+tarea ni un tipo nuevo: es la tarea de origen con proyecto «Fechas fijas…» o etiqueta
+«entrega»; sale de la columna y la capacidad, se dibuja como marca a su hora (23:59
+sin hora) y solo avisa cuando el libre hasta ella (horizonte 14 días) ≤ lo que
+necesita + 25 % (4 h con 5 h libres avisa; con 10 h, silencio). Bloques con varias
+tareas: soltar sobre un bloque propio pide la atención de Ángel (no la del agente);
+se guarda en local, `blockTasks[eventID]` del estado propio, nunca en las notas de
+Google. La capacidad resta la atención, y al cerrar el bloque cada tarea queda
+Completado (completa en el origen) / Parcial / No hecho.
 Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo

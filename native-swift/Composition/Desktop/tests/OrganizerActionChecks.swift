@@ -26,11 +26,14 @@ import TasksDomain
     try app.route(.sound)
     try check("«Sonido» again pauses", !app.sound.snapshot.playback.playing)
 
-    // Drop a task on the calendar → a Google block linked to the task, with undo.
+    // Drop a task on the calendar → asks its duration (estimate + 25 %) → a Google block linked to the task, with undo.
     planner.onDropTask(practice, fixture.at(15))
+    try check("Dropping a task asks its duration first, proposing the estimate plus 25 %",
+        planner.durationPrompt?.minutes == 150 && !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice })
+    planner.confirmDuration()
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
-    try check("Dropping a task creates a Google block linked to it for its estimate", created.map {
-        $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(17)
+    try check("Accepting creates a Google block linked to it for the estimate plus 25 %", created.map {
+        $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(17).addingTimeInterval(1800)
     } ?? false)
     try check("The dropped block shows as the task's block in the planner",
         planner.state.items.contains { $0.kind == .block && $0.taskID == practice && $0.start == fixture.at(15) && $0.editable })
@@ -38,7 +41,7 @@ import TasksDomain
     try check("Undo removes the block it created", !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice })
 
     // Move a task block to another day → the block moves and the task's day follows in its origin.
-    planner.onDropTask(practice, fixture.at(9))
+    planner.onDropTask(practice, fixture.at(9)); planner.confirmDuration()
     let block = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }!
     let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: fixture.at(10))!
     planner.onChangeBlock(block.eventID, tomorrow, tomorrow.addingTimeInterval(5400))

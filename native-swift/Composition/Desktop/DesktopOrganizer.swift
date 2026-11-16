@@ -26,6 +26,10 @@ struct OrganizerState: Codable, Equatable {
     var distractionAllowed: [String: [String]] = [:]
     /// The distraction list as edited in Ajustes; nil: the standard list.
     var distractions: DistractionList?
+    /// «Repaso del día»: the day it last opened and whether it was answered.
+    var dayReview = DayReviewState()
+    /// Tasks worked on in parallel inside a block: Google event id → each task's attention and outcome.
+    var blockTasks: [String: [BlockTask]] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -36,6 +40,8 @@ struct OrganizerState: Codable, Equatable {
         groupByProject = try values.decodeIfPresent(Bool.self, forKey: .groupByProject) ?? false
         distractionAllowed = try values.decodeIfPresent([String: [String]].self, forKey: .distractionAllowed) ?? [:]
         distractions = try values.decodeIfPresent(DistractionList.self, forKey: .distractions)
+        dayReview = try values.decodeIfPresent(DayReviewState.self, forKey: .dayReview) ?? DayReviewState()
+        blockTasks = try values.decodeIfPresent([String: [BlockTask]].self, forKey: .blockTasks) ?? [:]
     }
 }
 
@@ -57,6 +63,10 @@ struct OrganizerState: Codable, Equatable {
     var rangeBeforeAI: (PlannerMode, Date)?
     /// Tasks whose risk notice was answered with «Ignorar» (until the app restarts).
     var riskIgnored: Set<String> = []
+    /// «Repaso del día» is docked beside the calendar.
+    var dayReviewOpen = false
+    /// Deadlines whose free time no longer covers them, as last assessed (their marks take the warning colour).
+    var deadlineRisk: Set<String> = []
     var anchor: Date
     var state = OrganizerState()
     /// Projects and their lists (`organizer.json`); written back by Ajustes to `projectsFile` (nil: memory only).
@@ -220,6 +230,7 @@ struct OrganizerState: Codable, Equatable {
         refreshing = true; render()
         await tasks.refresh(now: now())
         await readUsage()
+        deadlineRisk = Set(assessDeadlines(now()).filter(\.risk).map(\.id))
         refreshing = false; render()
     }
 
@@ -326,12 +337,14 @@ struct OrganizerState: Codable, Equatable {
         screen.column.createIn = services.createIn?.label
         let now = now()
         followToday(now)
+        followDayReview(now)
         let range = visibleRange()
         renderedMinute = Self.minute(now)
         reading = read(range)
         // One attribution per render: the planner, the week figures and today's capacity share these items.
         let planned = OrganizerPlan.items(reading, now: now)
-        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: dimOtherProjects(planned) + proposalItems(), calendar: calendar)
+        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)) + proposalItems(), calendar: calendar)
+        planner.deadlines = deadlineMarks(range)
         // The planner draws it only in columns wide enough (the day view, 3 days in a wide window).
         if mode != .week { planner.activity = OrganizerPlan.activity(reading, range: range, calendar: calendar) }
         if mode == .week {
@@ -341,13 +354,14 @@ struct OrganizerState: Codable, Equatable {
                 month: OrganizerPlan.figures(monthReading, range: month, now: now, completed: completed(in: month)))
         }
         let today = todayItems(now, planned: planned)
-        let capacity = OrganizerCapacity(items: today, tasks: tasks.items, now: now, calendar: calendar)
+        let capacity = OrganizerCapacity(items: today, tasks: workTasks, now: now, calendar: calendar, blockTasks: state.blockTasks)
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
+        if dayReviewOpen, mode != .week { planner.dayReview = dayReview(now, capacity: capacity) }
         screen.planner.update(planner)
         screen.syncBar()
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist o Notion para ver tus tareas"
         screen.column.projects = columnProjects()
-        screen.column.update(items: tasks.items, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
+        screen.column.update(items: workTasks, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             aiMode: screen.aiOpen, context: columnContext(capacity, now: now, today: today))
         renderStatus()
         screen.thinking = aiTurn != nil
@@ -378,13 +392,13 @@ struct OrganizerState: Codable, Equatable {
         // While a list with calendar changes for today is being decided, the load counts it («· con la propuesta»).
         let items = today ?? todayItems(now)
         let proposed = todayWithProposal(items, day: visibleRange(mode: .day, anchor: now))
-        let free = proposed.map { OrganizerCapacity(items: $0, tasks: [], now: now, calendar: calendar).free } ?? capacity.free
+        let free = proposed.map { OrganizerCapacity(items: $0, tasks: [], now: now, calendar: calendar, blockTasks: state.blockTasks).free } ?? capacity.free
         context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil,
                                                   unplacedMinutes: capacity.unplaced)
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
-            let mine = tasks.items.filter { catalog.project($0).map(projectFilter.contains) == true }
-            let filtered = OrganizerCapacity(items: items, tasks: mine, now: now, calendar: calendar)
+            let mine = workTasks.filter { catalog.project($0).map(projectFilter.contains) == true }
+            let filtered = OrganizerCapacity(items: items, tasks: mine, now: now, calendar: calendar, blockTasks: state.blockTasks)
             context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil,
                                                       scope: scope, unplacedMinutes: filtered.unplaced)
         }
@@ -456,7 +470,7 @@ struct OrganizerState: Codable, Equatable {
         column.onAlertAction = { [weak self] in self?.setAIOpen(true) }
         column.onAlertIgnore = { [weak self] in
             guard let self else { return }
-            riskIgnored.formUnion(OrganizerCapacity(items: todayItems(now()), tasks: tasks.items, now: now(), calendar: calendar).risk.map(\.title)); render()
+            riskIgnored.formUnion(OrganizerCapacity(items: todayItems(now()), tasks: workTasks, now: now(), calendar: calendar, blockTasks: state.blockTasks).risk.map(\.title)); render()
         }
         column.onStart = { [weak self] id, minutes in self?.startTask(id, minutes: minutes) }
         planner.onRangeChange = { [weak self] mode, anchor in
@@ -469,7 +483,7 @@ struct OrganizerState: Codable, Equatable {
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
         planner.onChangeBlock = { [weak self] id, start, end in self?.changeBlock(id, start: start, end: end) }
         planner.onAllowApp = { [weak self] id, name in self?.allowDistraction(itemID: id, name: name) }
-        connectBlocks(); connectLog(); connectDoneTasks()
+        connectBlocks(); connectLog(); connectDoneTasks(); connectDayPlan()
         connectReconnect()
     }
 
@@ -593,12 +607,6 @@ struct OrganizerState: Codable, Equatable {
         } catch { shell?.notify("No se pudo guardar la rutina.") }
     }
 
-    func dropTask(_ id: String, at start: Date) {
-        guard let item = tasks.item(id: id) else { return }
-        let minutes = item.estimateMinutes ?? 60
-        createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(minutes * 60)), taskID: id)
-    }
-
     func createBlock(title: String, start: Date, end: Date, taskID: String?) {
         do {
             try coalescingRenders {
@@ -688,12 +696,18 @@ struct OrganizerCapacity {
     /// Tasks due today that no longer fit, with what they still need (minutes).
     var risk: [(title: String, need: Int)] = []
 
-    /// Free gaps of `day` from now: working hours minus events, routines and blocks, each at least 30 min.
-    static func gaps(items: [PlannerItem], day: Date, now: Date, calendar: Calendar) -> [DateInterval] {
+    /// Free gaps of `day` from now (and up to `until`): working hours minus events, routines and blocks, each at
+    /// least 30 min. Blocks in `shared` are left out (their attention is taken off by `freeMinutes`).
+    static func gaps(items: [PlannerItem], day: Date, now: Date, calendar: Calendar, until: Date? = nil, shared: Set<String> = []) -> [DateInterval] {
         // Wall-clock hours (by setting, not adding): days with a DST change have 23 or 25 hours.
-        let open = calendar.date(bySettingHour: workStart, minute: 0, second: 0, of: day)!, close = calendar.date(bySettingHour: workEnd, minute: 0, second: 0, of: day)!
-        let busy = items.filter { $0.kind != .session && $0.kind != .proposal }
-            .map { DateInterval(start: max($0.start, open), end: max(max($0.start, open), min($0.end, close))) }
+        let open = calendar.date(bySettingHour: workStart, minute: 0, second: 0, of: day)!
+        let close = min(calendar.date(bySettingHour: workEnd, minute: 0, second: 0, of: day)!, max(open, until ?? .distantFuture))
+        let busy = items.filter { $0.kind != .session && $0.kind != .proposal && !shared.contains($0.id) }
+            // Clipped to the working hours on both ends: an event after the close (21:00) ends the last gap at the close.
+            .map { item -> DateInterval in
+                let start = min(max(item.start, open), close)
+                return DateInterval(start: start, end: max(start, min(item.end, close)))
+            }
             .sorted { $0.start < $1.start }
         var cursor = max(now, open), gaps: [DateInterval] = []
         for interval in busy where interval.end > cursor {
@@ -704,14 +718,48 @@ struct OrganizerCapacity {
         return gaps.filter { $0.duration >= minimumGap }
     }
 
-    init(items: [PlannerItem], tasks: [TaskItem], now: Date, calendar: Calendar) {
-        free = Int(Self.gaps(items: items, day: calendar.startOfDay(for: now), now: now, calendar: calendar).reduce(0) { $0 + $1.duration } / 60)
+    /// Free minutes of `day` from now (and up to `until`). A block holding several tasks (`blockTasks`) takes only
+    /// Ángel's attention off the day — what is left of it from now — not its length times its tasks.
+    static func freeMinutes(items: [PlannerItem], day: Date, now: Date, calendar: Calendar, until: Date? = nil,
+                            blockTasks: [String: [BlockTask]] = [:]) -> Int {
+        let shared = Set(items.filter { $0.kind == .block && blockTasks[$0.id]?.isEmpty == false }.map(\.id))
+        let gaps = Int(gaps(items: items, day: day, now: now, calendar: calendar, until: until, shared: shared).reduce(0) { $0 + $1.duration } / 60)
+        guard !shared.isEmpty else { return gaps }
+        let open = calendar.date(bySettingHour: workStart, minute: 0, second: 0, of: day)!
+        let close = min(calendar.date(bySettingHour: workEnd, minute: 0, second: 0, of: day)!, until ?? .distantFuture)
+        var attention = 0
+        for item in items where shared.contains(item.id) {
+            let from = max(item.start, now, open), to = min(item.end, close), length = item.end.timeIntervalSince(item.start)
+            guard to > from, length > 0 else { continue }
+            let total = blockTasks[item.id]!.reduce(0) { $0 + $1.minutes }
+            attention += min(Int(to.timeIntervalSince(from) / 60), Int((Double(total) * to.timeIntervalSince(from) / length).rounded()))
+        }
+        return max(0, gaps - attention)
+    }
+
+    /// Minutes planned for a task from now (and up to `until`, the part of a block before it; a block under way, what is left): its own blocks, and
+    /// its attention in the blocks it shares.
+    static func planned(_ taskID: String, items: [PlannerItem], blockTasks: [String: [BlockTask]], now: Date, until: Date? = nil) -> Int {
+        items.filter { $0.kind == .block && $0.end > now && $0.start < (until ?? .distantFuture) }.reduce(0) { total, item in
+            // A block under way counts what is left of it.
+            let length = item.end.timeIntervalSince(item.start), kept = min(item.end, until ?? item.end).timeIntervalSince(max(item.start, now))
+            guard length > 0, kept > 0 else { return total }
+            if let list = blockTasks[item.id], !list.isEmpty {
+                let attention = Double(list.filter { $0.taskID == taskID }.reduce(0) { $0 + $1.minutes })
+                return total + Int((attention * kept / length).rounded())
+            }
+            return total + (item.taskID == taskID ? Int(kept / 60) : 0)
+        }
+    }
+
+    init(items: [PlannerItem], tasks: [TaskItem], now: Date, calendar: Calendar, blockTasks: [String: [BlockTask]] = [:]) {
+        free = Self.freeMinutes(items: items, day: calendar.startOfDay(for: now), now: now, calendar: calendar, blockTasks: blockTasks)
         let todayKey = RoutineDays.key(now, calendar)
         let due = tasks.filter { !$0.completed && ($0.due?.date ?? "9999") <= todayKey }
         committed = due.compactMap(\.estimateMinutes).reduce(0, +)
         for task in due {
             guard let estimate = task.estimateMinutes else { continue }
-            let planned = items.filter { $0.kind == .block && $0.taskID == task.id && $0.start >= now }.reduce(0) { $0 + Int($1.end.timeIntervalSince($1.start) / 60) }
+            let planned = Self.planned(task.id, items: items, blockTasks: blockTasks, now: now)
             unplaced += max(0, estimate - planned)
             if task.due?.date == todayKey, estimate - planned > free { risk.append((task.title, estimate - planned)) }
         }

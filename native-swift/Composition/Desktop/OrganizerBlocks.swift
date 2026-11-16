@@ -77,6 +77,7 @@ extension DesktopOrganizer {
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
             editable: event.ownedEditable && !event.isSegment && !reading.stale)
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
+        detail.blockTasks = blockTaskRows(id); detail.closable = start <= now()
         detail.doneTasks = Self.doneTasks(event.notes).map { linkedTask($0.id) ?? .init(id: $0.id, title: $0.title, subtitle: "", logo: nil) }
         return detail
     }

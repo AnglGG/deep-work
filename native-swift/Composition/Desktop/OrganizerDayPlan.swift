@@ -1,0 +1,269 @@
+import Foundation
+import CalendarDomain
+import TasksDomain
+import PlannerUI
+import RoutinesDomain
+
+/// «Repaso del día» of one day ("yyyy-MM-dd"): it opens once per day and stays closed once answered («Listo» or ✕).
+struct DayReviewState: Codable, Equatable {
+    var day = ""
+    var closed = false
+}
+
+/// A task inside a block worked on in parallel (with AI agents): Ángel's attention in minutes — never the agent's
+/// time — and, once the block is closed, its outcome («complete», «partial», «missed»). Local, keyed by the block's
+/// Google event id in `OrganizerState.blockTasks`, like the session links: it is Deep Work's plan, not the event's.
+struct BlockTask: Codable, Equatable {
+    var taskID: String
+    var minutes: Int
+    var outcome: String?
+}
+
+/// The duration a dropped task gets: its estimate (60 min without one, Ángel's most used goal) plus the 25 % he adds
+/// to his own estimates, rounded up to 5 minutes.
+enum OrganizerDrop {
+    static let fallback = 60, margin = 1.25
+    static func minutes(estimate: Int?) -> Int {
+        let raw = Double(estimate ?? fallback) * margin
+        return max(5, Int((raw / 5).rounded(.up)) * 5)
+    }
+}
+
+/// Deadlines (entregas) are tasks of the origin marked as such — the Todoist list «📅 Fechas fijas del curso» (any
+/// project whose name says «Fechas fijas») or the label «entrega» — so they stay where Ángel writes them and nothing
+/// is copied. Deep Work shows them as a mark at their hour, never as a task of the column. Their estimate is what
+/// they need; the review warns only when the free time before them no longer covers it.
+enum OrganizerDeadlines {
+    static let label = "entrega", list = "fechas fijas"
+    /// How far ahead the review looks.
+    static let horizonDays = 14
+
+    static func folded(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES")) }
+    static func isDeadline(_ item: TaskItem) -> Bool {
+        item.labels.contains { folded($0) == label } || folded(item.project).contains(list)
+    }
+    /// The deadline's moment: its day at its time, 23:59 without one.
+    static func due(_ item: TaskItem, calendar: Calendar) -> Date? {
+        guard let due = item.due, let day = RoutineDays.date(due.date, calendar) else { return nil }
+        let time = due.time.flatMap(CloseDay.minutes) ?? (23 * 60 + 59)
+        return calendar.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day)
+    }
+
+    struct Assessment: Equatable {
+        var id: String, title: String, due: Date
+        /// What it still needs outside its blocks before the deadline; nil without an estimate.
+        var need: Int?
+        /// Free minutes in the working hours from now to the deadline.
+        var free: Int
+        /// What it needs with Ángel's 25 % margin: 4 h → 5 h.
+        var needWithMargin: Int? { need.flatMap { $0 > 0 ? OrganizerDrop.minutes(estimate: $0) : nil } }
+        /// The free time no longer covers it with margin: 4 h needed and 5 h free warns, 10 h free stays silent.
+        var risk: Bool { needWithMargin.map { free <= $0 } ?? false }
+    }
+
+    /// Free time from now to `due` over the days in between (the capacity rule, day by day) against the estimate
+    /// minus the blocks already planned for it before then.
+    static func assess(_ item: TaskItem, due: Date, items: [PlannerItem], blockTasks: [String: [BlockTask]], now: Date, calendar: Calendar) -> Assessment {
+        var free = 0, day = calendar.startOfDay(for: now)
+        while day <= due {
+            let next = calendar.date(byAdding: .day, value: 1, to: day)!
+            let own = items.filter { $0.end > day && $0.start < next }
+            free += OrganizerCapacity.freeMinutes(items: own, day: day, now: now, calendar: calendar, until: due, blockTasks: blockTasks)
+            day = next
+        }
+        let planned = OrganizerCapacity.planned(item.id, items: items, blockTasks: blockTasks, now: now, until: due)
+        return Assessment(id: item.id, title: item.title, due: due, need: item.estimateMinutes.map { max(0, $0 - planned) }, free: free)
+    }
+}
+
+extension DesktopOrganizer {
+    func connectDayPlan() {
+        let planner = screen.planner
+        planner.offersDayReview = true
+        planner.onDropTaskInBlock = { [weak self] task, block in self?.dropTask(task, inBlock: block) }
+        planner.onBlockTaskOutcome = { [weak self] block, task, outcome in self?.setOutcome(block: block, task: task, outcome) }
+        planner.onOverdue = { [weak self] id, action in self?.answerOverdue(id, action) }
+        planner.onDeadlineEstimate = { [weak self] id, minutes in self?.edit(id, [.setEstimate(minutes)]) }
+        planner.onDayReviewClose = { [weak self] in self?.closeDayReview() }
+        planner.onDayReviewOpen = { [weak self] in self?.dayReviewOpen = true; self?.render() }
+    }
+
+    /// The tasks Ángel works on: every task but the deadlines, which are marks on the calendar.
+    var workTasks: [TaskItem] { tasks.items.filter { !OrganizerDeadlines.isDeadline($0) } }
+
+    // MARK: Drop with a duration
+
+    /// A task dropped on a free slot: its block lasts what Ángel answers (the estimate + 25 % proposed).
+    func dropTask(_ id: String, at start: Date) {
+        guard let item = tasks.item(id: id) else { return }
+        let ask = PlannerDurationAsk(title: "Duración", task: item.title, minutes: OrganizerDrop.minutes(estimate: item.estimateMinutes),
+            note: item.estimateMinutes.map { "Tu estimación (\(OrganizerText.duration($0))) + 25 %." } ?? "Sin estimación: 1 h + 25 %.")
+        screen.planner.askDuration(ask, at: start) { [weak self] minutes in
+            guard let self, let minutes else { return }
+            let free = calendar.isDate(start, inSameDayAs: now())
+                ? OrganizerCapacity(items: todayItems(now()), tasks: [], now: now(), calendar: calendar, blockTasks: state.blockTasks).free : nil
+            createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(minutes * 60)), taskID: id)
+            // The day is full: the block is written anyway, with the notice of what was left.
+            if let free, minutes > free {
+                shell?.notify("Te pasas de lo que te queda hoy: quedaban " + OrganizerText.duration(free) + " libres.")
+            }
+        }
+    }
+
+    /// A task dropped on an own block: it joins the block with the attention Ángel answers (capped at the block).
+    func dropTask(_ id: String, inBlock blockID: String) {
+        guard let item = tasks.item(id: id), let event = event(blockID), let length = blockMinutes(event) else { return }
+        if (state.blockTasks[blockID] ?? []).contains(where: { $0.taskID == id }) || (OrganizerPlan.taskID(url: event.url) == id && state.blockTasks[blockID] == nil) {
+            shell?.notify("«\(item.title)» ya está en este bloque."); return
+        }
+        // Ángel's attention cannot exceed the block: what the tasks already in it take is left out.
+        let left = length - blockAttention(blockID, event: event, length: length)
+        guard left >= 5 else { shell?.notify("«\(event.title)» ya está lleno: suelta la tarea en otro hueco."); return }
+        let ask = PlannerDurationAsk(title: "Atención en «\(event.title)»", task: item.title,
+            minutes: min(OrganizerDrop.minutes(estimate: item.estimateMinutes), left),
+            note: "Cuenta tu atención, no el tiempo del agente.", confirm: "Añadir")
+        screen.planner.askDuration(ask, blockID: blockID) { [weak self] minutes in
+            guard let self, let minutes else { return }
+            addBlockTask(blockID, task: id, minutes: min(minutes, left))
+        }
+    }
+
+    /// The attention a block already holds: its list, or the share its linked task will be seeded with.
+    func blockAttention(_ blockID: String, event: CalendarEvent, length: Int) -> Int {
+        if let list = state.blockTasks[blockID], !list.isEmpty { return list.reduce(0) { $0 + $1.minutes } }
+        guard let linked = OrganizerPlan.taskID(url: event.url) else { return 0 }
+        return Self.seed(linked, tasks: tasks, length: length)
+    }
+    static func seed(_ id: String, tasks: OrganizerTasks, length: Int) -> Int {
+        min(OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes), length)
+    }
+
+    func addBlockTask(_ blockID: String, task id: String, minutes: Int) {
+        guard let event = event(blockID), let length = blockMinutes(event) else { return }
+        let before = state.blockTasks[blockID]
+        var list = before ?? []
+        // The block's own task is the first of the list, with its usual share of the block.
+        if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url), linked != id {
+            list.append(BlockTask(taskID: linked, minutes: Self.seed(linked, tasks: tasks, length: length)))
+        }
+        list.append(BlockTask(taskID: id, minutes: minutes))
+        state.blockTasks[blockID] = list; saveState(); render()
+        shell?.offerUndo("Tarea añadida al bloque.") { [weak self] in
+            guard let self else { return }
+            state.blockTasks[blockID] = before; saveState(); render()
+        }
+    }
+
+    /// Closing a task of a shared block. «Completado» also completes the task in its origin (with its undo).
+    func setOutcome(block blockID: String, task id: String, _ outcome: PlannerBlockTask.Outcome) {
+        guard var list = state.blockTasks[blockID], let index = list.firstIndex(where: { $0.taskID == id }) else { return }
+        list[index].outcome = outcome.rawValue
+        state.blockTasks[blockID] = list; saveState(); render()
+        screen.planner.showDetail(blockID)
+        if outcome == .complete, tasks.item(id: id)?.completed == false { complete(id) }
+    }
+
+    /// The second line of a shared block: «3 tareas · 2 h de atención».
+    func sharedBlocks(_ items: [PlannerItem]) -> [PlannerItem] {
+        items.map { item in
+            guard item.kind == .block, let list = state.blockTasks[item.id], !list.isEmpty else { return item }
+            var item = item
+            let attention = list.reduce(0) { $0 + $1.minutes }
+            item.subtitle = (list.count == 1 ? "1 tarea" : "\(list.count) tareas") + " · " + OrganizerText.duration(attention) + " de atención"
+            return item
+        }
+    }
+
+    /// «Tareas del bloque» of the card.
+    func blockTaskRows(_ id: String) -> [PlannerBlockTask] {
+        (state.blockTasks[id] ?? []).map { entry in
+            PlannerBlockTask(id: entry.taskID, title: tasks.item(id: entry.taskID)?.title ?? "Tarea", attention: OrganizerText.duration(entry.minutes) + " de atención",
+                             outcome: entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:)))
+        }
+    }
+
+    // MARK: Deadlines
+
+    /// The deadlines from now to the review's horizon, assessed against the calendar of those days.
+    func assessDeadlines(_ now: Date) -> [OrganizerDeadlines.Assessment] {
+        let start = calendar.startOfDay(for: now), horizon = calendar.date(byAdding: .day, value: OrganizerDeadlines.horizonDays, to: now)!
+        let pending = tasks.items.filter { !$0.completed && OrganizerDeadlines.isDeadline($0) }
+            .compactMap { item in OrganizerDeadlines.due(item, calendar: calendar).flatMap { $0 > now && $0 <= horizon ? (item, $0) : nil } }
+        guard let last = pending.map(\.1).max() else { return [] }
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last))!
+        let items = OrganizerPlan.items(read(DateInterval(start: start, end: end)), now: now)
+        return pending.map { OrganizerDeadlines.assess($0.0, due: $0.1, items: items, blockTasks: state.blockTasks, now: now, calendar: calendar) }
+            .sorted { $0.due < $1.due }
+    }
+
+    /// The marks of the visible range; those at risk (last assessment) in the warning colour.
+    func deadlineMarks(_ range: DateInterval) -> [PlannerDeadline] {
+        tasks.items.filter { !$0.completed && OrganizerDeadlines.isDeadline($0) }.compactMap { item in
+            guard let due = OrganizerDeadlines.due(item, calendar: calendar), range.contains(due) else { return nil }
+            return PlannerDeadline(id: item.id, title: item.title, at: due, risk: deadlineRisk.contains(item.id))
+        }
+    }
+
+    // MARK: Repaso del día
+
+    /// Opens the review the first time the day is rendered (Ángel closes it with «Listo»).
+    func followDayReview(_ now: Date) {
+        guard stateLoaded, services.opensDayReview else { return }
+        let key = RoutineDays.key(now, calendar)
+        guard state.dayReview.day != key else { return }
+        state.dayReview = DayReviewState(day: key); saveState(); dayReviewOpen = true
+    }
+
+    func closeDayReview() {
+        dayReviewOpen = false
+        state.dayReview = DayReviewState(day: RoutineDays.key(now(), calendar), closed: true); saveState(); render()
+    }
+
+    /// Overdue tasks first, then the deadlines that do not fit (and those still without an estimate), then the load.
+    func dayReview(_ now: Date, capacity: OrganizerCapacity) -> PlannerDayReview {
+        let today = RoutineDays.key(now, calendar)
+        let overdue = workTasks.filter { !$0.completed && ($0.due?.date ?? "9999") < today }
+            .sorted { ($0.due?.date ?? "", $0.title) < ($1.due?.date ?? "", $1.title) }
+            .map { item in
+                let days = item.due.flatMap { RoutineDays.date($0.date, calendar) }
+                    .map { calendar.dateComponents([.day], from: $0, to: calendar.startOfDay(for: now)).day ?? 0 } ?? 0
+                let late = days == 1 ? "vencida ayer" : "vencida hace \(days) días"
+                return PlannerDayReview.Overdue(id: item.id, title: item.title, meta: [item.project.isEmpty ? nil : item.project, late].compactMap { $0 }.joined(separator: " · "))
+            }
+        let assessments = assessDeadlines(now)
+        deadlineRisk = Set(assessments.filter(\.risk).map(\.id))
+        let deadlines = assessments.filter { $0.risk || $0.need == nil }.sorted { ($0.risk ? 0 : 1, $0.due) < ($1.risk ? 0 : 1, $1.due) }.map { value in
+            PlannerDayReview.Deadline(id: value.id, title: value.title, when: Self.deadlineWhen(value.due, calendar: calendar),
+                note: value.need.map { "Necesita \(OrganizerText.duration($0)) (\(OrganizerText.duration(value.needWithMargin ?? $0)) con margen) y quedan \(OrganizerText.duration(value.free)) libres hasta entonces." }
+                    ?? "Sin estimación: ¿cuánto necesita?",
+                risk: value.risk, needsEstimate: value.need == nil)
+        }
+        let blocks = todayItems(now).filter { $0.kind == .block && $0.end > now }
+            .reduce(0) { $0 + Int($1.end.timeIntervalSince(max($1.start, now)) / 60) }
+        let load = OrganizerText.duration(blocks) + " en bloques · " + OrganizerText.duration(capacity.free) + " libres"
+        let over = capacity.unplaced > capacity.free
+            ? "Te pasas " + OrganizerText.duration(capacity.unplaced - capacity.free) + ": lo que queda por colocar hoy no cabe. Mueve o suelta algo." : nil
+        return PlannerDayReview(overdue: overdue, deadlines: deadlines, load: load, over: over)
+    }
+
+    static func deadlineWhen(_ date: Date, calendar: Calendar) -> String {
+        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es_ES"); formatter.calendar = calendar; formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEE d · HH:mm"
+        return formatter.string(from: date)
+    }
+
+    /// An overdue task's answer, written to its origin with the usual undo.
+    func answerOverdue(_ id: String, _ action: PlannerOverdueAction) {
+        let today = calendar.startOfDay(for: now())
+        func day(_ date: Date) -> TaskChange { .setDue(TaskDue(date: RoutineDays.key(date, calendar))) }
+        switch action {
+        case .today: edit(id, [day(today)])
+        case .tomorrow: edit(id, [day(calendar.date(byAdding: .day, value: 1, to: today)!)])
+        case .nextWeek:
+            let monday = calendar.nextDate(after: today, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime) ?? calendar.date(byAdding: .day, value: 7, to: today)!
+            edit(id, [day(monday)])
+        case .inbox: edit(id, [.setDue(nil)])
+        case .delete: edit(id, [.delete])
+        }
+    }
+}

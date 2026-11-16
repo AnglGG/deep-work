@@ -152,6 +152,10 @@ public struct PlannerState: Equatable {
     public var activity: [PlannerActivity] = []
     /// «Hoy» instead of «Hoy · sáb 8» (the narrow calendar of «Cerrar el día»).
     public var shortDayTitles = false
+    /// Deadlines (entregas) of the visible days: a mark at their hour, never a block.
+    public var deadlines: [PlannerDeadline] = []
+    /// «Repaso del día» beside Día and 3 días; nil: no review to show.
+    public var dayReview: PlannerDayReview?
     public init(mode: PlannerMode, anchor: Date, now: Date, items: [PlannerItem] = [], risk: PlannerRisk? = nil,
                 review: PlannerReview? = nil, calendar: Calendar = .current) {
         self.mode = mode; self.anchor = anchor; self.now = now; self.items = items; self.risk = risk; self.review = review
