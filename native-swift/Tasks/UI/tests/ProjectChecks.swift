@@ -65,6 +65,13 @@ func projectChecks(_ checks: Checks) throws {
     try checks.check("«Agrupar por proyecto» regroups the tab in the list's order, «Sin proyecto» last",
         grouped == [true] && titles.first == "Budgy · 2" && titles.contains("Universidad · 2") && column.listing.sections.first?.project?.name == "Budgy"
         && (titles.firstIndex(of: "CutMax · 2") ?? 9) < (titles.firstIndex(of: "Universidad · 2") ?? 0))
+    column.update(items: dayItems(), today: today, states: dayStates,
+                  context: TaskColumnContext(today: TaskToday(order: ["gym", "essay", "invoice"], missing: [], estimates: [:])))
+    let hoy = column.listing.sections.first
+    try checks.check("Grouped by project, Gestor's «Hoy» stays first in its own order and only the rest is regrouped",
+        hoy?.title == "Hoy" && hoy?.items.map(\.id) == ["gym", "essay", "invoice"] && column.listing.sections.dropFirst().first?.title == "Budgy · 2"
+        && !column.listing.sections.dropFirst().flatMap(\.items).contains { ["gym", "essay", "invoice"].contains($0.id) })
+    column.update(items: dayItems(), today: today, states: dayStates)
     column.toggleMenu(); column.choose(.settings, adding: false)
     try checks.check("«Editar proyectos en Ajustes…» asks the composition and closes", edits == 1 && column.projectMenu == nil)
     column.projects.filter = ["CutMax"]

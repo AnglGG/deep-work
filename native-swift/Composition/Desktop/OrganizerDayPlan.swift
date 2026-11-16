@@ -158,7 +158,7 @@ extension DesktopOrganizer {
             list.append(BlockTask(taskID: linked, minutes: Self.seed(linked, tasks: tasks, length: length)))
         }
         list.append(BlockTask(taskID: id, minutes: minutes))
-        state.blockTasks[blockID] = list; saveState(); render()
+        state.blockTasks[blockID] = list; noteBlockDay(blockID); saveState(); render()
         shell?.offerUndo("Tarea añadida al bloque.") { [weak self] in
             guard let self else { return }
             state.blockTasks[blockID] = before; saveState(); render()
@@ -169,7 +169,7 @@ extension DesktopOrganizer {
     func setOutcome(block blockID: String, task id: String, _ outcome: PlannerBlockTask.Outcome) {
         guard var list = state.blockTasks[blockID], let index = list.firstIndex(where: { $0.taskID == id }) else { return }
         list[index].outcome = outcome.rawValue
-        state.blockTasks[blockID] = list; saveState(); render()
+        state.blockTasks[blockID] = list; noteBlockDay(blockID); saveState(); render()
         screen.planner.showDetail(blockID)
         if outcome == .complete, tasks.item(id: id)?.completed == false { complete(id) }
         else if outcome == .complete { stopFocus(id) } else { scheduleLog() }

@@ -41,15 +41,25 @@ import TasksDomain
     let detail = organizer.blockDetail(created?.eventID ?? "")
     try check("The block card marks the active task «ahora»", detail?.blockTasks.first.map { $0.active && $0.trailing == "ahora · 0 min" } == true)
 
+    // Its session paused: a task dropped on the block resumes it, and its time counts.
+    let budget = fixture.taskID("t2")
+    try runtime(fixture).pause()
+    fixture.clock.now = fixture.at(14, 10).timeIntervalSince1970 * 1000
+    planner.onDropTaskInBlock(budget, created?.eventID ?? "")
+    fixture.clock.now = fixture.at(14, 20).timeIntervalSince1970 * 1000
+    try check("Dropping on the block of a paused session resumes it and the dropped task accumulates time",
+        organizer.openSession?.phase == "running" && organizer.activeTask == budget
+            && organizer.taskTimes(in: DateInterval(start: fixture.today, duration: 86400)).tasks[budget]?.seconds == 600)
+
     // Later hours and blocks: as before, planning only.
     planner.onDropTask(demo, fixture.at(18))
-    try check("A later hour still asks the duration", planner.durationPrompt != nil && organizer.activeTask == practice)
+    try check("A later hour still asks the duration", planner.durationPrompt != nil && organizer.activeTask == budget)
     planner.closeDuration()
     organizer.createBlock(title: "Tarde", start: fixture.at(19), end: fixture.at(20), taskID: nil)
     let later = fixture.service.events.first { $0.title == "Tarde" }!.eventID
     organizer.render()
     planner.onDropTaskInBlock(demo, later)
-    try check("A later block still asks the attention", planner.durationPrompt?.ask.confirm == "Añadir" && organizer.activeTask == practice)
+    try check("A later block still asks the attention", planner.durationPrompt?.ask.confirm == "Añadir" && organizer.activeTask == budget)
     planner.closeDuration()
     try runtime(fixture).finish()
     organizer.stop()
@@ -72,7 +82,9 @@ import TasksDomain
     // A morning block where «Preparar demo» was closed «No hecho».
     organizer.createBlock(title: "Mañana", start: fixture.at(10), end: fixture.at(11), taskID: demo)
     let morning = fixture.service.events.first { $0.title == "Mañana" }!.eventID
-    organizer.state.blockTasks[morning] = [BlockTask(taskID: demo, minutes: 60, outcome: "missed")]
+    organizer.render()
+    organizer.state.blockTasks[morning] = [BlockTask(taskID: demo, minutes: 60)]
+    planner.onBlockTaskOutcome(morning, demo, .missed)
     organizer.createBlock(title: "Trabajo con IA", start: fixture.at(13), end: fixture.at(17), taskID: practice)
     let block = fixture.service.events.first { $0.title == "Trabajo con IA" }!.eventID
     organizer.render()
@@ -156,6 +168,34 @@ import TasksDomain
     organizer.scheduleLog()
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     try check("Nothing new: no rewrite", organizer.logWrites == writes + 2)
+
+    // A block's outcome counts on its day even when the calendar no longer shows that block (another week shown,
+    // or the event gone from what Google answers).
+    func logged() -> [String: [String: Any]] {
+        DesktopOrganizer.flushLogs()
+        let log = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        return Dictionary(((log?["tasks"] as? [[String: Any]]) ?? []).map { (($0["task"] as? [String: Any])?["originID"] as? String ?? "", $0) }, uniquingKeysWith: { a, _ in a })
+    }
+    let kept = fixture.service.events
+    fixture.service.events.removeAll { $0.eventID == morning }
+    organizer.anchor = fixture.today.addingTimeInterval(14 * 86400); organizer.render()
+    organizer.anchor = fixture.today; organizer.render()
+    spin { !organizer.reading.events.contains { $0.eventID == morning } }
+    organizer.lastLog = [:]
+    organizer.writeLog(fixture.today, list: organizer.gestorToday)
+    try check("«No hecho» in a block stays in the log while the calendar does not show the block",
+        !organizer.reading.events.contains { $0.eventID == morning } && logged()["t4"]?["outcome"] as? String == "no hecha")
+    fixture.service.events = kept
+
+    // An event just before midnight whose write runs after it still rewrites that day's log.
+    try FileManager.default.removeItem(at: file)
+    organizer.lastLog = [:]
+    fixture.clock.now = (fixture.at(23, 59).timeIntervalSince1970 + 30) * 1000
+    organizer.scheduleLog()
+    fixture.clock.now = (fixture.at(23, 59).timeIntervalSince1970 + 90) * 1000
+    spin { !organizer.logPending }
+    spin { DesktopOrganizer.flushLogs(); return FileManager.default.fileExists(atPath: file.path) }
+    try check("A write delayed past midnight goes to the day of its event", FileManager.default.fileExists(atPath: file.path))
     try runtime(fixture).finish()
     organizer.stop()
 

@@ -124,7 +124,7 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
 
     organizer.complete(t1)
     spin { fixture.source.items["t1"]?.completed == true }
-    organizer.render()
+    spin { organizer.render(); return organizer.tasks.item(id: t1)?.completed == true && column.listing.sections.first?.items.count == 4 }
     try check("A done task of the list leaves «Hoy» for «Hecho» and stops counting",
         column.listing.sections.first?.items.map(\.id) == [t3, t5, missing, t2]
             && column.listing.sections.contains { ($0.title ?? "").hasPrefix("Hecho") && $0.items.contains { $0.id == t1 } }

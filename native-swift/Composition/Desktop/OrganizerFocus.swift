@@ -83,8 +83,14 @@ extension DesktopOrganizer {
             let left = max(0, length - list.reduce(0) { $0 + $1.minutes })
             list.append(BlockTask(taskID: id, minutes: min(OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes), left)))
         }
-        state.blockTasks[event.eventID] = list; saveState()
-        if let session = openSession, sessionBlock(session) == event.eventID { switchFocus(to: id); return }
+        state.blockTasks[event.eventID] = list; noteBlockDay(event.eventID); saveState()
+        if let session = openSession, sessionBlock(session) == event.eventID {
+            // Its session paused: dropping a task means working on it now.
+            if session.phase == "paused" {
+                do { try runtime.commands.resume() } catch { shell?.notify(error.localizedDescription); render(); return }
+            }
+            switchFocus(to: id); return
+        }
         render()
         startBlock(event, focus: id)
     }
@@ -102,9 +108,15 @@ extension DesktopOrganizer {
                 render()
             }
             guard let event = created else { return }
-            state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: minutes)]; saveState()
+            state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: minutes)]; noteBlockDay(event.eventID, start: from); saveState()
             startBlock(event, focus: id)
         } catch { shell?.notify(error.localizedDescription) }
+    }
+
+    /// The local day of a block holding tasks, so the day log finds its outcomes whatever the calendar shows.
+    func noteBlockDay(_ id: String, start: Date? = nil) {
+        guard let start = start ?? event(id).flatMap({ CalendarDates.parse($0.start) }) else { return }
+        state.blockDays[id] = RoutineDays.key(start, calendar)
     }
 
     // MARK: Stop
@@ -118,7 +130,7 @@ extension DesktopOrganizer {
             if let block = sessionBlock(session), var list = state.blockTasks[block], let index = list.firstIndex(where: { $0.taskID == id }),
                list[index].outcome != PlannerBlockTask.Outcome.complete.rawValue {
                 list[index].outcome = PlannerBlockTask.Outcome.complete.rawValue
-                state.blockTasks[block] = list
+                state.blockTasks[block] = list; noteBlockDay(block)
             }
         }
         saveState(); render(); scheduleLog()
@@ -220,8 +232,10 @@ extension DesktopOrganizer {
         }
         // Outcomes of the blocks of that day.
         var missed = Set<String>(), closed = Set<String>()
-        for event in reading.events {
-            guard let start = CalendarDates.parse(event.start), range.contains(start), let list = state.blockTasks[event.eventID] else { continue }
+        // The block's day as noted when its tasks changed; for older entries, the calendar as shown.
+        for (blockID, list) in state.blockTasks {
+            let shown = reading.events.first { $0.eventID == blockID }.flatMap { CalendarDates.parse($0.start) }.map { RoutineDays.key($0, calendar) }
+            guard (state.blockDays[blockID] ?? shown) == key else { continue }
             for entry in list {
                 if entry.outcome == PlannerBlockTask.Outcome.missed.rawValue { missed.insert(entry.taskID); add(entry.taskID) }
                 if entry.outcome == PlannerBlockTask.Outcome.complete.rawValue { closed.insert(entry.taskID) }
@@ -271,13 +285,25 @@ extension DesktopOrganizer {
     private static let logs = DispatchQueue(label: "deep-work.organizer.day-log", qos: .utility)
 
     /// Coalesced: the first event waits `logDelay` and every event in between rides along (≤ 1 write per delay).
+    /// Each event notes its own day: one just before midnight still rewrites that day's log after it.
     func scheduleLog() {
-        guard services.planFolder != nil, !logPending else { return }
+        guard let root = services.planFolder else { return }
+        logDays.insert(calendar.startOfDay(for: now()))
+        guard !logPending else { return }
         logPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + logDelay) { [weak self] in
             guard let self else { return }
             logPending = false
-            writeLog(calendar.startOfDay(for: now()), list: gestorToday)
+            let days = logDays.sorted(); logDays = []
+            for day in days {
+                let key = RoutineDays.key(day, calendar)
+                if gestorToday?.day == key { writeLog(day, list: gestorToday); continue }
+                let folder = GestorFolder(root: root)
+                Task { [weak self] in
+                    let list = await Task.detached { try? folder.list(day: key)?.get() }.value
+                    self?.writeLog(day, list: list)
+                }
+            }
         }
     }
 

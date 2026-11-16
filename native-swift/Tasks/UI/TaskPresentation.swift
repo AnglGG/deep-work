@@ -10,6 +10,7 @@ struct TaskSection: Equatable {
 /// Sections of each tab, built on `TaskGroups`. A subtask whose parent is also
 /// listed goes inside the parent's row.
 struct TaskListing {
+    static let todayTitle = "Hoy"
     var sections: [TaskSection]
     var children: [String: [TaskItem]]
     let today: Date, calendar: Calendar
@@ -47,7 +48,7 @@ struct TaskListing {
                 }
             }
             let now = (groups.overdue + open).filter { $0.id == context.activeID }
-            sections = [section("Hoy", today, ordered: false),
+            sections = [section(Self.todayTitle, today, ordered: false),
                         section("Atrasadas · \(groups.overdue.count)", groups.overdue.filter { $0.id != context.activeID }),
                         section("En curso", now), section("Después", open.filter { $0.id != context.activeID }),
                         section("Hecho · \(done.count)", done)].compactMap { $0 }
@@ -75,9 +76,12 @@ struct TaskListing {
     }
 
     /// «Agrupar por proyecto»: the listed tasks regrouped by project in the list's order, then «Sin proyecto».
+    /// Gestor's «Hoy» stays on top as it is, in its own order; only the other sections are regrouped.
     func grouped(by projects: TaskProjects) -> [TaskSection] {
-        let listed = sections.flatMap(\.items)
-        var groups: [TaskSection] = projects.list.compactMap { project in
+        let today = sections.first.flatMap { $0.title == Self.todayTitle ? $0 : nil }
+        let listed = sections.dropFirst(today == nil ? 0 : 1).flatMap(\.items)
+        var groups: [TaskSection] = today.map { [$0] } ?? []
+        groups += projects.list.compactMap { project in
             let items = listed.filter { projects.of[$0.id] == project.name }
             return items.isEmpty ? nil : TaskSection(title: "\(project.name) · \(items.count)", items: items, project: project)
         }

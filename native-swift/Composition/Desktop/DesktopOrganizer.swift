@@ -32,6 +32,8 @@ struct OrganizerState: Codable, Equatable {
     var focusSwitches: [String: [FocusSwitch]] = [:]
     /// Task id → when Deep Work saw it done (checkbox, «Completado», or done/«En revisión» on a refresh).
     var tasksDone: [String: Date] = [:]
+    /// Block (event id) holding tasks → its local day, for the day log.
+    var blockDays: [String: String] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -45,6 +47,7 @@ struct OrganizerState: Codable, Equatable {
         blockTasks = try values.decodeIfPresent([String: [BlockTask]].self, forKey: .blockTasks) ?? [:]
         focusSwitches = (try? values.decodeIfPresent([String: [FocusSwitch]].self, forKey: .focusSwitches)) ?? [:]
         tasksDone = (try? values.decodeIfPresent([String: Date].self, forKey: .tasksDone)) ?? [:]
+        blockDays = (try? values.decodeIfPresent([String: String].self, forKey: .blockDays)) ?? [:]
     }
 }
 
@@ -108,6 +111,8 @@ struct OrganizerState: Codable, Equatable {
     var gestorProblem: String?
     /// The day log (`registro/`): a write is pending, how long events gather before it, writes sent, last bodies.
     var logPending = false
+    /// Days touched by the events waiting for that write.
+    var logDays = Set<Date>()
     var logDelay: TimeInterval = 2
     var logWrites = 0
     var lastLog: [String: Data] = [:]
