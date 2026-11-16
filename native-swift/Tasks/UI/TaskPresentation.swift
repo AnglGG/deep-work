@@ -16,7 +16,8 @@ struct TaskListing {
     var children: [String: [TaskItem]]
     let today: Date, calendar: Calendar
 
-    init(tab: TaskTab, items: [TaskItem], today: Date, calendar: Calendar, context: TaskColumnContext = TaskColumnContext()) {
+    init(tab: TaskTab, items: [TaskItem], today: Date, calendar: Calendar, context: TaskColumnContext = TaskColumnContext(),
+         first: (TaskItem) -> Bool = { _ in false }) {
         self.today = today; self.calendar = calendar
         let ids = Set(items.map(\.id))
         var children: [String: [TaskItem]] = [:]
@@ -26,7 +27,7 @@ struct TaskListing {
         }
         self.children = children
         func section(_ title: String?, _ items: [TaskItem], ordered: Bool = true) -> TaskSection? {
-            items.isEmpty ? nil : TaskSection(title: title, items: ordered ? Self.ordered(items) : items)
+            items.isEmpty ? nil : TaskSection(title: title, items: ordered ? Self.ordered(items, first: first) : items)
         }
         if let given = context.sections[tab] {
             let byID = Dictionary(roots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -48,7 +49,7 @@ struct TaskListing {
                         section("Esperando a alguien", groups.waiting), section("Algún día", groups.someday)].compactMap { $0 }
         case .all:
             let now = groups.overdue + groups.today.filter { !$0.completed }
-            let later = Self.ordered(groups.tomorrow + groups.later) + groups.waiting + groups.someday
+            let later = Self.ordered(groups.tomorrow + groups.later, first: first) + groups.waiting + groups.someday
             sections = [section("Ahora · \(now.count)", now), section("Bandeja · \(groups.inbox.count)", groups.inbox),
                         section("Todavía no · \(later.count)", later, ordered: false)].compactMap { $0 }
         }
@@ -77,8 +78,9 @@ struct TaskListing {
         return groups
     }
 
-    /// Open before done; timed tasks by time, then untimed; then priority. Otherwise the origin's order.
-    static func ordered(_ items: [TaskItem]) -> [TaskItem] {
+    /// Open before done; timed tasks by time, then untimed; then the projects listed first (CutMax, Budky); then
+    /// priority. Otherwise the origin's order.
+    static func ordered(_ items: [TaskItem], first: (TaskItem) -> Bool = { _ in false }) -> [TaskItem] {
         items.enumerated().sorted { a, b in
             let (x, y) = (a.element, b.element)
             if x.completed != y.completed { return !x.completed }
@@ -86,6 +88,8 @@ struct TaskListing {
             if dx != dy { return dx < dy }
             let (tx, ty) = (x.due?.time ?? "99", y.due?.time ?? "99")
             if tx != ty { return tx < ty }
+            let (fx, fy) = (first(x), first(y))
+            if fx != fy { return fx }
             if x.priority != y.priority { return x.priority < y.priority }
             return a.offset < b.offset
         }.map(\.element)

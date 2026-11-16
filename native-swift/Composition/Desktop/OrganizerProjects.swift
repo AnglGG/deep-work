@@ -13,6 +13,16 @@ struct ProjectSettings: Codable, Equatable {
         var logo: String?
         /// A lucide name drawn in violet («fingerprint», «calendar-days», «server») when there is no image.
         var icon: String?
+        /// Other names a task's own product may carry («Budky» for Budgy, «Ambos»): a Notion task whose product
+        /// property says one of them belongs here, whatever its board.
+        var aliases: [String]?
+        /// Projects whose logos share this one's square, side by side (CutMax + Budky), when it has no image or icon.
+        var combines: [String]?
+        /// Listed first in the column (CutMax, Budky): before other tasks of the same day and time.
+        var first: Bool?
+        init(name: String, logo: String? = nil, icon: String? = nil, aliases: [String]? = nil, combines: [String]? = nil, first: Bool? = nil) {
+            self.name = name; self.logo = logo; self.icon = icon; self.aliases = aliases; self.combines = combines; self.first = first
+        }
     }
     var list: [Project] = []
     /// List key (`ProjectCatalog.key`) → project name, chosen in Ajustes; "" keeps a list without a project.
@@ -78,13 +88,24 @@ struct ProjectCatalog: Equatable {
         }
         return automatic(key)
     }
-    func project(_ item: TaskItem) -> String? { project(list: Self.key(item))?.project }
+    /// The project a Notion task names itself (its product property: «Budky», «Cutmax», «Ambos»), by name or
+    /// alias; nil when it names none, and for Todoist, whose `project` is the list.
+    func ownProject(_ item: TaskItem) -> String? {
+        guard case .notion = item.origin, !item.project.isEmpty else { return nil }
+        let wanted = Self.normalized(item.project)
+        return settings.list.first { project in
+            ([project.name] + (project.aliases ?? [])).contains { Self.normalized($0) == wanted }
+        }?.name
+    }
+    /// A task's own product first, then its list's project.
+    func project(_ item: TaskItem) -> String? { ownProject(item) ?? project(list: Self.key(item))?.project }
 
     /// Task id → project, for the column.
     func assignments(_ items: [TaskItem]) -> [String: String] {
         var result: [String: String] = [:]
         var cache: [String: String?] = [:]
         for item in items {
+            if let own = ownProject(item) { result[item.id] = own; continue }
             let key = Self.key(item)
             let project = cache[key] ?? project(list: key)?.project
             cache[key] = project
@@ -110,7 +131,7 @@ enum ProjectLogos {
     /// lucide names T3 Code uses for projects without an image.
     static let lucide: [String: ThemeIcon] = ["fingerprint": .fingerprint, "calendar-days": .calendarDays, "server": .server]
 
-    static func image(_ project: ProjectSettings.Project) -> NSImage? {
+    static func image(_ project: ProjectSettings.Project, in list: [ProjectSettings.Project] = []) -> NSImage? {
         if let path = project.logo, !path.isEmpty {
             let expanded = (path as NSString).expandingTildeInPath
             if let cached = cache[expanded] { return cached }
@@ -127,10 +148,28 @@ enum ProjectLogos {
             cache[key] = image
             return image
         }
+        if let names = project.combines {
+            // «Ambos»: each logo fills its half of the square (cover), a thin gap between them.
+            let parts = names.compactMap { name in list.first { $0.name == name && $0.combines == nil } }.compactMap { image($0) }
+            guard parts.count > 1 else { return parts.first }
+            return NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+                let width = rect.width / CGFloat(parts.count)
+                for (index, part) in parts.enumerated() where part.size.width > 0 && part.size.height > 0 {
+                    let slot = NSRect(x: CGFloat(index) * width, y: 0, width: width, height: rect.height).insetBy(dx: index == 0 ? 0 : 2, dy: 0)
+                    let scale = max(slot.width / part.size.width, slot.height / part.size.height)
+                    let size = NSSize(width: part.size.width * scale, height: part.size.height * scale)
+                    NSGraphicsContext.saveGraphicsState()
+                    NSBezierPath(rect: slot).addClip()
+                    part.draw(in: NSRect(x: slot.midX - size.width / 2, y: slot.midY - size.height / 2, width: size.width, height: size.height))
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+                return true
+            }
+        }
         return nil
     }
     static func projects(_ settings: ProjectSettings) -> [TaskProject] {
-        settings.list.map { TaskProject(name: $0.name, logo: image($0)) }
+        settings.list.map { TaskProject(name: $0.name, logo: image($0, in: settings.list)) }
     }
 }
 
@@ -159,7 +198,8 @@ extension DesktopOrganizer {
 
     func columnProjects() -> TaskProjects {
         TaskProjects(list: ProjectLogos.projects(catalog.settings), of: catalog.assignments(tasks.items),
-                     filter: projectFilter, grouped: state.groupByProject)
+                     filter: projectFilter, grouped: state.groupByProject,
+                     first: Set(catalog.settings.list.filter { $0.first == true }.map(\.name)))
     }
 
     /// Filtered: the blocks and sessions of other projects (and of no project) stay in their slot at 35 %.

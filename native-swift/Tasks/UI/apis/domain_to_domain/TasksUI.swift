@@ -62,9 +62,13 @@ public struct TaskProjects: Equatable {
     public var of: [String: String]
     public var filter: Set<String>
     public var grouped: Bool
-    public init(list: [TaskProject] = [], of: [String: String] = [:], filter: Set<String> = [], grouped: Bool = false) {
-        self.list = list; self.of = of; self.filter = filter; self.grouped = grouped
+    /// Projects listed first (CutMax, Budky): their tasks go before others of the same day and time.
+    public var first: Set<String>
+    public init(list: [TaskProject] = [], of: [String: String] = [:], filter: Set<String> = [], grouped: Bool = false, first: Set<String> = []) {
+        self.list = list; self.of = of; self.filter = filter; self.grouped = grouped; self.first = first
     }
+    /// Whether a task belongs to a project listed first.
+    public func isFirst(_ id: String) -> Bool { of[id].map(first.contains) == true }
     public func project(_ id: String) -> TaskProject? {
         guard let name = of[id] else { return nil }
         return list.first { $0.name == name } ?? TaskProject(name: name)
