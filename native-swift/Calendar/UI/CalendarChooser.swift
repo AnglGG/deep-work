@@ -4,10 +4,6 @@ final class CalendarChooser: NSView {
     weak var screen: CalendarScreen?
     let enabled = NSButton(checkboxWithTitle: "Guardar en Calendario", target: nil, action: nil)
     let destination = NSPopUpButton(), status = NSTextField(wrappingLabelWithString: "")
-    /// The composition's note under the status, between it and «Destino de escritura»; nil: none.
-    let note: NSTextField?
-    /// How far the note pushed «Destino de escritura» and the list down (set by `layout`).
-    var shift: CGFloat = 0
     let scroll = NSScrollView(), list = NSView()
     var visible: [NSButton] = [], options: [CalendarOption] = []
     var buttons: [CalendarButton] = []
@@ -15,16 +11,14 @@ final class CalendarChooser: NSView {
     var message = "", requesting = false
     let onDismiss: (() -> Void)?
     override var isFlipped: Bool { true }
-    init(screen: CalendarScreen, note: String? = nil, onDismiss: (() -> Void)? = nil) {
+    init(screen: CalendarScreen, onDismiss: (() -> Void)? = nil) {
         self.screen = screen; self.onDismiss = onDismiss
-        self.note = note.map { NSTextField(wrappingLabelWithString: $0) }
         draftIDs = Set(screen.controller.settings.visibleIDs); draftDestination = screen.controller.settings.destination
         super.init(frame: .zero)
         enabled.state = screen.controller.settings.enabled ? .on : .off
         destination.setAccessibilityLabel("Destino de escritura")
         scroll.documentView = list; scroll.hasVerticalScroller = true; scroll.drawsBackground = false
         for view in [enabled, destination, status, scroll] { addSubview(view) }
-        if let note = self.note { note.font = .systemFont(ofSize: 11); note.setAccessibilityLabel(note.stringValue); addSubview(note) }
         let save = CalendarButton("Guardar") { [weak self] in self?.save() }
         let allow = CalendarButton("Solicitar acceso") { [weak self] in self?.requestAccess() }
         let close = CalendarButton("Cancelar") { [weak self] in self?.dismiss() }

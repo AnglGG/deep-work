@@ -18,7 +18,6 @@ extension CalendarChooser {
         }
         status.stringValue = requesting ? "Solicitando acceso…" : message.isEmpty ? text : message
         status.font = .systemFont(ofSize: 11); status.textColor = screen.style.muted
-        note?.textColor = screen.style.muted
         buttons[1].title = permission == .unknown ? "Solicitar acceso" : "Actualizar"
         buttons[1].setAccessibilityLabel(buttons[1].title)
         buttons[1].handler = permission == .unknown ? { [weak self] in self?.requestAccess() } : { [weak self] in
@@ -27,12 +26,7 @@ extension CalendarChooser {
         buttons[1].isEnabled = !requesting; buttons[0].isEnabled = !requesting
         enabled.isEnabled = permission == .fullAccess || enabled.state == .on
         destination.isEnabled = permission == .fullAccess && options.contains(where: \.writable)
-        needsDisplay = true; if note != nil { needsLayout = true }
-    }
-    /// Height the note may add below the status (its wrapped text at 296 pt plus a gap), 0 without one.
-    var noteHeight: CGFloat {
-        guard let note else { return 0 }
-        return ceil(note.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 296, height: 400)).height ?? 0) + 6
+        needsDisplay = true
     }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateStatus() }
     override func layout() {
@@ -40,15 +34,8 @@ extension CalendarChooser {
         let width = bounds.width - 24
         enabled.frame = NSRect(x: 12, y: 38, width: width, height: 24)
         status.frame = NSRect(x: 12, y: 68, width: width, height: 64)
-        if let note {
-            // Right under the status's own lines; what follows moves down only as far as the note needs.
-            let used = ceil(status.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 64)).height ?? 64)
-            status.frame.size.height = used
-            note.frame = NSRect(x: 12, y: status.frame.maxY + 6, width: width, height: noteHeight - 6)
-            shift = max(0, note.frame.maxY + 4 - 132)
-        } else { shift = 0 }
-        destination.frame = NSRect(x: 12, y: 152 + shift, width: width, height: 28)
-        scroll.frame = NSRect(x: 12, y: 206 + shift, width: width, height: max(28, bounds.height - 252 - shift))
+        destination.frame = NSRect(x: 12, y: 152, width: width, height: 28)
+        scroll.frame = NSRect(x: 12, y: 206, width: width, height: max(28, bounds.height - 252))
         list.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(scroll.contentSize.height, CGFloat(visible.count * 28)))
         for (i, button) in visible.enumerated() {
             button.frame = NSRect(x: 0, y: list.bounds.height-CGFloat((i+1)*28), width: list.bounds.width, height: 24)
@@ -64,7 +51,7 @@ extension CalendarChooser {
         style.background.setFill(); NSBezierPath(continuousRect: bounds, radius: 8).fill()
         style.line.setStroke(); NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 8).stroke()
         style.text("Calendario", in: NSRect(x: 12, y: 12, width: bounds.width-24, height: 22), size: 16, weight: .medium)
-        style.text("Destino de escritura", in: NSRect(x: 12, y: 134 + shift, width: bounds.width-24, height: 18), size: 11, color: style.muted)
-        style.text("Calendarios visibles · lectura independiente", in: NSRect(x: 12, y: 186 + shift, width: bounds.width-24, height: 18), size: 11, color: style.muted)
+        style.text("Destino de escritura", in: NSRect(x: 12, y: 134, width: bounds.width-24, height: 18), size: 11, color: style.muted)
+        style.text("Calendarios visibles · lectura independiente", in: NSRect(x: 12, y: 186, width: bounds.width-24, height: 18), size: 11, color: style.muted)
     }
 }

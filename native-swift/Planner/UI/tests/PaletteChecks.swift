@@ -24,7 +24,6 @@ func paletteChecks(_ checks:Checks)throws{
                 try checks.check(name+" text on risk notice 4.5:1",contrast(p.foreground,p.riskBackground)>=4.5)
                 // The approved outlines (#6F86E3, #AD8638, #8C8C88 and their dark pairs) sit at 3:1 within rounding.
                 try checks.check(name+" informative outlines 3:1",[p.outline(.deep),p.outline(.shallow),p.event,p.routine].allSatisfy{contrast($0,bg)>=2.9})
-                try checks.check(name+" deadline flag outlines 3:1",contrast(p.deadlineRiskLine,p.riskBackground)>=3 && contrast(p.deadlineLine,bg)>=2.9)
                 try checks.check(name+" text on the today column 4.5:1",contrast(p.muted,p.today)>=4.5 && contrast(p.eventText,p.today)>=4.5)
                 try checks.check(name+" the now line and the active outline stand out 3:1",contrast(p.now,bg)>=3 && contrast(p.active,bg)>=3)
                 try checks.check(name+" text on a foreground fill 4.5:1",contrast(p.onForeground,p.foreground)>=4.5)

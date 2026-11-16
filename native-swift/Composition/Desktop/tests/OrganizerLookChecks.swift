@@ -206,9 +206,6 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
     do {
         var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
         state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
-        // Deadline flags (Todoist `deadline`): the at-risk one in amber today, a neutral one on Monday.
-        state.deadlines = [PlannerDeadline(day: lookToday, title: "Práctica 4 · Bases de datos", source: "Todoist", atRisk: true),
-                           PlannerDeadline(day: look(0, day: 2), title: "Revisión de gastos", source: "Todoist")]
         let view = LookScreen(state)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
@@ -216,7 +213,6 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         view.column.showHover("diseno"); view.planner.showHover("b-diseno")
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("hoy.png"))
-        try check("look hoy: a deadline flag under today's and Monday's titles", view.planner.deadlines.flags.count == 2)
         try check("look hoy: three days, no notice, theme and closed Claude buttons", view.screen.segments.mode == .threeDays
                   && view.screen.notice.isHidden && !view.screen.theme.isHidden && !view.screen.claude.selected && !view.screen.aiOpen)
         try check("look hoy: hidden window", !view.window.isVisible)

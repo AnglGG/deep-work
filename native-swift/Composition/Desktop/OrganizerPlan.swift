@@ -271,19 +271,6 @@ enum OrganizerPlan {
     }
 }
 
-extension OrganizerPlan {
-    /// The deadline flags of the visible days: open tasks with a deadline (Todoist `deadline`, never `due`), amber
-    /// when the task is one of today's at risk. Read-only: nothing here writes or moves a deadline.
-    static func deadlines(_ tasks: [TaskItem], range: DateInterval, atRisk: Set<String>, calendar: Calendar) -> [PlannerDeadline] {
-        var days: [String: Date] = [:], day = calendar.startOfDay(for: range.start)
-        while day < range.end { days[RoutineDays.key(day, calendar)] = day; day = calendar.date(byAdding: .day, value: 1, to: day)! }
-        return tasks.compactMap { task in
-            guard !task.completed, let key = task.deadline, let day = days[key] else { return nil }
-            return PlannerDeadline(day: day, title: task.title, source: OrganizerText.source(task), atRisk: atRisk.contains(task.id))
-        }
-    }
-}
-
 enum OrganizerText {
     /// «45 min», «2 h», «1 h 30».
     static func duration(_ minutes: Int) -> String {
