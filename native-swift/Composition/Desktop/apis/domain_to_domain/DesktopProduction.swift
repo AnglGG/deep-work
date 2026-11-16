@@ -6,10 +6,16 @@ import SoundAdapter
 import CalendarAdapter
 import AppShell
 
+/// The system clock plus the seconds since the last keyboard, mouse or trackpad event (no Accessibility needed).
+struct IdleSessionClock: SessionIdleClock {
+    var now: Double { Date().timeIntervalSince1970 * 1000 }
+    var idleMs: Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) * 1000 }
+}
+
 public enum DesktopProduction {
     /// Factories are invoked only by the installed application entry, never by fixtures.
     @MainActor public static func launch(directory: URL, resources: URL, defaults: UserDefaults) throws -> DesktopLaunch {
-        let clock = SystemSessionClock()
+        let clock = IdleSessionClock()
         // Google Calendar through its API when configured; EventKit otherwise.
         let googleClient = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/deep-work/google-oauth-client.json")
         let calendar = makeGoogleCalendarService(clientFile: googleClient, cacheDirectory: directory.appendingPathComponent("Calendar", isDirectory: true), open: { NSWorkspace.shared.open($0) }) ?? EventKitCalendarService()
@@ -43,11 +49,14 @@ public enum DesktopProduction {
             exportHistory: { try runtime.document.sessions().exportSessionRecords(runtime.sessions.records()) },
             musicCredits: { engine.tracks.map { [$0.title, $0.artist, $0.license].joined(separator: " · ") }.joined(separator: "\n") })
         application.systemAction = { _ = try actions.handle($0) }
+        // The notch's tabs (Música, Tareas, Ritmo): fed by the organizer and the vendored now-playing adapter.
+        var notchTabs: OrganizerNotch?
         launch.onLaunch = { [weak launch, weak application] in
             guard let window = launch?.window, let owner = application?.organizer else { return }
             organizer.start(owner, showWindow: { [weak window] in window?.reopen() })
+            if let notch { notchTabs = OrganizerNotch(notch: notch, organizer: owner, nowPlaying: NowPlayingAdapter(resources: resources)) }
         }
-        launch.onTerminate = { organizer.stop() }
+        launch.onTerminate = { notchTabs?.stop(); organizer.stop() }
         return launch
     }
 }

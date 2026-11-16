@@ -11,6 +11,7 @@ do {
     try slotChecks(checks)
     try promptChecks(checks)
     try dayPlanChecks(checks)
+    try insightsChecks(checks)
 } catch { failure = String(describing: error) }
 let report: [String: Any] = ["passed": failure.isEmpty, "checks": checks.values, "error": failure,
     "verification": ["becameActive": false, "observation": "Foundation-only; no AppKit, no process, no network"],

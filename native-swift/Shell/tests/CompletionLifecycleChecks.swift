@@ -35,7 +35,12 @@ func completionLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     }
     try owner.configure(SessionConfiguration(minutes: 1)); host.perform(.toggle)
     clock.now += 60000; host.pulse()
-    try checks.expect("Automatic timer completion confirms saved record", surface.view.state.presentation.phase == "finished" && owner.snapshot().active == nil)
+    try checks.expect("A timer at its target goes on as overtime: the clock reads «+0:00»",
+                      surface.view.state.presentation.overtime && surface.view.state.presentation.clock == "+0:00" && owner.snapshot().active != nil)
+    clock.now += 5000; host.pulse()
+    try checks.expect("Overtime counts up past the target", surface.view.state.presentation.clock == "+0:05")
+    host.perform(.finish)
+    try checks.expect("Finishing the overtime confirms saved record", surface.view.state.presentation.phase == "finished" && owner.snapshot().active == nil)
     preferences.notchEnabled = false; host.refresh()
     try checks.expect("Disabled notch never presents completion", !surface.view.state.shown)
     clock.now += 8001; host.pulse(); preferences.notchEnabled = true; host.refresh()

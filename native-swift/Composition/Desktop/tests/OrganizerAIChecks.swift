@@ -366,4 +366,16 @@ import TasksUI
     try check("Without the Claude Code token the panel says why and sends nothing", spin { other.organizer.composer.phase == .unavailable(AssistantUnavailable.tokenMissing.message) }
         && { other.organizer.composer.onChooseFlow(.organizeTomorrow); return spin(timeout: 0.3) { false } || missing.turns.isEmpty }())
     try check("AI fixtures stay hidden", !fixture.window.window.isVisible && !other.window.window.isVisible && !NSApp.isActive)
+
+    // Focus hours count only worked segments (a pause or the gap between two sessions is not focus) and real sessions.
+    var day = Calendar(identifier: .gregorian); day.timeZone = .current
+    let focusBase = day.date(bySettingHour: 9, minute: 0, second: 0, of: fixture.today)!
+    func span(_ from: Double, _ to: Double) -> DateInterval { DateInterval(start: focusBase.addingTimeInterval(from * 3600), end: focusBase.addingTimeInterval(to * 3600)) }
+    let split = OrganizerPlan.Session(id: "s1", blockID: "b", taskID: nil, start: span(0, 7).start, end: span(0, 7).end, kind: "deep", title: "",
+                                      elapsed: 7200, plan: nil, worked: [span(0, 1), span(6, 7)])
+    let shallowOne = OrganizerPlan.Session(id: "s2", blockID: "b", taskID: nil, start: span(2, 3).start, end: span(2, 3).end, kind: "shallow", title: "",
+                                           elapsed: 3600, plan: nil, worked: [span(2, 3)])
+    let focus = DesktopOrganizer.deepByHour([split, shallowOne], iphone: [span(0, 0.25)], since: focusBase.addingTimeInterval(-3600), calendar: day)
+    try check("Focus hours count worked segments only, without iPhone time, and each deep session once",
+              focus.byHour.map { "\($0.hour):\($0.minutes)" } == ["9:45", "15:60"] && focus.sessions == 1 && focus.days == 1)
 }

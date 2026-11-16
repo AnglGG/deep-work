@@ -33,6 +33,7 @@ def package(project, app, identity, log=None, modules=None):
     resources = contents / 'Resources'
     if (resources / 'web').exists(): shutil.rmtree(resources / 'web')
     shutil.copytree(project / 'music', resources / 'music', dirs_exist_ok=True)
+    media_remote(project, resources, identity, log)
     icon = ensure_icon(project, log)
     shutil.copy2(icon, resources / icon.name)
     (contents / 'Info.plist').write_bytes(plistlib.dumps({
@@ -45,6 +46,38 @@ def package(project, app, identity, log=None, modules=None):
     subprocess.run(['codesign', '--force', '--sign', identity, str(app)], check=True, stdout=log, stderr=log)
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True, stdout=log, stderr=log)
     return app
+
+
+def media_remote(project, resources, identity, log=None):
+    """Builds the vendored mediaremote-adapter framework (no CMake on this Mac) next to its Perl launcher."""
+    source = project / 'vendor/mediaremote-adapter'
+    target = resources / 'MediaRemoteAdapter'
+    framework = target / 'MediaRemoteAdapter.framework'
+    version = framework / 'Versions/A'
+    inputs = [p for p in source.rglob('*') if p.is_file()]
+    binary = version / 'MediaRemoteAdapter'
+    if binary.exists() and all(p.stat().st_mtime <= binary.stat().st_mtime for p in inputs):
+        shutil.copy2(source / 'bin/mediaremote-adapter.pl', target / 'mediaremote-adapter.pl')
+        return framework
+    if target.exists(): shutil.rmtree(target)
+    (version / 'Resources').mkdir(parents=True)
+    sources = sorted(str(p) for folder in ('src/adapter', 'src/utility') for p in (source / folder).glob('*.m'))
+    sources.append(str(source / 'src/private/MediaRemote.m'))
+    subprocess.run(['xcrun', 'clang', '-arch', platform.machine(), '-mmacosx-version-min=14.0', '-dynamiclib', '-fobjc-arc',
+                    '-fvisibility=default', '-O2', '-I', str(source / 'include'), '-I', str(source / 'src')] + sources
+                   + ['-framework', 'Foundation', '-framework', 'AppKit', '-framework', 'UniformTypeIdentifiers',
+                      '-install_name', '@rpath/MediaRemoteAdapter.framework/Versions/A/MediaRemoteAdapter', '-o', str(binary)],
+                   check=True, stdout=log, stderr=log)
+    (version / 'Resources/Info.plist').write_bytes(plistlib.dumps({
+        'CFBundleExecutable': 'MediaRemoteAdapter', 'CFBundleIdentifier': 'local.angel.deepwork.mediaremote-adapter',
+        'CFBundleName': 'MediaRemoteAdapter', 'CFBundlePackageType': 'FMWK', 'CFBundleVersion': '1',
+        'CFBundleShortVersionString': '1.0'}))
+    (framework / 'Versions/Current').symlink_to('A')
+    (framework / 'MediaRemoteAdapter').symlink_to('Versions/Current/MediaRemoteAdapter')
+    (framework / 'Resources').symlink_to('Versions/Current/Resources')
+    subprocess.run(['codesign', '--force', '--sign', identity, str(framework)], check=True, stdout=log, stderr=log)
+    shutil.copy2(source / 'bin/mediaremote-adapter.pl', target / 'mediaremote-adapter.pl')
+    return framework
 
 
 def development_identity():

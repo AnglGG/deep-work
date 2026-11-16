@@ -59,14 +59,15 @@ public enum AssistantPrompt {
     static let goals: [AssistantFlow: String] = [
         .organizeTomorrow: "Ayuda a organizar el día de mañana: coloca las tareas pendientes (también las atrasadas) "
             + "en huecos libres, divide las largas en sesiones, deja descansos y pon lo profundo en las franjas en "
-            + "que Ángel rinde más según `deepRealByHour`.",
+            + "que Ángel rinde más. " + AssistantPrompt.insights,
         .replan: "Planifica el resto de hoy desde ahora en un solo paso: coloca las tareas de hoy y las atrasadas en "
             + "huecos libres con su duración estimada (`minutes`; sin estimación, 30 min), la que tiene hora (`time`) a esa hora, junta las cortas en bloques "
             + "seguidos, deja 10 min de descanso tras cada bloque de más de 90 min, pon lo profundo en las franjas en "
-            + "que Ángel rinde más según `deepRealByHour` y di en la frase en negrita cuántas caben y qué queda fuera.",
+            + "que Ángel rinde más y di en la frase en negrita cuántas caben y qué queda fuera. " + AssistantPrompt.insights,
         .closeDay: AssistantPrompt.work + " Cierra el día: resume en dos frases lo previsto frente a lo hecho, haz una pregunta abierta y "
             + "propone qué pasar a mañana. Las tareas atrasadas o que vencen hoy no se pasan a mañana salvo que "
-            + "Ángel lo pida.",
+            + "Ángel lo pida. Si un proyecto con bloques hoy tiene `estimateDrift` con `ratio` lejos de 1 (menos de 0,85 "
+            + "o más de 1,15), dilo en una viñeta («En CutMax sueles tardar 1,6× lo previsto»).",
         .inbox: "Ordena la bandeja: propone para cada tarea un día, esperar a alguien (`esperando`), Algún día "
             + "(`algun-dia`) o dividirla. Si una tarea se ha aplazado muchas veces, pregunta por qué y propone "
             + "dividirla o empezar 5 minutos.",
@@ -79,8 +80,11 @@ public enum AssistantPrompt {
             + "Si Ángel pide un cambio, o uno le ayuda claramente, propónlo; nada se aplica sin que él lo apruebe. "
             + "`notes` son sus memorias de organización por ámbito (Organizador, Personal, Universidad, Budgy, "
             + "CutMax) y `meetings` los resúmenes de sus reuniones recientes: úsalos para entender prioridades, "
-            + "compromisos y próximos pasos, y di de dónde sale cada dato. " + AssistantPrompt.work
+            + "compromisos y próximos pasos, y di de dónde sale cada dato. " + AssistantPrompt.insights + " " + AssistantPrompt.work
     ]
+
+    /// How planning uses what Ángel's history shows.
+    static let insights: String = "`focusHours` son sus horas de foco reales (de sus sesiones profundas recientes): coloca ahí lo profundo y, si no cabe, dilo; sin `focusHours`, usa `deepRealByHour`. `estimateDrift` dice cuánto tarda de verdad por proyecto frente a lo previsto: si un `ratio` se aleja de 1 (menos de 0,85 o más de 1,15), multiplica por él la duración de las tareas de ese proyecto y dilo en una viñeta («En CutMax sueles tardar 1,6× lo previsto: alargo sus bloques»)."
 
     /// What the free chat and the close of the day share about what Ángel did.
     static let work: String = "El día de Ángel dura hasta las 5:00: antes de esa hora, «hoy» es `day`, el día que aún no ha cerrado. `threads` son sus conversaciones en T3 Code (título, proyecto, cuándo escribió, sus últimos mensajes y en `result` el principio de la última respuesta del agente): dicen en qué trabajó, qué se hizo y qué tareas creó o cerró; un hilo no es una tarea terminada. `done` lleva `completedAt`: muchas tareas cerradas en el mismo minuto son una limpieza, no trabajo hecho a esa hora. " + AssistantPrompt.noting

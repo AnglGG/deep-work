@@ -198,7 +198,10 @@ extension DesktopOrganizer {
         }
         input.events = items.filter { $0.kind == .event }.map { AssistantSlot(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
         input.routines = items.filter { $0.kind == .routine }.map { AssistantSlot(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
-        input.deepRealByHour = Self.deepByHour(items, since: calendar.date(byAdding: .day, value: -21, to: calendar.startOfDay(for: now))!, calendar: calendar)
+        let iphone = usage.filter { $0.device == .iphone }.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) }
+        let deep = Self.deepByHour(OrganizerPlan.sessions(reading, now: now, blockIDs: [:]), iphone: iphone, since: calendar.date(byAdding: .day, value: -28, to: calendar.startOfDay(for: now))!, calendar: calendar)
+        input.deepRealByHour = deep.byHour; input.deepSessions = deep.sessions; input.deepDays = deep.days
+        input.taskWork = Self.taskWork(items, now: now)
         input.appIntervals = usage.map {
             AssistantAppInterval(device: $0.device == .iphone ? .iphone : .mac, app: $0.appName ?? $0.bundleID, start: $0.start, end: $0.end)
         }
@@ -216,20 +219,38 @@ extension DesktopOrganizer {
         return input
     }
 
-    /// Real deep minutes by hour of day over the recent sessions (where Ángel works best).
-    static func deepByHour(_ items: [PlannerItem], since: Date, calendar: Calendar) -> [AssistantHourMinutes] {
-        var minutes: [Int: Double] = [:]
-        for item in items where (item.kind == .block || item.kind == .session) && item.depth == .deep {
-            guard let span = item.session, span.start >= since else { continue }
-            var cursor = span.start
-            while cursor < span.end {
-                let hourEnd = calendar.dateInterval(of: .hour, for: cursor)?.end ?? span.end
-                let slice = min(hourEnd, span.end)
-                minutes[calendar.component(.hour, from: cursor), default: 0] += slice.timeIntervalSince(cursor) / 60
-                cursor = slice
+    /// Real deep minutes by hour of day over the recent sessions (where Ángel works best): only their worked segments,
+    /// iPhone time taken out, with how many sessions and days they come from.
+    static func deepByHour(_ sessions: [OrganizerPlan.Session], iphone: [DateInterval], since: Date, calendar: Calendar)
+        -> (byHour: [AssistantHourMinutes], sessions: Int, days: Int) {
+        var minutes: [Int: Double] = [:], count = 0, days: Set<Date> = []
+        for session in sessions where session.kind == "deep" && session.start >= since && !session.worked.isEmpty {
+            count += 1; days.insert(calendar.startOfDay(for: session.start))
+            for segment in session.worked {
+                var cursor = segment.start
+                while cursor < segment.end {
+                    let hourEnd = calendar.dateInterval(of: .hour, for: cursor)?.end ?? segment.end
+                    let slice = DateInterval(start: cursor, end: min(hourEnd, segment.end))
+                    let phone = iphone.compactMap { $0.intersection(with: slice)?.duration }.reduce(0, +)
+                    minutes[calendar.component(.hour, from: cursor), default: 0] += max(0, slice.duration - phone) / 60
+                    cursor = slice.end
+                }
             }
         }
-        return minutes.keys.sorted().map { AssistantHourMinutes(hour: $0, minutes: Int(minutes[$0]!)) }.filter { $0.minutes > 0 }
+        let byHour = minutes.keys.sorted().map { AssistantHourMinutes(hour: $0, minutes: Int(minutes[$0]!)) }.filter { $0.minutes > 0 }
+        return (byHour, count, days.count)
+    }
+
+    /// Per task, the minutes planned in the blocks it was worked in and the minutes really worked (blocks and loose
+    /// sessions): how far plans run over. Blocks never started say nothing about it.
+    static func taskWork(_ items: [PlannerItem], now: Date) -> [AssistantTaskWork] {
+        var work: [String: (planned: Int, real: Int)] = [:]
+        for item in items where item.session != nil && item.start < now {
+            guard let taskID = item.taskID else { continue }
+            if item.kind == .block { work[taskID, default: (0, 0)].planned += Int(item.end.timeIntervalSince(item.start) / 60) }
+            if item.kind == .block || item.kind == .session { work[taskID, default: (0, 0)].real += item.realMinutes }
+        }
+        return work.map { AssistantTaskWork(taskID: $0.key, plannedMinutes: $0.value.planned, realMinutes: $0.value.real) }
     }
 
     func period(_ items: [PlannerItem], reading: OrganizerReading, range: DateInterval, now: Date) -> AssistantPeriod {

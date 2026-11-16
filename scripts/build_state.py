@@ -26,7 +26,7 @@ def digest(paths, base=PROJECT):
 def fingerprints(project=PROJECT):
     return {
         'native': digest([p for name in ('native', 'native-swift', 'native-entry') for p in (project / name).rglob('*') if p.name != '.DS_Store' and 'tests' not in p.relative_to(project).parts], project),
-        'resources': digest([p for name in ('web', 'music') for p in (project / name).rglob('*') if p.name != '.DS_Store' and 'tests' not in p.relative_to(project).parts], project),
+        'resources': digest([p for name in ('web', 'music', 'vendor') for p in (project / name).rglob('*') if p.name != '.DS_Store' and 'tests' not in p.relative_to(project).parts], project),
         'recipe': digest([project / 'scripts/build.sh', project / 'scripts/build_state.py', project / 'scripts/icon.swift', project / 'scripts/native_app_build.py', project / 'scripts/app_icon.py', project / 'scripts/swift_targets.py', project / 'scripts/swift_registry.py', project / 'scripts/swift_sources.py', project / 'scripts/swift_test_contracts.py', project / 'scripts/build_legacy_reference.sh'], project),
     }
 

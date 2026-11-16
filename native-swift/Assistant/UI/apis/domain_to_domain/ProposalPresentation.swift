@@ -498,16 +498,17 @@ extension AssistantFlow {
         switch self {
         case .organizeTomorrow, .replan:
             return "Tareas (también las atrasadas), bloques, eventos y rutinas del día; profundo real por franja "
-                + "horaria de las últimas 3 semanas (totales, sin apps)"
+                + "horaria de las últimas 4 semanas, sin el iPhone (totales, sin apps); horas de foco reales (con 10 sesiones "
+                + "en 5 días) y desvío de estimación por proyecto (con 5 tareas cerradas)"
         case .closeDay:
             return "Tareas pendientes de hoy y atrasadas; bloques y lo real de hoy; intervalos de uso de apps del Mac "
-                + "y del iPhone de hoy (app, inicio, fin)"
+                + "y del iPhone de hoy (app, inicio, fin); desvío de estimación por proyecto"
         case .inbox: return "Tareas de la bandeja (título, proyecto, origen, veces aplazada) y huecos libres de la semana"
-        case .review: return "Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria"
+        case .review: return "Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria; desvío de estimación por proyecto"
         case .question: return "Lo anterior, solo del periodo preguntado"
         case .chat:
             return "Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas; bloques con lo real y lo apuntado, eventos y "
-                + "rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja y totales "
+                + "rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja, horas de foco, desvío de estimación por proyecto y totales "
                 + "de las últimas semanas; hilos de T3 Code de ayer y hoy (tus mensajes y el principio de la última respuesta)"
         }
     }
@@ -529,6 +530,8 @@ enum AssistantDisclosure {
             part(context.events?.count, "evento", "eventos"),
             part(context.routines?.count, "rutina", "rutinas"),
             part(context.deepRealByHour?.count, "franja de profundo real", "franjas de profundo real"),
+            part(context.focusHours?.windows.count, "franja de foco", "franjas de foco"),
+            part(context.estimateDrift?.count, "desvío de estimación por proyecto", "desvíos de estimación por proyecto"),
             part(context.appIntervals?.count, "intervalo de uso de apps", "intervalos de uso de apps"),
             part(context.freeSlots?.count, "hueco libre", "huecos libres"),
             part(context.periods?.count, "periodo", "periodos"),

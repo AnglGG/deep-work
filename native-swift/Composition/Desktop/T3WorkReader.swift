@@ -20,10 +20,25 @@ struct T3WorkReader: Sendable {
     enum Failure: Error, Equatable { case missing, unreadable, timedOut }
 
     func threads(from start: Date, to end: Date) -> Result<[AssistantThread], Failure> {
+        rows(Self.query(from: start, to: end)).map(Self.group)
+    }
+
+    /// Seconds from an agent finishing its turn to Ángel's next message in that thread, for his messages in [start, end).
+    /// Only messages that answer a finished turn count (not a second message in a row).
+    func replyGaps(from start: Date, to end: Date) -> Result<[(at: Date, seconds: Int)], Failure> {
+        rows(Self.replyQuery(from: start, to: end)).map { rows in
+            rows.compactMap { row in
+                guard let stamp = row["at"] as? String, let at = OriginTime.instant(stamp), let gap = row["gap"] as? Int else { return nil }
+                return (at, gap)
+            }
+        }
+    }
+
+    private func rows(_ sql: String) -> Result<[[String: Any]], Failure> {
         guard FileManager.default.isReadableFile(atPath: database.path) else { return .failure(.missing) }
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        process.arguments = ["-readonly", "-json", database.path, Self.query(from: start, to: end)]
+        process.arguments = ["-readonly", "-json", database.path, sql]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         let finished = DispatchSemaphore(value: 0)
@@ -43,17 +58,48 @@ struct T3WorkReader: Sendable {
         // No rows prints nothing.
         if data.allSatisfy({ $0 == 0x0A || $0 == 0x20 }) { return .success([]) }
         guard let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return .failure(.unreadable) }
-        return .success(Self.group(rows))
+        return .success(rows)
+    }
+
+    static func stamp(_ date: Date) -> String {
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        format.timeZone = TimeZone(identifier: "UTC")
+        return format.string(from: date)
+    }
+
+    /// For each of Ángel's messages in [start, end) (subagents and deleted threads aside, at most 2000, the latest):
+    /// `at` and `gap`, the seconds since the thread's last finished run, when that run ended after his previous message.
+    static func replyQuery(from start: Date, to end: Date) -> String {
+        // Literals only from our own formatted dates: no outside text reaches the SQL.
+        let from = stamp(start), until = stamp(end)
+        return """
+        WITH mine AS (
+          SELECT m.thread_id AS thread, m.created_at AS at
+          FROM orchestration_v2_projection_messages m
+          JOIN orchestration_v2_projection_threads t ON t.thread_id = m.thread_id
+          WHERE m.role = 'user' AND COALESCE(json_extract(m.payload_json, '$.createdBy'), 'user') = 'user'
+            AND t.deleted_at IS NULL
+            AND COALESCE(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') <> 'subagent'
+            AND m.created_at >= '\(from)' AND m.created_at < '\(until)'
+          ORDER BY m.created_at DESC LIMIT 2000
+        ), paired AS (
+          SELECT x.at AS at,
+            (SELECT max(r.completed_at) FROM orchestration_v2_projection_runs r WHERE r.thread_id = x.thread AND r.completed_at < x.at) AS done,
+            (SELECT max(p.created_at) FROM orchestration_v2_projection_messages p
+              WHERE p.thread_id = x.thread AND p.role = 'user' AND p.created_at < x.at) AS previous
+          FROM mine x
+        )
+        SELECT at, CAST(round((julianday(at) - julianday(done)) * 86400) AS INTEGER) AS gap FROM paired
+        WHERE done IS NOT NULL AND (previous IS NULL OR done > previous) ORDER BY at;
+        """
     }
 
     /// Ángel's messages in [start, end), oldest first, as `thread`, `title`, `project`, `at`, `text` (`kind` «user»),
     /// then for each of those threads the agent's last non-empty answer before `end` (`kind` «result»).
     static func query(from start: Date, to end: Date) -> String {
-        let format = ISO8601DateFormatter()
-        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        format.timeZone = TimeZone(identifier: "UTC")
         // Literals only from our own formatted dates: no outside text reaches the SQL.
-        let from = format.string(from: start), until = format.string(from: end)
+        let from = stamp(start), until = stamp(end)
         return """
         WITH mine AS (
           SELECT * FROM (

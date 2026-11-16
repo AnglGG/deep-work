@@ -6,6 +6,8 @@ final class ActiveSessions: SessionsAPI {
     let identify: () -> String
     var configuration: SessionConfiguration
     var active: SessionRecord?
+    /// When the app last ticked (not persisted): a long gap in overtime means the Mac slept.
+    var lastTickAt: Double?
     private(set) var recordsRevision: UUID? = UUID()
     var saved: [SessionRecord] { didSet { recordsRevision = UUID() } }
 
@@ -66,8 +68,13 @@ final class ActiveSessions: SessionsAPI {
     func tick() throws {
         guard let record = active else { return }
         if let deadline = record.deadline, clock.now >= deadline { try finish(); return }
-        guard record.phase == "running" else { return }
-        if snapshot().remainingMs == 0 { try finish() }
+        guard record.phase == "running" else { lastTickAt = nil; return }
+        defer { lastTickAt = clock.now }
+        if record.overtimeFromMs != nil, let away = overtimeAway(record) { try finishIdle(away: away) }
+        else if snapshot().remainingMs == 0 {
+            // A timer that reaches its target keeps counting (overtime); a deadline still ends it.
+            if record.mode == "timer" { try startOvertime() } else { try finish() }
+        }
         else if stopwatchNeedsExtension() { try checkpoint() }
         else if clock.now - (SessionTime.milliseconds(record.checkpointAt) ?? 0) > 15000 { try checkpoint() }
     }

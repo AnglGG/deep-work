@@ -112,6 +112,22 @@ vídeo a TikTok); una app se puede permitir en un bloque concreto; lista razonab
   llega al Mac cuando Screen Time sincroniza (minutos u horas, ver RESULTS); el aviso dice
   «hace N min» si el uso tiene 3 min o más, y el calendario se completa cuando llega.
 
+### Notch con pestañas (16/11/2026)
+Diseño aprobado por Ángel: maqueta `build/notch-tabs-ref/notch-v5.html`, inspirado en ILoveNotch.
+- Cerrado en sesión: carátula de 20 px y ecualizador mientras suena algo (si no, el objetivo); a la
+  derecha, el tiempo. Al completar una tarea, «Hecha» un momento.
+- Abierto (560 × notch+300): pestañas Bloque (solo en sesión: Pausar/Seguir, Descanso, Terminar),
+  Música, Tareas y Ritmo. Sin sesión, en pantallas con notch físico, un panel negro invisible sobre
+  el notch se abre al pasar el ratón.
+- Música: lo que suena en cualquier app vía mediaremote-adapter (BSD-3, `vendor/`), con anterior,
+  play/pausa y siguiente; el fondo toma el color medio de la carátula.
+- Tareas: las de hoy y atrasadas, primero las abiertas; el círculo completa en Todoist/Notion y
+  «Nueva tarea» crea en el origen por defecto para hoy.
+- Ritmo: mediana de respuesta a tus agentes de T3 hoy frente a los 7 días anteriores (sin huecos de
+  más de 2 h), tareas hechas de hoy y foco de hoy con minutos de iPhone.
+- Retirado del notch: selector de sonido/YouTube, ruido, música local, volumen y anterior/siguiente.
+  El ruido blanco y la música local siguen en el motor, pero ya no tienen control en el notch.
+
 ### Revisión e IA
 - Previsto frente a real por tarea y por bloque (ya existe en parte).
 - Cierre del día como conversación con la IA: resumen breve de lo previsto frente a

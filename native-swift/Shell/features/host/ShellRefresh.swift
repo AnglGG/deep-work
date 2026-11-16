@@ -21,15 +21,18 @@ extension ShellHost {
         let phase = active?.phase ?? (completion != nil ? "finished" : "ready")
         let mode = active?.mode ?? snapshot.configuration.mode
         let ms = mode == "stopwatch" ? snapshot.elapsedMs : snapshot.remainingMs
+        let overtime = active?.overtimeFromMs.map { snapshot.elapsedMs - $0 }
         if active?.phase != "paused" || restUntil.map({ clock.now >= $0 }) == true { restUntil = nil }
-        presentation = ShellPresentation(phase: phase, clock: ShellFormatting.clock(ms, stopwatch: mode == "stopwatch"),
+        presentation = ShellPresentation(phase: phase, clock: overtime.map { "+" + ShellFormatting.clock($0, stopwatch: true) } ?? ShellFormatting.clock(ms, stopwatch: mode == "stopwatch"),
             objective: active?.objective.isEmpty == false ? active!.objective : "Deep work",
             worked: ShellFormatting.worked(completion?.elapsedMs ?? snapshot.elapsedMs), mode: mode,
             today: "Hoy \(totals.0) min profundo · \(totals.1) min total")
         if let active {
             let worked = ShellFormatting.clock(snapshot.elapsedMs, stopwatch: true), minutes = Int(snapshot.elapsedMs / 60000)
-            presentation.progress = mode == "stopwatch" ? worked : worked + " de " + ShellFormatting.clock(active.targetMs, stopwatch: true)
-            presentation.progressMinutes = mode == "stopwatch" ? "\(minutes) min" : "\(minutes) / \(Int(active.targetMs / 60000)) min"
+            let planned = active.overtimeFromMs ?? (mode == "stopwatch" ? nil : active.targetMs)
+            presentation.progress = planned.map { worked + " de " + ShellFormatting.clock($0, stopwatch: true) } ?? worked
+            presentation.progressMinutes = planned.map { "\(minutes) / \(Int($0 / 60000)) min" } ?? "\(minutes) min"
+            presentation.overtime = overtime != nil
             presentation.rest = restUntil.map { "quedan " + ShellFormatting.miniClock($0 - clock.now) }
         }
         if render {

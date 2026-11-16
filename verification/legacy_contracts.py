@@ -85,6 +85,8 @@ SURFACES = [
     ('native/Web/*', 'composition', MODULES['composition']['quick'], 'all', []),
     ('native/Protocol/*', 'composition', MODULES['composition']['quick'], 'all', []),
     ('native/Verification/*', 'verification', ['unit', 'native-policy'], 'all', []),
+    # Vendored mediaremote-adapter: built into the app's Resources; only the notch's now-playing adapter (Composition/Desktop) runs it.
+    ('vendor/mediaremote-adapter/*', 'swift-desktopcomposition', ['unit', 'swift-desktop'], ['swift-desktop'], []),
     ('scripts/*', 'verification', ['unit'], 'all', []),
     ('verification/*', 'verification', ['unit'], 'all', []),
 ]

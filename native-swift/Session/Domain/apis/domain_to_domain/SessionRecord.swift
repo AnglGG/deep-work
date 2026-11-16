@@ -18,8 +18,10 @@ public struct SessionRecord: Codable, Equatable, Sendable {
         case source = "deepWorkRegistrationSource"
         case compatibilityPayload, id, objective, kind, mode, targetMs, elapsedMs, checkpointAt, segments
         case since, startedAt, phase, audioPaused, endedAt, reviewDraft, result, quality, interruptions
-        case segmentBoundary, calendarSync, deadline
+        case segmentBoundary, calendarSync, deadline, overtimeFromMs
     }
+    /// A timer that ran past its target keeps counting: this is the target it had (it then runs as a stopwatch).
+    public internal(set) var overtimeFromMs: Double? = nil
     // UTF-8 JSON object of legacy extras; nil means empty. Data is a value, never shared mutable JSON.
     public internal(set) var compatibilityPayload: Data? = nil
     public internal(set) var id: String
