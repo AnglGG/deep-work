@@ -206,13 +206,17 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
     do {
         var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
         state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
+        // Deadline flags (Todoist `deadline`): the at-risk one in amber today, a neutral one on Monday.
+        state.deadlineFlags = [PlannerDeadlineFlag(day: lookToday, title: "Práctica 4 · Bases de datos", source: "Todoist", atRisk: true),
+                           PlannerDeadlineFlag(day: look(0, day: 2), title: "Revisión de gastos", source: "Todoist")]
         let view = LookScreen(state)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
         view.column.showHover("diseno"); view.planner.showHover("b-diseno")
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("hoy.png"))
+        try check("look hoy: a deadline flag under today's and Monday's titles", view.planner.deadlines.flags.count == 2)
         try check("look hoy: three days, no notice, theme and closed Claude buttons", view.screen.segments.mode == .threeDays
                   && view.screen.notice.isHidden && !view.screen.theme.isHidden && !view.screen.claude.selected && !view.screen.aiOpen)
         try check("look hoy: hidden window", !view.window.isVisible)
@@ -226,7 +230,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         ]
         let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: items, calendar: lookCalendar))
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                           context: TaskColumnContext(activeID: "p3", capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
         view.screen.segments.mode = .day
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("calendario-24h-abre.png"), scrollTo: nil)
@@ -250,7 +254,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state, dark: dark)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
         view.screen.barNotice = .reconnect
         view.screen.reconnectBox.since = "ayer a las 23:10"
         view.screen.notice.handler()
@@ -269,7 +273,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state, dark: true)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
         view.column.showHover("diseno"); view.planner.showHover("b-diseno")
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("main-oscuro.png"), scrollTo: 8)
@@ -284,7 +288,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday, aiMode: true,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
         view.composer.starters = claudeLookStarters
         view.composer.begin(flow: .chat, context: AssistantContext(flow: .chat, input: AssistantInput(now: now, timeZone: madrid)),
                             places: ProposalPlaces(newBlocks: personalCalendar, now: now, timeZone: madrid))
@@ -310,7 +314,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state, dark: dark)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday, aiMode: true,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
         var input = AssistantInput(now: now, timeZone: madrid)
         input.tasks = [
             AssistantTask(id: "pr", title: "Revisar PR de marketing-hub", project: "CutMax", source: "Todoist", day: "2025-11-08", estimateMinutes: 30),
@@ -362,11 +366,11 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state)
         view.column.update(items: tomorrowTasks + inboxTasks, today: lookToday, aiMode: true, context: TaskColumnContext(
             notes: ["m-diseno": "propuesta 16:30", "m-pr": "propuesta 17:15", "m-cuota": "sin hora", "informe": "2 sesiones · 8:30 y 11:45"],
-            capacities: [.tomorrow: TaskCapacity(committedMinutes: 250, freeMinutes: 250, withProposal: true)],
-            sections: [.tomorrow: [TaskColumnSection(title: "Pasan de hoy", ids: ["m-diseno", "m-pr", "m-cuota"]),
+            capacities: [.later: TaskCapacity(committedMinutes: 250, freeMinutes: 250, withProposal: true)],
+            sections: [.later: [TaskColumnSection(title: "Pasan de hoy", ids: ["m-diseno", "m-pr", "m-cuota"]),
                                    TaskColumnSection(title: "Ya en el calendario", ids: ["cap4"]),
                                    TaskColumnSection(title: "Propuestas de la IA", ids: ["informe"])]]))
-        view.column.select(.tomorrow)
+        view.column.select(.later)
         var input = AssistantInput(now: look(20 + 35 / 60.0), timeZone: madrid)
         input.tasks = [
             AssistantTask(id: "informe", title: "Informe mensual", project: "Budgy", source: "Notion Budgy", day: "2025-11-09", estimateMinutes: 120),
@@ -452,7 +456,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         let view = LookScreen(state)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday, aiMode: true, context: TaskColumnContext(
             activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-            capacities: [.today: TaskCapacity(committedMinutes: 390, freeMinutes: 0, withProposal: true)]))
+            capacities: [.now: TaskCapacity(committedMinutes: 390, freeMinutes: 0, withProposal: true)]))
         var input = AssistantInput(now: now, timeZone: madrid)
         input.tasks = [
             AssistantTask(id: "p4", title: "Práctica 4", project: "Universidad", source: "Notion", day: "2025-11-08", due: "2025-11-08", estimateMinutes: 120),
@@ -601,7 +605,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
         view.column.projects = TaskProjects(list: list, of: of, filter: filter, grouped: grouped)
         view.column.update(items: items, today: lookToday,
                            context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: filter.isEmpty && !grouped ? riskAlert : nil,
-                                                      capacities: [.today: TaskCapacity(committedMinutes: committed, freeMinutes: 60, scope: scope)]))
+                                                      capacities: [.now: TaskCapacity(committedMinutes: committed, freeMinutes: 60, scope: scope)]))
     }
     /// The calendar's blocks of other projects at 35 % while filtered («Revisión de gastos» is Budgy's).
     func days(_ filter: Set<String>) -> [PlannerItem] {

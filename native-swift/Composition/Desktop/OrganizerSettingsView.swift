@@ -174,6 +174,10 @@ final class SettingsHandler: NSObject {
 }
 
 extension DesktopOrganizer {
+    /// Under «Conectado · acceso completo» in Ajustes › Calendario: what Google receives (ORGANIZER-FEATURES «Calendario»).
+    static let calendarNote = "Google recibe solo los bloques que creas o confirmas. Si la sincronización de Todoist con Google está activa, "
+        + "verás cada tarea dos veces en el móvil: desactívala en Todoist › Ajustes › Calendario."
+
     /// Ajustes › General: connections, the day and the MCP command.
     func settingsView() -> OrganizerSettingsView {
         let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces,

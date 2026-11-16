@@ -209,6 +209,13 @@ import TasksAdapter
               && panel?.calendars.isHidden == false && panel?.general.isHidden == true && (panel?.calendars.frame.width ?? 0) >= 560)
     panel?.generalTab.performClick(nil)
     try check("«General» keeps the tokens, the day and the MCP command", panel?.tab == .general && panel?.general.isHidden == false && panel?.calendars.isHidden == true)
+    if let chooser = panel?.calendars {
+        chooser.layoutSubtreeIfNeeded()
+        let note = chooser.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == DesktopOrganizer.calendarNote }
+        let status = chooser.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("Conectado") || $0.stringValue.hasPrefix("Acceso") || $0.stringValue.hasPrefix("Sin conectar") }
+        try check("Ajustes › Calendarios says what Google receives, under the connection status", note != nil && !note!.isHidden
+                  && status.map { note!.frame.minY >= $0.frame.maxY } != false && chooser.bounds.contains(note!.frame))
+    } else { try check("Ajustes › Calendarios says what Google receives", false) }
     organizer.mcp = ("claude mcp add --transport http --scope user deep-work http://127.0.0.1:52731/mcp --header 'Authorization: Bearer s3cr3t-token'", "s3cr3t-token")
     var copied: [String] = []
     organizer.copyText = { copied.append($0) }
@@ -230,7 +237,7 @@ import TasksAdapter
         // The popover draws the background in the app; the snapshot gives the view the same window colour.
         // The calendar chooser follows the app theme, so each appearance gets the view as the app would build it.
         shell.chooseAppearance(dark ? .dark : .light)
-        let shot = organizer.settingsPanel(calendar: fixture.app.calendar.settingsView())
+        let shot = organizer.settingsPanel(calendar: fixture.app.calendar.settingsView(note: DesktopOrganizer.calendarNote))
         shot.general.show(view.status.stringValue)
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!, backdrop = NSView(frame: shot.bounds)
         backdrop.appearance = appearance; backdrop.wantsLayer = true

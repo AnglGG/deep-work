@@ -12,7 +12,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             column.update(items: dayItems(), today: today, states: dayStates,
                           context: TaskColumnContext(activeID: "meeting",
                                                      alert: TaskAlert(title: "Tarea en riesgo:", text: "el ensayo se entrega hoy y no tiene hueco.", action: "Replanificar el resto del día"),
-                                                     capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                                                     capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
             let window = host(column, dark: dark)
             hover(column.rows["meeting"]!, true)
             window.makeFirstResponder(column.rows["gestor"]!)
@@ -34,11 +34,12 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             column.update(items: dayItems(), today: today, states: dayStates, aiMode: true, context: column.context)
             try snapshot(column, root.appendingPathComponent("tasks-\(name)-today-ai.png"))
             column.update(items: dayItems(), today: today, states: [:], context: column.context)
-            column.select(.tomorrow); try snapshot(column, root.appendingPathComponent("tasks-\(name)-tomorrow.png"))
+            column.select(.later); try snapshot(column, root.appendingPathComponent("tasks-\(name)-later.png"))
+            column.select(.all); try snapshot(column, root.appendingPathComponent("tasks-\(name)-all.png"))
             column.select(.inbox); try snapshot(column, root.appendingPathComponent("tasks-\(name)-inbox.png"))
             column.update(items: [], today: today)
             try snapshot(column, root.appendingPathComponent("tasks-\(name)-inbox-empty.png"))
-            column.select(.today); column.emptyHint = "Conecta Todoist o Notion para ver tus tareas"
+            column.select(.now); column.emptyHint = "Conecta Todoist o Notion para ver tus tareas"
             try snapshot(column, root.appendingPathComponent("tasks-\(name)-not-connected.png"))
             column.emptyHint = nil
             try checks.check("\(name): hidden fixture", !window.isVisible && !NSApp.isActive)

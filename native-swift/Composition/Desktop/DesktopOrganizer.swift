@@ -379,6 +379,10 @@ struct OrganizerState: Codable, Equatable {
         let capacity = OrganizerCapacity(items: today, tasks: workTasks, now: now, calendar: calendar, blockTasks: state.blockTasks)
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
         if dayReviewOpen, mode != .week { planner.dayReview = dayReview(now, capacity: capacity) }
+        planner.deadlineFlags = OrganizerPlan.deadlines(tasks.items, range: range, atRisk: Set(capacity.risk.map(\.id)), calendar: calendar)
+        // A task already flagged by its Todoist deadline is not marked a second time as an «entrega» line.
+        let flagged = Set(planner.deadlineFlags.map(\.id))
+        planner.deadlines.removeAll { flagged.contains($0.id) }
         screen.planner.update(planner)
         screen.syncBar()
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist o Notion para ver tus tareas"
@@ -420,13 +424,13 @@ struct OrganizerState: Codable, Equatable {
         let items = today ?? todayItems(now)
         let proposed = todayWithProposal(items, day: visibleRange(mode: .day, anchor: now))
         let free = proposed.map { OrganizerCapacity(items: $0, tasks: [], now: now, calendar: calendar, blockTasks: state.blockTasks).free } ?? capacity.free
-        context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil,
+        context.capacities[.now] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil,
                                                   unplacedMinutes: capacity.unplaced)
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = workTasks.filter { catalog.project($0).map(projectFilter.contains) == true }
             let filtered = OrganizerCapacity(items: items, tasks: mine, now: now, calendar: calendar, blockTasks: state.blockTasks)
-            context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil,
+            context.capacities[.now] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil,
                                                       scope: scope, unplacedMinutes: filtered.unplaced)
         }
         if let first = capacity.risk.first, !riskIgnored.contains(first.title) {
@@ -502,6 +506,11 @@ struct OrganizerState: Codable, Equatable {
             riskIgnored.formUnion(OrganizerCapacity(items: todayItems(now()), tasks: workTasks, now: now(), calendar: calendar, blockTasks: state.blockTasks).risk.map(\.title)); render()
         }
         column.onStart = { [weak self] id, minutes in self?.startTask(id, minutes: minutes) }
+        column.onOpen = { [weak self] id in self?.openTask(id) }
+        column.onLoadNotes = { [weak self] id in
+            guard let self, let item = tasks.item(id: id) else { return }
+            Task { @MainActor in self.screen.column.setNotes(await self.tasks.notes(item), for: id, version: item.version) }
+        }
         planner.onRangeChange = { [weak self] mode, anchor in
             guard let self else { return }
             self.mode = mode; self.anchor = anchor; render()
@@ -724,7 +733,7 @@ struct OrganizerCapacity {
     /// What the committed tasks still need outside their blocks from now on (minutes): above `free`, the day is over.
     var unplaced = 0
     /// Tasks due today that no longer fit, with what they still need (minutes).
-    var risk: [(title: String, need: Int)] = []
+    var risk: [(id: String, title: String, need: Int)] = []
 
     /// Free gaps of `day` from now (and up to `until`): working hours minus events, routines and blocks, each at
     /// least 30 min. Blocks in `shared` are left out (their attention is taken off by `freeMinutes`).
@@ -791,7 +800,7 @@ struct OrganizerCapacity {
             guard let estimate = task.estimateMinutes else { continue }
             let planned = Self.planned(task.id, items: items, blockTasks: blockTasks, now: now)
             unplaced += max(0, estimate - planned)
-            if task.due?.date == todayKey, estimate - planned > free { risk.append((task.title, estimate - planned)) }
+            if task.due?.date == todayKey, estimate - planned > free { risk.append((task.id, task.title, estimate - planned)) }
         }
     }
 }

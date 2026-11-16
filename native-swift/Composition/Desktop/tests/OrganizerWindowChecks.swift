@@ -38,7 +38,7 @@ import TasksDomain
     let column = fixture.organizer.screen.column
     try check("Column lists the origin's tasks with overdue in Hoy · «Atrasadas»", column.items.count == 5
         && (column.listing.sections.first?.title ?? "").hasPrefix("Atrasadas") && column.listing.sections.first?.items.map(\.title) == ["Revisar presupuesto"])
-    try check("Day capacity counts today's estimates against free time", column.context.capacities[.today]?.committedMinutes == 180 && (column.context.capacities[.today]?.freeMinutes ?? 0) > 0)
+    try check("Day capacity counts today's estimates against free time", column.context.capacities[.now]?.committedMinutes == 180 && (column.context.capacities[.now]?.freeMinutes ?? 0) > 0)
     try check("Day capacity: unplaced is what the open tasks need outside their future blocks", {
         let now = fixture.at(12), key = RoutineDays.key(now, fixture.organizer.calendar)
         func due(_ id: String, _ minutes: Int, _ date: String = key) -> TaskItem {
@@ -48,6 +48,22 @@ import TasksDomain
         let capacity = OrganizerCapacity(items: [placed], tasks: [due("a", 90), due("b", 120), due("c", 30, "2000-01-01")],
                                          now: now, calendar: fixture.organizer.calendar)
         return capacity.committed == 240 && capacity.unplaced == 30 + 120 + 30
+    }())
+    try check("Deadline flags: open tasks with a Todoist deadline in the visible days, amber only when at risk; `due` alone gives none", {
+        let calendar = fixture.organizer.calendar, now = fixture.at(12), today = calendar.startOfDay(for: now)
+        func key(_ days: Int) -> String { RoutineDays.key(calendar.date(byAdding: .day, value: days, to: today)!, calendar) }
+        func task(_ id: String, deadline: String?, due: String? = nil, minutes: Int? = nil, done: Bool = false) -> TaskItem {
+            var item = TaskItem(id: id, origin: .todoist, originID: id, title: id, due: due.map { TaskDue(date: $0) }, estimateMinutes: minutes,
+                                completed: done, version: "1")
+            item.deadline = deadline; return item
+        }
+        let tasks = [task("hoy", deadline: key(0), due: key(0), minutes: 24 * 60), task("pasado", deadline: key(2)), task("hecha", deadline: key(1), done: true),
+                     task("sin", deadline: nil, due: key(1)), task("fuera", deadline: key(3))]
+        let capacity = OrganizerCapacity(items: [], tasks: tasks, now: now, calendar: calendar)
+        let range = DateInterval(start: today, end: calendar.date(byAdding: .day, value: 3, to: today)!)
+        let flags = OrganizerPlan.deadlines(tasks, range: range, atRisk: Set(capacity.risk.map(\.id)), calendar: calendar)
+        return capacity.risk.map(\.id) == ["hoy"] && flags.map(\.title) == ["hoy", "pasado"] && flags.map(\.atRisk) == [true, false]
+            && flags.map(\.day) == [today, calendar.date(byAdding: .day, value: 2, to: today)!] && flags.allSatisfy { $0.source == "Todoist" }
     }())
     let detail = fixture.organizer.screen.detail
     try check("No notice while everything is current; the detail lists each origin and Notion off", fixture.organizer.screen.barNotice == nil

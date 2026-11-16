@@ -38,9 +38,9 @@ func agentChecks(_ root: URL, _ checks: Checks) throws {
     column.update(items: dayItems(), today: today, context: TaskColumnContext(agents: agents))
     try checks.check("The project filter keeps only that project's threads", column.agentRows.map(\.row.id) == ["t-done"])
     column.projects = TaskProjects()
-    column.select(.tomorrow)
-    try checks.check("«En marcha» lives in Hoy only", column.agentRows.isEmpty && column.listing.sections.first?.title != "En marcha")
-    column.select(.today)
+    column.select(.later)
+    try checks.check("«En marcha» lives in Ahora only", column.agentRows.isEmpty && column.listing.sections.first?.title != "En marcha")
+    column.select(.now)
     column.update(items: dayItems(), today: today, context: TaskColumnContext())
     try checks.check("Without a task in progress or threads there is no «En marcha»",
                      column.listing.sections.first?.title != "En marcha" && column.agentRows.isEmpty)

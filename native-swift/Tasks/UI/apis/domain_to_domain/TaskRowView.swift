@@ -15,6 +15,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     public var onKeepMine: (String) -> Void = { _ in }
     var onResize: () -> Void = {}
     var onMove: (Int) -> Void = { _ in }
+    /// A click (no drag) on the card: its detail card beside the column.
+    var onShowDetail: () -> Void = {}
+    /// Esc on the row: true when it closed the detail card.
+    var onDismissDetail: () -> Bool = { false }
 
     private(set) var children: [TaskItem] = []
     private(set) var state: TaskRowState?
@@ -34,7 +38,13 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     private(set) var childBoxes: [TaskButton] = []
     /// `base` is the task as it was when editing began: only fields the user changed are emitted, so a refresh
     /// that arrives meanwhile is never reverted.
-    struct Editor { let title: NSTextField, due: NSTextField, duration: NSTextField; let base: TaskItem; var error: String? }
+    /// «Guardar», «Cancelar» and the bin sit under the fields, so the editor never depends on ↵ and esc alone.
+    struct Editor {
+        let title: NSTextField, due: NSTextField, duration: NSTextField; let base: TaskItem; var error: String?
+        let save: TaskButton, cancel: TaskButton, delete: TaskButton
+        var fields: [NSTextField] { [title, due, duration] }
+        var buttons: [TaskButton] { [save, cancel, delete] }
+    }
     private(set) var editor: Editor?
     var hovered = false {
         didSet { if hovered != oldValue { feedback.hover(hovered); syncPlay(); needsDisplay = true; if frame.height != preferredHeight { onResize() } } }
@@ -95,7 +105,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// The card's horizontal inset (its vertical one is `padding`).
     static let inset: CGFloat = 14
     static let titleFont = NSFont.systemFont(ofSize: 14, weight: .semibold), titleLine: CGFloat = 18
-    static let childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 92
+    static let childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 100
+    /// The editor's button line, under the fields (and under the error when there is one).
+    var editorButtonsY: CGFloat { editor?.error == nil ? 66 : 86 }
     var estimate: String? { item.estimateMinutes.map(TaskText.duration) }
     var badge: (text: String, font: NSFont, color: NSColor, kern: CGFloat)? {
         if active { return ("EN CURSO", style.font(10, .semibold), style.active, 0.4) }
@@ -132,7 +144,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var topHeight: CGFloat { max(middleHeight, quiet ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
     var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
     public var preferredHeight: CGFloat {
-        if editor != nil { return Self.editorHeight }
+        if let editor { return Self.editorHeight + (editor.error == nil ? 0 : 20) }
         return padding + topHeight + childrenHeight + stateBlockHeight + padding
     }
     /// State line; a conflict whose text and «Quedarme con esta» do not fit side by side puts the button below.
@@ -197,6 +209,12 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             let dueWidth = min(180, (w - textX - 24) * 0.58)
             editor.due.frame = NSRect(x: textX + 6, y: 42, width: dueWidth - 12, height: 18)
             editor.duration.frame = NSRect(x: textX + dueWidth + 14, y: 42, width: w - textX - dueWidth - 36, height: 18)
+            let y = editorButtonsY
+            let saveWidth = style.width(editor.save.title, style.font(11, .medium)) + 24
+            editor.save.frame = NSRect(x: textX, y: y, width: saveWidth, height: 24)
+            let cancelWidth = style.width(editor.cancel.title, style.font(11, .medium)) + 24
+            editor.cancel.frame = NSRect(x: editor.save.frame.maxX + 6, y: y, width: cancelWidth, height: 24)
+            editor.delete.frame = NSRect(x: w - 10 - 28, y: y - 2, width: 28, height: 28)
         }
     }
 
@@ -266,15 +284,15 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
 
     private func drawEditor(_ editor: Editor, width w: CGFloat) {
-        for field in [editor.title, editor.due, editor.duration] {
+        for field in editor.fields {
             let box = NSBezierPath(continuousRect: field.frame.insetBy(dx: -6, dy: -3), radius: 6)
             style.field.setFill(); box.fill()
             let focused = window?.firstResponder === field.currentEditor()
             box.lineWidth = focused ? 1.5 : 1; (focused ? style.active : style.control).setStroke(); box.stroke()
         }
-        let hint = editor.error ?? "↵ guarda en \(TaskText.origin(item.origin)) · esc cancela"
-        style.line(hint, x: textX, top: 68, width: w - textX - 10, height: 16, font: style.font(11),
-                   color: editor.error == nil ? style.muted : style.danger)
+        if let error = editor.error {
+            style.line(error, x: textX, top: 66, width: w - textX - 10, height: 16, font: style.font(11), color: style.danger)
+        }
     }
 
     // MARK: Actions
@@ -285,7 +303,12 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
     func start() { onStart(item.id, item.estimateMinutes) }
 
-    private func syncPlay() { playButton.isHidden = !showsPlay; moreButton.isHidden = !showsMore; needsLayout = true }
+    /// ▶ and «⋯» take room from the title line, so the meta can wrap: the row then takes its new height too
+    /// (focus alone, without hover, used to leave the subtasks over the meta and the last one cut).
+    private func syncPlay() {
+        playButton.isHidden = !showsPlay; moreButton.isHidden = !showsMore; needsLayout = true; needsDisplay = true
+        if frame.height != preferredHeight { onResize() }
+    }
 
     var actions: [TaskAction] { quiet ? [] : TaskActions.available(item, today: today, calendar: calendar) }
 
@@ -316,6 +339,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         var actions: [NSAccessibilityCustomAction] = []
         if !item.completed && !active { actions.append(NSAccessibilityCustomAction(name: "Empezar") { [weak self] in self?.start(); return true }) }
         if !compact { actions.append(NSAccessibilityCustomAction(name: "Editar") { [weak self] in self?.beginEditing(); return true }) }
+        if !quiet { actions.append(NSAccessibilityCustomAction(name: "Ver detalles") { [weak self] in self?.onShowDetail(); return true }) }
         if !quiet {
             actions.append(NSAccessibilityCustomAction(name: item.completed ? "Marcar como pendiente" : "Completar") { [weak self] in self?.toggleComplete(); return true })
         }
@@ -348,7 +372,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     public func pointerCursor(at point: NSPoint) -> NSCursor? { editor == nil ? .pointingHand : nil }
 
     public override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 { beginEditing(); return }
+        if event.clickCount == 2 { dragStart = nil; _ = onDismissDetail(); beginEditing(); return }
         dragStart = convert(event.locationInWindow, from: nil)
         if editor == nil { window?.makeFirstResponder(self) }
     }
@@ -361,7 +385,12 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         dragging.setDraggingFrame(bounds, contents: snapshot())
         beginDraggingSession(with: [dragging], event: event, source: self)
     }
-    public override func mouseUp(with event: NSEvent) { dragStart = nil }
+    /// A plain click opens (or closes) the detail card; a drag or a double click does not.
+    public override func mouseUp(with event: NSEvent) {
+        let clicked = dragStart != nil && event.clickCount == 1
+        dragStart = nil
+        if clicked && editor == nil && !quiet { onShowDetail() }
+    }
 
     /// What a drag carries: the task id under `TasksUI.dragType`, and the title as plain text.
     public func pasteboardItem() -> NSPasteboardItem {
@@ -383,6 +412,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         switch event.keyCode {
         case 36, 76: beginEditing()
         case 49: toggleComplete()
+        case 53: if editor != nil { cancelEditing() } else if !onDismissDetail() { super.keyDown(with: event) }
         case 125: onMove(1)
         case 126: onMove(-1)
         default:
@@ -406,11 +436,24 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             field.setAccessibilityLabel(label); field.delegate = self; field.cell?.lineBreakMode = .byTruncatingTail
             addSubview(field); return field
         }
+        let origin = TaskText.origin(item.origin)
+        let save = TaskButton(.text(prominent: true), title: "Guardar ↵", label: "Guardar en \(origin)", style: style) { [weak self] in self?.commitEditing() }
+        save.toolTip = "Guarda en \(origin) (↵)"
+        let cancel = TaskButton(.text(prominent: false), title: "Cancelar", label: "Cancelar la edición", style: style) { [weak self] in self?.cancelEditing() }
+        cancel.toolTip = "Descarta los cambios (esc)"
+        let delete = TaskButton(.icon(.trash), label: "Eliminar «\(item.title)»", style: style) { [weak self] in
+            self?.cancelEditing(); self?.perform(.delete)
+        }
+        delete.toolTip = "Eliminar la tarea (se puede deshacer)"
+        delete.isHidden = !actions.contains(.delete)
         let editor = Editor(title: field(item.title, "Título", "Título", size: 13),
                             due: field(TaskText.editableDue(item.due, today: today, calendar: calendar), "Fecha", "Fecha: hoy 9:30, 12/11", size: 12),
                             duration: field(item.estimateMinutes.map(TaskText.duration) ?? "", "Duración", "Duración: 45 min", size: 12),
-                            base: item)
-        editor.title.nextKeyView = editor.due; editor.due.nextKeyView = editor.duration; editor.duration.nextKeyView = editor.title
+                            base: item, save: save, cancel: cancel, delete: delete)
+        for button in editor.buttons { addSubview(button) }
+        // ⇥ runs through the fields and then the buttons, back to the title (⇧⇥ the other way).
+        let loop: [NSView] = editor.fields + editor.buttons.filter { !$0.isHidden }
+        for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
         self.editor = editor
         frame.size.height = preferredHeight; syncPlay(); needsLayout = true; needsDisplay = true
         onResize()
@@ -420,7 +463,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         field.currentEditor()?.selectAll(nil)
     }
 
-    func commitEditing() {
+    /// Saves the edited fields. `refocus` puts the cursor back on a wrong field; when focus has already gone elsewhere
+    /// (a click outside) the error only shows, and «Cancelar» or esc remain.
+    func commitEditing(refocus: Bool = true) {
         guard var editor else { return }
         do {
             let changes = try TaskText.changes(editor.base, title: editor.title.stringValue, due: editor.due.stringValue,
@@ -430,9 +475,11 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             let dated = changes.contains { if case let .setDue(due) = $0 { due != nil } else { false } }
             if !changes.isEmpty { onEdit(item.id, (dated ? TaskActions.leavingBuckets(editor.base) : []) + changes) }
         } catch let error as TaskText.EditError {
+            let grew = editor.error == nil
             editor.error = TaskText.message(error); self.editor = editor; needsDisplay = true
+            if grew { frame.size.height = preferredHeight; needsLayout = true; onResize() }
             let field = error == .title ? editor.title : error == .due ? editor.due : editor.duration
-            window?.makeFirstResponder(field)
+            if refocus { window?.makeFirstResponder(field) }
         } catch {}
     }
 
@@ -440,8 +487,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
 
     private func endEditing() {
         guard let editor else { return }
-        let hadFocus = [editor.title, editor.due, editor.duration].contains { window?.firstResponder === $0.currentEditor() }
-        for field in [editor.title, editor.due, editor.duration] { field.delegate = nil; field.removeFromSuperview() }
+        let hadFocus = editor.fields.contains { window?.firstResponder === $0.currentEditor() }
+            || editor.buttons.contains { window?.firstResponder === $0 }
+        for field in editor.fields { field.delegate = nil; field.removeFromSuperview() }
+        for button in editor.buttons { button.removeFromSuperview() }
         self.editor = nil
         frame.size.height = preferredHeight; needsLayout = true; needsDisplay = true
         if hadFocus || window?.firstResponder == nil || window?.firstResponder === window { window?.makeFirstResponder(self) }
@@ -456,5 +505,16 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
     }
     public func controlTextDidBeginEditing(_ notification: Notification) { needsDisplay = true }
-    public func controlTextDidEndEditing(_ notification: Notification) { needsDisplay = true }
+    /// A click outside the editor (another task, the card, the planner) saves it, like leaving a field in Todoist;
+    /// moving between its own fields with ⇥ does not. Checked once focus has settled.
+    public func controlTextDidEndEditing(_ notification: Notification) {
+        needsDisplay = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let editor, let window else { return }
+            let responder = window.firstResponder
+            let inside = editor.fields.contains { responder === $0 || responder === $0.currentEditor() }
+                || editor.buttons.contains { responder === $0 }
+            if !inside { commitEditing(refocus: false) }
+        }
+    }
 }

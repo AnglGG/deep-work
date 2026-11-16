@@ -1,6 +1,6 @@
 import AppKit
 
-/// Tasks column: tabs Hoy · Mañana · Bandeja, the day's load, the risk notice and the grouped rows. Pure
+/// Tasks column: tabs Ahora · Bandeja · Todavía no · Todo, the day's load, the risk notice and the grouped rows. Pure
 /// presentation: inputs are plain values set with `update`, every action leaves through a callback. The
 /// composition turns edits into a confirmed `TaskWriteUnit` and feeds the resulting per-task states back.
 public final class TaskColumnView: NSView {
@@ -10,7 +10,7 @@ public final class TaskColumnView: NSView {
     /// AI screens: compact rows without the completion checkbox, so it is not mistaken for a proposal's checkbox.
     public private(set) var aiMode = false
     public private(set) var context = TaskColumnContext()
-    public private(set) var tab: TaskTab = .today
+    public private(set) var tab: TaskTab = .now
     public let calendar: Calendar
     /// Shown instead of the rows while no task source is connected («Conecta Todoist o Notion para ver tus tareas»).
     public var emptyHint: String? { didSet { if emptyHint != oldValue { render() } } }
@@ -37,6 +37,11 @@ public final class TaskColumnView: NSView {
     public var onEditProjects: () -> Void = {}
     /// «+ Añadir tarea»: the title and the tab's day (nil in the Bandeja).
     public var onCreate: (String, TaskDue?) -> Void = { _, _ in }
+    /// «Abrir en Todoist ↗» on a task's detail card: the task id.
+    public var onOpen: (String) -> Void = { _ in }
+    /// A detail card opened on a task without a synced description (Notion keeps it in the page body): the task id.
+    /// The answer comes back through `setNotes(_:for:version:)`; each task version is asked once.
+    public var onLoadNotes: ((String) -> Void)?
     /// Where «+ Añadir tarea» creates («Todoist»); nil hides it (nothing connected to create in).
     public var createIn: String? { didSet { if createIn != oldValue { render() } } }
     /// «Abrir en T3» (or a click) on a thread of «En marcha»: its T3 thread id.
@@ -66,7 +71,7 @@ public final class TaskColumnView: NSView {
 
     public init(frame: NSRect, today: Date, calendar: Calendar = .current) {
         self.today = today; self.calendar = calendar
-        listing = TaskListing(tab: .today, items: [], today: today, calendar: calendar)
+        listing = TaskListing(tab: .now, items: [], today: today, calendar: calendar)
         alertAction = TaskButton(.filled, title: "", label: "", style: style) {}
         alertIgnore = TaskButton(.quiet, title: "Ignorar", label: "Ignorar el aviso", style: style) {}
         filterButton = TaskFilterButton(style: style)
@@ -115,12 +120,13 @@ public final class TaskColumnView: NSView {
         self.tab = tab; render(); onSelectTab(tab)
     }
 
-    /// The day «+ Añadir tarea» gives a new task on the visible tab.
+    /// The day «+ Añadir tarea» gives a new task on the visible tab: today on Ahora, tomorrow on Todavía no, none
+    /// (the Bandeja) on Bandeja and Todo.
     var createDue: TaskDue? {
         switch tab {
-        case .today: TaskDue(date: TaskText.dayKey(today, calendar))
-        case .tomorrow: TaskDue(date: TaskText.dayKey(TaskText.shift(today, 1, calendar), calendar))
-        case .inbox: nil
+        case .now: TaskDue(date: TaskText.dayKey(today, calendar))
+        case .later: TaskDue(date: TaskText.dayKey(TaskText.shift(today, 1, calendar), calendar))
+        case .inbox, .all: nil
         }
     }
     /// The title typed, with a date written at its end taking the place of the tab's day.
@@ -174,7 +180,7 @@ public final class TaskColumnView: NSView {
             button.kind = .tab(selected: tab == self.tab)
             button.setAccessibilityLabel(count == 1 ? "\(tab.title), 1 tarea" : "\(tab.title), \(count) tareas")
         }
-        let alert = tab == .today ? context.alert : nil
+        let alert = tab == .now ? context.alert : nil
         alertAction.isHidden = alert == nil; alertIgnore.isHidden = alert == nil
         if let alert { alertAction.title = alert.action; alertAction.setAccessibilityLabel(alert.action) }
         var visible: [String: TaskRowView] = [:]
@@ -191,6 +197,7 @@ public final class TaskColumnView: NSView {
         for (id, row) in rows where visible[id] == nil { row.removeFromSuperview() }
         rows = visible
         renderAgents()
+        if let id = detailID { rows[id] == nil ? closeDetail() : showDetail(id) }
         needsDisplay = true
         layoutFrames()
     }
@@ -203,6 +210,9 @@ public final class TaskColumnView: NSView {
         row.onKeepMine = { [weak self] in self?.onKeepMine($0) }
         row.onResize = { [weak self] in self?.layoutRows() }
         row.onMove = { [weak self, weak row] step in if let self, let row { moveFocus(from: row, by: step) } }
+        let id = item.id
+        row.onShowDetail = { [weak self] in guard let self else { return }; detailID == id ? closeDetail() : showDetail(id) }
+        row.onDismissDetail = { [weak self] in guard let self, detail != nil else { return false }; closeDetail(); return true }
         document.addSubview(row)
         return row
     }
@@ -215,17 +225,22 @@ public final class TaskColumnView: NSView {
     /// The load line for the visible tab: «5 h 30 planificadas» · «1 h libre», or the Bandeja's counts.
     var load: (left: String, right: String, ratio: CGFloat, excess: Int)? {
         switch tab {
-        case .today, .tomorrow:
+        case .now:
             guard let capacity = context.capacities[tab] else { return nil }
             return TaskText.load(capacity)
-        case .inbox:
+        case .inbox, .later:
+            // An AI screen about tomorrow may give Todavía no its day's load («· con la propuesta»).
+            if let capacity = context.capacities[tab] { return TaskText.load(capacity) }
             guard emptyHint == nil else { return nil }
             let groups = TaskGroups.groups(for: today, items: items.filter { $0.parentID == nil && projects.shows($0.id) }, calendar: calendar)
-            return ("\(groups.inbox.count) sin ordenar", "\(groups.waiting.count + groups.someday.count) en espera o Algún día", 0, 0)
+            let dated = groups.tomorrow.count + groups.later.count, parked = groups.waiting.count + groups.someday.count
+            return tab == .inbox ? ("\(groups.inbox.count) sin ordenar", "\(dated + parked) en Todavía no", 0, 0)
+                : ("\(dated) con día", "\(parked) en espera o Algún día", 0, 0)
+        case .all: return nil
         }
     }
     var alertText: NSAttributedString? {
-        guard tab == .today, let alert = context.alert else { return nil }
+        guard tab == .now, let alert = context.alert else { return nil }
         let text = NSMutableAttributedString(string: alert.title, attributes: alertAttributes(.semibold))
         text.append(NSAttributedString(string: " " + alert.text, attributes: alertAttributes(.regular)))
         return text
@@ -250,9 +265,14 @@ public final class TaskColumnView: NSView {
     private func layoutFrames() {
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
         filterButton.frame = NSRect(x: p - 8, y: headingHeight + 12, width: inner + 16, height: Self.filterHeight)
+        // Four tabs share the tray by their titles' widths («Bandeja · 12» needs more than «Todo»), the spare space evenly.
         var x = p + 2
-        let tabWidth = (inner - 4 - 2 * 4) / 3
-        for tab in TaskTab.allCases {
+        let tabs = TaskTab.allCases, available = inner - 4 - CGFloat(tabs.count - 1) * 4
+        let natural = tabs.map { style.width(tabButtons[$0]!.title, style.font(12, .semibold)) + 12 }
+        let spare = (available - natural.reduce(0, +)) / CGFloat(tabs.count)
+        let scale = spare < 0 ? available / natural.reduce(0, +) : 1
+        for (tab, width) in zip(tabs, natural) {
+            let tabWidth = (spare < 0 ? width * scale : width + spare).rounded(.down)
             tabButtons[tab]!.frame = NSRect(x: x, y: tabsTop + 2, width: tabWidth, height: Self.tabsHeight); x += tabWidth + 4
         }
         var y = tabsTop + Self.tabsHeight + 4
@@ -337,16 +357,17 @@ public final class TaskColumnView: NSView {
 
     var emptyText: String {
         switch tab {
-        case .today: "Nada para hoy"
-        case .tomorrow: "Nada para mañana"
+        case .now: "Nada para ahora"
         case .inbox: "Todo ordenado: la bandeja está vacía"
+        case .later: "Nada aparcado para más tarde"
+        case .all: "No hay tareas abiertas"
         }
     }
 
-    /// The empty state's action, if any: connect an origin, or bring the Bandeja's tasks into an empty Hoy.
+    /// The empty state's action, if any: connect an origin, or bring the Bandeja's tasks into an empty Ahora.
     var emptyActionTitle: String? {
         if emptyHint != nil { return onConnect == nil ? nil : "Abrir Ajustes" }
-        guard tab == .today else { return nil }
+        guard tab == .now else { return nil }
         let inbox = TaskListing.openCount(.inbox, items: items, today: today, calendar: calendar)
         return inbox > 0 ? "Ver la bandeja · \(inbox)" : nil
     }
@@ -354,10 +375,10 @@ public final class TaskColumnView: NSView {
         if emptyHint != nil { onConnect?() } else { select(.inbox) }
     }
 
-    /// «En marcha» over Hoy's groups: the task of the session in progress and the T3 threads where an agent works or
-    /// finished unseen. Shown only on Hoy and only while there is one of them.
+    /// «En marcha» over Ahora's groups: the task of the session in progress and the T3 threads where an agent works or
+    /// finished unseen. Shown only on Ahora and only while there is one of them.
     private func renderRunning() {
-        guard tab == .today, emptyHint == nil, context.sections[.today] == nil else { return }
+        guard tab == .now, emptyHint == nil, context.sections[.now] == nil else { return }
         let agents = shownAgents
         var active: TaskItem?
         if let id = context.activeID {
@@ -373,7 +394,7 @@ public final class TaskColumnView: NSView {
     }
     /// The threads of «En marcha» under the project filter (none with a filter: a thread's project must be in it).
     var shownAgents: [TaskAgentRow] {
-        guard tab == .today, emptyHint == nil, context.sections[.today] == nil else { return [] }
+        guard tab == .now, emptyHint == nil, context.sections[.now] == nil else { return [] }
         return context.agents.filter { projects.filter.isEmpty || $0.project.map { projects.filter.contains($0.name) } == true }
     }
     private func renderAgents() {
@@ -439,6 +460,75 @@ public final class TaskColumnView: NSView {
     // MARK: Project filter
 
     /// Opens or closes the filter's menu under the button (left 12, top 48).
+    // MARK: TareaPopover
+
+    private(set) var detail: TaskDetailCard?
+    private(set) var detailID: String?
+    private var detailMonitor: Any?
+    /// Descriptions read on demand, by task id, for the version they were read at.
+    private var loadedNotes: [String: (version: String, text: String?)] = [:]
+    private var askedNotes: Set<String> = []
+    /// The view the card lives in: the screen holding the column, so it can sit beside it over the planner.
+    var detailHost: NSView {
+        var view: NSView = self
+        while view !== window?.contentView, let parent = view.superview { view = parent }
+        return view
+    }
+
+    /// Opens (or refreshes in place) the detail card of task `id` beside its row.
+    public func showDetail(_ id: String) {
+        guard let row = rows[id], !aiMode else { closeDetail(); return }
+        let loaded = loadedNotes[id].flatMap { $0.version == row.item.version ? $0 : nil }
+        if row.item.notes == nil, loaded == nil, let onLoadNotes, askedNotes.insert(id + "@" + row.item.version).inserted { onLoadNotes(id) }
+        let card = TaskDetailCard(item: row.item, children: row.children, state: row.state, active: row.active, project: row.project,
+                                  today: today, calendar: calendar, style: style, notes: loaded?.text)
+        card.onClose = { [weak self] in self?.closeDetail() }
+        card.onEdit = { [weak self, weak row] in self?.closeDetail(); row?.beginEditing() }
+        card.onStart = { [weak self, weak row] in self?.closeDetail(); row?.start() }
+        card.onOpen = { [weak self] in self?.onOpen(id) }
+        card.onDelete = { [weak self, weak row] in self?.closeDetail(); row?.perform(.delete) }
+        card.onToggle = { [weak row] in row?.toggleComplete() }
+        card.onToggleChild = { [weak self] child, done in done ? self?.onEdit(child, [.uncomplete]) : self?.onComplete(child) }
+        detail?.removeFromSuperview()
+        detail = card; detailID = id
+        let host = detailHost
+        host.addSubview(card)
+        place(card, beside: row, in: host)
+        if detailMonitor == nil {
+            // A click anywhere else closes it and still does what it was for; a click on its own row toggles it there.
+            detailMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, let card = detail, event.window === card.window else { return event }
+                let inCard = card.bounds.contains(card.convert(event.locationInWindow, from: nil))
+                let inRow = detailID.flatMap { self.rows[$0] }.map { $0.bounds.contains($0.convert(event.locationInWindow, from: nil)) } ?? false
+                if !inCard && !(inRow && event.type == .leftMouseDown) { closeDetail() }
+                return event
+            }
+        }
+    }
+    /// Right of the column, level with the row (kept inside the host); over the column when the host has no room.
+    func place(_ card: TaskDetailCard, beside row: TaskRowView, in host: NSView) {
+        let rowRect = row.convert(row.bounds, to: host), column = convert(bounds, to: host)
+        let hostHeight = host.bounds.height, height = card.frame.height
+        // Tops measured from the host's top, whatever its flipping.
+        let rowTop = host.isFlipped ? rowRect.minY : hostHeight - rowRect.maxY
+        let anchor = rowTop + min(rowRect.height / 2, 28)
+        let top = max(8, min(anchor - 40, hostHeight - height - 8))
+        let roomRight = column.maxX + 10 + TaskDetailCard.width <= host.bounds.width - 8
+        let x = roomRight ? column.maxX + 10 : max(8, column.maxX - TaskDetailCard.width - 8)
+        card.frame = NSRect(x: x, y: host.isFlipped ? top : hostHeight - top - height, width: TaskDetailCard.width, height: height)
+        card.arrowY = roomRight ? anchor - top : 0
+    }
+    /// The description read for task `id` at `version`; an open card on it grows to show it.
+    public func setNotes(_ text: String?, for id: String, version: String) {
+        loadedNotes[id] = (version, text)
+        if detailID == id, rows[id]?.item.version == version, text != nil { showDetail(id) }
+    }
+
+    public func closeDetail() {
+        detail?.removeFromSuperview(); detail = nil; detailID = nil
+        if let detailMonitor { NSEvent.removeMonitor(detailMonitor) }; detailMonitor = nil
+    }
+
     public func toggleMenu() { projectMenu == nil ? openMenu() : closeMenu() }
     func openMenu() {
         guard projectsShown, projectMenu == nil else { return }

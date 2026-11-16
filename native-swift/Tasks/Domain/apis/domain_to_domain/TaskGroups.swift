@@ -5,6 +5,8 @@ import Foundation
 public struct TaskGroups: Equatable {
     public var today: [TaskItem] = []
     public var tomorrow: [TaskItem] = []
+    /// Open tasks due after tomorrow.
+    public var later: [TaskItem] = []
     public var inbox: [TaskItem] = []
     /// «Atrasadas»: due day before `day`, not completed.
     public var overdue: [TaskItem] = []
@@ -27,6 +29,7 @@ public struct TaskGroups: Equatable {
             else if item.completed { continue }
             else if due.date < today { groups.overdue.append(item) }
             else if due.date == tomorrow { groups.tomorrow.append(item) }
+            else { groups.later.append(item) }
         }
         return groups
     }

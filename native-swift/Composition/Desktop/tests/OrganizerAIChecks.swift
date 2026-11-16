@@ -61,7 +61,7 @@ import TasksUI
 
     try check("With Claude open the bar keeps the view switch, the theme and the pressed Claude button",
               !screen.segments.isHidden && !screen.theme.isHidden && screen.claude.selected && !screen.today.isHidden
-                && organizer.mode == .day && organizer.anchor > fixture.today && screen.column.tab == .tomorrow)
+                && organizer.mode == .day && organizer.anchor > fixture.today && screen.column.tab == .later)
     for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
         let url = root.appendingPathComponent("organizer-ai-\(name).png")
         try fixture.render(size, to: url)
@@ -195,10 +195,10 @@ import TasksUI
     // «Planificar mi día»: while the list is decided, today's load in the column counts its blocks.
     composer.proposals.onDiscard()
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-    let loadBefore = screen.column.context.capacities[.today]
+    let loadBefore = screen.column.context.capacities[.now]
     composer.onChooseFlow(.replan)
     _ = spin { composer.phase == .idle && composer.proposals.proposal != nil }
-    let loadWith = screen.column.context.capacities[.today]
+    let loadWith = screen.column.context.capacities[.now]
     try check("While a day plan is decided, today's load counts its blocks («· con la propuesta»)",
               loadWith?.withProposal == true && loadBefore?.withProposal == false
                 && (loadWith?.freeMinutes ?? 0) < (loadBefore?.freeMinutes ?? 0))
@@ -206,25 +206,25 @@ import TasksUI
     let catalog = organizer.catalog
     organizer.catalog = ProjectCatalog(settings: ProjectSettings(list: [.init(name: "CutMax"), .init(name: "Personal")]))
     screen.column.onFilterProjects(["Personal"])
-    let scoped = screen.column.context.capacities[.today]
+    let scoped = screen.column.context.capacities[.now]
     try check("With a project filter today's load still counts the list being decided", scoped?.scope == "Personal"
         && scoped?.withProposal == true && scoped?.freeMinutes == loadWith?.freeMinutes)
     screen.column.onFilterProjects([])
     organizer.catalog = catalog
     composer.proposals.onDiscard()
-    _ = spin { screen.column.context.capacities[.today]?.withProposal == false }
+    _ = spin { screen.column.context.capacities[.now]?.withProposal == false }
     // A list for tomorrow leaves today's load as it is.
     ai.answer("""
     {"message": "Mañana.", "items": [{"id": "m1", "kind": "createBlock", "taskID": "\(t4)", "start": "\(at(10))", "end": "\(at(11))", "summary": "Demo mañana", "destination": "Google Calendar"}]}
     """)
     composer.onChooseFlow(.organizeTomorrow)
     _ = spin { composer.phase == .idle && composer.proposals.proposal?.items.first?.id == "m1" }
-    let tomorrowLoad = screen.column.context.capacities[.today]
+    let tomorrowLoad = screen.column.context.capacities[.now]
     try check("A list for tomorrow does not change today's load", composer.proposals.proposal?.items.first?.id == "m1"
         && tomorrowLoad?.withProposal == false && tomorrowLoad?.freeMinutes == loadBefore?.freeMinutes)
     composer.proposals.onDiscard()
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-    let loadAfter = screen.column.context.capacities[.today]
+    let loadAfter = screen.column.context.capacities[.now]
     try check("Discarding the list puts today's load back", loadAfter?.withProposal == false
         && loadAfter?.freeMinutes == loadBefore?.freeMinutes && loadAfter?.committedMinutes == loadBefore?.committedMinutes)
 

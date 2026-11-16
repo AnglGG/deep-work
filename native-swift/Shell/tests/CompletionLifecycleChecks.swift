@@ -9,7 +9,7 @@ func completionLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     let owner = try makeSessions(storage: store, clock: clock)
     var reduced = true
     let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    let surface = SystemNotchSurface(preferences: preferences, present: { _ in }, makeWindow: { panel }, reduceMotion: { reduced }) { _ in }
+    let surface = SystemNotchSurface(preferences: preferences, present: { _ in }, makeWindow: { panel }, reduceMotion: { reduced }, watchesScreenCapture: false) { _ in }
     let host = try ShellHost(commands: owner, reading: owner, clock: clock, appearance: makeShellAppearanceStorage(directory: directory),
         slots: ShellSlots(session: ShellContent(view: NSView()), history: ShellContent(view: NSView()), calendar: ShellContent(view: NSView()), sound: ShellContent(view: NSView())),
         factories: ShellAdapterFactories(pulse: { pulse }, surfaces: { _ in [surface] }))

@@ -58,6 +58,9 @@ struct PlannerPalette {
     /// Neutral project bars of the review panel.
     var bar: NSColor { Theme.color(0x18181A, 0xEDEDEA, alpha: 0.6) }
     var riskBackground: NSColor { Theme.warnBackground }
+    /// Deadline flags: amber outline and ground when the task is at risk, a neutral 3:1 outline otherwise.
+    var deadlineRiskLine: NSColor { Theme.warnText }
+    var deadlineLine: NSColor { Theme.event }
     /// Guest discs of BloquePopover and BloqueEditor, picked by the guest's address.
     static let avatars = [rgb(0x5B6B8C), rgb(0x8C6A5B), rgb(0x6B8C5B), rgb(0x7A5B8C), rgb(0x5B8C86), rgb(0x8C5B6E)]
     static func avatar(_ key: String) -> NSColor { avatars[Int(key.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }) % avatars.count] }

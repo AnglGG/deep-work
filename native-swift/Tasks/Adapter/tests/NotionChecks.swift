@@ -76,6 +76,22 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
                      mine.items.map(\.originID) == ["m1", "m2", "d1"] && mineByID.items.map(\.originID) == ["m1", "m2", "d1"]
                      && cursor["db-1"] == "2026-11-08T10:05:00.000Z")
 
+    // A workspace taken out of organizer.json: its cached tasks leave at the next refresh, the others stay,
+    // and nothing is sent for it.
+    let store = TaskStore(directory: root.appendingPathComponent("retired-\(UUID().uuidString)"))
+    _ = await TaskSyncEngine(store: store, sources: [NotionSource(workspace: "budgy", token: "secret", databases: [owned], transport: shared)]).refresh()
+    let kept = StubTransport()
+    kept.handler = { _ in Reply(json: ["results": [page("c1", title: "De CutMax", status: "Pendiente", edited: "2026-11-08T11:00:00.000Z")],
+                                       "has_more": false]) }
+    let retired = RetiredNotionSource(active: ["cutmax"])
+    let before = store.items.count
+    await TaskSyncEngine(store: store, sources: [NotionSource(workspace: "cutmax", token: "secret", databases: [mapping], transport: kept), retired]).refresh()
+    let budgy = TaskOrigin.notion(workspace: "budgy", database: "db-1")
+    let refused = (try? await retired.apply(TaskSourceWrite(operationID: "op-9", change: .complete, origin: budgy, originID: "m1", localID: "x"))) == nil
+    try checks.check("Tasks of a Notion workspace removed from organizer.json leave at the next refresh; the configured ones stay",
+                     before == 3 && store.items.map(\.originID) == ["c1"] && retired.handles(budgy) && !retired.handles(.todoist)
+                     && !retired.handles(.notion(workspace: "cutmax", database: "db-1")) && refused && shared.requests.count == 3)
+
     // Writes: status values, date with time zone; create with «Deep Work id».
     transport.requests = []
     transport.handler = { _ in Reply(json: ["id": "p1"]) }
@@ -119,6 +135,34 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     let lookup = transport.requests.last { $0.path.hasSuffix("/query") }!.json["filter"] as? [String: Any]
     try checks.check("Uncertain create is confirmed only by a page this integration created in the window",
                      found?.originID == "mine" && lookup?["property"] as? String == "Deep Work id")
+
+    // The page body is the description, read on demand: one request, text blocks only, nil for an empty body.
+    func block(_ type: String, _ text: String, checked: Bool? = nil) -> [String: Any] {
+        var content: [String: Any] = ["rich_text": [["plain_text": text]]]
+        if let checked { content["checked"] = checked }
+        return ["type": type, type: content]
+    }
+    var bodies: [String: [[String: Any]]] = [
+        "p1": [block("heading_2", "Objetivo"), block("paragraph", "Leer el capítulo 3"), ["type": "image", "image": ["type": "external"]],
+               block("numbered_list_item", "Resumen"), block("numbered_list_item", "Esquema"), block("to_do", "Citas", checked: true),
+               block("bulleted_list_item", "Bibliografía")],
+        "p2": [block("paragraph", "  ")],
+    ]
+    transport.handler = { request in
+        let parts = request.path.split(separator: "/")
+        guard parts.count == 4, parts[1] == "blocks", parts[3] == "children", let body = bodies[String(parts[2])] else { return Reply(status: 404) }
+        return Reply(json: ["results": body, "has_more": false])
+    }
+    let bodyStart = transport.requests.count
+    let notes = try await source.notes(essay.origin, originID: "p1")
+    let empty = try await source.notes(essay.origin, originID: "p2"), missing = try await source.notes(essay.origin, originID: "gone")
+    let foreign = try await source.notes(.notion(workspace: "personal", database: "other"), originID: "p1")
+    try checks.check("A Notion page body reads as plain text with list marks, skipping non-text blocks, in one GET per page",
+                     notes == "Objetivo\nLeer el capítulo 3\n1. Resumen\n2. Esquema\n☑ Citas\n• Bibliografía"
+                     && transport.requests[bodyStart].httpMethod == "GET" && transport.requests[bodyStart].path == "/v1/blocks/p1/children")
+    try checks.check("An empty or deleted body, or a database not configured, has no description",
+                     empty == nil && missing == nil && foreign == nil && transport.requests.count == bodyStart + 3)
+    bodies = [:]
     try await statusChecks(checks, root, mapping)
     try await archivedChecks(checks, mapping)
 }

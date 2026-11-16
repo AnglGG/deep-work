@@ -81,7 +81,7 @@ import Progress
         if let organizer {
             slots.calendarSettings = { [weak calendar, weak organizer] dismiss in
                 guard let calendar, let organizer else { return NSView() }
-                return organizer.settingsPanel(calendar: calendar.settingsView(onDismiss: dismiss))
+                return organizer.settingsPanel(calendar: calendar.settingsView(note: DesktopOrganizer.calendarNote, onDismiss: dismiss))
             }
         } else {
             slots.calendarSettings = { [weak calendar] dismiss in calendar?.settingsView(onDismiss: dismiss) ?? NSView() }

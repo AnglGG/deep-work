@@ -29,21 +29,41 @@ registrar → revisar lo previsto frente a lo real**.
 - Captura rápida con un atajo global ⌥Espacio que abre ⌘K encima de cualquier app
   (ref. Open Sunsama, Woday). ⌘K también crea rutinas («gimnasio cada día 8:00»).
 - Editar una tarea (título, fecha, estimación, prioridad, subtareas) en la propia
-  fila, sin panel de detalle; se guarda en el origen.
+  fila; se guarda en el origen.
+  Desde el 15/11/2026 el editor lleva «Guardar ↵», «Cancelar» y una papelera bajo los
+  campos; un clic fuera guarda (si un valor no vale, muestra el error sin robar el foco),
+  ⇥ recorre campos y botones y esc cancela también desde un botón.
+- Eliminar una tarea directamente (15/11/2026): papelera en el editor de la fila y en la
+  ficha, además de ⌫ y «⋯ → Eliminar»; se puede deshacer.
+- Ver una tarea (15/11/2026): un clic en la fila abre una ficha al lado de la columna, como
+  la de los bloques del calendario: título completo, día, hora y estimación, proyecto y
+  origen, fecha límite, prioridad, etiquetas y aplazamientos, subtareas con su casilla y
+  estado de guardado; «Empezar», lápiz (editar en la fila), ✕ y «Abrir en Todoist ↗».
+  Otro clic en la misma fila, esc o un clic fuera la cierran; doble clic sigue editando.
+  Descripción (15/11/2026), solo lectura y en texto plano (el Markdown pierde sus marcas),
+  recortada a 8 líneas con «…»: en Todoist es el campo `description`, que llega con cada
+  sincronización y se guarda en la caché; en Notion es el cuerpo de la página, que no viene
+  en la consulta de la base: se lee al abrir la ficha con una petición (`blocks/{página}/children`,
+  primeros 100 bloques de primer nivel, sin anidados ni imágenes) y se recuerda mientras la
+  página no cambie de versión. La ficha crece cuando llega; si falla, no se muestra.
 - Acciones de cada tarea (11/11/2026): «⋯» al pasar el ratón, clic derecho o teclas
   sobre la fila — T hoy, M mañana, D elegir día, B a la bandeja, A Algún día,
   W Esperando, E editar, ⌫ eliminar —; cada una se escribe en el origen con deshacer.
   Poner fecha saca la tarea de Algún día o Esperando. «+ Añadir tarea» (o N) arriba de
   cada pestaña crea en el origen predeterminado de Ajustes con el día de la pestaña
-  (ref. Todoist, Things).
+  (hoy en Ahora, mañana en Todavía no, sin día en Bandeja y Todo) (ref. Todoist, Things).
+- Pestañas por estado (decisión del 14/11/2026): Ahora (atrasadas y de hoy) · Bandeja
+  (sin día ni Esperando/Algún día) · Todavía no (Mañana, Más adelante con «vuelve el…»,
+  Esperando a alguien, Algún día) · Todo (todo lo abierto por estado). La fecha es un
+  dato de la tarea, no la pestaña; Todoist sigue siendo la fuente.
 - Prioridad y fecha escrita (11/11/2026): teclas 1–4 o submenú «Prioridad» en la fila
   (Todoist y la propiedad «Prioridad» P1–P4 de Notion). Al crear, una fecha escrita al
   final («… viernes 10:00», «mañana a las 18») fija el día y la hora; la pista lo muestra.
 - Ampliar o mover el bloque de la sesión en curso mueve también su horario previsto.
 - Organización con IA en lugar de listas (decisión del 08/11/2026): la columna de
-  tareas tiene Hoy, Mañana y Bandeja; en la bandeja la IA propone el destino de cada
-  tarea (un día, esperar a alguien o Algún día) y Ángel lo aplica. Algún día queda
-  dentro de la bandeja, separado de lo comprometido. Sustituye a las listas GTD y al
+  tareas tenía Hoy, Mañana y Bandeja (desde el 14/11/2026, pestañas por estado); en la
+  bandeja la IA propone el destino de cada tarea (un día, esperar a alguien o Algún día)
+  y Ángel lo aplica. Algún día queda en Todavía no, separado de lo comprometido. Sustituye a las listas GTD y al
   Kanban. Diseño en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md).
 - Hábitos como rutinas: bloques recurrentes en el calendario con check y racha, sin
   pantalla propia (ref. Routines de Morgen). Las rutinas viven en Deep Work; no se
@@ -79,6 +99,21 @@ registrar → revisar lo previsto frente a lo real**.
 - Los bloques de tareas también aparecen en Google (Open Sunsama no lo hace y es una
   de sus críticas).
 - Varias cuentas de calendario en una sola vista (ref. Morgen).
+- Fechas límite como marcadores (implementado el 15/11/2026): bajo el título de cada día
+  (Día, 3 días, Semana) una bandera compacta «⚑ título · vence · origen», con «+N» si hay
+  más ese día; no es un bloque ni reserva horas, y es de solo lectura (no se arrastra;
+  replanificar nunca la toca). Ámbar si la tarea está en riesgo (el mismo cálculo que el
+  aviso y la fila), gris neutro si no. Sale del campo `deadline` de Todoist, distinto de
+  `due` (el día previsto); sin `deadline` no hay bandera. Notion queda fuera de esta
+  versión hasta que Ángel elija qué propiedad de fecha es la límite (ref. Morgen).
+  Convive con las marcas «Entrega» del repaso del día (PR #7: etiqueta «entrega» o lista
+  «fechas fijas», línea a su hora): una tarea con `deadline` de Todoist en los días visibles
+  solo lleva su bandera, nunca también la marca (decisión de Ángel, 16/11/2026).
+- Qué recibe Google, explicado en Ajustes › Calendario (implementado el 15/11/2026): bajo
+  el estado de conexión, «Google recibe solo los bloques que creas o confirmas. Si la
+  sincronización de Todoist con Google está activa, verás cada tarea dos veces en el
+  móvil: desactívala en Todoist › Ajustes › Calendario.» Sin cambios de comportamiento:
+  Deep Work es el único publicador y las rutinas siguen locales.
 
 ### Ejecución
 - Se conservan el temporizador actual (dial) y sus modos existentes: cuenta atrás y
@@ -142,7 +177,7 @@ Diseño aprobado por Ángel: maqueta `build/notch-tabs-ref/notch-v5.html`, inspi
 - Previsto frente a real por tarea y por bloque (ya existe en parte).
 - Cierre del día como conversación con la IA: resumen breve de lo previsto frente a
   lo hecho, pasar lo pendiente (también lo atrasado) y organizar el día siguiente.
-- Tareas atrasadas (día ya pasado en el origen) en «Hoy», grupo «Atrasadas».
+- Tareas atrasadas (día ya pasado en el origen) en «Ahora», grupo «Atrasadas».
 - Repaso semanal o mensual en la vista Semana: profundo previsto frente a real,
   tareas hechas, tiempo de iPhone, horas por proyecto y comentario de la IA
   (adelantado desde la siguiente versión el 08/11/2026).

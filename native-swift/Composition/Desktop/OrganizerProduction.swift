@@ -105,6 +105,8 @@ import DeepWorkMCP
                 case .failure: origins.append(OrganizerOrigin(name: name, off: "no se pudo leer el llavero"))
                 }
             }
+            // Only a file that was read says which workspaces left; a missing or invalid one keeps the cache.
+            sources.append(RetiredNotionSource(active: settings.notion.map(\.workspace)))
         }
         var workspaces = settings.notion.map(\.workspace)
         if let meetings = settings.assistant.meetings, !workspaces.contains(meetings.workspace) { workspaces.append(meetings.workspace) }
