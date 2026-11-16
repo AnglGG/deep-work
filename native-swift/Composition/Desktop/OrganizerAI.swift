@@ -37,6 +37,7 @@ extension DesktopOrganizer {
         composer.proposals.onUndo = { [weak self] in self?.undoProposal() }
         composer.proposals.onDiscard = { [weak self] in
             guard let self, let context = aiContext ?? composer.context, let places = aiPlaces else { return }
+            gestorDiscarded()
             composer.proposals.show(nil, context: context, places: places); closeDayAnswered(); render()
         }
         screen.aiPanel.addSubview(composer)
@@ -341,16 +342,24 @@ extension DesktopOrganizer {
     // MARK: Saving
 
     /// «Guardar»: applies the ticked items in dependency order. An item whose requirement did not apply is not sent.
+    /// Gestor's plan reads its origins again first, and a block whose hour has passed meanwhile is not created.
     func saveProposal(_ items: [ProposalItem]) {
+        let gestor = gestorSaving(items)
+        gestorUndoable = nil
         composer.proposals.saving = .saving
         Task {
+            if gestor != nil { await tasks.refresh(now: now()) }
             var results: [String: ProposalItemResult] = [:], steps: [OrganizerUndoStep] = []
             for item in Self.ordered(items) {
                 if let missing = item.dependsOn.first(where: { results[$0] != .applied }) { results[item.id] = .waiting(on: missing); continue }
+                if gestor != nil, item.kind == .createBlock, let start = item.start, start < now().addingTimeInterval(-60) {
+                    results[item.id] = .failed("Su hora ya pasó; no se creó."); continue
+                }
                 let (result, done) = await apply(item)
                 results[item.id] = result; steps += done
             }
             finishSaving(results, steps: steps)
+            if let gestor { gestorSaved(gestor, results) }
         }
     }
 
@@ -378,6 +387,7 @@ extension DesktopOrganizer {
     /// «Deshacer»: reverts what the last save applied, newest first (calendar writes and engine units).
     func undoProposal() {
         let steps = proposalUndo; proposalUndo = []
+        gestorUndone()
         Task {
             var failed = false
             for step in steps.reversed() {

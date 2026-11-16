@@ -26,6 +26,8 @@ struct OrganizerState: Codable, Equatable {
     var distractionAllowed: [String: [String]] = [:]
     /// The distraction list as edited in Ajustes; nil: the standard list.
     var distractions: DistractionList?
+    /// Gestor's day plans (OrganizerGestorPlan): what became of each operation, by plan id.
+    var gestorPlans: [String: GestorPlanRecord] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -36,6 +38,7 @@ struct OrganizerState: Codable, Equatable {
         groupByProject = try values.decodeIfPresent(Bool.self, forKey: .groupByProject) ?? false
         distractionAllowed = try values.decodeIfPresent([String: [String]].self, forKey: .distractionAllowed) ?? [:]
         distractions = try values.decodeIfPresent(DistractionList.self, forKey: .distractions)
+        gestorPlans = try values.decodeIfPresent([String: GestorPlanRecord].self, forKey: .gestorPlans) ?? [:]
     }
 }
 
@@ -96,6 +99,14 @@ struct OrganizerState: Codable, Equatable {
     var proposalVersions: [String: String] = [:]
     /// Origin of each «Crear tarea» item of an MCP proposal (its project's origin, or the default one).
     var proposalOrigins: [String: TaskOrigin] = [:]
+    /// Gestor's plan (OrganizerGestorPlan): the one in ProposalList, the revisions already offered in this run, the
+    /// one waiting for another proposal, the last refusal noticed, a read under way and what «Deshacer» takes back.
+    var gestorOnScreen: GestorPlan?
+    var gestorShown: Set<String> = []
+    var gestorWaiting: String?
+    var gestorRefused: String?
+    var gestorChecking = false
+    var gestorUndoable: (GestorPlan, [String])?
     /// ⌘K / ⌥Space content. `presentCapture` shows it; only the installed app sets a presenting closure.
     let capture: CapturePanelView
     var presentCapture: (CapturePanelView) -> Void = { _ in }
@@ -207,6 +218,7 @@ struct OrganizerState: Codable, Equatable {
         await tasks.refresh(now: now())
         await readUsage()
         refreshing = false; render()
+        await checkGestorPlan()
     }
 
     func readUsage() async {

@@ -49,6 +49,9 @@ Reconectar (`OrganizerReconnect`): con el token de Google caducado o revocado la
 `CalendarQuery.status == "signin"`; la barra muestra «Reconectar Google», los últimos eventos
 leídos quedan «sin actualizar» y de solo lectura, y «Reconectar» ejecuta el OAuth existente
 (`CalendarController.reconnect`), que guarda el token en el llavero «Deep Work · Google Calendar»/«oauth».
+Plan de Gestor (`OrganizerGestorPlan`): tras cada refresco lee `~/Developer/t3-workspaces/organizador/omb/propuestas/plan-<hoy>.json`
+(Syncthing desde el HP; esquema `deep-work.plan/1`, solo bloques y «mover»; sin enlaces simbólicos, ≤256 KB) y lo ofrece en
+ProposalList una vez por revisión, sin pisar otra propuesta; estado por operación en `gestorPlans` y recibo en `recibos/`.
 Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo
