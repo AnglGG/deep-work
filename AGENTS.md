@@ -231,3 +231,16 @@ LaunchServices, que dejaron a `siriknowledged` 13 h al 100 % de CPU.
   No limpies con pruebas, builds o instalaciones en curso. Informa del espacio
   recuperado y comprueba `lsregister -dump | grep -c 'verification/runtime'`.
 - Red de seguridad en el Mac: `limpiar-apps-fantasma` (desregistra bundles que ya no existen).
+
+## Icono e instalación — Ángel, 16/11/2026
+
+El icono aprobado (cuerpo blanco, túnel oscuro, núcleo lima) volvía al viejo porque se
+instalaban builds de ramas con un `icon.swift` antiguo y LaunchServices guardaba ~20
+copias de `local.angel.deepwork` (backups y builds de worktrees) con iconos distintos.
+- `scripts/app_icon.py` fija el hash de `icon.swift` (`APPROVED_ICON_SOURCE`): si no
+  coincide, el build se para. Cambiar el icono a propósito = editar ambos en el mismo commit.
+- Instala solo con `python3 scripts/install.py [candidata.app]` (`--dry-run` para probar):
+  rechaza la app abierta, la firma inválida o un icono no aprobado; intercambio atómico,
+  un único backup en zip (no se registra), `diff -r`, `state.json` sin cambios y deja la
+  instalada como única copia registrada. No hagas copias `.app` de respaldo a mano.
+- Trabaja en ramas cortas desde `main` y llévalas a `main` al terminar; borra la rama y su worktree.
