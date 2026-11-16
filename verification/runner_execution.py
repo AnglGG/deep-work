@@ -14,6 +14,7 @@ from evidence import environment_signature
 from inputs import capture, inventory, production_scripts
 from swift_contracts import TEST_GROUPS
 import bundles
+import retention
 import runner as runtime
 
 def main(args):
@@ -61,6 +62,8 @@ def verify(selected, options):
         return run_groups(selected, options, started, root, frozen, captured, inputs, source)
     finally:
         bundles.discard(bundles.APPS)
+        # Still under the run lock: older runs keep their summaries and cited evidence only.
+        retention.prune_safely(root.parent, current=root)
 
 
 def run_groups(selected, options, started, root, frozen, captured, inputs, source):
