@@ -109,26 +109,6 @@ public struct PlannerItem: Equatable {
     }
 }
 
-/// A T3 thread on the day's agents lane: what happened (its turns) and how long it waited for Ángel's reply. A record
-/// read from T3, never a plan.
-public struct PlannerAgent: Equatable {
-    public var id: String
-    public var title: String
-    /// Deep Work project («Budgy»); nil: «Sin proyecto».
-    public var project: String?
-    /// Each agent turn (a running one ends now).
-    public var turns: [DateInterval]
-    /// From the end of a turn to Ángel's next message in the thread.
-    public var waits: [DateInterval]
-    public init(id: String, title: String, project: String? = nil, turns: [DateInterval], waits: [DateInterval] = []) {
-        self.id = id; self.title = title; self.project = project; self.turns = turns; self.waits = waits
-    }
-    public var start: Date { (turns.map(\.start) + waits.map(\.start)).min() ?? .distantPast }
-    public var end: Date { (turns.map(\.end) + waits.map(\.end)).max() ?? .distantPast }
-    public var minutes: Int { Int((turns.reduce(0) { $0 + $1.duration } / 60).rounded()) }
-    public var waitedMinutes: Int { Int((waits.reduce(0) { $0 + $1.duration } / 60).rounded()) }
-}
-
 /// Tasks that are due and have no free slot left today.
 public struct PlannerRisk: Equatable {
     public var tasks: [String]
@@ -155,40 +135,33 @@ public struct PlannerDeadlineFlag: Equatable {
 public struct PlannerReview: Equatable {
     public struct Project: Equatable {
         public var name: String, source: String?, minutes: Int
-        /// Agent turns of the project's T3 threads (they may overlap; never part of `minutes`).
-        public var agentMinutes: Int
-        /// «Varios proyectos»: sessions during which Ángel wrote in threads of another project.
-        public var mixed: Bool
         public var logo: NSImage?
-        public init(name: String, source: String? = nil, minutes: Int, agentMinutes: Int = 0, mixed: Bool = false, logo: NSImage? = nil) {
-            self.name = name; self.source = source; self.minutes = minutes; self.agentMinutes = agentMinutes; self.mixed = mixed; self.logo = logo
+        public init(name: String, source: String? = nil, minutes: Int, logo: NSImage? = nil) {
+            self.name = name; self.source = source; self.minutes = minutes; self.logo = logo
         }
     }
-    /// One project's row of the week strip: per day, Ángel's sessions and the agents' turns as fractions of the day's
-    /// working hours (0…1).
+    /// One project's row of the week strip: per day, Ángel's sessions as fractions of the day's working hours (0…1).
     public struct Strip: Equatable {
         public var name: String
         public var logo: NSImage?
-        public var you: [[ClosedRange<Double>]], agents: [[ClosedRange<Double>]]
-        public init(name: String, logo: NSImage? = nil, you: [[ClosedRange<Double>]], agents: [[ClosedRange<Double>]]) {
-            self.name = name; self.logo = logo; self.you = you; self.agents = agents
+        public var you: [[ClosedRange<Double>]]
+        public init(name: String, logo: NSImage? = nil, you: [[ClosedRange<Double>]]) {
+            self.name = name; self.logo = logo; self.you = you
         }
     }
     public struct Figures: Equatable {
         public var deepPlanned: Int, deepReal: Int, tasksDone: Int, iPhone: Int, routinesDone: Int, routinesTotal: Int
         public var projects: [Project]
-        /// «Tu tiempo»: every session; «agentes trabajando»: every T3 turn. They are never added together.
-        public var you: Int, agents: Int
-        /// From the end of a turn to Ángel's next message in that thread, and when most of it happened.
-        public var waited: Int, waitNote: String?
+        /// «Tu tiempo»: every session.
+        public var you: Int
         /// The week strip, by project; `days` names its columns («L», «M»…). Empty: no strip.
         public var strip: [Strip], days: [String]
         public init(deepPlanned: Int, deepReal: Int, tasksDone: Int, iPhone: Int, routinesDone: Int, routinesTotal: Int,
-                    projects: [Project], you: Int = 0, agents: Int = 0, waited: Int = 0, waitNote: String? = nil,
+                    projects: [Project], you: Int = 0,
                     strip: [Strip] = [], days: [String] = []) {
             self.deepPlanned = deepPlanned; self.deepReal = deepReal; self.tasksDone = tasksDone; self.iPhone = iPhone
             self.routinesDone = routinesDone; self.routinesTotal = routinesTotal; self.projects = projects
-            self.you = you; self.agents = agents; self.waited = waited; self.waitNote = waitNote; self.strip = strip; self.days = days
+            self.you = you; self.strip = strip; self.days = days
         }
     }
     public var week: Figures, month: Figures
@@ -196,7 +169,7 @@ public struct PlannerReview: Equatable {
     public var comment: String?
     /// Suggested questions: each opens the AI panel with it. Free questions go to ⌘K.
     public var questions: [String]
-    public static let suggested = ["¿Qué agentes esperaron más y por qué?", "¿Cuántos a la vez me funcionan mejor?", "Compara con la semana pasada"]
+    public static let suggested = ["¿Qué me distrajo esta semana?", "Compara con la semana pasada"]
     public init(week: Figures, month: Figures, comment: String? = nil, questions: [String] = PlannerReview.suggested) {
         self.week = week; self.month = month; self.comment = comment; self.questions = questions
     }
@@ -216,8 +189,6 @@ public struct PlannerState: Equatable {
     public var dayLoads: [Date: Int] = [:]
     /// What was really used, app by app: the day view draws it as a strip beside the blocks.
     public var activity: [PlannerActivity] = []
-    /// T3 threads with agent turns: the day view draws them in a lane beside Ángel's blocks.
-    public var agents: [PlannerAgent] = []
     /// «Hoy» instead of «Hoy · sáb 8» (the narrow calendar of «Cerrar el día»).
     public var shortDayTitles = false
     /// Deadlines (entregas) of the visible days: a mark at their hour, never a block.

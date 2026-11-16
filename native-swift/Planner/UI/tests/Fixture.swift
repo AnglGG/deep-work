@@ -41,11 +41,11 @@ func weekItems()->[PlannerItem]{
 let monday:[PlannerItem]=[sem,mail,paper,call,meeting,tutor,gym,meditate,proposal,design]
 let review=PlannerReview(
     week:.init(deepPlanned:15*60,deepReal:12*60+30,tasksDone:14,iPhone:3*60+10,routinesDone:5,routinesTotal:7,
-        projects:[.init(name:"Universidad",source:"Todoist",minutes:6*60+10,agentMinutes:60),.init(name:"Budgy",source:"Notion Budgy",minutes:4*60+20,agentMinutes:5*60+40),
-                  .init(name:"CutMax",source:"Todoist",minutes:2*60),.init(name:"Varios proyectos",minutes:50,mixed:true)],
-        you:13*60+20,agents:6*60+40,waited:2*60+5,waitNote:"Sobre todo el miércoles.",
-        strip:[.init(name:"Universidad",you:[[0.1...0.25],[],[0.3...0.4],[],[],[],[]],agents:[[0.2...0.3],[],[],[],[],[],[]]),
-               .init(name:"Budgy",you:[[],[0.5...0.6],[],[0.1...0.2],[],[],[]],agents:[[],[0.45...0.8],[0.2...0.7],[],[0.3...0.4],[],[]])],
+        projects:[.init(name:"Universidad",source:"Todoist",minutes:6*60+10),.init(name:"Budgy",source:"Notion Budgy",minutes:4*60+20),
+                  .init(name:"CutMax",source:"Todoist",minutes:2*60)],
+        you:13*60+20,
+        strip:[.init(name:"Universidad",you:[[0.1...0.25],[],[0.3...0.4],[],[],[],[]]),
+               .init(name:"Budgy",you:[[],[0.5...0.6],[],[0.1...0.2],[],[],[]])],
         days:["L","M","X","J","V","S","D"]),
     month:.init(deepPlanned:60*60,deepReal:41*60+15,tasksDone:52,iPhone:13*60+40,routinesDone:21,routinesTotal:30,
         projects:[.init(name:"Universidad",source:"Todoist",minutes:20*60),.init(name:"CutMax",source:"Todoist",minutes:12*60)]),

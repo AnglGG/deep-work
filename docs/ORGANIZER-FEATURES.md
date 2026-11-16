@@ -168,8 +168,7 @@ Diseño aprobado por Ángel: maqueta `build/notch-tabs-ref/notch-v5.html`, inspi
   play/pausa y siguiente; el fondo toma el color medio de la carátula.
 - Tareas: las de hoy y atrasadas, primero las abiertas; el círculo completa en Todoist/Notion y
   «Nueva tarea» crea en el origen por defecto para hoy.
-- Ritmo: mediana de respuesta a tus agentes de T3 hoy frente a los 7 días anteriores (sin huecos de
-  más de 2 h), tareas hechas de hoy y foco de hoy con minutos de iPhone.
+- Ritmo: tareas hechas de hoy y foco de hoy con minutos de iPhone.
 - Retirado del notch: selector de sonido/YouTube, ruido, música local, volumen y anterior/siguiente.
   El ruido blanco y la música local siguen en el motor, pero ya no tienen control en el notch.
 
@@ -190,19 +189,12 @@ Diseño aprobado por Ángel: maqueta `build/notch-tabs-ref/notch-v5.html`, inspi
 - Preguntas al historial, del tipo «¿cuánto dediqué a Budgy este mes?»
   (ref. Dayflow).
 
-## Trabajo en paralelo con agentes de T3 (aprobado e implementado el 16/11/2026)
-Ángel trabaja en varias cosas a la vez, sobre todo con agentes en paralelo en T3. Todo
-debe salir solo de lo que T3 ya guarda, sin que él apunte nada ni una IA que
-adivine. Diseño en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md#trabajo-en-paralelo-con-agentes-de-t3)
-y maqueta en `docs/design-research/2026-11-16-trabajo-paralelo.html`.
-- Columna: grupo «En marcha» con la sesión y los hilos de T3 activos («Agente
-  trabajando», «Terminó, sin abrir»). El notch añade «N sin abrir».
-- Calendario Día: carril de agentes con lo que pasó (registro, no plan) y lo que esperó
-  por Ángel.
-- Repaso: «tu tiempo» y «agentes trabajando» por separado, «Varios proyectos»,
-  «Esperaron tu respuesta», franja semanal y preguntas sugeridas en lugar del campo.
-- Fuera: emparejar hilos con tareas, planificar qué lanzar a un agente y el foco
-  semanal (aparcado: solo aportaría si lo importante sin fecha se queda atrás).
+## Sin conexión con T3 (decidido el 16/11/2026)
+Deep Work es visor de tareas y registro de tiempo; T3 ejecuta por su cuenta. Se retiró el
+trabajo en paralelo con agentes de T3 (hilos en «En marcha», «N sin abrir», carril de
+agentes, cifras de agentes del repaso y «Respondes a agentes»). Queda «En marcha» con la
+tarea de la sesión, y en el repaso «tu tiempo», la franja semanal y preguntas sugeridas.
+Detalle en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md#sin-conexión-con-t3).
 
 ## Siguiente versión
 - Tareas, frente a Todoist/Things/Sunsama/Akiflow (11/11/2026, de memoria, sin probar

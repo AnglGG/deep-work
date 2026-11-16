@@ -28,9 +28,7 @@ do {
         try backgroundRefreshChecks(root.appendingPathComponent("background-refresh"), check)
         try calendarLatencyChecks(root.appendingPathComponent("calendar-latency"), check)
         try historyMailboxChecks(root.appendingPathComponent("history-mailbox"), check)
-        try t3WorkReaderChecks(root.appendingPathComponent("t3-work"), check)
         try notchFeedChecks(check)
-        try t3AgentChecks(root.appendingPathComponent("t3-agents"), check)
         try latencyChecks(root.appendingPathComponent("latency"), check)
         // A heavy organizer load; after the latency groups so its leftover layout work never lands in their timings.
         try organizerSwitchingChecks(root.appendingPathComponent("organizer/switching"), check)

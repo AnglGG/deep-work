@@ -44,7 +44,7 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
         ShellNotchTask(id: "d", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green),
         ShellNotchTask(id: "e", title: "Escribir el changelog", detail: "Budgy · Todoist", done: true, tint: green)]
     feed.canCreate = true
-    feed.rhythm = ShellNotchRhythm(replySeconds: 100, replyBaseline: 150, replies: 14, tasksDone: 5, tasksTotal: 8, phoneMinutes: 12)
+    feed.rhythm = ShellNotchRhythm(tasksDone: 5, tasksTotal: 8, phoneMinutes: 12)
     view.feed = feed
     try checks.expect("Something playing marks the notch as playing", view.state.playing)
     resize()
@@ -86,10 +86,10 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     tasks.doneFolded = false; resize()
     try snapshot(view, root.appendingPathComponent("notch-tab-tasks-done.png"))
     view.tabButtons[.rhythm]!.performClick(nil); resize()
-    try checks.expect("Ritmo: three cards with reply time, tasks and focus", opened.last == .rhythm && view.rhythmView?.isHidden == false
-        && NotchRhythmView.cards(feed.rhythm, focus: "Hoy 2 h 10").map(\.value) == ["1:40", "5 de 8", "2 h 10"]
-        && NotchRhythmView.cards(feed.rhythm, focus: "").first?.detail == "−50 s frente a tu media"
-        && NotchRhythmView.cards(ShellNotchRhythm(), focus: "").map(\.value) == ["—", "—", "—"])
+    try checks.expect("Ritmo: two cards with tasks and focus", opened.last == .rhythm && view.rhythmView?.isHidden == false
+        && NotchRhythmView.cards(feed.rhythm, focus: "Hoy 2 h 10").map(\.value) == ["5 de 8", "2 h 10"]
+        && NotchRhythmView.cards(feed.rhythm, focus: "").first?.detail == "Quedan 3"
+        && NotchRhythmView.cards(ShellNotchRhythm(), focus: "").map(\.value) == ["—", "—"])
     try snapshot(view, root.appendingPathComponent("notch-tab-rhythm.png"))
     let unchanged = view.feed; view.feed = unchanged
     try checks.expect("An equal feed changes nothing", view.feed == unchanged)

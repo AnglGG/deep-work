@@ -16,7 +16,6 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
     private var updateCount = 0, presentCount = 0
     var spaceMismatchCount = 0, spaceEpoch = 0, recoveryAttempted = false
     private var lastUpdate: Date?
-    private(set) var nudge = WorkNudgeMonitor()
     public init(preferences: any ShellNotchPreferences, screen: @escaping () -> NSScreen? = {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
     }, present: @escaping (NSPanel) -> Void = { $0.orderFrontRegardless() },
@@ -34,26 +33,11 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         }
         observeSpaceChanges()
         if watchesScreenCapture { observeScreenCapture() }
-        attachNudge(nudge)
-    }
-    /// Replaces the nudge driver (tests inject a clock and frontmost app). Starts its coarse timer.
-    func attachNudge(_ monitor: WorkNudgeMonitor) {
-        nudge.stop(); nudge = monitor
-        monitor.sessionActive = view.state.presentation.phase != "ready"
-        monitor.changed = { [weak self] visible in
-            guard let self else { return }
-            self.view.state.nudge = visible; self.update(self.view.state.presentation)
-        }
-        view.snoozeNudge = { [weak monitor] in monitor?.snooze() }
-        view.openedFromNudge = { [weak monitor] in monitor?.dismiss() }
-        monitor.start()
     }
     public func update(_ presentation: ShellPresentation) {
         updateCount += 1; lastUpdate = Date()
         let phaseChange = view.state.presentation.phase != presentation.phase
         view.state.update(presentation); view.state.enabled = preferences.notchEnabled
-        let sessionActive = presentation.phase != "ready"
-        if nudge.sessionActive != sessionActive { nudge.sessionActive = sessionActive; nudge.evaluate() }
         view.state.reduceMotion = reduceMotion()
         measure()
         if view.state.present {
@@ -79,11 +63,6 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         view.state.noticeOverSession = notice?.overSession ?? false
         view.openNotice = { notice?.onOpen() }
         view.foldNotice = { notice?.onFold() }
-        update(view.state.presentation)
-    }
-    public func showUnopened(_ count: Int) {
-        guard view.state.unopened != count else { return }
-        view.state.unopened = count
         update(view.state.presentation)
     }
     public var diagnostics: NotchDiagnostics {
@@ -146,7 +125,7 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
             transition = animation; animation.start()
         }
     }
-    public func stop() { nudge.stop(); spaceEpoch += 1; transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }
+    public func stop() { spaceEpoch += 1; transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }
     deinit {
         stop(); tokens.forEach { NotificationCenter.default.removeObserver($0) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }

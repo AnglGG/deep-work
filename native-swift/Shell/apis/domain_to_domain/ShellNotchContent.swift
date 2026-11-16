@@ -19,17 +19,11 @@ public struct ShellNotchTask: Equatable {
 
 /// «Ritmo»: figures of the day. A nil value draws «—» (not known yet or nothing to measure).
 public struct ShellNotchRhythm: Equatable {
-    /// Median time from an agent finishing its turn to Ángel's next message today, in seconds.
-    public var replySeconds: Int?
-    /// The same median over the previous seven days, to compare.
-    public var replyBaseline: Int?
-    public var replies = 0
     public var tasksDone = 0
     public var tasksTotal = 0
     /// iPhone minutes today, from Screen Time (it can arrive late).
     public var phoneMinutes: Int?
-    public init(replySeconds: Int? = nil, replyBaseline: Int? = nil, replies: Int = 0, tasksDone: Int = 0, tasksTotal: Int = 0, phoneMinutes: Int? = nil) {
-        self.replySeconds = replySeconds; self.replyBaseline = replyBaseline; self.replies = replies
+    public init(tasksDone: Int = 0, tasksTotal: Int = 0, phoneMinutes: Int? = nil) {
         self.tasksDone = tasksDone; self.tasksTotal = tasksTotal; self.phoneMinutes = phoneMinutes
     }
 }

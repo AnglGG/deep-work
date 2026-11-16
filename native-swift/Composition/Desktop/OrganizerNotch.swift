@@ -4,24 +4,21 @@ import ActivityDomain
 import AppShell
 
 /// The notch's tabs fed by the organizer: today's tasks (complete and create write to Todoist/Notion through the
-/// organizer), «Ritmo» (agent replies from T3, tasks, focus and iPhone) and what plays in any app.
-/// Everything heavy runs off the main thread and only when it is needed: the T3 query when «Ritmo» opens (cached 5 min),
-/// the player stream only while the app runs, the task feed on the organizer's own renders.
+/// organizer), «Ritmo» (tasks, focus and iPhone) and what plays in any app.
+/// Everything heavy runs off the main thread and only when it is needed: the player stream only while the app runs,
+/// the task feed on the organizer's own renders.
 @MainActor final class OrganizerNotch {
     let notch: SystemNotchSurface
     weak var organizer: DesktopOrganizer?
     let nowPlaying: NowPlayingAdapter?
-    let reader: T3WorkReader
     let now: () -> Date
     private var feed = ShellNotchFeed()
-    private var reply: (read: Date, today: Int?, baseline: Int?, count: Int)?
-    private var readingReplies = false
     /// Completed from the notch and still being written: shown as done until the write ends (a failure reopens it).
     private var completing: Set<String> = []
 
     init(notch: SystemNotchSurface, organizer: DesktopOrganizer, nowPlaying: NowPlayingAdapter?,
-         reader: T3WorkReader = T3WorkReader(), now: @escaping () -> Date = Date.init) {
-        self.notch = notch; self.organizer = organizer; self.nowPlaying = nowPlaying; self.reader = reader; self.now = now
+         now: @escaping () -> Date = Date.init) {
+        self.notch = notch; self.organizer = organizer; self.nowPlaying = nowPlaying; self.now = now
         var events = ShellNotchEvents()
         events.complete = { [weak self, weak organizer] id in
             guard let self, let organizer else { return }
@@ -33,7 +30,6 @@ import AppShell
             organizer.createFromColumn(title: title, due: TaskDue(date: Self.day(now(), organizer.calendar)))
         }
         events.media = { [weak nowPlaying] command in nowPlaying?.send(command) }
-        events.opened = { [weak self] tab in if tab == .rhythm { self?.refreshReplies() } }
         notch.events = events
         notch.tabsEnabled = true
         nowPlaying?.changed = { [weak self] value in self?.feed.nowPlaying = value; self?.push() }
@@ -57,33 +53,12 @@ import AppShell
         let day = calendar.dateInterval(of: .day, for: date) ?? DateInterval(start: date, duration: 86_400)
         let phone = organizer.usage.filter { $0.device == .iphone && $0.end > day.start && $0.start < day.end }
         let usageCovers = organizer.visibleRange().contains(date)
-        feed.rhythm = ShellNotchRhythm(replySeconds: reply?.today, replyBaseline: reply?.baseline, replies: reply?.count ?? 0,
-            tasksDone: listed.done, tasksTotal: listed.total,
+        feed.rhythm = ShellNotchRhythm(tasksDone: listed.done, tasksTotal: listed.total,
             phoneMinutes: usageCovers && organizer.iPhoneMessage == nil
                 ? Int((UsageTotals(intervals: phone, range: day).devices[.iphone] ?? 0) / 60) : nil)
         push()
     }
     private func push() { notch.updateFeed(feed) }
-
-    /// T3's reply gaps of today and the seven days before, read off the main thread at most every 5 minutes.
-    func refreshReplies() {
-        if readingReplies { return }
-        if let reply, now().timeIntervalSince(reply.read) < 300 { return }
-        guard let calendar = organizer?.calendar else { return }
-        readingReplies = true
-        let date = now(), reader = reader
-        let today = calendar.startOfDay(for: date), from = calendar.date(byAdding: .day, value: -7, to: today) ?? today
-        Task.detached(priority: .utility) {
-            let gaps = (try? reader.replyGaps(from: from, to: date).get()) ?? []
-            let medians = ReplyRhythm.medians(gaps, today: today)
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.readingReplies = false
-                self.reply = (date, medians.today, medians.baseline, medians.count)
-                self.refreshTasks()
-            }
-        }
-    }
 
     nonisolated static let palette: [NSColor] = [0x5ED6A0, 0x9B8CFF, 0xFFB340, 0x6AA8FF, 0xF3A6C6, 0x4FD1C5].map {
         NSColor(srgbRed: CGFloat($0 >> 16 & 0xFF) / 255, green: CGFloat($0 >> 8 & 0xFF) / 255, blue: CGFloat($0 & 0xFF) / 255, alpha: 1)
@@ -127,21 +102,5 @@ import AppShell
         }
         let shown = open.prefix(limit).map(row) + done.prefix(limit).map(row)
         return (shown, max(0, open.count - limit), done.count, open.count + done.count)
-    }
-}
-
-/// Median reply times: today against the seven days before. Gaps over 2 h (Ángel was away, not slow) and
-/// non-positive ones are left out. Pure.
-enum ReplyRhythm {
-    static let longest = 7_200
-    static func medians(_ gaps: [(at: Date, seconds: Int)], today: Date) -> (today: Int?, baseline: Int?, count: Int) {
-        let kept = gaps.filter { $0.seconds > 0 && $0.seconds <= longest }
-        let mine = kept.filter { $0.at >= today }.map(\.seconds), before = kept.filter { $0.at < today }.map(\.seconds)
-        return (median(mine), median(before), mine.count)
-    }
-    static func median(_ values: [Int]) -> Int? {
-        guard !values.isEmpty else { return nil }
-        let sorted = values.sorted(), middle = sorted.count / 2
-        return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
     }
 }

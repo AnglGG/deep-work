@@ -6,9 +6,6 @@ public final class ShellNotchView: NSView {
     public var feed = ShellNotchFeed() { didSet { if oldValue != feed { feedChanged(from: oldValue) } } }
     public var events = ShellNotchEvents()
     public var geometryChanged: () -> Void = {}
-    /// "No es trabajo" on the nudge. Opening Deep Work goes through the regular `.show` intention.
-    public var snoozeNudge: () -> Void = {}
-    public var openedFromNudge: () -> Void = {}
     /// The host notice's two answers: open it (click on the wings) and fold it (right-wing button).
     public var openNotice: () -> Void = {}
     public var foldNotice: () -> Void = {}
@@ -61,8 +58,7 @@ public final class ShellNotchView: NSView {
     public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
     public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
     public override func mouseDown(with event: NSEvent) {
-        if state.shown && state.nudging && state.notice != nil { openNotice() }
-        else if state.shown && state.nudging { openedFromNudge(); action(.show) }
+        if state.shown && state.nudging { openNotice() }
         else if state.presentation.phase == "finished" { action(.show) }
     }
     /// Top of the open notch's content, under the tab bar when there is one.
@@ -89,13 +85,12 @@ public final class ShellNotchView: NSView {
         guard state.shown || state.isOpen else { return }
         let p = state.presentation
         if state.nudging {
-            // Left wing: the question. Right wing: the "No es trabajo" button (see layoutControls).
-            drawText(state.notice ?? "¿Qué estás haciendo?", rect: NSRect(x: 14, y: (bounds.height - 16) / 2, width: ShellNotchState.nudgeWing - 18, height: 18), size: 12)
+            // Left wing: the notice. Right wing: its fold button (see layoutControls).
+            drawText(state.notice ?? "", rect: NSRect(x: 14, y: (bounds.height - 16) / 2, width: ShellNotchState.nudgeWing - 18, height: 18), size: 12)
         } else if !state.isOpen && p.phase != "finished" && p.phase != "ready" {
             // Left wing: the artwork of what plays, or the task. Right wing: «10 / 60 min», or the break's countdown.
             let wing = ShellNotchState.sessionWing, y = (bounds.height - 16) / 2
             let right = (p.phase == "paused" && p.rest == nil ? "Ⅱ " : "") + (p.rest ?? (p.progressMinutes.isEmpty ? p.clock : p.progressMinutes))
-            let extra = CGFloat(state.unopenedWing)
             if flashing {
                 let check = NSRect(x: 14, y: (bounds.height - 14) / 2, width: 14, height: 14)
                 NSColor(srgbRed: 0.31, green: 0.82, blue: 0.55, alpha: 1).setFill(); NSBezierPath(ovalIn: check).fill()
@@ -107,15 +102,9 @@ public final class ShellNotchView: NSView {
                 artwork.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
                 NSGraphicsContext.restoreGraphicsState()
             } else {
-                drawText(p.objective, rect: NSRect(x: 14, y: y, width: wing - 20 + extra, height: 18), size: 12)
+                drawText(p.objective, rect: NSRect(x: 14, y: y, width: wing - 20, height: 18), size: 12)
             }
-            drawText(right, rect: NSRect(x: bounds.width - wing - extra + 6, y: y, width: wing - 20, height: 18), size: 12, secondary: p.rest != nil, right: true, monospaced: true)
-            if let unopened = state.unopenedText {
-                // Warm, as T3's own unread: a dot and the count, never the threads themselves.
-                let x = bounds.width - extra - 8
-                Self.unopenedColor.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: bounds.height / 2 - 3, width: 6, height: 6)).fill()
-                drawText(unopened, rect: NSRect(x: x + 10, y: y, width: extra - 4, height: 18), size: 12, color: Self.unopenedColor)
-            }
+            drawText(right, rect: NSRect(x: bounds.width - wing + 6, y: y, width: wing - 20, height: 18), size: 12, secondary: p.rest != nil, right: true, monospaced: true)
         } else if !state.isOpen {
             guard p.phase == "finished" else { return }
             let width = state.clockWidth
@@ -142,12 +131,9 @@ public final class ShellNotchView: NSView {
         let end = DispatchWorkItem { [weak self] in self?.flashing = false; self?.needsLayout = true; self?.needsDisplay = true }
         flashEnd = end; DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: end)
     }
-    /// The dark warning text (`--warnText` of the dark theme): the notch is always black.
-    static let unopenedColor = NSColor(srgbRed: 0xE5 / 255.0, green: 0xAC / 255.0, blue: 0x62 / 255.0, alpha: 1)
-    func drawText(_ text: String, rect: NSRect, size: CGFloat, secondary: Bool = false, centered: Bool = false, right: Bool = false, monospaced: Bool = false,
-                  color: NSColor? = nil) {
-        NotchText.draw(text, in: rect, size: size, alpha: color == nil && secondary ? 0.6 : 1, alignment: centered ? .center : right ? .right : .left,
-                       monospaced: monospaced, color: color ?? .white)
+    func drawText(_ text: String, rect: NSRect, size: CGFloat, secondary: Bool = false, centered: Bool = false, right: Bool = false, monospaced: Bool = false) {
+        NotchText.draw(text, in: rect, size: size, alpha: secondary ? 0.6 : 1, alignment: centered ? .center : right ? .right : .left,
+                       monospaced: monospaced)
     }
 }
 

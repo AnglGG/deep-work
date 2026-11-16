@@ -3,16 +3,8 @@ import TasksDomain
 import AppShell
 @testable import DesktopComposition
 
-/// The notch's tabs fed by composition: reply medians, the now-playing stream and today's tasks. Pure, no app.
+/// The notch's tabs fed by composition: the now-playing stream and today's tasks. Pure, no app.
 func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
-    let day = ISO8601DateFormatter().date(from: "2026-11-16T00:00:00Z")!
-    let gaps: [(at: Date, seconds: Int)] = [(day.addingTimeInterval(-3600), 160), (day.addingTimeInterval(-7200), 40), (day.addingTimeInterval(-9000), 9000),
-        (day.addingTimeInterval(600), 100), (day.addingTimeInterval(900), 60), (day.addingTimeInterval(1200), 140), (day.addingTimeInterval(1300), 0)]
-    let medians = ReplyRhythm.medians(gaps, today: day)
-    try check("Reply rhythm: today's median against the days before, ignoring pauses over 2 h and zero gaps",
-              medians.today == 100 && medians.baseline == 100 && medians.count == 3)
-    try check("Reply rhythm: no replies yet gives no figure", ReplyRhythm.medians([], today: day).today == nil)
-
     var stream = NowPlayingStream()
     let cover = NSImage(size: NSSize(width: 40, height: 20), flipped: false) { rect in NSColor.systemPink.setFill(); rect.fill(); return true }
     let png = NSBitmapImageRep(data: cover.tiffRepresentation!)!.representation(using: .png, properties: [:])!

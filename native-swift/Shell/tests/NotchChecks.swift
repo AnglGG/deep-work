@@ -7,14 +7,6 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
     var state = ShellNotchState(notchWidth: 180, notchHeight: 32, presentation: running)
     try checks.expect("Collapsed session notch keeps the task and progress wings symmetric around the physical notch",
         state.width == 180 + ShellNotchState.sessionWing * 2 && state.collapsedOffset == 0)
-    var unseen = state; unseen.unopened = 2
-    try checks.expect("«2 sin abrir» widens the session notch symmetrically and only while a session runs",
-        unseen.unopenedText == "2 sin abrir" && unseen.width == state.width + unseen.unopenedWing * 2 && unseen.unopenedWing > 0)
-    var idle = unseen; idle.update(ShellPresentation(phase: "ready", clock: "", objective: "", worked: "", mode: "timer", today: ""))
-    try checks.expect("No «sin abrir» without a session", idle.unopenedText == nil)
-    let unseenView = ShellNotchView(state: { var value = state; value.unopened = 3; return value }()) { _ in }
-    unseenView.frame.size = NSSize(width: unseenView.state.width, height: unseenView.state.height)
-    try snapshot(unseenView, root.appendingPathComponent("notch-running-unopened.png"))
     state.hover(true)
     try checks.expect("Expanded notch grows past its collapsed wings", state.width == 180 + ShellNotchState.sessionWing * 2 + 60 && state.height == 32 + 114)
     state.menuTracking = true; state.hover(false)

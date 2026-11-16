@@ -5,8 +5,6 @@ struct TaskSection: Equatable {
     var items: [TaskItem]
     /// «Agrupar por proyecto»: the group's project, drawn as a logo before the title.
     var project: TaskProject? = nil
-    /// «En marcha»: the session's task, then the column's T3 threads.
-    var running = false
 }
 
 /// Sections of each tab, built on `TaskGroups` (or given by the AI screens). A subtask whose parent is also
