@@ -66,6 +66,9 @@ struct OrganizerState: Codable, Equatable {
     private(set) var iPhoneMessage: String?
     private(set) var refreshing = false
     private(set) var reading = OrganizerReading()
+    /// Last T3 read (agents and their projects); refreshed with the tasks and every minute.
+    var agents = T3Agents()
+    private var agentTimer: Timer?
     /// The Google pill of the bar («Reconectar Google», «Abriendo Google…»), when Google needs Ángel.
     var googleNotice: OrganizerNotice?
     /// The last events Google gave (any range read since start) and when: shown «sin actualizar» while Google
@@ -168,6 +171,11 @@ struct OrganizerState: Codable, Equatable {
         timer = Timer.scheduledTimer(withTimeInterval: services.refreshInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         }
+        if services.agents != nil {
+            agentTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                Task { @MainActor in guard let self, !self.refreshing else { return }; await self.readAgents(); self.render() }
+            }
+        }
         closeTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.advanceCloseDay() }
         }
@@ -194,7 +202,7 @@ struct OrganizerState: Codable, Equatable {
     }
 
     func stop() {
-        timer?.invalidate(); timer = nil; closeTimer?.invalidate(); closeTimer = nil
+        timer?.invalidate(); timer = nil; closeTimer?.invalidate(); closeTimer = nil; agentTimer?.invalidate(); agentTimer = nil
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
     }
 
@@ -204,6 +212,7 @@ struct OrganizerState: Codable, Equatable {
         refreshing = true; render()
         await tasks.refresh(now: now())
         await readUsage()
+        await readAgents()
         refreshing = false; render()
     }
 
@@ -304,11 +313,15 @@ struct OrganizerState: Codable, Equatable {
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: dimOtherProjects(planned) + proposalItems(), calendar: calendar)
         // The planner draws it only in columns wide enough (the day view, 3 days in a wide window).
         if mode != .week { planner.activity = OrganizerPlan.activity(reading, range: range, calendar: calendar) }
+        if mode == .day { planner.agents = plannerAgents(range, now: now) }
         if mode == .week {
             let month = calendar.dateInterval(of: .month, for: anchor) ?? range
             let monthReading = read(month)
-            planner.review = PlannerReview(week: OrganizerPlan.figures(reading, range: range, now: now, completed: completed(in: range), planned: planned),
-                month: OrganizerPlan.figures(monthReading, range: month, now: now, completed: completed(in: month)))
+            planner.review = PlannerReview(
+                week: withAgents(OrganizerPlan.figures(reading, range: range, now: now, completed: completed(in: range), planned: planned),
+                                 items: planned, range: range, now: now, strip: true),
+                month: withAgents(OrganizerPlan.figures(monthReading, range: month, now: now, completed: completed(in: month)),
+                                  items: OrganizerPlan.items(monthReading, now: now), range: month, now: now, strip: false))
         }
         let today = todayItems(now, planned: planned)
         let capacity = OrganizerCapacity(items: today, tasks: tasks.items, now: now, calendar: calendar)
@@ -317,8 +330,11 @@ struct OrganizerState: Codable, Equatable {
         screen.syncBar()
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist o Notion para ver tus tareas"
         screen.column.projects = columnProjects()
+        screen.column.onOpenAgent = { [weak self] id in self?.openAgent(id) }
+        let agentList = agentRows(now: now)
+        shell?.showUnopened(agentList.filter(\.unopened).count)
         screen.column.update(items: tasks.items, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
-            aiMode: screen.aiOpen, context: columnContext(capacity, now: now, today: today))
+            aiMode: screen.aiOpen, context: columnContext(capacity, now: now, today: today, agents: agentList))
         renderStatus()
         screen.thinking = aiTurn != nil
         screen.proposalWaiting = composer.proposals.proposal != nil && composer.proposals.saving == .editing
@@ -342,8 +358,9 @@ struct OrganizerState: Codable, Equatable {
     }
 
     /// What the column knows beyond the tasks: the task in progress, today's load and the risk notice.
-    func columnContext(_ capacity: OrganizerCapacity, now: Date, today: [PlannerItem]? = nil) -> TaskColumnContext {
+    func columnContext(_ capacity: OrganizerCapacity, now: Date, today: [PlannerItem]? = nil, agents: [TaskAgentRow] = []) -> TaskColumnContext {
         var context = TaskColumnContext()
+        context.agents = agents
         if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
         // While a list with calendar changes for today is being decided, the load counts it («· con la propuesta»).
         let items = today ?? todayItems(now)

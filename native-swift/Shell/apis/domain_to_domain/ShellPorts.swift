@@ -56,7 +56,10 @@ public struct ShellNotchNotice {
 }
 public protocol ShellNoticeSurface: AnyObject {
     func showNotice(_ notice: ShellNotchNotice?)
+    /// T3 threads finished and not opened yet (0: none).
+    func showUnopened(_ count: Int)
 }
+public extension ShellNoticeSurface { func showUnopened(_ count: Int) {} }
 public protocol ShellPulseSource: AnyObject {
     func start(_ pulse: @escaping () -> Void)
     func stop()

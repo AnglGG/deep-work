@@ -61,6 +61,13 @@ public final class ShellHost: NSObject, ShellOutput {
         notchNotice = notice
         for surface in surfaces { (surface as? any ShellNoticeSurface)?.showNotice(notice) }
     }
+    /// «N sin abrir» in the notch over a session: T3 threads whose agent finished unseen.
+    public private(set) var unopened = 0
+    public func showUnopened(_ count: Int) {
+        guard count != unopened else { return }
+        unopened = count
+        for surface in surfaces { (surface as? any ShellNoticeSurface)?.showUnopened(count) }
+    }
     public init(commands: any ShellCommands, reading: any ShellReading, clock: any ShellClock,
                 appearance: any ShellAppearanceStorage, slots: ShellSlots,
                 factories: ShellAdapterFactories, action: @escaping (ShellAction) throws -> Void = { _ in }) throws {

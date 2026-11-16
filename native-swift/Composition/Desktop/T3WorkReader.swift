@@ -20,10 +20,15 @@ struct T3WorkReader: Sendable {
     enum Failure: Error, Equatable { case missing, unreadable, timedOut }
 
     func threads(from start: Date, to end: Date) -> Result<[AssistantThread], Failure> {
+        rows(Self.query(from: start, to: end)).map(Self.group)
+    }
+
+    /// Runs one read-only query and returns its rows (none: empty). Shared with `T3AgentReader`.
+    func rows(_ sql: String) -> Result<[[String: Any]], Failure> {
         guard FileManager.default.isReadableFile(atPath: database.path) else { return .failure(.missing) }
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        process.arguments = ["-readonly", "-json", database.path, Self.query(from: start, to: end)]
+        process.arguments = ["-readonly", "-json", database.path, sql]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         let finished = DispatchSemaphore(value: 0)
@@ -43,17 +48,21 @@ struct T3WorkReader: Sendable {
         // No rows prints nothing.
         if data.allSatisfy({ $0 == 0x0A || $0 == 0x20 }) { return .success([]) }
         guard let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return .failure(.unreadable) }
-        return .success(Self.group(rows))
+        return .success(rows)
+    }
+
+    /// UTC literal for the SQL: only our own formatted dates reach it, never outside text.
+    static func literal(_ date: Date) -> String {
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        format.timeZone = TimeZone(identifier: "UTC")
+        return format.string(from: date)
     }
 
     /// Ángel's messages in [start, end), oldest first, as `thread`, `title`, `project`, `at`, `text` (`kind` «user»),
     /// then for each of those threads the agent's last non-empty answer before `end` (`kind` «result»).
     static func query(from start: Date, to end: Date) -> String {
-        let format = ISO8601DateFormatter()
-        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        format.timeZone = TimeZone(identifier: "UTC")
-        // Literals only from our own formatted dates: no outside text reaches the SQL.
-        let from = format.string(from: start), until = format.string(from: end)
+        let from = literal(start), until = literal(end)
         return """
         WITH mine AS (
           SELECT * FROM (

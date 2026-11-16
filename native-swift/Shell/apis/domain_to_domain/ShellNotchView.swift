@@ -61,8 +61,15 @@ public final class ShellNotchView: NSView {
             // Left wing: the task. Right wing: «10 / 60 min», or the break's countdown.
             let wing = ShellNotchState.sessionWing, y = (bounds.height - 16) / 2
             let right = (p.phase == "paused" && p.rest == nil ? "Ⅱ " : "") + (p.rest ?? (p.progressMinutes.isEmpty ? p.clock : p.progressMinutes))
-            drawText(p.objective, rect: NSRect(x: 14, y: y, width: wing - 20, height: 18), size: 12)
-            drawText(right, rect: NSRect(x: bounds.width - wing + 6, y: y, width: wing - 20, height: 18), size: 12, secondary: p.rest != nil, right: true, monospaced: true)
+            let extra = CGFloat(state.unopenedWing)
+            drawText(p.objective, rect: NSRect(x: 14, y: y, width: wing - 20 + extra, height: 18), size: 12)
+            drawText(right, rect: NSRect(x: bounds.width - wing - extra + 6, y: y, width: wing - 20, height: 18), size: 12, secondary: p.rest != nil, right: true, monospaced: true)
+            if let unopened = state.unopenedText {
+                // Warm, as T3's own unread: a dot and the count, never the threads themselves.
+                let x = bounds.width - extra - 8
+                Self.unopenedColor.setFill(); NSBezierPath(ovalIn: NSRect(x: x, y: bounds.height / 2 - 3, width: 6, height: 6)).fill()
+                drawText(unopened, rect: NSRect(x: x + 10, y: y, width: extra - 4, height: 18), size: 12, color: Self.unopenedColor)
+            }
         } else if !state.isOpen {
             let width = state.clockWidth
             let x = state.notchWidth > 0 ? bounds.width - width : (bounds.width - width) / 2
@@ -80,9 +87,12 @@ public final class ShellNotchView: NSView {
                 rect: NSRect(x: 118, y: state.notchHeight + 28, width: bounds.width - 140, height: 17), size: 11, secondary: true, monospaced: p.rest == nil)
         }
     }
-    func drawText(_ text: String, rect: NSRect, size: CGFloat, secondary: Bool = false, centered: Bool = false, right: Bool = false, monospaced: Bool = false) {
+    /// The dark warning text (`--warnText` of the dark theme): the notch is always black.
+    static let unopenedColor = NSColor(srgbRed: 0xE5 / 255.0, green: 0xAC / 255.0, blue: 0x62 / 255.0, alpha: 1)
+    func drawText(_ text: String, rect: NSRect, size: CGFloat, secondary: Bool = false, centered: Bool = false, right: Bool = false, monospaced: Bool = false,
+                  color: NSColor? = nil) {
         let style = NSMutableParagraphStyle(); style.alignment = centered ? .center : right ? .right : .left; style.lineBreakMode = .byTruncatingTail
         (text as NSString).draw(in: rect, withAttributes: [.font: monospaced ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium) : NSFont.systemFont(ofSize: size, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(secondary ? 0.6 : 1), .paragraphStyle: style])
+            .foregroundColor: color ?? NSColor.white.withAlphaComponent(secondary ? 0.6 : 1), .paragraphStyle: style])
     }
 }

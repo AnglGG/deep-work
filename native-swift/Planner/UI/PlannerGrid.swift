@@ -375,6 +375,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             removeAllToolTips()
             for placement in placements { addToolTip(placement.frame, owner: self, userData: nil) }
             for (_, rect) in geometry.activityRects(state.activity) { addToolTip(rect, owner: self, userData: nil) }
+            for placement in geometry.agentPlacements(state.agents) { addToolTip(placement.frame, owner: self, userData: nil) }
         }
         if gesture != nil, !(gesture.map { if case .create = $0 { return true }; return false } ?? false) {
             if let ghost { dirty = dirty.union(ghost.frame.insetBy(dx: -2, dy: -2)) }
@@ -388,6 +389,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     }
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
         if let tip = placement(at: point).flatMap({ itemViews[$0.item.id]?.toolTip }) { return tip }
+        if let tip = agentTip(at: point) { return tip }
         return geometry.activityRects(state.activity).last { $0.rect.contains(point) }.map { PlannerText.activity($0.activity, state.calendar) } ?? ""
     }
     func placement(at point: NSPoint) -> PlannerPlacement? { placements.last { $0.frame.contains(point) } }
@@ -652,6 +654,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             text.draw(at: NSPoint(x: PlannerGeometry.gutter - 8 - width, y: geometry.y(hour: Double(hour)) - 7), withAttributes: labels)
         }
         drawActivity(dirtyRect)
+        drawAgents(dirtyRect)
         // Shadows outside the hovered and the active boxes (CSS box-shadow never paints under its box).
         // Only the hovered box lifts: the active one is told by its outline, with no glow.
         for placement in placements where placement.item.kind != .session && placement.item.id == hoveredID {

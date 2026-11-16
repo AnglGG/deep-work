@@ -174,10 +174,16 @@ struct PlannerGeometry {
     }
     /// The strip's place in `day`: from the column's left padding, as wide as `activityWidth`.
     func activityX(_ day: Int) -> CGFloat { columnX(day) + 1 + 4 }
+    /// The agents' lane (T3 threads, a record and never a plan): only in a wide day column, on the right.
+    let showsAgents: Bool
+    static let agentsWidth: CGFloat = 156
+    var agentsWidth: CGFloat { showsAgents && columnWidth >= 400 ? Self.agentsWidth : 0 }
+    func agentsX(_ day: Int) -> CGFloat { columnX(day) + columnWidth - 16 - agentsWidth }
 
     init(state: PlannerState, width: CGFloat) {
         calendar = state.calendar; self.width = width
         showsActivity = !state.activity.isEmpty
+        showsAgents = !state.agents.isEmpty
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
         firstHour = Self.firstHour; lastHour = Self.lastHour
@@ -289,7 +295,7 @@ struct PlannerGeometry {
             let lanes = Self.lanes(entries.map { ($0.0.id, $0.1, $0.2) })
             // The column's padding box starts after its 1 px left border; items keep 4 px on each side, and a wide
             // column (the day view) leaves 16 px on the right so the blocks breathe inside the calendar card.
-            let right: CGFloat = columnWidth >= 400 ? 16 : 4
+            let right: CGFloat = (columnWidth >= 400 ? 16 : 4) + (agentsWidth > 0 ? agentsWidth + Self.activityGap : 0)
             let activity = activityWidth > 0 ? activityWidth + Self.activityGap : 0
             let left = columnX(day) + 1 + 4 + activity, inner = columnWidth - 1 - 4 - right - activity
             for (item, _, _) in entries {

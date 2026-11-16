@@ -129,7 +129,7 @@ vídeo a TikTok); una app se puede permitir en un bloque concreto; lista razonab
 - Preguntas al historial, del tipo «¿cuánto dediqué a Budgy este mes?»
   (ref. Dayflow).
 
-## Trabajo en paralelo con agentes de T3 (aprobado el 16/11/2026, sin implementar)
+## Trabajo en paralelo con agentes de T3 (aprobado e implementado el 16/11/2026)
 Ángel trabaja en varias cosas a la vez, sobre todo con agentes en paralelo en T3. Todo
 debe salir solo de lo que T3 ya guarda, sin que él apunte nada ni una IA que
 adivine. Diseño en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md#trabajo-en-paralelo-con-agentes-de-t3)
