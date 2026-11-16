@@ -79,6 +79,7 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
         guard !new.isEmpty, new != old, !catalog.settings.list.contains(where: { $0.name == new }) else { name.stringValue = old; return }
         change { settings in
             if let index = settings.list.firstIndex(where: { $0.name == old }) { settings.list[index].name = new }
+            for index in settings.list.indices { settings.list[index].combines = settings.list[index].combines?.map { $0 == old ? new : $0 } }
             settings.lists = settings.lists.mapValues { $0 == old ? new : $0 }
         }
         selected = new; refresh()
@@ -244,7 +245,7 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
             let on = project == selected
             if on { Theme.accent.setFill(); NSBezierPath(continuousRect: rect, radius: 7).fill() }
             let settings = catalog.settings.list.first { $0.name == project }
-            TaskProject(name: project, logo: settings.flatMap(ProjectLogos.image)).draw(in: NSRect(x: rect.minX + 10, y: rect.midY - 10, width: 20, height: 20), radius: 5)
+            TaskProject(name: project, logo: settings.flatMap { ProjectLogos.image($0, in: catalog.settings.list) }).draw(in: NSRect(x: rect.minX + 10, y: rect.midY - 10, width: 20, height: 20), radius: 5)
             let secondary = on ? NSColor.white.withAlphaComponent(0.8) : Theme.text2
             let countText = "\(count(project))", countWidth: CGFloat = 30
             let lists = sources(project)
@@ -258,7 +259,7 @@ final class ProjectSettingsView: NSView, NSTextFieldDelegate, PointerCursor {
         let field = NSBezierPath(continuousRect: name.frame.insetBy(dx: -8.5, dy: -0.5), radius: 6)
         Theme.control.setFill(); field.fill(); Theme.lineStrong.setStroke(); field.lineWidth = 1; field.stroke()
         let logo = NSRect(x: x, y: 22, width: 48, height: 48)
-        TaskProject(name: project.name, logo: ProjectLogos.image(project)).draw(in: logo, radius: 11)
+        TaskProject(name: project.name, logo: ProjectLogos.image(project, in: catalog.settings.list)).draw(in: logo, radius: 11)
         Theme.line.setStroke(); let ring = NSBezierPath(continuousRect: logo.insetBy(dx: -0.5, dy: -0.5), radius: 11.5); ring.lineWidth = 1; ring.stroke()
         text("· imagen o icono", x: changeLogo.frame.maxX + 4, y: changeLogo.frame.minY, width: 200, size: 12, color: Theme.text2)
         caption("Listas que van a \(project.name)", y: listsTop)

@@ -88,7 +88,7 @@ extension DesktopOrganizer {
     func linkedTask(_ id: String) -> PlannerBlockDetail.Task? {
         guard let item = tasks.item(id: id) else { return nil }
         let project = catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
-        let logo = project.flatMap { name in catalog.settings.list.first { $0.name == name } }.flatMap(ProjectLogos.image)
+        let logo = project.flatMap { name in catalog.settings.list.first { $0.name == name } }.flatMap { ProjectLogos.image($0, in: catalog.settings.list) }
         let subtitle = [project, OrganizerText.source(item), item.estimateMinutes.map(OrganizerText.duration)].compactMap { $0 }.joined(separator: " · ")
         return .init(id: id, title: item.title, subtitle: subtitle, logo: logo)
     }

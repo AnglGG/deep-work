@@ -147,12 +147,14 @@ public final class TaskColumnView: NSView {
     var projectsShown: Bool { !projects.list.isEmpty }
 
     func render() {
-        let full = TaskListing(tab: tab, items: items, today: today, calendar: calendar, context: context)
+        let projects = projects
+        let first: (TaskItem) -> Bool = { projects.isFirst($0.id) }
+        let full = TaskListing(tab: tab, items: items, today: today, calendar: calendar, context: context, first: first)
         let fullItems = full.sections.flatMap(\.items)
         tabTotal = fullItems.count
         projectCounts = Dictionary(grouping: fullItems.compactMap { projects.of[$0.id] }, by: { $0 }).mapValues(\.count)
         listing = projects.filter.isEmpty ? full
-            : TaskListing(tab: tab, items: items.filter { projects.shows($0.id) }, today: today, calendar: calendar, context: context)
+            : TaskListing(tab: tab, items: items.filter { projects.shows($0.id) }, today: today, calendar: calendar, context: context, first: first)
         if projects.grouped && projectsShown { listing.sections = listing.grouped(by: projects) }
         renderRunning()
         hiddenCount = tabTotal - listing.sections.reduce(0) { $0 + $1.items.count }

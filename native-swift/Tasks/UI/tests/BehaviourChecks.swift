@@ -11,6 +11,11 @@ func groupingChecks(_ checks: Checks) throws {
                      todayList.sections.map(\.title) == ["Atrasadas · 2", "Después", "Hecho · 1"] && ids(todayList.sections[0]) == ["invoice", "practice"])
     try checks.check("Today orders open tasks by time, then by priority; done ones apart",
                      ids(todayList.sections[1]) == ["essay", "meeting", "roadmap", "gestor"] && ids(todayList.sections[2]) == ["mail"])
+    let workFirst = TaskListing(tab: .now, items: items, today: today, calendar: calendar, first: { $0.id == "gestor" })
+    try checks.check("Projects listed first go before others of the same day and time, over priority",
+                     ids(workFirst.sections[1]) == ["essay", "meeting", "gestor", "roadmap"])
+    let projects = TaskProjects(of: ["gestor": "CutMax", "roadmap": "Personal"], first: ["CutMax"])
+    try checks.check("TaskProjects marks the tasks of projects listed first", projects.isFirst("gestor") && !projects.isFirst("roadmap") && !projects.isFirst("essay"))
     let working = TaskListing(tab: .now, items: items, today: today, calendar: calendar, context: TaskColumnContext(activeID: "meeting"))
     try checks.check("The task in progress goes to «En curso»", working.sections.map(\.title) == ["Atrasadas · 2", "En curso", "Después", "Hecho · 1"]
                      && ids(working.sections[1]) == ["meeting"] && ids(working.sections[2]) == ["essay", "roadmap", "gestor"])

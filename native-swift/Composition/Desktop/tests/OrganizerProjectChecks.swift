@@ -49,6 +49,48 @@ import TasksDomain
     try check("A missing logo file has no image (the initial); an icon draws", ProjectLogos.image(catalog.settings.list[0]) == nil
         && ProjectLogos.image(catalog.settings.list[3]) != nil)
 
+    // A Notion task's own product (Producto: Budky / Cutmax / Ambos) wins over its board; none keeps the board's.
+    let logos = root.appendingPathComponent("logos")
+    try FileManager.default.createDirectory(at: logos, withIntermediateDirectories: true)
+    for (name, color) in [("c", NSColor.black), ("b", NSColor.yellow)] {
+        let image = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in color.setFill(); rect.fill(); return true }
+        let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
+        try bitmap.representation(using: .png, properties: [:])!.write(to: logos.appendingPathComponent(name + ".png"))
+    }
+    let work = ProjectCatalog(settings: ProjectSettings(list: [
+        .init(name: "Budgy", logo: logos.appendingPathComponent("b.png").path, aliases: ["Budky"], first: true),
+        .init(name: "CutMax", logo: logos.appendingPathComponent("c.png").path, first: true),
+        .init(name: "CutMax + Budky", aliases: ["Ambos"], combines: ["CutMax", "Budgy"], first: true), .init(name: "Personal")],
+        lists: ["notion/cutmax/db-t": ""]))
+    let board = TaskOrigin.notion(workspace: "cutmax", database: "db-t")
+    let budky = item("nb", board, project: "Budky"), cut = item("nc", board, project: "Cutmax"), both = item("na", board, project: "Ambos")
+    let general = item("ng", board, project: "")
+    let tagged = [budky, cut, both, general].map { task -> TaskItem in var task = task; task.id = task.originID; return task }
+    try check("Notion tasks take their own product: Budky → Budgy, Cutmax → CutMax, Ambos → CutMax + Budky; none → the board's (none)",
+        work.project(budky) == "Budgy" && work.project(cut) == "CutMax" && work.project(both) == "CutMax + Budky" && work.project(general) == nil
+        && work.assignments(tagged) == ["nb": "Budgy", "nc": "CutMax", "na": "CutMax + Budky"])
+    try check("A Todoist task named like a product still goes by its list", work.project(item("tb", project: "Budky")) == nil)
+    let images = ProjectLogos.projects(work.settings)
+    try check("Budgy, CutMax and «Ambos» each have their own logo; «Ambos» combines both", images[0].logo != nil && images[1].logo != nil
+        && images[2].logo.map { $0.size.width > 0 && $0.tiffRepresentation != images[0].logo?.tiffRepresentation
+            && $0.tiffRepresentation != images[1].logo?.tiffRepresentation } == true)
+
+    // The column with the work board: each task with its product's logo, the three of them listed first.
+    var personal = item("tp", project: "Inbox"); personal.id = "tp"; personal.priority = 1
+    let workColumn = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 560), today: Date())
+    workColumn.appearance = NSAppearance(named: .aqua)
+    workColumn.projects = TaskProjects(list: images, of: work.assignments(tagged + [personal]).merging([personal.id: "Personal"]) { a, _ in a },
+                                       first: Set(work.settings.list.filter { $0.first == true }.map(\.name)))
+    workColumn.update(items: tagged + [personal], today: Date())
+    workColumn.select(.inbox)
+    try check("The Bandeja lists CutMax, Budky and Ambos tasks before a P1 personal one",
+        Set(workColumn.listing.sections.flatMap(\.items).map(\.id).prefix(3)) == ["nb", "nc", "na"])
+    workColumn.layoutSubtreeIfNeeded(); workColumn.displayIfNeeded()
+    if let bitmap = workColumn.bitmapImageRepForCachingDisplay(in: workColumn.bounds) {
+        workColumn.cacheDisplay(in: workColumn.bounds, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])?.write(to: root.appendingPathComponent("proyectos-producto.png"))
+    }
+
     // Saving writes only `projects`, keeps the other keys, mode 600.
     var changed = catalog.settings
     changed.lists["todoist/Universidad 4º"] = "Universidad"
