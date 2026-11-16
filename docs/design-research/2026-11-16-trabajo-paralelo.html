@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trabajo en paralelo</title>
+<style>
+:root{
+  --surface:#FFFFFF; --aside:#FBFBFA; --card:#F4F3F1; --assistant:#F8F6F1;
+  --track:#EBEBE8; --sunken:#F1F1EE; --control:#FFFFFF;
+  --line:#E6E6E2; --lineStrong:#DADAD6; --hair:#EFEFEC; --grid:#F1F1EE;
+  --text:#18181A; --text2:#62625E; --muted:#8C8C88; --onPrimary:#FFFFFF;
+  --accent:#2F4FD8; --activeBg:#EEF2FF; --deep:#6F86E3; --deepFill:#E3E9FF;
+  --claude:#D97757; --violet:#8B5CF6; --cardRing:rgba(0,0,0,.08);
+  --warnBg:#FFF6E6; --warnLine:#F4E1BF; --warnText:#9A5F0E; --ok:#2E9E6B;
+  --you:#18181A; --agent:#8C8C88; --notch:#000;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --surface:#19191B; --aside:#1F1F1E; --card:#242426; --assistant:#221F1C;
+    --track:#2C2C2A; --sunken:#272725; --control:#2A2A28;
+    --line:#333331; --lineStrong:#3D3D3A; --hair:#2A2A28; --grid:#29292C;
+    --text:#EDEDEA; --text2:#A3A39E; --muted:#7A7A75; --onPrimary:#18181A;
+    --accent:#8EA2FF; --activeBg:#1F2645; --deep:#7F95F0; --deepFill:#25305C;
+    --cardRing:rgba(255,255,255,.12);
+    --warnBg:#2E2618; --warnLine:#594524; --warnText:#E5AC62; --ok:#3DBE84;
+    --you:#EDEDEA; --agent:#7A7A75;
+  }
+}
+:root[data-theme="dark"]{
+  --surface:#19191B; --aside:#1F1F1E; --card:#242426; --assistant:#221F1C;
+  --track:#2C2C2A; --sunken:#272725; --control:#2A2A28;
+  --line:#333331; --lineStrong:#3D3D3A; --hair:#2A2A28; --grid:#29292C;
+  --text:#EDEDEA; --text2:#A3A39E; --muted:#7A7A75; --onPrimary:#18181A;
+  --accent:#8EA2FF; --activeBg:#1F2645; --deep:#7F95F0; --deepFill:#25305C;
+  --cardRing:rgba(255,255,255,.12);
+  --warnBg:#2E2618; --warnLine:#594524; --warnText:#E5AC62; --ok:#3DBE84;
+  --you:#EDEDEA; --agent:#7A7A75;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-font-smoothing:antialiased}
+body{font:13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:var(--text);font-variant-numeric:tabular-nums;padding:8px 0 24px}
+::selection{background:var(--activeBg);color:var(--text)}
+.page{max-width:1120px;margin:0 auto}
+header.top{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:24px;flex-wrap:wrap}
+h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.lede{color:var(--text2);max-width:64ch;margin-top:6px}
+.theme{font:inherit;font-size:12px;color:var(--text);background:var(--control);border:1px solid var(--lineStrong);border-radius:8px;padding:5px 10px;cursor:pointer}
+button:focus-visible{outline:1.5px solid var(--accent);outline-offset:2px}
+.scene{display:grid;grid-template-columns:250px 1fr;gap:28px;padding:26px 0;border-top:1px solid var(--lineStrong)}
+h2{font-size:15px;font-weight:600;margin-bottom:8px}
+.note{color:var(--text2);font-size:12.5px;max-width:34ch}
+.note p+p{margin-top:8px}
+.note b{color:var(--text);font-weight:600}
+.stage{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.card{background:var(--surface);border-radius:12px;box-shadow:0 0 0 1px var(--cardRing),0 1px 2px rgba(0,0,0,.04);overflow:hidden}
+.cardhead{display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 16px;border-bottom:1px solid var(--hair)}
+.cardhead .t{font-weight:600}
+.cardhead .s{font-size:11px;color:var(--muted)}
+.pad{padding:14px 16px 16px}
+.logo{width:14px;height:14px;border-radius:4px;display:inline-grid;place-items:center;font-size:8.5px;font-weight:700;color:#fff;flex:none}
+.lb{background:#1F8A5B}.lc{background:#18181A}.lu{background:#3F51B5}.lp{background:transparent;color:var(--violet);border:1.5px solid var(--violet);font-size:7.5px}
+:root[data-theme="dark"] .lc{background:#EDEDEA;color:#18181A}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .lc{background:#EDEDEA;color:#18181A}}
+svg.i{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* notch */
+.notch{background:#000;color:#fff;border-radius:0 0 16px 16px;height:34px;display:flex;align-items:center;gap:10px;padding:0 14px;font-size:12px;width:fit-content;margin:0 auto 10px}
+.notch .dim{color:rgba(255,255,255,.6)}
+.notch .nw{display:flex;align-items:center;gap:5px;color:#E5AC62}
+.notch .nw i{width:6px;height:6px;border-radius:50%;background:#E5AC62}
+
+/* column */
+.col{width:330px;max-width:100%}
+.tabs{display:flex;gap:2px;background:var(--track);border-radius:8px;padding:2px;margin:12px 12px 0}
+.tabs span{flex:1;text-align:center;font-size:12px;padding:4px 0;border-radius:6px;color:var(--text2)}
+.tabs span.on{background:var(--control);color:var(--text);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.group{font-size:11px;font-weight:600;color:var(--text2);padding:12px 16px 4px;display:flex;justify-content:space-between;align-items:baseline}
+.group span:last-child{font-weight:400;color:var(--muted);font-size:11px}
+.task{display:grid;grid-template-columns:18px 1fr auto;gap:9px;align-items:start;background:var(--card);border-radius:8px;margin:4px 12px;padding:8px 10px;border:1px solid transparent}
+.task.me{border-color:var(--accent);background:var(--surface)}
+.task .ti{font-weight:500;line-height:1.35}
+.task .meta{font-size:11px;color:var(--text2);display:flex;align-items:center;gap:5px;margin-top:2px;flex-wrap:wrap}
+.task .d{font-size:11px;color:var(--muted);white-space:nowrap;margin-top:1px;text-align:right}
+.state{font-size:11px;font-weight:500;display:inline-flex;align-items:center;gap:4px}
+.state.you{color:var(--accent)}
+.state.run{color:var(--text2)}
+.state.hold{color:var(--warnText)}
+.task.waiting{background:var(--warnBg);border-color:var(--warnLine)}
+.mini{font:inherit;font-size:11px;font-weight:500;height:24px;padding:0 9px;border-radius:6px;border:1px solid var(--lineStrong);background:var(--control);color:var(--text);cursor:pointer;margin-top:6px}
+.c{width:15px;height:15px;border-radius:50%;border:1.5px solid var(--lineStrong);margin-top:1px}
+.spin{width:15px;height:15px;margin-top:1px;border-radius:50%;border:1.5px dashed var(--muted)}
+.dotw{width:15px;height:15px;margin-top:1px;border-radius:50%;border:1.5px solid var(--warnText);display:grid;place-items:center}
+.dotw::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--warnText)}
+.play{width:15px;height:15px;margin-top:1px;border-radius:50%;background:var(--accent);display:grid;place-items:center}
+.play::after{content:"";width:5px;height:5px;border-radius:1px;background:var(--onPrimary)}
+.hoverrow{position:relative}
+.addpop{position:absolute;right:8px;bottom:-12px;z-index:2;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:500;background:var(--control);border:1px solid var(--lineStrong);border-radius:6px;padding:3px 8px;box-shadow:0 6px 16px rgba(0,0,0,.12)}
+.colend{height:10px}
+
+/* planner */
+.plan{width:560px;max-width:100%}
+.lanes{display:grid;grid-template-columns:38px 1fr 1fr;position:relative}
+.lanehead{font-size:11px;font-weight:600;color:var(--text2);padding:0 0 6px 6px}
+.hours{position:relative}
+.hours span{position:absolute;right:6px;font-size:10.5px;color:var(--muted);transform:translateY(-50%)}
+.lane{position:relative;border-left:1px solid var(--line);background:repeating-linear-gradient(to bottom,var(--grid) 0,var(--grid) 1px,transparent 1px,transparent 48px)}
+.blk{position:absolute;left:6px;right:6px;border-radius:6px;padding:5px 8px;font-size:11.5px;line-height:1.3;overflow:hidden}
+.blk b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blk small{display:flex;align-items:center;gap:4px;color:var(--text2);font-size:10.5px}
+.blk.deep{border:1.5px solid var(--deep);background:var(--deepFill)}
+.blk.rev{border:0;border-radius:3px;background:var(--warnBg);box-shadow:inset 3px 0 0 var(--warnText);color:var(--warnText);padding:2px 8px}
+.blk.rev b{font-weight:500}
+.blk.ag{border:1.5px solid var(--agent);background:repeating-linear-gradient(135deg,transparent 0 6px,var(--track) 6px 8px)}
+.link{position:absolute;height:0;border-top:1px dashed var(--muted)}
+.sumline{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;margin-bottom:12px}
+.sumline b{font-weight:600}
+.sumline span{color:var(--text2)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--text2);margin-top:12px}
+.legend i{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.actions{display:flex;align-items:center;gap:10px;margin-top:14px}
+.btn{font:inherit;font-weight:500;font-size:12.5px;height:30px;padding:0 12px;border-radius:8px;border:0;cursor:pointer}
+.btn.primary{background:var(--text);color:var(--onPrimary)}
+.btn.quiet{background:transparent;color:var(--text2)}
+
+/* review */
+.review{width:340px;max-width:100%;background:var(--aside)}
+.seg{display:flex;background:var(--track);border-radius:7px;padding:2px;font-size:11.5px}
+.seg span{padding:2px 9px;border-radius:5px;color:var(--text2)}
+.seg span.on{background:var(--control);color:var(--text);font-weight:500}
+.rrow{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;gap:8px}
+.rrow .l{font-size:11px;color:var(--muted)}
+.rrow .v{font-size:13px;font-weight:500;white-space:nowrap}
+.rh{font-size:11px;font-weight:600;margin:20px 0 2px;display:flex;justify-content:space-between;align-items:baseline}
+.rh span{font-weight:400;color:var(--muted)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.fig{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.fig .n{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.fig .k{font-size:11px;color:var(--text2);display:flex;align-items:center;gap:5px}
+.fig .k i{width:12px;height:8px;border-radius:2px;display:inline-block}
+.youi{background:var(--you)}
+.agi{background:repeating-linear-gradient(135deg,var(--agent) 0 2px,transparent 2px 4px);border:1px solid var(--agent)}
+.prj{margin-top:10px}
+.prj .rrow{margin-top:0;align-items:center}
+.prj .l{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text)}
+.prj .v{font-size:11.5px;color:var(--text2);font-weight:400}
+.prj .v b{color:var(--text);font-weight:500}
+.bars{margin-top:4px;display:grid;gap:2px}
+.bars i{display:block;height:5px;border-radius:3px}
+.bars .y{background:var(--you)}
+.bars .a{height:5px;background:repeating-linear-gradient(135deg,var(--agent) 0 2px,transparent 2px 4px);border:1px solid var(--agent);height:6px}
+.wait{margin-top:14px;padding:9px 10px;border-radius:8px;background:var(--warnBg);border:1px solid var(--warnLine);font-size:12px;line-height:1.45}
+.wait b{color:var(--warnText);font-weight:600}
+.week{display:grid;grid-template-columns:84px repeat(5,1fr);gap:4px 4px;margin-top:8px;font-size:10.5px;color:var(--muted);align-items:center}
+.week .pn{display:flex;align-items:center;gap:4px;color:var(--text2);font-size:11px}
+.week .cell{height:16px;border-radius:3px;position:relative;background:var(--sunken);overflow:hidden}
+.week .cell i{position:absolute;top:0;bottom:0;border-radius:3px}
+.week .cell .y{background:var(--you);top:5px;bottom:5px;border-radius:2px}
+.week .cell .a{background:repeating-linear-gradient(135deg,var(--agent) 0 1.5px,transparent 1.5px 4px);border:1px solid var(--agent);border-radius:3px}
+.week .dh{text-align:center}
+.comment{font-size:12.5px;line-height:1.5;margin-top:6px}
+.chips{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.chip{font:inherit;text-align:left;font-size:12px;padding:7px 10px;border-radius:8px;border:1px solid var(--lineStrong);color:var(--text);background:var(--control);display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer}
+.chip span{color:var(--muted)}
+.foot{font-size:11px;color:var(--muted);margin-top:10px}
+
+.decide{border-top:1px solid var(--lineStrong);padding-top:24px;display:grid;grid-template-columns:250px 1fr;gap:28px}
+.decide ul{list-style:none;display:grid;gap:8px;max-width:72ch}
+.decide li{color:var(--text2)}
+.decide li b{color:var(--text)}
+@media (max-width:820px){
+  .scene,.decide{grid-template-columns:1fr;gap:14px}
+  .note{max-width:none}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div>
+      <h1>Trabajo en paralelo</h1>
+      <p class="lede">Una sesión tuya y varios agentes de T3 a la vez, sin que tengas que apuntar nada. Todo sale de lo que T3 ya guarda: proyecto del hilo, turnos del agente y si lo has abierto. Tu tiempo nunca se cuenta dos veces ni se reparte a ojo.</p>
+    </div>
+    <button class="theme" id="theme" type="button">Cambiar a oscuro</button>
+  </header>
+
+  <!-- 1 -->
+  <section class="scene">
+    <div class="note">
+      <h2>1 · Mientras trabajas</h2>
+      <p>Arriba de «Hoy», el grupo <b>En marcha</b>: tu sesión y debajo los <b>hilos de T3</b> con el título que tienen en T3. No se emparejan con tareas: sin IA no sería fiable.</p>
+      <p>«Agente trabajando»: hay un turno en curso. «Terminó, sin abrir»: el agente acabó (o falló) después de la última vez que abriste el hilo, y no está completado ni pospuesto. Es la misma señal que el «no leído» de T3.</p>
+      <p>Al abrir el hilo o escribir en él, la fila desaparece sola. El notch solo añade una cifra.</p>
+    </div>
+    <div class="stage" style="flex-direction:column;align-items:flex-start">
+      <div class="notch" style="margin:0 0 4px 48px"><span>Endpoint de reservas</span><span class="dim">42 / 90 min</span><span class="nw"><i></i>1 sin abrir</span></div>
+      <div class="card col">
+        <div class="tabs"><span class="on">Hoy</span><span>Mañana</span><span>Bandeja</span></div>
+        <div class="group"><span>En marcha</span><span>Sesión 42 min</span></div>
+        <div class="task me"><span class="play"></span><div><div class="ti">Endpoint de reservas en la API</div><div class="meta"><span class="state you">Tú</span>·<span class="logo lc">C</span>Todoist · CutMax</div></div><span class="d">42 min</span></div>
+        <div class="task waiting"><span class="dotw"></span><div><div class="ti">Limpieza de datos práctica 3</div><div class="meta"><span class="state hold">Terminó, sin abrir · 6 min</span></div><div class="meta"><span class="logo lu">U</span>T3 · Universidad</div><button class="mini" type="button">Abrir en T3</button></div><span class="d">agente<br>25 min</span></div>
+        <div class="task"><span class="spin"></span><div><div class="ti">Pantalla de presupuestos compartidos</div><div class="meta"><span class="state run">Agente trabajando · 18 min</span></div><div class="meta"><span class="logo lb">B</span>T3 · Budgy</div></div><span class="d">agente<br>18 min</span></div>
+        <div class="task"><span class="spin"></span><div><div class="ti">Tests de pagos en la API</div><div class="meta"><span class="state run">Agente trabajando · 4 min</span></div><div class="meta"><span class="logo lc">C</span>T3 · CutMax</div></div><span class="d">agente<br>4 min</span></div>
+        <div class="group"><span>Hoy</span><span>3</span></div>
+        <div class="task hoverrow"><span class="c"></span><div><div class="ti">Revisar copy de la landing</div><div class="meta"><span class="logo lc">C</span>Todoist · CutMax</div></div><span class="d">30 min</span></div>
+        <div class="task"><span class="c"></span><div><div class="ti">Renovar certificado del HP</div><div class="meta">Todoist · Servidor HP</div></div><span class="d">15 min</span></div>
+        <div class="colend"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="scene">
+    <div class="note">
+      <h2>2 · El calendario de hoy</h2>
+      <p>Junto a tus bloques, un <b>carril de agentes</b> con lo que pasó de verdad: cada hilo de T3 es una franja rayada desde su primer turno hasta el último, y admite varios a la vez.</p>
+      <p>Las marcas naranjas son <b>lo que esperó por ti</b>: desde que el agente terminó hasta tu siguiente mensaje en ese hilo.</p>
+      <p>Es registro, no plan: «Planificar mi día» no decide qué lanzar a un agente, porque eso no se sabe sin preguntarte.</p>
+    </div>
+    <div class="stage">
+      <div class="card plan">
+        <div class="cardhead"><span class="t">Hoy · Día</span><span class="s">Lunes 16 nov</span></div>
+        <div class="pad">
+          <div class="sumline"><span><b>Tú 4 h 05</b> en sesión</span><span><b>Agentes 6 h 30</b> · 3 hilos, hasta 3 a la vez</span><span style="color:var(--warnText)"><b>Esperaron 55 min</b></span></div>
+          <div class="lanes" style="height:360px">
+            <div class="hours"><span style="top:0">10:00</span><span style="top:72px">11:30</span><span style="top:144px">13:00</span><span style="top:216px">14:30</span><span style="top:288px">16:00</span><span style="top:360px">17:30</span></div>
+            <div class="lane">
+              <div class="blk deep" style="top:4px;height:88px"><b>Endpoint de reservas</b><small><span class="logo lc">C</span>CutMax · sesión 1 h 50</small></div>
+              <div class="blk deep" style="top:150px;height:96px"><b>Sesión · varios proyectos</b><small>Universidad, CutMax · 2 h 15</small></div>
+            </div>
+            <div class="lane">
+              <div class="blk ag" style="top:4px;height:80px"><b>Presupuestos compartidos</b><small><span class="logo lb">B</span>Budgy · 1 h 40</small></div>
+              <div class="blk rev" style="top:86px;height:40px"><b>Esperó 35 min</b></div>
+              <div class="blk ag" style="top:132px;height:112px;right:50%"><b>Tests de pagos</b><small><span class="logo lc">C</span>CutMax</small></div>
+              <div class="blk ag" style="top:150px;height:120px;left:52%"><b>Limpieza de datos</b><small><span class="logo lu">U</span>Universidad</small></div>
+              <div class="blk rev" style="top:272px;height:20px;left:52%"><b>20 min</b></div>
+            </div>
+          </div>
+          <div class="legend"><span><i style="border:1.5px solid var(--deep);background:var(--deepFill)"></i>Tu sesión</span><span><i style="border:1.5px solid var(--agent);background:repeating-linear-gradient(135deg,transparent 0 3px,var(--track) 3px 5px)"></i>Hilo de T3 con agente</span><span><i style="background:var(--warnBg);box-shadow:inset 3px 0 0 var(--warnText)"></i>Esperó tu respuesta</span></div>
+          <p class="foot">Solo lectura de T3: Deep Work no lanza agentes ni escribe en T3.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="scene">
+    <div class="note">
+      <h2>3 · En el repaso</h2>
+      <p>Dos cifras que no se suman: <b>tu tiempo</b> (tus sesiones, como hoy) y <b>agentes trabajando</b> (turnos de T3, pueden coincidir).</p>
+      <p>Una sesión cuenta para el proyecto de su tarea, salvo que durante ella escribieras en hilos de otro proyecto: entonces va a <b>Varios proyectos</b>. Un agente trabajando solo no cambia nada. No se reparte a ojo.</p>
+      <p>Cada proyecto lleva las dos barras. La franja semanal deja ver el solape.</p>
+      <p>Lo nuevo y útil: <b>cuánto esperaron los agentes tu respuesta</b>, medido hasta tu siguiente mensaje. Ese es el cuello de botella cuando trabajas en paralelo.</p>
+      <p>En vez del campo, preguntas sugeridas que abren la IA. Lo libre, en ⌘K.</p>
+    </div>
+    <div class="stage">
+      <div class="card review">
+        <div class="cardhead"><span class="t">Repaso</span><span class="seg"><span class="on">Semana</span><span>Mes</span></span></div>
+        <div class="pad" style="padding-top:8px">
+          <div class="two">
+            <div class="fig"><div class="n">23 h</div><div class="k"><i class="youi"></i>tu tiempo</div></div>
+            <div class="fig"><div class="n">31 h</div><div class="k"><i class="agi"></i>agentes trabajando</div></div>
+          </div>
+          <div class="rrow"><span class="l">Profundo</span><span class="v">17 h 40 de 20 h</span></div>
+          <div class="rrow"><span class="l">Tareas hechas</span><span class="v">23</span></div>
+          <div class="rrow"><span class="l">iPhone</span><span class="v">3 h 05</span></div>
+
+          <div class="wait"><b>Esperaron tu respuesta 3 h 10.</b> Casi todo el miércoles por la tarde, mientras estabas en la práctica.</div>
+
+          <div class="rh">Por proyecto<span>tú · agentes</span></div>
+          <div class="prj"><div class="rrow"><span class="l"><span class="logo lc">C</span>CutMax</span><span class="v"><b>6 h 40</b> · 14 h</span></div><div class="bars"><i class="y" style="width:66%"></i><i class="a" style="width:100%"></i></div></div>
+          <div class="prj"><div class="rrow"><span class="l"><span class="logo lb">B</span>Budgy</span><span class="v"><b>5 h 20</b> · 11 h</span></div><div class="bars"><i class="y" style="width:45%"></i><i class="a" style="width:79%"></i></div></div>
+          <div class="prj"><div class="rrow"><span class="l"><span class="logo lu">U</span>Universidad</span><span class="v"><b>4 h 30</b> · 4 h</span></div><div class="bars"><i class="y" style="width:37%"></i><i class="a" style="width:29%"></i></div></div>
+          <div class="prj"><div class="rrow"><span class="l"><span class="logo lp">P</span>Personal</span><span class="v"><b>2 h 20</b> · 2 h</span></div><div class="bars"><i class="y" style="width:17%"></i><i class="a" style="width:14%"></i></div></div>
+          <div class="prj"><div class="rrow"><span class="l" style="color:var(--text2)">Varios proyectos</span><span class="v"><b>4 h 10</b> · —</span></div><div class="bars"><i class="y" style="width:30%;opacity:.45"></i></div></div>
+
+          <div class="rh">La semana</div>
+          <div class="week" role="img" aria-label="Tiempo tuyo y de agentes por proyecto y día">
+            <span></span><span class="dh">L</span><span class="dh">M</span><span class="dh">X</span><span class="dh">J</span><span class="dh">V</span>
+            <span class="pn"><span class="logo lc">C</span>CutMax</span>
+            <span class="cell"><i class="a" style="left:5%;width:70%"></i><i class="y" style="left:10%;width:30%"></i></span>
+            <span class="cell"><i class="a" style="left:0;width:90%"></i><i class="y" style="left:40%;width:35%"></i></span>
+            <span class="cell"><i class="a" style="left:20%;width:40%"></i></span>
+            <span class="cell"><i class="a" style="left:10%;width:80%"></i><i class="y" style="left:15%;width:40%"></i></span>
+            <span class="cell"><i class="y" style="left:5%;width:25%"></i></span>
+            <span class="pn"><span class="logo lb">B</span>Budgy</span>
+            <span class="cell"><i class="a" style="left:30%;width:60%"></i><i class="y" style="left:60%;width:20%"></i></span>
+            <span class="cell"><i class="a" style="left:10%;width:50%"></i></span>
+            <span class="cell"><i class="a" style="left:0;width:85%"></i><i class="y" style="left:5%;width:25%"></i></span>
+            <span class="cell"><i class="a" style="left:40%;width:30%"></i></span>
+            <span class="cell"><i class="a" style="left:15%;width:60%"></i><i class="y" style="left:20%;width:40%"></i></span>
+            <span class="pn"><span class="logo lu">U</span>Universidad</span>
+            <span class="cell"></span>
+            <span class="cell"><i class="y" style="left:5%;width:25%"></i></span>
+            <span class="cell"><i class="a" style="left:45%;width:45%"></i><i class="y" style="left:50%;width:45%"></i></span>
+            <span class="cell"><i class="y" style="left:60%;width:20%"></i></span>
+            <span class="cell"></span>
+          </div>
+
+          <div class="rh" style="margin-top:20px">Comentario de la IA</div>
+          <p class="comment">CutMax avanzó sobre todo con agentes: 14 h de turnos frente a 6 h 40 de sesiones solo de CutMax. El miércoles hubo tres hilos a la vez y dos esperaron toda la tarde.</p>
+          <div class="chips">
+            <button class="chip" type="button">¿Qué agentes esperaron más y por qué?<span>›</span></button>
+            <button class="chip" type="button">¿Cuántos a la vez me funcionan mejor?<span>›</span></button>
+            <button class="chip" type="button">Compara con la semana pasada<span>›</span></button>
+          </div>
+          <p class="foot">Abren el panel de la IA. Para preguntar otra cosa, ⌘K.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="decide">
+    <div class="note"><h2>Qué se mide y qué no</h2></div>
+    <ul>
+      <li><b>Proyecto de cada hilo:</b> reglas fijas sobre el proyecto de T3: nombre, carpeta del workspace («t3-workspaces/budgy» → Budgy) o proyecto padre. Lo que no encaja queda «Sin proyecto»; corregirlo en Ajustes es opcional.</li>
+      <li><b>Agentes trabajando:</b> inicio y fin de cada turno de T3. Ya se guarda; hoy Deep Work no lo lee.</li>
+      <li><b>Terminó, sin abrir:</b> turno terminado o fallido después de tu última visita, sin completar ni posponer. Cancelados e interrumpidos no cuentan. Si ya mirabas el hilo al terminar, sale hasta que lo vuelvas a abrir.</li><li><b>Esperó tu respuesta:</b> del fin del turno a tu siguiente mensaje en ese hilo.</li>
+      <li><b>Tu tiempo:</b> el de tus sesiones. Un mensaje en T3 solo indica en qué proyecto hubo actividad; nunca se convierte en minutos.</li>
+      <li><b>Fuera:</b> emparejar hilos con tareas, planificar agentes y el foco semanal. No lanza agentes ni escribe en T3.</li>
+    </ul>
+  </section>
+</div>
+<script>
+(function(){
+  var root=document.documentElement, b=document.getElementById('theme');
+  function dark(){var t=root.getAttribute('data-theme');return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches}
+  function label(){b.textContent=dark()?'Cambiar a claro':'Cambiar a oscuro'}
+  b.addEventListener('click',function(){root.setAttribute('data-theme',dark()?'light':'dark');label()});
+  label();
+})();
+</script>
+</body>
+</html>

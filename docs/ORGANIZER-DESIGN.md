@@ -67,6 +67,35 @@ corta mantiene 24 px: el bloque mide al menos 24 px.
 | Estados | Saber si todo está al día | «Al día» en la barra con detalle por origen; error por elemento sin parar el resto; conflicto con «Quedarme con esta»; aviso con Deshacer; «No se puede deshacer: cambió en Todoist»; guardado a medias; IA no disponible; «Qué recibe la IA». |
 | ⌘K | Apuntar o buscar | Un campo que crea tareas o rutinas (detecta fecha, proyecto y duración), busca y pregunta a la IA. ⌥Espacio lo abre desde cualquier app. Es la única entrada para crear. |
 
+## Trabajo en paralelo con agentes de T3
+Decisión de Ángel del 16/11/2026, sin implementar. Maqueta:
+`docs/design-research/2026-11-16-trabajo-paralelo.html`. Automático: solo lectura de
+la base local de T3 (`~/.t3/userdata/statev2.sqlite`, como `T3WorkReader`), sin IA y
+sin escribir en T3.
+
+| Dato | De dónde sale |
+|---|---|
+| Proyecto del hilo | Reglas fijas, en orden, sobre el proyecto de T3 (`projection_projects`): 1) su nombre normalizado, o lo anterior a « · », coincide con un proyecto de Deep Work; 2) una carpeta de su `workspace_root` coincide («t3-workspaces/budgy» → Budgy; «CutMax/Marketing/…» → CutMax; «Desktop/Universidad/…» → Universidad); 3) lo anterior a « · » es otro proyecto de T3 ya resuelto («Budky · Vídeos» → Budky → Budgy). Sin coincidencia: «Sin proyecto». Ajustes › Proyectos permite corregirlo, pero no hace falta. |
+| Agente trabajando | Turno de T3 con `status` «running» (`provider_turns`). Tiene prioridad sobre cualquier otro estado del hilo. |
+| Terminó, sin abrir | Último turno «completed» o «failed» (este se muestra «Falló, sin abrir») con `completed_at` posterior a `lastVisitedAt`, sin `settledAt` ni pospuesto (`snoozedUntil` futuro). Los cancelados o interrumpidos no cuentan: los corta Ángel. Desaparece al abrir el hilo o escribir en él. Límite: si Ángel ya estaba mirando el hilo cuando terminó, aparece hasta que vuelva a abrirlo. No afirma que haga falta revisar: solo que hay un resultado que no ha visto. |
+| Horas de agentes | Suma de turnos (`started_at`–`completed_at`) por proyecto; pueden solaparse y nunca se suman a «tu tiempo». |
+| Esperó por ti | Desde el fin de un turno hasta el siguiente mensaje de Ángel en ese hilo (`projection_thread_messages`, rol user). Es historia verificable; un hilo que no se volvió a contestar no cuenta como espera. No se usa `lastVisitedAt`, que solo guarda la última visita. |
+| Tu tiempo | Solo las sesiones de Deep Work. Una sesión cuenta para el proyecto de su tarea salvo que, durante ella, Ángel escribiera en hilos de T3 de otro proyecto: entonces va a «Varios proyectos». Los agentes trabajando solos no cuentan como actividad de Ángel. Un mensaje no se convierte en minutos (regla de [T3-DAILY-SUMMARY.md](T3-DAILY-SUMMARY.md)). |
+
+- **Columna:** grupo «En marcha» sobre «Hoy»: la sesión (borde de acento) y los hilos
+  que trabajan o terminaron sin abrir, con su título de T3 y estado en texto; «Terminó, sin
+  abrir» con fondo de aviso y «Abrir en T3». Se excluyen subagentes, hilos borrados y archivados.
+- **Notch:** solo añade «N sin abrir»; ni hilos ni subtareas.
+- **Calendario Día:** carril de agentes junto al de Ángel: cada hilo es una franja
+  rayada con relleno (real) y lo esperado por Ángel, en tono de aviso. Varios hilos a la
+  vez comparten columnas. «Planificar mi día» no planifica agentes.
+- **Repaso:** dos cifras, «tu tiempo» y «agentes trabajando»; aviso «Esperaron tu
+  respuesta»; por proyecto, barra sólida (tú) y rayada (agentes) y la fila «Varios
+  proyectos»; franja semanal por proyecto y día. El campo «Pregunta al historial» se
+  sustituye por tres preguntas sugeridas que abren el panel de la IA; las libres, en ⌘K.
+- **Fuera:** emparejar hilos con tareas de Todoist o Notion (sin IA no es fiable),
+  planificar qué lanzar a un agente y el foco semanal.
+
 ## Rechazado
 Toggl (cifra gigante), Akiflow y Amie como calendario, Notion Calendar, paneles de
 gráficos tipo ActivityWatch, Toggl, Rize o Dayflow, resúmenes estáticos de Sunsama,
