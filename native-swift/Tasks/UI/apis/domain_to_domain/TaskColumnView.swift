@@ -375,10 +375,10 @@ public final class TaskColumnView: NSView {
         if emptyHint != nil { onConnect?() } else { select(.inbox) }
     }
 
-    /// «En marcha» over Hoy's groups: the task of the session in progress and the T3 threads where an agent works or
-    /// finished unseen. Shown only on Hoy and only while there is one of them.
+    /// «En marcha» over Ahora's groups: the task of the session in progress and the T3 threads where an agent works or
+    /// finished unseen. Shown only on Ahora and only while there is one of them.
     private func renderRunning() {
-        guard tab == .today, emptyHint == nil, context.sections[.today] == nil else { return }
+        guard tab == .now, emptyHint == nil, context.sections[.now] == nil else { return }
         let agents = shownAgents
         var active: TaskItem?
         if let id = context.activeID {
@@ -394,7 +394,7 @@ public final class TaskColumnView: NSView {
     }
     /// The threads of «En marcha» under the project filter (none with a filter: a thread's project must be in it).
     var shownAgents: [TaskAgentRow] {
-        guard tab == .today, emptyHint == nil, context.sections[.today] == nil else { return [] }
+        guard tab == .now, emptyHint == nil, context.sections[.now] == nil else { return [] }
         return context.agents.filter { projects.filter.isEmpty || $0.project.map { projects.filter.contains($0.name) } == true }
     }
     private func renderAgents() {

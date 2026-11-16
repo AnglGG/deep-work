@@ -40,7 +40,7 @@ func agentChecks(_ root: URL, _ checks: Checks) throws {
     column.projects = TaskProjects()
     column.select(.tomorrow)
     try checks.check("«En marcha» lives in Hoy only", column.agentRows.isEmpty && column.listing.sections.first?.title != "En marcha")
-    column.select(.today)
+    column.select(.now)
     column.update(items: dayItems(), today: today, context: TaskColumnContext())
     try checks.check("Without a task in progress or threads there is no «En marcha»",
                      column.listing.sections.first?.title != "En marcha" && column.agentRows.isEmpty)
