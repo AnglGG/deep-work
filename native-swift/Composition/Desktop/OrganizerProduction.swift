@@ -53,6 +53,7 @@ import DeepWorkMCP
             case let .notion(workspace): try credentials.setNotionToken(token, workspace: workspace)
             }
         }
+        services.planFolder = home.appendingPathComponent("Developer/t3-workspaces/organizador/omb", isDirectory: true)
         self.services = services
         self.usage = usage
         usage.onOpen { [weak self] log in
