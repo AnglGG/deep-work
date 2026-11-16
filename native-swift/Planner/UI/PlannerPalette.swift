@@ -52,9 +52,8 @@ struct PlannerPalette {
     var distractionFill: NSColor { Theme.warnBackground }
     var warnLine: NSColor { Theme.warnLine }
     var now: NSColor { Theme.now }
-    /// A T3 thread on the agents lane: grey outline and stripes (`--agent`), never filled like Ángel's own time.
+    /// The agents' time in the review: grey outline and stripes (`--agent`), never filled like Ángel's own time.
     var agent: NSColor { Theme.muted }
-    var agentStripe: NSColor { Theme.lineStrong }
     /// Neutral project bars of the review panel.
     var bar: NSColor { Theme.color(0x18181A, 0xEDEDEA, alpha: 0.6) }
     var riskBackground: NSColor { Theme.warnBackground }

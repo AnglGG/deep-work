@@ -46,22 +46,41 @@ enum OrganizerAgents {
         return now.timeIntervalSince(last.start) < staleRunning
     }
 
+    /// Ángel is away (asleep, out) after this long without writing in any T3 thread.
+    static let away: TimeInterval = 3 * 3600
+
+    /// Each stretch of `away` or more between two of Ángel's messages, in any thread.
+    static func silences(_ threads: [T3AgentThread]) -> [DateInterval] {
+        let all = threads.flatMap(\.mine).sorted()
+        return zip(all, all.dropFirst()).compactMap { $1.timeIntervalSince($0) >= away ? DateInterval(start: $0, end: $1) : nil }
+    }
+
     /// From the end of a completed or failed turn to Ángel's next message in the thread, when no other turn started in
-    /// between. A thread he never answered has no wait.
-    static func waits(_ thread: T3AgentThread) -> [DateInterval] {
-        thread.turns.compactMap { turn in
+    /// between, without the `silences` (an agent that ended at 2:00, answered at 8:30 after a night with no messages,
+    /// did not wait for him). A thread he never answered has no wait.
+    static func waits(_ thread: T3AgentThread, silences: [DateInterval] = []) -> [DateInterval] {
+        thread.turns.flatMap { turn -> [DateInterval] in
             guard ["completed", "failed"].contains(turn.status), let end = turn.end,
                   let reply = thread.mine.first(where: { $0 > end }),
-                  !thread.turns.contains(where: { $0.start > end && $0.start < reply }) else { return nil }
-            return DateInterval(start: end, end: reply)
+                  !thread.turns.contains(where: { $0.start > end && $0.start < reply }) else { return [] }
+            var parts = [DateInterval(start: end, end: reply)]
+            for silence in silences {
+                parts = parts.flatMap { part -> [DateInterval] in
+                    guard silence.start < part.end, silence.end > part.start else { return [part] }
+                    return [DateInterval(start: part.start, end: max(part.start, silence.start)),
+                            DateInterval(start: min(part.end, silence.end), end: part.end)].filter { $0.duration > 0 }
+                }
+            }
+            return parts
         }
     }
 
     /// «Agente trabajando» first (a running turn wins), then «Terminó / Falló, sin abrir»: the last turn ended after
     /// Ángel last opened the thread, which is neither settled nor snoozed and he has not written in since. Cancelled and
-    /// interrupted turns are his own doing and never count.
+    /// interrupted turns are his own doing and never count. Only threads Ángel wrote in: one an agent launched for itself
+    /// is part of the thread that launched it, which already shows its own state.
     static func state(_ thread: T3AgentThread, now: Date) -> (state: TaskAgentRow.State, since: Date)? {
-        guard !thread.archived, let last = thread.turns.last else { return nil }
+        guard thread.owned, !thread.archived, let last = thread.turns.last else { return nil }
         if working(thread, now: now) { return (.working, last.start) }
         guard ["completed", "failed"].contains(last.status), let end = last.end, now.timeIntervalSince(end) < unopenedWindow,
               thread.visited.map({ end > $0 }) ?? true, thread.settled == nil, !(thread.snoozed.map { $0 > now } ?? false),
@@ -74,8 +93,7 @@ enum OrganizerAgents {
     }
 }
 
-/// The organizer's last T3 read and what it shows from it: «En marcha», the notch count, the day's agents lane and the
-/// review's agent figures.
+/// The organizer's last T3 read and what it shows from it: «En marcha», the notch count and the review's agent figures.
 extension DesktopOrganizer {
     /// T3 project of each thread resolved to a Deep Work project (nil: «Sin proyecto»).
     func agentProject(_ thread: T3AgentThread) -> String? {
@@ -109,16 +127,6 @@ extension DesktopOrganizer {
         }
     }
 
-    /// The day view's agents lane: every thread with turns in the range, as a record.
-    func plannerAgents(_ range: DateInterval, now: Date) -> [PlannerAgent] {
-        agents.threads.compactMap { thread in
-            let turns = OrganizerAgents.spans(thread, now: now).filter { $0.intersects(range) }
-            guard !turns.isEmpty else { return nil }
-            let waits = OrganizerAgents.waits(thread).filter { $0.intersects(range) }
-            return PlannerAgent(id: thread.id, title: thread.title, project: agentProject(thread), turns: turns, waits: waits)
-        }
-    }
-
     /// The review's «tu tiempo» against «agentes trabajando», the wait and «Varios proyectos», added to `figures`.
     /// A session counts for its task's project unless, during it, Ángel wrote in T3 threads of another project: then it
     /// goes to «Varios proyectos». Agents alone change nothing and a message never becomes minutes.
@@ -142,10 +150,11 @@ extension DesktopOrganizer {
             spansOfYou[name, default: []].append(interval)
         }
         var agentMinutes: [String: Int] = [:], agentSpans: [String: [DateInterval]] = [:], waits: [DateInterval] = []
+        let silences = OrganizerAgents.silences(agents.threads)
         for thread in agents.threads {
             let spans = OrganizerAgents.spans(thread, now: now)
             let minutes = OrganizerAgents.minutes(spans, in: range)
-            waits += OrganizerAgents.waits(thread).compactMap { $0.intersection(with: range) }
+            waits += OrganizerAgents.waits(thread, silences: silences).compactMap { $0.intersection(with: range) }
             guard minutes > 0 else { continue }
             let name = agentProject(thread) ?? "Sin proyecto"
             agentMinutes[name, default: 0] += minutes

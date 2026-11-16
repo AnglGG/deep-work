@@ -196,9 +196,9 @@ debe salir solo de lo que T3 ya guarda, sin que él apunte nada ni una IA que
 adivine. Diseño en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md#trabajo-en-paralelo-con-agentes-de-t3)
 y maqueta en `docs/design-research/2026-11-16-trabajo-paralelo.html`.
 - Columna: grupo «En marcha» con la sesión y los hilos de T3 activos («Agente
-  trabajando», «Terminó, sin abrir»). El notch añade «N sin abrir».
-- Calendario Día: carril de agentes con lo que pasó (registro, no plan) y lo que esperó
-  por Ángel.
+  trabajando», «Terminó, sin abrir»), solo los hilos donde Ángel ha escrito; los que
+  lanza un agente no salen. El notch añade «N sin abrir» con la misma regla.
+- Calendario Día: sin carril de agentes (retirado el 16/11/2026: no se entendía).
 - Repaso: «tu tiempo» y «agentes trabajando» por separado, «Varios proyectos»,
   «Esperaron tu respuesta», franja semanal y preguntas sugeridas en lugar del campo.
 - Fuera: emparejar hilos con tareas, planificar qué lanzar a un agente y el foco

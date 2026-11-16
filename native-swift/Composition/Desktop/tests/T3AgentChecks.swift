@@ -2,7 +2,7 @@ import Foundation
 @testable import DesktopComposition
 import TasksUI
 
-/// T3's real tables with turns, visits and messages: what «En marcha», the notch, the agents lane and the review read.
+/// T3's real tables with turns, visits and messages: what «En marcha», the notch and the review read.
 func t3AgentChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let database = root.appendingPathComponent("statev2.sqlite")
@@ -34,6 +34,11 @@ func t3AgentChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
         thread("old", "p-budgy", "Sin turnos en rango"),
         thread("talk", "p-budky", "Solo mensajes"),
         thread("eve", "p-budgy", "Espera desde el domingo"),
+        thread("launched", "p-budgy", "Traspaso lanzado por un agente", "{\"lineage\":{\"rootThreadId\":\"mcp:launch:x\"}}"),
+        turn("launched", "completed", "2026-11-10T09:30:00.000Z", "2026-11-10T10:00:00.000Z"),
+        message("m8", "launched", "2026-11-10T09:29:00.000Z", by: "agent"),
+        // Ángel wrote in «seen» long before the range: it is his, though no message of his is read.
+        message("m7", "seen", "2026-11-01T09:00:00.000Z"),
         turn("eve", "completed", "2026-11-09T20:00:00.000Z", "2026-11-09T21:00:00.000Z"),
         message("m5", "talk", "2026-11-10T10:30:00.000Z"),
         message("m6", "eve", "2026-11-10T08:00:00.000Z"),
@@ -63,7 +68,10 @@ func t3AgentChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     }
     let byID = Dictionary(uniqueKeysWithValues: read.threads.map { ($0.id, $0) })
     try check("T3 agents: live threads with turns in range only (no subagents, deleted or out of range)",
-              Set(byID.keys) == ["work", "done", "seen", "talk", "eve"])
+              Set(byID.keys) == ["work", "done", "seen", "talk", "eve", "launched"])
+    try check("T3 agents: a thread is Ángel's when he wrote in it once, ever; one with only an agent's messages is not",
+              byID["launched"]?.owned == false && byID["launched"]?.mine.isEmpty == true
+              && byID["seen"]?.owned == true && byID["seen"]?.mine.isEmpty == true && byID["done"]?.owned == true)
     try check("T3 agents: a thread where Ángel only wrote (no turn) is read, for «Varios proyectos»",
               byID["talk"]?.turns.isEmpty == true && byID["talk"]?.mine == [at("2026-11-10T10:30:00Z")])
     try check("T3 agents: a wait that began before the range is rebuilt and clipped to it",
@@ -91,6 +99,10 @@ func t3AgentChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try check("Agent state: settled, snoozed, archived or answered threads are not «sin abrir»",
               [settled, snoozed, archived, answered].allSatisfy { OrganizerAgents.state($0, now: now) == nil })
     try check("Agent state: «sin abrir» only for the last day", OrganizerAgents.state(byID["done"]!, now: now.addingTimeInterval(25 * 3600)) == nil)
+    var working = byID["launched"]!; working.turns.append(.init(start: at("2026-11-10T11:50:00Z"), end: nil, status: "running"))
+    try check("Agent state: a thread an agent launched is neither «Terminó, sin abrir» nor «Agente trabajando»",
+              OrganizerAgents.state(byID["launched"]!, now: now) == nil && OrganizerAgents.state(working, now: now) == nil
+              && OrganizerAgents.waits(byID["launched"]!).isEmpty)
     var cancelled = byID["done"]!; cancelled.turns.append(.init(start: at("2026-11-10T10:10:00Z"), end: at("2026-11-10T10:12:00Z"), status: "interrupted"))
     try check("Agent state: a cancelled or interrupted last turn never counts", OrganizerAgents.state(cancelled, now: now) == nil)
     try check("Agent state: a running turn older than 12 h is an orphan, not work",
@@ -107,6 +119,20 @@ func t3AgentChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try check("Agent waits: a turn started in between (another prompt) cuts it; unanswered threads wait for nothing",
               OrganizerAgents.waits(between) == [DateInterval(start: at("2026-11-10T08:55:00Z"), end: at("2026-11-10T09:05:00Z"))]
               && OrganizerAgents.waits(byID["done"]!).isEmpty)
+
+    // Nights: the wait does not count while Ángel wrote nowhere for 3 h or more.
+    var night = byID["work"]!
+    night.turns = [.init(start: at("2026-11-10T01:00:00Z"), end: at("2026-11-10T02:00:00Z"), status: "completed")]
+    night.mine = [at("2026-11-10T00:50:00Z"), at("2026-11-10T08:30:00Z")]
+    var elsewhere = byID["talk"]!; elsewhere.mine = [at("2026-11-10T01:30:00Z"), at("2026-11-10T08:00:00Z"), at("2026-11-10T08:10:00Z")]
+    let silences = OrganizerAgents.silences([night, elsewhere])
+    try check("Agent waits: Ángel's silences of 3 h or more, across threads",
+              silences == [DateInterval(start: at("2026-11-10T01:30:00Z"), end: at("2026-11-10T08:00:00Z"))])
+    try check("Agent waits: a night with no messages is cut out; the minutes he was around still count",
+              OrganizerAgents.waits(night, silences: silences) == [DateInterval(start: at("2026-11-10T08:00:00Z"), end: at("2026-11-10T08:30:00Z"))]
+              && OrganizerAgents.waits(byID["work"]!, silences: silences) == OrganizerAgents.waits(byID["work"]!))
+    try check("Agent waits: a 2 h pause is not a silence", OrganizerAgents.silences([answered]).isEmpty
+              && OrganizerAgents.silences([{ var t = night; t.mine = [at("2026-11-10T01:00:00Z"), at("2026-11-10T03:00:00Z")]; return t }()]).isEmpty)
 
     // Projects by fixed rules: title, folder, then the T3 project before « · ».
     let names = ["Budgy", "CutMax", "Deep Work", "Servidor HP"]

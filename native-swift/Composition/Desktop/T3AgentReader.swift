@@ -23,6 +23,9 @@ struct T3AgentThread: Equatable, Sendable {
     var turns: [Turn] = []
     /// When Ángel wrote in it (his own messages, never an agent's), oldest first.
     var mine: [Date] = []
+    /// Ángel wrote in it at least once, ever. A thread an agent launched (a handoff, `delegate_task`, a scheduled task)
+    /// whose messages are all the agent's is not his: it never shows as «En marcha», in the notch or on the lane.
+    var owned = true
 }
 
 /// What T3 says about agents in a range, plus every live T3 project (title → folder) for the project rules.
@@ -61,7 +64,9 @@ struct T3AgentReader: Sendable {
           WHERE role = 'user' AND COALESCE(json_extract(payload_json, '$.createdBy'), 'user') = 'user' AND created_at >= '\(back)'
         ),
         live AS (
-          SELECT t.thread_id, t.title, t.archived_at, t.payload_json, COALESCE(p.title, '') AS project, COALESCE(p.workspace_root, '') AS root
+          SELECT t.thread_id, t.title, t.archived_at, t.payload_json, COALESCE(p.title, '') AS project, COALESCE(p.workspace_root, '') AS root,
+                 EXISTS (SELECT 1 FROM orchestration_v2_projection_messages m WHERE m.thread_id = t.thread_id AND m.role = 'user'
+                         AND COALESCE(json_extract(m.payload_json, '$.createdBy'), 'user') = 'user') AS owned
           FROM orchestration_v2_projection_threads t
           LEFT JOIN projection_projects p ON p.project_id = t.project_id
           WHERE t.deleted_at IS NULL
@@ -70,18 +75,18 @@ struct T3AgentReader: Sendable {
                  OR t.thread_id IN (SELECT thread_id FROM mine WHERE created_at >= '\(from)' AND created_at < '\(until)'))
         )
         SELECT 'project' AS kind, NULL AS thread, title, workspace_root AS root, NULL AS project, NULL AS archived,
-               NULL AS visited, NULL AS settled, NULL AS snoozed, NULL AS status, NULL AS s, NULL AS e
+               NULL AS visited, NULL AS settled, NULL AS snoozed, NULL AS status, NULL AS s, NULL AS e, NULL AS owned
         FROM projection_projects WHERE deleted_at IS NULL
         UNION ALL
         SELECT 'thread', thread_id, title, root, project, archived_at,
                json_extract(payload_json, '$.lastVisitedAt'), json_extract(payload_json, '$.settledAt'),
-               json_extract(payload_json, '$.snoozedUntil'), NULL, NULL, NULL
+               json_extract(payload_json, '$.snoozedUntil'), NULL, NULL, NULL, owned
         FROM live
         UNION ALL
-        SELECT 'turn', thread, NULL, NULL, NULL, NULL, NULL, NULL, NULL, status, s, e
+        SELECT 'turn', thread, NULL, NULL, NULL, NULL, NULL, NULL, NULL, status, s, e, NULL
         FROM turns WHERE thread IN (SELECT thread_id FROM live)
         UNION ALL
-        SELECT 'user', thread_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, created_at, NULL
+        SELECT 'user', thread_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, created_at, NULL, NULL
         FROM mine WHERE thread_id IN (SELECT thread_id FROM live);
         """
     }
@@ -97,7 +102,7 @@ struct T3AgentReader: Sendable {
             order.append(id)
             threads[id] = T3AgentThread(id: id, title: row["title"] as? String ?? "", project: row["project"] as? String ?? "",
                 root: row["root"] as? String ?? "", archived: row["archived"] is String, visited: date("visited", row),
-                settled: date("settled", row), snoozed: date("snoozed", row))
+                settled: date("settled", row), snoozed: date("snoozed", row), owned: (row["owned"] as? NSNumber)?.boolValue ?? true)
         }
         for row in rows {
             guard let id = row["thread"] as? String, threads[id] != nil else { continue }

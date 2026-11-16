@@ -376,7 +376,6 @@ struct OrganizerState: Codable, Equatable {
         planner.deadlines = deadlineMarks(range)
         // The planner draws it only in columns wide enough (the day view, 3 days in a wide window).
         if mode != .week { planner.activity = OrganizerPlan.activity(reading, range: range, calendar: calendar) }
-        if mode == .day { planner.agents = plannerAgents(range, now: now) }
         if mode == .week {
             let month = calendar.dateInterval(of: .month, for: anchor) ?? range
             let monthReading = read(month)

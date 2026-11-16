@@ -109,26 +109,6 @@ public struct PlannerItem: Equatable {
     }
 }
 
-/// A T3 thread on the day's agents lane: what happened (its turns) and how long it waited for Ángel's reply. A record
-/// read from T3, never a plan.
-public struct PlannerAgent: Equatable {
-    public var id: String
-    public var title: String
-    /// Deep Work project («Budgy»); nil: «Sin proyecto».
-    public var project: String?
-    /// Each agent turn (a running one ends now).
-    public var turns: [DateInterval]
-    /// From the end of a turn to Ángel's next message in the thread.
-    public var waits: [DateInterval]
-    public init(id: String, title: String, project: String? = nil, turns: [DateInterval], waits: [DateInterval] = []) {
-        self.id = id; self.title = title; self.project = project; self.turns = turns; self.waits = waits
-    }
-    public var start: Date { (turns.map(\.start) + waits.map(\.start)).min() ?? .distantPast }
-    public var end: Date { (turns.map(\.end) + waits.map(\.end)).max() ?? .distantPast }
-    public var minutes: Int { Int((turns.reduce(0) { $0 + $1.duration } / 60).rounded()) }
-    public var waitedMinutes: Int { Int((waits.reduce(0) { $0 + $1.duration } / 60).rounded()) }
-}
-
 /// Tasks that are due and have no free slot left today.
 public struct PlannerRisk: Equatable {
     public var tasks: [String]
@@ -216,8 +196,6 @@ public struct PlannerState: Equatable {
     public var dayLoads: [Date: Int] = [:]
     /// What was really used, app by app: the day view draws it as a strip beside the blocks.
     public var activity: [PlannerActivity] = []
-    /// T3 threads with agent turns: the day view draws them in a lane beside Ángel's blocks.
-    public var agents: [PlannerAgent] = []
     /// «Hoy» instead of «Hoy · sáb 8» (the narrow calendar of «Cerrar el día»).
     public var shortDayTitles = false
     /// Deadlines (entregas) of the visible days: a mark at their hour, never a block.
