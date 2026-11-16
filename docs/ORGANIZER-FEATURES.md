@@ -59,6 +59,16 @@ registrar → revisar lo previsto frente a lo real**.
   Organizar mañana, que Ángel confirma tarea a tarea (ref. Sunsama, Open Sunsama).
 - Replanificar el resto del día con un clic y aviso de tareas en riesgo: vencen y no
   tienen hueco (ref. Morgen).
+- Desvío del plan sin pedirlo (16/11/2026): si un bloque propio lleva 40 min sin
+  empezar, una sesión se alarga 15 min o más sobre el bloque siguiente o una reunión
+  cae sobre un bloque, la barra muestra un aviso discreto («Vas 45 min tarde ·
+  Reajustar»), nunca durante una sesión profunda (espera a que termine) y solo de
+  8:00 a 20:00. «Reajustar» abre «Planificar mi día» con el resto del día ya movido:
+  los bloques propios sin empezar avanzan en orden y con su duración, y lo que no
+  cabe sale como «pasa a mañana» sin marcar. Solo cambia la hora de bloques de Deep
+  Work sin invitados; no toca eventos ajenos. Guardar ofrece «Día reajustado ·
+  Deshacer»; guardar o descartar silencia esos motivos hasta que haya uno nuevo.
+  «Planificar mi día» a mano también recoloca así los bloques que se quedaron atrás.
 - La IA divide tareas largas en sesiones, deja descansos y coloca lo profundo en las
   horas en que Ángel rinde más según lo real, sin plantillas de semana (ref. Morgen,
   que lo hace con Frames).

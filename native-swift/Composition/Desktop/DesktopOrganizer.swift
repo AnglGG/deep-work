@@ -67,6 +67,11 @@ struct OrganizerState: Codable, Equatable {
     var dayReviewOpen = false
     /// Deadlines whose free time no longer covers them, as last assessed (their marks take the warning colour).
     var deadlineRisk: Set<String> = []
+    /// Why today drifts from its plan now (`DayPlan.drift`), the reasons already answered (saved or discarded, until
+    /// the app restarts) and the ones «Reajustar» opened the plan for.
+    var driftReasons: [DayPlan.Reason] = []
+    var driftSilenced: Set<String> = []
+    var driftOpened: Set<String> = []
     var anchor: Date
     var state = OrganizerState()
     /// Projects and their lists (`organizer.json`); written back by Ajustes to `projectsFile` (nil: memory only).
@@ -369,6 +374,7 @@ struct OrganizerState: Codable, Equatable {
                                   items: OrganizerPlan.items(monthReading, now: now), range: month, now: now, strip: false))
         }
         let today = todayItems(now, planned: planned)
+        updateDrift(today, now: now)
         let capacity = OrganizerCapacity(items: today, tasks: workTasks, now: now, calendar: calendar, blockTasks: state.blockTasks)
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
         if dayReviewOpen, mode != .week { planner.dayReview = dayReview(now, capacity: capacity) }
@@ -463,14 +469,16 @@ struct OrganizerState: Codable, Equatable {
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
         screen.setStatus(lines)
-        screen.barNotice = Self.notice(lines, google: googleNotice,
+        screen.barNotice = Self.notice(lines, google: googleNotice, drift: driftNotice,
                                        syncing: calendarQuery.status == "loading" || calendarQuery.syncing)
     }
 
-    /// One pill at a time: Google's reconnection first, then sync errors («Notion: 1 error», «2 errores»), then the
-    /// calendar being read from Google («Sincronizando calendario…», while saved events are shown or on first launch).
-    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?, syncing: Bool = false) -> OrganizerNotice? {
+    /// One pill at a time: Google's reconnection first, then the day drifting from its plan, then sync errors
+    /// («Notion: 1 error», «2 errores»), then the calendar being read from Google («Sincronizando calendario…», while
+    /// saved events are shown or on first launch).
+    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?, drift: OrganizerNotice? = nil, syncing: Bool = false) -> OrganizerNotice? {
         if let google { return google }
+        if let drift { return drift }
         let failed = lines.filter { $0.tone == .error }
         guard !failed.isEmpty else { return syncing ? .syncing : nil }
         let count = failed.count, word = count == 1 ? "1 error" : "\(count) errores"

@@ -30,7 +30,8 @@ el notch lleva el temporizador y pestañas Bloque/Música/Tareas/Ritmo (`Organiz
 sobre `vendor/mediaremote-adapter`, compilado por native_app_build en Resources). Claro u oscuro según la apariencia del shell (sigue al
 sistema; el botón de tema la fija y `OrganizerTheme` reproduce `ThemeTransition` de
 MotionSystem); colores solo de los tokens `Theme`. Ledger, motor e historial siguen.
-OrganizerTasks/Plan/AI/Capture/CloseDay/MCP/SettingsView/Theme son sus partes.
+OrganizerTasks/Plan/AI/Capture/CloseDay/Drift/MCP/SettingsView/Theme son sus partes
+(Drift: aviso «Reajustar» de la barra con `DayPlan.drift`).
 Servicios reales solo en `OrganizerProduction` (desde DesktopProduction):
 llavero vía TaskCredentials, `~/.config/deep-work/organizer.json`
 (OrganizerConfiguration; si falta, Notion apagado; ambos leídos en una cola de fondo

@@ -33,11 +33,14 @@ public struct AssistantBlock: Equatable, Sendable {
     public var realMinutes: Int, iphoneMinutes: Int
     /// What is already noted in the block: the ids under «Tareas hechas» and the lines under «Trabajo hecho».
     public var doneTaskIDs: [String], work: [String]
+    /// From the start of its first session to the end of its last (now while one runs); nil when none started.
+    public var session: DateInterval?
     public init(id: String, taskID: String?, title: String, start: Date, end: Date, deep: Bool, own: Bool,
-                realMinutes: Int = 0, iphoneMinutes: Int = 0, doneTaskIDs: [String] = [], work: [String] = []) {
+                realMinutes: Int = 0, iphoneMinutes: Int = 0, doneTaskIDs: [String] = [], work: [String] = [],
+                session: DateInterval? = nil) {
         self.id = id; self.taskID = taskID; self.title = title; self.start = start; self.end = end
         self.deep = deep; self.own = own; self.realMinutes = realMinutes; self.iphoneMinutes = iphoneMinutes
-        self.doneTaskIDs = doneTaskIDs; self.work = work
+        self.doneTaskIDs = doneTaskIDs; self.work = work; self.session = session
     }
 }
 
@@ -205,6 +208,9 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     private(set) var now: Date = .distantPast
     /// The input's time zone (not sent): the prompt states `now` in it.
     private(set) var timeZone: TimeZone = .current
+    /// Sessions of the planned day's blocks by block id (not sent): a started block stays where it is, and a session
+    /// that runs past its block pushes what comes after it.
+    private(set) var sessions: [String: DateInterval] = [:]
 
     /// `period` is the span a history question asks about; other flows ignore it.
     public init(flow: AssistantFlow, input: AssistantInput, period: DateInterval? = nil) {
@@ -223,6 +229,7 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
             routines = build.slots(input.routines, in: range)
             deepRealByHour = input.deepRealByHour
             coverage = [range]
+            sessions = Dictionary(input.blocks.compactMap { block in block.session.map { (block.id, $0) } }, uniquingKeysWith: { first, _ in first })
         case .closeDay:
             let range = build.workdayRange(offset: 0)
             day = build.workday

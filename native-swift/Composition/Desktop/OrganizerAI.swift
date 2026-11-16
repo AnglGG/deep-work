@@ -37,7 +37,9 @@ extension DesktopOrganizer {
         composer.proposals.onUndo = { [weak self] in self?.undoProposal() }
         composer.proposals.onDiscard = { [weak self] in
             guard let self, let context = aiContext ?? composer.context, let places = aiPlaces else { return }
-            composer.proposals.show(nil, context: context, places: places); closeDayAnswered(); render()
+            composer.proposals.show(nil, context: context, places: places); closeDayAnswered()
+            if composer.flow == .replan { answerDrift(saved: false) }
+            render()
         }
         screen.aiPanel.addSubview(composer)
         // The bar's Claude button and ⌘J open and close the panel.
@@ -184,17 +186,13 @@ extension DesktopOrganizer {
         proposalVersions = Dictionary(reading.events.map { ($0.eventID, $0.fingerprint) }, uniquingKeysWith: { a, _ in a })
         let items = OrganizerPlan.items(reading, now: now)
         var input = AssistantInput(now: now, timeZone: calendar.timeZone)
-        input.tasks = tasks.items.map { item in
-            AssistantTask(id: item.id, title: item.title, project: item.project, source: OrganizerText.source(item),
-                day: item.due?.date, estimateMinutes: item.estimateMinutes, time: item.due?.time, done: item.completed, postponedCount: item.postponedCount,
-                completedAt: item.completedAt.flatMap(OriginTime.instant))
-        }
+        input.tasks = assistantTasks()
         let notes = Dictionary(reading.events.map { ($0.eventID, $0.notes) }, uniquingKeysWith: { a, _ in a })
         input.blocks = items.filter { $0.kind == .block }.map {
             let written = notes[$0.id] ?? ""
             return AssistantBlock(id: $0.id, taskID: $0.taskID, title: $0.title, start: $0.start, end: $0.end, deep: $0.depth == .deep,
                 own: $0.editable, realMinutes: $0.realMinutes, iphoneMinutes: $0.iPhoneMinutes,
-                doneTaskIDs: Self.doneTasks(written).map(\.id), work: Self.work(written))
+                doneTaskIDs: Self.doneTasks(written).map(\.id), work: Self.work(written), session: $0.session)
         }
         input.events = items.filter { $0.kind == .event }.map { AssistantSlot(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
         input.routines = items.filter { $0.kind == .routine }.map { AssistantSlot(id: $0.id, title: $0.title, start: $0.start, end: $0.end) }
@@ -217,6 +215,14 @@ extension DesktopOrganizer {
             return period(items, reading: reading, range: DateInterval(start: start, end: end), now: now)
         }
         return input
+    }
+
+    func assistantTasks() -> [AssistantTask] {
+        tasks.items.map { item in
+            AssistantTask(id: item.id, title: item.title, project: item.project, source: OrganizerText.source(item),
+                day: item.due?.date, estimateMinutes: item.estimateMinutes, time: item.due?.time, done: item.completed, postponedCount: item.postponedCount,
+                completedAt: item.completedAt.flatMap(OriginTime.instant))
+        }
     }
 
     /// Real deep minutes by hour of day over the recent sessions (where Ángel works best): only their worked segments,
@@ -372,6 +378,7 @@ extension DesktopOrganizer {
         proposalUndo = steps
         composer.proposals.saving = .saved(results)
         closeDayAnswered()
+        if composer.flow == .replan { answerDrift(saved: !steps.isEmpty) }
         render()
     }
 

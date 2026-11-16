@@ -55,6 +55,9 @@ public struct ProposalRejection: Error, Equatable, Sendable {
 public struct Proposal: Equatable, Sendable {
     public let items: [ProposalItem]
     public let rejected: [ProposalRejection]
+    /// Items offered without a tick (Ángel ticks them if he wants them), such as a block that no longer fits today
+    /// going to tomorrow.
+    public var unchecked: Set<String> = []
 
     /// « · 1 de 2» when this proposal creates several blocks for the same task (the list and the calendar name them
     /// alike); empty otherwise.
@@ -82,7 +85,7 @@ public struct Proposal: Equatable, Sendable {
         var rejected: [ProposalRejection] = []
         _ = ProposalParser.rejectingOverlaps(changed, context: context, dates: ISO8601DateFormatter(), rejected: &rejected)
         if let first = rejected.first { return .failure(first) }
-        return .success(Proposal(items: changed, rejected: self.rejected))
+        return .success(Proposal(items: changed, rejected: self.rejected, unchecked: unchecked))
     }
 
     /// Checked items whose requirements are unchecked (directly or through another item), with «depende de …».
