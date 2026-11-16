@@ -11,6 +11,7 @@ Task.detached {
     do {
         try argumentChecks(checks)
         try await runnerChecks(root, checks)
+        try await lookupRunnerChecks(root, checks)
         try await systemProcessChecks(root, checks)
     } catch { failure = String(describing: error) }
     done.signal()

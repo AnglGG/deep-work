@@ -26,6 +26,9 @@ public struct MCPTokenStore: Sendable {
         return token
     }
 
+    /// A fresh token kept only in memory (the assistant's private server); never written to disk.
+    public static func ephemeral() throws -> String { try generate() }
+
     static func generate() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 32)
         let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)

@@ -42,7 +42,14 @@ public final class MCPServer: @unchecked Sendable {
                 propose: @escaping @Sendable (MCPProposal) async throws -> Void) {
         self.configuration = configuration
         self.token = token
-        rpc = MCPProtocol(handlers: MCPHandlers(readDay: readDay, propose: propose, timeZone: configuration.timeZone, now: { Date() }))
+        rpc = MCPProtocol(handlers: MCPHandlers(tools: .planner(readDay: readDay, propose: propose), timeZone: configuration.timeZone, now: { Date() }))
+    }
+
+    /// The assistant's private server: only the read-only lookups (T3 Code threads, Notion meetings), no planner tools.
+    public init(configuration: MCPServerConfiguration, token: String, lookup: @escaping @Sendable (MCPLookup) async -> MCPLookupAnswer) {
+        self.configuration = configuration
+        self.token = token
+        rpc = MCPProtocol(handlers: MCPHandlers(tools: .lookup(lookup), timeZone: configuration.timeZone, now: { Date() }))
     }
 
     deinit { listener?.cancel(); connections.values.forEach { $0.connection.cancel() } }

@@ -29,6 +29,7 @@ do {
         try calendarLatencyChecks(root.appendingPathComponent("calendar-latency"), check)
         try historyMailboxChecks(root.appendingPathComponent("history-mailbox"), check)
         try t3WorkReaderChecks(root.appendingPathComponent("t3-work"), check)
+        try assistantLookupChecks(root.appendingPathComponent("assistant-lookups"), check)
         try notchFeedChecks(check)
         try t3AgentChecks(root.appendingPathComponent("t3-agents"), check)
         try latencyChecks(root.appendingPathComponent("latency"), check)
