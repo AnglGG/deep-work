@@ -259,6 +259,23 @@ private func mainDays() -> [PlannerItem] {
     }
 
     try projectLooks(root, now: now, check)
+
+    // Hoy de Gestor: the day's list on top in its order (the presentation from the inbox, a task not loaded dimmed),
+    // its done task under «Hecho» and the capacity against the list.
+    for dark in [false, true] {
+        let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar), dark: dark)
+        let missing = TaskItem(id: "gestor:todoist::x", origin: .todoist, originID: "x", title: "Enviar factura a la gestoría", estimateMinutes: 15, version: "")
+        let today = TaskToday(order: ["p4", "presentacion", "pr", missing.id, "seguro", "correos"], missing: [missing], estimates: ["p4": 90])
+        view.column.update(items: todayTasks + inboxTasks, today: lookToday,
+                           context: TaskColumnContext(activeID: "p3", capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 240, todayMinutes: 90 + 60 + 30 + 15 + 15)],
+                                                      today: today))
+        view.screen.syncBar()
+        try view.render(root.appendingPathComponent(dark ? "hoy-gestor-oscuro.png" : "hoy-gestor.png"))
+        try check("look hoy-gestor\(dark ? "-oscuro" : ""): «Hoy» first in the list's order, the placeholder dimmed",
+                  view.column.listing.sections.map(\.title).prefix(2) == ["En marcha", "Hoy"]
+                    && view.column.listing.sections[1].items.map(\.id) == ["p4", "presentacion", "pr", missing.id, "seguro"]
+                    && view.column.rows[missing.id]?.placeholder == true)
+    }
 }
 
 // MARK: Proyectos (A–D) and Ajustes · Proyectos

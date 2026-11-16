@@ -79,20 +79,22 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// dot; nil otherwise (no project list, ⌘K): the origin's coloured dot.
     private(set) var project: TaskProject?
     private(set) var projectsShown = false
+    /// A task of the day's list that is not loaded: its title dimmed, nothing to complete, edit, start or drag.
+    private(set) var placeholder = false
 
     func configure(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, meta: [String],
-                   project: TaskProject? = nil, projectsShown: Bool = false) {
+                   project: TaskProject? = nil, projectsShown: Bool = false, placeholder: Bool = false) {
         guard item != self.item || children != self.children || state != self.state || active != self.active || meta != self.meta
-            || project != self.project || projectsShown != self.projectsShown else { return }
+            || project != self.project || projectsShown != self.projectsShown || placeholder != self.placeholder else { return }
         self.item = item; self.children = children; self.state = state; self.active = active; self.meta = meta
-        self.project = project; self.projectsShown = projectsShown
+        self.project = project; self.projectsShown = projectsShown; self.placeholder = placeholder
         rebuild()
     }
     /// Where the meta text starts after its logo (14 + 6) or dot (7 + 6).
     var metaIndent: CGFloat { project == nil ? 13 : 20 }
     /// The ⌘K palette's meta line («Bandeja», «dom 8:30», «Algún día» after the project).
     public func setMeta(_ parts: [String]) {
-        configure(item: item, children: children, state: state, active: active, meta: parts, project: project, projectsShown: projectsShown)
+        configure(item: item, children: children, state: state, active: active, meta: parts, project: project, projectsShown: projectsShown, placeholder: placeholder)
     }
 
     // MARK: Layout (TaskRow.dc.html)
@@ -121,8 +123,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var rightHeight: CGFloat {
         (estimate == nil ? 0 : 14) + (badge == nil ? 0 : (estimate == nil ? 0 : 3) + (active ? 12 : 13))
     }
-    var showsPlay: Bool { !compact && editor == nil && !item.completed && !active && (hovered || window?.firstResponder === self) }
-    var showsMore: Bool { !compact && editor == nil && (hovered || window?.firstResponder === self) }
+    var showsPlay: Bool { !compact && !placeholder && editor == nil && !item.completed && !active && (hovered || window?.firstResponder === self) }
+    var showsMore: Bool { !compact && !placeholder && editor == nil && (hovered || window?.firstResponder === self) }
     /// Room the hover buttons take on the title line: ▶ 28 and «⋯» 26, each with its gap.
     var buttonsWidth: CGFloat { (showsPlay ? 38 : 0) + (showsMore ? 32 : 0) }
     var textWidth: CGFloat {
@@ -157,7 +159,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         for view in [checkbox, keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
         checkbox = nil; keepButton = nil; childBoxes = []
         let title = item.title
-        if !compact {
+        if !compact && !placeholder {
             let box = TaskButton(.checkbox(done: item.completed, small: false),
                                  label: item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»", style: style) { [weak self] in self?.toggleComplete() }
             addSubview(box); checkbox = box
@@ -240,7 +242,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
         if let editor { drawEditor(editor, width: w); return }
 
-        let titleColor = item.completed ? style.muted : style.foreground
+        let titleColor = item.completed || placeholder ? style.muted : style.foreground
         style.line(item.title, x: textX, top: p, width: textWidth, height: Self.titleLine, font: Self.titleFont, color: titleColor)
         if !meta.isEmpty {
             let top = p + Self.titleLine + metaGap, lines = metaLines(width: metaWidth - metaIndent)
@@ -256,7 +258,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
         var y = p
         if let estimate {
-            style.line(estimate, x: w - Self.inset - rightWidth, top: y, width: rightWidth, height: 14, font: style.digits(12), color: style.foreground, alignment: .right)
+            style.line(estimate, x: w - Self.inset - rightWidth, top: y, width: rightWidth, height: 14, font: style.digits(12),
+                       color: placeholder ? style.muted : style.foreground, alignment: .right)
             y += 14 + 3
         }
         if let tag = badge {
@@ -296,7 +299,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     // MARK: Actions
 
     func toggleComplete() {
-        guard !compact else { return }
+        guard !compact, !placeholder else { return }
         item.completed ? onEdit(item.id, [.uncomplete]) : onComplete(item.id)
     }
     func start() { onStart(item.id, item.estimateMinutes) }
@@ -308,7 +311,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         if frame.height != preferredHeight { onResize() }
     }
 
-    var actions: [TaskAction] { compact ? [] : TaskActions.available(item, today: today, calendar: calendar) }
+    var actions: [TaskAction] { compact || placeholder ? [] : TaskActions.available(item, today: today, calendar: calendar) }
 
     /// Runs a row action: a day or a bucket is written at once; «Editar» and «Elegir día…» open the editor.
     func perform(_ action: TaskAction) {
@@ -335,6 +338,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
 
     private func customActions() -> [NSAccessibilityCustomAction] {
         var actions: [NSAccessibilityCustomAction] = []
+        guard !placeholder else { return actions }
         if !item.completed && !active { actions.append(NSAccessibilityCustomAction(name: "Empezar") { [weak self] in self?.start(); return true }) }
         if !compact { actions.append(NSAccessibilityCustomAction(name: "Editar") { [weak self] in self?.beginEditing(); return true }) }
         if !compact { actions.append(NSAccessibilityCustomAction(name: "Ver detalles") { [weak self] in self?.onShowDetail(); return true }) }
@@ -367,9 +371,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     public override func mouseExited(with event: NSEvent) { pointerInside = false; hovered = false }
     public override func cursorUpdate(with event: NSEvent) { Pointer.update(event) }
     /// The card is clicked (focus, double click to edit) and dragged: the hand, except while it is being edited.
-    public func pointerCursor(at point: NSPoint) -> NSCursor? { editor == nil ? .pointingHand : nil }
+    public func pointerCursor(at point: NSPoint) -> NSCursor? { editor == nil && !placeholder ? .pointingHand : nil }
 
     public override func mouseDown(with event: NSEvent) {
+        if placeholder { window?.makeFirstResponder(self); return }
         if event.clickCount == 2 { dragStart = nil; _ = onDismissDetail(); beginEditing(); return }
         dragStart = convert(event.locationInWindow, from: nil)
         if editor == nil { window?.makeFirstResponder(self) }
@@ -407,6 +412,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
 
     public override func keyDown(with event: NSEvent) {
+        if placeholder, ![125, 126].contains(event.keyCode) { super.keyDown(with: event); return }
         switch event.keyCode {
         case 36, 76: beginEditing()
         case 49: toggleComplete()
@@ -425,7 +431,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     enum EditorField { case title, due }
     public func beginEditing() { beginEditing(focus: .title) }
     func beginEditing(focus: EditorField) {
-        guard !compact, editor == nil else { return }
+        guard !compact, !placeholder, editor == nil else { return }
         func field(_ value: String, _ label: String, _ placeholder: String, size: CGFloat) -> NSTextField {
             let field = NSTextField(string: value)
             field.isBordered = false; field.isBezeled = false; field.drawsBackground = false; field.focusRingType = .none

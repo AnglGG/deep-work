@@ -63,8 +63,13 @@ tareas: soltar sobre un bloque propio pide la atención de Ángel (no la del age
 se guarda en local, `blockTasks[eventID]` del estado propio, nunca en las notas de
 Google. La capacidad resta la atención, y al cerrar el bloque cada tarea queda
 Completado (completa en el origen) / Parcial / No hecho.
-El plan de Gestor se retiró con la IA; `services.planFolder` queda reservado para la
-lista del día. Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en
+Lista del día de Gestor (solo lectura, `OrganizerToday.swift`): tras cada refresco se
+lee fuera del hilo principal `<planFolder>/propuestas/dia-AAAA-MM-DD.json` (esquema
+estricto `deep-work.day/1`, ≤60 tareas, ≤256 KB, sin enlaces simbólicos, día igual al del
+nombre; `plan-*.json` se ignora). En «Ahora» es la sección «Hoy» arriba, en su orden, sin
+repetir en otras secciones; las hechas pasan a «Hecho» y una tarea no cargada sale atenuada.
+La capacidad dice «X en Hoy · Y libres». Sin archivo, columna igual que antes; inválido,
+solo una línea «Gestor» en el detalle de sincronización. Deep Work no escribe nada al recibirla. Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en
 state.json; las claves retiradas (`closeDay`, `gestorPlans`) se ignoran al leerlo.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo

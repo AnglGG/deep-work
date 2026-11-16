@@ -96,6 +96,10 @@ struct OrganizerState: Codable, Equatable {
     var settingsTab: OrganizerSettingsTab = .calendars
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
+    /// Today's list from Gestor (`propuestas/dia-*.json`), read after each task refresh; nil when there is none.
+    var gestorToday: GestorDay?
+    /// Why today's file was refused, shown only in the sync detail.
+    var gestorProblem: String?
     /// Distraction alerts during the deep session and its summary at the end (OrganizerDistractions).
     let distractionWatch = OrganizerDistractionWatch()
     /// The organizer state file has been read: nothing writes it before (it would overwrite the saved links).
@@ -189,6 +193,7 @@ struct OrganizerState: Codable, Equatable {
         skippedRefreshes = 0
         refreshing = true; render()
         await tasks.refresh(now: now())
+        await readToday()
         await readUsage()
         deadlineRisk = Set(assessDeadlines(now()).filter(\.risk).map(\.id))
         refreshing = false; render()
@@ -356,7 +361,9 @@ struct OrganizerState: Codable, Equatable {
         if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
         let items = today ?? todayItems(now)
         let free = capacity.free
-        context.capacities[.now] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, unplacedMinutes: capacity.unplaced)
+        context.today = todayColumn()
+        context.capacities[.now] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, unplacedMinutes: capacity.unplaced,
+                                                todayMinutes: context.today.map(todayPendingMinutes))
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = workTasks.filter { catalog.project($0).map(projectFilter.contains) == true }
@@ -397,6 +404,7 @@ struct OrganizerState: Codable, Equatable {
         let google = runtime.calendar.queryText(calendarQuery)
         lines.append(OrganizerStatusLine(name: "Google Calendar", note: google, tone: calendarQuery.syncing ? .syncing : Self.tone(calendarQuery.status)))
         if let iPhoneMessage { lines.append(OrganizerStatusLine(name: "iPhone", note: iPhoneMessage, tone: .off)) }
+        if let gestorProblem { lines.append(OrganizerStatusLine(name: "Gestor", note: "lista de hoy no válida: " + gestorProblem, tone: .off)) }
         if let problem = tasks.persistError ?? tasks.loadError {
             lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error))
         }

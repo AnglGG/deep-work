@@ -174,13 +174,14 @@ public final class TaskColumnView: NSView {
         alertIgnore.isHidden = alert == nil
         var visible: [String: TaskRowView] = [:]
         let listed = emptyHint == nil ? listing.sections.flatMap(\.items) : []
+        let missing = Set(tab == .now ? context.today?.missing.map(\.id) ?? [] : [])
         for item in listed {
             let row = rows[item.id] ?? makeRow(item)
             row.today = today
             let project = projects.project(item.id)
             row.configure(item: item, children: listing.children[item.id] ?? [], state: states[item.id],
                           active: item.id == context.activeID, meta: listing.meta(item, context: context, tab: tab, project: project),
-                          project: project, projectsShown: projectsShown)
+                          project: project, projectsShown: projectsShown, placeholder: missing.contains(item.id))
             visible[item.id] = row
         }
         for (id, row) in rows where visible[id] == nil { row.removeFromSuperview() }
@@ -550,9 +551,25 @@ public struct TaskColumnContext: Equatable {
     public var alert: TaskAlert?
     /// Planned against free time, per day tab.
     public var capacities: [TaskTab: TaskCapacity]
+    /// The day's list from outside (Gestor): «Hoy» on top of Ahora in its order; nil keeps the column as it was.
+    public var today: TaskToday?
     public init(activeID: String? = nil, notes: [String: String] = [:], alert: TaskAlert? = nil,
-                capacities: [TaskTab: TaskCapacity] = [:]) {
-        self.activeID = activeID; self.notes = notes; self.alert = alert; self.capacities = capacities
+                capacities: [TaskTab: TaskCapacity] = [:], today: TaskToday? = nil) {
+        self.activeID = activeID; self.notes = notes; self.alert = alert; self.capacities = capacities; self.today = today
+    }
+}
+
+/// «Hoy»: the tasks someone else chose for today, in priority order. Read-only for the column: open tasks are listed
+/// in this order (and nowhere else on Ahora), done ones go to «Hecho» as always.
+public struct TaskToday: Equatable {
+    /// Task ids in priority order: loaded tasks' ids and the placeholders' ids.
+    public var order: [String]
+    /// Tasks of the list that are not loaded: drawn dimmed with their title, never dragged, completed or edited.
+    public var missing: [TaskItem]
+    /// The list's own estimate per task id, shown instead of the task's.
+    public var estimates: [String: Int]
+    public init(order: [String] = [], missing: [TaskItem] = [], estimates: [String: Int] = [:]) {
+        self.order = order; self.missing = missing; self.estimates = estimates
     }
 }
 

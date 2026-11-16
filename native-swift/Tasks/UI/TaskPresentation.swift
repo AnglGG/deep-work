@@ -17,9 +17,13 @@ struct TaskListing {
     init(tab: TaskTab, items: [TaskItem], today: Date, calendar: Calendar, context: TaskColumnContext = TaskColumnContext()) {
         self.today = today; self.calendar = calendar
         let ids = Set(items.map(\.id))
+        // «Hoy» (Ahora only): the list's tasks stand on their own, in its order, and leave the other sections.
+        let listed = tab == .now ? context.today : nil
+        let inToday = Set(listed?.order ?? [])
         var children: [String: [TaskItem]] = [:]
-        var roots: [TaskItem] = []
+        var roots: [TaskItem] = [], todayItems: [String: TaskItem] = [:]
         for item in items {
+            if inToday.contains(item.id) { todayItems[item.id] = item; continue }
             if let parent = item.parentID, ids.contains(parent) { children[parent, default: []].append(item) } else { roots.append(item) }
         }
         self.children = children
@@ -29,9 +33,22 @@ struct TaskListing {
         let groups = TaskGroups.groups(for: today, items: roots, calendar: calendar)
         switch tab {
         case .now:
-            let open = groups.today.filter { !$0.completed }, done = groups.today.filter(\.completed)
+            let open = groups.today.filter { !$0.completed }
+            var done = groups.today.filter(\.completed)
+            var today: [TaskItem] = []
+            if let listed {
+                let missing = Dictionary(listed.missing.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                for id in listed.order {
+                    if var item = todayItems[id] {
+                        if item.completed { done.append(item); continue }
+                        if let minutes = listed.estimates[id] { item.estimateMinutes = minutes }
+                        today.append(item)
+                    } else if let placeholder = missing[id] { today.append(placeholder) }
+                }
+            }
             let now = (groups.overdue + open).filter { $0.id == context.activeID }
-            sections = [section("Atrasadas · \(groups.overdue.count)", groups.overdue.filter { $0.id != context.activeID }),
+            sections = [section("Hoy", today, ordered: false),
+                        section("Atrasadas · \(groups.overdue.count)", groups.overdue.filter { $0.id != context.activeID }),
                         section("En curso", now), section("Después", open.filter { $0.id != context.activeID }),
                         section("Hecho · \(done.count)", done)].compactMap { $0 }
         case .inbox:
@@ -91,6 +108,8 @@ struct TaskListing {
     /// «project · origin · time · note» («origin · list · …» without a project): the time when due on the listed day, «del jueves» when overdue, «sin hora»
     /// for an open task of today without one, the day it comes back elsewhere («vuelve el 20 nov»); the composition's note replaces the last part.
     func meta(_ item: TaskItem, context: TaskColumnContext, tab: TaskTab, project: TaskProject? = nil) -> [String] {
+        // A task of the day's list that is not loaded: where it lives and that it is not here yet.
+        if context.today?.missing.contains(where: { $0.id == item.id }) == true { return [TaskText.origin(item.origin), "sin cargar"] }
         // With a project: «Budgy · Notion Budgy · …»; without one, the origin and its list.
         var parts = project.map { [$0.name, TaskText.origin(item.origin)] } ?? [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty }
         guard !item.completed else { return parts }
@@ -402,13 +421,21 @@ enum TaskText {
     /// «5 h 30 planificadas», «1 h libre» and the bar's share. When what is
     /// still unplaced needs more than the free gaps, the right side says by how much («1 h de más») and the bar is full.
     static func load(_ value: TaskCapacity) -> (left: String, right: String, ratio: CGFloat, excess: Int) {
-        let free = max(0, value.freeMinutes), planned = max(0, value.committedMinutes)
+        let free = max(0, value.freeMinutes)
+        if let today = value.todayMinutes.map({ max(0, $0) }) {
+            // «X h en Hoy · Y h libres»: the day's list against the free gaps.
+            let excess = max(0, today - free)
+            return (duration(today, zero: true) + " en Hoy", freeText(free, excess: excess),
+                    excess > 0 ? 1 : today + free == 0 ? 0 : CGFloat(today) / CGFloat(today + free), excess)
+        }
+        let planned = max(0, value.committedMinutes)
         let excess = max(0, (value.unplacedMinutes ?? 0) - free)
-        let freeText = excess > 0 ? duration(excess) + " de más"
-            : free == 0 ? "0 libre" : free == 60 ? "1 h libre" : duration(free) + " libres"
         let total = planned + free
-        return (duration(planned, zero: true) + (value.scope.map { " de " + $0 } ?? " planificadas"), freeText,
+        return (duration(planned, zero: true) + (value.scope.map { " de " + $0 } ?? " planificadas"), freeText(free, excess: excess),
                 excess > 0 ? 1 : total == 0 ? 0 : CGFloat(planned) / CGFloat(total), excess)
+    }
+    static func freeText(_ free: Int, excess: Int) -> String {
+        excess > 0 ? duration(excess) + " de más" : free == 0 ? "0 libre" : free == 60 ? "1 h libre" : duration(free) + " libres"
     }
     static func duration(_ minutes: Int, zero: Bool) -> String { minutes == 0 ? "0 h" : duration(minutes) }
 }

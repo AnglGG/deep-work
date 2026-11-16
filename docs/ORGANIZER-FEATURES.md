@@ -164,8 +164,19 @@ Organiza Gestor; T3 ejecuta. Deep Work es visor de tareas y registro de tiempo: 
 retiraron el chat con Claude, las sugerencias y propuestas con «Guardar», el servidor
 MCP propio (127.0.0.1:52731), «Cerrar el día», «Organizar mañana», «Replanificar», el
 aviso de desvío («Reajustar»), las preguntas al historial y la lectura del plan de
-Gestor. La carpeta del plan (`services.planFolder`) sigue configurada para volver a
-leerlo sin IA si hace falta.
+Gestor. La carpeta del plan (`services.planFolder`) se usa ahora, sin IA, para la lista
+«Hoy».
+
+## «Hoy» de Gestor (16/11/2026)
+Gestor (bot del servidor) decide cada mañana las tareas del día y deja
+`<planFolder>/propuestas/dia-AAAA-MM-DD.json` en la carpeta de Syncthing. Deep Work solo
+la muestra: sección «Hoy» arriba en «Ahora», en el orden de la lista (prioridad), con la
+estimación de la lista; las tareas se buscan por origen e id (nunca por título), las hechas
+pasan a «Hecho» y una que no esté cargada aparece atenuada y sin acciones. La capacidad
+pasa a «X en Hoy · Y libres». Esquema `deep-work.day/1`:
+`{"schema","day","revision","generatedAt" (ISO con desfase),"items":[{"task":{"origin":"todoist"|"notion","workspace"?,"originID"},"title","estimateMinutes"? (1…720)}]}`.
+Claves cerradas, ≤60 tareas, ≤256 KB, sin enlaces simbólicos y `day` igual al del nombre;
+si algo falla no hay sección y solo se anota «Gestor» en el detalle de sincronización.
 
 ## Sin conexión con T3 (decidido el 16/11/2026)
 Deep Work es visor de tareas y registro de tiempo; T3 ejecuta por su cuenta. Se retiró el
