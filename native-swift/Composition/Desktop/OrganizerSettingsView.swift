@@ -1,9 +1,9 @@
 import AppKit
 import ActivityDomain
 
-/// «Ajustes» of the organizer, in the shell's settings popover: the calendar chooser on the left (Google access and
-/// calendars), and on the right the origin tokens, the close-day time and the MCP command. Tokens are written only
-/// when Ángel presses «Guardar» next to the field he typed in.
+/// Ajustes › General: on the left the connections (Todoist and Notion tokens, the MCP command), on the right the day
+/// (close-day time, distractions). Calendars have their own tab. Tokens are written only when Ángel presses «Guardar»
+/// next to the field he typed in.
 final class OrganizerSettingsView: NSView {
     struct Values {
         var notionWorkspaces: [String]
@@ -20,7 +20,6 @@ final class OrganizerSettingsView: NSView {
     var onSaveDistractions: (String) -> String = { _ in "" }
     var onCopy: (String) -> Void = { _ in }
 
-    let calendar: NSView
     let todoist = NSSecureTextField()
     let todoistSave = NSButton(title: "Guardar", target: nil, action: nil)
     var notion: [(workspace: String, field: NSSecureTextField, save: NSButton)] = []
@@ -33,14 +32,16 @@ final class OrganizerSettingsView: NSView {
     let status = NSTextField(wrappingLabelWithString: "")
     private var labels: [NSTextField] = []
     private var handlers: [SettingsHandler] = []
-    private var rows: [(NSView, CGFloat)] = []
+    /// Each column's rows, top-down: 0 «Conexiones», 1 «Tu día».
+    private var columns: [[(NSView, CGFloat)]] = [[], []]
+    private var current = 0
     private let values: Values
-    static let columnWidth: CGFloat = 330
+    static let columnWidth: CGFloat = 400
 
-    init(calendar: NSView, values: Values) {
-        self.calendar = calendar; self.values = values
+    init(values: Values) {
+        self.values = values
         super.init(frame: .zero)
-        addSubview(calendar)
+        title("Conexiones")
         heading("Todoist")
         field(todoist, placeholder: "Token de la API de Todoist", label: "Token de Todoist")
         button(todoistSave, label: "Guardar el token de Todoist") { [weak self] in
@@ -60,6 +61,20 @@ final class OrganizerSettingsView: NSView {
             }
             notion.append((workspace, input, save))
         }
+        heading("MCP propio")
+        mcpCommand.font = .monospacedSystemFont(ofSize: 10, weight: .regular); mcpCommand.isSelectable = false
+        if let mcp = values.mcp {
+            mcpCommand.stringValue = mcp.command.replacingOccurrences(of: mcp.token, with: "••••••")
+        } else { mcpCommand.stringValue = values.mcpProblem ?? "MCP: arrancando…" }
+        mcpCommand.setAccessibilityLabel("Comando para conectar Claude Code; el token está oculto")
+        add(mcpCommand, height: 44)
+        copy.isEnabled = values.mcp != nil
+        button(copy, label: "Copiar el comando de Claude Code") { [weak self] in
+            guard let self, let mcp = self.values.mcp else { return }
+            onCopy(mcp.command); show("Comando copiado (incluye el token).")
+        }
+        current = 1
+        title("Tu día")
         heading("Cerrar el día")
         field(closeDay, placeholder: "20:00", label: "Hora de cerrar el día")
         closeDay.stringValue = values.closeDayTime
@@ -76,31 +91,25 @@ final class OrganizerSettingsView: NSView {
             show(onSaveDistractions(distractions.stringValue))
         }
         note("Lo demás cuenta como trabajo. Solo apps (no las webs del Mac); el iPhone llega con retraso.")
-        heading("MCP propio")
-        mcpCommand.font = .monospacedSystemFont(ofSize: 10, weight: .regular); mcpCommand.isSelectable = false
-        if let mcp = values.mcp {
-            mcpCommand.stringValue = mcp.command.replacingOccurrences(of: mcp.token, with: "••••••")
-        } else { mcpCommand.stringValue = values.mcpProblem ?? "MCP: arrancando…" }
-        mcpCommand.setAccessibilityLabel("Comando para conectar Claude Code; el token está oculto")
-        add(mcpCommand, height: 44)
-        copy.isEnabled = values.mcp != nil
-        button(copy, label: "Copiar el comando de Claude Code") { [weak self] in
-            guard let self, let mcp = self.values.mcp else { return }
-            onCopy(mcp.command); show("Comando copiado (incluye el token).")
-        }
         status.font = .systemFont(ofSize: 11); status.textColor = .secondaryLabelColor
-        add(status, height: 32)
-        frame.size = NSSize(width: calendar.frame.width + Self.columnWidth + 1, height: max(calendar.frame.height, contentHeight + 16))
+        addSubview(status)
+        frame.size = NSSize(width: 2 * Self.columnWidth + Self.gutter, height: contentHeight + 44)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
     func show(_ message: String) { status.stringValue = message; status.setAccessibilityLabel(message) }
 
-    private var contentHeight: CGFloat { rows.reduce(16) { $0 + $1.1 + 6 } }
-    private func add(_ view: NSView, height: CGFloat) { rows.append((view, height)); addSubview(view) }
+    static let gutter: CGFloat = 1
+    private var contentHeight: CGFloat { place(apply: false) }
+    private func add(_ view: NSView, height: CGFloat) { columns[current].append((view, height)); addSubview(view) }
+    private func title(_ text: String) {
+        let label = NSTextField(labelWithString: text); label.font = .systemFont(ofSize: 15, weight: .semibold)
+        labels.append(label); add(label, height: 24)
+    }
     private func heading(_ text: String) {
         let label = NSTextField(labelWithString: text); label.font = .systemFont(ofSize: 12, weight: .semibold)
+        label.textColor = .secondaryLabelColor
         labels.append(label); add(label, height: 18)
     }
     private func note(_ text: String) {
@@ -120,27 +129,41 @@ final class OrganizerSettingsView: NSView {
 
     override func layout() {
         super.layout()
-        calendar.frame.origin = .zero
-        let x = calendar.frame.width + 17, width = Self.columnWidth - 32
-        var y: CGFloat = 16
-        for (index, (view, height)) in rows.enumerated() {
-            // A «Guardar»/«Copiar» button sits at the right end of the field row above it.
-            if let button = view as? NSButton, index > 0 {
-                let field = rows[index - 1].0
-                button.sizeToFit()
-                button.frame.origin = NSPoint(x: x + width - button.frame.width, y: field.frame.minY)
-                if field === mcpCommand { button.frame.origin.y = field.frame.maxY + 4; y = button.frame.maxY + 8 }
-                else { field.frame.size.width = width - button.frame.width - 8 }
-                continue
+        let height = place(apply: true)
+        // What the last «Guardar» or «Copiar» did, under both columns.
+        status.frame = NSRect(x: 24, y: height + 8, width: bounds.width - 48, height: 32)
+    }
+    /// Lays the two columns out top-down (or only measures them) and returns the taller one's height.
+    @discardableResult private func place(apply: Bool) -> CGFloat {
+        var bottom: CGFloat = 0
+        for (column, rows) in columns.enumerated() {
+            let x = CGFloat(column) * (Self.columnWidth + Self.gutter) + 24, width = Self.columnWidth - 48
+            var y: CGFloat = 20, frames: [NSRect] = []
+            for (index, (view, height)) in rows.enumerated() {
+                // A «Guardar»/«Copiar» button sits at the right end of the field row above it (under the MCP command).
+                if let button = view as? NSButton, index > 0 {
+                    let field = rows[index - 1].0, above = frames[index - 1]
+                    button.sizeToFit()
+                    var frame = NSRect(origin: NSPoint(x: x + width - button.frame.width, y: above.minY), size: button.frame.size)
+                    if field === mcpCommand { frame.origin.y = above.maxY + 4; y = frame.maxY + 8 }
+                    else if apply { field.frame.size.width = width - button.frame.width - 8 }
+                    frames.append(frame); if apply { button.frame = frame }
+                    continue
+                }
+                // A section heading after the column title leaves a little more air above it.
+                let gap: CGFloat = index > 1 && labels.contains(where: { $0 === view && $0.font?.pointSize == 12 }) ? 8 : 0
+                let frame = NSRect(x: x, y: y + gap, width: width, height: height)
+                frames.append(frame); if apply { view.frame = frame }
+                y = frame.maxY + 6
             }
-            view.frame = NSRect(x: x, y: y, width: width, height: height)
-            y += height + 6
+            bottom = max(bottom, y)
         }
+        return bottom
     }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.separatorColor.setFill()
-        NSRect(x: calendar.frame.width, y: 0, width: 1, height: bounds.height).fill()
+        NSRect(x: Self.columnWidth, y: 20, width: Self.gutter, height: max(0, contentHeight - 20)).fill()
     }
 }
 
@@ -151,9 +174,9 @@ final class SettingsHandler: NSObject {
 }
 
 extension DesktopOrganizer {
-    /// The settings popover content: the calendar's own chooser plus the organizer's settings.
-    func settingsView(calendar: NSView) -> OrganizerSettingsView {
-        let view = OrganizerSettingsView(calendar: calendar, values: .init(notionWorkspaces: services.notionWorkspaces,
+    /// Ajustes › General: connections, the day and the MCP command.
+    func settingsView() -> OrganizerSettingsView {
+        let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces,
             closeDayTime: CloseDay.time(state.closeDay.minutes), distractions: (state.distractions ?? .standard).text, mcp: mcp, mcpProblem: mcpProblem))
         let save = services.saveToken
         view.onSaveTodoist = { token in

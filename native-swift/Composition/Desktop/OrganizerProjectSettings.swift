@@ -364,24 +364,30 @@ final class SettingsLinkButton: NSButton {
     }
 }
 
-/// The Ajustes popover: «General» (calendar, tokens, close-day, MCP) and «Proyectos». The popover takes its size when
-/// it opens, so the panel is as large as the larger tab.
+/// The Ajustes popover: «Calendarios» (what shows and where sessions are written), «General» (connections, the day,
+/// MCP) and «Proyectos». The popover takes its size when it opens, so the panel is as large as the larger tab.
 final class OrganizerSettingsPanel: NSView {
+    let calendars: NSView
     let general: OrganizerSettingsView
     let projects: ProjectSettingsView
+    let calendarsTab = SettingsLinkButton(title: "Calendarios", label: "Calendarios", size: 13)
     let generalTab = SettingsLinkButton(title: "General", label: "General", size: 13)
     let projectsTab = SettingsLinkButton(title: "Proyectos", label: "Proyectos", size: 13)
     static let barHeight: CGFloat = 44
     private(set) var tab: OrganizerSettingsTab
+    private var tabs: [(OrganizerSettingsTab, SettingsLinkButton, NSView)] {
+        [(.calendars, calendarsTab, calendars), (.general, generalTab, general), (.projects, projectsTab, projects)]
+    }
 
-    init(general: OrganizerSettingsView, projects: ProjectSettingsView, tab: OrganizerSettingsTab) {
-        self.general = general; self.projects = projects; self.tab = tab
+    init(calendars: NSView, general: OrganizerSettingsView, projects: ProjectSettingsView, tab: OrganizerSettingsTab) {
+        self.calendars = calendars; self.general = general; self.projects = projects; self.tab = tab
         super.init(frame: NSRect(x: 0, y: 0, width: max(general.frame.width, projects.frame.width),
                                  height: Self.barHeight + max(general.frame.height, projects.frame.height)))
-        for view in [general, projects, generalTab, projectsTab] as [NSView] { addSubview(view) }
-        generalTab.tab = true; projectsTab.tab = true
-        generalTab.handler = { [weak self] in self?.show(.general) }
-        projectsTab.handler = { [weak self] in self?.show(.projects) }
+        for view in [calendars, general, projects, calendarsTab, generalTab, projectsTab] as [NSView] { addSubview(view) }
+        for (kind, button, _) in tabs {
+            button.tab = true; button.setAccessibilityRole(.radioButton)
+            button.handler = { [weak self] in self?.show(kind) }
+        }
         show(tab)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -389,20 +395,24 @@ final class OrganizerSettingsPanel: NSView {
 
     func show(_ tab: OrganizerSettingsTab) {
         self.tab = tab
-        general.isHidden = tab != .general; projects.isHidden = tab != .projects
-        generalTab.on = tab == .general; projectsTab.on = tab == .projects
-        generalTab.setAccessibilityValue(tab == .general ? 1 : 0); projectsTab.setAccessibilityValue(tab == .projects ? 1 : 0)
+        for (kind, button, view) in tabs {
+            view.isHidden = kind != tab; button.on = kind == tab; button.setAccessibilityValue(kind == tab ? 1 : 0)
+        }
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        generalTab.sizeToFit(); projectsTab.sizeToFit()
-        let width = generalTab.frame.width + projectsTab.frame.width + 28 + 4
-        generalTab.frame = NSRect(x: (bounds.width - width) / 2, y: 10, width: generalTab.frame.width + 14, height: 26)
-        projectsTab.frame = NSRect(x: generalTab.frame.maxX + 4, y: 10, width: projectsTab.frame.width + 14, height: 26)
-        general.frame.origin = NSPoint(x: 0, y: Self.barHeight)
-        projects.frame = NSRect(x: 0, y: Self.barHeight, width: bounds.width, height: bounds.height - Self.barHeight)
+        let buttons = tabs.map(\.1)
+        buttons.forEach { $0.sizeToFit() }
+        let width = buttons.reduce(0) { $0 + $1.frame.width + 14 } + 4 * CGFloat(buttons.count - 1)
+        var x = (bounds.width - width) / 2
+        for button in buttons {
+            button.frame = NSRect(x: x, y: 10, width: button.frame.width + 14, height: 26); x = button.frame.maxX + 4
+        }
+        let body = NSRect(x: 0, y: Self.barHeight, width: bounds.width, height: bounds.height - Self.barHeight)
+        calendars.frame = body; projects.frame = body
+        general.frame = NSRect(x: (bounds.width - general.frame.width) / 2, y: Self.barHeight, width: general.frame.width, height: body.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -411,10 +421,11 @@ final class OrganizerSettingsPanel: NSView {
 }
 
 extension DesktopOrganizer {
-    /// The settings popover content; «Editar proyectos…» opens it on «Proyectos».
+    /// The settings popover content: it opens on «Calendarios», on «Proyectos» from «Editar proyectos…» and on
+    /// «General» from the empty column's «Abrir Ajustes».
     func settingsPanel(calendar: NSView) -> OrganizerSettingsPanel {
-        let panel = OrganizerSettingsPanel(general: settingsView(calendar: calendar), projects: projectSettingsView(), tab: settingsTab)
-        settingsTab = .general
+        let panel = OrganizerSettingsPanel(calendars: calendar, general: settingsView(), projects: projectSettingsView(), tab: settingsTab)
+        settingsTab = .calendars
         return panel
     }
 }

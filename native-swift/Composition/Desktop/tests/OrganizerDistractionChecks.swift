@@ -48,7 +48,7 @@ import ActivityDomain
         && organizer.state.distractionAllowed[block.eventID] == ["com.ss.iphone.ugc.Ame", "com.zhiliaoapp.musically"])
 
     // Ajustes › Distracciones.
-    let settings = organizer.settingsView(calendar: NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 400)))
+    let settings = organizer.settingsView()
     try check("Ajustes shows the standard list", settings.distractions.stringValue == DistractionList.standard.text)
     settings.distractions.stringValue = "TikTok, Candy Crush"; settings.distractionsSave.performClick(nil)
     try check("Ajustes refuses an unknown name and keeps the list", settings.status.stringValue.contains("Candy Crush") && organizer.state.distractions == nil)

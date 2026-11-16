@@ -130,7 +130,7 @@ struct OrganizerState: Codable, Equatable {
     /// «Cambiar logo… · Imagen…»: the installed app shows an open panel; fixtures answer nil.
     var projectImageChooser: (@escaping (String?) -> Void) -> Void = { $0(nil) }
     /// The Ajustes tab the next opening shows (back to General once shown).
-    var settingsTab: OrganizerSettingsTab = .general
+    var settingsTab: OrganizerSettingsTab = .calendars
     /// The MCP command for Claude Code once the local server listens, or why it does not.
     var mcp: (command: String, token: String)?
     var mcpProblem: String?
@@ -164,6 +164,7 @@ struct OrganizerState: Codable, Equatable {
         connectCapture()
         screen.onRetry = { [weak self] in Task { await self?.refresh() } }
         screen.onTheme = { [weak self] in self?.toggleTheme() }
+        screen.onSettings = { [weak self] in self?.settingsTab = .calendars; self?.shell?.showCalendarSettings() }
         screen.themeMenu = { [weak self] in self?.themeMenu() ?? NSMenu() }
     }
 

@@ -652,7 +652,7 @@ private func iso(_ hours: Double, day: Int = 0) -> String {
             let catalog = ProjectCatalog(settings: settings, notionNames: ["budgy/budgy": "Budgy tasks", "personal/uni": "Universidad"])
             let shopping = (1...4).map { task("compra\($0)", "Compra \($0)", project: "Compras", minutes: 5) }
             let budgyTodoist = task("budgy-t", "Subir la build", project: "Budgy", minutes: 30)
-            let panel = OrganizerSettingsPanel(general: OrganizerSettingsView(calendar: NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 400)),
+            let panel = OrganizerSettingsPanel(calendars: NSView(), general: OrganizerSettingsView(
                 values: .init(notionWorkspaces: [], closeDayTime: "20:00", mcp: nil, mcpProblem: nil)),
                 projects: ProjectSettingsView(catalog: catalog, items: items + shopping + [budgyTodoist]), tab: .projects)
             let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!

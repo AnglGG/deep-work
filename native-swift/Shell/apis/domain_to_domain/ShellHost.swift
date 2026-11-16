@@ -55,6 +55,8 @@ public final class ShellHost: NSObject, ShellOutput {
     public var onCommandJ: (() -> Void)?
     /// Title of the menu item that opens `slots.calendarSettings`.
     public var settingsTitle = "Calendario…"
+    /// A visible button of the content that opens Ajustes (the organizer's gear): the popover points at it.
+    public weak var settingsButton: NSView?
     /// The host notice shown in the notch while no session is open (close the day), if any.
     public private(set) var notchNotice: ShellNotchNotice?
     public func showNotchNotice(_ notice: ShellNotchNotice?) {

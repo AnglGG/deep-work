@@ -7090,3 +7090,6 @@ Instalada el 16/11/2026 (tag `20261116T023330Z-e4e91a81`), a petición de Ángel
 | Alcance | Orientación | Primer recorrido | Tiempo del runner | Repeticiones / motivo | Retrabajo tras entrega |
 | --- | --- | --- | --- | --- | --- |
 | Organizador: desvío del día y reajuste en un clic | Flujo `.replan` local existente; dueños DayPlan (dominio) y DesktopOrganizer (barra) | Pastilla → Reajustar → guardar → deshacer, y reunión → descartar, en harness oculto | Quick 308.74 s; entrega 1064.78 s | Desktop repetido por fixture tardía y carrera de propuesta; dominio por bloque con sesión en curso y orden (Sol S1) | Ninguno todavía; prueba real de Ángel pendiente |
+## Sin icono en la barra de menús — 15/11/2026
+
+Ángel: el «◒» de la barra superior sobraba. Se retira el `NSStatusItem`; `SessionFeedbackSurface` conserva el sonido Glass al terminar, `requestUserAttention` y `beginActivity` durante la sesión. El temporizador vive solo en el notch. `statusTitle`/`tooltip` eliminados sin consumidores. Puerta rápida 1816 en verde; revisión `build/reviews/menubar-removal.json`; puerta de entrega `20261115-214621-751194-f44667da` (9333, `deliveryReady:true`). Instalada en `20261115T220034Z-e886f9bb`: firma válida, contenido igual a la candidata y `state.json` sin cambios; backup anterior retirado. Sin push.

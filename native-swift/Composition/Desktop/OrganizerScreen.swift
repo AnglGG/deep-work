@@ -60,6 +60,8 @@ final class OrganizerButton: NSControl {
         case notice
         /// The 28 × 28 light/dark button (sun or moon).
         case theme
+        /// The gear that opens Ajustes, round like the theme button.
+        case settings
         /// The spark and «Claude» (or «Pensando…»).
         case claude
         /// `dw-btn-primary` («Reconectar»): primary fill, 12 px semibold, 6 × 12 padding, no border.
@@ -106,7 +108,7 @@ final class OrganizerButton: NSControl {
         case .arrow: OrganizerStyle.font(13)
         case .segment: OrganizerStyle.font(12, selected ? .semibold : .regular)
         case .notice: OrganizerStyle.font(12, quiet ? .regular : .semibold)
-        case .theme: OrganizerStyle.font(12)
+        case .theme, .settings: OrganizerStyle.font(12)
         }
     }
     /// Horizontal and vertical padding plus the border, as in the mockup.
@@ -116,7 +118,7 @@ final class OrganizerButton: NSControl {
         case .primary: (12, 6, 0)
         case .arrow: (6, 4, 0)
         case .segment: (10, 4, 0)
-        case .notice, .theme, .claude: (0, 0, 1)
+        case .notice, .theme, .settings, .claude: (0, 0, 1)
         }
     }
     /// The box the mockup draws.
@@ -125,7 +127,7 @@ final class OrganizerButton: NSControl {
         switch kind {
         case .notice: return NSSize(width: 10 + 7 + 7 + text + 11 + 2, height: 28)
         // The bar's round controls (Woday's chrome): 32 px circles and a 32 px pill.
-        case .theme, .arrow: return NSSize(width: 32, height: 32)
+        case .theme, .settings, .arrow: return NSSize(width: 32, height: 32)
         case .claude: return NSSize(width: 10 + 16 + 6 + text + 13 + 2, height: 32)
         default:
             let p = padding
@@ -149,7 +151,7 @@ final class OrganizerButton: NSControl {
             box = NSRect(x: box.midX - box.width * scale / 2, y: box.midY - box.height * scale / 2, width: box.width * scale, height: box.height * scale)
         }
         let p = padding, font = titleFont
-        let radius: CGFloat = kind == .segment ? 6 : kind == .notice ? 14 : pill || [.arrow, .theme, .claude].contains(kind) ? box.height / 2 : 7
+        let radius: CGFloat = kind == .segment ? 6 : kind == .notice ? 14 : pill || [.arrow, .theme, .settings, .claude].contains(kind) ? box.height / 2 : 7
         let inner = box.insetBy(dx: p.border / 2, dy: p.border / 2)
         let shape = NSBezierPath(continuousRect: inner, radius: radius - p.border / 2)
         shape.lineWidth = 1
@@ -175,6 +177,13 @@ final class OrganizerButton: NSControl {
         case .theme:
             (pressed || scale < 1 ? Theme.track : Theme.control).setFill(); shape.fill(); Theme.line.setStroke(); shape.stroke()
             ThemeGlyph.draw(in: NSRect(x: box.midX - 8, y: box.midY - 8, width: 16, height: 16), morph: morph, color: Theme.text2)
+        case .settings:
+            (selected ? Theme.track : Theme.control).setFill(); shape.fill(); Theme.line.setStroke(); shape.stroke()
+            let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular).applying(.init(paletteColors: [feedback.blend(Theme.text2, Theme.text)]))
+            if let gear = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+                gear.draw(in: NSRect(x: box.midX - gear.size.width / 2, y: box.midY - gear.size.height / 2, width: gear.size.width, height: gear.size.height),
+                          from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
         case .claude:
             if selected {
                 Theme.track.setFill(); shape.fill()
@@ -473,6 +482,8 @@ final class OrganizerScreen: NSView {
     let notice = OrganizerButton("", kind: .notice)
     let segments = OrganizerSegments()
     let theme = OrganizerButton("", kind: .theme)
+    /// Ajustes (⌘,): calendars, connections, the day and projects.
+    let settings = OrganizerButton("", kind: .settings)
     let claude = OrganizerButton("Claude", kind: .claude)
     let detailBox = OrganizerStatusDetail()
     /// Reconectar: the popover under «Reconectar Google» (and «Abriendo Google…», to try again).
@@ -520,6 +531,8 @@ final class OrganizerScreen: NSView {
     var onRetry: () -> Void = {}
     /// The theme button: switch to the other theme (fixes it; stops following the system).
     var onTheme: () -> Void = {}
+    /// The gear: opens or closes Ajustes.
+    var onSettings: () -> Void = {}
     /// Right click on the theme button: the menu «Seguir al sistema · Claro · Oscuro».
     var themeMenu: () -> NSMenu = { NSMenu() }
     private let spinClock = MotionClock()
@@ -576,6 +589,8 @@ final class OrganizerScreen: NSView {
         }
         detailBox.retry.handler = { [weak self] in self?.detailOpen = false; self?.onRetry() }
         theme.handler = { [weak self] in self?.onTheme() }
+        settings.handler = { [weak self] in self?.onSettings() }
+        settings.spoken = "Ajustes"; settings.toolTip = "Ajustes (⌘,)"
         theme.contextMenu = { [weak self] in self?.themeMenu() ?? NSMenu() }
         previous.spoken = "Anterior"; next.spoken = "Siguiente"
         today.handler = { [weak planner] in planner?.goToToday() }
@@ -584,12 +599,12 @@ final class OrganizerScreen: NSView {
         segments.onSelect = { [weak planner] mode in planner?.select(mode) }
         today.pill = true
         // The bar sits on the dark canvas in both themes.
-        for view in [today, previous, next, notice, theme, claude] as [NSView] { view.appearance = NSAppearance(named: .darkAqua) }
+        for view in [today, previous, next, notice, settings, theme, claude] as [NSView] { view.appearance = NSAppearance(named: .darkAqua) }
         detailBox.isHidden = true
         reconnectBox.isHidden = true
         reconnectBox.later.handler = { [weak self] in self?.reconnectOpen = false }
         aiPanel.isHidden = true
-        for view in [column, planner, aiPanel, today, previous, next, title, notice, segments, theme, claude, detailBox, reconnectBox] as [NSView] {
+        for view in [column, planner, aiPanel, today, previous, next, title, notice, segments, settings, theme, claude, detailBox, reconnectBox] as [NSView] {
             addSubview(view)
         }
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Organizador")
@@ -685,7 +700,7 @@ final class OrganizerScreen: NSView {
     }
 
     /// Flex row (TopBar) on the dark canvas, drawn in the dark appearance: padding 16, gap 10, window buttons
-    /// (3 × 12 + 14), «Ir a hoy», ‹ ›, a spacer, then the notice (margin-right 4), the theme button (margin-left 4)
+    /// (3 × 12 + 14), «Ir a hoy», ‹ ›, a spacer, then the notice (margin-right 4), the gear, the theme button (margin-left 4)
     /// and Claude. The title and the view switch head the calendar card instead.
     private func layoutBar() {
         let bar = Self.barHeight, gap: CGFloat = 8
@@ -698,7 +713,7 @@ final class OrganizerScreen: NSView {
             x = place(button, x: x, visual: button.visualSize, hit: button.intrinsicContentSize) + gap
         }
         var right = bounds.width - 16
-        for (view, before) in [(claude, 0), (theme, 4)] as [(OrganizerButton, CGFloat)] {
+        for (view, before) in [(claude, 0), (theme, 4), (settings, 0)] as [(OrganizerButton, CGFloat)] {
             right -= view.visualSize.width
             _ = place(view, x: right, visual: view.visualSize, hit: view.intrinsicContentSize)
             right -= gap + before
@@ -747,7 +762,7 @@ final class OrganizerScreen: NSView {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        let bar: [NSView] = [today, previous, next, title, notice, segments, theme, claude].filter { !$0.isHidden }
+        let bar: [NSView] = [today, previous, next, title, notice, segments, settings, theme, claude].filter { !$0.isHidden }
         let body: [NSView] = [column, planner, aiPanel, detailBox].filter { !$0.isHidden }
         return bar + body
     }
