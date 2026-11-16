@@ -42,6 +42,7 @@ import DeepWorkMCP
             }))
         let file = home.appendingPathComponent(OrganizerConfiguration.path)
         services.configure = { [credentials = UncheckedCredentials(credentials)] in Self.configuration(file, credentials.value) }
+        services.opensDayReview = true
         services.saveToken = { target, token in
             switch target {
             case .todoist: try credentials.setTodoistToken(token)

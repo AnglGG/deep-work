@@ -23,8 +23,7 @@ public struct CalendarEvent: Codable, Equatable, Sendable {
     public var occurrenceKey: String { eventID + "@" + (originalStart.isEmpty ? start : originalStart) }
     public var planKey: String {
         let values = [calendarID, externalID.isEmpty ? eventID : externalID, recurrent ? (originalStart.isEmpty ? start : originalStart) : ""]
-        let data = try! JSONEncoder().encode(values)
-        return String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\\/", with: "/")
+        return PlanKeys.key(values)
     }
     public var ownedWithoutGuests: Bool { isOwn && editable && !hasOtherAttendees && !cancelled && !declined }
     /// Own and writable, guests or not: what the organizer's blocks may change (Google sends the invitations).
@@ -51,5 +50,21 @@ public struct CalendarOption: Codable, Equatable, Sendable {
     public let writable: Bool, isDefault: Bool
     public init(id: String, title: String, source: String = "", writable: Bool = true, isDefault: Bool = false) {
         self.id = id; self.title = title; self.source = source; self.writable = writable; self.isDefault = isDefault
+    }
+}
+
+/// `planKey` is asked for every event and every worked session on each render and each session change: the JSON
+/// text of the same three values is built once.
+enum PlanKeys {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var keys: [[String]: String] = [:]
+    static func key(_ values: [String]) -> String {
+        lock.lock(); defer { lock.unlock() }
+        if let key = keys[values] { return key }
+        let data = try! JSONEncoder().encode(values)
+        let key = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "\\/", with: "/")
+        if keys.count >= 4096 { keys.removeAll(keepingCapacity: true) }
+        keys[values] = key
+        return key
     }
 }

@@ -11,6 +11,8 @@ extension CalendarController {
             var blocked = false
             for item in ledgerItems(record) {
                 guard item.fields["calendarDeleted"] != .bool(true), item.fields["calendarEvent"] != nil || item.fields["calendarPending"] == .bool(true) else { continue }
+                // Its create is on the way: deleting now would miss it. The answer asks for another pass.
+                if inFlight.contains(item.key) { resyncAfterFlight.insert(item.key); blocked = true; continue }
                 if let conflict = item.fields["calendarConflict"]?.string { failures.append(CalendarFailure.conflict(conflict)); blocked = true; continue }
                 let desired = desiredEvent(item)
                 do {

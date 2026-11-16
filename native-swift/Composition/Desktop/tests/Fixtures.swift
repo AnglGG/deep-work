@@ -15,10 +15,28 @@ final class CalendarServiceFake: CalendarService {
     /// A read still on its way, as the first one after launch.
     var loading = false
     func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] { if loading { throw CalendarFailure.loading }; return events }
+    /// Seconds each write waits, as Google's round trip does.
+    var writeDelay: TimeInterval = 0
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+        if writeDelay > 0 { Thread.sleep(forTimeInterval: writeDelay) }
         if fails || (expected == nil && rejectedCreates.contains(fields.title)) { throw CocoaError(.fileWriteUnknown) }
         var value = fields; value.eventID = expected?.eventID ?? UUID().uuidString
         events.removeAll { $0.eventID == value.eventID }; events.append(value); return value
+    }
+    /// With `writeDelay`, writes answer from another thread as Google does (`saveInBackground`).
+    var savesInBackground: Bool { writeDelay > 0 }
+    func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?,
+                          completion done: @escaping (Result<CalendarEvent, Error>) -> Void) {
+        guard let expected else { done(Result { try save(fields, replacing: nil) }); return }
+        if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
+        let delay = writeDelay, failing = fails
+        DispatchQueue.global().async {
+            Thread.sleep(forTimeInterval: delay)
+            DispatchQueue.main.async { [self] in
+                if failing { events.removeAll { $0.eventID == expected.eventID }; events.append(expected); done(.failure(CocoaError(.fileWriteUnknown))) }
+                else { done(.success(fields)) }
+            }
+        }
     }
     func delete(_ expected: CalendarEvent) throws { if fails { throw CocoaError(.fileWriteUnknown) }; events.removeAll { $0.eventID == expected.eventID } }
     /// Series writes as Google takes them («Este y los siguientes», «Todos»), recorded with their scope.

@@ -12,7 +12,7 @@ extension DesktopOrganizer {
     /// Closures for `MCPServer`; they hop to the main actor, where the organizer lives.
     var mcpHandlers: (readDay: @Sendable (MCPDate) async throws -> MCPDay, propose: @Sendable (MCPProposal) async throws -> Void) {
         let organizer = WeakOrganizer(self)
-        return ({ date in await MainActor.run { organizer.value?.mcpDay(date) ?? MCPDay() } },
+        return ({ date in await organizer.day(date) },
                 { proposal in await MainActor.run { organizer.value?.receive(proposal) } })
     }
 
@@ -107,4 +107,9 @@ extension DesktopOrganizer {
 private final class WeakOrganizer: @unchecked Sendable {
     weak var value: DesktopOrganizer?
     init(_ value: DesktopOrganizer) { self.value = value }
+    /// The day as the window would show it now: a resting organizer (window out of sight) reads its origins first.
+    @MainActor func day(_ date: MCPDate) async -> MCPDay {
+        await value?.refreshIfResting()
+        return value?.mcpDay(date) ?? MCPDay()
+    }
 }

@@ -36,7 +36,8 @@ public final class HistoryScreen: NSView {
         refresh()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) unavailable") }
-    public func setDark(_ value: Bool) { dark = value; refresh() }
+    /// Out of sight it only keeps the theme: the shell refreshes a screen when it shows it.
+    public func setDark(_ value: Bool) { dark = value; if !isHiddenOrHasHiddenAncestor { refresh() } }
     public func refresh() {
         guard editor == nil else { return }
         let offset = scroll.contentView.bounds.origin

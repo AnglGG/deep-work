@@ -124,4 +124,9 @@ final class PlannerReviewPanel: NSView, NSTextFieldDelegate {
     }
 }
 
-final class PlannerFlippedView: NSView { override var isFlipped: Bool { true } }
+final class PlannerFlippedView: NSView {
+    /// What the view paints itself, when its owner draws into it (the day review's text).
+    var drawing: (() -> Void)?
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) { drawing?() }
+}

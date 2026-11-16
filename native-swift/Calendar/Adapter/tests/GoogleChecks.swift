@@ -16,6 +16,8 @@ final class FakeGoogle:GoogleTransport{
     var calendarItems:[[String:Any]]=[["id":"cal","summary":"Deep Work pruebas","accessRole":"owner","primary":true]],failPatches=0
     /// The next PATCH applies but its answer is lost, and the GET right after it fails too.
     var losePatchAndRead=false,failNextGet=false
+    /// Seconds each PATCH takes to answer, as a slow connection.
+    var patchDelay:TimeInterval=0
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
     /// Calendars whose event list fails, and ones that answer late; requests may come from two threads at once.
     var brokenCalendars:Set<String>=[],lateCalendars:Set<String>=[]
@@ -23,6 +25,7 @@ final class FakeGoogle:GoogleTransport{
     func send(_ request:URLRequest)throws->GoogleResponse{
         let listed=request.url!.path.components(separatedBy:"/calendars/").last?.components(separatedBy:"/events").first ?? ""
         if lateCalendars.contains(listed){Thread.sleep(forTimeInterval:0.3)}
+        if request.httpMethod=="PATCH",patchDelay>0{Thread.sleep(forTimeInterval:patchDelay)}
         return try lock.withLock{try answer(request)}
     }
     func answer(_ request:URLRequest)throws->GoogleResponse{

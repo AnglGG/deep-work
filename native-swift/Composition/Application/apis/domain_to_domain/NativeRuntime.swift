@@ -32,6 +32,9 @@ public final class NativeRuntime {
         segments.entries = { [weak calendar] in calendar?.segments ?? [] }
         calendar.beforeSynchronization = { [weak synchronization] in try synchronization?.drainHistory() }
         commands.changed = { [weak self] in self?.changed() }
+        // A write Google answers later ends in the same pass as any other change; its failures reach the same error path.
+        calendar.requestSynchronization = { [weak self] in self?.changed() }
+        calendar.onFailure = { [weak self] in self?.onError($0) }
     }
     public func replay() throws { try synchronization.synchronize(); onChange() }
     func changed() {

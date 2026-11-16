@@ -2,6 +2,18 @@ import Foundation
 
 extension EventKitCalendarService {
     public func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {
+        let (store, current) = try validatedSave(fields, replacing: expected)
+        return try store.save(fields, replacing: current)
+    }
+    public var savesInBackground: Bool { (try? backend())?.savesInBackground ?? false }
+    /// Same validation as `save` on the caller's thread; only the backend's request waits for the answer.
+    public func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
+        do {
+            let (store, current) = try validatedSave(fields, replacing: expected)
+            store.saveInBackground(fields, replacing: current, completion: completion)
+        } catch { DispatchQueue.main.async { completion(.failure(error)) } }
+    }
+    func validatedSave(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> (any CalendarBackend, CalendarEvent?) {
         guard let start = CalendarDates.parse(fields.start), let end = CalendarDates.parse(fields.end), end >= start,
               fields.title.count <= 180, !fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw CalendarFailure.invalid("Título o intervalo no válido.")
@@ -10,8 +22,7 @@ extension EventKitCalendarService {
         guard try store.calendars().contains(where: { $0.id == fields.calendarID && $0.writable }) else {
             throw CalendarFailure.unavailable("El calendario no existe o no permite cambios.")
         }
-        let current = try expected.map { try revalidated($0, store: store) }
-        return try store.save(fields, replacing: current)
+        return (store, try expected.map { try revalidated($0, store: store) })
     }
     public func delete(_ expected: CalendarEvent) throws {
         let store = try backend(), current = try revalidated(expected, store: store)

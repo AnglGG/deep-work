@@ -41,6 +41,8 @@ public struct OrganizerServices {
     public var reference: @Sendable (Date) async -> AssistantReference = { _ in AssistantReference() }
     /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
+    /// «Repaso del día» opens by itself the first time each day is shown (the installed app); fixtures opt in.
+    public var opensDayReview = false
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
                 macUsage: @escaping @Sendable (Date, Date) -> [UsageInterval] = { _, _ in [] },
                 iPhoneUsage: @escaping @Sendable (Date) -> Result<[UsageInterval], OrganizerUnavailable> = { _ in .success([]) },

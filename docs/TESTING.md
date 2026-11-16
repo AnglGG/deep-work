@@ -158,6 +158,11 @@ Reconectar: `BlockEditorChecks` (CalendarDomain) distingue `signin` de `error` y
 `reconnect`; `GoogleChecks` comprueba `signsIn` y que sin token se lanza el inicio de sesión
 (falso, nunca el llavero real); `OrganizerReconnectChecks` cubre píldora, eventos «sin
 actualizar» de solo lectura, popover, «Ahora no» y «Reconectar». Look `reconectar[-oscuro].png`.
+`OrganizerDayPlanChecks`: duración al soltar (+25 %, cancelar no escribe), regla de
+entregas (4 h/5 h avisa, 10 h no), marcas y entregas fuera de la columna, repaso
+(vencidas Hoy/Soltar/Borrar, estimar, apertura única y «Listo» persistido) y bloques
+compartidos (atención, subtítulo, capacidad, «Deshacer», Completado/Parcial).
+Renders `repaso-del-dia.png` y `duracion-al-soltar.png`.
 
 ## Guardas y pruebas de comportamiento
 
