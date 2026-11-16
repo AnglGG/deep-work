@@ -17,6 +17,8 @@ final class GoogleCalendarCache {
     let file: URL
     private let queue = DispatchQueue(label: "deep-work.google-calendar-cache", qos: .utility)
     private var pending: DispatchWorkItem?
+    /// What the file holds after the last write (on `queue`): an identical snapshot is not written again.
+    private var written: Data?
 
     init(directory: URL) { file = directory.appendingPathComponent("google-calendar-cache.json") }
 
@@ -39,18 +41,19 @@ final class GoogleCalendarCache {
     }
     func clear() {
         pending?.cancel(); pending = nil
-        queue.async { [file] in try? FileManager.default.removeItem(at: file) }
+        queue.async { [self] in written = nil; try? FileManager.default.removeItem(at: file) }
     }
     /// Waits for writes already queued (checks).
     func flush() { pending?.perform(); pending = nil; queue.sync {} }
 
     private func write(_ snapshot: Snapshot) {
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        guard let data = try? JSONEncoder().encode(snapshot), data != written else { return }
         let manager = FileManager.default
         try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // Created 0600 under a temporary name, then renamed over the old file: never readable by others, never half written.
         let temporary = file.deletingLastPathComponent().appendingPathComponent("." + file.lastPathComponent + ".tmp")
         guard manager.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else { return }
-        if rename(temporary.path, file.path) != 0 { try? manager.removeItem(at: temporary) }
+        if rename(temporary.path, file.path) != 0 { try? manager.removeItem(at: temporary); return }
+        written = data
     }
 }

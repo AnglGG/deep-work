@@ -25,25 +25,34 @@ public protocol GoogleCredentialStore: AnyObject {
     func save(_ value: GoogleCredentials) throws
     func remove()
 }
-/// The app's own keychain item; reading an item it created never prompts.
+/// The app's own keychain item; reading an item it created never prompts. Only this store writes it, so after the
+/// first successful read the value is kept in memory: the calendar asks for it on every query, poll and cache write.
 public final class KeychainGoogleCredentialStore: GoogleCredentialStore {
     let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: "Deep Work · Google Calendar", kSecAttrAccount as String: "oauth"]
+    private let lock = NSLock()
+    /// nil: not known yet (never read, or the read failed); `.some(nil)`: known to be absent (removed here).
+    private var known: GoogleCredentials??
     public init() {}
     public func load() -> GoogleCredentials? {
+        if let known = lock.withLock({ known }) { return known }
         var item: CFTypeRef?
         var search = query; search[kSecReturnData as String] = true; search[kSecMatchLimit as String] = kSecMatchLimitOne
-        guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return try? JSONDecoder().decode(GoogleCredentials.self, from: data)
+        guard SecItemCopyMatching(search as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
+              let value = try? JSONDecoder().decode(GoogleCredentials.self, from: data) else { return nil }
+        lock.withLock { if known == nil { known = .some(value) } }
+        return value
     }
     public func save(_ value: GoogleCredentials) throws {
         let data = try JSONEncoder().encode(value)
-        SecItemDelete(query as CFDictionary)
+        lock.lock(); defer { lock.unlock() }
+        SecItemDelete(query as CFDictionary); known = .some(nil)
         var add = query; add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw CalendarFailure.unavailable("No se pudo guardar el acceso a Google.") }
+        known = .some(value)
     }
-    public func remove() { SecItemDelete(query as CFDictionary) }
+    public func remove() { lock.withLock { SecItemDelete(query as CFDictionary); known = .some(nil) } }
 }
 
 /// Access tokens live only in memory; the refresh token stays in the credential store.

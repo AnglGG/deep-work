@@ -16,6 +16,8 @@ final class FakeGoogle:GoogleTransport{
     var calendarItems:[[String:Any]]=[["id":"cal","summary":"Deep Work pruebas","accessRole":"owner","primary":true]],failPatches=0
     /// The next PATCH applies but its answer is lost, and the GET right after it fails too.
     var losePatchAndRead=false,failNextGet=false
+    /// Polls (`updatedMin`) find nothing new, as Google with an idle calendar.
+    var quiet=false
     /// Seconds each PATCH takes to answer, as a slow connection.
     var patchDelay:TimeInterval=0
     func reply(_ status:Int,_ json:Any)->GoogleResponse{GoogleResponse(status:status,body:try! JSONSerialization.data(withJSONObject:json))}
@@ -39,7 +41,7 @@ final class FakeGoogle:GoogleTransport{
         switch(method,id.isEmpty){
         case("GET",true):
             let query=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
-            if query.contains(where:{$0.name=="updatedMin"}){return reply(200,["items":events.isEmpty ? []:[["id":"x"]]])}
+            if query.contains(where:{$0.name=="updatedMin"}){return reply(200,["items":events.isEmpty || quiet ? []:[["id":"x"]]])}
             return reply(200,["items":events.filter{!masters.contains($0.key)}.map(\.value)])
         case("GET",false) where id.hasSuffix("/instances"):
             let series=String(id.dropLast(10));return reply(200,["items":events.values.filter{$0["recurringEventId"] as? String==series}])
@@ -204,6 +206,25 @@ func googleChecks(_ checks:Checks)throws{
     try checks.check("A relaunch shows the saved list and events at once, marked as syncing",instantList.count==1 && instant.map{$0.title}==shown.map{$0.title} && relaunch.refreshing)
     wait{!relaunch.refreshing && relaunchNotices>0}
     try checks.check("The background read replaces the saved copy and the syncing mark ends",!relaunch.refreshing && (try window(relaunch)).contains{$0.title=="Cambiado en Google"})
+    // Idle: polls that find nothing new leave the saved copy alone (no 1 MB re-encode every 15 s); a real change still saves.
+    do{
+    let idleGoogle=FakeGoogle();idleGoogle.events=after.events;idleGoogle.quiet=true
+    let idle=makeGoogleCalendarService(store:credentials,transport:idleGoogle,local:{nil},pollInterval:0.7,background:true,cacheDirectory:cacheDirectory)
+    var idleNotices=0;idle.onChange={_ in idleNotices+=1}
+    _ = try idle.calendars();_ = try? window(idle);wait{!idle.refreshing && idleNotices>0}
+    func stamp()->String{let a=try? FileManager.default.attributesOfItem(atPath:cacheFile.path);return "\(a?[.systemFileNumber] ?? 0) \(a?[.modificationDate] ?? 0)"}
+    RunLoop.current.run(until:Date().addingTimeInterval(1));let settled=stamp(),polls=idleGoogle.requests.count
+    // Polls slower than the 0.5 s save, so a rewrite per poll would show.
+    RunLoop.current.run(until:Date().addingTimeInterval(3))
+    try checks.check("Idle polls do not rewrite the saved copy",idleGoogle.requests.count>=polls+3 && stamp()==settled)
+    // One poll finds the change and reads the window again; then Google is quiet again.
+    let sent=idleGoogle.requests.count;idleGoogle.edit(shown[0].eventID,"Cambiado en reposo");idleGoogle.quiet=false
+    wait{idleGoogle.requests.count>sent && idleGoogle.requests[sent...].contains{$0.url!.path.hasSuffix("/events") && !($0.url!.query ?? "").contains("updatedMin")}}
+    idleGoogle.quiet=true
+    wait{(try? String(contentsOf:cacheFile,encoding:.utf8))?.contains("Cambiado en reposo")==true}
+    try checks.check("A change found by a poll is saved",stamp() != settled && (try String(contentsOf:cacheFile,encoding:.utf8)).contains("Cambiado en reposo"))
+    RunLoop.current.run(until:Date().addingTimeInterval(0.6))
+    }
     // Access revoked while the saved copy is shown: the background read loses the token, so the next read asks to reconnect.
     let revokedCredentials=MemoryCredentials()
     let revokedGoogle=FakeGoogle();revokedGoogle.events=after.events;revokedGoogle.tokenError=true
