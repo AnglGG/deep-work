@@ -129,7 +129,8 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
 
     /// `configured`: origins arrive through `OrganizerServices.configure` (read off the main thread at start) instead
     /// of up front; it records whether it ran on the main thread.
-    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil, assistant: AssistantFake? = nil, configured: ConfigurationProbe? = nil, opensDayReview: Bool = false) throws {
+    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil, assistant: AssistantFake? = nil, configured: ConfigurationProbe? = nil, opensDayReview: Bool = false,
+         agents: T3Agents? = nil) throws {
         let now = Date(timeIntervalSince1970: clock.now / 1000)
         today = Calendar.current.startOfDay(for: now)
         let key = Self.day(now)
@@ -164,6 +165,7 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
             services.configure = { configured.ran(onMain: Thread.isMainThread); return configuration }
         }
         services.saveToken = { [tokens] in tokens.saved.append(($0, $1)) }
+        if let agents { services.agents = { _, _ in .success(agents) } }
         let pulse = Pulse()
         app = try DesktopApplication(runtime: runtime, clock: clock, engine: Engine(), factories: ShellAdapterFactories(pulse: { pulse }), organizer: services)
         window = ShellWindowController(host: app.shell)
