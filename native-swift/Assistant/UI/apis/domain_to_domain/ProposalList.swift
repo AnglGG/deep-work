@@ -40,13 +40,13 @@ public final class ProposalList: NSView {
     required init?(coder: NSCoder) { fatalError() }
     public override var isFlipped: Bool { true }
 
-    /// Shows a new reply's proposal (or none). Every change starts ticked; in the Cierre the pending list starts with
+    /// Shows a new reply's proposal (or none). Every change starts ticked but the proposal's `unchecked`; in the Cierre the pending list starts with
     /// what the AI moves to tomorrow, never what is overdue or due today.
     public func show(_ proposal: Proposal?, context: AssistantContext, places: ProposalPlaces) {
         self.proposal = proposal
         let wording = ProposalWording(context: context, places: places)
         self.wording = wording
-        checked = Set(visibleItems.map(\.id))
+        checked = Set(visibleItems.map(\.id)).subtracting(proposal?.unchecked ?? [])
         pendingChecked = context.flow == .closeDay ? Set(wording.pending(proposal).filter(\.checked).map(\.id)) : []
         sent = []
         saving = .editing

@@ -8,6 +8,7 @@ import Foundation
     try organizerDragChecks(root.appendingPathComponent("drag"), check)
     try organizerMidnightChecks(root.appendingPathComponent("midnight"), check)
     try organizerReconnectChecks(root.appendingPathComponent("reconnect"), check)
+    try organizerDriftChecks(root.appendingPathComponent("drift"), check)
     try organizerAIChecks(root.appendingPathComponent("ai"), check)
     try organizerDayChecks(root.appendingPathComponent("day"), check)
     try organizerDistractionChecks(root.appendingPathComponent("distraction"), check)
