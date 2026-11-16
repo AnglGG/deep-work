@@ -240,12 +240,28 @@ final class PlannerOverlay: NSView {
             }
         }
         let geometry = grid.geometry, state = grid.state
+        drawDeadlines(geometry, state, palette)
         if let day = geometry.dayIndex(state.now) {
             let y = geometry.y(state.now, day: day), x = geometry.columnX(day) + 1
             guard y >= geometry.y(hour: Double(geometry.firstHour)), y <= geometry.y(hour: Double(geometry.lastHour)) else { return }
             palette.now.setFill()
             NSRect(x: x, y: y, width: geometry.columnWidth - 1, height: 1.5).fill()
             NSBezierPath(ovalIn: NSRect(x: x - 4, y: y - 4, width: 8, height: 8)).fill()
+        }
+    }
+    /// Each deadline: a dashed line across its day at its hour with «Entrega · título» above it; warning colour
+    /// when its free time no longer covers it. It is a mark, never a block: it takes no room from the items.
+    func drawDeadlines(_ geometry: PlannerGeometry, _ state: PlannerState, _ palette: PlannerPalette) {
+        let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        for deadline in state.deadlines {
+            guard let day = geometry.dayIndex(deadline.at) else { continue }
+            let y = min(geometry.y(deadline.at, day: day), geometry.y(hour: Double(geometry.lastHour)) - 1)
+            let x = geometry.columnX(day) + 1, width = geometry.columnWidth - 1
+            let color = deadline.risk ? palette.distraction : palette.muted
+            let line = NSBezierPath(); line.move(to: NSPoint(x: x, y: y)); line.line(to: NSPoint(x: x + width, y: y))
+            line.lineWidth = 1.5; line.setLineDash([5, 3], count: 2, phase: 0); color.setStroke(); line.stroke()
+            let text = PlannerText.ellipsized("Entrega · " + deadline.title, width: width - 8, font: font)
+            PlannerText.draw(text, x: x + 4, top: y - 14, height: 13, font: font, color: color)
         }
     }
     /// CSS `repeating-linear-gradient(135deg, colour 0 1.5px, transparent 1.5px period)`, clipped to radius 7.
@@ -303,6 +319,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var onStart: (String) -> Void = { _ in }, onToggleRoutine: (String) -> Void = { _ in }
     var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }, onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     var onDropTask: (String, Date) -> Void = { _, _ in }
+    /// A task dropped on an own block: task id and block id.
+    var onDropTaskInBlock: (String, String) -> Void = { _, _ in }
     var onLog: (Date, Date, String, PlannerLog) -> Void = { _, _, _, _ in }
     var onOpen: (String) -> Void = { _ in }, onEdit: (String) -> Void = { _ in }, onDuplicate: (String) -> Void = { _ in }
     var onCopy: (String) -> Void = { _ in }, onPaste: (Date) -> Void = { _ in }, onDelete: (String) -> Void = { _ in }
@@ -630,6 +648,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     @discardableResult func acceptDrop(_ pasteboard: NSPasteboard, at point: NSPoint) -> Bool {
         dropTime = nil; needsDisplay = true
         guard let id = PlannerPasteboard.taskID(from: pasteboard), let slot = geometry.time(at: point) else { return false }
+        // On an own block the task joins it (several tasks in one block); elsewhere it gets a block of its own.
+        if let block = placements.last(where: { $0.item.kind == .block && $0.item.editable && $0.frame.contains(point) }) {
+            onDropTaskInBlock(id, block.item.id); return true
+        }
         onDropTask(id, slot.date); return true
     }
 

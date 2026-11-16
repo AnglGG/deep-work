@@ -196,6 +196,10 @@ public struct PlannerBlockDetail: Equatable {
     public var doneSummary: String?
     /// «Tareas hechas»: the tasks noted as done in this block («+ Añadir» on own blocks).
     public var doneTasks: [Task] = []
+    /// «Tareas del bloque»: the tasks worked on in parallel in it, each with Ángel's attention.
+    public var blockTasks: [PlannerBlockTask] = []
+    /// The block has begun: each task of the block can be closed (Completado, Parcial, No hecho).
+    public var closable = false
     public init(id: String, title: String, when: String, repeats: String? = nil, color: NSColor, meetURL: String? = nil,
                 guestsTitle: String? = nil, guestsSummary: String? = nil, guests: [Guest] = [], notes: String? = nil, task: Task? = nil,
                 calendar: String, reminder: String? = nil, editable: Bool = true) {

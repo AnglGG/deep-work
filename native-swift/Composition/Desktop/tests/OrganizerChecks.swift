@@ -16,6 +16,7 @@ import Foundation
     try organizerLogChecks(root.appendingPathComponent("log"), check)
     try organizerDoneTaskChecks(root.appendingPathComponent("done-tasks"), check)
     try organizerProjectChecks(root.appendingPathComponent("projects"), check)
+    try organizerDayPlanChecks(root.appendingPathComponent("day-plan"), check)
     try organizerLookChecks(root.appendingPathComponent("look"), check)
     // The hidden fixture windows still hold layout and display work; let it run now so the groups after this one
     // (the mailbox idle count, latencies) do not measure it.
