@@ -62,6 +62,9 @@ tareas: soltar sobre un bloque propio pide la atención de Ángel (no la del age
 se guarda en local, `blockTasks[eventID]` del estado propio, nunca en las notas de
 Google. La capacidad resta la atención, y al cerrar el bloque cada tarea queda
 Completado (completa en el origen) / Parcial / No hecho.
+Plan de Gestor (`OrganizerGestorPlan`): tras cada refresco lee `~/Developer/t3-workspaces/organizador/omb/propuestas/plan-<hoy>.json`
+(Syncthing desde el HP; esquema `deep-work.plan/1`, solo bloques y «mover»; sin enlaces simbólicos, ≤256 KB) y lo ofrece en
+ProposalList una vez por revisión, sin pisar otra propuesta; estado por operación en `gestorPlans` y recibo en `recibos/`.
 Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo

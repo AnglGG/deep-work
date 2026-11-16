@@ -39,6 +39,9 @@ public struct OrganizerServices {
     /// The free chat's planning notes and recent meetings (files and Notion in production); read off the main thread
     /// each time the chat opens.
     public var reference: @Sendable (Date) async -> AssistantReference = { _ in AssistantReference() }
+    /// Folder shared with Gestor by Syncthing (`organizador/omb`): today's plan in `propuestas/`, receipts in
+    /// `recibos/`. nil: no plan is read.
+    public var planFolder: URL?
     /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
     /// «Repaso del día» opens by itself the first time each day is shown (the installed app); fixtures opt in.

@@ -90,16 +90,29 @@ extension DesktopOrganizer {
                 }
             }
         }
-        let text = (try? JSONSerialization.data(withJSONObject: ["items": items])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-        let parsed = ProposalParser.parse(text, context: context)
         cancelAssistant()
+        presentItems(items, context: context, input: input, notice: "Propuesta recibida por MCP" + (proposal.summary.map { ": " + $0 } ?? "."))
+    }
+
+    /// Items from outside the AI chat (MCP, Gestor's plan) shown in ProposalList through the same checks as an AI proposal.
+    func presentItems(_ items: [[String: Any]], context: AssistantContext, input: AssistantInput, notice: String) {
+        presentProposal(ProposalParser.parse(Self.itemsJSON(items), context: context).proposal, context: context, input: input, notice: notice)
+    }
+
+    /// With no conversation yet the panel starts the free one first, so its opening never clears the list afterwards.
+    func presentProposal(_ proposal: Proposal?, context: AssistantContext, input: AssistantInput, notice: String) {
         let places = proposalPlaces(input)
         aiPlaces = places; aiContext = context
+        if composer.flow == nil { composer.begin(flow: .chat, context: freshContext(.chat).0, places: places) }
         if !screen.aiOpen { setAIOpen(true) }
         composer.proposals.saving = .editing
-        composer.proposals.show(parsed.proposal, context: context, places: places)
+        composer.proposals.show(proposal, context: context, places: places)
         render()
-        shell?.notify("Propuesta recibida por MCP" + (proposal.summary.map { ": " + $0 } ?? "."), expiresAfter: 10)
+        shell?.notify(notice, expiresAfter: 10)
+    }
+
+    static func itemsJSON(_ items: [[String: Any]]) -> String {
+        (try? JSONSerialization.data(withJSONObject: ["items": items])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     }
 }
 

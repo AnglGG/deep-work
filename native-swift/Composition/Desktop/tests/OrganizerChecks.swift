@@ -11,6 +11,7 @@ import Foundation
     try organizerDriftChecks(root.appendingPathComponent("drift"), check)
     try organizerAIChecks(root.appendingPathComponent("ai"), check)
     try organizerDayChecks(root.appendingPathComponent("day"), check)
+    try organizerGestorPlanChecks(root.appendingPathComponent("gestor-plan"), check)
     try organizerDistractionChecks(root.appendingPathComponent("distraction"), check)
     try organizerStartupChecks(root.appendingPathComponent("startup"), check)
     try organizerWorkedChecks(root.appendingPathComponent("worked"), check)

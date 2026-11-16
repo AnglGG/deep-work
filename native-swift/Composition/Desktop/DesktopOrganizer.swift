@@ -30,6 +30,8 @@ struct OrganizerState: Codable, Equatable {
     var dayReview = DayReviewState()
     /// Tasks worked on in parallel inside a block: Google event id → each task's attention and outcome.
     var blockTasks: [String: [BlockTask]] = [:]
+    /// Gestor's day plans (OrganizerGestorPlan): what became of each operation, by plan id.
+    var gestorPlans: [String: GestorPlanRecord] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -42,6 +44,7 @@ struct OrganizerState: Codable, Equatable {
         distractions = try values.decodeIfPresent(DistractionList.self, forKey: .distractions)
         dayReview = try values.decodeIfPresent(DayReviewState.self, forKey: .dayReview) ?? DayReviewState()
         blockTasks = try values.decodeIfPresent([String: [BlockTask]].self, forKey: .blockTasks) ?? [:]
+        gestorPlans = try values.decodeIfPresent([String: GestorPlanRecord].self, forKey: .gestorPlans) ?? [:]
     }
 }
 
@@ -114,6 +117,14 @@ struct OrganizerState: Codable, Equatable {
     var proposalVersions: [String: String] = [:]
     /// Origin of each «Crear tarea» item of an MCP proposal (its project's origin, or the default one).
     var proposalOrigins: [String: TaskOrigin] = [:]
+    /// Gestor's plan (OrganizerGestorPlan): the one in ProposalList, the revisions already offered in this run, the
+    /// one waiting for another proposal, the last refusal noticed, a read under way and what «Deshacer» takes back.
+    var gestorOnScreen: GestorPlan?
+    var gestorShown: Set<String> = []
+    var gestorWaiting: String?
+    var gestorRefused: String?
+    var gestorChecking = false
+    var gestorUndoable: (GestorPlan, [String])?
     /// ⌘K / ⌥Space content. `presentCapture` shows it; only the installed app sets a presenting closure.
     let capture: CapturePanelView
     var presentCapture: (CapturePanelView) -> Void = { _ in }
@@ -249,6 +260,7 @@ struct OrganizerState: Codable, Equatable {
         deadlineRisk = Set(assessDeadlines(now()).filter(\.risk).map(\.id))
         await readAgents()
         refreshing = false; render()
+        await checkGestorPlan()
     }
 
     func readUsage() async {
