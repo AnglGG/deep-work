@@ -30,6 +30,10 @@ def package(project, app, identity, log=None, modules=None):
         target = contents / 'Frameworks' / ('lib' + name + '.dylib')
         shutil.copy2(output / target.name, target)
         subprocess.run(['codesign', '--force', '--sign', identity, str(target)], check=True, stdout=log, stderr=log)
+    # A module retired from the registry leaves no library behind in an existing bundle.
+    shipped = {'lib' + name + '.dylib' for name in names}
+    for stale in (contents / 'Frameworks').glob('lib*.dylib'):
+        if stale.name not in shipped: stale.unlink()
     resources = contents / 'Resources'
     if (resources / 'web').exists(): shutil.rmtree(resources / 'web')
     shutil.copytree(project / 'music', resources / 'music', dirs_exist_ok=True)

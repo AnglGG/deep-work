@@ -25,7 +25,6 @@ let meeting=PlannerItem(id:"meeting",kind:.event,title:"Reunión CutMax",start:a
 let tutor=PlannerItem(id:"tutor",kind:.event,title:"Tutoría SEM",start:at(15),end:at(16),account:"Universidad")
 let gym=PlannerItem(id:"gym",kind:.routine,title:"Gimnasio",start:at(8),end:at(8.25),editable:true,done:true,streak:5)
 let meditate=PlannerItem(id:"meditate",kind:.routine,title:"Meditar",start:at(20),end:at(20+10/60.0),editable:true)
-let proposal=PlannerItem(id:"proposal",kind:.proposal,title:"Preparar entrega SEM",start:at(16.5),end:at(18),depth:.deep)
 let design=PlannerItem(id:"design",kind:.block,title:"Diseño pantalla Hoy",start:at(18),end:at(19.5),depth:.deep,editable:true,taskID:"notion:4",source:"Notion",project:"Deep Work")
 
 func weekItems()->[PlannerItem]{
@@ -38,7 +37,7 @@ func weekItems()->[PlannerItem]{
     }
     return items
 }
-let monday:[PlannerItem]=[sem,mail,paper,call,meeting,tutor,gym,meditate,proposal,design]
+let monday:[PlannerItem]=[sem,mail,paper,call,meeting,tutor,gym,meditate,design]
 let review=PlannerReview(
     week:.init(deepPlanned:15*60,deepReal:12*60+30,tasksDone:14,iPhone:3*60+10,routinesDone:5,routinesTotal:7,
         projects:[.init(name:"Universidad",source:"Todoist",minutes:6*60+10),.init(name:"Budgy",source:"Notion Budgy",minutes:4*60+20),
@@ -48,8 +47,7 @@ let review=PlannerReview(
                .init(name:"Budgy",you:[[],[0.5...0.6],[],[0.1...0.2],[],[],[]])],
         days:["L","M","X","J","V","S","D"]),
     month:.init(deepPlanned:60*60,deepReal:41*60+15,tasksDone:52,iPhone:13*60+40,routinesDone:21,routinesTotal:30,
-        projects:[.init(name:"Universidad",source:"Todoist",minutes:20*60),.init(name:"CutMax",source:"Todoist",minutes:12*60)]),
-    comment:"Lo profundo rinde más antes de las 12: el martes y el jueves los bloques de tarde se quedaron a la mitad.")
+        projects:[.init(name:"Universidad",source:"Todoist",minutes:20*60),.init(name:"CutMax",source:"Todoist",minutes:12*60)]))
 func state(_ mode:PlannerMode,items:[PlannerItem]=monday+weekItems(),risk:PlannerRisk?=PlannerRisk(tasks:["Entrega práctica 3 de SEM"]))->PlannerState{
     PlannerState(mode:mode,anchor:at(0),now:now,items:items,risk:risk,review:review,calendar:utc)
 }

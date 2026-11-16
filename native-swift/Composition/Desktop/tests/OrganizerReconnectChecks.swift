@@ -13,7 +13,7 @@ import CalendarDomain
     let organizer = fixture.organizer, screen = organizer.screen, service = fixture.service
     let lunch = fixture.event("Comida", fixture.at(14), fixture.at(15), guests: true, foreign: true)
     var meeting = fixture.event("Reunión CutMax", fixture.at(16), fixture.at(17), guests: true, foreign: true); meeting.meetURL = "https://meet.google.com/abc"
-    // Later today, so the day has not drifted (a block left behind would show «Reajustar» instead).
+    // Later today.
     let block = fixture.event("Escribir memoria", fixture.at(18), fixture.at(19))
     service.events = [lunch, meeting, block]; service.signsIn = true
     organizer.render()

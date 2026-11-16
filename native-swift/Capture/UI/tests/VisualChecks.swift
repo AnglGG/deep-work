@@ -2,18 +2,17 @@ import AppKit
 @testable import CaptureUI
 
 func visualChecks(_ root: URL, _ checks: Checks) throws {
-    let states: [(String, String, Bool)] = [
-        ("empty", "", true),
-        ("task", "llamar mañana 17:30 30 min #budgy", false),
-        ("routine", "leer lunes y miércoles 21:00 30 min", false),
-        ("search", "/llamar", false),
-        ("problem", "meditar cada día", false),
+    let states: [(String, String)] = [
+        ("empty", ""),
+        ("task", "llamar mañana 17:30 30 min #budgy"),
+        ("routine", "leer lunes y miércoles 21:00 30 min"),
+        ("search", "/llamar"),
+        ("problem", "meditar cada día"),
     ]
     for dark in [false, true] { for width in [640, 480] as [CGFloat] {
         let (panel, view) = makePanel(width: width, dark: dark)
         let name = "\(dark ? "dark" : "light")-\(Int(width))"
-        for (state, text, closeDay) in states {
-            view.closeDayAvailable = closeDay
+        for (state, text) in states {
             type(text, into: view)
             view.setFrameSize(NSSize(width: width, height: view.preferredHeight))
             try snapshot(view, root.appendingPathComponent("capture-\(name)-\(state).png"))

@@ -2,7 +2,6 @@ import AppKit
 @testable import DesktopComposition
 import CalendarDomain
 import TasksDomain
-import AssistantDomain
 @testable import PlannerUI
 @testable import AppShell
 
@@ -57,43 +56,4 @@ import AssistantDomain
     service.events.append(foreign); organizer.render()
     planner.onAddTasks(foreign.eventID)
     try check("Someone else's event offers no task picker", planner.taskPicker == nil)
-
-    // The AI notes what was done in a block that already ended: a done task, a pending one and a line of work from
-    // T3 Code, all under one «Deshacer». The block is today 9:00–11:00; the fixture clock is at 14:00.
-    let past = try organizer.runtime.calendar.create(title: "Budky", start: CalendarDates.text(fixture.at(9)),
-                                                     end: CalendarDates.text(fixture.at(11)), kind: "deep", url: "")
-    organizer.render()
-    func pastNotes() -> String { service.events.first { $0.eventID == past.eventID }?.notes ?? "" }
-    let (context, _) = organizer.freshContext(.chat)
-    try check("The AI sees the ended block as its own, with nothing noted yet",
-        context.blocks?.first { $0.id == past.eventID }.map { $0.own && $0.doneTaskIDs == nil && $0.work == nil } ?? false)
-    let reply = ProposalParser.parse("""
-    {"items":[
-      {"id":"n1","kind":"noteDone","blockID":"\(past.eventID)","taskID":"\(t1)","summary":"Práctica en Budky","destination":"Google Calendar"},
-      {"id":"n2","kind":"noteWork","blockID":"\(past.eventID)","title":"Granja TikTok: móviles comprados","summary":"Trabajo en Budky","destination":"Google Calendar"},
-      {"id":"n3","kind":"noteWork","blockID":"\(past.eventID)","title":"Vídeo Black Friday v3","summary":"Trabajo en Budky","destination":"Google Calendar"}
-    ]}
-    """, context: context)
-    try check("The proposal to note them is valid", reply.proposal?.items.count == 3 && reply.proposal?.rejected == [])
-    organizer.saveProposal(reply.proposal?.items ?? [])
-    let savedAll = spin { if case let .saved(results) = organizer.composer.proposals.saving { results.values.allSatisfy { $0 == .applied } && results.count == 3 } else { false } }
-    try check("Saving writes them in the block's description, work first and tasks after", savedAll
-        && pastNotes() == "Trabajo hecho:\n• Granja TikTok: móviles comprados\n• Vídeo Black Friday v3\n\nTareas hechas:\n• Práctica 4 de Redes — deepwork-task:\(t1)")
-    try check("The task itself is not completed by noting it", !completed("t1"))
-    let (after, _) = organizer.freshContext(.chat)
-    try check("The next turn sees what is already noted",
-        after.blocks?.first { $0.id == past.eventID }.map { $0.doneTaskIDs == [t1] && $0.work == ["Granja TikTok: móviles comprados", "Vídeo Black Friday v3"] } ?? false)
-    try check("The card keeps the work lines as its description",
-        organizer.blockDetail(past.eventID)?.notes == "Trabajo hecho:\n• Granja TikTok: móviles comprados\n• Vídeo Black Friday v3")
-    organizer.undoProposal()
-    try check("«Deshacer» leaves the block's description as it was", spin { organizer.composer.proposals.saving == .editing } && pastNotes() == "")
-    let ahead = try organizer.runtime.calendar.create(title: "Luego", start: CalendarDates.text(fixture.at(16)),
-                                                      end: CalendarDates.text(fixture.at(17)), kind: "deep", url: "")
-    organizer.render()
-    let early = ProposalParser.parse(#"{"items":[{"id":"x","kind":"noteWork","blockID":"\#(ahead.eventID)","title":"Nada","summary":"x","destination":"Google Calendar"}]}"#,
-                                     context: organizer.freshContext(.chat).0)
-    try check("A block still ahead takes no notes", early.proposal?.rejected.map(\.reason) == ["el bloque aún no ha empezado"])
-    try check("Work lines go in their own section, once, before the tasks", DesktopOrganizer.notes("Capítulo 3\n\nTareas hechas:\n• A — deepwork-task:a",
-        addingWork: ["Uno", "Uno", " "]) == "Capítulo 3\n\nTrabajo hecho:\n• Uno\n\nTareas hechas:\n• A — deepwork-task:a"
-        && DesktopOrganizer.notes("Trabajo hecho:\n• Uno", addingWork: ["Uno", "Dos"]) == "Trabajo hecho:\n• Uno\n• Dos")
 }

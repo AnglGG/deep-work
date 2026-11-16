@@ -4,9 +4,7 @@ import Foundation
 enum CaptureAction: Equatable {
     case createTask(CaptureTask)
     case createRoutine(RoutineDraft)
-    case ask(String)
     case open(CaptureRow)
-    case closeDay
     /// Explains why nothing can be created yet; not selectable.
     case problem
 }
@@ -24,12 +22,9 @@ struct CaptureLine: Equatable {
 enum CapturePresentation {
     static let resultLimit = 6
 
-    static func lines(text: String, parse: CaptureParse, index: CaptureIndex, closeDayAvailable: Bool) -> [CaptureLine] {
+    static func lines(text: String, parse: CaptureParse, index: CaptureIndex) -> [CaptureLine] {
         var lines: [CaptureLine] = []
         let query = text.trimmingCharacters(in: .whitespaces)
-        if closeDayAvailable && (query.isEmpty || (query.count >= 3 && "cerrar el dia".hasPrefix(fold(query)))) {
-            lines.append(CaptureLine(action: .closeDay, title: "Cerrar el día", detail: "Hablar con la IA de hoy"))
-        }
         if query.isEmpty { return lines }
         var resultQuery: String?
         switch parse.intent {
@@ -39,8 +34,6 @@ enum CapturePresentation {
             resultQuery = task.title
         case let .createRoutine(draft):
             lines.append(CaptureLine(action: .createRoutine(draft), title: "Crear rutina «\(draft.title)»", detail: "Rutina local · no va a Google"))
-        case let .ask(question):
-            lines.append(CaptureLine(action: .ask(question), title: "Preguntar a la IA", detail: "«\(question)»"))
         case let .search(search):
             resultQuery = search
         case .none:
@@ -54,11 +47,6 @@ enum CapturePresentation {
         if case .search = parse.intent, results.isEmpty {
             lines.append(CaptureLine(action: .problem, title: "Sin resultados", detail: ""))
         }
-        switch parse.intent {
-        case .ask, .createRoutine: break
-        case let .search(search): lines.append(CaptureLine(action: .ask(search), title: "Preguntar a la IA", detail: "«\(search)»"))
-        default: lines.append(CaptureLine(action: .ask(query), title: "Preguntar a la IA", detail: "«\(query)»"))
-        }
         return lines
     }
 
@@ -71,7 +59,6 @@ enum CapturePresentation {
             case let .project(project): return "#\(project.name) · \(project.destination.label)"
             case let .unknownProject(name): return "#\(name) no es un proyecto"
             case let .recurrence(recurrence): return Self.recurrence(recurrence)
-            case .question: return "Pregunta a la IA"
             case .search: return "Buscar"
             }
         }
@@ -112,5 +99,4 @@ enum CapturePresentation {
         }
     }
 
-    static func fold(_ text: String) -> String { text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil) }
 }

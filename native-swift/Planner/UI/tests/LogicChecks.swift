@@ -17,7 +17,6 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("under an hour reads «20 de 30 min»",figure(short)=="20 de 30 min")
     var active=sem;active.active=true
     try checks.check("the active block says «En curso»",sub(active).text=="En curso · 1 h 40 de 2 h · iPhone 15 min")
-    try checks.check("proposal names its origin",sub(proposal)==("Propuesta",true))
     try checks.check("events read «Google · hours»",figure(tutor)==nil && sub(tutor)==("Google · 15:00 – 16:00",true))
     try checks.check("routine streak",sub(gym)==("racha 5",true) && sub(meditate)==("20:00 – 20:10",false))
     var given=design;given.subtitle="Budgy · 2 h"

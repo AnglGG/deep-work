@@ -3,43 +3,30 @@ import TasksDomain
 import TasksAdapter
 import ActivityDomain
 import ActivityAdapter
-import AssistantDomain
-import AssistantAdapter
 import CaptureUI
-import DeepWorkMCP
 
-/// The organizer's real services and the processes that live with the app (Mac usage recorder, ⌥Space, the local
-/// MCP server). Built only by `DesktopProduction`, which only the installed app entry calls.
+/// The organizer's real services and the processes that live with the app (Mac usage recorder, ⌥Space). Built only by
+/// `DesktopProduction`, which only the installed app entry calls.
 @MainActor final class OrganizerProduction {
     let services: OrganizerServices
     private var recorder: MacUsageRecorder?
     private var recording = false
     private var usage: OrganizerUsageLog?
-    private let tokens: MCPTokenStore
     private var hotKey: CaptureHotKey?
     private var panel: CapturePanel?
-    private var server: MCPServer?
 
     /// `directory` is the app data dir; organizer files go in its `Organizer` folder (never in `state.json`).
     /// Nothing here reads a file or the keychain: `organizer.json`, the tokens and the usage log load on
     /// background queues once the organizer starts.
     init(directory: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let folder = directory.appendingPathComponent("Organizer", isDirectory: true)
-        tokens = MCPTokenStore(directory: folder)
         let credentials = TaskCredentials()
         let reader = LockedIPhoneReader()
-        let runner = ClaudeRunner()
         let usage = OrganizerUsageLog(directory: folder.appendingPathComponent("Activity", isDirectory: true))
         var services = OrganizerServices(directory: folder, sources: [],
             origins: [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")],
             macUsage: { usage.intervals($0, $1) },
-            iPhoneUsage: { reader.read(since: $0) },
-            assistant: OrganizerAssistant(unavailable: {
-                if case let .unavailable(reason) = runner.availability() { return reason }
-                return nil
-            }, send: { flow, context, messages, onToken, onThinking in
-                try await runner.send(flow: flow, context: context, messages: messages, onToken: onToken, onThinking: onThinking)
-            }))
+            iPhoneUsage: { reader.read(since: $0) })
         let file = home.appendingPathComponent(OrganizerConfiguration.path)
         services.configure = { [credentials = UncheckedCredentials(credentials)] in Self.configuration(file, credentials.value) }
         services.opensDayReview = true
@@ -97,17 +84,14 @@ import DeepWorkMCP
             // Only a file that was read says which workspaces left; a missing or invalid one keeps the cache.
             sources.append(RetiredNotionSource(active: settings.notion.map(\.workspace)))
         }
-        var workspaces = settings.notion.map(\.workspace)
-        if let meetings = settings.assistant.meetings, !workspaces.contains(meetings.workspace) { workspaces.append(meetings.workspace) }
-        var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: workspaces)
-        configured.reference = AssistantReferenceLoader(settings.assistant, credentials: credentials).load
+        var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
         configured.catalog = settings.catalog; configured.projectsFile = file
         // Logos are read here, off the main thread; the column draws them from the cache.
         _ = ProjectLogos.projects(settings.projects)
         return configured
     }
 
-    /// At launch: usage recording, ⌥Space and the MCP server on 127.0.0.1:52731.
+    /// At launch: usage recording and ⌥Space.
     func start(_ organizer: DesktopOrganizer, showWindow: @escaping () -> Void) {
         recording = true; recorder?.start()
         organizer.showWindow = showWindow
@@ -115,9 +99,6 @@ import DeepWorkMCP
         organizer.openURL = { url in
             guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
             NSWorkspace.shared.open(url)
-        }
-        organizer.copyText = { text in
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
         }
         organizer.projectImageChooser = { done in
             let panel = NSOpenPanel()
@@ -133,30 +114,11 @@ import DeepWorkMCP
         let hotKey = CaptureHotKey { [weak organizer] in organizer?.openCapture() }
         if hotKey.register() != noErr { organizer.shell?.notify("⌥Espacio está ocupado por otra app; usa ⌘K dentro de Deep Work.") }
         self.hotKey = hotKey
-        do {
-            let token = try tokens.loadOrCreate()
-            let handlers = organizer.mcpHandlers
-            let server = MCPServer(token: token, readDay: handlers.readDay, propose: handlers.propose)
-            self.server = server
-            Task { [weak organizer] in
-                do {
-                    let port = try await server.start()
-                    organizer?.mcp = (MCPClientSetup.claudeCodeCommand(port: port, token: token), token)
-                } catch {
-                    organizer?.mcpProblem = "no se pudo abrir el puerto \(MCPServerConfiguration.defaultPort)"
-                    organizer?.renderStatus()
-                }
-            }
-        } catch {
-            organizer.mcpProblem = "no se pudo crear el token"
-            organizer.renderStatus()
-        }
     }
 
     func stop() {
         recording = false; recorder?.stop()
         hotKey?.unregister(); hotKey = nil
-        server?.stop(); server = nil
         panel?.hide()
     }
 }

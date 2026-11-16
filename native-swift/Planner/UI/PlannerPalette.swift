@@ -32,7 +32,8 @@ struct PlannerPalette {
     /// What really happened inside a block («relleno»).
     func fill(_ depth: PlannerDepth) -> NSColor { depth == .deep ? Theme.deepFill : Theme.shallowFill }
     var event: NSColor { Self.event }
-    var proposal: NSColor { Theme.text2 }
+    /// The dashed outline of a draft block being drawn.
+    var dashed: NSColor { Theme.text2 }
     /// The block being worked on now.
     var active: NSColor { Theme.accent }
     var activeShadow: NSColor { Theme.accent }

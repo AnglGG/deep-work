@@ -6,14 +6,10 @@ import AppKit
 public final class CapturePanelView: NSView, NSTextFieldDelegate {
     public var context: CaptureContext { didSet { refresh() } }
     public var rows: [CaptureRow] { didSet { index = CaptureIndex(rows); refresh() } }
-    /// Offers «Cerrar el día» while the day's close is pending.
-    public var closeDayAvailable = false { didSet { refresh() } }
 
     public var onCreateTask: (CaptureTask) -> Void = { _ in }
     public var onCreateRoutine: (RoutineDraft) -> Void = { _ in }
     public var onOpenResult: (CaptureRow) -> Void = { _ in }
-    public var onAsk: (String) -> Void = { _ in }
-    public var onCloseDay: () -> Void = {}
     public var onDismiss: () -> Void = {}
     public var onHeightChange: (CGFloat) -> Void = { _ in }
     public private(set) var preferredHeight: CGFloat = 0
@@ -27,7 +23,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     let chipsView = CaptureChipsView()
     let resultsLabel = CaptureLabel("Tareas", font: CaptureStyle.detailFont)
     let footer = CaptureLabel("↑↓ elegir · ⏎ confirmar · esc cerrar", font: CaptureStyle.detailFont)
-    let examples = CaptureLabel("Ejemplos: «llamar a Ana mañana 17:30 #budgy» · «gimnasio cada día 8:00» · «?cuánto dediqué a Budgy»",
+    let examples = CaptureLabel("Ejemplos: «llamar a Ana mañana 17:30 #budgy» · «gimnasio cada día 8:00» · «/contrato»",
                                 font: CaptureStyle.detailFont)
     private(set) var lines: [CaptureLine] = []
     private(set) var selection: Int?
@@ -80,9 +76,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         switch line.action {
         case let .createTask(task): onCreateTask(task)
         case let .createRoutine(draft): onCreateRoutine(draft)
-        case let .ask(question): onAsk(question)
         case let .open(row): onOpenResult(row)
-        case .closeDay: onCloseDay()
         case .problem: return
         }
         reset(); onDismiss()
@@ -98,7 +92,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     func refresh() {
         let parse = CaptureParser.parse(field.stringValue, context: context)
         self.parse = parse
-        lines = CapturePresentation.lines(text: field.stringValue, parse: parse, index: index, closeDayAvailable: closeDayAvailable)
+        lines = CapturePresentation.lines(text: field.stringValue, parse: parse, index: index)
         chipsView.chips = CapturePresentation.chips(parse.details, context: context)
         while rowViews.count < lines.count {
             let position = rowViews.count

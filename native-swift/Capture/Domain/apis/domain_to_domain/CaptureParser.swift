@@ -3,8 +3,6 @@ import Foundation
 /// Reads the Spanish ⌘K field. Dates resolve in `context.calendar`'s time zone.
 ///
 /// Rules for the ambiguous cases:
-/// - A question starts with «?» or «¿», ends with «?», or starts with an accented interrogative («qué», «cuánto»…).
-///   «como» without accent is a verb and stays a task.
 /// - One weekday is a date («el viernes»: the next one, a week later if today is Friday; «este viernes» can be today).
 ///   Two or more weekdays, or «los/cada/todos los» before one, make a routine.
 /// - «mañana» after «la», «esta» or «de» is the morning, not tomorrow, and stays in the title.
@@ -18,9 +16,6 @@ public enum CaptureParser {
     public static func parse(_ input: String, context: CaptureContext) -> CaptureParse {
         let text = input.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return CaptureParse(intent: .none, details: [], problem: nil, title: "") }
-        if let question = question(text) {
-            return CaptureParse(intent: question.isEmpty ? .none : .ask(question), details: [.question], problem: nil, title: question)
-        }
         let folded = fold(text)
         for prefix in ["/", "buscar "] where folded.hasPrefix(prefix) {
             let query = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
@@ -90,18 +85,6 @@ public enum CaptureParser {
                                day: day.map { RoutineDays.key($0, calendar) },
                                time: minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) }, durationMinutes: duration)
         return CaptureParse(intent: .createTask(task), details: ordered, problem: nil, title: title)
-    }
-
-    static func question(_ text: String) -> String? {
-        if text.hasPrefix("?") { return String(text.dropFirst()).trimmingCharacters(in: .whitespaces) }
-        if text.hasPrefix("¿") || text.hasSuffix("?") { return text }
-        let lower = text.lowercased()
-        let words = ["qué", "cuánto", "cuánta", "cuántos", "cuántas", "cómo", "cuándo", "dónde", "adónde", "quién", "quiénes", "cuál", "cuáles", "por qué"]
-        for word in words where lower.hasPrefix(word) {
-            let rest = lower.dropFirst(word.count)
-            if rest.isEmpty || rest.first!.isWhitespace || rest.first!.isPunctuation { return text }
-        }
-        return nil
     }
 
     static func project(_ name: String, _ projects: [CaptureProject]) -> CaptureProject? {

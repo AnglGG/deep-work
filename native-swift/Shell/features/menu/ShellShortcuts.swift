@@ -15,7 +15,7 @@ extension ShellHost {
         case "d": perform(.distraction)
         case ".": guard reading.snapshot().active != nil else { return false }
             if !view.singleScreen { navigate(.session) }; perform(.finish)
-        case "j": if let onCommandJ { onCommandJ() } else { perform(.agenda) }
+        case "j": perform(.agenda)
         case "z": if undoAction != nil && noticeUndoes { undoNotice() } else { perform(.undo) }
         case "0": reopen()
         case "k": guard let onCommandK else { return false }; onCommandK()

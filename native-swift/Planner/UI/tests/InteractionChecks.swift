@@ -5,10 +5,10 @@ func interactionChecks(_ checks:Checks)throws{
     let view=PlannerView(state:state(.day));view.frame=NSRect(x:0,y:0,width:900,height:640)
     let window=host(view)
     var ranges:[(PlannerMode,Date)]=[],started:[String]=[],toggled:[String]=[],created:[(Date,Date)]=[]
-    var titles:[(String,Bool)]=[],dropped:[(String,Date)]=[],changed:[(String,Date,Date)]=[],replans=0,asked:[String]=[]
+    var titles:[(String,Bool)]=[],dropped:[(String,Date)]=[],changed:[(String,Date,Date)]=[]
     view.onRangeChange={ranges.append(($0,$1))};view.onStart={started.append($0)}
     view.onToggleRoutine={toggled.append($0)};view.onCreateBlock={created.append(($0,$1));titles.append(($2,$3))};view.onDropTask={dropped.append(($0,$1))}
-    view.onChangeBlock={changed.append(($0,$1,$2))};view.onReplan={replans+=1};view.onAskHistory={asked.append($0)}
+    view.onChangeBlock={changed.append(($0,$1,$2))}
     let grid=view.grid
     func center(_ id:String)->NSPoint{let f=grid.itemViews[id]!.frame;return NSPoint(x:f.midX,y:f.minY+min(20,f.height/2))}
     func point(hour:Double,day:Int=0)->NSPoint{NSPoint(x:grid.geometry.columnX(day)+grid.geometry.columnWidth*0.9,y:grid.geometry.y(hour:hour))}
@@ -89,10 +89,6 @@ func interactionChecks(_ checks:Checks)throws{
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+120)))
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("tutor").x,y:center("tutor").y+120)))
     try checks.check("foreign event is read-only",changed.count==4 && grid.itemViews["tutor"]!.frame.minY==grid.geometry.y(hour:15)+1)
-    grid.mouseDown(with:mouse(.leftMouseDown,grid,center("proposal")))
-    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+120)))
-    grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:center("proposal").x,y:center("proposal").y+120)))
-    try checks.check("proposals and sessions are not dragged",changed.count==4)
 
     // Drop a task from the tasks column.
     let pasteboard=NSPasteboard(name:NSPasteboard.Name("planner-drop-\(ProcessInfo.processInfo.processIdentifier)"))
@@ -128,14 +124,10 @@ func interactionChecks(_ checks:Checks)throws{
     panel.period.buttons[1].performClick(nil)
     try checks.check("Mes swaps only the figures",panel.rows[0].value.stringValue=="41 h 15 de 60 h" && panel.rows[2].value.stringValue=="13 h 40" && view.grid.geometry.days==days && view.state.mode == .week)
     try checks.check("project rows name the origin",panel.rows[4].label.stringValue=="Todoist · Universidad")
-    try checks.check("suggested questions instead of a text field",panel.questions.map(\.title)==PlannerReview.suggested)
-    panel.questions[0].performClick(nil)
-    try checks.check("a suggested question opens the AI with it",asked==[PlannerReview.suggested[0]])
     view.reviewToggle.performClick(nil)
     try checks.check("review can be undocked",panel.isHidden && view.scroll.frame.width==view.bounds.width)
     view.reviewToggle.performClick(nil)
-    view.risk.button.performClick(nil)
-    try checks.check("replan from the risk notice",replans==1 && !view.risk.isHidden)
+    try checks.check("the risk notice shows without an action",!view.risk.isHidden && view.risk.subviews == [view.risk.text])
     var calm=view.state;calm.risk=nil;view.update(calm)
     try checks.check("no notice without risk",view.risk.isHidden)
 

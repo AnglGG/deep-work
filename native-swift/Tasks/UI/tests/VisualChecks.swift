@@ -11,7 +11,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: width, height: 760), today: today, calendar: calendar)
             column.update(items: dayItems(), today: today, states: dayStates,
                           context: TaskColumnContext(activeID: "meeting",
-                                                     alert: TaskAlert(title: "Tarea en riesgo:", text: "el ensayo se entrega hoy y no tiene hueco.", action: "Replanificar el resto del día"),
+                                                     alert: TaskAlert(title: "Tarea en riesgo:", text: "el ensayo se entrega hoy y no tiene hueco."),
                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
             let window = host(column, dark: dark)
             hover(column.rows["meeting"]!, true)
@@ -31,8 +31,6 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             try snapshot(column, root.appendingPathComponent("tasks-\(name)-edit-error.png"))
             command(column.rows["practice"]!.editor!.title, #selector(NSResponder.cancelOperation(_:)))
 
-            column.update(items: dayItems(), today: today, states: dayStates, aiMode: true, context: column.context)
-            try snapshot(column, root.appendingPathComponent("tasks-\(name)-today-ai.png"))
             column.update(items: dayItems(), today: today, states: [:], context: column.context)
             column.select(.later); try snapshot(column, root.appendingPathComponent("tasks-\(name)-later.png"))
             column.select(.all); try snapshot(column, root.appendingPathComponent("tasks-\(name)-all.png"))
@@ -49,7 +47,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
         for width in [520, 300] {
             let stack = CompactStack(frame: NSRect(x: 0, y: 0, width: width, height: 6 * 52 + 8))
             for (index, id) in ["essay", "practice", "meeting", "gym", "mail", "rust"].enumerated() {
-                let row = TaskRowView(item: items[id]!, today: today, calendar: calendar, compact: true, aiMode: index == 5)
+                let row = TaskRowView(item: items[id]!, today: today, calendar: calendar, compact: true)
                 row.frame = NSRect(x: 4, y: 4 + CGFloat(index) * 52, width: CGFloat(width) - 8, height: row.preferredHeight)
                 stack.addSubview(row)
             }

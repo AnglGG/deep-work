@@ -30,19 +30,17 @@ public enum TaskRowState: Hashable {
     case undoRefused
 }
 
-/// A day's load: minutes planned against free minutes left in the calendar; `withProposal` when both figures
-/// include the AI proposal on screen («· con la propuesta»).
+/// A day's load: minutes planned against free minutes left in the calendar.
 public struct TaskCapacity: Hashable {
     public var committedMinutes: Int
     public var freeMinutes: Int
-    public var withProposal: Bool
     /// The filtered projects' label: the planned figure reads «3 h 20 de Budgy y Universidad».
     public var scope: String?
     /// What the committed tasks still need outside their future blocks; above `freeMinutes` the load reads «N de más».
     /// nil: unknown, and the load only compares planned and free.
     public var unplacedMinutes: Int?
-    public init(committedMinutes: Int, freeMinutes: Int, withProposal: Bool = false, scope: String? = nil, unplacedMinutes: Int? = nil) {
-        self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes; self.withProposal = withProposal; self.scope = scope
+    public init(committedMinutes: Int, freeMinutes: Int, scope: String? = nil, unplacedMinutes: Int? = nil) {
+        self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes; self.scope = scope
         self.unplacedMinutes = unplacedMinutes
     }
 }

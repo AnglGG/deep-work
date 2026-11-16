@@ -60,11 +60,10 @@ registrar → revisar lo previsto frente a lo real**.
   (Todoist y la propiedad «Prioridad» P1–P4 de Notion). Al crear, una fecha escrita al
   final («… viernes 10:00», «mañana a las 18») fija el día y la hora; la pista lo muestra.
 - Ampliar o mover el bloque de la sesión en curso mueve también su horario previsto.
-- Organización con IA en lugar de listas (decisión del 08/11/2026): la columna de
-  tareas tenía Hoy, Mañana y Bandeja (desde el 14/11/2026, pestañas por estado); en la
-  bandeja la IA propone el destino de cada tarea (un día, esperar a alguien o Algún día)
-  y Ángel lo aplica. Algún día queda en Todavía no, separado de lo comprometido. Sustituye a las listas GTD y al
-  Kanban. Diseño en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md).
+- Pestañas en lugar de listas (decisión del 08/11/2026): la columna de tareas tenía
+  Hoy, Mañana y Bandeja (desde el 14/11/2026, pestañas por estado). Algún día queda en
+  Todavía no, separado de lo comprometido. Sustituye a las listas GTD y al Kanban.
+  Diseño en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md).
 - Hábitos como rutinas: bloques recurrentes en el calendario con check y racha, sin
   pantalla propia (ref. Routines de Morgen). Las rutinas viven en Deep Work; no se
   escriben en Google (el código actual no toca eventos recurrentes).
@@ -73,25 +72,7 @@ registrar → revisar lo previsto frente a lo real**.
 - Arrastrar una tarea al calendario crea un bloque vinculado a ella (ref. todas).
 - Estimación de duración por tarea (ref. Sunsama).
 - Capacidad del día: horas comprometidas frente a huecos libres (ref. Morgen).
-- Planificación diaria guiada en la que la IA propone el plan y Ángel lo revisa,
-  ajusta o deshace (ref. Sunsama Autoplan, planificador IA de Morgen).
-- Lo no terminado pasa al día siguiente solo como propuesta del Cierre o de
-  Organizar mañana, que Ángel confirma tarea a tarea (ref. Sunsama, Open Sunsama).
-- Replanificar el resto del día con un clic y aviso de tareas en riesgo: vencen y no
-  tienen hueco (ref. Morgen).
-- Desvío del plan sin pedirlo (16/11/2026): si un bloque propio lleva 40 min sin
-  empezar, una sesión se alarga 15 min o más sobre el bloque siguiente o una reunión
-  cae sobre un bloque, la barra muestra un aviso discreto («Vas 45 min tarde ·
-  Reajustar»), nunca durante una sesión profunda (espera a que termine) y solo de
-  8:00 a 20:00. «Reajustar» abre «Planificar mi día» con el resto del día ya movido:
-  los bloques propios sin empezar avanzan en orden y con su duración, y lo que no
-  cabe sale como «pasa a mañana» sin marcar. Solo cambia la hora de bloques de Deep
-  Work sin invitados; no toca eventos ajenos. Guardar ofrece «Día reajustado ·
-  Deshacer»; guardar o descartar silencia esos motivos hasta que haya uno nuevo.
-  «Planificar mi día» a mano también recoloca así los bloques que se quedaron atrás.
-- La IA divide tareas largas en sesiones, deja descansos y coloca lo profundo en las
-  horas en que Ángel rinde más según lo real, sin plantillas de semana (ref. Morgen,
-  que lo hace con Frames).
+- Aviso de tareas en riesgo: vencen y no tienen hueco (ref. Morgen); se puede ignorar.
 
 ### Calendario
 - Google Calendar bidireccional mediante la API de Google, con vistas Día, 3 días y
@@ -101,8 +82,7 @@ registrar → revisar lo previsto frente a lo real**.
 - Varias cuentas de calendario en una sola vista (ref. Morgen).
 - Fechas límite como marcadores (implementado el 15/11/2026): bajo el título de cada día
   (Día, 3 días, Semana) una bandera compacta «⚑ título · vence · origen», con «+N» si hay
-  más ese día; no es un bloque ni reserva horas, y es de solo lectura (no se arrastra;
-  replanificar nunca la toca). Ámbar si la tarea está en riesgo (el mismo cálculo que el
+  más ese día; no es un bloque ni reserva horas, y es de solo lectura (no se arrastra). Ámbar si la tarea está en riesgo (el mismo cálculo que el
   aviso y la fila), gris neutro si no. Sale del campo `deadline` de Todoist, distinto de
   `due` (el día previsto); sin `deadline` no hay bandera. Notion queda fuera de esta
   versión hasta que Ángel elija qué propiedad de fecha es la límite (ref. Morgen).
@@ -123,8 +103,7 @@ registrar → revisar lo previsto frente a lo real**.
   foco.
 - Ayuda contra la procrastinación: cuando una tarea se aplaza mucho, se pregunta por
   qué y se sugiere dividirla o empezar 5 minutos (ref. Super Productivity, según
-  su descripción; no se ha probado). Se ve como «aplazada N veces» en la fila y como
-  propuesta de la IA en la bandeja.
+  su descripción; no se ha probado). Se ve como «aplazada N veces» en la fila.
 
 ### Registro automático
 - Uso de apps en el Mac, con detección de inactividad (ref. ActivityWatch, Timing).
@@ -172,28 +151,27 @@ Diseño aprobado por Ángel: maqueta `build/notch-tabs-ref/notch-v5.html`, inspi
 - Retirado del notch: selector de sonido/YouTube, ruido, música local, volumen y anterior/siguiente.
   El ruido blanco y la música local siguen en el motor, pero ya no tienen control en el notch.
 
-### Revisión e IA
+### Revisión
 - Previsto frente a real por tarea y por bloque (ya existe en parte).
-- Cierre del día como conversación con la IA: resumen breve de lo previsto frente a
-  lo hecho, pasar lo pendiente (también lo atrasado) y organizar el día siguiente.
 - Tareas atrasadas (día ya pasado en el origen) en «Ahora», grupo «Atrasadas».
 - Repaso semanal o mensual en la vista Semana: profundo previsto frente a real,
-  tareas hechas, tiempo de iPhone, horas por proyecto y comentario de la IA
-  (adelantado desde la siguiente versión el 08/11/2026).
-- La IA vive en un chat dentro de Deep Work que usa el Claude Code instalado
-  (como Dayflow), sin claves de API.
-- Servidor MCP propio para que los agentes lean el día, creen tareas y
-  planifiquen (ref. Open Sunsama, Woday). Lo que un agente crea o cambia por MCP
-  llega como propuesta en Deep Work y Ángel la confirma; nunca escribe directamente
-  en Google, Todoist o Notion. Exige un token propio, no solo el canal local.
-- Preguntas al historial, del tipo «¿cuánto dediqué a Budgy este mes?»
-  (ref. Dayflow).
+  tareas hechas, tiempo de iPhone y horas por proyecto (adelantado desde la siguiente
+  versión el 08/11/2026).
+- «Repaso del día»: qué se hizo en cada bloque (hecho, a medias, no empezado).
+
+## Sin IA dentro de Deep Work (16/11/2026)
+Organiza Gestor; T3 ejecuta. Deep Work es visor de tareas y registro de tiempo: se
+retiraron el chat con Claude, las sugerencias y propuestas con «Guardar», el servidor
+MCP propio (127.0.0.1:52731), «Cerrar el día», «Organizar mañana», «Replanificar», el
+aviso de desvío («Reajustar»), las preguntas al historial y la lectura del plan de
+Gestor. La carpeta del plan (`services.planFolder`) sigue configurada para volver a
+leerlo sin IA si hace falta.
 
 ## Sin conexión con T3 (decidido el 16/11/2026)
 Deep Work es visor de tareas y registro de tiempo; T3 ejecuta por su cuenta. Se retiró el
 trabajo en paralelo con agentes de T3 (hilos en «En marcha», «N sin abrir», carril de
 agentes, cifras de agentes del repaso y «Respondes a agentes»). Queda «En marcha» con la
-tarea de la sesión, y en el repaso «tu tiempo», la franja semanal y preguntas sugeridas.
+tarea de la sesión, y en el repaso «tu tiempo» y la franja semanal.
 Detalle en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md#sin-conexión-con-t3).
 
 ## Siguiente versión
@@ -204,8 +182,6 @@ Detalle en [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md#sin-conexión-con-t3).
 - Modos Pomodoro y Flowtime del temporizador (aplazado el 08/11/2026).
 - Vista Mes del calendario (aplazado el 08/11/2026; el repaso mensual sí está).
 - Webs visitadas en el registro del Mac.
-- Línea temporal generada por IA a partir de la pantalla (ref. Dayflow). Requiere
-  permiso de grabación de pantalla y una IA.
 
 ## Descartadas
 Matriz de Eisenhower; notas o documentos tipo Notion; temas por día y objetivos

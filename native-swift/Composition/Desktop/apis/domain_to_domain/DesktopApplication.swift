@@ -93,12 +93,11 @@ import Progress
         notices.host = shell
         organizer?.shell = shell; organizer?.session = session
         if let organizer {
-            // One screen and one AI: the organizer is the window; the notch keeps the timer.
+            // One screen: the organizer is the window; the notch keeps the timer.
             shell.singleScreen = true
             shell.settingsTitle = "Ajustes…"
             shell.settingsButton = organizer.screen.settings
             shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
-            shell.onCommandJ = { [weak organizer] in organizer?.toggleClaude() }
         }
         shell.checkpointOnPulse = false // Sessions.tick owns the durable checkpoint policy.
         connect()

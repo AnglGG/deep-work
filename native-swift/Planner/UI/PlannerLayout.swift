@@ -44,7 +44,6 @@ enum PlannerText {
             if let origin = item.project ?? item.source { return (origin + separator + duration(minutes(item.start, item.end)), true) }
         case .event: return ("Google" + separator + range(item, calendar), true)
         case .routine: if let streak = item.streak { return ("racha \(streak)", true) }
-        case .proposal: return (["Propuesta", item.project ?? item.source].compactMap { $0 }.joined(separator: separator), true)
         case .session: break
         }
         return (range(item, calendar), false)
@@ -79,7 +78,6 @@ enum PlannerText {
         case .session: return "Sesión sin planificar, " + depth
         case .event: return "Evento de Google"
         case .routine: return item.done ? "Rutina hecha" : "Rutina pendiente"
-        case .proposal: return "Propuesta de la IA, " + depth
         }
     }
     /// Full VoiceOver label: kind, whole title, hours and the same figure the block draws.
@@ -316,7 +314,7 @@ struct PlannerGeometry {
                 case .routine:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.routineMinimumHeight)
                     if item.done, let rect = fill(item.start, item.end, day: day, x: x, width: width) { fills.append(rect) }
-                case .event, .proposal:
+                case .event:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
                 let hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }

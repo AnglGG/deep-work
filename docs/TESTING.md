@@ -14,12 +14,9 @@ python3 scripts/swift_targets.py build/calendar-module --module CalendarDomain
 python3 scripts/swift_targets.py build/calendar-checks --module CalendarDomain --test
 zsh scripts/verify.sh swift-calendar-domain
 zsh scripts/verify.sh swift-sound-domain
-zsh scripts/verify.sh swift-assistant-domain swift-assistant-adapter # IA: contexto por flujo, propuestas y claude aislado (proceso simulado, nunca el CLI real)
-zsh scripts/verify.sh swift-assistant-ui # panel de la IA y lista de propuestas: bloqueo, destinos, Cierre y renders claro/oscuro 400/300
 zsh scripts/verify.sh swift-activity-domain swift-activity-adapter # uso Mac/iPhone; Biome sintético
 zsh scripts/verify.sh swift-tasks-domain swift-tasks-adapter # Todoist/Notion stub HTTP, sin red ni llavero
 zsh scripts/verify.sh swift-routines-domain swift-capture-domain swift-capture-ui # rutinas locales, parser ⌘K y panel offscreen; ⌥Space se registra y libera una vez
-zsh scripts/verify.sh swift-mcp # MCP local: HTTP real por 127.0.0.1, token, Origin/Host, límites y solo propuestas
 zsh scripts/verify.sh swift-tasks-ui # columna Hoy/Mañana/Bandeja, fila y edición en línea; PNG claro/oscuro fuera de pantalla
 zsh scripts/verify.sh swift-planner-ui # calendario del organizador: capas plan/real, interacciones y renders Día/3 días/Semana
 zsh scripts/verify.sh swift-integration swift-desktop
@@ -136,13 +133,15 @@ deshabilitado, caducidad sin interacción y no resurrección del registro termin
 No se solicitan permisos EventKit reales ni se abren Ajustes del Sistema.
 
 Organizador (`Composition/Desktop/tests/Organizer*Checks.swift`, modo
-`--organizer-only` del harness): ventana compuesta, acciones de tareas y planificador,
-IA/propuestas y `OrganizerDayChecks` (⌘K, «Marcar hecha» tras la sesión, «Cerrar el
-día» con reloj inyectado y cambio de hora, MCP `readDay`/propuestas, «Ajustes» y
-organizer.json ausente/por defecto/no válido). Todo con fakes (`OrganizerFixtures`):
-sin red, llavero ni servidor real; las ventanas siguen ocultas. PNG revisados:
-`organizer-closeday-{normal,compact}-{light,dark}.png` y
-`organizer-settings-{light,dark}.png`; Shell añade `notch-notice.png`.
+`--organizer-only` del harness): ventana compuesta, acciones de tareas y planificador
+y `OrganizerDayChecks` (⌘K, «Marcar hecha» tras la sesión, «Ajustes», organizer.json
+ausente/por defecto/no válido o con la clave retirada `assistant`, que carga y no se
+reescribe, y un organizer-state.json antiguo con `closeDay`/`gestorPlans` que conserva
+sesiones, tareas de bloque y repaso). Todo con fakes (`OrganizerFixtures`): sin red,
+llavero ni servidor real; las ventanas siguen ocultas. PNG revisados:
+`organizer-bar-{normal,compact}.png`, `organizer-settings-{light,dark}.png` y, en Look,
+`hoy.png`, `main-oscuro.png`, `hover[-oscuro].png` y `estrecha.png` (960 px: el planificador
+sigue llenando el resto); Shell añade `notch-notice.png`.
 `OrganizerProjectChecks`: projects en organizer.json, reglas automáticas y elegidas,
 filtro recordado, 35 % en el calendario y guardado solo de `projects` con 0600. Look:
 `proyectos-{a,b,c,d}[-oscuro].png` y `ajustes-proyectos[-oscuro].png` (logos dibujados

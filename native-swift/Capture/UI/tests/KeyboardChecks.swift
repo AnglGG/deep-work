@@ -7,14 +7,12 @@ func keyboardChecks(_ checks: Checks) throws {
     view.onCreateTask = { events.append("task:\($0.title)|\($0.destination.id)|\($0.day ?? "-")|\($0.time ?? "-")") }
     view.onCreateRoutine = { events.append("routine:\($0.title)|\($0.startMinutes)") }
     view.onOpenResult = { events.append("open:\($0.id)") }
-    view.onAsk = { events.append("ask:\($0)") }
-    view.onCloseDay = { events.append("close") }
     var hides = 0; panel.onHide = { hides += 1 }
     view.onDismiss = { events.append("dismiss") }
     try checks.check("field is first responder in the hidden panel", view.field.currentEditor() != nil && !panel.isVisible)
 
     type("llamar mañana 17:30 #budgy", into: view)
-    try checks.check("typing refreshes rows and chips", view.lines.count == 4 && view.selection == 0 && view.chipsView.chips == ["Mañana", "17:30", "#Budgy · Notion Budgy"])
+    try checks.check("typing refreshes rows and chips", view.lines.count == 3 && view.selection == 0 && view.chipsView.chips == ["Mañana", "17:30", "#Budgy · Notion Budgy"])
     command(#selector(NSResponder.insertNewline(_:)), view)
     try checks.check("⏎ creates the task with its values, then dismisses and clears", events == ["task:llamar|notion-budgy|2026-11-09|17:30", "dismiss"] && view.text.isEmpty)
 
@@ -30,23 +28,17 @@ func keyboardChecks(_ checks: Checks) throws {
     for _ in 0..<20 { command(#selector(NSResponder.moveDown(_:)), view) }
     try checks.check("↓ stops at the last row", view.selection == view.lines.count - 1)
     command(#selector(NSResponder.insertNewline(_:)), view)
-    try checks.check("last row asks the IA with the text", events == ["ask:llamar", "dismiss"])
+    try checks.check("⏎ on the last row opens that result", events == ["open:1", "dismiss"])
     for _ in 0..<3 { command(#selector(NSResponder.moveUp(_:)), view) }
     try checks.check("↑ on the first row stays", view.selection == nil || view.selection == 0)
 
     events = []; type("meditar cada día", into: view)
-    try checks.check("a problem row is skipped by the selection", view.selection == 1 && !view.lines[0].selectable)
-    command(#selector(NSResponder.moveUp(_:)), view)
-    try checks.check("↑ cannot land on the problem row", view.selection == 1 && events.isEmpty)
+    try checks.check("a problem row alone leaves nothing selected", view.selection == nil && view.lines.count == 1 && !view.lines[0].selectable)
+    command(#selector(NSResponder.moveUp(_:)), view); command(#selector(NSResponder.insertNewline(_:)), view)
+    try checks.check("↑ and ⏎ cannot land on the problem row", view.selection == nil && events.isEmpty)
 
     type("gimnasio cada día 8:00", into: view); command(#selector(NSResponder.insertNewline(_:)), view)
     try checks.check("⏎ creates the routine", events == ["routine:gimnasio|480", "dismiss"])
-
-    events = []; view.closeDayAvailable = true
-    try checks.check("empty field offers «Cerrar el día» selected", view.lines.first?.action == .closeDay && view.selection == 0)
-    command(#selector(NSResponder.insertNewline(_:)), view)
-    try checks.check("⏎ closes the day", events == ["close", "dismiss"])
-    view.closeDayAvailable = false
 
     events = []; type("algo", into: view); command(#selector(NSResponder.cancelOperation(_:)), view)
     try checks.check("esc dismisses without creating and clears", events == ["dismiss"] && view.text.isEmpty)

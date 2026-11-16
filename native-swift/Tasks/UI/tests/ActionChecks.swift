@@ -138,8 +138,6 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
     column.update(items: [], today: today)
     try snapshot(column, root.appendingPathComponent("tasks-light-320-later-empty-add.png"))
     try checks.check("An empty tab draws its text under «+ Añadir tarea»", column.document.emptyTop > column.addRow.frame.maxY)
-    column.update(items: dayItems(), today: today, aiMode: true)
-    try checks.check("AI screens have no «+ Añadir tarea» and no «⋯»", column.addRow.isHidden && column.rows.values.allSatisfy { $0.actions.isEmpty })
     try checks.check("hidden fixture", !window.isVisible && !NSApp.isActive)
 }
 

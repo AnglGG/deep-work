@@ -3,29 +3,24 @@ import AppKit
 
 func presentationChecks(_ checks: Checks) throws {
     let index = CaptureIndex(fixtureRows)
-    func lines(_ text: String, closeDay: Bool = false) -> [CaptureLine] {
-        CapturePresentation.lines(text: text, parse: CaptureParser.parse(text, context: fixtureContext), index: index, closeDayAvailable: closeDay)
+    func lines(_ text: String) -> [CaptureLine] {
+        CapturePresentation.lines(text: text, parse: CaptureParser.parse(text, context: fixtureContext), index: index)
     }
     let task = lines("llamar mañana 17:30 #budgy")
-    try checks.check("task row first, then results, then ask", task.map(\.title) == ["Crear tarea «llamar»", "Llamar al banco",
-        "Llamar a Ana por el presupuesto", "Preguntar a la IA"])
+    try checks.check("task row first, then results", task.map(\.title) == ["Crear tarea «llamar»", "Llamar al banco",
+        "Llamar a Ana por el presupuesto"])
     try checks.check("task row names origin then project", task[0].detail == "Notion Budgy · Budgy")
     try checks.check("results start the Tareas group", task[1].firstResult && !task[2].firstResult)
     let routine = lines("gimnasio cada día 8:00")
     try checks.check("routine row says it stays local", routine.map(\.title) == ["Crear rutina «gimnasio»"] && routine[0].detail == "Rutina local · no va a Google")
-    let ask = lines("?cuánto dediqué a Budgy")
-    try checks.check("question only asks", ask.count == 1 && ask[0].action == .ask("cuánto dediqué a Budgy"))
     let search = lines("/contrato")
-    try checks.check("search lists results and still offers the IA", search.map(\.title) == ["Revisar contrato", "Preguntar a la IA"]
-        && search[1].action == .ask("contrato") && search[1].detail == "«contrato»")
-    try checks.check("search without results says so", lines("/zzz").map(\.title) == ["Sin resultados", "Preguntar a la IA"] && !lines("/zzz")[0].selectable)
+    try checks.check("search lists only its results", search.map(\.title) == ["Revisar contrato"])
+    try checks.check("search without results says so", lines("/zzz").map(\.title) == ["Sin resultados"] && !lines("/zzz")[0].selectable)
     let problem = lines("meditar cada día")
-    try checks.check("missing routine time is a non-selectable row", problem.count == 2 && !problem[0].selectable && problem[1].action == .ask("meditar cada día")
+    try checks.check("missing routine time is a non-selectable row", !problem[0].selectable
         && problem[0].title == "Falta la hora de la rutina, por ejemplo 8:00")
-    try checks.check("empty field: nothing, or «Cerrar el día» when offered", lines("").isEmpty && lines("", closeDay: true).map(\.title) == ["Cerrar el día"])
-    try checks.check("typing «cerr» puts «Cerrar el día» first", lines("cerr", closeDay: true).first?.action == .closeDay
-        && lines("cerr", closeDay: false).first?.title == "Crear tarea «cerr»")
-    try checks.check("«Cerrar el día» only when told", !lines("cerr").contains { $0.action == .closeDay })
+    try checks.check("empty field: nothing", lines("").isEmpty)
+    try checks.check("a question is just text: a task and its matches", lines("¿cuánto dediqué a Budgy?").first?.title.hasPrefix("Crear tarea") == true)
 
     let chips = CapturePresentation.chips(CaptureParser.parse("llamar el viernes a las 17:30 1 h 30 #budgy #xyz", context: fixtureContext).details, context: fixtureContext)
     try checks.check("chips text: \(chips)", chips == ["vie 13 nov", "17:30", "1 h 30", "#Budgy · Notion Budgy", "#xyz no es un proyecto"])

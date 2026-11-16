@@ -7,7 +7,6 @@ let checks = Checks(); var errorText = ""
 do {
     try await todoistChecks(checks, root.appendingPathComponent("tasks-adapter"))
     try await notionChecks(checks, root.appendingPathComponent("tasks-adapter"))
-    try await meetingChecks(checks)
     try credentialChecks(checks)
 } catch { errorText = String(describing: error) }
 let report: [String: Any] = ["passed": errorText.isEmpty, "checks": checks.values, "error": errorText,

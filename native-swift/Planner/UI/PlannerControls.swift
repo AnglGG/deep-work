@@ -5,8 +5,6 @@ final class PlannerButton: NSButton {
     var palette = PlannerPalette() { didSet { needsDisplay = true } }
     var handler: () -> Void
     var plain = false, emphasized = false
-    /// A suggested question of the review: left-aligned in a bordered card with «›» at its right.
-    var chip = false
     override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
     private(set) var feedback: ControlFeedback!
     init(_ title: String, label: String? = nil, action: @escaping () -> Void) {
@@ -21,7 +19,6 @@ final class PlannerButton: NSButton {
     override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
     var fittingWidth: CGFloat { PlannerText.width(title, NSFont.systemFont(ofSize: 12, weight: .medium)) + 24 }
     override func draw(_ dirtyRect: NSRect) {
-        if chip { drawChip(); return }
         let path = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: bounds.height / 2)
         if emphasized { palette.foreground.setFill(); path.fill() }
         else if !plain { palette.soft.setFill(); path.fill() }
@@ -33,19 +30,6 @@ final class PlannerButton: NSButton {
         if window?.firstResponder === self {
             color.setStroke(); let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 2, dy: 2), radius: bounds.height / 2 - 2)
             ring.lineWidth = 2; ring.stroke()
-        }
-    }
-    private func drawChip() {
-        let path = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 8)
-        palette.control.setFill(); path.fill(); feedback.fill(path, .surface)
-        path.lineWidth = 1; palette.hatchBorder.setStroke(); path.stroke()
-        let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
-        let font = NSFont.systemFont(ofSize: 12)
-        (title as NSString).draw(in: NSRect(x: 10, y: (bounds.height - 16) / 2 - 1, width: bounds.width - 27, height: 17),
-            withAttributes: [.font: font, .foregroundColor: palette.foreground, .paragraphStyle: paragraph])
-        ("›" as NSString).draw(at: NSPoint(x: bounds.width - 15, y: (bounds.height - 16) / 2 - 1), withAttributes: [.font: font, .foregroundColor: palette.muted])
-        if window?.firstResponder === self {
-            palette.active.setStroke(); let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: 7); ring.lineWidth = 1.5; ring.stroke()
         }
     }
 }

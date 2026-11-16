@@ -14,10 +14,6 @@ func groupingChecks(_ checks: Checks) throws {
     let working = TaskListing(tab: .now, items: items, today: today, calendar: calendar, context: TaskColumnContext(activeID: "meeting"))
     try checks.check("The task in progress goes to «En curso»", working.sections.map(\.title) == ["Atrasadas · 2", "En curso", "Después", "Hecho · 1"]
                      && ids(working.sections[1]) == ["meeting"] && ids(working.sections[2]) == ["essay", "roadmap", "gestor"])
-    let given = TaskListing(tab: .later, items: items, today: today, calendar: calendar,
-                            context: TaskColumnContext(sections: [.later: [TaskColumnSection(title: "Pasan de hoy", ids: ["gestor", "missing", "roadmap"]),
-                                                                              TaskColumnSection(title: "Vacía", ids: [])]]))
-    try checks.check("AI screens give their own groups, in their order", given.sections.map(\.title) == ["Pasan de hoy"] && ids(given.sections[0]) == ["gestor", "roadmap"])
     func meta(_ id: String, _ tab: TaskTab = .now, notes: [String: String] = [:]) -> [String] {
         todayList.meta(items.first { $0.id == id }!, context: TaskColumnContext(notes: notes), tab: tab)
     }
@@ -75,15 +71,15 @@ func textChecks(_ checks: Checks) throws {
     let hoy = TaskText.load(TaskCapacity(committedMinutes: 330, freeMinutes: 60))
     try checks.check("Load: planned against free, as the design writes it",
                      hoy.left == "5 h 30 planificadas" && hoy.right == "1 h libre" && abs(hoy.ratio - 0.846) < 0.001
-                     && TaskText.load(TaskCapacity(committedMinutes: 250, freeMinutes: 250, withProposal: true)).right == "4 h 10 libres · con la propuesta"
-                     && TaskText.load(TaskCapacity(committedMinutes: 390, freeMinutes: 0, withProposal: true)).right == "0 libre · con la propuesta"
+                     && TaskText.load(TaskCapacity(committedMinutes: 250, freeMinutes: 250)).right == "4 h 10 libres"
+                     && TaskText.load(TaskCapacity(committedMinutes: 390, freeMinutes: 0)).right == "0 libre"
                      && TaskText.load(TaskCapacity(committedMinutes: 0, freeMinutes: 0)).ratio == 0)
     let over = TaskText.load(TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140))
     let exact = TaskText.load(TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 60))
     try checks.check("Load: an unplaced need above the free gaps reads «N de más» on a full bar",
                      over.right == "1 h 20 de más" && over.ratio == 1 && over.excess == 80
                      && exact.right == "1 h libre" && exact.excess == 0 && abs(exact.ratio - 0.846) < 0.001
-                     && TaskText.load(TaskCapacity(committedMinutes: 120, freeMinutes: 0, withProposal: true, unplacedMinutes: 45)).right == "45 min de más · con la propuesta")
+                     && TaskText.load(TaskCapacity(committedMinutes: 120, freeMinutes: 0, unplacedMinutes: 45)).right == "45 min de más")
     let overColumn = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 600), today: today, calendar: calendar)
     overColumn.update(items: [], today: today, context: TaskColumnContext(capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
     try checks.check("VoiceOver reads the day's excess", overColumn.accessibilityChildren()?.contains {
@@ -164,16 +160,16 @@ func doubleClick(_ view: NSView) {
 func interactionChecks(_ checks: Checks) throws {
     let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 360, height: 900), today: today, calendar: calendar)
     let recorder = Recorder(); recorder.attach(column)
-    let alert = TaskAlert(title: "Tarea en riesgo:", text: "el ensayo se entrega hoy y no tiene hueco.", action: "Replanificar el resto del día")
-    var replans = 0, ignored = 0
-    column.onAlertAction = { replans += 1 }; column.onAlertIgnore = { ignored += 1 }
+    let alert = TaskAlert(title: "Tarea en riesgo:", text: "el ensayo se entrega hoy y no tiene hueco.")
+    var ignored = 0
+    column.onAlertIgnore = { ignored += 1 }
     column.update(items: dayItems(), today: today, states: dayStates,
                   context: TaskColumnContext(alert: alert, capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
     let window = host(column, dark: false)
     let essay = column.rows["essay"]!
-    column.alertAction.performClick(nil); column.alertIgnore.performClick(nil)
-    try checks.check("The risk notice's action and «Ignorar» report", replans == 1 && ignored == 1 && !column.alertAction.isHidden
-                     && column.alertAction.frame.maxY < column.scroll.frame.minY)
+    column.alertIgnore.performClick(nil)
+    try checks.check("The risk notice's «Ignorar» reports", ignored == 1 && !column.alertIgnore.isHidden
+                     && column.alertIgnore.frame.maxY < column.scroll.frame.minY)
 
     essay.checkbox!.performClick(nil)
     column.rows["mail"]!.checkbox!.performClick(nil)
@@ -314,7 +310,7 @@ func interactionChecks(_ checks: Checks) throws {
     try checks.check("Selecting a tab reports it once and shows its rows", recorder.tabs == [.inbox] && column.tab == .inbox
                      && Set(column.rows.keys) == ["gift", "article"])
     try checks.check("Bandeja counts what is unsorted and what is not yet", column.load?.left == "2 sin ordenar" && column.load?.right == "5 en Todavía no"
-                     && column.scroll.frame.minY == 16 + 29 + 12 + 24 + 12 && column.alertAction.isHidden)
+                     && column.scroll.frame.minY == 16 + 29 + 12 + 24 + 12 && column.alertIgnore.isHidden)
     column.select(.later)
     try checks.check("Todavía no counts what has a day and what is parked", column.load?.left == "3 con día"
                      && column.load?.right == "2 en espera o Algún día" && Set(column.rows.keys) == ["gym", "slides", "later", "quote", "rust"])
@@ -358,14 +354,6 @@ func interactionChecks(_ checks: Checks) throws {
     try checks.check("An empty Bandeja reads as done, with the capture line and no button",
                      inboxOnly.document.empty == "Todo ordenado: la bandeja está vacía" && inboxOnly.document.emptyDetail == "⌥Espacio para apuntar"
                      && inboxOnly.emptyAction.isHidden && (inboxOnly.document.accessibilityChildren()?.count ?? 0) >= 2)
-
-    // AI mode
-    column.update(items: dayItems(), today: today, states: dayStates, aiMode: true, context: column.context)
-    let completedBefore = recorder.completed.count
-    window.makeFirstResponder(column.rows["essay"]!); key(column.rows["essay"]!, 49, " ")
-    try checks.check("AI mode hides every completion checkbox and ignores Space",
-                     column.rows.values.allSatisfy { $0.checkbox == nil && $0.childBoxes.isEmpty } && recorder.completed.count == completedBefore
-                     && !column.rows["essay"]!.accessibilityCustomActions()!.contains { $0.name == "Completar" })
 
     try checks.check("Hidden fixture never activates the app", !window.isVisible && !NSApp.isActive)
 }

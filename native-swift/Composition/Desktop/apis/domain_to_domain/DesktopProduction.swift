@@ -31,7 +31,7 @@ public enum DesktopProduction {
         })
         let picker = SoundFilePicker()
         let export = DesktopExportDestination()
-        // Organizer: tasks (Todoist/Notion), Mac and iPhone usage, the local AI, ⌥Space and the local MCP server.
+        // Organizer: tasks (Todoist/Notion), Mac and iPhone usage and ⌥Space.
         let organizer = OrganizerProduction(directory: directory)
         let application = try DesktopApplication(runtime: runtime, clock: clock, engine: engine,
             factories: factories, exportDestination: export, importFiles: { picker.choose(completion: $0) },

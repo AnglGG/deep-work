@@ -7,7 +7,7 @@ struct TaskSection: Equatable {
     var project: TaskProject? = nil
 }
 
-/// Sections of each tab, built on `TaskGroups` (or given by the AI screens). A subtask whose parent is also
+/// Sections of each tab, built on `TaskGroups`. A subtask whose parent is also
 /// listed goes inside the parent's row.
 struct TaskListing {
     var sections: [TaskSection]
@@ -25,11 +25,6 @@ struct TaskListing {
         self.children = children
         func section(_ title: String?, _ items: [TaskItem], ordered: Bool = true) -> TaskSection? {
             items.isEmpty ? nil : TaskSection(title: title, items: ordered ? Self.ordered(items) : items)
-        }
-        if let given = context.sections[tab] {
-            let byID = Dictionary(roots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            sections = given.compactMap { section($0.title, $0.ids.compactMap { byID[$0] }, ordered: false) }
-            return
         }
         let groups = TaskGroups.groups(for: today, items: roots, calendar: calendar)
         switch tab {
@@ -404,7 +399,7 @@ enum TaskText {
         return changes
     }
 
-    /// «5 h 30 planificadas», «1 h libre» (or «4 h 10 libres · con la propuesta») and the bar's share. When what is
+    /// «5 h 30 planificadas», «1 h libre» and the bar's share. When what is
     /// still unplaced needs more than the free gaps, the right side says by how much («1 h de más») and the bar is full.
     static func load(_ value: TaskCapacity) -> (left: String, right: String, ratio: CGFloat, excess: Int) {
         let free = max(0, value.freeMinutes), planned = max(0, value.committedMinutes)
@@ -412,7 +407,7 @@ enum TaskText {
         let freeText = excess > 0 ? duration(excess) + " de más"
             : free == 0 ? "0 libre" : free == 60 ? "1 h libre" : duration(free) + " libres"
         let total = planned + free
-        return (duration(planned, zero: true) + (value.scope.map { " de " + $0 } ?? " planificadas"), freeText + (value.withProposal ? " · con la propuesta" : ""),
+        return (duration(planned, zero: true) + (value.scope.map { " de " + $0 } ?? " planificadas"), freeText,
                 excess > 0 ? 1 : total == 0 ? 0 : CGFloat(planned) / CGFloat(total), excess)
     }
     static func duration(_ minutes: Int, zero: Bool) -> String { minutes == 0 ? "0 h" : duration(minutes) }

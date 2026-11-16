@@ -54,10 +54,6 @@ public final class PlannerView: NSView {
     public var onAddTasks: (String) -> Void = { _ in }
     /// An own item moved or resized: id, new start and end.
     public var onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
-    /// «Replanificar el resto del día» on the risk notice.
-    public var onReplan: () -> Void = {}
-    /// Question typed in the review panel.
-    public var onAskHistory: (String) -> Void = { _ in }
 
     public private(set) var state: PlannerState
     /// The window bar owns the range controls (mode, ‹ ›, Hoy, title) and the risk notice: the view hides its own.
@@ -99,7 +95,6 @@ public final class PlannerView: NSView {
         for view in [modes, previous, next, today, rangeLabel, reviewToggle, risk, header, scroll, deadlines, legend] as [NSView] { addSubview(view) }
         scroll.documentView = grid; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
-        risk.button.handler = { [weak self] in self?.onReplan() }
         deadlines.target = grid
         grid.onStart = { [weak self] in self?.onStart($0) }
         grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
@@ -146,7 +141,7 @@ public final class PlannerView: NSView {
         risk.update(state.risk)
         if let data = state.review {
             if let review { review.review = data } else {
-                let panel = PlannerReviewPanel(review: data, palette: palette); panel.onAsk = { [weak self] in self?.onAskHistory($0) }
+                let panel = PlannerReviewPanel(review: data, palette: palette)
                 review = panel; addSubview(panel)
             }
         } else { review?.removeFromSuperview(); review = nil }
@@ -389,7 +384,7 @@ public final class PlannerView: NSView {
             if event.keyCode == 36 || event.keyCode == 76 { dialog.onChoose(dialog.scope); return true }
             return false
         }
-        // Typing elsewhere (the Claude panel, the draft's title) keeps its keys; the draft still takes ⌘↵.
+        // Typing elsewhere (a text field, the draft's title) keeps its keys; the draft still takes ⌘↵.
         if let text = window?.firstResponder as? NSTextView, !(grid.draft != nil && text.isDescendant(of: grid)) { return false }
         if taskPicker != nil, event.keyCode == 53 { closeTaskPicker(); return true }
         if card != nil, event.keyCode == 53 { closeDetail(); return true }
@@ -408,11 +403,10 @@ final class PlannerScrim: NSView {
 
 final class PlannerRiskBanner: NSView {
     let text = plannerLabel("", size: 12, weight: .medium)
-    let button = PlannerButton("Replanificar el resto del día") {}
-    var palette = PlannerPalette() { didSet { text.textColor = palette.foreground; button.palette = palette; needsDisplay = true } }
+    var palette = PlannerPalette() { didSet { text.textColor = palette.foreground; needsDisplay = true } }
     override var isFlipped: Bool { true }
     override init(frame: NSRect) {
-        super.init(frame: frame); addSubview(text); addSubview(button); button.emphasized = true
+        super.init(frame: frame); addSubview(text)
         setAccessibilityElement(false); setAccessibilityRole(.group); setAccessibilityLabel("Aviso de tareas en riesgo")
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -425,9 +419,7 @@ final class PlannerRiskBanner: NSView {
     }
     override func layout() {
         super.layout()
-        let width = min(button.fittingWidth, bounds.width * 0.55)
-        button.frame = NSRect(x: bounds.width - width - 4, y: 4, width: width, height: 28)
-        text.frame = NSRect(x: 12, y: 9, width: max(0, button.frame.minX - 20), height: 18)
+        text.frame = NSRect(x: 12, y: 9, width: max(0, bounds.width - 24), height: 18)
     }
     override func draw(_ dirtyRect: NSRect) {
         palette.riskBackground.setFill(); NSBezierPath(continuousRect: bounds, radius: 10).fill()

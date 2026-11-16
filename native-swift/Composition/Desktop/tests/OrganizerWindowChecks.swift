@@ -83,7 +83,7 @@ import TasksDomain
         let url = root.appendingPathComponent("organizer-\(name).png")
         try fixture.render(size, to: url)
         let screen = fixture.organizer.screen
-        let bar = [screen.today, screen.previous, screen.next, screen.theme, screen.claude] as [NSView]
+        let bar = [screen.today, screen.previous, screen.next, screen.theme, screen.settings] as [NSView]
         try check("Organizer \(name) lays out the 52 px bar, the 320 px column card and the planner card (its title and view switch on top) inside the window",
             screen.column.frame.width == 320 && screen.column.frame.maxX <= screen.planner.frame.minX && screen.planner.frame.maxX <= screen.bounds.width
             && bar.allSatisfy { !$0.isHidden && $0.frame.minY >= 0 && $0.frame.maxY <= 52 && $0.frame.maxX <= screen.bounds.width }

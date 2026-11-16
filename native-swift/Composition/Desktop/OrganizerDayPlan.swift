@@ -39,13 +39,20 @@ enum OrganizerDeadlines {
     static let horizonDays = 14
 
     static func folded(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES")) }
+    /// «HH:mm» → minutes after midnight; nil for anything else.
+    static func minutes(_ text: String) -> Int? {
+        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":")
+        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0..<24).contains(hour), (0..<60).contains(minute) else { return nil }
+        return hour * 60 + minute
+    }
     static func isDeadline(_ item: TaskItem) -> Bool {
         item.labels.contains { folded($0) == label } || folded(item.project).contains(list)
     }
     /// The deadline's moment: its day at its time, 23:59 without one.
     static func due(_ item: TaskItem, calendar: Calendar) -> Date? {
         guard let due = item.due, let day = RoutineDays.date(due.date, calendar) else { return nil }
-        let time = due.time.flatMap(CloseDay.minutes) ?? (23 * 60 + 59)
+        let time = due.time.flatMap(minutes) ?? (23 * 60 + 59)
         return calendar.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day)
     }
 

@@ -3,17 +3,14 @@ import TasksDomain
 import RoutinesDomain
 import CaptureDomain
 import CaptureUI
-import AssistantUI
 
 /// ⌘K inside the window and ⌥Space anywhere: one CapturePanel whose answers go through the same paths as the
-/// window (task engine, routines, the AI panel, «Cerrar el día»).
+/// window (task engine, routines, search).
 extension DesktopOrganizer {
     func connectCapture() {
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
         capture.onCreateRoutine = { [weak self] in self?.createRoutine($0) }
         capture.onOpenResult = { [weak self] in self?.openResult($0) }
-        capture.onAsk = { [weak self] question in self?.showWindow(); self?.openFlow(.question, ask: question) }
-        capture.onCloseDay = { [weak self] in self?.showWindow(); self?.openCloseDay() }
     }
 
     /// Capture destination id of an origin («todoist», «notion/<workspace>/<database>»).
@@ -65,7 +62,6 @@ extension DesktopOrganizer {
     func openCapture() {
         capture.context = captureContext()
         capture.rows = captureRows()
-        capture.closeDayAvailable = state.closeDay.available
         presentCapture(capture)
     }
 
@@ -88,7 +84,7 @@ extension DesktopOrganizer {
 
     /// A new task in `origin`; its estimate follows in the next engine unit (the engine only writes tasks it
     /// knows). Both units are returned for undo, newest last.
-    func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?) async -> (ProposalItemResult, [OrganizerUndoStep]) {
+    func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?) async -> (OrganizerWriteResult, [OrganizerUndoStep]) {
         let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil))
         let (result, steps) = await confirm(TaskWriteUnit(title: title, writes: [create]), source: OrganizerText.source(origin: origin))
         guard result == .applied, let minutes, let item = tasks.item(id: create.taskID) else { return (result, steps) }

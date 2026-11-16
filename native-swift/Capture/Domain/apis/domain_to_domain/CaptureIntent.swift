@@ -46,7 +46,6 @@ public enum CaptureIntent: Hashable {
     case createTask(CaptureTask)
     case createRoutine(RoutineDraft)
     case search(String)
-    case ask(String)
 }
 
 /// One piece the parser recognised, for the preview chips.
@@ -57,7 +56,6 @@ public enum CaptureDetail: Hashable {
     case project(CaptureProject)
     case unknownProject(String)
     case recurrence(RoutineRecurrence)
-    case question
     case search
 }
 

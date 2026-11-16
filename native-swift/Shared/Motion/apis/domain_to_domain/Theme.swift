@@ -36,12 +36,8 @@ public enum Theme {
     public static let toastBackground = color(0x18181A, 0x2E2E2C)
     public static let toastText = color(0xFFFFFF, 0xEDEDEA)
     public static let desk = color(0xE9E9E6, 0x0E0E0E)
-    /// The window behind the organizer's cards (bar, gaps): a step below the cards so tasks, calendar and Claude
-    /// read as separate panels.
     /// A list item drawn as its own card inside a panel (task rows).
     public static let card = color(0xF4F3F1, 0x242426)
-    /// Claude's panel: a warm paper beside the white calendar, so the two cards read as different places.
-    public static let assistantSurface = color(0xF8F6F1, 0x221F1C)
     public static let canvas = color(0x0E0E0F, 0x0E0E0F)
     // Lines
     public static let line = color(0xE6E6E2, 0x333331)
@@ -70,7 +66,6 @@ public enum Theme {
     public static let warnLine = color(0xF4E1BF, 0x594524)
     public static let warnText = color(0x9A5F0E, 0xE5AC62)
     public static let ok = color(0x2E9E6B, 0x3DBE84)
-    public static let claude = color(0xD97757, 0xD97757)
     public static let error = color(0xA8231A, 0xFF6369)
     /// Highlighted menu row.
     public static let menuHighlight = color(0x2F4FD8, 0x3D5AE0)
@@ -167,30 +162,5 @@ public enum ThemeIcon: String, CaseIterable {
         color.setFill(); rect.fill(using: .sourceIn)
         context.endTransparencyLayer()
         context.restoreGState()
-    }
-}
-
-/// Claude's spark (12 strokes of #D97757, the mockups' `logos/claude.svg`), drawn as paths so it can turn.
-public enum ClaudeSpark {
-    static let rays: [(x: CGFloat, y: CGFloat, width: CGFloat)] = [
-        (12, 2.6, 2.3), (16.6, 3.9, 2.1), (20.6, 6.9, 2.3), (21.2, 11.4, 2), (19.8, 16.8, 2.3), (16.1, 20.4, 2.1),
-        (11.4, 21.4, 2.3), (6.9, 19.7, 2), (3.2, 16.2, 2.3), (2.6, 11.2, 2.1), (4.4, 5.9, 2.3), (8.3, 3.6, 2),
-    ]
-    /// Draws the spark in `rect` (a flipped or unflipped square), turned by `angle` radians.
-    public static func draw(in rect: NSRect, angle: CGFloat = 0, alpha: CGFloat = 1, flipped: Bool = true) {
-        let scale = rect.width / 24
-        NSGraphicsContext.saveGraphicsState()
-        let transform = NSAffineTransform()
-        transform.translateX(by: rect.midX, yBy: rect.midY)
-        transform.rotate(byRadians: flipped ? angle : -angle)
-        transform.scaleX(by: scale, yBy: flipped ? scale : -scale)
-        transform.translateX(by: -12, yBy: -12)
-        transform.concat()
-        Theme.claude.withAlphaComponent(alpha).setStroke()
-        for ray in rays {
-            let path = NSBezierPath(); path.lineCapStyle = .round; path.lineWidth = ray.width
-            path.move(to: NSPoint(x: 12, y: 12)); path.line(to: NSPoint(x: ray.x, y: ray.y)); path.stroke()
-        }
-        NSGraphicsContext.restoreGraphicsState()
     }
 }

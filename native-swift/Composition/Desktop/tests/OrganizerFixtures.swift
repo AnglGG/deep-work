@@ -6,7 +6,6 @@ import CalendarDomain
 import TasksDomain
 import ActivityDomain
 import RoutinesDomain
-import AssistantDomain
 @testable import AppShell
 
 /// Todoist-like origin in memory: answers reads and writes, records every write it receives.
@@ -67,36 +66,6 @@ final class TaskSourceFake: TaskSource {
     func find(operationID: String, origin: TaskOrigin, since: Date) async throws -> TaskItem? { nil }
 }
 
-/// The local AI in memory: records each turn, streams `tokens` and answers `reply` (parsed like the real CLI's).
-final class AssistantFake: @unchecked Sendable {
-    private let lock = NSLock()
-    private var state: (turns: [(AssistantFlow, AssistantContext, [AssistantMessage])], tokens: [String], reply: String, unavailable: AssistantUnavailable?, hold: Bool)
-        = ([], [], "", nil, false)
-    /// Turns before this index were released; later ones still wait while `hold`.
-    private var released = 0
-    init(unavailable: AssistantUnavailable? = nil) { state.unavailable = unavailable }
-    func with<T>(_ body: (inout (turns: [(AssistantFlow, AssistantContext, [AssistantMessage])], tokens: [String], reply: String, unavailable: AssistantUnavailable?, hold: Bool)) -> T) -> T {
-        lock.lock(); defer { lock.unlock() }; return body(&state)
-    }
-    var turns: [(AssistantFlow, AssistantContext, [AssistantMessage])] { with { $0.turns } }
-    /// Streams these tokens, then waits while `hold` is true, then answers `reply`.
-    func answer(_ reply: String, tokens: [String] = [], hold: Bool = false) { with { $0.reply = reply; $0.tokens = tokens; $0.hold = hold } }
-    /// Releases the turns already started; with `later`, turns that start afterwards still wait.
-    func release(later: Bool = false) {
-        lock.lock(); released = state.turns.count; if !later { state.hold = false }; lock.unlock()
-    }
-    private func waiting(_ index: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return state.hold && index >= released }
-    var service: OrganizerAssistant {
-        OrganizerAssistant(unavailable: { [self] in with { $0.unavailable } }, send: { [self] flow, context, messages, onToken, _ in
-            let (tokens, index) = with { state -> ([String], Int) in state.turns.append((flow, context, messages)); return (state.tokens, state.turns.count - 1) }
-            if let reason = with({ $0.unavailable }) { throw reason }
-            tokens.forEach(onToken)
-            while waiting(index) { try await Task.sleep(nanoseconds: 5_000_000) }
-            return ProposalParser.parse(with { $0.reply }, context: context)
-        })
-    }
-}
-
 /// Where `OrganizerServices.configure` ran.
 final class ConfigurationProbe: @unchecked Sendable {
     private let lock = NSLock()
@@ -129,7 +98,7 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
 
     /// `configured`: origins arrive through `OrganizerServices.configure` (read off the main thread at start) instead
     /// of up front; it records whether it ran on the main thread.
-    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil, assistant: AssistantFake? = nil, configured: ConfigurationProbe? = nil, opensDayReview: Bool = false) throws {
+    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil, configured: ConfigurationProbe? = nil, opensDayReview: Bool = false) throws {
         let now = Date(timeIntervalSince1970: clock.now / 1000)
         today = Calendar.current.startOfDay(for: now)
         let key = Self.day(now)
@@ -154,8 +123,7 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
             start: start.addingTimeInterval(9 * 3600 + 40 * 60), end: start.addingTimeInterval(9 * 3600 + 50 * 60))]
         var services = OrganizerServices(directory: directory, sources: [source],
             origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist"), OrganizerOrigin(name: "Notion", off: "sin configurar")],
-            macUsage: { _, _ in [] }, iPhoneUsage: { _ in .success(phone) }, refreshInterval: 3600,
-            assistant: (assistant ?? AssistantFake()).service)
+            macUsage: { _, _ in [] }, iPhoneUsage: { _ in .success(phone) }, refreshInterval: 3600)
         services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
         services.opensDayReview = opensDayReview
         if let configured {

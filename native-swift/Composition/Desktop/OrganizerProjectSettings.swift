@@ -364,8 +364,8 @@ final class SettingsLinkButton: NSButton {
     }
 }
 
-/// The Ajustes popover: «Calendarios» (what shows and where sessions are written), «General» (connections, the day,
-/// MCP) and «Proyectos». The popover takes its size when it opens, so the panel is as large as the larger tab.
+/// The Ajustes popover: «Calendarios» (what shows and where sessions are written), «General» (connections and the
+/// day) and «Proyectos». The popover takes its size when it opens, so the panel is as large as the larger tab.
 final class OrganizerSettingsPanel: NSView {
     let calendars: NSView
     let general: OrganizerSettingsView

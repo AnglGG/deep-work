@@ -88,7 +88,7 @@ final class PlannerItemView: NSView {
     func start() { onStart(item.id) }
     func refreshPlay() { play?.isHidden = !(hovered && startable) }
 
-    var border: CGFloat { item.kind == .proposal || item.active || selected ? 1.5 : 1 }
+    var border: CGFloat { item.active || selected ? 1.5 : 1 }
     var sub: (text: String, explicit: Bool) { PlannerText.sub(item, now: now, calendar: calendar) }
 
     func refresh() {
@@ -144,9 +144,6 @@ final class PlannerItemView: NSView {
         let box = NSBezierPath(continuousRect: bounds.insetBy(dx: border / 2, dy: border / 2), radius: radius - border / 2)
         box.lineWidth = border
         switch item.kind {
-        case .proposal:
-            palette.background.setFill(); NSBezierPath(continuousRect: bounds, radius: radius).fill()
-            box.setLineDash([4.5, 3], count: 2, phase: 0); palette.proposal.setStroke()
         case .event, .routine: (item.color ?? (selected ? palette.active : palette.event)).setStroke()
         case .block: (item.color ?? (item.active || selected ? palette.active : palette.outline(item.depth))).setStroke()
         case .session: break
@@ -428,7 +425,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         hover(at: point); pointerTime = geometry.time(at: point)?.date
         (pointerCursor(at: point) ?? .arrow).set()
     }
-    /// The edges of an own block resize; what can be clicked or moved (blocks, events, routines, proposals) takes the hand.
+    /// The edges of an own block resize; what can be clicked or moved (blocks, events, routines) takes the hand.
     func pointerCursor(at point: NSPoint) -> NSCursor? {
         if edge(at: point) != nil { return .resizeUpDown }
         if placement(at: point) == nil, activity(at: point) != nil { return .pointingHand }
@@ -440,7 +437,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     /// its bottom edge, so it can still be grabbed to move.
     func edge(at point: NSPoint) -> Bool? {
         guard let hit = placement(at: point) ?? placement(at: NSPoint(x: point.x, y: point.y - 2)),
-              hit.item.editable, [.block, .event, .routine, .proposal].contains(hit.item.kind) else { return nil }
+              hit.item.editable, [.block, .event, .routine].contains(hit.item.kind) else { return nil }
         if point.y >= hit.frame.maxY - 6 && point.y <= hit.frame.maxY + 2 { return false }
         if hit.frame.height >= 24, point.y >= hit.frame.minY - 2 && point.y <= hit.frame.minY + 6 { return true }
         return nil
@@ -463,7 +460,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         if let hit = placement(at: point) {
             let item = hit.item
             if item.kind == .block || item.kind == .event { pressedID = item.id }
-            guard item.editable, [.block, .event, .routine, .proposal].contains(item.kind) else { gesture = nil; return }
+            guard item.editable, [.block, .event, .routine].contains(item.kind) else { gesture = nil; return }
             if let top = edge(at: point) { gesture = .resize(id: item.id, start: item.start, end: item.end, top: top) }
             else {
                 gesture = .move(id: item.id, grab: geometry.snap(day: hit.day, y: point.y).timeIntervalSince(item.start), start: item.start, end: item.end)
@@ -767,7 +764,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     private func drawDraft(day: Int, start: Date, end: Date) {
         let rect = geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)
         let path = NSBezierPath(continuousRect: rect.insetBy(dx: 0.75, dy: 0.75), radius: 7.25); path.lineWidth = 1.5
-        palette.hover.setFill(); path.fill(); path.setLineDash([4.5, 3], count: 2, phase: 0); palette.proposal.setStroke(); path.stroke()
+        palette.hover.setFill(); path.fill(); path.setLineDash([4.5, 3], count: 2, phase: 0); palette.dashed.setStroke(); path.stroke()
         let text = PlannerText.clock(start, state.calendar) + " – " + PlannerText.clock(end, state.calendar)
         (text as NSString).draw(at: NSPoint(x: rect.minX + 9, y: rect.minY + 4), withAttributes: [.font: PlannerText.subFont, .foregroundColor: palette.foreground])
     }

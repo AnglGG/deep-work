@@ -7,8 +7,6 @@ public final class TaskColumnView: NSView {
     public private(set) var items: [TaskItem] = []
     public private(set) var today: Date
     public private(set) var states: [String: TaskRowState] = [:]
-    /// AI screens: compact rows without the completion checkbox, so it is not mistaken for a proposal's checkbox.
-    public private(set) var aiMode = false
     public private(set) var context = TaskColumnContext()
     public private(set) var tab: TaskTab = .now
     public let calendar: Calendar
@@ -24,8 +22,7 @@ public final class TaskColumnView: NSView {
     public var onStart: (String, Int?) -> Void = { _, _ in }
     public var onSelectTab: (TaskTab) -> Void = { _ in }
     public var onKeepMine: (String) -> Void = { _ in }
-    /// The risk notice's action («Replanificar el resto del día») and «Ignorar».
-    public var onAlertAction: () -> Void = {}
+    /// The risk notice's «Ignorar».
     public var onAlertIgnore: () -> Void = {}
     /// Projects (Proyectos): list, each task's project, filter and grouping. The header filter shows only while
     /// there is a project list.
@@ -49,7 +46,6 @@ public final class TaskColumnView: NSView {
     private(set) var tabButtons: [TaskTab: TaskButton] = [:]
     let scroll = NSScrollView()
     let document = TaskDocumentView()
-    let alertAction: TaskButton
     let alertIgnore: TaskButton
     let filterButton: TaskFilterButton
     private(set) var projectMenu: TaskProjectMenu?
@@ -68,7 +64,6 @@ public final class TaskColumnView: NSView {
     public init(frame: NSRect, today: Date, calendar: Calendar = .current) {
         self.today = today; self.calendar = calendar
         listing = TaskListing(tab: .now, items: [], today: today, calendar: calendar)
-        alertAction = TaskButton(.filled, title: "", label: "", style: style) {}
         alertIgnore = TaskButton(.quiet, title: "Ignorar", label: "Ignorar el aviso", style: style) {}
         filterButton = TaskFilterButton(style: style)
         showAll = TaskButton(.link, title: "Ver todos", label: "Ver las tareas de todos los proyectos", style: style) {}
@@ -90,9 +85,8 @@ public final class TaskColumnView: NSView {
             let button = TaskButton(.tab(selected: tab == self.tab), title: tab.title, label: tab.title, style: style) { [weak self] in self?.select(tab) }
             addSubview(button); tabButtons[tab] = button
         }
-        alertAction.handler = { [weak self] in self?.onAlertAction() }
         alertIgnore.handler = { [weak self] in self?.onAlertIgnore() }
-        addSubview(alertAction); addSubview(alertIgnore)
+        addSubview(alertIgnore)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder
         scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = document
@@ -105,9 +99,9 @@ public final class TaskColumnView: NSView {
     required init?(coder: NSCoder) { fatalError() }
     public override var isFlipped: Bool { true }
 
-    public func update(items: [TaskItem], today: Date, states: [String: TaskRowState] = [:], aiMode: Bool = false,
+    public func update(items: [TaskItem], today: Date, states: [String: TaskRowState] = [:],
                        context: TaskColumnContext = TaskColumnContext()) {
-        self.items = items; self.today = today; self.states = states; self.aiMode = aiMode; self.context = context
+        self.items = items; self.today = today; self.states = states; self.context = context
         render()
     }
 
@@ -138,8 +132,8 @@ public final class TaskColumnView: NSView {
     }
     /// Opens «+ Añadir tarea» (N on the column).
     public func beginAdding() { guard showsAdd else { return }; addRow.open(); addRow.scrollToVisible(addRow.bounds) }
-    var showsAdd: Bool { createIn != nil && !aiMode && emptyHint == nil }
-    /// Open tasks of a tab, as its title counts them («Bandeja · 6»; Claude's «Ordenar bandeja · 6» chip).
+    var showsAdd: Bool { createIn != nil && emptyHint == nil }
+    /// Open tasks of a tab, as its title counts them («Bandeja · 6»).
     public func openCount(_ tab: TaskTab) -> Int { TaskListing.openCount(tab, items: items, today: today, calendar: calendar) }
 
     /// The row under the pointer, as the pointer shows it (offscreen renders and checks).
@@ -177,13 +171,12 @@ public final class TaskColumnView: NSView {
             button.setAccessibilityLabel(count == 1 ? "\(tab.title), 1 tarea" : "\(tab.title), \(count) tareas")
         }
         let alert = tab == .now ? context.alert : nil
-        alertAction.isHidden = alert == nil; alertIgnore.isHidden = alert == nil
-        if let alert { alertAction.title = alert.action; alertAction.setAccessibilityLabel(alert.action) }
+        alertIgnore.isHidden = alert == nil
         var visible: [String: TaskRowView] = [:]
         let listed = emptyHint == nil ? listing.sections.flatMap(\.items) : []
         for item in listed {
             let row = rows[item.id] ?? makeRow(item)
-            row.aiMode = aiMode; row.today = today
+            row.today = today
             let project = projects.project(item.id)
             row.configure(item: item, children: listing.children[item.id] ?? [], state: states[item.id],
                           active: item.id == context.activeID, meta: listing.meta(item, context: context, tab: tab, project: project),
@@ -198,7 +191,7 @@ public final class TaskColumnView: NSView {
     }
 
     private func makeRow(_ item: TaskItem) -> TaskRowView {
-        let row = TaskRowView(item: item, today: today, calendar: calendar, compact: false, aiMode: aiMode, style: style)
+        let row = TaskRowView(item: item, today: today, calendar: calendar, compact: false, style: style)
         row.onComplete = { [weak self] in self?.onComplete($0) }
         row.onEdit = { [weak self] in self?.onEdit($0, $1) }
         row.onStart = { [weak self] in self?.onStart($0, $1) }
@@ -224,7 +217,6 @@ public final class TaskColumnView: NSView {
             guard let capacity = context.capacities[tab] else { return nil }
             return TaskText.load(capacity)
         case .inbox, .later:
-            // An AI screen about tomorrow may give Todavía no its day's load («· con la propuesta»).
             if let capacity = context.capacities[tab] { return TaskText.load(capacity) }
             guard emptyHint == nil else { return nil }
             let groups = TaskGroups.groups(for: today, items: items.filter { $0.parentID == nil && projects.shows($0.id) }, calendar: calendar)
@@ -276,9 +268,7 @@ public final class TaskColumnView: NSView {
             let textHeight = ceil(text.boundingRect(with: NSSize(width: inner - 26, height: 1000), options: [.usesLineFragmentOrigin]).height)
             let height = 1 + 10 + textHeight + 8 + 24 + 10 + 1
             alertFrame = NSRect(x: p, y: y + Self.gap, width: inner, height: height); y = alertFrame.maxY
-            let actionWidth = style.width(alertAction.title, style.font(12, .semibold)) + 20
-            alertAction.frame = NSRect(x: p + 13, y: alertFrame.maxY - 11 - 24, width: actionWidth, height: 24)
-            alertIgnore.frame = NSRect(x: alertAction.frame.maxX + 6, y: alertAction.frame.minY, width: style.width("Ignorar", style.font(12)) + 12, height: 24)
+            alertIgnore.frame = NSRect(x: p + 13, y: alertFrame.maxY - 11 - 24, width: style.width("Ignorar", style.font(12)) + 12, height: 24)
         } else { alertFrame = .zero }
         headerHeight = y + (heading == nil ? 12 : 4)
         scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width - 1, height: max(0, bounds.height - headerHeight))
@@ -365,7 +355,7 @@ public final class TaskColumnView: NSView {
 
     /// «En marcha» over Ahora's groups: the task of the session in progress. Shown only on Ahora and only while there is one.
     private func renderRunning() {
-        guard tab == .now, emptyHint == nil, context.sections[.now] == nil else { return }
+        guard tab == .now, emptyHint == nil else { return }
         var active: TaskItem?
         if let id = context.activeID {
             for index in listing.sections.indices {
@@ -444,7 +434,7 @@ public final class TaskColumnView: NSView {
 
     /// Opens (or refreshes in place) the detail card of task `id` beside its row.
     public func showDetail(_ id: String) {
-        guard let row = rows[id], !aiMode else { closeDetail(); return }
+        guard let row = rows[id] else { closeDetail(); return }
         let loaded = loadedNotes[id].flatMap { $0.version == row.item.version ? $0 : nil }
         if row.item.notes == nil, loaded == nil, let onLoadNotes, askedNotes.insert(id + "@" + row.item.version).inserted { onLoadNotes(id) }
         let card = TaskDetailCard(item: row.item, children: row.children, state: row.state, active: row.active, project: row.project,
@@ -543,7 +533,7 @@ public final class TaskColumnView: NSView {
         }
         if let text = alertText {
             let element = NSAccessibilityElement.element(withRole: .staticText, frame: alertFrame, label: text.string, parent: self) as! NSAccessibilityElement
-            children += [element, alertAction, alertIgnore]
+            children += [element, alertIgnore]
         }
         children.append(scroll)
         return children
@@ -551,33 +541,25 @@ public final class TaskColumnView: NSView {
 }
 
 /// What the composition knows beyond the tasks: the block being worked on, notes for the meta line, the risk
-/// notice, each day's load, and, on AI screens, the groups the proposal talks about.
+/// notice and each day's load.
 public struct TaskColumnContext: Equatable {
     /// The task of the block in progress: «Ahora», «EN CURSO».
     public var activeID: String?
-    /// Last part of a task's meta line, replacing the computed one («vence hoy · sin hueco», «propuesta 16:30»).
+    /// Last part of a task's meta line, replacing the computed one («vence hoy · sin hueco»).
     public var notes: [String: String]
     public var alert: TaskAlert?
     /// Planned against free time, per day tab.
     public var capacities: [TaskTab: TaskCapacity]
-    /// Groups that replace the computed ones on a tab (the AI's «Pasan de hoy», «Ya en el calendario»…).
-    public var sections: [TaskTab: [TaskColumnSection]]
     public init(activeID: String? = nil, notes: [String: String] = [:], alert: TaskAlert? = nil,
-                capacities: [TaskTab: TaskCapacity] = [:], sections: [TaskTab: [TaskColumnSection]] = [:]) {
-        self.activeID = activeID; self.notes = notes; self.alert = alert; self.capacities = capacities; self.sections = sections
+                capacities: [TaskTab: TaskCapacity] = [:]) {
+        self.activeID = activeID; self.notes = notes; self.alert = alert; self.capacities = capacities
     }
 }
 
-public struct TaskColumnSection: Equatable {
-    public var title: String
-    public var ids: [String]
-    public init(title: String, ids: [String]) { self.title = title; self.ids = ids }
-}
-
-/// «Tarea en riesgo:» + text, with one action and «Ignorar».
+/// «Tarea en riesgo:» + text, with «Ignorar».
 public struct TaskAlert: Equatable {
-    public var title: String, text: String, action: String
-    public init(title: String, text: String, action: String) { self.title = title; self.text = text; self.action = action }
+    public var title: String, text: String
+    public init(title: String, text: String) { self.title = title; self.text = text }
 }
 
 final class TaskDocumentView: NSView {

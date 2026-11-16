@@ -4,6 +4,12 @@ Estado: decisiones de Ángel del 08/11/2026, revisado tras el Council 1 (diseño
 Complementa [ORGANIZER-FEATURES.md](ORGANIZER-FEATURES.md) y
 [ORGANIZER-DESIGN.md](ORGANIZER-DESIGN.md). No autoriza implementar.
 
+**Sin IA dentro de Deep Work (16/11/2026): organiza Gestor; T3 ejecuta.** Se retiraron
+el chat con Claude, las propuestas con «Guardar», el servidor MCP propio, «Cerrar el
+día», «Organizar mañana», «Replanificar» y el aviso de desvío. Las reglas de unidad,
+«a medias», conflicto y «Deshacer» de abajo siguen valiendo para toda escritura que
+Ángel confirma (⌘K, la fila, arrastrar un bloque).
+
 ## Decisiones que fija este plan
 - Se **mantiene** la app actual (Calendar, Session, Sound, Shell, History, Shared,
   Composition; ~24.500 líneas de Swift) y su verificación. Se rehace la ventana
@@ -22,15 +28,15 @@ Complementa [ORGANIZER-FEATURES.md](ORGANIZER-FEATURES.md) y
 ## Bloques y condiciones previas
 Orden: cada bloque termina con sus criterios en verde antes del siguiente.
 0. **Pruebas técnicas** (no producen código de producto): Tiempo de uso del iPhone en
-   el Mac; latencia real de las APIs con datos de prueba; `claude -p` aislado (hecho,
-   abajo); configuración de Periphery para el build de `scripts/`.
+   el Mac; latencia real de las APIs con datos de prueba; `claude -p` aislado (hecho;
+   retirado con la IA el 16/11/2026); configuración de Periphery para el build de `scripts/`.
 1. **Sincronización aislada**: rehacer el bucle de `CalendarSynchronization.swift`
    (hoy un error no resuelto en `saveLedgerItem` corta el resto, líneas 23 y 28) y el
    de `CalendarDeletionDrain.swift`, con aislamiento por elemento, antes de añadir
    orígenes. El patrón se reutiliza para Todoist y Notion.
 2. **Migración EventKit → API de Google** (contrato abajo).
 3. Ventana nueva (Hoy) con tareas de Todoist y Notion.
-4. Flujos de la IA. 5. Registro de actividad. 6. Repaso, MCP y resto.
+4. Flujos de la IA (retirados el 16/11/2026). 5. Registro de actividad. 6. Repaso y resto.
 
 ## Contratos que el diseño exige
 ### Migración de Google (un único escritor)
@@ -83,17 +89,16 @@ Orden: cada bloque termina con sus criterios en verde antes del siguiente.
 - Deshacer solo se aplica si el elemento sigue en la versión que escribió Deep Work
   (etag de Google, `updated_at` de Todoist, `last_edited_time` de Notion). Si cambió
   después, no se deshace y se avisa.
-- Nadie borra por su cuenta: ni la IA, ni el MCP, ni la sincronización. Lo que Ángel
-  quiera borrar lo borra en el origen o en Deep Work con su botón, o lo pide al chat:
-  una propuesta `deleteTask` que solo se aplica al pulsar «Guardar». En Notion la página
+- Nadie borra por su cuenta: tampoco la sincronización. Lo que Ángel quiera borrar lo
+  borra en el origen o en Deep Work con su botón. En Notion la página
   va a la papelera y «Deshacer» la saca; en Todoist se borra y «Deshacer» la vuelve a
   crear con sus campos (id nuevo, sin comentarios). Deshacer cualquier
   lista confirmada (o una unidad a medias) revierte también lo que creó en Google, con
   la condición de versión: no es un borrado nuevo, es su deshacer. Dos excepciones,
   siempre confirmadas y con deshacer: borrar una sesión del historial borra su evento
-  propio en Google (ya existente), y una lista de propuestas confirmada que cambia el
+  propio en Google (ya existente), y una unidad confirmada que cambia el
   día de una tarea quita sus bloques sin empezar del día antiguo (ver «Tarea y
-  bloque»; deshacer esa lista o una unidad a medias revierte también sus bloques
+  bloque»; deshacerla o una unidad a medias revierte también sus bloques
   creados) (`CalendarDeletionDrain.swift`, que el bloque 1
   aísla por elemento).
 - Eventos de Google con invitados: solo lectura en Deep Work, como hoy; no se
@@ -123,58 +128,44 @@ Orden: cada bloque termina con sus criterios en verde antes del siguiente.
   fila es la del primer bloque de ese día. Mover un bloque dentro del mismo día solo
   cambia el bloque. Moverlo a otro día desde Deep Work cambia también el día de la
   tarea en su origen, dentro de la misma acción confirmada. Cambiar el día de una tarea
-  desde una lista de propuestas quita sus bloques futuros sin empezar del día antiguo,
+  desde una unidad confirmada quita sus bloques futuros sin empezar del día antiguo,
   solo si los creó Deep Work y siguen en la versión que escribió (etag); la lista lo
   dice y se puede deshacer. Un bloque ajeno o editado después en Google no se toca:
-  esa propuesta falla entera (regla de unidad de abajo), la tarea no cambia de día y
-  el bloque se muestra como conflicto. Cambiar el día fuera de una lista (editar en la fila,
+  esa unidad falla entera (regla de unidad de abajo), la tarea no cambia de día y
+  el bloque se muestra como conflicto. Cambiar el día fuera de esa unidad (editar en la fila,
   arrastrar) nunca quita bloques: el bloque se queda y la fila indica «bloque en otro
   día». Moverlo en Google solo
   cambia el bloque; si queda en otro día, la fila lo indica y no se escribe nada. Las
   estimaciones no cambian al acortar un bloque. Crear un bloque en un día distinto
   del de la tarea (adelantarla) no cambia su día en el origen; la tarea aparece en la
   columna de cada día en que tiene bloque. Una tarea con fecha límite hoy aparece en
-  «Hoy» y en el Cierre aunque no tenga bloque, y el Cierre nunca la pasa a mañana
-  marcada por defecto. Una tarea cuyo día en el origen ya pasó sale en «Hoy» en
-  «Atrasadas» (plegado si son más de 5) hasta que se haga o se mueva; el Cierre y
-  Replanificar la incluyen en su lista sin marcar, y Organizar mañana la recibe.
-  Prueba unitaria: tarea de hace 3 días sin cerrar el día → en Atrasadas y en la lista
-  del Cierre.
-- Tiempo libre (una sola definición, usada por la capacidad del día, el riesgo y la
-  IA): suma de huecos de al menos 30 min (o de lo que le queda a la tarea, si es menos,
+  «Ahora» aunque no tenga bloque. Una tarea cuyo día en el origen ya pasó sale en «Hoy» en
+  «Atrasadas» (plegado si son más de 5) hasta que se haga o se mueva.
+  Prueba unitaria: tarea de hace 3 días → en Atrasadas.
+- Tiempo libre (una sola definición, usada por la capacidad del día, y el riesgo): suma de huecos de al menos 30 min (o de lo que le queda a la tarea, si es menos,
   al calcular su riesgo) dentro del horario de trabajo (configurable;
   por defecto 8:00–20:00 todos los días), desde ahora si es hoy o el día entero si no,
-  restando eventos, rutinas y bloques. Las propuestas sin guardar no restan; mientras
-  hay una propuesta en pantalla, las dos cifras (planificadas y libres) se muestran
-  «con la propuesta», es decir, descontándola. La capacidad es «planificadas / libres». Prueba
-  unitaria con las maquetas: sábado 12:40 → 1 h libre; domingo con la propuesta →
-  4 h 10 planificadas y 4 h 10 libres.
+  restando eventos, rutinas y bloques. La capacidad es «planificadas / libres». Prueba
+  unitaria con las maquetas: sábado 12:40 → 1 h libre.
 - «Tarea en riesgo» (solo tareas con fecha límite y estimación; sin estimación nunca
   está en riesgo): lo que le queda
   de su estimación, menos sus propios bloques futuros antes de la fecha límite, es
   mayor que el tiempo libre entre ahora y su fecha límite. Una tarea sin fecha límite
-  nunca está en riesgo; lo que no cabe hoy lo recoge el Cierre. Prueba unitaria con
+  nunca está en riesgo. Prueba unitaria con
   el ejemplo de las maquetas (Práctica 4: 2 h frente a 1 h libre en huecos de 15:00–15:30 y 17:00–17:30). Un conflicto es el mismo campo de la tarea
   (día, título, estimación) cambiado en el origen y en Deep Work a la vez.
-- Ninguna propuesta cae encima de un evento, de una rutina ni de otra propuesta de la
-  misma lista; la prueba lo comprueba sobre cada lista generada.
 - Repaso: previsto = todos los bloques de la semana o el mes, también los que aún no
   han llegado; real = lo real de esos bloques hasta ahora (sesión menos iPhone) más
   las sesiones sin bloque, que suman en su tipo y en su proyecto. Las
   cifras del panel se calculan de los mismos datos que pinta el calendario; prueba
   que suma los bloques visibles y compara con el panel. Una rutina sin marcar al
-  acabar el día cuenta como no hecha y reinicia su racha; el Cierre no pregunta por
-  ella.
-- Propuestas dependientes: si desmarcar una propuesta deja otra marcada en conflicto
-  (solape o tarea que pierde su hueco), la IA recalcula; si no puede, «Guardar» se
-  desactiva y la lista dice qué cambio depende de cuál.
-  Al guardar, las escrituras van en orden de dependencia (primero lo que libera hueco);
+  acabar el día cuenta como no hecha y reinicia su racha.
+- Unidades dependientes: al guardar, las escrituras van en orden de dependencia (primero lo que libera hueco);
   si falla un requisito, sus dependientes no se envían y quedan «en espera de …» en
-  «Guardado a medias», también tras reiniciar; las independientes siguen. Prueba: en
-  Replanificar falla mover «Diseño» → «Práctica 4» no se crea y nada queda solapado.
-  Cada propuesta es una unidad: primero su escritura en Google (libera u ocupa el
+  «Guardado a medias», también tras reiniciar; las independientes siguen. Prueba: falla mover «Diseño» → «Práctica 4» no se crea y nada queda solapado.
+  Cada unidad confirmada: primero su escritura en Google (libera u ocupa el
   hueco) y después la del origen; si una falla o se rechaza (bloque editado en Google,
-  etag distinto), la propuesta cuenta como fallida, la escritura del origen no se envía
+  etag distinto), la unidad cuenta como fallida, la escritura del origen no se envía
   y sus dependientes esperan. Si Google se aplica y falla el origen, la escritura del
   origen se reintenta sola con el mismo id (en Notion, con la regla de creación
   incierta); la unidad queda «a medias» y Estados dice qué ya cambió en Google y qué
@@ -186,11 +177,9 @@ Orden: cada bloque termina con sus criterios en verde antes del siguiente.
   revierte; si cambió, queda como conflicto). Revertir una creación propia en Google
   es parte de ese deshacer confirmado, no un borrado nuevo. Lo que espera solo se
   envía cuando su requisito se completa y tras volver a validar su hueco (libre y en
-  el futuro); si ya no vale, no se escribe nada, queda «caducada» en Estados con
-  «Replanificar» y la IA solo vuelve a proponer cuando Ángel abre ese flujo (la IA
-  nunca se ejecuta sola). Prueba: confirmación tardía de Todoist y de Notion después
+  el futuro); si ya no vale, no se escribe nada, queda «caducada» en Estados. Prueba: confirmación tardía de Todoist y de Notion después
   de pulsar Deshacer.
-  Una propuesta con varias escrituras (dividir, quitar varios bloques) comprueba
+  Una unidad con varias escrituras (dividir, quitar varios bloques) comprueba
   antes las versiones de todo lo que va a tocar; si alguna ya no coincide, no escribe
   nada. Si aun así una falla a mitad (cambio entre la comprobación y la escritura, o
   sin conexión), se aplica la misma regla de «a medias»: Estados lista qué escrituras
@@ -204,7 +193,7 @@ Orden: cada bloque termina con sus criterios en verde antes del siguiente.
   está cancelada (alguien la borró en Google), es un conflicto, no una aplicación:
   Google conserva el id borrado y vuelve a responder 409 (medido en el bloque 0). Si ese mismo campo cambió a otro valor
   desde la confirmación (otro campo no cuenta, igual que en «conflicto») o la fecha de
-  destino ya pasó, no se envía y queda «conflicto» o «caducada» con «Replanificar».
+  destino ya pasó, no se envía y queda «conflicto» o «caducada».
   En Notion, cualquier respuesta de una creación que no sea 2xx ni un rechazo claro
   (también 5xx) la deja «incierta» y nunca se reintenta sola. Un bloque nuevo se
   enlaza a la tarea por el id local de Deep Work (en `extendedProperties.private`); el
@@ -258,49 +247,10 @@ Todoist); scripts del sondeo fuera del repositorio.
   en carpeta temporal, sin ventana, calendario simulado) antes de medir; mientras,
   vale la línea base anotada (CPU 0,0 % en reposo, ~33 MB).
 
-### IA local aislada (medido el 08/11/2026)
-`claude -p --model haiku --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
---setting-sources "" --no-session-persistence --system-prompt …` (Haiku desde el 09/11/2026, por decisión de Ángel):
-- sin herramientas, sin MCP y sin CLAUDE.md ni ajustes de Ángel; una petición que pide
-  leer `/etc/hosts` no ejecutó ninguna herramienta (1 turno);
-- ~1.000 fichas de contexto frente a ~36.000 sin aislar; respuesta mínima en
-  1,8–2,0 s frente a 5 s.
-- La salida se trata como datos no fiables: solo se acepta JSON de propuestas con
-  esquema; el texto que imite llamadas a herramientas se ignora (se observó).
-- La sesión de Claude Code de Ángel caduca entre el 10 y el 13/11; la app debe
-  avisar y usar `claude setup-token` o un nuevo inicio de sesión.
-
-### Qué recibe la IA
-Siempre: lo escrito en el chat. Nunca: títulos de ventana, webs, notas de tareas,
-credenciales, ni otros archivos que los que Ángel lista en `organizer.json` › `assistant.notes`
-(decisión del 09/11/2026: el chat libre lee sus memorias de organización y sus reuniones). Además, por flujo (la prueba compara la petición con esta
-tabla):
-| Flujo | Se envía |
-|---|---|
-| Organizar mañana / Replanificar | Tareas (también las atrasadas), bloques, eventos y rutinas del día; profundo real por franja horaria de las últimas 4 semanas, sin el iPhone (totales, sin apps); horas de foco reales (con 10 sesiones en 5 días) y desvío de estimación por proyecto (con 5 tareas cerradas) |
-| Cierre (se genera al abrir el aviso, no antes) | Tareas pendientes de hoy y atrasadas; tareas cerradas hoy con su hora; bloques y lo real de hoy, con lo ya apuntado (ids de «Tareas hechas» y líneas de «Trabajo hecho»); intervalos de uso de apps del Mac y del iPhone de hoy (app, inicio, fin); hilos de T3 Code de ayer y hoy (título, proyecto, cuándo escribió y sus últimos mensajes); desvío de estimación por proyecto (con 5 tareas cerradas). «Hoy» dura hasta las 5:00 |
-| Bandeja | Tareas de la bandeja (título, proyecto, origen, veces aplazada) y huecos libres de la semana |
-| Repaso | Totales de la semana o el mes y de las 3 anteriores; minutos de iPhone por franja horaria; desvío de estimación por proyecto |
-| Pregunta al historial | Lo anterior, solo del periodo preguntado |
-| Chat libre del panel de Claude | Tareas de hoy a una semana, la bandeja y hasta 30 tareas hechas (título, proyecto, origen, hora de cierre; las últimas primero); bloques con lo real y lo ya apuntado, eventos y rutinas de esos días; uso de apps del Mac y del iPhone de hoy; huecos libres; profundo real por franja, horas de foco, desvío de estimación por proyecto y totales de las últimas semanas; memorias de organización (instrucciones del Organizador y ACTIVE.md de cada ámbito, 20 000 caracteres como máximo cada una, desde el principio) hilos de T3 Code de ayer y hoy (lo que escribió Ángel y el principio de la última respuesta del agente, 400 caracteres en una línea, leído sin escribir de `~/.t3/userdata/statev2.sqlite`; 25 hilos, 6 mensajes de 280 caracteres como máximo; «hoy» dura hasta las 5:00) y resúmenes de reuniones de las últimas 2 semanas (base de Notion `assistant.meetings`, 10 como máximo, 6 000 caracteres cada uno; solo lectura, caché de 15 min). Lo que no se pudo leer llega como nota «Sin leer». Claude empieza con «Mirado: …» (se muestra como «Ha mirado …») y solo cambia algo mediante la lista que Ángel aplica |
-
-### Apuntar lo hecho en bloques pasados
-Desde el chat o el Cierre, Claude puede proponer `noteDone` (una tarea, pendiente o hecha, en
-«Tareas hechas» del bloque) y `noteWork` (una línea de lo que muestran los hilos de T3 Code,
-en «Trabajo hecho» del bloque). Solo en bloques propios que ya empezaron; no completa la
-tarea (para eso va `complete`) ni repite lo ya apuntado. Se escribe en la descripción del
-evento de Google tal como está al guardar y «Deshacer» devuelve la descripción anterior.
-
 ### Bandeja en el origen
 «Esperando a alguien» y «Algún día» se guardan en el origen: etiqueta `esperando` /
-`algun-dia` en Todoist; propiedad de estado configurada por base en Notion. Una
-propuesta que no cambia nada no cuenta ni se aplica.
-
-### MCP propio
-Token propio en un archivo `0600` de la carpeta de datos de la app
-(`Organizer/mcp-token`), por decisión: así arrancar el servidor nunca pide el
-llavero. Solo lectura y creación de **propuestas** que aparecen en
-Deep Work para confirmar; nunca escribe en los orígenes.
+`algun-dia` en Todoist; propiedad de estado configurada por base en Notion. Un
+cambio que no cambia nada no cuenta ni se aplica.
 
 ## Criterios por categoría
 Las cifras marcadas «sin medir» se confirman en el bloque 0 antes de fijarlas.
@@ -311,12 +261,11 @@ crea Ángel (pendiente). Ninguna prueba toca datos reales.
 ### Código
 | Criterio | Cómo se comprueba |
 |---|---|
-| Dueños, dependencias entre módulos, imports y separación código/tests | `zsh scripts/check.sh` (`verification/contracts.py`); cada módulo nuevo (Tasks, Activity, Assistant, Sync, MCP) declara su contrato |
-| Solo Sync escribe en los orígenes, y solo tras una confirmación | Contrato: Assistant y MCP no dependen de Sync; prueba que intenta escribir sin confirmación y falla |
-| IA aislada | Prueba que comprueba los argumentos de lanzamiento de `claude` (arriba) y que una salida con llamadas fingidas no produce acciones |
+| Dueños, dependencias entre módulos, imports y separación código/tests | `zsh scripts/check.sh` (`verification/contracts.py`); cada módulo nuevo (Tasks, Activity, Sync) declara su contrato |
+| Solo Sync escribe en los orígenes, y solo tras una confirmación | Prueba que intenta escribir sin confirmación y falla |
 | Estilo y riesgos | SwiftLint con configuración del repo: código nuevo sin avisos; el antiguo no empeora (línea base 08/11: 7.426 avisos por defecto, 96 `force_cast`) |
 | Código muerto | Periphery sobre el código nuevo, con la configuración del bloque 0 |
-| Sincronización | Por origen, con datos de prueba: alta, edición, conflicto, sin conexión, reintento con el mismo id, resultado incierto con caída antes de guardar la respuesta (por origen), sesión empezada desde un evento ajeno que lo deja intacto, propuestas dependientes desmarcadas, ninguna propuesta sobre un evento o rutina, bloque movido en Google a otro día sin escritura en el origen, migración de sesiones antiguas con sus marcas, deshacer con y sin cambio posterior, sin duplicados tras reinicio, un elemento fallido que no detiene el resto, migración reanudada tras caída |
+| Sincronización | Por origen, con datos de prueba: alta, edición, conflicto, sin conexión, reintento con el mismo id, resultado incierto con caída antes de guardar la respuesta (por origen), sesión empezada desde un evento ajeno que lo deja intacto, unidades dependientes, bloque movido en Google a otro día sin escritura en el origen, migración de sesiones antiguas con sus marcas, deshacer con y sin cambio posterior, sin duplicados tras reinicio, un elemento fallido que no detiene el resto, migración reanudada tras caída |
 
 ### Rendimiento
 Política de consultas: rápida con la ventana abierta o una sesión en marcha; cada
@@ -332,7 +281,6 @@ Política de consultas: rápida con la ventana abierta o una sesión en marcha; 
 | Fluidez del notch | Tirones < 5 ms/s de media en 20 aperturas | Instruments (Animation Hitches) |
 | Memoria | < 200 MB (línea base ~33 MB) | `ps -o rss` |
 | Energía | Impacto energético medio < 1 en 10 min | `top -stats pid,power` |
-| Primera palabra de la IA | ≤ 3 s | Cronómetro en el panel, con el lanzamiento aislado y salida en streaming (aislado mide 1,8–2,0 s completo) |
 
 ### Registro automático
 | Criterio | Cómo se comprueba |
@@ -366,7 +314,7 @@ Política de consultas: rápida con la ventana abierta o una sesión en marcha; 
 | Criterio | Cómo se comprueba |
 |---|---|
 | Nada se escribe sin confirmación salvo la excepción declarada | Contratos y pruebas de arriba |
-| Los datos de actividad no salen del Mac sin saberlo | El panel de la IA muestra siempre «qué se envía»; prueba sobre el contenido de la petición |
+| Los datos de actividad no salen del Mac | Sin IA ni MCP dentro de Deep Work (16/11/2026): el uso del Mac y del iPhone solo se guarda en local |
 | Permisos y credenciales declarados | Tabla de abajo, igual en la app |
 
 ## Flujo de datos y permisos
@@ -376,14 +324,12 @@ Política de consultas: rápida con la ventana abierta o una sesión en marcha; 
 | Sesiones terminadas | API de Google (eventos propios) | La misma | Sí, a Google (ya ocurre hoy) |
 | Todoist | API, sincronización incremental | Token en el llavero | Sí, a Todoist |
 | Notion personal y Notion Budgy | API | Un token de integración por espacio; llavero | Sí, a Notion |
-| Uso del Mac (apps) | `NSWorkspace` e inactividad | Ninguno | Solo lo que se pregunta a la IA (abajo) |
-| Uso del iPhone | Screen Time compartido, base local de macOS | Acceso total al disco, que concede Ángel | Solo lo que se pregunta a la IA (abajo) |
+| Uso del Mac (apps) | `NSWorkspace` e inactividad | Ninguno | No |
+| Uso del iPhone | Screen Time compartido, base local de macOS | Acceso total al disco, que concede Ángel | No |
 | Calendarios de otras cuentas | EventKit, solo lectura | Permiso de Calendarios (ya concedido) | No |
-| IA | `claude -p` aislado | Sesión de Claude Code de Ángel | **Sí, a Anthropic**: lo de «Qué recibe la IA» |
-| MCP propio | Canal local | Token propio en un archivo 0600 de la carpeta de datos (por decisión) | No |
 | Almacenamiento | Archivo local de Deep Work | — | No |
 
 No se usan Accesibilidad, Automatización, grabación de pantalla ni notificaciones del
-sistema: el aviso de cierre y los de descanso salen en el notch, que ya existe. El
+sistema: los avisos de descanso salen en el notch, que ya existe. El
 atajo global ⌥Espacio se registra con `RegisterEventHotKey` (Carbon), que no pide
 permisos; nunca con un monitor global de teclado.

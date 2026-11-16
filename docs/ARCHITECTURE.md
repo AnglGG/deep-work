@@ -12,11 +12,9 @@ No hay servidor ni web de producto en el paquete.
 | `native-swift/Calendar/{Domain,Adapter,UI}` | CalendarDomain, CalendarAdapter, CalendarUI | Planes/sincronización, EventKit o Google Calendar API (si existe `~/.config/deep-work/google-oauth-client.json`; token en el llavero) y presentación |
 | `native-swift/Tasks/{Domain,Adapter}` | TasksDomain, TasksAdapter | Caché local de tareas y escritura bidireccional con Todoist y Notion (versión antes de escribir, deshacer); secretos en el llavero |
 | `native-swift/Activity/{Domain,Adapter}` | ActivityDomain, ActivityAdapter | Uso del Mac por app (archivos locales por día, 90 días, sin títulos), lectura solo lectura del uso del iPhone en Biome y atribución a sesiones/bloques |
-| `native-swift/Assistant/{Domain,Adapter}` | AssistantDomain, AssistantAdapter | Contexto por flujo, propuestas validadas (la IA solo propone) y CLI local de Claude Code aislado, sin herramientas ni MCP |
-| `native-swift/{Tasks,Assistant}/UI`, `Planner/UI` | TasksUI, AssistantUI, PlannerUI | Columna de tareas, panel de IA con propuestas y planificador Día/3 días/Semana; solo presentación |
+| `native-swift/Tasks/UI`, `Planner/UI` | TasksUI, PlannerUI | Columna de tareas y planificador Día/3 días/Semana; solo presentación |
 | `native-swift/Routines/Domain` | RoutinesDomain | Rutinas, hechas y rachas |
 | `native-swift/Capture/{Domain,UI}` | CaptureDomain, CaptureUI | Interpretación de ⌘K/⌥Espacio y panel de captura con su atajo global |
-| `native-swift/MCP/Adapter` | DeepWorkMCP | Servidor MCP local (127.0.0.1:52731): leer el día y proponer; token en un archivo 0600 |
 | `native-swift/Session/{Domain,UI}` | Sessions, SessionUI | Ciclo/segmentos y presentación/preparación |
 | `native-swift/History/{UI,Progress}` | HistoryUI, Progress | Vista y agregación; persistencia en Sessions/Infrastructure |
 | `native-swift/Shell` | AppShell | Navegación, pulso, menú, estado y notch; no posee registros |
@@ -124,40 +122,40 @@ y el Deshacer de un movimiento previo siguen perteneciendo a CalendarDomain.
 ## Organizador — 08/11/2026
 
 `DesktopOrganizer` (Composition/Desktop) compone una sola ventana: columna de
-tareas, PlannerView como protagonista y panel de IA que se cierra con «Ocultar IA».
-Una pantalla y una IA (09/11/2026): `ShellHost.singleScreen` hace que el organizador
+tareas y PlannerView como protagonista.
+Sin IA dentro de Deep Work (16/11/2026): organiza Gestor; T3 ejecuta. Se retiraron el
+chat, las sugerencias y propuestas con «Guardar», el servidor MCP local, «Cerrar el día»,
+el aviso «Reajustar» (drift) y el plan de Gestor; Deep Work queda como visor de tareas y
+registro de tiempo. organizer.json y organizer-state.json antiguos siguen cargando: sus
+claves retiradas (`assistant`, `closeDay`, `gestorPlans`) se ignoran y no se reescriben.
+Una pantalla (09/11/2026): `ShellHost.singleScreen` hace que el organizador
 (hueco de Calendario) llene la ventana; Shell oculta las pestañas Sesión, Historial y
 Calendario, el mini temporizador, Música/Sonido (menús y acciones de sonido incluidos)
 y el panel de sesión de ⌥+▶. ▶ arranca la cuenta atrás y el notch hace Pausar,
 Descanso y Terminar. Los avisos son un toast. El organizador sigue la apariencia del shell (sistema, claro u oscuro; el botón de tema la fija y el clic derecho ofrece «Seguir al sistema»); la transición es `ThemeTransition` (círculo de 420 ms desde el botón, fundido de 200 ms si cambia el sistema, 150 ms con Reducir movimiento).
 Las sesiones, el ledger, el motor y los datos de historial no cambian. `OrganizerScreen`
-es dueño de la barra (Ir a hoy, ‹ ›, título, Día/3 días/Semana, estado de sincronización,
-Buscar o crear ⌘K, Hablar con la IA / Cerrar el día / Ocultar IA / Saltar hoy) y de la
-disposición: normal, aside de 420 px o Cierre (planificador de 380 px y conversación
-centrada de 640 px). Sus colores viven en `OrganizerStyle`. `OrganizerLookChecks` rehace
+es dueño de la barra (Ir a hoy, ‹ ›, aviso de sincronización, Ajustes y tema; el título y
+Día/3 días/Semana encabezan la tarjeta del calendario) y de una sola disposición: barra de
+52 px, columna de 320 px + 14 y el planificador en el resto, a cualquier ancho. ⌘J vuelve a
+su uso original (agenda). Sus colores viven en `OrganizerStyle`. `OrganizerLookChecks` rehace
 las maquetas aprobadas con contenido de ejemplo solo de prueba; la app sin orígenes
 muestra la disposición vacía, «Conecta Todoist o Notion para ver tus tareas» y «Abrir Ajustes».
 Dueños: TaskSyncEngine posee caché, escrituras y deshacer de tareas (refresco cada
 60 s y al volver al primer plano); CalendarDomain los bloques; RoutinesDomain las
-rutinas; AssistantDomain valida propuestas (borrar tareas solo con `deleteTask`). El
-organizador guarda solo su estado de vista, vínculos sesión→tarea y «Cerrar el día»
-en `<datos>/Organizer/organizer-state.json`; nunca escribe state.json.
+rutinas. El organizador guarda solo su estado de vista, vínculos sesión→tarea, el repaso
+del día y las tareas de cada bloque en `<datos>/Organizer/organizer-state.json`; nunca
+escribe state.json.
 
 - `OrganizerTasks`/`OrganizerPlan`: acciones de columna y planificador con deshacer.
-- `OrganizerAI`: flujos con streaming; aplicar pasa por el motor y el calendario.
+- `OrganizerWrites`: una escritura de tarea confirmada por el motor da
+  `OrganizerWriteResult` (aplicada, a medias en su origen o fallida con su motivo) y los
+  pasos que «Deshacer» revierte.
 - `OrganizerCapture`: ⌘K (Shell `onCommandK`) y ⌥Espacio abren CapturePanel; crear
-  tarea → motor, rutina → RoutinesDomain, buscar abre el elemento, preguntar abre la IA.
-- `OrganizerCloseDay`: máquina de estados pura (`waiting/pending/folded/done/skipped`).
-  Pasa a pendiente a la hora configurada o al terminar la sesión que corría entonces;
-  aviso en el notch (`ShellNotchNotice`), plegar deja punto en la barra, «Saltar hoy»
-  con deshacer y caduca cuando empieza el horario del día siguiente (8:00). Al terminar
-  una sesión vinculada a una tarea, Shell ofrece «Marcar hecha» (`offer`; ⌘Z no lo ejecuta).
-- `OrganizerMCP`: `readDay` construye `MCPDay` desde los datos del planificador (sesiones
-  desde el registro, filtradas por el día) y las propuestas llegan a ProposalList: cambios
-  de fecha, tareas nuevas (en el origen de su proyecto) y bloques con tarea o título propio;
-  nada se escribe antes de «Guardar».
+  tarea → motor, rutina → RoutinesDomain, buscar abre el elemento. Una pregunta es texto
+  normal (tarea y coincidencias). Al terminar una sesión vinculada a una tarea, Shell
+  ofrece «Marcar hecha» (`offer`; ⌘Z no lo ejecuta).
 - `OrganizerSettingsView`: «Ajustes…» reutiliza el popover de Calendario y añade tokens
-  (solo al pulsar Guardar, vía `saveToken`), hora de cierre y comando `claude mcp add`.
+  (solo al pulsar Guardar, vía `saveToken`) y la lista de distracciones.
   `OrganizerSettingsPanel` lo envuelve con las pestañas General / Proyectos.
 - `OrganizerProjects` / `OrganizerProjectSettings` (Proyectos, AjustesProyectos): la clave
   `projects` de organizer.json (`list` con `name`, `logo` —ruta leída en ejecución, con la
@@ -188,8 +186,7 @@ en `<datos>/Organizer/organizer-state.json`; nunca escribe state.json.
   abre el OAuth en el navegador y guarda el token en el llavero; «Abriendo Google…» mientras.
 - `OrganizerProduction`: único lugar con servicios reales (TaskCredentials, Notion desde
   `~/.config/deep-work/organizer.json` —si falta, «Notion: sin configurar»—,
-  MacUsageRecorder con registro en `<datos>/Organizer/Activity`, CaptureHotKey y
-  MCPServer). Solo `DesktopProduction` lo construye; fixtures y tests usan fakes. Su
+  MacUsageRecorder con registro en `<datos>/Organizer/Activity` y CaptureHotKey). Solo `DesktopProduction` lo construye; fixtures y tests usan fakes. Su
   constructor no lee archivos ni el llavero: `organizer.json` y los tokens se leen en una
   cola de fondo al arrancar el organizador (`OrganizerServices.configure`, que sustituye el
   motor manteniendo su almacén), y `OrganizerUsageLog` abre, escribe y lee el registro de

@@ -53,8 +53,6 @@ public struct PlannerItem: Equatable {
         case event
         /// Local routine with its round check.
         case routine
-        /// Change proposed by the AI: dashed outline.
-        case proposal
     }
     public var id: String
     public var kind: Kind
@@ -81,7 +79,7 @@ public struct PlannerItem: Equatable {
     public var streak: Int?
     /// The block being worked on now (blue outline).
     public var active: Bool
-    /// The second line when the caller words it («Notion · 1 h 30», «Propuesta · Budgy»); nil: the default.
+    /// The second line when the caller words it («Notion · 1 h 30»); nil: the default.
     public var subtitle: String?
     /// Another project's block while the column is filtered (Proyectos): drawn at 35 %, still taking its slot.
     public var dimmed = false
@@ -165,13 +163,8 @@ public struct PlannerReview: Equatable {
         }
     }
     public var week: Figures, month: Figures
-    /// AI comment on the period; nil until the AI has written one.
-    public var comment: String?
-    /// Suggested questions: each opens the AI panel with it. Free questions go to ⌘K.
-    public var questions: [String]
-    public static let suggested = ["¿Qué me distrajo esta semana?", "Compara con la semana pasada"]
-    public init(week: Figures, month: Figures, comment: String? = nil, questions: [String] = PlannerReview.suggested) {
-        self.week = week; self.month = month; self.comment = comment; self.questions = questions
+    public init(week: Figures, month: Figures) {
+        self.week = week; self.month = month
     }
 }
 

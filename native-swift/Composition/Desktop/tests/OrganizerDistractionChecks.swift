@@ -95,8 +95,6 @@ import ActivityDomain
     try check("The notch says «iPhone · Instagram · 2 min» over the running session, with «Permitir aquí»",
         shell.notchNotice?.text == "iPhone · Instagram · 2 min" && shell.notchNotice?.fold == "Permitir aquí"
         && shell.notchNotice?.overSession == true && watch.notice == shell.notchNotice?.text)
-    organizer.advanceCloseDay()
-    try check("The close-day timer never removes a distraction notice", shell.notchNotice?.text == "iPhone · Instagram · 2 min")
     shell.notchNotice?.onFold()
     try check("«Permitir aquí» allows Instagram for this session and saves it in the organizer state",
         shell.notchNotice == nil && organizer.state.distractionAllowed[sessionID ?? ""] == ["com.burbn.instagram"]

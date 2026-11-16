@@ -3,7 +3,8 @@ import TasksAdapter
 
 /// `~/.config/deep-work/organizer.json`: Notion workspaces and their databases (each may carry its display `name`),
 /// where Todoist creates tasks, and the projects (`ProjectSettings`). Mappings decode with `NotionDatabaseMapping`'s
-/// own defaults (status kind `status`, «Deep Work id»). Every key is optional, so older files keep working.
+/// own defaults (status kind `status`, «Deep Work id»). Every key is optional, so older files keep working; keys this
+/// version no longer reads (the retired assistant's `assistant`) are ignored, and the file is never rewritten for it.
 struct OrganizerConfiguration: Decodable, Equatable {
     struct Workspace: Decodable, Equatable {
         var workspace: String
@@ -38,15 +39,7 @@ struct OrganizerConfiguration: Decodable, Equatable {
                 assigneeProperty: assigneeProperty, assignee: assignee, priorityProperty: priorityProperty)
         }
     }
-    /// What the free chat reads besides Deep Work's own data: Ángel's planning notes and his meetings' summaries.
-    struct Assistant: Decodable, Equatable {
-        struct Note: Decodable, Equatable { var scope: String, path: String }
-        struct Meetings: Decodable, Equatable { var workspace: String, databaseID: String, dateProperty: String? }
-        var notes: [Note] = []
-        var meetings: Meetings?
-    }
     var notion: [Workspace] = []
-    var assistant = Assistant()
     var todoist = Todoist()
     var projects = ProjectSettings()
 
@@ -58,9 +51,8 @@ struct OrganizerConfiguration: Decodable, Equatable {
         notion = try values.decodeIfPresent([Workspace].self, forKey: .notion) ?? []
         todoist = try values.decodeIfPresent(Todoist.self, forKey: .todoist) ?? Todoist()
         projects = try values.decodeIfPresent(ProjectSettings.self, forKey: .projects) ?? ProjectSettings()
-        assistant = try values.decodeIfPresent(Assistant.self, forKey: .assistant) ?? Assistant()
     }
-    enum CodingKeys: String, CodingKey { case notion, todoist, projects, assistant }
+    enum CodingKeys: String, CodingKey { case notion, todoist, projects }
 
     /// The projects with the Notion database names they match against.
     var catalog: ProjectCatalog {

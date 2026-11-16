@@ -82,17 +82,12 @@ final class PlannerWeekStrip: NSView {
 final class PlannerReviewPanel: NSView {
     var review: PlannerReview { didSet { render() } }
     var palette: PlannerPalette { didSet { applyPalette() } }
-    var onAsk: (String) -> Void = { _ in }
     let period = PlannerSegments(["Semana", "Mes"], selected: 0, label: "Periodo del repaso")
     let scroll = NSScrollView(), content = PlannerFlippedView()
     let title = plannerLabel("Repaso", size: 13, weight: .semibold)
     let you = PlannerFigureCard()
     let strip = PlannerWeekStrip()
-    /// The suggested questions: each opens the AI panel with it.
-    private(set) var questions: [PlannerButton] = []
-    let foot = plannerLabel("Abren el panel de la IA. Para preguntar otra cosa, ⌘K.", size: 11, wraps: true)
     private(set) var rows: [(label: NSTextField, value: NSTextField, bar: PlannerBar?)] = []
-    private(set) var comment = plannerLabel("", wraps: true)
     private var headings: [NSTextField] = []
     /// Index of the first project row (rows before it are the period figures).
     private var firstProject = 4
@@ -107,7 +102,7 @@ final class PlannerReviewPanel: NSView {
         scroll.automaticallyAdjustsContentInsets = false
         addSubview(scroll); addSubview(title); addSubview(period)
         period.onSelect = { [weak self] _ in self?.render() }
-        for view in [you, strip, comment, foot] as [NSView] { content.addSubview(view) }
+        for view in [you, strip] as [NSView] { content.addSubview(view) }
         render()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -115,7 +110,6 @@ final class PlannerReviewPanel: NSView {
     func render() {
         rows.forEach { $0.label.removeFromSuperview(); $0.value.removeFromSuperview(); $0.bar?.removeFromSuperview() }
         headings.forEach { $0.removeFromSuperview() }; rows = []; headings = []
-        questions.forEach { $0.removeFromSuperview() }
         let f = figures, d = PlannerText.duration
         you.value = d(f.you); you.label = "tu tiempo"
         func row(_ name: String, _ value: String, bar: PlannerBar? = nil) {
@@ -142,23 +136,15 @@ final class PlannerReviewPanel: NSView {
         if f.projects.isEmpty { row("Sin tiempo registrado en proyectos", "") }
         strip.strip = f.strip; strip.days = f.days; strip.isHidden = f.strip.isEmpty
         if !f.strip.isEmpty { heading("La semana") }
-        heading("Comentario de la IA")
-        comment.stringValue = review.comment ?? "La IA todavía no ha comentado este periodo."
-        questions = review.questions.map { text in
-            let button = PlannerButton(text, label: text) { [weak self] in self?.onAsk(text) }; button.chip = true
-            content.addSubview(button); return button
-        }
-        foot.isHidden = questions.isEmpty
         applyPalette(); needsLayout = true
     }
     private func applyPalette() {
         period.palette = palette
-        title.textColor = palette.foreground; comment.textColor = review.comment == nil ? palette.muted : palette.foreground
+        title.textColor = palette.foreground
         for row in rows { row.label.textColor = palette.muted; row.value.textColor = palette.foreground; row.bar?.palette = palette }
         headings.forEach { $0.textColor = palette.foreground }
         you.palette = palette
-        strip.palette = palette; questions.forEach { $0.palette = palette }
-        foot.textColor = palette.muted
+        strip.palette = palette
         needsDisplay = true
     }
     override func layout() {
@@ -191,17 +177,7 @@ final class PlannerReviewPanel: NSView {
             place(headings[heading]); heading += 1
             strip.frame = NSRect(x: inset, y: y, width: width, height: strip.preferredHeight); y += strip.preferredHeight + 8
         }
-        place(headings[heading])
-        let commentHeight = ceil(comment.sizeThatFits(NSSize(width: width, height: 1000)).height)
-        comment.preferredMaxLayoutWidth = width
-        comment.frame = NSRect(x: inset, y: y, width: width, height: commentHeight); y += commentHeight + 12
-        for button in questions {
-            button.frame = NSRect(x: inset, y: y, width: width, height: 30); y += 36
-        }
-        if !foot.isHidden {
-            foot.preferredMaxLayoutWidth = width
-            foot.frame = NSRect(x: inset, y: y + 4, width: width, height: ceil(foot.sizeThatFits(NSSize(width: width, height: 100)).height)); y = foot.frame.maxY + 16
-        }
+        y += 8
         content.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(y, scroll.frame.height))
         needsDisplay = true
     }

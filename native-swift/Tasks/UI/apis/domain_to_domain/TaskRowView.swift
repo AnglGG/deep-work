@@ -5,9 +5,8 @@ import AppKit
 /// tasks are dimmed, never struck through.
 public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, PointerCursor {
     public private(set) var item: TaskItem
-    /// ⌘K and AI screens: padding 8 and no checkbox (TaskRow.dc.html `compact`).
+    /// ⌘K: padding 8 and no checkbox (TaskRow.dc.html `compact`).
     public let compact: Bool
-    public var aiMode: Bool { didSet { if aiMode != oldValue { rebuild() } } }
     public var onComplete: (String) -> Void = { _ in }
     public var onEdit: (String, [TaskChange]) -> Void = { _, _ in }
     /// Task id and its estimate in minutes (nil: the composition picks the duration).
@@ -55,11 +54,11 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// Hover that came from the pointer (not `showHover`), so a stale one can be checked against the pointer.
     private var pointerInside = false
 
-    public convenience init(item: TaskItem, today: Date, calendar: Calendar = .current, compact: Bool = false, aiMode: Bool = false) {
-        self.init(item: item, today: today, calendar: calendar, compact: compact, aiMode: aiMode, style: TaskStyle())
+    public convenience init(item: TaskItem, today: Date, calendar: Calendar = .current, compact: Bool = false) {
+        self.init(item: item, today: today, calendar: calendar, compact: compact, style: TaskStyle())
     }
-    init(item: TaskItem, today: Date, calendar: Calendar, compact: Bool, aiMode: Bool, style: TaskStyle) {
-        self.item = item; self.today = today; self.calendar = calendar; self.compact = compact; self.aiMode = aiMode; self.style = style
+    init(item: TaskItem, today: Date, calendar: Calendar, compact: Bool, style: TaskStyle) {
+        self.item = item; self.today = today; self.calendar = calendar; self.compact = compact; self.style = style
         playButton = TaskButton(.play, label: "Empezar «\(item.title)»", style: style) {}
         moreButton = TaskButton(.more, label: "Acciones de «\(item.title)»", style: style) {}
         super.init(frame: NSRect(x: 0, y: 0, width: 304, height: 56))
@@ -98,10 +97,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
 
     // MARK: Layout (TaskRow.dc.html)
 
-    var quiet: Bool { compact || aiMode }
-    var padding: CGFloat { quiet ? 8 : 12 }
+    var padding: CGFloat { compact ? 8 : 12 }
     /// Text starts after the 24 px check wrap (margins −5 and −4) and a 10 px gap.
-    var textX: CGFloat { quiet ? Self.inset : Self.inset + 15 + 10 }
+    var textX: CGFloat { compact ? Self.inset : Self.inset + 15 + 10 }
     /// The card's horizontal inset (its vertical one is `padding`).
     static let inset: CGFloat = 14
     static let titleFont = NSFont.systemFont(ofSize: 14, weight: .semibold), titleLine: CGFloat = 18
@@ -124,7 +122,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         (estimate == nil ? 0 : 14) + (badge == nil ? 0 : (estimate == nil ? 0 : 3) + (active ? 12 : 13))
     }
     var showsPlay: Bool { !compact && editor == nil && !item.completed && !active && (hovered || window?.firstResponder === self) }
-    var showsMore: Bool { !quiet && editor == nil && (hovered || window?.firstResponder === self) }
+    var showsMore: Bool { !compact && editor == nil && (hovered || window?.firstResponder === self) }
     /// Room the hover buttons take on the title line: ▶ 28 and «⋯» 26, each with its gap.
     var buttonsWidth: CGFloat { (showsPlay ? 38 : 0) + (showsMore ? 32 : 0) }
     var textWidth: CGFloat {
@@ -135,13 +133,13 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var metaWidth: CGFloat { badge == nil && buttonsWidth == 0 ? max(20, bounds.width - textX - Self.inset) : textWidth }
     var metaText: String { meta.joined(separator: " · ") }
     func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: metaFont) }
-    /// The meta line: 12 px, 5 below the title, in the list's cards; the compact rows of ⌘K and Claude keep 11 px, 3 below.
+    /// The meta line: 12 px, 5 below the title, in the list's cards; the compact rows of ⌘K keep 11 px, 3 below.
     var metaFont: NSFont { NSFont.systemFont(ofSize: compact ? 11 : 11.5) }
     var metaLine: CGFloat { compact ? 13 : 15 }
     var metaGap: CGFloat { compact ? 3 : 5 }
     var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: metaWidth - metaIndent).count)) * metaLine }
     var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : metaGap + metaHeight) }
-    var topHeight: CGFloat { max(middleHeight, quiet ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
+    var topHeight: CGFloat { max(middleHeight, compact ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
     var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
     public var preferredHeight: CGFloat {
         if let editor { return Self.editorHeight + (editor.error == nil ? 0 : 20) }
@@ -159,7 +157,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         for view in [checkbox, keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
         checkbox = nil; keepButton = nil; childBoxes = []
         let title = item.title
-        if !quiet {
+        if !compact {
             let box = TaskButton(.checkbox(done: item.completed, small: false),
                                  label: item.completed ? "Marcar como pendiente «\(title)»" : "Completar «\(title)»", style: style) { [weak self] in self?.toggleComplete() }
             addSubview(box); checkbox = box
@@ -270,7 +268,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         if !children.isEmpty {
             let top = p + topHeight + 8
             for (index, child) in children.enumerated() {
-                let rowTop = top + CGFloat(index) * (Self.childHeight + 4), x: CGFloat = quiet ? 39 : 39 + 16 + 8
+                let rowTop = top + CGFloat(index) * (Self.childHeight + 4), x: CGFloat = compact ? 39 : 39 + 16 + 8
                 style.line(child.title, x: x, top: rowTop, width: w - x - Self.inset, height: Self.childHeight, font: style.font(12),
                            color: child.completed || item.completed ? style.muted : style.foreground)
             }
@@ -298,7 +296,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     // MARK: Actions
 
     func toggleComplete() {
-        guard !quiet else { return }
+        guard !compact else { return }
         item.completed ? onEdit(item.id, [.uncomplete]) : onComplete(item.id)
     }
     func start() { onStart(item.id, item.estimateMinutes) }
@@ -310,7 +308,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         if frame.height != preferredHeight { onResize() }
     }
 
-    var actions: [TaskAction] { quiet ? [] : TaskActions.available(item, today: today, calendar: calendar) }
+    var actions: [TaskAction] { compact ? [] : TaskActions.available(item, today: today, calendar: calendar) }
 
     /// Runs a row action: a day or a bucket is written at once; «Editar» and «Elegir día…» open the editor.
     func perform(_ action: TaskAction) {
@@ -339,8 +337,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         var actions: [NSAccessibilityCustomAction] = []
         if !item.completed && !active { actions.append(NSAccessibilityCustomAction(name: "Empezar") { [weak self] in self?.start(); return true }) }
         if !compact { actions.append(NSAccessibilityCustomAction(name: "Editar") { [weak self] in self?.beginEditing(); return true }) }
-        if !quiet { actions.append(NSAccessibilityCustomAction(name: "Ver detalles") { [weak self] in self?.onShowDetail(); return true }) }
-        if !quiet {
+        if !compact { actions.append(NSAccessibilityCustomAction(name: "Ver detalles") { [weak self] in self?.onShowDetail(); return true }) }
+        if !compact {
             actions.append(NSAccessibilityCustomAction(name: item.completed ? "Marcar como pendiente" : "Completar") { [weak self] in self?.toggleComplete(); return true })
         }
         for action in self.actions {
@@ -389,7 +387,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     public override func mouseUp(with event: NSEvent) {
         let clicked = dragStart != nil && event.clickCount == 1
         dragStart = nil
-        if clicked && editor == nil && !quiet { onShowDetail() }
+        if clicked && editor == nil && !compact { onShowDetail() }
     }
 
     /// What a drag carries: the task id under `TasksUI.dragType`, and the title as plain text.

@@ -14,7 +14,6 @@ func context(_ now: String = "2026-11-08T09:00:00Z", zone: String = "Europe/Madr
 func describe(_ parse: CaptureParse) -> String {
     switch parse.intent {
     case .none: return "none|" + (parse.problem ?? "-")
-    case let .ask(text): return "ask|" + text
     case let .search(text): return "search|" + text
     case let .createTask(task):
         return ["task", task.title, task.destination.id, task.day ?? "-", task.time ?? "-", task.durationMinutes.map(String.init) ?? "-",
@@ -80,11 +79,7 @@ func parserChecks(_ checks: Checks) throws {
         ("meditar cada día", "none|Falta la hora de la rutina, por ejemplo 8:00"),
         ("cada día 8:00", "none|Falta el nombre de la rutina"),
         ("mañana 30 min", "none|Falta el título de la tarea"),
-        ("?cuánto dediqué a Budgy este mes", "ask|cuánto dediqué a Budgy este mes"),
-        ("¿Qué tengo mañana?", "ask|¿Qué tengo mañana?"),
-        ("cuánto dediqué a CutMax", "ask|cuánto dediqué a CutMax"),
-        ("resumen de la semana?", "ask|resumen de la semana?"),
-        ("?", "none|-"),
+        ("cuánto dediqué a CutMax", "task|cuánto dediqué a CutMax|todoist|-|-|-|-"),
         ("/budgy", "search|budgy"),
         ("buscar factura", "search|factura"),
         ("", "none|-"),
@@ -134,7 +129,6 @@ func parserChecks(_ checks: Checks) throws {
         [twice, twice.reversed()].allSatisfy { CaptureParser.project("budgy", $0) == nil })
     let timed = CaptureParser.parse("café a las 8:00", context: base)
     try checks.check("resolved day leads the chips", timed.details == [.day("2026-11-09"), .time("08:00")])
-    try checks.check("questions carry their detail", CaptureParser.parse("?hola", context: base).details == [.question])
     try checks.check("decomposed accents are read like composed ones",
         describe(CaptureParser.parse("leer man\u{0303}ana", context: base)) == "task|leer|todoist|2026-11-09|-|-|-")
 }

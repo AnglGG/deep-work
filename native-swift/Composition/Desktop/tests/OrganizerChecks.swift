@@ -1,6 +1,6 @@
 import Foundation
 
-/// Organizer integration checks (fakes only: Todoist, Google, Claude, MCP client).
+/// Organizer integration checks (fakes only: Todoist, Google).
 @MainActor func organizerChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try organizerWindowChecks(root.appendingPathComponent("window"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
@@ -8,10 +8,7 @@ import Foundation
     try organizerDragChecks(root.appendingPathComponent("drag"), check)
     try organizerMidnightChecks(root.appendingPathComponent("midnight"), check)
     try organizerReconnectChecks(root.appendingPathComponent("reconnect"), check)
-    try organizerDriftChecks(root.appendingPathComponent("drift"), check)
-    try organizerAIChecks(root.appendingPathComponent("ai"), check)
     try organizerDayChecks(root.appendingPathComponent("day"), check)
-    try organizerGestorPlanChecks(root.appendingPathComponent("gestor-plan"), check)
     try organizerDistractionChecks(root.appendingPathComponent("distraction"), check)
     try organizerStartupChecks(root.appendingPathComponent("startup"), check)
     try organizerWorkedChecks(root.appendingPathComponent("worked"), check)

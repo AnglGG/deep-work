@@ -10,8 +10,8 @@ como referencia de caracterización, fuera del paquete de producto.
 Producto: native-entry/main.swift → Composition/Desktop → Composition/Application.
 Unidades Swift y manifiestos anidados bajo native-swift/:
 - Sound/{Domain,Adapter,UI}; Calendar/{Domain,Adapter,UI}.
-- Tasks/{Domain,Adapter,UI}; Activity/{Domain,Adapter}; Assistant/{Domain,Adapter,UI}.
-- Planner/UI; Routines/Domain; Capture/{Domain,UI}; MCP/Adapter (DeepWorkMCP).
+- Tasks/{Domain,Adapter,UI}; Activity/{Domain,Adapter}.
+- Planner/UI; Routines/Domain; Capture/{Domain,UI}.
 - Session/{Domain,UI}; History/{UI,Progress}.
 - Shell; Composition/{Session,Application,Desktop}; Shared/{Contracts,Infrastructure}.
 Cada unidad conserva nombre Swift, dueño/estado/API, dependencias y tests propios.
@@ -22,21 +22,22 @@ contratos y comandos granulares documentados en docs/TESTING.md y ARCHITECTURE.m
 El selector distingue implementación interna/test-only, contratos y consumidores;
 shared/tooling/desconocidos amplían conservadoramente. Agrupar no fusiona targets
 ni permite despliegue parcial de macOS. tests.dependencies no crea aristas producto.
-Organizador (Composition/Desktop, `DesktopOrganizer` + `Organizer*.swift`): una
-pantalla y una IA. `OrganizerScreen` (barra de 52 px, columna 320, PlannerView,
-aside de IA 420 o Cierre centrado) llena la ventana con `ShellHost.singleScreen`:
+Organizador (Composition/Desktop, `DesktopOrganizer` + `Organizer*.swift`): visor de
+tareas y registro de tiempo en una pantalla, sin IA dentro (decisión del 16/11/2026:
+organiza Gestor; T3 ejecuta). `OrganizerScreen` (barra de 52 px, columna 320 + 14 y
+PlannerView en el resto, a cualquier ancho) llena la ventana con `ShellHost.singleScreen`:
 sin pestañas Sesión/Historial/Calendario, sin Música ni panel de sesión (⌥+▶);
 el notch lleva el temporizador y pestañas Bloque/Música/Tareas/Ritmo (`OrganizerNotch`, `NowPlayingAdapter`
 sobre `vendor/mediaremote-adapter`, compilado por native_app_build en Resources). Claro u oscuro según la apariencia del shell (sigue al
 sistema; el botón de tema la fija y `OrganizerTheme` reproduce `ThemeTransition` de
 MotionSystem); colores solo de los tokens `Theme`. Ledger, motor e historial siguen.
-OrganizerTasks/Plan/AI/Capture/CloseDay/Drift/MCP/SettingsView/Theme son sus partes
-(Drift: aviso «Reajustar» de la barra con `DayPlan.drift`).
+OrganizerTasks/Plan/Writes/Capture/SettingsView/Theme son sus partes (Writes: escrituras
+de tareas por el motor con su resultado y los pasos de «Deshacer»).
 Servicios reales solo en `OrganizerProduction` (desde DesktopProduction):
 llavero vía TaskCredentials, `~/.config/deep-work/organizer.json`
 (OrganizerConfiguration; si falta, Notion apagado; ambos leídos en una cola de fondo
-al arrancar), registro de uso del Mac (cola serie propia, `OrganizerUsageLog`),
-⌥Espacio y servidor MCP 127.0.0.1:52731 con token 0600 en `<datos>/Organizer`.
+al arrancar), registro de uso del Mac (cola serie propia, `OrganizerUsageLog`) y
+⌥Espacio. organizer.json no se reescribe por claves retiradas (`assistant` se ignora).
 Proyectos (`OrganizerProjects`): la clave `projects` de organizer.json (lista con logo
 leído en ejecución o icono lucide, y listas asignadas a mano; nunca imágenes en el repo)
 y `ProjectCatalog` (Notion por base/workspace, Todoist por mismo nombre; manda lo
@@ -62,10 +63,9 @@ tareas: soltar sobre un bloque propio pide la atención de Ángel (no la del age
 se guarda en local, `blockTasks[eventID]` del estado propio, nunca en las notas de
 Google. La capacidad resta la atención, y al cerrar el bloque cada tarea queda
 Completado (completa en el origen) / Parcial / No hecho.
-Plan de Gestor (`OrganizerGestorPlan`): tras cada refresco lee `~/Developer/t3-workspaces/organizador/omb/propuestas/plan-<hoy>.json`
-(Syncthing desde el HP; esquema `deep-work.plan/1`, solo bloques y «mover»; sin enlaces simbólicos, ≤256 KB) y lo ofrece en
-ProposalList una vez por revisión, sin pisar otra propuesta; estado por operación en `gestorPlans` y recibo en `recibos/`.
-Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en state.json.
+El plan de Gestor se retiró con la IA; `services.planFolder` queda reservado para la
+lista del día. Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en
+state.json; las claves retiradas (`closeDay`, `gestorPlans`) se ignoran al leerlo.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo
 extraSource explícito de Infrastructure. native/web no se empaquetan; las suites

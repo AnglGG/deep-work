@@ -162,8 +162,6 @@ extension DesktopOrganizer {
         guard let text = watch.notice else { return }
         watch.notice = nil; watch.noticeUntil = nil
         if shell?.notchNotice?.text == text { shell?.showNotchNotice(nil) }
-        // A close-the-day notice that waited behind ours comes back now.
-        presentCloseDay()
     }
 
     /// «Permitir aquí»: the app stops being a distraction in this block (or block-less session), now and in the

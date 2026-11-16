@@ -63,7 +63,7 @@ public struct TaskWrite: Codable, Hashable {
     var isDelete: Bool { if case .delete = change { true } else { false } }
 }
 
-/// A confirmed proposal: its writes go in order and nothing of it is sent if any pre-check fails.
+/// A confirmed set of changes: its writes go in order and nothing of it is sent if any pre-check fails.
 public struct TaskWriteUnit: Codable, Hashable, Identifiable {
     public var id: String
     public var title: String

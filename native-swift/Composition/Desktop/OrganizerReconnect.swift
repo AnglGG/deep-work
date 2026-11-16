@@ -71,7 +71,6 @@ extension DesktopOrganizer {
         screen.reconnectBox.reconnect.handler = { [weak self] in self?.reconnectGoogle() }
         screen.onNotice = { [weak self] notice in
             guard let self else { return }
-            if case .drift = notice { openDrift(); return }
             guard notice == .reconnect || notice == .opening else { return }
             screen.reconnectBox.since = googleUpdated.map(sinceText)
         }

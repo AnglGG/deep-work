@@ -21,36 +21,6 @@ extension DesktopOrganizer {
             return id.isEmpty ? nil : DoneTask(id: id, title: title)
         }
     }
-    static let workHeader = "Trabajo hecho:"
-    /// The lines under «Trabajo hecho:» (up to a blank line or another heading), without their «• ».
-    static func work(_ notes: String) -> [String] {
-        let lines = notes.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard let header = lines.firstIndex(of: workHeader) else { return [] }
-        return lines[(header + 1)...].prefix { !$0.isEmpty && $0 != doneHeader }.map { line in
-            line.hasPrefix("•") ? String(line.dropFirst()).trimmingCharacters(in: .whitespaces) : line
-        }
-    }
-    /// The description with `lines` added at the end of «Trabajo hecho:» (the heading once, before «Tareas hechas»
-    /// when there is one; a line already there is skipped).
-    static func notes(_ notes: String, addingWork lines: [String]) -> String {
-        var present = Set(work(notes))
-        let new = lines.map { $0.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && present.insert($0).inserted }
-        guard !new.isEmpty else { return notes }
-        var text = notes.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
-        if text == [""] { text = [] }
-        let added = new.map { "• " + $0 }
-        if let header = text.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == workHeader }) {
-            var end = header + 1
-            while end < text.count, case let line = text[end].trimmingCharacters(in: .whitespaces), !line.isEmpty, line != doneHeader { end += 1 }
-            text.insert(contentsOf: added, at: end)
-        } else if let done = text.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == doneHeader }) {
-            text.insert(contentsOf: [workHeader] + added + [""], at: done)
-        } else {
-            text += (text.isEmpty ? [] : [""]) + [workHeader] + added
-        }
-        return text.joined(separator: "\n")
-    }
 
     /// The description without its «Tareas hechas» lines (what the card shows as the description).
     static func notesWithoutDoneTasks(_ notes: String) -> String {

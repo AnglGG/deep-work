@@ -9,16 +9,14 @@ import RoutinesDomain
 import ActivityDomain
 import AppShell
 import SessionUI
-import AssistantDomain
-import AssistantUI
 import CaptureDomain
 import CaptureUI
 
 /// Organizer state that is neither a task, a routine nor a session: lives in `Organizer/organizer-state.json`.
+/// Keys of retired features in an older file (`closeDay`, `gestorPlans`) are ignored when it is read.
 struct OrganizerState: Codable, Equatable {
     /// Session id → task id for sessions started from a task row or a task block.
     var sessionTasks: [String: String] = [:]
-    var closeDay = CloseDay()
     /// The column's project filter (empty: every project) and «Agrupar por proyecto», remembered between launches.
     var projectFilter: [String] = []
     var groupByProject = false
@@ -30,21 +28,17 @@ struct OrganizerState: Codable, Equatable {
     var dayReview = DayReviewState()
     /// Tasks worked on in parallel inside a block: Google event id → each task's attention and outcome.
     var blockTasks: [String: [BlockTask]] = [:]
-    /// Gestor's day plans (OrganizerGestorPlan): what became of each operation, by plan id.
-    var gestorPlans: [String: GestorPlanRecord] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         sessionTasks = try values.decodeIfPresent([String: String].self, forKey: .sessionTasks) ?? [:]
-        closeDay = try values.decodeIfPresent(CloseDay.self, forKey: .closeDay) ?? CloseDay()
         projectFilter = try values.decodeIfPresent([String].self, forKey: .projectFilter) ?? []
         groupByProject = try values.decodeIfPresent(Bool.self, forKey: .groupByProject) ?? false
         distractionAllowed = try values.decodeIfPresent([String: [String]].self, forKey: .distractionAllowed) ?? [:]
         distractions = try values.decodeIfPresent(DistractionList.self, forKey: .distractions)
         dayReview = try values.decodeIfPresent(DayReviewState.self, forKey: .dayReview) ?? DayReviewState()
         blockTasks = try values.decodeIfPresent([String: [BlockTask]].self, forKey: .blockTasks) ?? [:]
-        gestorPlans = try values.decodeIfPresent([String: GestorPlanRecord].self, forKey: .gestorPlans) ?? [:]
     }
 }
 
@@ -60,21 +54,14 @@ struct OrganizerState: Codable, Equatable {
     /// The shell routes keys to the block editor and the planner (⌘E, ⌘D, ⌘C, ⌘V, ⌫, esc) before its own shortcuts.
     weak var shell: ShellHost? { didSet { connectKeys() } }
     weak var session: SessionScreen?
-    /// «3 días» by default (Main); the AI shows one day while it is open.
+    /// «3 días» by default (Main).
     var mode: PlannerMode = .threeDays
-    /// The range shown before the AI took the planner to one day; restored when it hides.
-    var rangeBeforeAI: (PlannerMode, Date)?
     /// Tasks whose risk notice was answered with «Ignorar» (until the app restarts).
     var riskIgnored: Set<String> = []
     /// «Repaso del día» is docked beside the calendar.
     var dayReviewOpen = false
     /// Deadlines whose free time no longer covers them, as last assessed (their marks take the warning colour).
     var deadlineRisk: Set<String> = []
-    /// Why today drifts from its plan now (`DayPlan.drift`), the reasons already answered (saved or discarded, until
-    /// the app restarts) and the ones «Reajustar» opened the plan for.
-    var driftReasons: [DayPlan.Reason] = []
-    var driftSilenced: Set<String> = []
-    var driftOpened: Set<String> = []
     var anchor: Date
     var state = OrganizerState()
     /// Projects and their lists (`organizer.json`); written back by Ajustes to `projectsFile` (nil: memory only).
@@ -92,36 +79,6 @@ struct OrganizerState: Codable, Equatable {
     var googleUpdated: Date?
     /// Google status of the last planner read (the calendar screen's own schedule is not refreshed here).
     private(set) var calendarQuery = CalendarQuery()
-    /// The AI panel (conversation and proposals), inside `screen.aiPanel`.
-    let composer = AIComposer(frame: NSRect(x: 0, y: 0, width: 380, height: 600))
-    var aiTurn: Task<Void, Never>?
-    /// The turn `aiTurn` runs: only that turn clears it when it ends.
-    var aiTurnID: UUID?
-    var aiPlaces: ProposalPlaces?
-    /// What «Deshacer» reverts after the last saved proposal.
-    var proposalUndo: [OrganizerUndoStep] = []
-    var dayChangeSteps: [String: [OrganizerUndoStep]] = [:]
-    var waitingDayChanges: Set<String> = []
-    /// Context of the proposals on screen (an AI flow's, or the inbox-shaped one of an MCP proposal).
-    var aiContext: AssistantContext?
-    /// What a flow read off the main thread when it opened (usage, notes, meetings, the question's period): each send
-    /// rebuilds its context from these and the calendar as it is then, so «ahora» and the free slots never go stale.
-    var aiSources: (usage: [UsageInterval], notes: [AssistantNote], meetings: [AssistantMeeting], period: DateInterval?, threads: [AssistantThread])?
-    /// Counts flow openings, so a slow read for an earlier one never replaces the flow chosen after it.
-    var flowOpening = 0
-    /// Google versions (`CalendarEvent.fingerprint`) of the events that context was built from: a proposal only
-    /// writes a block still in the version it saw.
-    var proposalVersions: [String: String] = [:]
-    /// Origin of each «Crear tarea» item of an MCP proposal (its project's origin, or the default one).
-    var proposalOrigins: [String: TaskOrigin] = [:]
-    /// Gestor's plan (OrganizerGestorPlan): the one in ProposalList, the revisions already offered in this run, the
-    /// one waiting for another proposal, the last refusal noticed, a read under way and what «Deshacer» takes back.
-    var gestorOnScreen: GestorPlan?
-    var gestorShown: Set<String> = []
-    var gestorWaiting: String?
-    var gestorRefused: String?
-    var gestorChecking = false
-    var gestorUndoable: (GestorPlan, [String])?
     /// ⌘K / ⌥Space content. `presentCapture` shows it; only the installed app sets a presenting closure.
     let capture: CapturePanelView
     var presentCapture: (CapturePanelView) -> Void = { _ in }
@@ -133,15 +90,10 @@ struct OrganizerState: Codable, Equatable {
     var openURL: (URL) -> Void = { _ in }
     /// ⌘C on a block: the event ⌘V pastes (in memory, never the general pasteboard).
     var blockClipboard: CalendarEvent?
-    /// Copies the MCP command; the installed app writes the general pasteboard.
-    var copyText: (String) -> Void = { _ in }
     /// «Cambiar logo… · Imagen…»: the installed app shows an open panel; fixtures answer nil.
     var projectImageChooser: (@escaping (String?) -> Void) -> Void = { $0(nil) }
     /// The Ajustes tab the next opening shows (back to General once shown).
     var settingsTab: OrganizerSettingsTab = .calendars
-    /// The MCP command for Claude Code once the local server listens, or why it does not.
-    var mcp: (command: String, token: String)?
-    var mcpProblem: String?
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
     /// Distraction alerts during the deep session and its summary at the end (OrganizerDistractions).
@@ -149,7 +101,6 @@ struct OrganizerState: Codable, Equatable {
     /// The organizer state file has been read: nothing writes it before (it would overwrite the saved links).
     private(set) var stateLoaded = false
     private var timer: Timer?
-    private var closeTimer: Timer?
     private var observers: [NSObjectProtocol] = []
     private var stateURL: URL { services.directory.appendingPathComponent("organizer-state.json") }
     var calendar: Calendar { services.calendar }
@@ -165,10 +116,9 @@ struct OrganizerState: Codable, Equatable {
         screen = OrganizerScreen(column: column, planner: planner)
         capture = CapturePanelView(context: CaptureContext(now: anchor, calendar: services.calendar, projects: [],
             defaultDestination: CaptureDestination(id: "", label: "")))
-        tasks.onChange = { [weak self] in self?.reconcileDayChanges(); self?.render() }
+        tasks.onChange = { [weak self] in self?.render() }
         connectActions()
         connectProjects()
-        connectAssistant()
         connectCapture()
         screen.onRetry = { [weak self] in Task { await self?.refresh() } }
         screen.onTheme = { [weak self] in self?.toggleTheme() }
@@ -199,9 +149,6 @@ struct OrganizerState: Codable, Equatable {
         }
         // The system may group it with other wake-ups: nothing here needs the exact second.
         timer?.tolerance = services.refreshInterval / 10
-        closeTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.advanceCloseDay() }
-        }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         })
@@ -214,18 +161,12 @@ struct OrganizerState: Codable, Equatable {
         services.sources = value.sources; services.origins = value.origins
         services.createIn = value.createIn; services.notionWorkspaces = value.notionWorkspaces
         catalog = value.catalog; projectsFile = value.projectsFile
-        if let reference = value.reference {
-            services.reference = reference
-            // Warms the meetings cache at start, so the first chat already has them.
-            let now = now()
-            Task.detached(priority: .utility) { _ = await reference(now) }
-        }
         tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar))
         renderStatus()
     }
 
     func stop() {
-        timer?.invalidate(); timer = nil; closeTimer?.invalidate(); closeTimer = nil
+        timer?.invalidate(); timer = nil
         observers.forEach(NotificationCenter.default.removeObserver); observers = []
     }
 
@@ -233,7 +174,7 @@ struct OrganizerState: Codable, Equatable {
     private(set) var skippedRefreshes = 0
     static let restingTicks = 5
     /// With the window out of sight and no session running nobody is looking at this data: it is read one tick
-    /// in five. Coming back to the app refreshes at once, and so does whoever reads without the window (MCP).
+    /// in five. Coming back to the app refreshes at once.
     func refreshOnSchedule() async {
         if shell?.windowVisible != true, watchedSession == nil, skippedRefreshes < Self.restingTicks - 1 {
             skippedRefreshes += 1; return
@@ -251,7 +192,6 @@ struct OrganizerState: Codable, Equatable {
         await readUsage()
         deadlineRisk = Set(assessDeadlines(now()).filter(\.risk).map(\.id))
         refreshing = false; render()
-        await checkGestorPlan()
     }
 
     func readUsage() async {
@@ -363,7 +303,7 @@ struct OrganizerState: Codable, Equatable {
         reading = read(range)
         // One attribution per render: the planner, the week figures and today's capacity share these items.
         let planned = OrganizerPlan.items(reading, now: now)
-        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)) + proposalItems(), calendar: calendar)
+        var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)), calendar: calendar)
         planner.deadlines = deadlineMarks(range)
         // The planner draws it only in columns wide enough (the day view, 3 days in a wide window).
         if mode != .week { planner.activity = OrganizerPlan.activity(reading, range: range, calendar: calendar) }
@@ -377,7 +317,6 @@ struct OrganizerState: Codable, Equatable {
                                    items: OrganizerPlan.items(monthReading, now: now), range: month, strip: false))
         }
         let today = todayItems(now, planned: planned)
-        updateDrift(today, now: now)
         let capacity = OrganizerCapacity(items: today, tasks: workTasks, now: now, calendar: calendar, blockTasks: state.blockTasks)
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
         if dayReviewOpen, mode != .week { planner.dayReview = dayReview(now, capacity: capacity) }
@@ -390,11 +329,8 @@ struct OrganizerState: Codable, Equatable {
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist o Notion para ver tus tareas"
         screen.column.projects = columnProjects()
         screen.column.update(items: workTasks, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
-            aiMode: screen.aiOpen, context: columnContext(capacity, now: now, today: today))
+            context: columnContext(capacity, now: now, today: today))
         renderStatus()
-        screen.thinking = aiTurn != nil
-        screen.proposalWaiting = composer.proposals.proposal != nil && composer.proposals.saving == .editing
-        composer.starters = claudeStarters()
         screen.refreshOverlay()
         rendered()
     }
@@ -418,24 +354,20 @@ struct OrganizerState: Codable, Equatable {
     func columnContext(_ capacity: OrganizerCapacity, now: Date, today: [PlannerItem]? = nil) -> TaskColumnContext {
         var context = TaskColumnContext()
         if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
-        // While a list with calendar changes for today is being decided, the load counts it («· con la propuesta»).
         let items = today ?? todayItems(now)
-        let proposed = todayWithProposal(items, day: visibleRange(mode: .day, anchor: now))
-        let free = proposed.map { OrganizerCapacity(items: $0, tasks: [], now: now, calendar: calendar, blockTasks: state.blockTasks).free } ?? capacity.free
-        context.capacities[.now] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil,
-                                                  unplacedMinutes: capacity.unplaced)
+        let free = capacity.free
+        context.capacities[.now] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, unplacedMinutes: capacity.unplaced)
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = workTasks.filter { catalog.project($0).map(projectFilter.contains) == true }
             let filtered = OrganizerCapacity(items: items, tasks: mine, now: now, calendar: calendar, blockTasks: state.blockTasks)
-            context.capacities[.now] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil,
+            context.capacities[.now] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free,
                                                       scope: scope, unplacedMinutes: filtered.unplaced)
         }
         if let first = capacity.risk.first, !riskIgnored.contains(first.title) {
             context.alert = TaskAlert(title: "Tarea en riesgo:",
                 text: "«\(first.title)» se entrega hoy: necesita "
-                    + OrganizerText.duration(first.need) + " y solo queda " + OrganizerText.duration(capacity.free) + " en huecos de 30 min o más.",
-                action: "Preguntar a Claude")
+                    + OrganizerText.duration(first.need) + " y solo queda " + OrganizerText.duration(capacity.free) + " en huecos de 30 min o más.")
         }
         return context
     }
@@ -465,23 +397,19 @@ struct OrganizerState: Codable, Equatable {
         let google = runtime.calendar.queryText(calendarQuery)
         lines.append(OrganizerStatusLine(name: "Google Calendar", note: google, tone: calendarQuery.syncing ? .syncing : Self.tone(calendarQuery.status)))
         if let iPhoneMessage { lines.append(OrganizerStatusLine(name: "iPhone", note: iPhoneMessage, tone: .off)) }
-        if let mcpProblem { lines.append(OrganizerStatusLine(name: "MCP", note: mcpProblem, tone: .error)) }
         if let problem = tasks.persistError ?? tasks.loadError {
             lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error))
         }
         let pending = tasks.units.filter(\.status.isPending).count
         if pending > 0 { lines.append(OrganizerStatusLine(name: "", note: pending == 1 ? "1 cambio sin guardar todavía" : "\(pending) cambios sin guardar todavía", tone: .pending)) }
         screen.setStatus(lines)
-        screen.barNotice = Self.notice(lines, google: googleNotice, drift: driftNotice,
-                                       syncing: calendarQuery.status == "loading" || calendarQuery.syncing)
+        screen.barNotice = Self.notice(lines, google: googleNotice, syncing: calendarQuery.status == "loading" || calendarQuery.syncing)
     }
 
-    /// One pill at a time: Google's reconnection first, then the day drifting from its plan, then sync errors
-    /// («Notion: 1 error», «2 errores»), then the calendar being read from Google («Sincronizando calendario…», while
-    /// saved events are shown or on first launch).
-    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?, drift: OrganizerNotice? = nil, syncing: Bool = false) -> OrganizerNotice? {
+    /// One pill at a time: Google's reconnection first, then sync errors («Notion: 1 error», «2 errores»), then the
+    /// calendar being read from Google («Sincronizando calendario…», while saved events are shown or on first launch).
+    static func notice(_ lines: [OrganizerStatusLine], google: OrganizerNotice?, syncing: Bool = false) -> OrganizerNotice? {
         if let google { return google }
-        if let drift { return drift }
         let failed = lines.filter { $0.tone == .error }
         guard !failed.isEmpty else { return syncing ? .syncing : nil }
         let count = failed.count, word = count == 1 ? "1 error" : "\(count) errores"
@@ -497,8 +425,6 @@ struct OrganizerState: Codable, Equatable {
         column.onEdit = { [weak self] id, changes in self?.edit(id, changes) }
         column.onCreate = { [weak self] title, due in self?.createFromColumn(title: title, due: due) }
         column.onKeepMine = { [weak self] id in self?.keepMine(id) }
-        // «Preguntar a Claude» opens the panel (its chips include «Replanificar el resto del día»).
-        column.onAlertAction = { [weak self] in self?.setAIOpen(true) }
         column.onAlertIgnore = { [weak self] in
             guard let self else { return }
             riskIgnored.formUnion(OrganizerCapacity(items: todayItems(now()), tasks: workTasks, now: now(), calendar: calendar, blockTasks: state.blockTasks).risk.map(\.title)); render()
@@ -609,6 +535,23 @@ struct OrganizerState: Codable, Equatable {
         start()
     }
 
+    /// A session linked to a task ended: offer to mark the task done in its origin (the write has its own undo).
+    func sessionChanged() {
+        let active = runtime.sessions.snapshot().active
+        if let watched = watchedSession, active?.id != watched || active?.phase == "finished" {
+            let finished = active?.id == watched && active?.phase == "finished"
+                || runtime.sessions.records().contains { $0.id == watched && $0.phase == "finished" }
+            if finished, let taskID = state.sessionTasks[watched], let item = tasks.item(id: taskID), !item.completed {
+                shell?.offer("Sesión de «\(item.title)» terminada.", button: "Marcar hecha") { [weak self] in
+                    guard self?.tasks.item(id: taskID)?.completed == false else { return }
+                    self?.complete(taskID)
+                }
+            }
+        }
+        watchedSession = active?.phase == "finished" ? nil : active?.id
+        watchDistractions()
+    }
+
     func linkActiveSession(_ taskID: String?) {
         guard let taskID, let id = runtime.sessions.snapshot().active?.id else { return }
         state.sessionTasks[id] = taskID; saveState()
@@ -658,7 +601,6 @@ struct OrganizerState: Codable, Equatable {
     /// Moves or resizes an own block (a repeating one asks «Solo este / Este y los siguientes / Todos» first).
     /// Moving a task's block to another day also moves the task's day in its origin.
     func changeBlock(_ id: String, start: Date, end: Date) {
-        if id.hasPrefix("proposal:") { moveProposal(id, start: start, end: end); return }
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         withScope(event, verb: "Mover", cancelled: { [weak self] in self?.render() }) { [weak self] scope in
@@ -739,7 +681,7 @@ struct OrganizerCapacity {
         // Wall-clock hours (by setting, not adding): days with a DST change have 23 or 25 hours.
         let open = calendar.date(bySettingHour: workStart, minute: 0, second: 0, of: day)!
         let close = min(calendar.date(bySettingHour: workEnd, minute: 0, second: 0, of: day)!, max(open, until ?? .distantFuture))
-        let busy = items.filter { $0.kind != .session && $0.kind != .proposal && !shared.contains($0.id) }
+        let busy = items.filter { $0.kind != .session && !shared.contains($0.id) }
             // Clipped to the working hours on both ends: an event after the close (21:00) ends the last gap at the close.
             .map { item -> DateInterval in
                 let start = min(max(item.start, open), close)

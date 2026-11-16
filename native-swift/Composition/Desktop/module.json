@@ -26,14 +26,10 @@
     "PlannerUI",
     "RoutinesDomain",
     "ActivityDomain",
-    "AssistantDomain",
-    "AssistantUI",
     "CaptureDomain",
     "CaptureUI",
-    "DeepWorkMCP",
     "TasksAdapter",
     "ActivityAdapter",
-    "AssistantAdapter",
     "MotionSystem"
   ],
   "frameworks": [
