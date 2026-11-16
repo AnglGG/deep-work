@@ -65,4 +65,24 @@ func t3WorkReaderChecks(_ root: URL, _ check: (String, Bool) throws -> Void) thr
               replies.count == 1 && replies[0].seconds == 300 && replies[0].at == iso.date(from: "2026-11-10T09:30:00Z"))
     try check("A message date of any precision parses", OriginTime.instant("2026-11-10T15:22:41.612000Z") == iso.date(from: "2026-11-10T15:22:41Z")
               && OriginTime.instant("2026-11-10T15:22:41+01:00") == iso.date(from: "2026-11-10T14:22:41Z"))
+    // The hand-written fast path reads every date exactly as the formatter does, and leaves the rest to it.
+    var rng = SystemRandomNumberGenerator(), agrees = true
+    for _ in 0..<3_000 {
+        let date = Date(timeIntervalSince1970: TimeInterval(Int.random(in: -2_000_000_000...4_000_000_000, using: &rng)))
+        let zone = TimeZone(secondsFromGMT: [0, 3_600, -18_000, 19_800, -34_200, 50_400].randomElement(using: &rng)!)!
+        let writer = ISO8601DateFormatter(); writer.timeZone = zone
+        var text = writer.string(from: date)
+        if Bool.random(using: &rng), let t = text.firstIndex(of: "Z") ?? text.lastIndex(where: { $0 == "+" || $0 == "-" }) {
+            text.insert(contentsOf: "." + String(Int.random(in: 0...999_999, using: &rng)), at: t)
+        }
+        if OriginTime.fast(text) != date { agrees = false; break }
+    }
+    try check("The fast date path equals the formatter on 3000 dates with fractions and offsets", agrees)
+    try check("The fast date path handles century leap years and truncated input",
+              ["1900-02-28T12:00:00Z", "2000-02-29T12:00:00Z", "2100-02-28T12:00:00-09:30"].allSatisfy { OriginTime.fast($0) == iso.date(from: $0) }
+              && ["1900-02-29T12:00:00Z", "2100-02-29T12:00:00Z", "2026-11-10T15:22:41.", "2026-11-10T15:22:41.5", "2026-11-10T15:22:41+01",
+                  "2026-11-10T15:22:41+01:0", "2026-11-10T15:22:41Zx"].allSatisfy { OriginTime.fast($0) == nil })
+    try check("Malformed or unusual dates leave the fast path and still parse or fail like the formatter",
+              ["2026-02-30T10:00:00Z", "2026-11-10 15:22:41Z", "2026-11-10T15:22:41", "2026-11-10T25:00:00Z", "x"].allSatisfy { OriginTime.fast($0) == nil }
+              && OriginTime.instant("2026-02-30T10:00:00Z") == iso.date(from: "2026-02-30T10:00:00Z"))
 }
