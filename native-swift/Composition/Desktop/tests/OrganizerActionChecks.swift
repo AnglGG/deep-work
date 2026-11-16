@@ -140,11 +140,12 @@ import TasksDomain
         && shell.undoAction != nil && shell.view.notice.stringValue == "Creada en Todoist.")
     let gift = organizer.tasks.items.first { $0.title == "Comprar regalo" }!
     column.onEdit(gift.id, [.setDue(TaskDue(date: OrganizerFixture.day(fixture.today, 0)))])
-    spin { fixture.source.items[gift.originID]?.due?.date == OrganizerFixture.day(fixture.today, 0) }
+    // The notice comes with the engine's answer, after the origin's write: wait for both.
+    spin { fixture.source.items[gift.originID]?.due?.date == OrganizerFixture.day(fixture.today, 0) && shell.view.notice.stringValue == "Para hoy en Todoist." }
     try check("«Para hoy» writes the day and says so", fixture.source.items[gift.originID]?.due?.date == OrganizerFixture.day(fixture.today, 0)
         && shell.view.notice.stringValue == "Para hoy en Todoist.")
     column.onEdit(gift.id, [.delete])
-    spin { fixture.source.items[gift.originID] == nil }
+    spin { fixture.source.items[gift.originID] == nil && shell.view.notice.stringValue == "Eliminada en Todoist." }
     try check("«Eliminar» deletes it in the origin with undo", fixture.source.items[gift.originID] == nil
         && shell.undoAction != nil && shell.view.notice.stringValue == "Eliminada en Todoist.")
     shell.undoNotice()
