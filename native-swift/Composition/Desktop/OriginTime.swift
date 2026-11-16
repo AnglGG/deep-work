@@ -8,6 +8,9 @@ enum OriginTime {
             let rest = value[value.index(after: dot)...].drop { $0.isNumber }
             value = String(value[..<dot]) + rest
         }
-        return ISO8601DateFormatter().date(from: value)
+        return format.date(from: value)
     }
+    /// One formatter for every call: building one per date (ICU setup) was the largest CPU cost of the per-minute T3 read.
+    /// ISO8601DateFormatter is thread-safe, and the readers call this off the main thread.
+    nonisolated(unsafe) private static let format = ISO8601DateFormatter()
 }
