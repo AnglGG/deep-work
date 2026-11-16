@@ -11,6 +11,8 @@ public struct ShellPresentation: Equatable {
     public var progress = "", progressMinutes = ""
     /// While on a break: «quedan 3:12», then «fin del descanso» until the session continues.
     public var rest: String?
+    /// A timer past its target still counting: the clock reads «+3:12».
+    public var overtime = false
     public init(phase: String, clock: String, objective: String, worked: String, mode: String, today: String) {
         self.phase = phase; self.clock = clock; self.objective = objective
         self.worked = worked; self.mode = mode; self.today = today

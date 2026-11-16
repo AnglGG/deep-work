@@ -18,7 +18,10 @@ func boundaryChecks(_ root: URL, _ checks: Checks) throws {
     try sessions.start(objective: "Timed")
     clock.advance(70)
     try sessions.tick()
-    try checks.expect("Delayed tick caps timer and end timestamp", sessions.records().first?.elapsedMs == 60000 && sessions.records().first?.endedAt == "2026-10-24T20:01:00.000Z")
+    try checks.expect("A delayed tick puts the timer into overtime from its target, the delay not counted",
+                      sessions.snapshot().active?.overtimeFromMs == 60000 && sessions.snapshot().elapsedMs == 60000)
+    try sessions.finish()
+    try checks.expect("Finishing the overtime keeps the measured time", sessions.records().first?.elapsedMs == 60000)
     try sessions.configure(SessionConfiguration(mode: "stopwatch"))
     try sessions.start(objective: "Stopwatch")
     clock.advance(50000)

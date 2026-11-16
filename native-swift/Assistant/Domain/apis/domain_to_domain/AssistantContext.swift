@@ -112,6 +112,10 @@ public struct AssistantInput: Sendable {
     public var routines: [AssistantSlot] = []
     /// Deep real minutes per hour of day over the last 3 weeks (totals, no apps).
     public var deepRealByHour: [AssistantHourMinutes] = []
+    /// The deep sessions behind `deepRealByHour` and the days they were on (how much it can be trusted).
+    public var deepSessions = 0, deepDays = 0
+    /// Minutes planned and worked per task over the last weeks (for how far plans run over).
+    public var taskWork: [AssistantTaskWork] = []
     public var appIntervals: [AssistantAppInterval] = []
     public var freeSlots: [DateInterval] = []
     /// The current week or month first, then the previous ones.
@@ -184,6 +188,10 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
     public private(set) var events: [Slot]?
     public private(set) var routines: [Slot]?
     public private(set) var deepRealByHour: [AssistantHourMinutes]?
+    /// Ángel's real focus hours, when there are enough sessions to say.
+    public private(set) var focusHours: FocusHours?
+    /// How far his plans run over per project, when enough tasks are finished.
+    public private(set) var estimateDrift: [EstimateDrift]?
     public private(set) var appIntervals: [AppUse]?
     public private(set) var freeSlots: [Interval]?
     public private(set) var periods: [Period]?
@@ -203,6 +211,8 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
         self.flow = flow
         now = input.now; timeZone = input.timeZone
         let build = ContextBuilder(input: input)
+        let focus = FocusHours.compute(input.deepRealByHour, sessions: input.deepSessions, days: input.deepDays)
+        let drift = EstimateDrift.compute(tasks: input.tasks, work: input.taskWork)
         switch flow {
         case .organizeTomorrow, .replan:
             let range = build.dayRange(offset: flow == .replan ? 0 : 1), target = build.dayString(range.start)
@@ -262,11 +272,14 @@ public struct AssistantContext: Encodable, Equatable, Sendable {
             meetings = build.meetings()
             coverage = [range]
         }
+        // Planning flows use the focus hours; every flow but the inbox and history questions sees how plans run over.
+        if [.organizeTomorrow, .replan, .chat].contains(flow) { focusHours = focus }
+        if ![.inbox, .question].contains(flow), !drift.isEmpty { estimateDrift = drift }
     }
 
     enum CodingKeys: String, CodingKey {
         case flow, day, tasks, inbox, done, blocks, events, routines, deepRealByHour, appIntervals, freeSlots, periods, notes, meetings
-        case threads
+        case threads, focusHours, estimateDrift
     }
 
     public func json() -> String {

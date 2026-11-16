@@ -23,6 +23,8 @@ public struct SessionsArchive: Sendable {
 }
 
 public protocol SessionClock { var now: Double { get } }
+/// A clock that also knows how long the Mac has gone without input: a timer past its target stops after `overtimeIdleMs`.
+public protocol SessionIdleClock: SessionClock { var idleMs: Double { get } }
 public protocol SessionStorage {
     func load() throws -> SessionsArchive
     func save(_ archive: SessionsArchive) throws

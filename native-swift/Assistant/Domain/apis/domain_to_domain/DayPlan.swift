@@ -70,8 +70,17 @@ public enum DayPlan {
         let longBlock = adjustments.contains(.rests) ? shortRest - 1 : Self.longBlock
         let freeNow = from < close ? free(DateInterval(start: from, end: close), minus: busy) : []
         let anyGap = !freeNow.isEmpty
+        // With enough sessions, deep work only scores inside his real focus hours.
+        let focus = context.focusHours
         let score = Dictionary(context.deepRealByHour?.map { ($0.hour, $0.minutes) } ?? [], uniquingKeysWith: +)
-        let minutes = { (task: AssistantContext.PlannedTask) in task.estimateMinutes ?? defaultMinutes }
+            .filter { focus?.contains(hour: $0.key) ?? true }
+        // A project whose tasks run over (or under) gets its estimates stretched by how much, to 5 minutes.
+        let drift = Dictionary((context.estimateDrift ?? []).filter(\.matters).map { ($0.project, $0) }, uniquingKeysWith: { first, _ in first })
+        let minutes = { (task: AssistantContext.PlannedTask) -> Int in
+            let base = task.estimateMinutes ?? defaultMinutes
+            guard let ratio = drift[EstimateDrift.project(task.project)]?.ratio else { return base }
+            return max(5, Int((Double(base) * ratio / 5).rounded()) * 5)
+        }
         typealias Layout = (placed: [(task: AssistantContext.PlannedTask, slot: DateInterval)], left: [AssistantContext.PlannedTask],
                             bestHours: Bool, rests: [String])
         // A task due today at a time of day still to come goes at that time, before anything else is placed; when that
@@ -174,7 +183,13 @@ public enum DayPlan {
         }
         var lines = [headline]
         if bestHours, let first = placed.first(where: { minutes($0.task) >= deepMinutes }) {
-            lines.append("- Lo largo va a las \(time.string(from: first.slot.start)), cuando sueles concentrarte mejor.")
+            lines.append("- Lo largo va a las \(time.string(from: first.slot.start)), " + (focus.map { "dentro de tu foco real (\($0.text))." } ?? "cuando sueles concentrarte mejor."))
+        } else if let focus, !placed.isEmpty {
+            lines.append("- Tu foco real: \(focus.text) (\(focus.sessions) sesiones en \(focus.days) días).")
+        }
+        let stretched = Set(placed.map { EstimateDrift.project($0.task.project) }).compactMap { drift[$0] }.sorted { $0.project < $1.project }
+        for entry in stretched.prefix(2) {
+            lines.append("- En \(entry.project) sueles tardar \(entry.ratioText) lo previsto: " + (entry.ratio > 1 ? "alargo" : "acorto") + " sus bloques.")
         }
         if delay > 0, !placed.isEmpty { lines.append("- Empiezo a partir de las \(time.string(from: from)).") }
         if adjustments.contains(.urgent) { lines.append("- Solo lo atrasado, lo que vence hoy y lo que tiene hora.") }

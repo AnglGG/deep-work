@@ -49,10 +49,12 @@ import Sessions
             try check("Escape closes overlay and restores local focus", !app.shell.view.soundPresented && window.window.firstResponder === find("♪ Música      ⌄", in: app.shell.view))
             app.session.selectDuration(minutes: 1); app.session.beginSession()
             clock.now += 61000; pulse.action?()
-            try check("Single pulse automatically closes and updates note/toast", runtime.sessions.snapshot().active == nil && !app.session.extensionView.isHidden)
+            try check("Single pulse turns a timer at its target into overtime", runtime.sessions.snapshot().active?.overtimeFromMs == 60000
+                        && runtime.sessions.snapshot().active?.phase == "running")
+            find("Pausar", in: app.session)!.performClick(nil); find("Terminar", in: app.session)!.performClick(nil)
+            try check("Finishing the overtime shows the completion toast", runtime.sessions.snapshot().active == nil && app.session.completionID != nil)
             clock.now += 9000; pulse.action?()
-            try check("Presentation pulse expires toast while extension remains idle", app.session.completionID == nil && pulse.action == nil && !app.session.extensionView.isHidden)
-            app.session.extensionView.done.performClick(nil)
+            try check("Presentation pulse expires toast", app.session.completionID == nil && pulse.action == nil)
         }
         app.shell.stop()
         try check("Hidden fixture never presents a window", !window.window.isVisible)

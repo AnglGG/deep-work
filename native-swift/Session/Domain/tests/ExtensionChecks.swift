@@ -19,6 +19,8 @@ func extensionChecks(_ root: URL, _ checks: Checks) throws {
     try sessions.extend(recordID: closed.id, minutes: 5)
     try checks.expect("Extension retains identity and excludes decision time", sessions.snapshot().active?.id == closed.id && sessions.snapshot().elapsedMs == 1200000 && sessions.records().isEmpty && sessions.snapshot().active?.segments?.count == 3)
     clock.advance(300); try sessions.tick()
+    try checks.expect("An extension that reaches its new target goes into overtime", sessions.snapshot().active?.overtimeFromMs == 1500000)
+    try sessions.finish()
     try checks.expect("Extension saves one record and measured time", sessions.records().count == 1 && sessions.records()[0].elapsedMs == 1500000)
     let restarted = try makeSessions(storage: store, clock: clock)
     try checks.expect("Extension persists without stale deadline", restarted.records()[0].deadline == nil && restarted.records()[0].id == closed.id)

@@ -29,7 +29,9 @@ import CalendarDomain
     try check("Shell closes paused deadline and offers extension", runtime.sessions.snapshot().active == nil && !app.session.extensionView.isHidden && runtime.calendar.plans().first { $0.key == plan.planKey }?.outcome == "complete")
     clock.now += 120000; app.session.extensionView.five.performClick(nil)
     try check("Extension opens the same plan and session", runtime.sessions.snapshot().active?.id == id && runtime.sessions.snapshot().elapsedMs == 600000 && runtime.calendar.plans().first { $0.key == plan.planKey }?.isOpen == true)
-    clock.now += 300000; pulse.action?(); app.session.extensionView.done.performClick(nil)
+    clock.now += 300000; pulse.action?()
+    try check("The extension reaching its target goes on as overtime", runtime.sessions.snapshot().active?.overtimeFromMs == 900000)
+    try runtime.commands.finish(); app.session.extensionView.done.performClick(nil)
     try check("Extended completion keeps one record and untouched plan", runtime.sessions.records().count == 1 && runtime.sessions.records()[0].elapsedMs == 900000 && service.events.contains(plan))
     app.shell.navigate(.calendar); app.calendar.toggleSummary(); app.shell.view.layoutSubtreeIfNeeded()
     for width in [420, 560] {
