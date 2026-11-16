@@ -8,7 +8,10 @@ final class GoogleCalendarBackend: CalendarBackend {
     let session: GoogleSession, clock: () -> Date, makeID: () -> String
     var onChange: () -> Void = {}
     var calendarList: [(option: CalendarOption, role: String)]? { didSet { persist() } }
-    var windows: [String: Window] = [:] { didSet { persist() } }
+    var windows: [String: Window] = [:] { didSet { if !touchingChecks { persist() } } }
+    /// A poll that found nothing new only moves `checked`: not worth re-encoding the whole copy on disk every 15 s.
+    /// A restored window is read again in full at launch, and an older `checked` only makes the next poll look further back.
+    private var touchingChecks = false
     var timer: Timer?
     var polling = false
     /// Versions of the events held in `windows`; both change together on the main thread, so a
@@ -225,7 +228,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             if (json["items"] as? [Any])?.isEmpty == false {
                 guard let fetched = try? fetch(calendarID: id, range: window.range) else { continue }
                 DispatchQueue.main.sync { publish(id, Window(range: window.range, events: fetched.events, checked: now), fetched.etags) }; changed = true
-            } else { DispatchQueue.main.sync { windows[id]?.checked = now } }
+            } else { DispatchQueue.main.sync { touchingChecks = true; windows[id]?.checked = now; touchingChecks = false } }
         }
     }
 
