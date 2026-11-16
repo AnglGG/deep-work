@@ -246,6 +246,20 @@ private func mainDays() -> [PlannerItem] {
                   && !view.screen.planner.isHidden && abs(view.screen.planner.frame.maxX - (960 - OrganizerScreen.cardGap)) < 0.5)
     }
 
+    // Narrower still: the calendar's title takes a shorter form instead of being cut («16 de noviembre», «lun 16 nov»).
+    for dark in [false, true] {
+        let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar), dark: dark)
+        view.column.update(items: todayTasks + inboxTasks, today: lookToday)
+        view.screen.frame = NSRect(x: 0, y: 0, width: 760, height: 700); view.window.setContentSize(view.screen.frame.size)
+        view.screen.segments.mode = .day
+        view.screen.syncBar(); view.screen.layoutSubtreeIfNeeded()
+        let name = dark ? "titulo-estrecho-oscuro" : "titulo-estrecho"
+        try view.render(root.appendingPathComponent(name + ".png"))
+        let title = view.screen.title, shown = title.shown
+        try check("look \(name): the title is a shorter form, whole (\(shown))", shown != title.text && title.shorter.contains(shown)
+                  && ceil(OrganizerStyle.width(shown, OrganizerTitle.font)) <= title.frame.width && title.accessibilityLabel() == title.text)
+    }
+
     // Nothing connected: the empty layout and how to connect, no sample content.
     do {
         let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, calendar: lookCalendar))

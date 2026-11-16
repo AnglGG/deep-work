@@ -120,6 +120,8 @@ public final class PlannerView: NSView {
     public func update(_ state: PlannerState) { apply(state, scrollToNow: false) }
     /// «Sábado, 8 de noviembre» (Día, 3 días) or «9 – 15 de noviembre» (Semana), for the window bar.
     public var rangeTitle: String { PlannerDates.rangeTitle(mode: state.mode, anchor: state.anchor, calendar: state.calendar) }
+    /// The same title from the longest to the shortest form, for a bar that has to fit it («16 de noviembre», «lun 16 nov»).
+    public var rangeTitles: [String] { PlannerDates.rangeTitles(mode: state.mode, anchor: state.anchor, calendar: state.calendar) }
     /// Back to where the visible day opens (`PlannerGeometry.openingHour`).
     public func scrollToOpening() { scroll(toHour: PlannerGeometry.openingHour(state)) }
     /// Shows `hour` at the top of the grid.
@@ -222,6 +224,7 @@ public final class PlannerView: NSView {
         reviewToggle.frame = NSRect(x: bounds.width - inset - toggleWidth, y: topInset > 0 && !showsToolbar ? topInset - 8 - bar : 10, width: toggleWidth, height: bar)
         let titleX = today.frame.maxX + 12
         rangeLabel.frame = NSRect(x: titleX, y: 15, width: max(0, reviewToggle.frame.minX - 8 - titleX), height: 18)
+        if let font = rangeLabel.font { rangeLabel.stringValue = PlannerDates.fitting(rangeTitles, width: rangeLabel.frame.width - 4, font: font) }
         risk.isHidden = state.risk == nil || !showsToolbar
         if !risk.isHidden { risk.frame = NSRect(x: inset, y: y, width: bounds.width - inset * 2, height: 36); y += 44 }
         let panelWidth: CGFloat = isReviewShown ? (compact ? 230 : 280) : isDayReviewShown ? (compact ? 260 : 320) : 0
@@ -571,14 +574,27 @@ enum PlannerDates {
     }
     /// «Lunes, 9 de noviembre», «9 – 15 de noviembre», «30 nov – 6 dic».
     static func rangeTitle(mode: PlannerMode, anchor: Date, calendar: Calendar) -> String {
+        rangeTitles(mode: mode, anchor: anchor, calendar: calendar)[0]
+    }
+    /// The range's title from the longest to the shortest form: «Lunes, 9 de noviembre», «9 de noviembre»,
+    /// «lun 9 nov»; «9 – 15 de noviembre», «9 – 15 nov»; «30 nov – 6 dic».
+    static func rangeTitles(mode: PlannerMode, anchor: Date, calendar: Calendar) -> [String] {
         let days = PlannerGeometry.days(mode: mode, anchor: anchor, calendar: calendar)
         let first = days[0], last = days[days.count - 1]
-        if mode != .week { return formatter("EEEE, d 'de' MMMM", calendar).string(from: first).capitalizedFirst }
-        if calendar.component(.month, from: first) == calendar.component(.month, from: last) {
-            return formatter("d", calendar).string(from: first) + " – " + formatter("d 'de' MMMM", calendar).string(from: last)
+        let short = { (format: String, day: Date) in formatter(format, calendar).string(from: day).replacingOccurrences(of: ".", with: "") }
+        if mode != .week {
+            return [formatter("EEEE, d 'de' MMMM", calendar).string(from: first).capitalizedFirst,
+                    formatter("d 'de' MMMM", calendar).string(from: first), short("EEE d MMM", first)]
         }
-        let short = formatter("d MMM", calendar)
-        return (short.string(from: first) + " – " + short.string(from: last)).replacingOccurrences(of: ".", with: "")
+        if calendar.component(.month, from: first) == calendar.component(.month, from: last) {
+            return [formatter("d", calendar).string(from: first) + " – " + formatter("d 'de' MMMM", calendar).string(from: last),
+                    formatter("d", calendar).string(from: first) + " – " + short("d MMM", last)]
+        }
+        return [short("d MMM", first) + " – " + short("d MMM", last)]
+    }
+    /// The first title that fits `width`; the shortest cut with «…» as a last resort.
+    static func fitting(_ titles: [String], width: CGFloat, font: NSFont) -> String {
+        titles.first { PlannerText.width($0, font) <= width } ?? PlannerText.ellipsized(titles.last ?? "", width: width, font: font)
     }
 }
 

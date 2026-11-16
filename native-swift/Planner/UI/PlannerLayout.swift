@@ -42,7 +42,8 @@ enum PlannerText {
             if item.active, let figure = figure(item, now: now) { return ("En curso" + separator + figure, true) }
             if let figure = figure(item, now: now) { return (figure, true) }
             if let origin = item.project ?? item.source { return (origin + separator + duration(minutes(item.start, item.end)), true) }
-        case .event: return ("Google" + separator + range(item, calendar), true)
+        // The grey outline already tells a Google event: the line keeps just its hours.
+        case .event: return (range(item, calendar), true)
         case .routine: if let streak = item.streak { return ("racha \(streak)", true) }
         case .session: break
         }
@@ -101,13 +102,21 @@ enum PlannerText {
         }
         return String(characters[..<low]) + "…"
     }
-    /// Word wrapping; a word wider than the line breaks by characters (CSS `overflow-wrap: anywhere`).
-    static func wrap(_ text: String, width available: CGFloat, font: NSFont) -> [String] {
+    /// Word wrapping that never splits a word: a word wider than the line is cut with «…», and with `maxLines`
+    /// the last visible line ends with «…» when text is left over. `breaksLongWords` keeps the card's notes whole
+    /// (a link wider than the card breaks by characters, CSS `overflow-wrap: anywhere`).
+    static func wrap(_ text: String, width available: CGFloat, font: NSFont, maxLines: Int = .max, breaksLongWords: Bool = false) -> [String] {
         var lines: [String] = [], current = ""
         for word in text.split(separator: " ").map(String.init) {
             let candidate = current.isEmpty ? word : current + " " + word
             if width(candidate, font) <= available { current = candidate; continue }
             if !current.isEmpty { lines.append(current); current = "" }
+            if width(word, font) <= available { current = word; continue }
+            guard breaksLongWords else {
+                // Cut with «…»; where not even one letter fits, the «…» ends the text instead of filling lines with it.
+                let cut = ellipsized(word, width: available, font: font)
+                lines.append(cut); if cut == "…" { break } else { continue }
+            }
             var rest = word
             while width(rest, font) > available, rest.count > 1 {
                 var count = rest.count - 1
@@ -117,7 +126,17 @@ enum PlannerText {
             current = rest
         }
         if !current.isEmpty || lines.isEmpty { lines.append(current) }
-        return lines
+        guard lines.count > max(1, maxLines) else { return lines }
+        var shown = Array(lines.prefix(max(1, maxLines)))
+        shown[shown.count - 1] = ending(shown[shown.count - 1], width: available, font: font)
+        return shown
+    }
+    /// The last visible line with «…» after its last whole word that leaves room for it.
+    static func ending(_ line: String, width available: CGFloat, font: NSFont) -> String {
+        if line.hasSuffix("…") { return line }
+        var words = line.split(separator: " ").map(String.init)
+        while words.count > 1 && width(words.joined(separator: " ") + "…", font) > available { words.removeLast() }
+        return ellipsized(words.joined(separator: " ") + "…", width: available, font: font)
     }
     /// Draws one line with its glyphs centred in a CSS line box of `height`.
     static func draw(_ text: String, x: CGFloat, top: CGFloat, height: CGFloat, font: NSFont, color: NSColor) {

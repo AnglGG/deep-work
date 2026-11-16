@@ -305,6 +305,10 @@ final class OrganizerSegments: NSView {
 final class OrganizerTitle: NSView {
     static let font = OrganizerStyle.font(26, .bold)
     var text = "" { didSet { setAccessibilityLabel(text); needsDisplay = true } }
+    /// Shorter forms of `text` («16 de noviembre», «lun 16 nov»), drawn when the long one does not fit.
+    var shorter: [String] = [] { didSet { needsDisplay = true } }
+    /// What is drawn at the current width: the first form that fits, the shortest cut with «…» as a last resort.
+    var shown: String { ([text] + shorter).first { ceil(OrganizerStyle.width($0, Self.font)) <= bounds.width } ?? shorter.last ?? text }
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.staticText); setAccessibilityLabel("")
@@ -315,7 +319,7 @@ final class OrganizerTitle: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let style = NSMutableParagraphStyle(); style.lineBreakMode = .byTruncatingTail
         let line = OrganizerStyle.lineHeight(Self.font)
-        (text as NSString).draw(with: NSRect(x: 0, y: (bounds.height - line) / 2 + Self.font.leading / 2 + Self.font.ascender, width: bounds.width, height: line),
+        (shown as NSString).draw(with: NSRect(x: 0, y: (bounds.height - line) / 2 + Self.font.leading / 2 + Self.font.ascender, width: bounds.width, height: line),
                                 options: [.truncatesLastVisibleLine],
                                 attributes: [.font: Self.font, .foregroundColor: OrganizerStyle.ink, .paragraphStyle: style])
     }
@@ -568,7 +572,7 @@ final class OrganizerScreen: NSView {
 
     /// Sets the bar's title and the selected range from the planner.
     func syncBar() {
-        title.text = planner.rangeTitle
+        title.text = planner.rangeTitle; title.shorter = Array(planner.rangeTitles.dropFirst())
         segments.mode = planner.state.mode
         needsLayout = true
     }

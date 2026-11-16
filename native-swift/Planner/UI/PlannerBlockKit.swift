@@ -128,7 +128,7 @@ final class BlockButton: NSButton {
 /// Text helpers for the block views (wrapping at a given width).
 enum BlockText {
     static func lines(_ text: String, width: CGFloat, font: NSFont) -> [String] {
-        text.components(separatedBy: "\n").flatMap { PlannerText.wrap($0, width: width, font: font) }
+        text.components(separatedBy: "\n").flatMap { PlannerText.wrap($0, width: width, font: font, breaksLongWords: true) }
     }
     static func draw(_ text: String, at point: NSPoint, font: NSFont, color: NSColor) {
         PlannerText.draw(text, x: point.x, top: point.y, height: ceil(font.ascender - font.descender), font: font, color: color)

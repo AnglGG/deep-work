@@ -17,7 +17,7 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("under an hour reads «20 de 30 min»",figure(short)=="20 de 30 min")
     var active=sem;active.active=true
     try checks.check("the active block says «En curso»",sub(active).text=="En curso · 1 h 40 de 2 h · iPhone 15 min")
-    try checks.check("events read «Google · hours»",figure(tutor)==nil && sub(tutor)==("Google · 15:00 – 16:00",true))
+    try checks.check("events read just their hours, without «Google»",figure(tutor)==nil && sub(tutor)==("15:00 – 16:00",true))
     try checks.check("routine streak",sub(gym)==("racha 5",true) && sub(meditate)==("20:00 – 20:10",false))
     var given=design;given.subtitle="Budgy · 2 h"
     try checks.check("an explicit subtitle wins",sub(given)==("Budgy · 2 h",true))
@@ -27,8 +27,21 @@ func logicChecks(_ checks:Checks)throws{
     // Text fitting as CSS: titles wrap by words (long words break), short rows end with «…».
     let lines=PlannerText.wrap("Sincronización de cuentas",width:90,font:PlannerText.titleFont)
     try checks.check("titles wrap by words",lines.count==2 && lines.allSatisfy{PlannerText.width($0,PlannerText.titleFont)<=90} && lines.joined(separator:" ")=="Sincronización de cuentas")
-    let broken=PlannerText.wrap("Supercalifragilisticoespialidoso",width:60,font:PlannerText.titleFont)
-    try checks.check("a word longer than the line breaks anywhere",broken.count>1 && broken.allSatisfy{PlannerText.width($0,PlannerText.titleFont)<=60} && broken.joined()=="Supercalifragilisticoespialidoso")
+    let font=PlannerText.titleFont,fits={(lines:[String],width:CGFloat) in lines.allSatisfy{PlannerText.width($0,font)<=width}}
+    let words=Set("Vulnerabilidades de seguridad web".split(separator:" ").map(String.init))
+    let long=PlannerText.wrap("Vulnerabilidades",width:60,font:font)
+    try checks.check("a word longer than the line is cut with «…», never split \(long)",long.count==1 && long[0].hasSuffix("…") && long[0].hasPrefix("Vul") && fits(long,60))
+    let several=PlannerText.wrap("Vulnerabilidades de seguridad web",width:80,font:font)
+    try checks.check("several lines keep whole words \(several)",several.count>1 && fits(several,80) && several[0].hasSuffix("…") &&
+        several.dropFirst().allSatisfy{$0.split(separator:" ").allSatisfy{words.contains(String($0))}})
+    let one=PlannerText.wrap("Vulnerabilidades de seguridad web",width:200,font:font,maxLines:1)
+    try checks.check("one line ends with «…» after a whole word \(one)",one.count==1 && fits(one,200) && one[0].hasSuffix("…") &&
+        one[0].dropLast().split(separator:" ").allSatisfy{words.contains(String($0))})
+    let two=PlannerText.wrap("Repaso de vulnerabilidades de seguridad web",width:120,font:font,maxLines:2)
+    try checks.check("the last visible line ends with «…» \(two)",two.count==2 && fits(two,120) && two[1].hasSuffix("…") && !two[0].hasSuffix("…"))
+    try checks.check("text that fits is untouched",PlannerText.wrap("Correos",width:200,font:font,maxLines:1)==["Correos"])
+    let notes=PlannerText.wrap("https://example.com/muy/larga/ruta",width:60,font:font,breaksLongWords:true)
+    try checks.check("the card's notes still break a long link",notes.count>1 && fits(notes,60) && notes.joined()=="https://example.com/muy/larga/ruta")
     let cut=PlannerText.ellipsized(sem.title,width:120,font:PlannerText.titleFont)
     try checks.check("short rows cut with «…»",cut.hasSuffix("…") && cut.hasPrefix("Estudiar") && PlannerText.width(cut,PlannerText.titleFont)<=120 && PlannerText.ellipsized("Correos",width:200,font:PlannerText.titleFont)=="Correos")
 
@@ -100,6 +113,14 @@ func logicChecks(_ checks:Checks)throws{
         PlannerDates.rangeTitle(mode:.threeDays,anchor:at(0),calendar:utc)=="Lunes, 9 de noviembre" &&
         PlannerDates.rangeTitle(mode:.week,anchor:at(0),calendar:utc)=="9 – 15 de noviembre" &&
         PlannerDates.rangeTitle(mode:.week,anchor:at(0,day:21),calendar:utc)=="30 nov – 6 dic")
+    let dayTitles=PlannerDates.rangeTitles(mode:.day,anchor:at(0),calendar:utc),weekTitles=PlannerDates.rangeTitles(mode:.week,anchor:at(0),calendar:utc)
+    try checks.check("shorter range titles \(dayTitles) \(weekTitles)",dayTitles==["Lunes, 9 de noviembre","9 de noviembre","lun 9 nov"] &&
+        weekTitles==["9 – 15 de noviembre","9 – 15 nov"] && PlannerDates.rangeTitles(mode:.week,anchor:at(0,day:21),calendar:utc)==["30 nov – 6 dic"])
+    let barFont=NSFont.systemFont(ofSize:13,weight:.semibold)
+    try checks.check("the bar takes the first title that fits",PlannerDates.fitting(dayTitles,width:400,font:barFont)=="Lunes, 9 de noviembre" &&
+        PlannerDates.fitting(dayTitles,width:PlannerText.width("9 de noviembre",barFont),font:barFont)=="9 de noviembre" &&
+        PlannerDates.fitting(dayTitles,width:PlannerText.width("lun 9 nov",barFont),font:barFont)=="lun 9 nov" &&
+        PlannerDates.fitting(dayTitles,width:30,font:barFont).hasSuffix("…"))
     var titles=state(.day);titles.anchor=at(0,day:1)
     try checks.check("day titles",PlannerDates.dayTitle(at(0),state:state(.threeDays))=="Hoy · lun 9" && PlannerDates.dayTitle(at(0,day:1),state:state(.threeDays))=="mar 10" &&
         PlannerDates.dayTitle(at(0,day:1),state:titles)=="Mañana · mar 10" && { var s=state(.day);s.shortDayTitles=true;return PlannerDates.dayTitle(at(0),state:s)=="Hoy" }())

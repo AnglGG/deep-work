@@ -165,7 +165,9 @@ final class PlannerItemView: NSView {
         let sub = sub
         if placement.short {
             let top = border + 2, height = bounds.height - 2 * border - 4, middle = top + height / 2
-            let subText = sub.explicit ? sub.text : nil
+            // The second part only beside a title that keeps some room; never cut at the box's edge.
+            let explicit = sub.explicit ? sub.text : nil
+            let subText = explicit.flatMap { PlannerText.width($0, PlannerText.subFont) + 6 + 36 <= titleWidth ? $0 : nil }
             let subWidth = subText.map { PlannerText.width($0, PlannerText.subFont) } ?? 0
             let room = max(0, titleWidth - (subText == nil ? 0 : subWidth + 6))
             let title = PlannerText.ellipsized(item.title, width: room, font: titleFont)
@@ -177,7 +179,10 @@ final class PlannerItemView: NSView {
             return
         }
         var y = border + 6
-        let titleLines = PlannerText.wrap(item.title, width: titleWidth, font: titleFont)
+        let bottom = bounds.height - border - 4
+        // Only whole lines: the title takes the rows that fit (at least one) and ends with «…» when it is cut.
+        let titleRows = max(1, Int((bottom - y) / PlannerText.titleLine))
+        let titleLines = PlannerText.wrap(item.title, width: titleWidth, font: titleFont, maxLines: titleRows)
         // A routine's row is as tall as its check (16 px of margin box) and centres the title.
         let rowHeight = max(routine ? 16 : 0, CGFloat(titleLines.count) * PlannerText.titleLine)
         var lineTop = y + (rowHeight - CGFloat(titleLines.count) * PlannerText.titleLine) / 2
@@ -185,12 +190,17 @@ final class PlannerItemView: NSView {
             PlannerText.draw(line, x: titleX, top: lineTop, height: PlannerText.titleLine, font: titleFont, color: titleColor); lineTop += PlannerText.titleLine
         }
         y += rowHeight + 2
-        for line in PlannerText.wrap(sub.text, width: textWidth, font: PlannerText.subFont) {
+        // A time range is one line or nothing; other second lines wrap into the whole rows left.
+        let subRows = Int((bottom - y) / PlannerText.subLine)
+        let range = sub.text == PlannerText.range(item, calendar)
+        let subLines = subRows < 1 || (range && PlannerText.width(sub.text, PlannerText.subFont) > textWidth) ? []
+            : PlannerText.wrap(sub.text, width: textWidth, font: PlannerText.subFont, maxLines: range ? 1 : subRows)
+        for line in subLines {
             PlannerText.draw(line, x: x, top: y, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted); y += PlannerText.subLine
         }
         // «TikTok 12 min · Xcode 30 min»: what was used, the distraction in its colour, while there is room.
         var cursor = x
-        let bottom = bounds.height - border - 4, gap = PlannerText.width(PlannerText.separator, PlannerText.subFont)
+        let gap = PlannerText.width(PlannerText.separator, PlannerText.subFont)
         guard y + PlannerText.subLine <= bottom else { return }
         for (index, part) in PlannerText.apps(item).enumerated() {
             let text = (index > 0 ? PlannerText.separator : "") + part.text
