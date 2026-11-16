@@ -263,6 +263,7 @@ final class PlannerFlippedView: NSView {
     var drawing: (() -> Void)?
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) { drawing?() }
+}
 
 /// The warning box behind «Esperaron tu respuesta».
 final class PlannerWaitBox: NSView {
