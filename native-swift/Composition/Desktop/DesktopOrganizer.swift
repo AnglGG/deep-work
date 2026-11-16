@@ -28,6 +28,10 @@ struct OrganizerState: Codable, Equatable {
     var dayReview = DayReviewState()
     /// Tasks worked on in parallel inside a block: Google event id → each task's attention and outcome.
     var blockTasks: [String: [BlockTask]] = [:]
+    /// Session id → the task Ángel was on from each moment (nil: none), for real time per task.
+    var focusSwitches: [String: [FocusSwitch]] = [:]
+    /// Task id → when Deep Work saw it done (checkbox, «Completado», or done/«En revisión» on a refresh).
+    var tasksDone: [String: Date] = [:]
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -39,6 +43,8 @@ struct OrganizerState: Codable, Equatable {
         distractions = try values.decodeIfPresent(DistractionList.self, forKey: .distractions)
         dayReview = try values.decodeIfPresent(DayReviewState.self, forKey: .dayReview) ?? DayReviewState()
         blockTasks = try values.decodeIfPresent([String: [BlockTask]].self, forKey: .blockTasks) ?? [:]
+        focusSwitches = (try? values.decodeIfPresent([String: [FocusSwitch]].self, forKey: .focusSwitches)) ?? [:]
+        tasksDone = (try? values.decodeIfPresent([String: Date].self, forKey: .tasksDone)) ?? [:]
     }
 }
 
@@ -100,6 +106,11 @@ struct OrganizerState: Codable, Equatable {
     var gestorToday: GestorDay?
     /// Why today's file was refused, shown only in the sync detail.
     var gestorProblem: String?
+    /// The day log (`registro/`): a write is pending, how long events gather before it, writes sent, last bodies.
+    var logPending = false
+    var logDelay: TimeInterval = 2
+    var logWrites = 0
+    var lastLog: [String: Data] = [:]
     /// Distraction alerts during the deep session and its summary at the end (OrganizerDistractions).
     let distractionWatch = OrganizerDistractionWatch()
     /// The organizer state file has been read: nothing writes it before (it would overwrite the saved links).
@@ -148,6 +159,7 @@ struct OrganizerState: Codable, Equatable {
         sessionChanged()
         render()
         await refresh()
+        await rewriteYesterday()
         timer = Timer.scheduledTimer(withTimeInterval: services.refreshInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refreshOnSchedule() }
         }
@@ -194,6 +206,7 @@ struct OrganizerState: Codable, Equatable {
         refreshing = true; render()
         await tasks.refresh(now: now())
         await readToday()
+        followFinished()
         await readUsage()
         deadlineRisk = Set(assessDeadlines(now()).filter(\.risk).map(\.id))
         refreshing = false; render()
@@ -358,7 +371,7 @@ struct OrganizerState: Codable, Equatable {
     /// What the column knows beyond the tasks: the task in progress, today's load and the risk notice.
     func columnContext(_ capacity: OrganizerCapacity, now: Date, today: [PlannerItem]? = nil) -> TaskColumnContext {
         var context = TaskColumnContext()
-        if let active = runtime.sessions.snapshot().active, active.phase != "finished" { context.activeID = state.sessionTasks[active.id] }
+        if let active = openSession { context.activeID = focusTask(active.id) }
         let items = today ?? todayItems(now)
         let free = capacity.free
         context.today = todayColumn()
@@ -473,6 +486,7 @@ struct OrganizerState: Codable, Equatable {
     func complete(_ id: String, settled: (() -> Void)? = nil) {
         guard let item = tasks.item(id: id) else { settled?(); return }
         let change: TaskChange = item.completed ? .uncomplete : .complete
+        if change == .complete { stopFocus(id) } else if state.tasksDone.removeValue(forKey: id) != nil { saveState(); scheduleLog() }
         write(TaskWriteUnit(title: item.title, writes: [TaskWrite(change, taskID: id)]),
             notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).", after: settled)
     }
@@ -558,6 +572,7 @@ struct OrganizerState: Codable, Equatable {
         }
         watchedSession = active?.phase == "finished" ? nil : active?.id
         watchDistractions()
+        scheduleLog()
     }
 
     func linkActiveSession(_ taskID: String?) {
@@ -573,6 +588,11 @@ struct OrganizerState: Codable, Equatable {
     /// ▶ on a block: the prepared session of that block (its duration and type).
     func startBlock(_ id: String) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
+        startBlock(event, focus: nil)
+    }
+
+    /// `focus`: the task dropped to start it, made the active one (the block's own task is not linked then).
+    func startBlock(_ event: CalendarEvent, focus: String?) {
         let taskID = OrganizerPlan.taskID(url: event.url), title = taskID.flatMap { tasks.item(id: $0)?.title } ?? event.title
         switchingSession(to: title) { [weak self] in
             guard let self else { return }
@@ -581,7 +601,7 @@ struct OrganizerState: Codable, Equatable {
                 let now = self.now(), remaining = CalendarDates.parse(event.start).flatMap { start in
                     CalendarDates.parse(event.end).flatMap { end in start < now && end > now ? max(1, Int(ceil(end.timeIntervalSince(now) / 60))) : nil } }
                 try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining, objective: title))
-                linkActiveSession(taskID)
+                if let focus { switchFocus(to: focus) } else { linkActiveSession(taskID) }
             } catch { shell?.notify(error.localizedDescription) }
         }
     }

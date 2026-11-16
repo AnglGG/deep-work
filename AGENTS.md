@@ -69,7 +69,16 @@ estricto `deep-work.day/1`, ≤60 tareas, ≤256 KB, sin enlaces simbólicos, d�
 nombre; `plan-*.json` se ignora). En «Ahora» es la sección «Hoy» arriba, en su orden, sin
 repetir en otras secciones; las hechas pasan a «Hecho» y una tarea no cargada sale atenuada.
 La capacidad dice «X en Hoy · Y libres». Sin archivo, columna igual que antes; inválido,
-solo una línea «Gestor» en el detalle de sincronización. Deep Work no escribe nada al recibirla. Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en
+solo una línea «Gestor» en el detalle de sincronización. Deep Work no escribe nada al recibirla.
+Tiempo real por tarea (`OrganizerFocus.swift`), sin botón de empezar: soltar una tarea en el
+bloque propio en curso (o en la hora actual sin bloque: bloque desde ahora de estimación +
+25 %) la añade sin preguntar, arranca la sesión del bloque si no corre y la hace la tarea
+activa (una a la vez; `focusSwitches[sesión]` del estado). Se para al marcarla hecha
+(casilla o «Completado») o si el refresco la ve hecha o «En revisión»; la sesión sigue.
+Tiempo = tramos de cada cambio ∩ segmentos efectivos de la sesión (pausas fuera). Registro
+diario `<planFolder>/registro/registro-AAAA-MM-DD.json` (`deep-work.log/1`), atómico en cola
+serie, agrupado (≤1 escritura cada 2 s), nada sin carpeta. Horas y bloques futuros: igual
+que antes. Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en
 state.json; las claves retiradas (`closeDay`, `gestorPlans`) se ignoran al leerlo.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo

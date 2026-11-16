@@ -189,10 +189,14 @@ final class PlannerBlockCard: NSView {
                 BlockText.draw("Tareas del bloque · \(detail.blockTasks.count)", at: NSPoint(x: Self.textX, y: row.y), font: Self.guestsFont, color: Theme.text)
                 var y = row.y + 17 + 4
                 for task in detail.blockTasks {
-                    let width = PlannerText.width(task.attention, Self.smallFont)
+                    let trailing = task.trailing, width = PlannerText.width(trailing, Self.smallFont)
+                    // The task Ángel is on now: a dot before it and «ahora» in the accent.
+                    if task.active {
+                        Theme.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: Self.textX - 13, y: y + 6, width: 7, height: 7)).fill()
+                    }
                     BlockText.draw(PlannerText.ellipsized(task.title, width: textWidth - width - 10, font: Self.taskFont), at: NSPoint(x: Self.textX, y: y + 1),
                                    font: Self.taskFont, color: task.outcome == .complete ? Theme.text2 : Theme.text)
-                    BlockText.draw(task.attention, at: NSPoint(x: Self.width - 20 - width, y: y + 2), font: Self.smallFont, color: Theme.text2)
+                    BlockText.draw(trailing, at: NSPoint(x: Self.width - 20 - width, y: y + 2), font: Self.smallFont, color: task.active ? Theme.accent : Theme.text2)
                     y += blockTaskHeight
                 }
             case .doneTasks:

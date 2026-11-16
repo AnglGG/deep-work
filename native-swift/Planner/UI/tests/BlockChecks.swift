@@ -168,6 +168,25 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         try checks.check("\(theme) popover sits beside the block, inside the calendar",card.frame.maxX<=view.grid.itemViews["cutmax"]!.frame.minX && card.frame.minY>=view.scroll.frame.minY && card.frame.maxY<=view.bounds.height)
         try checks.check("\(theme) popover rows fit the card",card.rows().last.map{$0.y+$0.height<=card.frame.height} ?? false)
 
+        // A block in progress with several tasks: the one Ángel is on marked «ahora» with its real time.
+        let ia=PlannerItem(id:"ia",kind:.block,title:"Trabajo con IA",start:at(13),end:at(15),depth:.deep,editable:true,subtitle:"3 tareas · 1 h 50 de atención")
+        let progressView=PlannerView(state:PlannerState(mode:.threeDays,anchor:at(0),now:now,items:monday.filter{$0.id != "call"}+[ia],calendar:utc))
+        progressView.frame=NSRect(x:0,y:0,width:1110,height:780)
+        let progressWindow=host(progressView,dark:dark);progressView.scroll(toHour:11)
+        progressView.detail={_ in
+            var detail=PlannerBlockDetail(id:"ia",title:"Trabajo con IA",when:"Lunes, 10 de noviembre · 13:00 – 15:00",color:Theme.deep,calendar:"Google · Personal")
+            detail.blockTasks=[PlannerBlockTask(id:"a",title:"Revisar PR de marketing-hub",attention:"40 min de atención",real:"12 min"),
+                               PlannerBlockTask(id:"b",title:"Práctica 4 · Bases de datos",attention:"1 h de atención",active:true,real:"18 min"),
+                               PlannerBlockTask(id:"c",title:"Llamar al seguro",attention:"10 min de atención")]
+            detail.closable=true
+            return detail}
+        progressView.showDetail("ia")
+        try snapshot(progressView,root.appendingPathComponent("\(theme)-block-active-task.png"))
+        try checks.check("\(theme) the active task of a block reads «ahora» with its real time; others their real time and attention",
+            progressView.card?.detail.blockTasks.map(\.trailing)==["12 min · 40 min de atención","ahora · 18 min","10 min de atención"]
+                && progressView.card.map{card in card.rows().last.map{r in r.y+r.height<=card.frame.height} ?? false} == true)
+        progressWindow.close()
+
         // BloqueEditor with the repeat menu and «Repetición personalizada».
         let saturday=Date(timeIntervalSince1970:1794736800)
         let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColor("7")!)]

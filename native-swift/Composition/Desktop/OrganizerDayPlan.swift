@@ -103,6 +103,8 @@ extension DesktopOrganizer {
     /// A task dropped on a free slot: its block lasts what Ángel answers (the estimate + 25 % proposed).
     func dropTask(_ id: String, at start: Date) {
         guard let item = tasks.item(id: id) else { return }
+        // On the hour now: the block starts at once, no question.
+        if currentSlot(start) { focusDrop(id, now: start); return }
         let ask = PlannerDurationAsk(title: "Duración", task: item.title, minutes: OrganizerDrop.minutes(estimate: item.estimateMinutes),
             note: item.estimateMinutes.map { "Tu estimación (\(OrganizerText.duration($0))) + 25 %." } ?? "Sin estimación: 1 h + 25 %.")
         screen.planner.askDuration(ask, at: start) { [weak self] minutes in
@@ -120,6 +122,8 @@ extension DesktopOrganizer {
     /// A task dropped on an own block: it joins the block with the attention Ángel answers (capped at the block).
     func dropTask(_ id: String, inBlock blockID: String) {
         guard let item = tasks.item(id: id), let event = event(blockID), let length = blockMinutes(event) else { return }
+        // The block in progress: the task joins it and starts now, no question.
+        if inProgress(event) { focusDrop(id, inBlock: event); return }
         if (state.blockTasks[blockID] ?? []).contains(where: { $0.taskID == id }) || (OrganizerPlan.taskID(url: event.url) == id && state.blockTasks[blockID] == nil) {
             shell?.notify("«\(item.title)» ya está en este bloque."); return
         }
@@ -168,6 +172,7 @@ extension DesktopOrganizer {
         state.blockTasks[blockID] = list; saveState(); render()
         screen.planner.showDetail(blockID)
         if outcome == .complete, tasks.item(id: id)?.completed == false { complete(id) }
+        else if outcome == .complete { stopFocus(id) } else { scheduleLog() }
     }
 
     /// The second line of a shared block: «3 tareas · 2 h de atención».

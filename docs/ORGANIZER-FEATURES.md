@@ -165,7 +165,7 @@ retiraron el chat con Claude, las sugerencias y propuestas con «Guardar», el s
 MCP propio (127.0.0.1:52731), «Cerrar el día», «Organizar mañana», «Replanificar», el
 aviso de desvío («Reajustar»), las preguntas al historial y la lectura del plan de
 Gestor. La carpeta del plan (`services.planFolder`) se usa ahora, sin IA, para la lista
-«Hoy».
+«Hoy» y el registro diario.
 
 ## «Hoy» de Gestor (16/11/2026)
 Gestor (bot del servidor) decide cada mañana las tareas del día y deja
@@ -177,6 +177,27 @@ pasa a «X en Hoy · Y libres». Esquema `deep-work.day/1`:
 `{"schema","day","revision","generatedAt" (ISO con desfase),"items":[{"task":{"origin":"todoist"|"notion","workspace"?,"originID"},"title","estimateMinutes"? (1…720)}]}`.
 Claves cerradas, ≤60 tareas, ≤256 KB, sin enlaces simbólicos y `day` igual al del nombre;
 si algo falla no hay sección y solo se anota «Gestor» en el detalle de sincronización.
+
+## Tiempo real por tarea y registro para Gestor (16/11/2026)
+No hay botón de empezar: arrastrar es empezar. Soltar una tarea en un bloque propio en curso
+la añade al bloque sin preguntar, arranca la sesión del bloque si no corre («Terminar y
+cambiar» si había otra abierta) y la deja como tarea activa; la anterior queda en pausa (una
+activa a la vez). Soltarla en la hora actual sin bloque crea un bloque desde ahora con su
+estimación + 25 % y lo arranca igual. Horas y bloques futuros siguen pidiendo duración o
+atención. La tarjeta del bloque en curso marca la activa («ahora · N min») y el tiempo real
+de cada una; la columna la muestra en «En marcha». Se para al marcarla hecha (casilla o
+«Completado») o cuando el refresco la ve completada o en «En revisión» (Notion): su resultado
+en el bloque pasa a «Completado» y la sesión sigue. El tiempo de cada tarea es la parte de
+cada tramo (de un cambio al siguiente o al fin de la sesión) que cae en tiempo efectivo de la
+sesión, sin pausas.
+
+Registro diario en `<planFolder>/registro/registro-AAAA-MM-DD.json`, reescrito tras cada
+cambio relevante (como mucho uno cada 2 s) y, al abrir la app, el de ayer si tiene datos:
+`{"schema":"deep-work.log/1","day","generatedAt","todayRevision":N|null,"focusMinutes":N,"tasks":[{"task":{"origin","workspace"?,"originID"},"title","project"?,"inToday","estimateMinutes":N|null,"realMinutes","sessions","outcome":"hecha"|"parcial"|"no hecha"|"sin tocar","firstStartedAt":ISO|null,"doneAt":ISO|null}]}`.
+Incluye todas las tareas de «Hoy» y cualquier tarea trabajada ese día. «hecha»: completada
+ese día (también «En revisión»); «no hecha»: cerrada así en un bloque; «parcial»: con tiempo
+y sin terminar; «sin tocar»: en «Hoy» sin tiempo. Solo se escribe dentro de `registro/` y
+nada si falta la carpeta del plan.
 
 ## Sin conexión con T3 (decidido el 16/11/2026)
 Deep Work es visor de tareas y registro de tiempo; T3 ejecuta por su cuenta. Se retiró el
