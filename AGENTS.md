@@ -26,7 +26,8 @@ Organizador (Composition/Desktop, `DesktopOrganizer` + `Organizer*.swift`): una
 pantalla y una IA. `OrganizerScreen` (barra de 52 px, columna 320, PlannerView,
 aside de IA 420 o Cierre centrado) llena la ventana con `ShellHost.singleScreen`:
 sin pestañas Sesión/Historial/Calendario, sin Música ni panel de sesión (⌥+▶);
-el notch lleva el temporizador. Claro u oscuro según la apariencia del shell (sigue al
+el notch lleva el temporizador y pestañas Bloque/Música/Tareas/Ritmo (`OrganizerNotch`, `NowPlayingAdapter`
+sobre `vendor/mediaremote-adapter`, compilado por native_app_build en Resources). Claro u oscuro según la apariencia del shell (sigue al
 sistema; el botón de tema la fija y `OrganizerTheme` reproduce `ThemeTransition` de
 MotionSystem); colores solo de los tokens `Theme`. Ledger, motor e historial siguen.
 OrganizerTasks/Plan/AI/Capture/CloseDay/MCP/SettingsView/Theme son sus partes.

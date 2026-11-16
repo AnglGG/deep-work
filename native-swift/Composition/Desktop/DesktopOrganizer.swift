@@ -101,6 +101,8 @@ struct OrganizerState: Codable, Equatable {
     var presentCapture: (CapturePanelView) -> Void = { _ in }
     /// Brings the window forward after an explicit request (notch notice, ⌘K result). No-op in fixtures.
     var showWindow: () -> Void = {}
+    /// After every render: the notch refreshes its «Tareas» and «Ritmo» from the same data. No-op in fixtures.
+    var rendered: () -> Void = {}
     /// «Unirse con Google Meet», «Abrir ↗»: the installed app opens the link in the browser. No-op in fixtures.
     var openURL: (URL) -> Void = { _ in }
     /// ⌘C on a block: the event ⌘V pastes (in memory, never the general pasteboard).
@@ -324,6 +326,7 @@ struct OrganizerState: Codable, Equatable {
         screen.proposalWaiting = composer.proposals.proposal != nil && composer.proposals.saving == .editing
         composer.starters = claudeStarters()
         screen.refreshOverlay()
+        rendered()
     }
 
     /// Today's planner items, whatever range is visible (capacity and risk are about today). `planned`: the items of
@@ -455,11 +458,12 @@ struct OrganizerState: Codable, Equatable {
         }
     }
 
-    func complete(_ id: String) {
-        guard let item = tasks.item(id: id) else { return }
+    /// `settled` runs once the write ends, whatever its outcome (the notch drops its «hecha» mark then).
+    func complete(_ id: String, settled: (() -> Void)? = nil) {
+        guard let item = tasks.item(id: id) else { settled?(); return }
         let change: TaskChange = item.completed ? .uncomplete : .complete
         write(TaskWriteUnit(title: item.title, writes: [TaskWrite(change, taskID: id)]),
-            notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).")
+            notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).", after: settled)
     }
 
     func edit(_ id: String, _ changes: [TaskChange]) {

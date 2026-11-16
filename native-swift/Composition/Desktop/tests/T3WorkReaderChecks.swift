@@ -14,6 +14,8 @@ func t3WorkReaderChecks(_ root: URL, _ check: (String, Bool) throws -> Void) thr
         "CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT NOT NULL);",
         "CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, deleted_at TEXT, payload_json TEXT NOT NULL);",
         "CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL, payload_json TEXT NOT NULL);",
+        "CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, completed_at TEXT);",
+        "INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't1', '2026-11-10T09:25:00.000Z');",
         "INSERT INTO projection_projects VALUES ('mcp:dw', 'Deep Work');",
         "INSERT INTO orchestration_v2_projection_threads VALUES ('t1', 'mcp:dw', 'Franja de actividad', NULL, '{}');",
         "INSERT INTO orchestration_v2_projection_threads VALUES ('t2', 'nada', 'Sin proyecto', NULL, '{}');",
@@ -56,6 +58,11 @@ func t3WorkReaderChecks(_ root: URL, _ check: (String, Bool) throws -> Void) thr
     try check("A day without T3 messages is empty, not an error", empty == .success([]))
     let missing = T3WorkReader(database: root.appendingPathComponent("none.sqlite")).threads(from: .distantPast, to: .distantFuture)
     try check("Without T3 installed the reader says so", missing == .failure(.missing))
+    // m4 (09:30) answers the run that ended 09:25; m5 follows m4 with no new run; t2 never had a run; m3 was an agent's.
+    let gaps = reader.replyGaps(from: iso.date(from: "2026-11-10T00:00:00Z")!, to: iso.date(from: "2026-11-11T00:00:00Z")!)
+    guard case let .success(replies) = gaps else { try check("T3 reply gaps read the database", false); return }
+    try check("T3 reply gaps count only Ángel's first message after a finished run, in seconds",
+              replies.count == 1 && replies[0].seconds == 300 && replies[0].at == iso.date(from: "2026-11-10T09:30:00Z"))
     try check("A message date of any precision parses", OriginTime.instant("2026-11-10T15:22:41.612000Z") == iso.date(from: "2026-11-10T15:22:41Z")
               && OriginTime.instant("2026-11-10T15:22:41+01:00") == iso.date(from: "2026-11-10T14:22:41Z"))
 }
