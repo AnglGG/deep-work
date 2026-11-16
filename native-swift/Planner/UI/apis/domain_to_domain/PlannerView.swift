@@ -76,6 +76,8 @@ public final class PlannerView: NSView {
     let rangeLabel = plannerLabel("", size: 13, weight: .semibold)
     let risk = PlannerRiskBanner()
     let header = PlannerDayHeader()
+    /// Deadline flags pinned under the day titles, over the top of the grid.
+    let deadlines = PlannerDeadlineFlags()
     let scroll = NSScrollView()
     let grid: PlannerGrid
     let legend = PlannerLegend()
@@ -94,10 +96,11 @@ public final class PlannerView: NSView {
         grid = PlannerGrid(state: state, palette: palette)
         super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 640))
         modes.onSelect = { [weak self] index in self?.select(PlannerMode.allCases[index]) }
-        for view in [modes, previous, next, today, rangeLabel, reviewToggle, risk, header, scroll, legend] as [NSView] { addSubview(view) }
+        for view in [modes, previous, next, today, rangeLabel, reviewToggle, risk, header, scroll, deadlines, legend] as [NSView] { addSubview(view) }
         scroll.documentView = grid; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
         risk.button.handler = { [weak self] in self?.onReplan() }
+        deadlines.target = grid
         grid.onStart = { [weak self] in self?.onStart($0) }
         grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
         grid.onLog = { [weak self] in self?.onLog($0, $1, $2, $3) }
@@ -159,6 +162,7 @@ public final class PlannerView: NSView {
         } else { dayReview?.removeFromSuperview(); dayReview = nil }
         grid.update(state)
         header.state = state
+        deadlines.deadlines = state.deadlineFlags
         legend.isHidden = !Self.showsReal(state)
         reviewToggle.emphasized = isReviewShown || isDayReviewShown
         needsLayout = true; layoutSubtreeIfNeeded()
@@ -239,6 +243,9 @@ public final class PlannerView: NSView {
         grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: gridHeight)
         legend.frame = NSRect(x: 0, y: scroll.frame.maxY, width: calendarWidth, height: legendHeight)
         header.columns = grid.geometry
+        deadlines.frame = NSRect(x: 0, y: scroll.frame.minY, width: scroll.contentSize.width,
+                                 height: min(scroll.frame.height, PlannerDeadlineFlags.top * 2 + PlannerDeadlineFlags.height))
+        deadlines.columns = grid.geometry
         // Built before it has a size: the opening scroll waits for the first real viewport.
         if pendingOpening && viewport > 0 { pendingOpening = false; scrollToOpening() }
         layoutOverlays()

@@ -18,6 +18,7 @@ extension CalendarChooser {
         }
         status.stringValue = requesting ? "Solicitando acceso…" : message.isEmpty ? text : message
         status.font = .systemFont(ofSize: 11); status.textColor = screen.style.muted
+        note?.textColor = screen.style.muted
         buttons[1].title = permission == .unknown ? "Solicitar acceso" : "Actualizar"
         buttons[1].setAccessibilityLabel(buttons[1].title)
         buttons[1].handler = permission == .unknown ? { [weak self] in self?.requestAccess() } : { [weak self] in
@@ -27,7 +28,12 @@ extension CalendarChooser {
         enabled.isEnabled = permission == .fullAccess || enabled.state == .on
         destination.isEnabled = permission == .fullAccess && options.contains(where: \.writable)
         styleRows()
-        needsDisplay = true
+        needsDisplay = true; if note != nil { needsLayout = true }
+    }
+    /// Height the note may add below the status (its wrapped text at 296 pt plus a gap), 0 without one.
+    var noteHeight: CGFloat {
+        guard let note else { return 0 }
+        return ceil(note.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 296, height: 400)).height ?? 0) + 6
     }
     /// Calendar names in the text colour, «solo lectura» and «destino» muted after them.
     func styleRows() {
@@ -67,8 +73,15 @@ extension CalendarChooser {
         let width = bounds.width - 24
         enabled.frame = NSRect(x: 12, y: 38, width: width, height: 24)
         status.frame = NSRect(x: 12, y: 68, width: width, height: 64)
-        destination.frame = NSRect(x: 12, y: 152, width: width, height: 28)
-        scroll.frame = NSRect(x: 12, y: 206, width: width, height: max(28, bounds.height - 252))
+        if let note {
+            // Right under the status's own lines; what follows moves down only as far as the note needs.
+            let used = ceil(status.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 64)).height ?? 64)
+            status.frame.size.height = used
+            note.frame = NSRect(x: 12, y: status.frame.maxY + 6, width: width, height: noteHeight - 6)
+            shift = max(0, note.frame.maxY + 4 - 132)
+        } else { shift = 0 }
+        destination.frame = NSRect(x: 12, y: 152 + shift, width: width, height: 28)
+        scroll.frame = NSRect(x: 12, y: 206 + shift, width: width, height: max(28, bounds.height - 252 - shift))
         let needed = layoutRows(width: scroll.contentSize.width)
         list.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(scroll.contentSize.height, needed))
         let widths: [CGFloat] = [76, 132, 76]
@@ -88,6 +101,12 @@ extension CalendarChooser {
         enabled.frame = NSRect(x: m, y: 92, width: width, height: 22)
         destination.frame = NSRect(x: m - 2, y: 150, width: width + 4, height: 28)
         status.frame = NSRect(x: m, y: 202, width: width, height: 64)
+        if let note {
+            // Under the status's own lines, in the left column.
+            status.frame.size.height = ceil(status.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 64)).height ?? 64)
+            note.frame = NSRect(x: m, y: status.frame.maxY + 8, width: width, height: noteHeight - 6)
+        }
+        shift = 0
         let card = listCard.insetBy(dx: 1, dy: 1)
         scroll.frame = NSRect(x: card.minX + 10, y: card.minY + 6, width: card.width - 20, height: card.height - 12)
         let needed = layoutRows(width: scroll.contentSize.width)
@@ -119,7 +138,7 @@ extension CalendarChooser {
         style.background.setFill(); NSBezierPath(continuousRect: bounds, radius: 8).fill()
         style.line.setStroke(); NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: 8).stroke()
         style.text("Calendario", in: NSRect(x: 12, y: 12, width: bounds.width-24, height: 22), size: 16, weight: .medium)
-        style.text("Destino de escritura", in: NSRect(x: 12, y: 134, width: bounds.width-24, height: 18), size: 11, color: style.muted)
-        style.text("Calendarios visibles · \(visibleCount) de \(visible.count)", in: NSRect(x: 12, y: 186, width: bounds.width-24, height: 18), size: 11, color: style.muted)
+        style.text("Destino de escritura", in: NSRect(x: 12, y: 134 + shift, width: bounds.width-24, height: 18), size: 11, color: style.muted)
+        style.text("Calendarios visibles · \(visibleCount) de \(visible.count)", in: NSRect(x: 12, y: 186 + shift, width: bounds.width-24, height: 18), size: 11, color: style.muted)
     }
 }

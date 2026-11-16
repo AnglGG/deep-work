@@ -379,6 +379,10 @@ struct OrganizerState: Codable, Equatable {
         let capacity = OrganizerCapacity(items: today, tasks: workTasks, now: now, calendar: calendar, blockTasks: state.blockTasks)
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
         if dayReviewOpen, mode != .week { planner.dayReview = dayReview(now, capacity: capacity) }
+        planner.deadlineFlags = OrganizerPlan.deadlines(tasks.items, range: range, atRisk: Set(capacity.risk.map(\.id)), calendar: calendar)
+        // A task already flagged by its Todoist deadline is not marked a second time as an «entrega» line.
+        let flagged = Set(planner.deadlineFlags.map(\.id))
+        planner.deadlines.removeAll { flagged.contains($0.id) }
         screen.planner.update(planner)
         screen.syncBar()
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist o Notion para ver tus tareas"
@@ -729,7 +733,7 @@ struct OrganizerCapacity {
     /// What the committed tasks still need outside their blocks from now on (minutes): above `free`, the day is over.
     var unplaced = 0
     /// Tasks due today that no longer fit, with what they still need (minutes).
-    var risk: [(title: String, need: Int)] = []
+    var risk: [(id: String, title: String, need: Int)] = []
 
     /// Free gaps of `day` from now (and up to `until`): working hours minus events, routines and blocks, each at
     /// least 30 min. Blocks in `shared` are left out (their attention is taken off by `freeMinutes`).
@@ -796,7 +800,7 @@ struct OrganizerCapacity {
             guard let estimate = task.estimateMinutes else { continue }
             let planned = Self.planned(task.id, items: items, blockTasks: blockTasks, now: now)
             unplaced += max(0, estimate - planned)
-            if task.due?.date == todayKey, estimate - planned > free { risk.append((task.title, estimate - planned)) }
+            if task.due?.date == todayKey, estimate - planned > free { risk.append((task.id, task.title, estimate - planned)) }
         }
     }
 }

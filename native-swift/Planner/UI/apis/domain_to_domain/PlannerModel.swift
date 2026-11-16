@@ -135,6 +135,22 @@ public struct PlannerRisk: Equatable {
     public init(tasks: [String]) { self.tasks = tasks }
 }
 
+/// A task's deadline (Todoist `deadline`, not its planned day): a flag under its day's title, «⚑ título · vence · origen».
+/// No time and no block; read-only. Amber when the task is at risk, neutral otherwise.
+public struct PlannerDeadlineFlag: Equatable {
+    /// The task's id (to leave out its «entrega» mark when it is flagged).
+    public var id: String
+    /// Start of the day it falls on.
+    public var day: Date
+    public var title: String
+    /// Origin named with text: «Todoist».
+    public var source: String
+    public var atRisk: Bool
+    public init(id: String = "", day: Date, title: String, source: String, atRisk: Bool = false) {
+        self.id = id; self.day = day; self.title = title; self.source = source; self.atRisk = atRisk
+    }
+}
+
 /// Figures of the «Semana · Repaso» panel; the Week/Month selector only swaps which set is shown.
 public struct PlannerReview: Equatable {
     public struct Project: Equatable {
@@ -208,6 +224,8 @@ public struct PlannerState: Equatable {
     public var deadlines: [PlannerDeadline] = []
     /// «Repaso del día» beside Día and 3 días; nil: no review to show.
     public var dayReview: PlannerDayReview?
+    /// Todoist deadlines (`deadline`) of the visible days, drawn as flags under the day titles.
+    public var deadlineFlags: [PlannerDeadlineFlag] = []
     public init(mode: PlannerMode, anchor: Date, now: Date, items: [PlannerItem] = [], risk: PlannerRisk? = nil,
                 review: PlannerReview? = nil, calendar: Calendar = .current) {
         self.mode = mode; self.anchor = anchor; self.now = now; self.items = items; self.risk = risk; self.review = review

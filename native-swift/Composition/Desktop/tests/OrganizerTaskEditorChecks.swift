@@ -50,3 +50,23 @@ import TasksDomain
     other.beginEditing(); other.editor!.delete.performClick(nil)
     try check("The bin deletes the task through the organizer", spin { fixture.source.items["t2"] == nil && column.rows[budget] == nil })
 }
+
+/// Both deadline views live together: Todoist `deadline` flags under the day titles and the «entrega» marks of PR #7,
+/// and a task that has both shows only its flag (never the same deadline twice in the calendar).
+@MainActor func organizerDeadlineFlagChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let now = Date(), key = OrganizerFixture.day(now)
+    var both = TaskItem(origin: .todoist, originID: "e1", title: "Entrega P3", labels: ["Entrega"], due: TaskDue(date: key, time: "23:00"),
+                        estimateMinutes: 30, version: "v1")
+    both.deadline = key
+    let fixture = try OrganizerFixture(root, tasks: [
+        both,
+        TaskItem(origin: .todoist, originID: "e2", title: "Memoria", labels: ["Entrega"], due: TaskDue(date: key, time: "23:30"), estimateMinutes: 30, version: "v1"),
+    ])
+    try check("Deadline flags fixture starts", try fixture.start())
+    let organizer = fixture.organizer, planner = organizer.screen.planner
+    organizer.render()
+    let e1 = fixture.taskID("e1"), e2 = fixture.taskID("e2")
+    try check("A Todoist deadline shows as a flag under its day", planner.state.deadlineFlags.map(\.id) == [e1])
+    try check("An «entrega» without a Todoist deadline keeps its mark; the flagged one is not marked again",
+              planner.state.deadlines.map(\.id) == [e2])
+}

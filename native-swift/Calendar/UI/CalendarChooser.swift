@@ -7,6 +7,10 @@ final class CalendarChooser: NSView {
     weak var screen: CalendarScreen?
     let enabled = NSButton(checkboxWithTitle: "Guardar sesiones en Calendario", target: nil, action: nil)
     let destination = NSPopUpButton(), status = NSTextField(wrappingLabelWithString: "")
+    /// The composition's note under the status (Google receives only what you create or confirm); nil: none.
+    let note: NSTextField?
+    /// How far the note pushed «Destino de escritura» and the list down in one column (set by `layout`).
+    var shift: CGFloat = 0
     let scroll = NSScrollView(), list = ChooserList()
     /// One checkbox per entry of `options`, in the same order (grouped by account).
     var visible: [NSButton] = [], options: [CalendarOption] = []
@@ -23,8 +27,9 @@ final class CalendarChooser: NSView {
     private var followUps = 0
     override var isFlipped: Bool { true }
     var wide: Bool { bounds.width >= 560 }
-    init(screen: CalendarScreen, onDismiss: (() -> Void)? = nil) {
+    init(screen: CalendarScreen, note: String? = nil, onDismiss: (() -> Void)? = nil) {
         self.screen = screen; self.onDismiss = onDismiss
+        self.note = note.map { NSTextField(wrappingLabelWithString: $0) }
         draftIDs = Set(screen.controller.settings.visibleIDs); draftDestination = screen.controller.settings.destination
         super.init(frame: .zero)
         enabled.state = screen.controller.settings.enabled ? .on : .off
@@ -35,6 +40,7 @@ final class CalendarChooser: NSView {
         scroll.autohidesScrollers = true; scroll.borderType = .noBorder
         list.setAccessibilityLabel("Calendarios visibles")
         for view in [enabled, destination, status, scroll] { addSubview(view) }
+        if let note = self.note { note.font = .systemFont(ofSize: 11); note.setAccessibilityLabel(note.stringValue); addSubview(note) }
         let save = CalendarButton("Guardar") { [weak self] in self?.save() }
         let allow = CalendarButton("Solicitar acceso") { [weak self] in self?.requestAccess() }
         let close = CalendarButton("Cancelar") { [weak self] in self?.dismiss() }
