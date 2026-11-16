@@ -175,13 +175,13 @@ extension DesktopOrganizer {
         else if outcome == .complete { stopFocus(id) } else { scheduleLog() }
     }
 
-    /// The second line of a shared block: «3 tareas · 2 h de atención».
+    /// The second line of a block holding tasks: the tasks themselves, so they read as inside it
+    /// («Vulnerabilidades hardware · Práctica 4»); the attention of each stays in the card.
     func sharedBlocks(_ items: [PlannerItem]) -> [PlannerItem] {
         items.map { item in
             guard item.kind == .block, let list = state.blockTasks[item.id], !list.isEmpty else { return item }
             var item = item
-            let attention = list.reduce(0) { $0 + $1.minutes }
-            item.subtitle = (list.count == 1 ? "1 tarea" : "\(list.count) tareas") + " · " + OrganizerText.duration(attention) + " de atención"
+            item.subtitle = list.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
             return item
         }
     }

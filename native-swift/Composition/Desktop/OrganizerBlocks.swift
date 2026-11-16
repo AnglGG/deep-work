@@ -212,17 +212,20 @@ extension DesktopOrganizer {
         }
     }
     /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»).
+    /// A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
     func deleteBlock(_ id: String) {
         guard let event = event(id) else { return }
         withScope(event, verb: "Eliminar") { [weak self] scope in
             guard let self else { return }
             do {
+                let running = openSession.map { self.sessionBlock($0) == id } == true
                 try runtime.calendar.remove(event, scope: scope)
+                if running { do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription) } }
                 screen.planner.select(nil); render()
-                let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»"
-                guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar."); return }
+                let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»", ended = running ? " · sesión terminada" : ""
+                guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar.\(ended)"); return }
                 let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
-                screen.planner.showToast("\(title) eliminado") { [weak self] in
+                screen.planner.showToast("\(title) eliminado\(ended)") { [weak self] in
                     do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }
                 }
                 shell?.keepUndo(undo)

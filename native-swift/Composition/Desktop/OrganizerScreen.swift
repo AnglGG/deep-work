@@ -421,8 +421,10 @@ final class OrganizerScreen: NSView {
     /// The tasks and the calendar sit on the canvas: this gap around and between them, the calendar card's corner radius.
     static let cardGap: CGFloat = 14
     static let cardRadius: CGFloat = 18
-    /// The calendar card's header: its title and the view switch, above the calendar.
-    static let cardHeader: CGFloat = 72
+    /// The calendar card's header: its title and the view switch, above the calendar (kept tight to the day row).
+    static let cardHeader: CGFloat = 56
+    /// Where the title and the view switch sit in it (their middle).
+    static let cardTitleMiddle: CGFloat = cardHeader - 22
 
     let column: TaskColumnView
     let planner: PlannerView
@@ -633,10 +635,10 @@ final class OrganizerScreen: NSView {
         let card = planner.frame, inset: CGFloat = 24
         let visual = segments.visualSize, height = segments.intrinsicContentSize.height
         let right = card.maxX - inset - planner.topTrailing
-        segments.frame = NSRect(x: right - visual.width, y: card.minY + 41 - height / 2, width: visual.width, height: height)
+        segments.frame = NSRect(x: right - visual.width, y: card.minY + Self.cardTitleMiddle - height / 2, width: visual.width, height: height)
         let lineHeight = ceil(OrganizerStyle.lineHeight(OrganizerTitle.font))
         let left = card.minX + inset
-        title.frame = NSRect(x: left, y: card.minY + 41 - lineHeight / 2, width: max(0, min(title.textWidth + 2, segments.frame.minX - 12 - left)), height: lineHeight)
+        title.frame = NSRect(x: left, y: card.minY + Self.cardTitleMiddle - lineHeight / 2, width: max(0, min(title.textWidth + 2, segments.frame.minX - 12 - left)), height: lineHeight)
     }
 
     /// Rounds the calendar card and rings it, resolving the ring for the current theme.

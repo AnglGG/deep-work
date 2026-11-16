@@ -139,8 +139,8 @@ import TasksDomain
     try check("The block now holds its own task and the dropped one, each with its attention",
         organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 150), BlockTask(taskID: call, minutes: 30)])
     try check("The day's capacity takes off the attention (3 h), not the block length times its tasks", free() == 180)
-    try check("The block reads how many tasks and how much attention",
-        planner.state.items.first { $0.id == block }?.subtitle == "2 tareas · 3 h de atención")
+    try check("The block shows its tasks inside it, by title",
+        planner.state.items.first { $0.id == block }?.subtitle == "Práctica 4 de Redes · Llamar al gestor")
     shell.undoNotice()
     try check("Undo takes the task out of the block", organizer.state.blockTasks[block] == nil && free() == 120)
     planner.onDropTaskInBlock(call, block); planner.confirmDuration(30)

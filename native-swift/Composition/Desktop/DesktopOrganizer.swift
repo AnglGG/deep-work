@@ -598,6 +598,11 @@ struct OrganizerState: Codable, Equatable {
 
     /// `focus`: the task dropped to start it, made the active one (the block's own task is not linked then).
     func startBlock(_ event: CalendarEvent, focus: String?) {
+        // The block's own session is already open: nothing to switch (a dropped task just becomes the active one).
+        if let open = openSession, sessionBlock(open) == event.eventID {
+            if let focus { switchFocus(to: focus) }
+            return
+        }
         let taskID = OrganizerPlan.taskID(url: event.url), title = taskID.flatMap { tasks.item(id: $0)?.title } ?? event.title
         switchingSession(to: title) { [weak self] in
             guard let self else { return }
@@ -645,6 +650,9 @@ struct OrganizerState: Codable, Equatable {
                 if scope == .this, try runtime.calendar.updateInBackground(event, to: fields, done: { [weak self] error in
                     guard let self else { return }
                     if let error { replanned?(); shell?.notify(error.localizedDescription); render(); return }
+                    // Google's saved event (its new version) must be the one the next drag sends as expected:
+                    // a stale copy reads as «la ocurrencia cambió» on the next move or resize.
+                    render()
                     movedBlock(event, start: start, replanned: replanned)
                 }) {
                     replanned = replanSessions(from: event, to: fields)

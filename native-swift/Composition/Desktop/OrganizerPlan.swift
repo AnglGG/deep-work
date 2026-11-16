@@ -116,7 +116,13 @@ enum OrganizerPlan {
         let usage = Dictionary(attribution.blocks.map { ($0.blockID, $0) }, uniquingKeysWith: { a, _ in a })
         let blockIDs = Set(blocks.map(\.id))
         let used = UsageIndex(reading.usage)
+        // Blocks with a session open now, drawable or not yet (just started): no «Empezar» on them.
+        let openBlocks = Set(reading.records.compactMap { record -> String? in
+            guard record.endedAt == nil, ["running", "paused"].contains(record.phase), let event = PlannedEvents.event(record) else { return nil }
+            return planKeys[event.planKey] ?? event.eventID
+        })
         for index in items.indices where items[index].kind == .block {
+            items[index].active = openBlocks.contains(items[index].id)
             let own = sessions.filter { $0.blockID == items[index].id }
             guard let first = own.min(by: { $0.start < $1.start }), let last = own.max(by: { $0.end < $1.end }) else {
                 let phone = usage[items[index].id]?.iphone ?? 0
@@ -130,7 +136,8 @@ enum OrganizerPlan {
             }
             let span = DateInterval(start: first.start, end: last.end)
             // A finished session rewrites its block with the real hours; the outline keeps the plan it started from.
-            if let plan = own.compactMap(\.plan).first { items[index].start = plan.start; items[index].end = plan.end }
+            // The latest session's plan (the open one, if any): it is the plan the last move or resize kept.
+            if let plan = own.filter({ $0.plan != nil }).max(by: { $0.start < $1.start })?.plan { items[index].start = plan.start; items[index].end = plan.end }
             items[index].session = span
             items[index].realMinutes = Int((usage[items[index].id]?.real ?? 0) / 60)
             items[index].iPhoneMinutes = Int((usage[items[index].id]?.iphone ?? 0) / 60)

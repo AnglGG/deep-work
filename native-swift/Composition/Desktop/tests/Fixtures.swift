@@ -25,16 +25,30 @@ final class CalendarServiceFake: CalendarService {
     }
     /// With `writeDelay`, writes answer from another thread as Google does (`saveInBackground`).
     var savesInBackground: Bool { writeDelay > 0 }
+    /// Google's versions: a write whose expected event is not the stored one (another `lastModified`) is a conflict, as
+    /// the write boundary's revalidation answers, and each saved write gets a new `lastModified`.
+    var versioned = false
+    private var version = 0
     func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?,
                           completion done: @escaping (Result<CalendarEvent, Error>) -> Void) {
         guard let expected else { done(Result { try save(fields, replacing: nil) }); return }
+        if versioned, events.first(where: { $0.eventID == expected.eventID })?.fingerprint != expected.fingerprint {
+            DispatchQueue.main.async { done(.failure(CalendarFailure.conflict("Conflicto: la ocurrencia cambió. Revísala antes de editar."))) }
+            return
+        }
         if let index = events.firstIndex(where: { $0.eventID == expected.eventID }) { events[index] = fields }
         let delay = writeDelay, failing = fails
         DispatchQueue.global().async {
             Thread.sleep(forTimeInterval: delay)
             DispatchQueue.main.async { [self] in
                 if failing { events.removeAll { $0.eventID == expected.eventID }; events.append(expected); done(.failure(CocoaError(.fileWriteUnknown))) }
-                else { done(.success(fields)) }
+                else {
+                    var saved = fields
+                    if versioned, let index = events.firstIndex(where: { $0.eventID == expected.eventID }) {
+                        version += 1; saved = events[index]; saved.lastModified = "google-v\(version)"; events[index] = saved
+                    }
+                    done(.success(saved))
+                }
             }
         }
     }

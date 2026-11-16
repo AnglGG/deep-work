@@ -176,6 +176,8 @@ struct PlannerGeometry {
     static let minimumHeight: CGFloat = 18, routineMinimumHeight: CGFloat = 26
     let days: [Date], calendar: Calendar, width: CGFloat
     let firstHour: Int, lastHour: Int
+    /// The state's now: the quarter mark nearest to it stands for this very minute (`atNow`).
+    let now: Date
     /// Each day's end (the next midnight), and whether its wall clock runs evenly from 0:00 for 24 hours (no time
     /// change inside): such a day reads hours off the elapsed seconds instead of asking the calendar every time.
     private let ends: [Date], even: [Bool]
@@ -193,7 +195,7 @@ struct PlannerGeometry {
     func activityX(_ day: Int) -> CGFloat { columnX(day) + 1 + 4 }
 
     init(state: PlannerState, width: CGFloat) {
-        calendar = state.calendar; self.width = width
+        calendar = state.calendar; self.width = width; now = state.now
         showsActivity = !state.activity.isEmpty
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
@@ -263,6 +265,14 @@ struct PlannerGeometry {
         return date(day: day, minutes: Int((hours * 60 / step).rounded(rule) * step))
     }
     func dayEnd(_ day: Int) -> Date { ends[day] }
+    /// A start on the quarter mark nearest to now (20:15 at 20:10) becomes this minute (20:10), so a block can start
+    /// right now instead of a few minutes later or earlier; any other time is kept.
+    /// `floor`: `date` was snapped down (a double click), so the quarter that holds now is the one that starts now.
+    func atNow(_ date: Date, floor: Bool = false) -> Date {
+        let minute = calendar.date(bySetting: .second, value: 0, of: now).map { $0 > now ? $0.addingTimeInterval(-60) : $0 } ?? now
+        let step = Double(Self.snapMinutes * 60), offset = now.timeIntervalSince(date)
+        return (floor ? offset >= 0 && offset < step : abs(offset) < step / 2) ? minute : date
+    }
 
     static func visible(_ items: [PlannerItem], mode: PlannerMode) -> [PlannerItem] {
         items.filter { mode != .week || $0.kind != .routine }

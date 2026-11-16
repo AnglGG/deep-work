@@ -431,8 +431,8 @@ final class PlannerRiskBanner: NSView {
 
 /// The day titles above the grid: «Hoy · sáb 8» (650, ink) and «dom 9» (500, muted), with the planned load.
 final class PlannerDayHeader: NSView {
-    /// 40 px of titles and the 1 px line under them.
-    static let height: CGFloat = 41
+    /// 32 px of titles and the 1 px line under them.
+    static let height: CGFloat = 33
     var state: PlannerState? { didSet { needsDisplay = true } }
     var columns: PlannerGeometry? { didSet { needsDisplay = true; updateAccessibility() } }
     let palette = PlannerPalette()

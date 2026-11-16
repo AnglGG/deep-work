@@ -487,11 +487,11 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         }
         if event.clickCount == 2 {
             gesture = nil
-            let start = geometry.snap(day: slot.day, y: point.y, rule: .down)
+            let start = geometry.atNow(geometry.snap(day: slot.day, y: point.y, rule: .down), floor: true)
             beginDraft(start, min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
             return
         }
-        gesture = .create(day: slot.day, from: slot.date, to: slot.date)
+        gesture = .create(day: slot.day, from: geometry.atNow(slot.date), to: slot.date)
     }
     override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil); moved = true
@@ -502,7 +502,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         case let .move(id, grab, start, end)?:
             guard let slot = geometry.time(at: point) else { return }
             let duration = end.timeIntervalSince(start)
-            var newStart = slot.date.addingTimeInterval(-grab)
+            var newStart = geometry.atNow(slot.date.addingTimeInterval(-grab))
             newStart = max(geometry.days[slot.day], min(newStart, geometry.dayEnd(slot.day).addingTimeInterval(-duration)))
             guard newStart != start else { return }
             gesture = .move(id: id, grab: grab, start: newStart, end: newStart.addingTimeInterval(duration)); relayout()
@@ -516,7 +516,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             }
             if top {
                 let latest = grid(end.addingTimeInterval(-step), .down)
-                let newStart = max(base, min(latest, geometry.snap(day: day, y: point.y)))
+                let newStart = max(base, min(latest, geometry.atNow(geometry.snap(day: day, y: point.y))))
                 guard newStart != start else { return }
                 gesture = .resize(id: id, start: newStart, end: end, top: true)
             } else {
