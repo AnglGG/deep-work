@@ -54,7 +54,7 @@ import TasksDomain
 /// Both deadline views live together: Todoist `deadline` flags under the day titles and the «entrega» marks of PR #7,
 /// and a task that has both shows only its flag (never the same deadline twice in the calendar).
 @MainActor func organizerDeadlineFlagChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
-    let now = Date(), key = OrganizerFixture.day(now)
+    let now = Date(timeIntervalSince1970: Clock().now / 1000), key = OrganizerFixture.day(now)
     var both = TaskItem(origin: .todoist, originID: "e1", title: "Entrega P3", labels: ["Entrega"], due: TaskDue(date: key, time: "23:00"),
                         estimateMinutes: 30, version: "v1")
     both.deadline = key
