@@ -13,7 +13,8 @@ import CalendarDomain
     let organizer = fixture.organizer, screen = organizer.screen, service = fixture.service
     let lunch = fixture.event("Comida", fixture.at(14), fixture.at(15), guests: true, foreign: true)
     var meeting = fixture.event("Reunión CutMax", fixture.at(16), fixture.at(17), guests: true, foreign: true); meeting.meetURL = "https://meet.google.com/abc"
-    let block = fixture.event("Escribir memoria", fixture.at(9), fixture.at(10))
+    // Later today, so the day has not drifted (a block left behind would show «Reajustar» instead).
+    let block = fixture.event("Escribir memoria", fixture.at(18), fixture.at(19))
     service.events = [lunch, meeting, block]; service.signsIn = true
     organizer.render()
     try check("Signed in: no notice and current events", screen.barNotice == nil && !screen.planner.state.items.contains(where: \.stale))

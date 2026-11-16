@@ -418,12 +418,16 @@ enum OrganizerNotice: Equatable {
     case error(String)
     /// Google Calendar is being read (launch): «Sincronizando calendario…», quiet and not clickable.
     case syncing
+    /// The day drifted from its plan (a late block, a session running long, a meeting on a block): «Vas 45 min tarde
+    /// · Reajustar» opens «Planificar mi día» with the rest of today already moved.
+    case drift(String)
     var title: String {
         switch self {
         case .reconnect: "Reconectar Google"
         case .opening: "Abriendo Google…"
         case .syncing: "Sincronizando calendario…"
         case let .error(text): text + " · Ver"
+        case let .drift(text): text + " · Reajustar"
         }
     }
 }
@@ -563,7 +567,11 @@ final class OrganizerScreen: NSView {
         claude.handler = { [weak self] in self?.onClaude() }
         notice.handler = { [weak self] in
             guard let self, let barNotice, barNotice != .syncing else { return }
-            if case .error = barNotice { detailOpen.toggle() } else { reconnectOpen.toggle() }
+            switch barNotice {
+            case .error: detailOpen.toggle()
+            case .drift: break
+            default: reconnectOpen.toggle()
+            }
             onNotice(barNotice)
         }
         detailBox.retry.handler = { [weak self] in self?.detailOpen = false; self?.onRetry() }
@@ -596,7 +604,8 @@ final class OrganizerScreen: NSView {
         notice.quiet = barNotice == .opening || barNotice == .syncing
         // Only the waiting pill is not a button: no hand, no tooltip about Google's access.
         notice.feedback.cursor = barNotice == .syncing ? nil : .pointingHand
-        notice.toolTip = barNotice == .syncing ? nil : "El acceso a Google caduca cada 7 días mientras la app está en modo de prueba"
+        if case .drift = barNotice { notice.toolTip = "Propone el resto del día recolocado; no cambia nada hasta que lo aceptes" }
+        else { notice.toolTip = barNotice == .syncing ? nil : "El acceso a Google caduca cada 7 días mientras la app está en modo de prueba" }
         if case .error = barNotice {} else { detailOpen = false }
         if barNotice != .reconnect && barNotice != .opening { reconnectOpen = false }
         needsLayout = true
