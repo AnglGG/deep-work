@@ -39,6 +39,8 @@ public final class TaskColumnView: NSView {
     public var onCreate: (String, TaskDue?) -> Void = { _, _ in }
     /// Where «+ Añadir tarea» creates («Todoist»); nil hides it (nothing connected to create in).
     public var createIn: String? { didSet { if createIn != oldValue { render() } } }
+    /// «Abrir en T3» (or a click) on a thread of «En marcha»: its T3 thread id.
+    public var onOpenAgent: (String) -> Void = { _ in }
 
     let style = TaskStyle()
     private(set) var tabButtons: [TaskTab: TaskButton] = [:]
@@ -58,6 +60,8 @@ public final class TaskColumnView: NSView {
     private(set) var tabTotal = 0, hiddenCount = 0
     private var projectCounts: [String: Int] = [:]
     private(set) var rows: [String: TaskRowView] = [:]
+    /// The T3 threads of «En marcha», in order.
+    private(set) var agentRows: [TaskAgentRowView] = []
     private(set) var listing: TaskListing
 
     public init(frame: NSRect, today: Date, calendar: Calendar = .current) {
@@ -154,6 +158,7 @@ public final class TaskColumnView: NSView {
         listing = projects.filter.isEmpty ? full
             : TaskListing(tab: tab, items: items.filter { projects.shows($0.id) }, today: today, calendar: calendar, context: context)
         if projects.grouped && projectsShown { listing.sections = listing.grouped(by: projects) }
+        renderRunning()
         hiddenCount = tabTotal - listing.sections.reduce(0) { $0 + $1.items.count }
         filterButton.isHidden = !projectsShown
         filterButton.projects = projects; filterButton.count = tabTotal - hiddenCount; filterButton.open = projectMenu != nil
@@ -185,6 +190,7 @@ public final class TaskColumnView: NSView {
         }
         for (id, row) in rows where visible[id] == nil { row.removeFromSuperview() }
         rows = visible
+        renderAgents()
         needsDisplay = true
         layoutFrames()
     }
@@ -292,6 +298,13 @@ public final class TaskColumnView: NSView {
                 let height = row.preferredHeight
                 row.frame = NSRect(x: Self.rowInset, y: y, width: width - 2 * Self.rowInset, height: height); y += height; first = false
             }
+            if section.running {
+                for row in agentRows {
+                    if !first && !titled { y += Self.rowGap }; titled = false
+                    row.frame = NSRect(x: Self.rowInset, y: y, width: width - 2 * Self.rowInset, height: row.preferredHeight)
+                    y = row.frame.maxY; first = false
+                }
+            }
         }
         document.sections = sections
         document.empty = emptyHint ?? (listing.sections.isEmpty ? emptyText : nil)
@@ -339,6 +352,43 @@ public final class TaskColumnView: NSView {
     }
     func runEmptyAction() {
         if emptyHint != nil { onConnect?() } else { select(.inbox) }
+    }
+
+    /// «En marcha» over Hoy's groups: the task of the session in progress and the T3 threads where an agent works or
+    /// finished unseen. Shown only on Hoy and only while there is one of them.
+    private func renderRunning() {
+        guard tab == .today, emptyHint == nil, context.sections[.today] == nil else { return }
+        let agents = shownAgents
+        var active: TaskItem?
+        if let id = context.activeID {
+            for index in listing.sections.indices {
+                if let at = listing.sections[index].items.firstIndex(where: { $0.id == id }) {
+                    active = listing.sections[index].items.remove(at: at)
+                }
+            }
+            listing.sections.removeAll { $0.items.isEmpty }
+        }
+        guard active != nil || !agents.isEmpty else { return }
+        listing.sections.insert(TaskSection(title: "En marcha", items: active.map { [$0] } ?? [], running: true), at: 0)
+    }
+    /// The threads of «En marcha» under the project filter (none with a filter: a thread's project must be in it).
+    var shownAgents: [TaskAgentRow] {
+        guard tab == .today, emptyHint == nil, context.sections[.today] == nil else { return [] }
+        return context.agents.filter { projects.filter.isEmpty || $0.project.map { projects.filter.contains($0.name) } == true }
+    }
+    private func renderAgents() {
+        let wanted = shownAgents
+        var kept: [TaskAgentRowView] = []
+        for row in wanted {
+            let view = agentRows.first { $0.row.id == row.id } ?? {
+                let view = TaskAgentRowView(row: row, style: style)
+                view.onOpen = { [weak self] in self?.onOpenAgent($0) }
+                document.addSubview(view); return view
+            }()
+            view.configure(row); kept.append(view)
+        }
+        for view in agentRows where !kept.contains(where: { $0 === view }) { view.removeFromSuperview() }
+        agentRows = kept
     }
 
     /// Rows in display order, for keyboard moves.
@@ -455,9 +505,12 @@ public struct TaskColumnContext: Equatable {
     public var capacities: [TaskTab: TaskCapacity]
     /// Groups that replace the computed ones on a tab (the AI's «Pasan de hoy», «Ya en el calendario»…).
     public var sections: [TaskTab: [TaskColumnSection]]
+    /// T3 threads with an agent working or a result not seen yet («En marcha», Hoy only).
+    public var agents: [TaskAgentRow]
     public init(activeID: String? = nil, notes: [String: String] = [:], alert: TaskAlert? = nil,
-                capacities: [TaskTab: TaskCapacity] = [:], sections: [TaskTab: [TaskColumnSection]] = [:]) {
+                capacities: [TaskTab: TaskCapacity] = [:], sections: [TaskTab: [TaskColumnSection]] = [:], agents: [TaskAgentRow] = []) {
         self.activeID = activeID; self.notes = notes; self.alert = alert; self.capacities = capacities; self.sections = sections
+        self.agents = agents
     }
 }
 

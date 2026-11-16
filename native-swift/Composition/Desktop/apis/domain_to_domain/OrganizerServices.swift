@@ -43,6 +43,11 @@ public struct OrganizerServices {
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
     /// «Repaso del día» opens by itself the first time each day is shown (the installed app); fixtures opt in.
     public var opensDayReview = false
+    /// T3's agent turns, visits and Ángel's messages in a range (read-only `statev2.sqlite` in production); nil: no
+    /// T3, so «En marcha» shows no agents and the review no agent figures.
+    var agents: (@Sendable (Date, Date) -> Result<T3Agents, T3WorkReader.Failure>)?
+    /// T3's own link to a thread («t3code://threads/<entorno>/<hilo>»); nil when it cannot be built.
+    var agentLink: (String) -> URL? = { _ in nil }
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
                 macUsage: @escaping @Sendable (Date, Date) -> [UsageInterval] = { _, _ in [] },
                 iPhoneUsage: @escaping @Sendable (Date) -> Result<[UsageInterval], OrganizerUnavailable> = { _ in .success([]) },

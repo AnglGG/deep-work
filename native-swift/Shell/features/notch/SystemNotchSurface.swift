@@ -78,6 +78,11 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         view.foldNotice = { notice?.onFold() }
         update(view.state.presentation)
     }
+    public func showUnopened(_ count: Int) {
+        guard view.state.unopened != count else { return }
+        view.state.unopened = count
+        update(view.state.presentation)
+    }
     public var diagnostics: NotchDiagnostics {
         NotchDiagnostics(enabled: preferences.notchEnabled, shouldShow: view.state.shown, panelExists: panel != nil,
             visible: panel?.isVisible ?? false, onActiveSpace: panel?.isOnActiveSpace ?? false,

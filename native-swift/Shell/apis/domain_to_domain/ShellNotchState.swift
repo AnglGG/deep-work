@@ -23,6 +23,8 @@ public struct ShellNotchState {
     public var tab: ShellNotchTab = .tasks
     /// Something is playing: the collapsed session shows its artwork instead of the task.
     public var playing = false
+    /// T3 threads whose agent finished after Ángel last opened them: «N sin abrir» beside the session's minutes.
+    public var unopened = 0
     public var presentation: ShellPresentation
     public init(notchWidth: Double = 0, notchHeight: Double = 32, presentation: ShellPresentation) {
         self.notchWidth = notchWidth; self.notchHeight = notchHeight; self.presentation = presentation
@@ -47,11 +49,16 @@ public struct ShellNotchState {
     public static let sessionWing: Double = 112
     public static let tabsWidth: Double = 560
     public static let tabsHeight: Double = 300
+    /// «● N sin abrir» after the minutes, only over a running or paused session (never threads or subtasks).
+    public var unopenedText: String? {
+        unopened > 0 && !nudging && ["running", "paused"].contains(presentation.phase) ? "\(unopened) sin abrir" : nil
+    }
+    public var unopenedWing: Double { unopenedText.map { Double($0.count) * 6.6 + 24 } ?? 0 }
     public var clockWidth: Double { Double(presentation.phase == "finished" ? 66 : 56) + Double(max(0, presentation.clock.count - 5)) * 8 }
     public var collapsedWidth: Double {
         nudging ? notchWidth + Self.nudgeWing * 2
             : presentation.phase == "ready" ? notchWidth
-            : presentation.phase == "finished" ? notchWidth + clockWidth * 2 : notchWidth + Self.sessionWing * 2
+            : presentation.phase == "finished" ? notchWidth + clockWidth * 2 : notchWidth + Self.sessionWing * 2 + unopenedWing * 2
     }
     public var width: Double { isOpen ? max(collapsedWidth + 60, tabsEnabled ? Self.tabsWidth : 420) : collapsedWidth }
     public var height: Double { isOpen ? notchHeight + (tabsEnabled ? Self.tabsHeight : 114) : notchHeight }

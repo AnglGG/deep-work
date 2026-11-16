@@ -34,7 +34,8 @@ struct T3WorkReader: Sendable {
         }
     }
 
-    private func rows(_ sql: String) -> Result<[[String: Any]], Failure> {
+    /// Runs one read-only query and returns its rows (none: empty). Shared with `T3AgentReader`.
+    func rows(_ sql: String) -> Result<[[String: Any]], Failure> {
         guard FileManager.default.isReadableFile(atPath: database.path) else { return .failure(.missing) }
         let process = Process(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
@@ -60,6 +61,9 @@ struct T3WorkReader: Sendable {
         guard let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return .failure(.unreadable) }
         return .success(rows)
     }
+
+    /// UTC literal for the SQL: only our own formatted dates reach it, never outside text. Shared with `T3AgentReader`.
+    static func literal(_ date: Date) -> String { stamp(date) }
 
     static func stamp(_ date: Date) -> String {
         let format = ISO8601DateFormatter()

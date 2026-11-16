@@ -40,6 +40,10 @@ import DeepWorkMCP
             }, send: { flow, context, messages, onToken, onThinking in
                 try await runner.send(flow: flow, context: context, messages: messages, onToken: onToken, onThinking: onThinking)
             }))
+        let agents = T3AgentReader(T3WorkReader(database: home.appendingPathComponent(".t3/userdata/statev2.sqlite")))
+        services.agents = { agents.read(from: $0, to: $1) }
+        let environment = home.appendingPathComponent(".t3/userdata/environment-id")
+        services.agentLink = { id in T3AgentReader.link(thread: id, environment: environment) }
         let file = home.appendingPathComponent(OrganizerConfiguration.path)
         services.configure = { [credentials = UncheckedCredentials(credentials)] in Self.configuration(file, credentials.value) }
         services.opensDayReview = true
@@ -110,7 +114,8 @@ import DeepWorkMCP
         organizer.showWindow = showWindow
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in
-            guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
+            // «Abrir en T3» opens T3's own thread link; nothing else but web pages.
+            guard ["https", "http", "t3code"].contains(url.scheme?.lowercased() ?? "") else { return }
             NSWorkspace.shared.open(url)
         }
         organizer.copyText = { text in
