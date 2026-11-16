@@ -11,7 +11,6 @@ Task.detached {
         let token = try tokenChecks(root, checks)
         try await serverChecks(root, checks, token: token)
         try await limitChecks(checks, token: token)
-        try await lookupChecks(checks, token: token)
         try isolationChecks(checks)
     } catch { failure = String(describing: error) }
     done.signal()

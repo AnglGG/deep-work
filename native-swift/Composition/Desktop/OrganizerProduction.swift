@@ -19,10 +19,6 @@ import DeepWorkMCP
     private var hotKey: CaptureHotKey?
     private var panel: CapturePanel?
     private var server: MCPServer?
-    /// The assistant's private read-only server (T3 Code threads, Notion meetings) and what the CLI needs to reach it.
-    private var lookupServer: MCPServer?
-    private let lookupAccess = LockedToolAccess()
-    private let lookups: AssistantLookups
 
     /// `directory` is the app data dir; organizer files go in its `Organizer` folder (never in `state.json`).
     /// Nothing here reads a file or the keychain: `organizer.json`, the tokens and the usage log load on
@@ -32,11 +28,7 @@ import DeepWorkMCP
         tokens = MCPTokenStore(directory: folder)
         let credentials = TaskCredentials()
         let reader = LockedIPhoneReader()
-        let access = lookupAccess
-        let runner = ClaudeRunner(tools: { access.value })
-        lookups = AssistantLookups.production(home: home) { [credentials = UncheckedCredentials(credentials)] workspace in
-            try credentials.value.notionToken(workspace: workspace)
-        }
+        let runner = ClaudeRunner()
         let usage = OrganizerUsageLog(directory: folder.appendingPathComponent("Activity", isDirectory: true))
         var services = OrganizerServices(directory: folder, sources: [],
             origins: [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")],
@@ -164,27 +156,12 @@ import DeepWorkMCP
             organizer.mcpProblem = "no se pudo crear el token"
             organizer.renderStatus()
         }
-        startLookups()
-    }
-
-    /// The assistant's lookups on a system-picked loopback port with a token kept only in memory. Until it is up (or
-    /// if it cannot start) the assistant runs fully isolated, as before.
-    private func startLookups() {
-        guard let token = try? MCPTokenStore.ephemeral() else { return }
-        let lookups = self.lookups, access = lookupAccess
-        let server = MCPServer(configuration: MCPServerConfiguration(port: 0), token: token) { await lookups.answer($0) }
-        lookupServer = server
-        Task {
-            guard let port = try? await server.start() else { return }
-            access.set(AssistantToolAccess(url: MCPClientSetup.url(port: port), token: token, tools: MCPLookup.tools))
-        }
     }
 
     func stop() {
         recording = false; recorder?.stop()
         hotKey?.unregister(); hotKey = nil
         server?.stop(); server = nil
-        lookupAccess.set(nil); lookupServer?.stop(); lookupServer = nil
         panel?.hide()
     }
 }
@@ -193,14 +170,6 @@ import DeepWorkMCP
 private struct UncheckedCredentials: @unchecked Sendable {
     let value: TaskCredentials
     init(_ value: TaskCredentials) { self.value = value }
-}
-
-/// The assistant's way to its lookup server, set once that server is listening and cleared when it stops.
-private final class LockedToolAccess: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: AssistantToolAccess?
-    var value: AssistantToolAccess? { lock.lock(); defer { lock.unlock() }; return stored }
-    func set(_ access: AssistantToolAccess?) { lock.lock(); stored = access; lock.unlock() }
 }
 
 /// One iPhone read at a time (the reader caches parsed files), with the status text of «Al día».
