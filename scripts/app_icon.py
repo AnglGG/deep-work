@@ -1,17 +1,46 @@
-"""Build the existing authored icon once, without launching the product."""
+"""Build the approved authored icon once, without launching the product.
+
+The icon is pinned: `icon.swift` must hash to APPROVED_ICON_SOURCE or the build stops, so a branch
+carrying an older drawing can never package (and install) the old icon again. To change the icon on
+purpose, edit `icon.swift` and update APPROVED_ICON_SOURCE in the same commit.
+"""
+import hashlib
 from pathlib import Path
 import subprocess
 
+# Approved drawing (16/11/2026): white body, dark tunnel, lime core — commit 7f8fdcb.
+APPROVED_ICON_SOURCE = '8a958290a015b7916e81a783d21d21c4861b66ee1ccf24a8d5d457dbf4bb56af'
+ICON_SOURCE_KEY = 'DeepWorkIconSource'
+
+
+class IconNotApproved(RuntimeError):
+    pass
+
+
+def icon_source_hash(project):
+    return hashlib.sha256((Path(project) / 'scripts/icon.swift').read_bytes()).hexdigest()
+
+
+def approved_icon_source(project):
+    digest = icon_source_hash(project)
+    if digest != APPROVED_ICON_SOURCE:
+        raise IconNotApproved(
+            f'scripts/icon.swift ({digest[:12]}) is not the approved icon ({APPROVED_ICON_SOURCE[:12]}). '
+            'Rebase on main; to change the icon on purpose, update APPROVED_ICON_SOURCE in scripts/app_icon.py.')
+    return digest
+
 
 def ensure_icon(project, log=None):
+    """Regenerates by content, not mtime: build/AppIcon.icns is reused only when it came from this exact source."""
+    digest = approved_icon_source(project)
     root = Path(project) / 'build'
     icon = root / 'AppIcon.icns'
-    source = Path(project) / 'scripts/icon.swift'
-    if icon.exists() and icon.stat().st_mtime >= source.stat().st_mtime: return icon
+    stamp = root / 'AppIcon.source'
+    if icon.exists() and stamp.exists() and stamp.read_text().strip() == digest: return icon
     images = root / 'AppIcon.iconset'
     images.mkdir(parents=True, exist_ok=True)
     original = root / 'icon.png'
-    subprocess.run(['xcrun', 'swift', str(source), str(original)],
+    subprocess.run(['xcrun', 'swift', str(Path(project) / 'scripts/icon.swift'), str(original)],
                    check=True, stdout=log, stderr=log)
     for size in (16, 32, 128, 256, 512):
         for factor, suffix in ((1, ''), (2, '@2x')):
@@ -19,4 +48,5 @@ def ensure_icon(project, log=None):
                             '--out', str(images / f'icon_{size}x{size}{suffix}.png')],
                            check=True, stdout=log, stderr=log)
     subprocess.run(['iconutil', '-c', 'icns', str(images)], check=True, stdout=log, stderr=log)
+    stamp.write_text(digest + '\n')
     return icon

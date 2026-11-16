@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from swift_targets import build
 from swift_registry import load, ordered
-from app_icon import ensure_icon
+from app_icon import ICON_SOURCE_KEY, ensure_icon, icon_source_hash
 
 
 def package(project, app, identity, log=None, modules=None):
@@ -45,7 +45,7 @@ def package(project, app, identity, log=None, modules=None):
         'CFBundleName': 'Deep Work', 'CFBundleDisplayName': 'Deep Work', 'CFBundleIconFile': 'AppIcon',
         'CFBundlePackageType': 'APPL', 'CFBundleVersion': '1', 'CFBundleShortVersionString': '0.1.0',
         'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True,
-        'NSSupportsAutomaticTermination': False,
+        'NSSupportsAutomaticTermination': False, ICON_SOURCE_KEY: icon_source_hash(project),
         'NSCalendarsFullAccessUsageDescription': 'Deep Work guarda las sesiones en el calendario que elijas y elimina su evento cuando borras una sesión.'}))
     subprocess.run(['codesign', '--force', '--sign', identity, str(app)], check=True, stdout=log, stderr=log)
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True, stdout=log, stderr=log)
