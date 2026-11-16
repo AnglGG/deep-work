@@ -149,7 +149,7 @@ extension ProjectSettings {
 }
 
 /// Which Ajustes tab the next opening shows: the column's «Editar proyectos…» opens «Proyectos».
-enum OrganizerSettingsTab: Equatable { case general, projects }
+enum OrganizerSettingsTab: Equatable, CaseIterable { case calendars, general, projects }
 
 extension DesktopOrganizer {
     /// The remembered filter, keeping only projects that still exist (empty: «Todos los proyectos»).

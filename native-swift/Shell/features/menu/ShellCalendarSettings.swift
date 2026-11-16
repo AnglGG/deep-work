@@ -19,9 +19,10 @@ extension ShellHost {
         }
     }
 
-    /// Where Ajustes opens: the «⋯» button, or its corner of the window when the single screen hides it
+    /// Where Ajustes opens: the content's own settings button, the «⋯» button, or its corner of the window when the single screen hides it
     /// (a popover tied to a hidden view never shows).
     public var settingsAnchor: (rect: NSRect, view: NSView) {
-        view.more.isHidden ? (view.more.frame, view) : (view.more.bounds, view.more)
+        if let button = settingsButton, !button.isHiddenOrHasHiddenAncestor, button.window != nil { return (button.bounds, button) }
+        return view.more.isHidden ? (view.more.frame, view) : (view.more.bounds, view.more)
     }
 }

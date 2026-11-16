@@ -58,5 +58,42 @@ func settingsChecks(_ root: URL, _ checks: Checks) throws {
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 53)!
         panel.keyDown(with: escape)
     }
+    // Ajustes › Calendarios: two columns, calendars grouped by account, a checkbox each.
+    let account = "Google · ana@example.com"
+    service.options = [CalendarOption(id: "primary", title: "ana@example.com", source: account, isDefault: true),
+                       CalendarOption(id: "birthdays", title: "Cumpleaños", source: "iCloud", writable: false),
+                       CalendarOption(id: "uni", title: "Universidad", source: account),
+                       CalendarOption(id: "holidays", title: "Festivos en España", source: "iCloud", writable: false)]
+    try calendar.saveSettings(enabled: true, destination: "primary", visibleIDs: ["primary"])
+    for dark in [false, true] {
+        screen.setDark(dark)
+        // As in the organizer's Ajustes popover: the window's background under the tab.
+        let wide = CalendarChooser(screen: screen), appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
+        let backdrop = NSView(frame: NSRect(x: 0, y: 0, width: 900, height: 600)); backdrop.wantsLayer = true
+        appearance.performAsCurrentDrawingAppearance { backdrop.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
+        window.setContentSize(backdrop.frame.size); window.contentView = backdrop; window.appearance = appearance
+        wide.frame = backdrop.bounds; backdrop.addSubview(wide); backdrop.layoutSubtreeIfNeeded()
+        try snapshot(backdrop, root.appendingPathComponent("settings-wide-\(dark ? "dark" : "light").png"))
+        try checks.check("Wide chooser groups calendars by account \(dark)", wide.wide && wide.options.map(\.id) == ["primary", "uni", "birthdays", "holidays"]
+            && wide.groups.map(\.label.stringValue) == ["ANA@EXAMPLE.COM", "ICLOUD"] && wide.visible.count == 4
+            && wide.visible.allSatisfy { wide.bounds.contains(wide.convert($0.frame, from: wide.list)) }
+            && wide.destination.itemTitles == ["ana@example.com", "Universidad — ana@example.com"])
+    }
+    let wide = CalendarChooser(screen: screen); wide.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+    wide.visible[1].performClick(nil); wide.save()
+    try checks.check("Ticking «Universidad» shows it after «Guardar»", Set(calendar.settings.visibleIDs) == ["primary", "uni"] && calendar.settings.destination == "primary")
+    service.options.append(CalendarOption(id: "new", title: "Nuevo", source: account))
+    let open = CalendarChooser(screen: screen); open.visible[0].state = .off; open.reloadIfChanged()
+    try checks.check("A calendar that arrives while Ajustes is open joins the list and keeps the draft", open.options.contains { $0.id == "new" }
+        && open.visible[0].state == .off && open.groups.count == 2)
+    service.calendarFails = true
+    let loading = CalendarChooser(screen: screen)
+    service.calendarFails = false; loading.reloadIfChanged()
+    try checks.check("Calendars that arrive after a failed read clear its message", !loading.options.isEmpty && loading.message.isEmpty)
+    service.calendarFails = true
+    let failing = CalendarChooser(screen: screen)
+    service.calendarFails = false; storage.fail = true; failing.save(); storage.fail = false
+    let saveError = failing.message; failing.reloadIfChanged()
+    try checks.check("A failed save keeps its message when calendars arrive", !saveError.isEmpty && failing.message == saveError && !failing.options.isEmpty)
     try checks.check("Settings tests never show a window or activate", !window.isVisible && !NSApp.isActive)
 }

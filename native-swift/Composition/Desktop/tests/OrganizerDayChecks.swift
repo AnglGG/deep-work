@@ -200,14 +200,19 @@ import TasksAdapter
     try check("The settings menu item reads «Ajustes…» with the organizer", shell.settingsTitle == "Ajustes…")
     try check("«Ajustes» opens from a visible view while the single screen hides «⋯»",
               shell.view.more.isHidden && !shell.settingsAnchor.view.isHidden)
-    shell.showCalendarSettings()
-    let settings = (shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel)?.general
-    shell.calendarPopover?.close()
-    try check("«Ajustes» shows the calendar chooser and the organizer settings", settings != nil && settings?.calendar.frame.width == 320)
+    try check("The bar's gear opens «Ajustes» and the popover points at it", shell.settingsButton === screen.settings && !screen.settings.isHidden
+              && screen.settings.frame.maxX <= screen.theme.frame.minX && screen.accessibilityChildren()?.contains { ($0 as? NSView) === screen.settings } == true)
+    screen.settings.handler()
+    let panel = shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel
+    shell.calendarPopover?.close(); panel?.layoutSubtreeIfNeeded()
+    try check("«Ajustes» opens on «Calendarios» with the chooser filling the tab", panel?.tab == .calendars
+              && panel?.calendars.isHidden == false && panel?.general.isHidden == true && (panel?.calendars.frame.width ?? 0) >= 560)
+    panel?.generalTab.performClick(nil)
+    try check("«General» keeps the tokens, the day and the MCP command", panel?.tab == .general && panel?.general.isHidden == false && panel?.calendars.isHidden == true)
     organizer.mcp = ("claude mcp add --transport http --scope user deep-work http://127.0.0.1:52731/mcp --header 'Authorization: Bearer s3cr3t-token'", "s3cr3t-token")
     var copied: [String] = []
     organizer.copyText = { copied.append($0) }
-    let view = organizer.settingsView(calendar: fixture.app.calendar.settingsView())
+    let view = organizer.settingsView()
     view.todoist.stringValue = "typed-token"
     try check("Typing a token saves nothing", fixture.tokens.saved.isEmpty)
     view.todoistSave.performClick(nil)
@@ -225,16 +230,19 @@ import TasksAdapter
         // The popover draws the background in the app; the snapshot gives the view the same window colour.
         // The calendar chooser follows the app theme, so each appearance gets the view as the app would build it.
         shell.chooseAppearance(dark ? .dark : .light)
-        let shot = organizer.settingsView(calendar: fixture.app.calendar.settingsView())
-        shot.show(view.status.stringValue)
+        let shot = organizer.settingsPanel(calendar: fixture.app.calendar.settingsView())
+        shot.general.show(view.status.stringValue)
         let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!, backdrop = NSView(frame: shot.bounds)
         backdrop.appearance = appearance; backdrop.wantsLayer = true
         appearance.performAsCurrentDrawingAppearance { backdrop.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor }
         backdrop.addSubview(shot)
         let url = root.appendingPathComponent("organizer-settings-\(dark ? "dark" : "light").png")
         try snapshot(backdrop, url)
-        try check("«Ajustes» \(dark ? "dark" : "light") fits its controls inside the view", shot.subviews.allSatisfy { $0.isHidden || shot.bounds.contains($0.frame) }
-            && FileManager.default.fileExists(atPath: url.path))
+        shot.show(.general); shot.layoutSubtreeIfNeeded()
+        let general = root.appendingPathComponent("organizer-settings-general-\(dark ? "dark" : "light").png")
+        try snapshot(backdrop, general)
+        try check("«Ajustes» \(dark ? "dark" : "light") fits its controls inside the view", shot.general.subviews.allSatisfy { $0.isHidden || shot.general.bounds.contains($0.frame) }
+            && FileManager.default.fileExists(atPath: url.path) && FileManager.default.fileExists(atPath: general.path))
     }
     organizer.mcp = nil; organizer.mcpProblem = "no se pudo abrir el puerto 52731"; organizer.renderStatus()
     try check("An MCP that cannot listen says so in the bar's notice and its detail", screen.detail.contains("MCP: no se pudo abrir el puerto 52731")

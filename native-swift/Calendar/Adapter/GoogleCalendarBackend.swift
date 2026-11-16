@@ -37,6 +37,8 @@ final class GoogleCalendarBackend: CalendarBackend {
     private(set) var cache: GoogleCalendarCache?
     /// Restored from disk and not read from Google yet: the first read of each revalidates it.
     private var revalidating: Set<String> = [], listStale = false
+    /// When Google's calendar list was last read (nil: never in this run).
+    private var listCheckedAt: Date?
     /// Paints `cache`'s snapshot of this account (if any) and keeps it current from now on.
     func restore(from cache: GoogleCalendarCache) {
         if let snapshot = cache.load(account: session.account) {
@@ -108,18 +110,22 @@ final class GoogleCalendarBackend: CalendarBackend {
         if let calendarList {
             // The saved list is shown while Google is asked again (after a failure, not before 10 s).
             let retry = loadFailures[Self.listLoad].map { clock().timeIntervalSince($0.at) >= 10 } ?? true
-            if listStale, loadsInBackground, !listLoading, retry {
+            // A calendar added in Google while the app runs appears on a later read (the list is asked again after 5 min).
+            let old = listCheckedAt.map { clock().timeIntervalSince($0) >= 300 } ?? true
+            if listStale || old, loadsInBackground, !listLoading, retry {
                 listLoading = true
-                background(Self.listLoad, { let list = try self.loadList(); return { self.calendarList = list; self.listStale = false } },
+                background(Self.listLoad, { let list = try self.loadList()
+                    return { self.calendarList = list; self.listStale = false; self.listCheckedAt = self.clock() } },
                            finally: { self.listLoading = false })
             }
             return calendarList.map(\.option)
         }
-        guard loadsInBackground else { let list = try loadList(); calendarList = list; return list.map(\.option) }
+        guard loadsInBackground else { let list = try loadList(); calendarList = list; listCheckedAt = clock(); return list.map(\.option) }
         try pendingFailure([Self.listLoad])
         if !listLoading {
             listLoading = true
-            background(Self.listLoad, { let list = try self.loadList(); return { self.calendarList = list } }, finally: { self.listLoading = false })
+            background(Self.listLoad, { let list = try self.loadList(); return { self.calendarList = list; self.listCheckedAt = self.clock() } },
+                       finally: { self.listLoading = false })
         }
         throw CalendarFailure.loading
     }
