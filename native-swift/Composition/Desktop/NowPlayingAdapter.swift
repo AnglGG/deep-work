@@ -162,7 +162,7 @@ struct NowPlayingStream {
 
     func nowPlaying(app: String, artwork: NSImage?, tint: NSColor?) -> ShellNowPlaying? {
         guard let title = payload["title"] as? String, !title.isEmpty else { return nil }
-        let stamp = (payload["timestamp"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) } ?? Date()
+        let stamp = (payload["timestamp"] as? String).flatMap(OriginTime.instant) ?? Date()
         return ShellNowPlaying(title: title, artist: payload["artist"] as? String ?? "", app: app,
             playing: payload["playing"] as? Bool ?? false, duration: (payload["duration"] as? Double).flatMap { $0 > 0 ? $0 : nil },
             elapsed: payload["elapsedTime"] as? Double ?? 0, timestamp: stamp, artwork: artwork, tint: tint)
