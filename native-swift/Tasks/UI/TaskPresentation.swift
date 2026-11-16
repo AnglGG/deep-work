@@ -35,16 +35,32 @@ struct TaskListing {
         }
         let groups = TaskGroups.groups(for: today, items: roots, calendar: calendar)
         switch tab {
-        case .today:
+        case .now:
             let open = groups.today.filter { !$0.completed }, done = groups.today.filter(\.completed)
             let now = (groups.overdue + open).filter { $0.id == context.activeID }
             sections = [section("Atrasadas · \(groups.overdue.count)", groups.overdue.filter { $0.id != context.activeID }),
-                        section("Ahora", now), section("Después", open.filter { $0.id != context.activeID }),
+                        section("En curso", now), section("Después", open.filter { $0.id != context.activeID }),
                         section("Hecho · \(done.count)", done)].compactMap { $0 }
-        case .tomorrow:
-            sections = [section(nil, groups.tomorrow)].compactMap { $0 }
         case .inbox:
-            sections = [section("Sin fecha", groups.inbox), section("Esperando a alguien", groups.waiting), section("Algún día", groups.someday)].compactMap { $0 }
+            sections = [section(nil, groups.inbox)].compactMap { $0 }
+        case .later:
+            sections = [section("Mañana", groups.tomorrow), section("Más adelante", groups.later),
+                        section("Esperando a alguien", groups.waiting), section("Algún día", groups.someday)].compactMap { $0 }
+        case .all:
+            let now = groups.overdue + groups.today.filter { !$0.completed }
+            let later = Self.ordered(groups.tomorrow + groups.later) + groups.waiting + groups.someday
+            sections = [section("Ahora · \(now.count)", now), section("Bandeja · \(groups.inbox.count)", groups.inbox),
+                        section("Todavía no · \(later.count)", later, ordered: false)].compactMap { $0 }
+        }
+    }
+
+    /// The day a dated task is listed under on `tab`: today on Ahora, tomorrow under «Mañana»; nil where rows
+    /// carry their own day (the rest of Todavía no, Todo, Bandeja).
+    func listedDay(_ item: TaskItem, tab: TaskTab) -> String? {
+        switch tab {
+        case .now: TaskText.dayKey(today, calendar)
+        case .later: item.due?.date == TaskText.dayKey(TaskText.shift(today, 1, calendar), calendar) ? item.due?.date : nil
+        case .inbox, .all: nil
         }
     }
 
@@ -80,16 +96,22 @@ struct TaskListing {
     }
 
     /// «project · origin · time · note» («origin · list · …» without a project): the time when due on the listed day, «del jueves» when overdue, «sin hora»
-    /// for an open task of the day without one; the composition's note replaces the last part.
+    /// for an open task of today without one, the day it comes back elsewhere («vuelve el 20 nov»); the composition's note replaces the last part.
     func meta(_ item: TaskItem, context: TaskColumnContext, tab: TaskTab, project: TaskProject? = nil) -> [String] {
         // With a project: «Budgy · Notion Budgy · …»; without one, the origin and its list.
         var parts = project.map { [$0.name, TaskText.origin(item.origin)] } ?? [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty }
         guard !item.completed else { return parts }
-        let listed = TaskText.dayKey(tab == .tomorrow ? TaskText.shift(today, 1, calendar) : today, calendar)
+        let todayKey = TaskText.dayKey(today, calendar)
         var note: String?
         if let due = item.due {
-            if due.date < TaskText.dayKey(today, calendar) { note = TaskText.overdue(due.date, today: today, calendar: calendar) }
-            else if due.date == listed, tab != .inbox { if let time = due.time { parts.append(TaskText.clock(time)) } else { note = "sin hora" } }
+            if due.date < todayKey { note = TaskText.overdue(due.date, today: today, calendar: calendar) }
+            else if due.date == listedDay(item, tab: tab) {
+                if let time = due.time { parts.append(TaskText.clock(time)) } else if due.date == todayKey { note = "sin hora" }
+            } else if due.date == todayKey {
+                parts.append(due.time.map { "hoy " + TaskText.clock($0) } ?? "hoy")
+            } else {
+                note = "vuelve " + TaskText.returning(due.date, today: today, calendar: calendar) + (due.time.map { " a las " + TaskText.clock($0) } ?? "")
+            }
         }
         if let given = context.notes[item.id] { note = given }
         if let note { parts.append(note) }
@@ -128,6 +150,15 @@ enum TaskText {
         if days == 1 { return "de ayer" }
         if days < 7 { return "del " + weekdays[calendar.component(.weekday, from: date) - 1] }
         return "del " + day(key, today: today, calendar: calendar)
+    }
+    /// When a later task comes back: «mañana», «el jueves» (within the coming week), «el 20 nov».
+    static func returning(_ key: String, today: Date, calendar: Calendar) -> String {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return "el " + key }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: today), to: date).day ?? 0
+        if days == 1 { return "mañana" }
+        if (2..<7).contains(days) { return "el " + weekdays[calendar.component(.weekday, from: date) - 1] }
+        return "el " + day(key, today: today, calendar: calendar)
     }
     /// Words of `text` in lines no wider than `width` (a word longer than a line is cut with «…»).
     @MainActor static func wrap(_ text: String, width: CGFloat, font: NSFont) -> [String] {
@@ -175,6 +206,19 @@ enum TaskText {
         let day = due.date == omitDay ? nil : self.day(due.date, today: today, calendar: calendar)
         let text = [day, due.time].compactMap { $0 }.joined(separator: " ")
         return text.isEmpty ? nil : text
+    }
+
+    /// The card's day: «Hoy», «Mañana», «Ayer», «Viernes 21 nov» or «Sin fecha».
+    static func longDay(_ due: TaskDue?, today: Date, calendar: Calendar) -> String {
+        guard let due else { return "Sin fecha" }
+        let short = day(due.date, today: today, calendar: calendar)
+        let parts = due.date.split(separator: "-").compactMap { Int($0) }
+        guard !["hoy", "mañana", "ayer"].contains(short), parts.count == 3,
+              let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else {
+            return short.prefix(1).uppercased() + short.dropFirst()
+        }
+        let weekday = weekdays[calendar.component(.weekday, from: date) - 1]
+        return weekday.prefix(1).uppercased() + weekday.dropFirst() + " " + short
     }
 
     static func priority(_ value: Int) -> String? { (1...3).contains(value) ? "P\(value)" : nil }

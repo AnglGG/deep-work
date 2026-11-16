@@ -29,6 +29,14 @@ public final class TaskSyncEngine {
 
     // MARK: Reading
 
+    /// The description of `item`: the synced one, or else its source's on-demand read (Notion page body). Touches no
+    /// store state, so it may run beside a sync; a failure reads as no description.
+    public func notes(for item: TaskItem) async -> String? {
+        if let notes = item.notes { return notes }
+        guard let source = source(for: item.origin) else { return nil }
+        return (try? await source.notes(item.origin, originID: item.originID)) ?? nil
+    }
+
     /// Incremental pull of every source, then reconciliation of uncertain creates and pending undos.
     public func refresh() async {
         for source in sources {

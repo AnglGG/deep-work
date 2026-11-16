@@ -34,6 +34,13 @@ private func syncChecks(_ checks: Checks, _ root: URL) async throws {
     await h.engine.confirm(units: [unit("Mover", [TaskWrite(.setDue(TaskDue(date: "2026-11-12")), taskID: first)])])
     await h.engine.refresh()
     try checks.check("Later due via Deep Work counts once, not again when synced", h.local("a").postponedCount == 2)
+    var described = h.local("a"); described.notes = "Capítulo 3"
+    let synced = await h.engine.notes(for: described), none = await h.engine.notes(for: h.local("a"))
+    try checks.check("A task's description is its synced one; a source without on-demand notes gives none", synced == "Capítulo 3" && none == nil)
+    var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(described)) as! [String: Any]
+    legacy["notes"] = nil
+    let decoded = try JSONDecoder().decode(TaskItem.self, from: JSONSerialization.data(withJSONObject: legacy))
+    try checks.check("A cached task written before descriptions existed still decodes, without one", decoded.notes == nil && decoded.title == "Leer")
 }
 
 private func retryChecks(_ checks: Checks, _ root: URL) async throws {

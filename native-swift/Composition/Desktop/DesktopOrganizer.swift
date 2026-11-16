@@ -420,13 +420,13 @@ struct OrganizerState: Codable, Equatable {
         let items = today ?? todayItems(now)
         let proposed = todayWithProposal(items, day: visibleRange(mode: .day, anchor: now))
         let free = proposed.map { OrganizerCapacity(items: $0, tasks: [], now: now, calendar: calendar, blockTasks: state.blockTasks).free } ?? capacity.free
-        context.capacities[.today] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil,
+        context.capacities[.now] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, withProposal: proposed != nil,
                                                   unplacedMinutes: capacity.unplaced)
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = workTasks.filter { catalog.project($0).map(projectFilter.contains) == true }
             let filtered = OrganizerCapacity(items: items, tasks: mine, now: now, calendar: calendar, blockTasks: state.blockTasks)
-            context.capacities[.today] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil,
+            context.capacities[.now] = TaskCapacity(committedMinutes: filtered.committed, freeMinutes: free, withProposal: proposed != nil,
                                                       scope: scope, unplacedMinutes: filtered.unplaced)
         }
         if let first = capacity.risk.first, !riskIgnored.contains(first.title) {
@@ -502,6 +502,11 @@ struct OrganizerState: Codable, Equatable {
             riskIgnored.formUnion(OrganizerCapacity(items: todayItems(now()), tasks: workTasks, now: now(), calendar: calendar, blockTasks: state.blockTasks).risk.map(\.title)); render()
         }
         column.onStart = { [weak self] id, minutes in self?.startTask(id, minutes: minutes) }
+        column.onOpen = { [weak self] id in self?.openTask(id) }
+        column.onLoadNotes = { [weak self] id in
+            guard let self, let item = tasks.item(id: id) else { return }
+            Task { @MainActor in self.screen.column.setNotes(await self.tasks.notes(item), for: id, version: item.version) }
+        }
         planner.onRangeChange = { [weak self] mode, anchor in
             guard let self else { return }
             self.mode = mode; self.anchor = anchor; render()

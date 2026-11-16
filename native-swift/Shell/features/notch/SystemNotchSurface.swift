@@ -12,6 +12,7 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
     var spaceRecoveryNeeded: (NSPanel) -> Bool = { $0.isVisible && !$0.isOnActiveSpace }
     private var tokens: [NSObjectProtocol] = []
     var spaceObserver: NSObjectProtocol?
+    var captureObservers: [NSObjectProtocol] = []
     private var updateCount = 0, presentCount = 0
     var spaceMismatchCount = 0, spaceEpoch = 0, recoveryAttempted = false
     private var lastUpdate: Date?
@@ -20,7 +21,8 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
     }, present: @escaping (NSPanel) -> Void = { $0.orderFrontRegardless() },
         makeWindow: @escaping () -> NSPanel = { NotchPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false) },
-        reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }, action: @escaping (ShellAction) -> Void) {
+        reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
+        watchesScreenCapture: Bool = true, action: @escaping (ShellAction) -> Void) {
         self.preferences = preferences; self.screen = screen; self.present = present; self.makeWindow = makeWindow; self.reduceMotion = reduceMotion
         let status = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: "")
         view = ShellNotchView(state: ShellNotchState(presentation: status), action: action)
@@ -31,6 +33,7 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
             })
         }
         observeSpaceChanges()
+        if watchesScreenCapture { observeScreenCapture() }
         attachNudge(nudge)
     }
     /// Replaces the nudge driver (tests inject a clock and frontmost app). Starts its coarse timer.
@@ -147,6 +150,7 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
     deinit {
         stop(); tokens.forEach { NotificationCenter.default.removeObserver($0) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
+        captureObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
     }
 }
 /// The notch's panel: it may become key, but only for the text field (`becomesKeyOnlyIfNeeded`), never activating the app.

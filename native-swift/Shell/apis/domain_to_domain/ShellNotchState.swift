@@ -25,6 +25,8 @@ public struct ShellNotchState {
     public var playing = false
     /// T3 threads whose agent finished after Ángel last opened them: «N sin abrir» beside the session's minutes.
     public var unopened = 0
+    /// macOS screen recording is active: its stop button can sit beside the notch, so the panel steps aside.
+    public var screenCapture = false
     public var presentation: ShellPresentation
     public init(notchWidth: Double = 0, notchHeight: Double = 32, presentation: ShellPresentation) {
         self.notchWidth = notchWidth; self.notchHeight = notchHeight; self.presentation = presentation
@@ -34,9 +36,9 @@ public struct ShellNotchState {
             || notice != nil && noticeOverSession && ["running", "paused"].contains(presentation.phase)
     }
     public var sessionActive: Bool { ["running", "paused"].contains(presentation.phase) }
-    public var shown: Bool { enabled && (presentation.phase != "ready" || nudging) }
+    public var shown: Bool { enabled && !screenCapture && (presentation.phase != "ready" || nudging) }
     /// No session, nothing to say, tabs on and a physical notch: an invisible black panel over the notch that opens on hover.
-    public var resting: Bool { enabled && tabsEnabled && notchWidth > 0 && presentation.phase == "ready" && !nudging }
+    public var resting: Bool { enabled && !screenCapture && tabsEnabled && notchWidth > 0 && presentation.phase == "ready" && !nudging }
     /// The panel is on screen, either showing something or resting over the notch.
     public var present: Bool { shown || resting }
     public var isOpen: Bool { present && expanded && !nudging && (sessionActive || resting) }

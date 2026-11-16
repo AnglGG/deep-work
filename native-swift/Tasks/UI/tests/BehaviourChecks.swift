@@ -6,39 +6,49 @@ func ids(_ section: TaskSection) -> [String] { section.items.map(\.id) }
 
 func groupingChecks(_ checks: Checks) throws {
     let items = dayItems()
-    let todayList = TaskListing(tab: .today, items: items, today: today, calendar: calendar)
-    try checks.check("Hoy: «Atrasadas · N», «Después», «Hecho · N»",
+    let todayList = TaskListing(tab: .now, items: items, today: today, calendar: calendar)
+    try checks.check("Ahora: «Atrasadas · N», «Después», «Hecho · N»",
                      todayList.sections.map(\.title) == ["Atrasadas · 2", "Después", "Hecho · 1"] && ids(todayList.sections[0]) == ["invoice", "practice"])
     try checks.check("Today orders open tasks by time, then by priority; done ones apart",
                      ids(todayList.sections[1]) == ["essay", "meeting", "roadmap", "gestor"] && ids(todayList.sections[2]) == ["mail"])
-    let working = TaskListing(tab: .today, items: items, today: today, calendar: calendar, context: TaskColumnContext(activeID: "meeting"))
-    try checks.check("The task in progress goes to «Ahora»", working.sections.map(\.title) == ["Atrasadas · 2", "Ahora", "Después", "Hecho · 1"]
+    let working = TaskListing(tab: .now, items: items, today: today, calendar: calendar, context: TaskColumnContext(activeID: "meeting"))
+    try checks.check("The task in progress goes to «En curso»", working.sections.map(\.title) == ["Atrasadas · 2", "En curso", "Después", "Hecho · 1"]
                      && ids(working.sections[1]) == ["meeting"] && ids(working.sections[2]) == ["essay", "roadmap", "gestor"])
-    let given = TaskListing(tab: .tomorrow, items: items, today: today, calendar: calendar,
-                            context: TaskColumnContext(sections: [.tomorrow: [TaskColumnSection(title: "Pasan de hoy", ids: ["gestor", "missing", "roadmap"]),
+    let given = TaskListing(tab: .later, items: items, today: today, calendar: calendar,
+                            context: TaskColumnContext(sections: [.later: [TaskColumnSection(title: "Pasan de hoy", ids: ["gestor", "missing", "roadmap"]),
                                                                               TaskColumnSection(title: "Vacía", ids: [])]]))
     try checks.check("AI screens give their own groups, in their order", given.sections.map(\.title) == ["Pasan de hoy"] && ids(given.sections[0]) == ["gestor", "roadmap"])
-    func meta(_ id: String, _ tab: TaskTab = .today, notes: [String: String] = [:]) -> [String] {
+    func meta(_ id: String, _ tab: TaskTab = .now, notes: [String: String] = [:]) -> [String] {
         todayList.meta(items.first { $0.id == id }!, context: TaskColumnContext(notes: notes), tab: tab)
     }
     try checks.check("Meta line: origin · project · time, or why it has none",
                      meta("essay") == ["Todoist", "Universidad", "9:30"] && meta("gestor") == ["Todoist", "Personal", "sin hora"]
                      && meta("invoice") == ["Todoist", "CutMax", "del viernes"] && meta("practice") == ["Notion", "Universidad", "de ayer"]
-                     && meta("mail") == ["Todoist", "CutMax"] && meta("gym", .tomorrow) == ["Todoist", "Personal", "8:00"] && meta("gift", .inbox) == ["Todoist", "Personal"]
+                     && meta("mail") == ["Todoist", "CutMax"] && meta("gym", .later) == ["Todoist", "Personal", "8:00"] && meta("gift", .inbox) == ["Todoist", "Personal"]
+                     && meta("later", .later) == ["Todoist", "vuelve el 20 nov"] && meta("gym", .all) == ["Todoist", "Personal", "vuelve mañana a las 8:00"]
+                     && meta("essay", .all) == ["Todoist", "Universidad", "hoy 9:30"] && meta("gestor", .all) == ["Todoist", "Personal", "hoy"]
                      && meta("roadmap", notes: ["roadmap": "vence hoy · sin hueco"]) == ["Notion Budgy", "Producto", "vence hoy · sin hueco"])
     try checks.check("Subtasks go inside their parent, not as rows of their own",
                      todayList.children["essay"]?.map(\.id) == ["outline", "sources", "draft"]
                      && !todayList.sections.flatMap(\.items).contains { $0.parentID != nil })
-    let tomorrow = TaskListing(tab: .tomorrow, items: items, today: today, calendar: calendar)
-    try checks.check("Mañana lists tomorrow only", tomorrow.sections.count == 1 && tomorrow.sections[0].title == nil && ids(tomorrow.sections[0]) == ["gym", "slides"])
+    let later = TaskListing(tab: .later, items: items, today: today, calendar: calendar)
+    try checks.check("Todavía no: «Mañana», «Más adelante», «Esperando a alguien», «Algún día»",
+                     later.sections.map(\.title) == ["Mañana", "Más adelante", "Esperando a alguien", "Algún día"]
+                     && later.sections.map(ids) == [["gym", "slides"], ["later"], ["quote"], ["rust"]])
     let inbox = TaskListing(tab: .inbox, items: items, today: today, calendar: calendar)
-    try checks.check("Bandeja: «Sin fecha», «Esperando a alguien», «Algún día»; done ones hidden",
-                     inbox.sections.map(\.title) == ["Sin fecha", "Esperando a alguien", "Algún día"]
-                     && inbox.sections.map(ids) == [["gift", "article"], ["quote"], ["rust"]])
-    let calm = TaskListing(tab: .today, items: items.filter { $0.due?.date != "2026-11-06" && $0.due?.date != "2026-11-08" }, today: today, calendar: calendar)
+    try checks.check("Bandeja: only what has no day and no bucket; done ones hidden",
+                     inbox.sections.map(\.title) == [nil] && inbox.sections.map(ids) == [["gift", "article"]])
+    let all = TaskListing(tab: .all, items: items, today: today, calendar: calendar)
+    try checks.check("Todo: every open task by state, later ones by day then the parked ones",
+                     all.sections.map(\.title) == ["Ahora · 6", "Bandeja · 2", "Todavía no · 5"]
+                     && all.sections.map(ids) == [["invoice", "practice", "essay", "meeting", "roadmap", "gestor"], ["gift", "article"],
+                                                  ["gym", "slides", "later", "quote", "rust"]])
+    let calm = TaskListing(tab: .now, items: items.filter { $0.due?.date != "2026-11-06" && $0.due?.date != "2026-11-08" }, today: today, calendar: calendar)
     try checks.check("Without overdue tasks there is no «Atrasadas»", calm.sections.map(\.title) == ["Después", "Hecho · 1"])
-    try checks.check("Tab counts are open tasks", TaskListing.openCount(.today, items: items, today: today, calendar: calendar) == 6
-                     && TaskListing.openCount(.inbox, items: items, today: today, calendar: calendar) == 4)
+    try checks.check("Tab counts are open tasks", TaskListing.openCount(.now, items: items, today: today, calendar: calendar) == 6
+                     && TaskListing.openCount(.inbox, items: items, today: today, calendar: calendar) == 2
+                     && TaskListing.openCount(.later, items: items, today: today, calendar: calendar) == 5
+                     && TaskListing.openCount(.all, items: items, today: today, calendar: calendar) == 13)
 }
 
 func textChecks(_ checks: Checks) throws {
@@ -75,7 +85,7 @@ func textChecks(_ checks: Checks) throws {
                      && exact.right == "1 h libre" && exact.excess == 0 && abs(exact.ratio - 0.846) < 0.001
                      && TaskText.load(TaskCapacity(committedMinutes: 120, freeMinutes: 0, withProposal: true, unplacedMinutes: 45)).right == "45 min de más · con la propuesta")
     let overColumn = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 600), today: today, calendar: calendar)
-    overColumn.update(items: [], today: today, context: TaskColumnContext(capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+    overColumn.update(items: [], today: today, context: TaskColumnContext(capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
     try checks.check("VoiceOver reads the day's excess", overColumn.accessibilityChildren()?.contains {
         ($0 as? NSAccessibilityElement)?.accessibilityLabel() == "5 h 30 planificadas, 1 h 20 de más" } == true)
     try checks.check("Overdue notes", TaskText.overdue("2026-11-05", today: today, calendar: calendar) == "del jueves"
@@ -158,7 +168,7 @@ func interactionChecks(_ checks: Checks) throws {
     var replans = 0, ignored = 0
     column.onAlertAction = { replans += 1 }; column.onAlertIgnore = { ignored += 1 }
     column.update(items: dayItems(), today: today, states: dayStates,
-                  context: TaskColumnContext(alert: alert, capacities: [.today: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                  context: TaskColumnContext(alert: alert, capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
     let window = host(column, dark: false)
     let essay = column.rows["essay"]!
     column.alertAction.performClick(nil); column.alertIgnore.performClick(nil)
@@ -247,6 +257,47 @@ func interactionChecks(_ checks: Checks) throws {
     recorder.edits.removeAll()
     column.update(items: dayItems(), today: today, states: [:], context: column.context)
 
+    // The editor never traps: buttons under the fields, and a click outside saves.
+    func settle() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+    let other = column.rows.values.first { $0 !== essay && !$0.item.completed }!
+    essay.beginEditing()
+    try checks.check("The editor shows «Guardar», «Cancelar» and the bin", essay.editor.map { e in
+        e.buttons.allSatisfy { !$0.isHidden && $0.superview === essay && essay.bounds.contains($0.frame) }
+        && !e.save.frame.intersects(e.duration.frame) && !e.delete.frame.intersects(e.cancel.frame) } == true)
+    type(essay.editor!.title, "Otro título"); essay.editor!.cancel.performClick(nil)
+    try checks.check("«Cancelar» closes the editor without changes", essay.editor == nil && recorder.edits.isEmpty)
+    essay.beginEditing(); type(essay.editor!.title, "Ensayo por botón"); essay.editor!.save.performClick(nil)
+    try checks.check("«Guardar» saves like Intro", essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].1 == [.setTitle("Ensayo por botón")])
+    recorder.edits.removeAll()
+    essay.beginEditing(); type(essay.editor!.title, "Ensayo al salir")
+    window.makeFirstResponder(essay.editor!.due); settle()
+    try checks.check("Moving between the editor's own fields keeps it open", essay.editor != nil && recorder.edits.isEmpty)
+    window.makeFirstResponder(other); settle()
+    try checks.check("Clicking another task saves the editor and leaves focus there",
+                     essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].1 == [.setTitle("Ensayo al salir")] && window.firstResponder === other)
+    recorder.edits.removeAll()
+    essay.beginEditing(); type(essay.editor!.due, "32/13"); window.makeFirstResponder(other); settle()
+    try checks.check("A wrong value on leaving shows the error, keeps the editor and does not pull focus back",
+                     essay.editor?.error?.hasPrefix("Fecha no válida") == true && recorder.edits.isEmpty && window.firstResponder === other
+                     && essay.frame.height == essay.preferredHeight && essay.editor!.save.frame.minY > 66)
+    essay.editor!.cancel.performClick(nil)
+    essay.beginEditing()
+    if let e = essay.editor {
+        try checks.check("⇥ reaches «Guardar», «Cancelar» and the bin, then the title again",
+                         e.duration.nextKeyView === e.save && e.save.nextKeyView === e.cancel && e.cancel.nextKeyView === e.delete
+                         && e.delete.nextKeyView === e.title)
+        window.makeFirstResponder(e.delete); settle(); key(essay, 53, "\u{1b}")
+        try checks.check("Esc on an editor button cancels it and leaves focus on the row", essay.editor == nil && recorder.edits.isEmpty
+                         && window.firstResponder === essay)
+        essay.beginEditing(); window.makeFirstResponder(essay.editor!.cancel); essay.editor!.cancel.performClick(nil)
+        try checks.check("«Cancelar» reached with ⇥ hands focus back to the row", essay.editor == nil && window.firstResponder === essay)
+    }
+    essay.beginEditing(); essay.editor!.delete.performClick(nil)
+    try checks.check("The editor's bin deletes the task", essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].0 == "essay"
+                     && recorder.edits[0].1 == [.delete])
+    recorder.edits.removeAll()
+    column.update(items: dayItems(), today: today, states: [:], context: column.context)
+
     window.makeFirstResponder(essay); key(essay, 49, " ")
     key(essay, 125, "")
     try checks.check("Space completes the focused row; arrows move between rows",
@@ -261,13 +312,23 @@ func interactionChecks(_ checks: Checks) throws {
     // Tabs
     column.tabButtons[.inbox]!.performClick(nil); column.select(.inbox)
     try checks.check("Selecting a tab reports it once and shows its rows", recorder.tabs == [.inbox] && column.tab == .inbox
-                     && Set(column.rows.keys) == ["gift", "article", "quote", "rust"])
-    try checks.check("Bandeja counts what is unsorted and what waits", column.load?.left == "2 sin ordenar" && column.load?.right == "2 en espera o Algún día"
+                     && Set(column.rows.keys) == ["gift", "article"])
+    try checks.check("Bandeja counts what is unsorted and what is not yet", column.load?.left == "2 sin ordenar" && column.load?.right == "5 en Todavía no"
                      && column.scroll.frame.minY == 16 + 29 + 12 + 24 + 12 && column.alertAction.isHidden)
-    column.select(.today)
-    try checks.check("The notice sits under the load on Hoy", column.scroll.frame.minY > 16 + 29 + 12 + 24 + 12 + 60 && column.load?.right == "1 h libre")
-    try checks.check("Only the Bandeja names its count", column.tabButtons[.today]!.title == "Hoy" && column.tabButtons[.inbox]!.title == "Bandeja · 4"
-                     && column.tabButtons[.today]!.accessibilityLabel() == "Hoy, 6 tareas" && column.tabButtons[.tomorrow]!.accessibilityValue() as? Int == 0)
+    column.select(.later)
+    try checks.check("Todavía no counts what has a day and what is parked", column.load?.left == "3 con día"
+                     && column.load?.right == "2 en espera o Algún día" && Set(column.rows.keys) == ["gym", "slides", "later", "quote", "rust"])
+    column.select(.all)
+    try checks.check("Todo lists every open task without a load line", column.load == nil && column.rows.count == 13)
+    column.select(.now)
+    try checks.check("The notice sits under the load on Ahora", column.scroll.frame.minY > 16 + 29 + 12 + 24 + 12 + 60 && column.load?.right == "1 h libre")
+    try checks.check("Only the Bandeja names its count", column.tabButtons[.now]!.title == "Ahora" && column.tabButtons[.inbox]!.title == "Bandeja · 2"
+                     && column.tabButtons[.later]!.title == "Todavía no" && column.tabButtons[.all]!.title == "Todo"
+                     && column.tabButtons[.now]!.accessibilityLabel() == "Ahora, 6 tareas" && column.tabButtons[.later]!.accessibilityValue() as? Int == 0)
+    let tabFrames = TaskTab.allCases.map { column.tabButtons[$0]!.frame }
+    try checks.check("The four tabs fit the tray side by side, each wide enough for its title",
+                     zip(tabFrames, tabFrames.dropFirst()).allSatisfy { $0.maxX <= $1.minX } && tabFrames.last!.maxX <= column.bounds.width - 1 - TaskColumnView.padding
+                     && TaskTab.allCases.allSatisfy { column.tabButtons[$0]!.frame.width >= column.style.width(column.tabButtons[$0]!.title, column.style.font(12, .semibold)) + 8 })
     column.emptyHint = "Conecta Todoist o Notion para ver tus tareas"
     try checks.check("Nothing connected: the hint instead of rows", column.rows.isEmpty && column.document.empty == "Conecta Todoist o Notion para ver tus tareas")
     try checks.check("Nothing connected without a settings action: no button", column.emptyAction.isHidden)
@@ -284,10 +345,10 @@ func interactionChecks(_ checks: Checks) throws {
     let inboxOnly = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 600), today: today, calendar: calendar)
     inboxOnly.captureHint = "⌥Espacio para apuntar"
     inboxOnly.update(items: dayItems().filter { $0.due == nil }, today: today)
-    inboxOnly.select(.today); inboxOnly.layoutSubtreeIfNeeded()
+    inboxOnly.select(.now); inboxOnly.layoutSubtreeIfNeeded()
     let waiting = inboxOnly.openCount(.inbox)
-    try checks.check("An empty Hoy says how to add a task and offers the Bandeja's tasks",
-                     inboxOnly.openCount(.today) == 0 && waiting > 0 && inboxOnly.document.empty == "Nada para hoy"
+    try checks.check("An empty Ahora says how to add a task and offers the Bandeja's tasks",
+                     inboxOnly.openCount(.now) == 0 && waiting > 0 && inboxOnly.document.empty == "Nada para ahora"
                      && inboxOnly.document.emptyDetail == "⌥Espacio para apuntar"
                      && !inboxOnly.emptyAction.isHidden && inboxOnly.emptyAction.title == "Ver la bandeja · \(waiting)"
                      && inboxOnly.emptyAction.frame.minY >= inboxOnly.document.detailRect(width: 320).maxY)
@@ -311,7 +372,7 @@ func interactionChecks(_ checks: Checks) throws {
 
 func accessibilityChecks(_ checks: Checks) throws {
     let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 360, height: 900), today: today, calendar: calendar)
-    column.update(items: dayItems(), today: today, states: dayStates, context: TaskColumnContext(capacities: [.today: TaskCapacity(committedMinutes: 270, freeMinutes: 360)]))
+    column.update(items: dayItems(), today: today, states: dayStates, context: TaskColumnContext(capacities: [.now: TaskCapacity(committedMinutes: 270, freeMinutes: 360)]))
     let window = host(column, dark: false)
     hover(column.rows["meeting"]!, true)
     column.layoutSubtreeIfNeeded()

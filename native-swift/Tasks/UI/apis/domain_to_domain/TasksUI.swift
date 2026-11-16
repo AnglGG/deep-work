@@ -5,13 +5,16 @@ public enum TasksUI {
     public static let dragType = NSPasteboard.PasteboardType("local.angel.deepwork.task-id")
 }
 
+/// The column's tabs go by state, not by day: what is for now, what is still unsorted, what is not yet (a later day,
+/// waiting for someone or Algún día) and everything open.
 public enum TaskTab: String, CaseIterable {
-    case today, tomorrow, inbox
+    case now, inbox, later, all
     public var title: String {
         switch self {
-        case .today: "Hoy"
-        case .tomorrow: "Mañana"
+        case .now: "Ahora"
         case .inbox: "Bandeja"
+        case .later: "Todavía no"
+        case .all: "Todo"
         }
     }
 }

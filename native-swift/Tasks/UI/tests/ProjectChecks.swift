@@ -22,7 +22,7 @@ func projectChecks(_ checks: Checks) throws {
     let window = host(column)
     column.update(items: dayItems(), today: today, states: dayStates)
     try checks.check("Without a project list the column keeps its v1 header and the origin's dot", column.filterButton.isHidden
-        && column.tabButtons[.today]!.frame.minY == TaskColumnView.padding + 2 && column.rows["essay"]?.project == nil)
+        && column.tabButtons[.now]!.frame.minY == TaskColumnView.padding + 2 && column.rows["essay"]?.project == nil)
     var filters: [Set<String>] = [], grouped: [Bool] = [], edits = 0
     column.onFilterProjects = { filters.append($0) }; column.onGroupByProject = { grouped.append($0) }; column.onEditProjects = { edits += 1 }
     column.projects = TaskProjects(list: list, of: of)
@@ -30,7 +30,7 @@ func projectChecks(_ checks: Checks) throws {
     let total = column.listing.sections.flatMap(\.items).count
     try checks.check("With projects: the 32 px filter at 12, tabs after a 12 px gap, «N tareas» of the tab",
         !column.filterButton.isHidden && column.filterButton.frame == NSRect(x: 8, y: 12, width: 303, height: 32)
-        && column.tabButtons[.today]!.frame.minY == 12 + 32 + 12 + 2 && column.filterButton.count == total && column.filterButton.countText == "\(total) tareas")
+        && column.tabButtons[.now]!.frame.minY == 12 + 32 + 12 + 2 && column.filterButton.count == total && column.filterButton.countText == "\(total) tareas")
     let essay = column.rows["essay"]!
     try checks.check("A row's meta starts with its project, then the origin («Universidad · Todoist · 9:30»), logo indent 20",
         essay.meta == ["Universidad", "Todoist", "9:30"] && essay.project?.name == "Universidad" && essay.metaIndent == 20)
@@ -51,12 +51,12 @@ func projectChecks(_ checks: Checks) throws {
     column.choose(.project("Budgy"), adding: true)
     try checks.check("⌘-click again removes Budgy", filters.last == ["Universidad"] && column.projectMenu?.projects.filter == ["Universidad"])
     column.closeMenu()
-    column.select(.tomorrow)
-    try checks.check("The filter applies to Mañana too", column.listing.sections.flatMap(\.items).map(\.id) == ["slides"])
+    column.select(.later)
+    try checks.check("The filter applies to Todavía no too", column.listing.sections.flatMap(\.items).map(\.id) == ["slides"])
     column.select(.inbox)
     try checks.check("…and to the Bandeja (count and rows)", column.listing.sections.flatMap(\.items).isEmpty
         && column.tabButtons[.inbox]!.title == "Bandeja")
-    column.select(.today)
+    column.select(.now)
     column.showAll.handler()
     try checks.check("«Ver todos» shows every project again", filters.last == [] && column.projects.filter.isEmpty && column.showAll.isHidden
         && column.document.hiddenNote == nil)

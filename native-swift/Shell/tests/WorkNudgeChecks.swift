@@ -94,7 +94,7 @@ func workNudgeChecks(_ root: URL, _ checks: Checks) throws {
     var now = start, front: String? = t3, presented = 0
     let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let surface = SystemNotchSurface(preferences: NudgePreferencesFixture(), present: { _ in presented += 1 },
-        makeWindow: { panel }, reduceMotion: { true }) { _ in }
+        makeWindow: { panel }, reduceMotion: { true }, watchesScreenCapture: false) { _ in }
     defer { surface.stop() }
     let monitor = WorkNudgeMonitor(now: { now }, frontmost: { front })
     surface.attachNudge(monitor); monitor.stop()

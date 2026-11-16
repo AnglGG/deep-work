@@ -42,6 +42,9 @@ import TasksUI
     nonisolated private static func load(_ engine: TaskSyncEngine) async -> String? {
         do { try engine.store.load(); return nil } catch { return String(describing: error) }
     }
+    /// The description of a task, read beside the queue (Notion page body on demand); it changes no state.
+    func notes(_ item: TaskItem) async -> String? { await Self.notes(engine, item) }
+    nonisolated private static func notes(_ engine: TaskSyncEngine, _ item: TaskItem) async -> String? { await engine.notes(for: item) }
     nonisolated private static func perform<T>(_ engine: TaskSyncEngine, _ work: (TaskSyncEngine) async -> T) async -> T { await work(engine) }
 
     private func publish() {

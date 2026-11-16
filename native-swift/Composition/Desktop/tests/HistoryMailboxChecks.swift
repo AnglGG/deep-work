@@ -19,7 +19,7 @@ private final class MailboxNotchPreferences: ShellNotchPreferences { var notchEn
     try check("Warm composed header includes the finished deep minute", desktop.shell.presentation.today == "Hoy 1 min profundo · 1 min total")
     let path = root.appendingPathComponent("control")
     let mailbox = LocalHistoryMailbox(directory: path, runtime: runtime)
-    let notch = SystemNotchSurface(preferences: MailboxNotchPreferences(), present: { _ in }, action: { _ in })
+    let notch = SystemNotchSurface(preferences: MailboxNotchPreferences(), present: { _ in }, watchesScreenCapture: false, action: { _ in })
     notch.update(ShellPresentation(phase: "running", clock: "10:00", objective: "", worked: "", mode: "timer", today: ""))
     mailbox.notchDiagnostics = { notch.diagnostics }
     try mailbox.start(); defer { mailbox.stop() }
