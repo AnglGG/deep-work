@@ -134,6 +134,24 @@ func t3AgentChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try check("Agent waits: a 2 h pause is not a silence", OrganizerAgents.silences([answered]).isEmpty
               && OrganizerAgents.silences([{ var t = night; t.mine = [at("2026-11-10T01:00:00Z"), at("2026-11-10T03:00:00Z")]; return t }()]).isEmpty)
 
+    // No sqlite3 while T3 wrote nothing and the last read covers the range.
+    let stamp = reader.stamp()
+    try check("T3 stamp: same while nothing writes", stamp != nil && reader.stamp() == stamp)
+    let write = Process()
+    write.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+    write.arguments = [database.path, "INSERT INTO orchestration_v2_projection_messages VALUES ('m9', 'done', 'user', '2026-11-10T11:00:00.000Z', '{}');"]
+    try write.run(); write.waitUntilExit()
+    try check("T3 stamp: changes when T3 writes", reader.stamp() != stamp)
+    let last = OrganizerAgents.Read(stamp: "s", start: at("2026-11-09T12:00:00Z"), end: at("2026-11-11T00:00:00Z"))
+    try check("Agents read: skipped when the stamp is the same and the range is inside the last one",
+              OrganizerAgents.unchanged(last, stamp: "s", start: at("2026-11-09T12:01:00Z"), end: at("2026-11-11T00:00:00Z")))
+    try check("Agents read: read again after a write, for a wider range, or without a stamp or a last read",
+              !OrganizerAgents.unchanged(last, stamp: "t", start: at("2026-11-09T12:01:00Z"), end: at("2026-11-11T00:00:00Z"))
+              && !OrganizerAgents.unchanged(last, stamp: "s", start: at("2026-11-01T00:00:00Z"), end: at("2026-11-11T00:00:00Z"))
+              && !OrganizerAgents.unchanged(last, stamp: "s", start: at("2026-11-10T00:00:00Z"), end: at("2026-11-12T00:00:00Z"))
+              && !OrganizerAgents.unchanged(last, stamp: nil, start: last.start, end: last.end)
+              && !OrganizerAgents.unchanged(nil, stamp: "s", start: last.start, end: last.end))
+
     // Projects by fixed rules: title, folder, then the T3 project before « · ».
     let names = ["Budgy", "CutMax", "Deep Work", "Servidor HP"]
     func project(_ title: String, _ root: String) -> String? { T3ProjectRules.resolve(title, root: root, projects: read.projects, names: names) }

@@ -88,6 +88,15 @@ enum OrganizerAgents {
         return (last.status == "failed" ? .failed : .finished, end)
     }
 
+    /// The last read: T3's stamp before it and the range it covered.
+    struct Read: Equatable { var stamp: String; var start: Date; var end: Date }
+    /// T3 wrote nothing since the last read and it covered this range: the same turns, visits and messages, so no
+    /// sqlite3. States that only age (24 h, 12 h) are worked out from `now` on what was read.
+    static func unchanged(_ last: Read?, stamp: String?, start: Date, end: Date) -> Bool {
+        guard let last, let stamp else { return false }
+        return stamp == last.stamp && start >= last.start && end <= last.end
+    }
+
     static func minutes(_ spans: [DateInterval], in range: DateInterval) -> Int {
         Int((spans.reduce(0) { total, span in total + (span.intersection(with: range)?.duration ?? 0) } / 60).rounded())
     }
@@ -107,8 +116,14 @@ extension DesktopOrganizer {
         var start = min(range.start, now.addingTimeInterval(-OrganizerAgents.unopenedWindow))
         if mode == .week, let month = calendar.dateInterval(of: .month, for: anchor) { start = min(start, month.start) }
         let end = max(range.end, now.addingTimeInterval(60))
+        // Taken before reading: a write during the read changes it, and the next minute reads again.
+        let stamp = services.agentsStamp?()
+        if OrganizerAgents.unchanged(agentsRead, stamp: stamp, start: start, end: end) { return }
         // A failed read (T3 missing or busy) keeps the last one: the next minute tries again.
-        if case let .success(value) = await Task.detached(priority: .utility, operation: { read(start, end) }).value { agents = value }
+        if case let .success(value) = await Task.detached(priority: .utility, operation: { read(start, end) }).value {
+            agents = value
+            agentsRead = stamp.map { OrganizerAgents.Read(stamp: $0, start: start, end: end) }
+        }
     }
 
     func agentRows(now: Date) -> [TaskAgentRow] {

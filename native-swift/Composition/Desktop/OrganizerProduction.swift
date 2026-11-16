@@ -42,6 +42,7 @@ import DeepWorkMCP
             }))
         let agents = T3AgentReader(T3WorkReader(database: home.appendingPathComponent(".t3/userdata/statev2.sqlite")))
         services.agents = { agents.read(from: $0, to: $1) }
+        services.agentsStamp = { agents.stamp() }
         let environment = home.appendingPathComponent(".t3/userdata/environment-id")
         services.agentLink = { id in T3AgentReader.link(thread: id, environment: environment) }
         let file = home.appendingPathComponent(OrganizerConfiguration.path)

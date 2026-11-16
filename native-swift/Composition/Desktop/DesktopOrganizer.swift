@@ -86,6 +86,8 @@ struct OrganizerState: Codable, Equatable {
     private(set) var reading = OrganizerReading()
     /// Last T3 read (agents and their projects); refreshed with the tasks and every minute.
     var agents = T3Agents()
+    /// T3's stamp and the range of the last successful read.
+    var agentsRead: OrganizerAgents.Read?
     private var agentTimer: Timer?
     /// The Google pill of the bar («Reconectar Google», «Abriendo Google…»), when Google needs Ángel.
     var googleNotice: OrganizerNotice?

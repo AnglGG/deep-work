@@ -46,6 +46,19 @@ struct T3AgentReader: Sendable {
         base.rows(Self.query(from: start, to: end)).map(Self.parse)
     }
 
+    /// What changes whenever T3 writes: modification time and size of the database and of its WAL (two `stat`, no
+    /// sqlite3). nil without a readable database.
+    func stamp() -> String? {
+        let files = FileManager.default, path = base.database.path
+        guard files.isReadableFile(atPath: path) else { return nil }
+        func part(_ path: String) -> String {
+            let attributes = try? files.attributesOfItem(atPath: path)
+            let modified = (attributes?[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+            return "\(modified)/\((attributes?[.size] as? NSNumber)?.int64Value ?? -1)"
+        }
+        return part(path) + "|" + part(path + "-wal")
+    }
+
     /// How far before the range turns and messages are read, so waits crossing its start are rebuilt.
     static let lookback: TimeInterval = 72 * 3600
 
@@ -79,21 +92,22 @@ struct T3AgentReader: Sendable {
         FROM projection_projects WHERE deleted_at IS NULL
         UNION ALL
         SELECT 'thread', thread_id, title, root, project, archived_at,
-               json_extract(payload_json, '$.lastVisitedAt'), json_extract(payload_json, '$.settledAt'),
-               json_extract(payload_json, '$.snoozedUntil'), NULL, NULL, NULL, owned
+               unixepoch(json_extract(payload_json, '$.lastVisitedAt'), 'subsec'), unixepoch(json_extract(payload_json, '$.settledAt'), 'subsec'),
+               unixepoch(json_extract(payload_json, '$.snoozedUntil'), 'subsec'), NULL, NULL, NULL, owned
         FROM live
         UNION ALL
-        SELECT 'turn', thread, NULL, NULL, NULL, NULL, NULL, NULL, NULL, status, s, e, NULL
+        SELECT 'turn', thread, NULL, NULL, NULL, NULL, NULL, NULL, NULL, status, unixepoch(s, 'subsec'), unixepoch(e, 'subsec'), NULL
         FROM turns WHERE thread IN (SELECT thread_id FROM live)
         UNION ALL
-        SELECT 'user', thread_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, created_at, NULL, NULL
+        SELECT 'user', thread_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, unixepoch(created_at, 'subsec'), NULL, NULL
         FROM mine WHERE thread_id IN (SELECT thread_id FROM live);
         """
     }
 
     static func parse(_ rows: [[String: Any]]) -> T3Agents {
         var result = T3Agents(), order: [String] = [], threads: [String: T3AgentThread] = [:]
-        func date(_ key: String, _ row: [String: Any]) -> Date? { (row[key] as? String).flatMap(OriginTime.instant) }
+        // sqlite3 gives the dates as seconds (`unixepoch`): no text to parse, the largest cost of each read.
+        func date(_ key: String, _ row: [String: Any]) -> Date? { (row[key] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue) } }
         for row in rows where row["kind"] as? String == "project" {
             if let title = row["title"] as? String { result.projects[title] = row["root"] as? String ?? "" }
         }

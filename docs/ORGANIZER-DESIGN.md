@@ -89,7 +89,7 @@ sin escribir en T3.
   abrir» con fondo de aviso y «Abrir en T3». Se excluyen subagentes, hilos borrados y archivados.
 - **Notch:** solo añade «N sin abrir» durante una sesión; ni hilos ni subtareas.
 - **Abrir en T3:** enlace propio de T3 `t3code://threads/<entorno>/<hilo>` (entorno de
-  `~/.t3/userdata/environment-id`). La lectura se repite cada minuto, fuera del hilo principal (~2,5 s).
+  `~/.t3/userdata/environment-id`). La lectura se repite cada minuto, fuera del hilo principal, solo si T3 escribió desde la anterior (fecha y tamaño de `statev2.sqlite` y su WAL) o cambia el periodo; las fechas llegan de sqlite3 en segundos (`unixepoch`), sin interpretar texto.
 - **Calendario Día:** sin carril de agentes. Decisión de Ángel del 16/11/2026: con
   muchos hilos a la vez (23 en una madrugada) eran columnas sin nombre que no se
   entendían; las horas de agentes y las esperas quedan en el Repaso. «Planificar mi día» no planifica agentes.

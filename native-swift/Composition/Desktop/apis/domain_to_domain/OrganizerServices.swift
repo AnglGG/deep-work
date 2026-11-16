@@ -49,6 +49,8 @@ public struct OrganizerServices {
     /// T3's agent turns, visits and Ángel's messages in a range (read-only `statev2.sqlite` in production); nil: no
     /// T3, so «En marcha» shows no agents and the review no agent figures.
     var agents: (@Sendable (Date, Date) -> Result<T3Agents, T3WorkReader.Failure>)?
+    /// Changes whenever T3 writes (`T3AgentReader.stamp`); nil: read every time.
+    var agentsStamp: (@Sendable () -> String?)?
     /// T3's own link to a thread («t3code://threads/<entorno>/<hilo>»); nil when it cannot be built.
     var agentLink: (String) -> URL? = { _ in nil }
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
