@@ -476,14 +476,14 @@ final class PlannerDayHeader: NSView {
     }
 }
 
-/// «Borde = lo previsto · relleno = lo que hiciste» and the five swatches, under the grid.
+/// «Borde = lo previsto · relleno = lo que hiciste» and the six swatches (distraction as the red bar a task row shows), under the grid.
 final class PlannerLegend: NSView {
     let palette = PlannerPalette()
     static let font = NSFont.systemFont(ofSize: 11)
     static let intro = "Borde = lo previsto · relleno = lo que hiciste"
-    enum Swatch: CaseIterable { case deep, shallow, routine, event, iPhone }
+    enum Swatch: CaseIterable { case deep, shallow, distraction, routine, event, iPhone }
     static func name(_ swatch: Swatch) -> String {
-        switch swatch { case .deep: "Profundo"; case .shallow: "Superficial"; case .routine: "Rutina hecha"; case .event: "Evento"; case .iPhone: "iPhone" }
+        switch swatch { case .deep: "Profundo"; case .shallow: "Superficial"; case .distraction: "Distracción"; case .routine: "Rutina hecha"; case .event: "Evento"; case .iPhone: "iPhone" }
     }
     override var isFlipped: Bool { true }
     override init(frame: NSRect) {
@@ -538,10 +538,11 @@ final class PlannerLegend: NSView {
         case .deep: palette.fill(.deep).setFill(); shape.fill()
         case .shallow: palette.fill(.shallow).setFill(); shape.fill()
         case .routine: palette.routineDone.setFill(); shape.fill()
+        case .distraction: palette.distraction.setFill(); NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.midY - 1.5, width: rect.width, height: 3), radius: 1.5).fill(); return
         case .event: break
         case .iPhone: PlannerOverlay.hatch(rect, color: palette.hatchSwatch, period: 4, radius: radius)
         }
-        let stroke: NSColor = switch swatch { case .deep: palette.outline(.deep); case .shallow: palette.outline(.shallow); case .routine, .event: palette.event; case .iPhone: palette.hatchBorder }
+        let stroke: NSColor = switch swatch { case .deep: palette.outline(.deep); case .shallow: palette.outline(.shallow); case .routine, .event: palette.event; case .iPhone: palette.hatchBorder; case .distraction: palette.distraction }
         let border = NSBezierPath(continuousRect: rect.insetBy(dx: 0.5, dy: 0.5), radius: radius - 0.5)
         border.lineWidth = 1; stroke.setStroke(); border.stroke()
     }

@@ -4,6 +4,7 @@ import NativeApp
 import CalendarDomain
 import TasksDomain
 import ActivityDomain
+import MotionSystem
 @testable import PlannerUI
 @testable import AppShell
 
@@ -57,6 +58,20 @@ import ActivityDomain
     guard let block = fixture.service.events.first(where: { $0.title == "Bloque de foco" })?.eventID else { try check("\(name): the block is created", false); return }
     try frame("bloque-vacio")
     try check("\(name): a block without tasks stays clean (no bands)", item(block)?.parts.isEmpty == true && grid.itemViews[block]?.bandLayout == nil)
+    // The «Bloque creado… Deshacer» toast is an elevated surface, never text over the legend: its ground differs from
+    // the panel's, with an edge and a shadow, in both themes.
+    let toast = shell.view.toast
+    toast.updateLayer()
+    let appearance = shell.view.effectiveAppearance
+    let panel = MotionSystem.Theme.cgColor(MotionSystem.Theme.surface, for: appearance)
+    let ground = toast.layer?.backgroundColor ?? panel
+    try check("\(name): the undo toast is shown with its notice (\(shell.view.notice.stringValue))",
+        !toast.isHidden && shell.view.notice.stringValue.hasPrefix("Bloque creado"))
+    let toPanel = contrastRatio(ground, panel), toAside = contrastRatio(ground, MotionSystem.Theme.cgColor(MotionSystem.Theme.aside, for: appearance))
+    try check("\(name): the toast ground differs from the panel and the legend (\(String(format: "%.2f / %.2f", toPanel, toAside)))",
+        toPanel >= 1.2 && toAside >= 1.15)
+    try check("\(name): the toast has an edge and a shadow (border \(toast.layer?.borderWidth ?? 0), shadow \(toast.layer?.shadowOpacity ?? 0) · \(toast.layer?.shadowColor?.alpha ?? 0))",
+        (toast.layer?.borderWidth ?? 0) >= 1 && (toast.layer?.shadowOpacity ?? 0) > 0 && (toast.layer?.shadowColor?.alpha ?? 0) > 0.1)
 
     // 2–3. Tasks dragged from the column onto the block, through the grid's drop.
     let practice = fixture.taskID("t1"), call = fixture.taskID("t3")
@@ -99,11 +114,15 @@ import ActivityDomain
     try frame("empezado")
     try check("\(name): the active task's band is highlighted", item(block)?.active == true && item(block)?.parts.map(\.active) == [true, false])
 
-    // 5. A switch at 15:30 (dropping on the running block, no question) and Instagram 15:40–15:52 inside it.
+    // 5. A switch at 15:30 (dropping on the running block, no question), before and after, and Instagram 15:40–15:52 inside it.
     setClock(15, 30)
-    organizer.render()
+    try frame("cambio-antes")
+    try check("\(name): before the switch the first task is the active row", item(block)?.parts.map(\.active) == [true, false])
     _ = drop(call, on: block)
     try check("\(name): dropping a task on the running block switches focus without asking", planner.durationPrompt == nil && organizer.activeTask == call)
+    try frame("cambio-despues")
+    try check("\(name): after the switch the second row is the active one, the first keeps its time",
+        item(block)?.parts.map(\.active) == [false, true] && (item(block)?.parts.first?.realMinutes ?? 0) == 25)
     setClock(15, 55)
     readUsage()
     try frame("distraccion")
@@ -111,6 +130,16 @@ import ActivityDomain
     try check("\(name): real time per band, the distraction in the band of the task it fell in",
         parts.count == 2 && parts[0].realMinutes == 25 && parts[1].realMinutes == 25 && parts[0].distractionMinutes == 0
         && parts[1].distractionMinutes == 12 && parts[1].active)
+    // The block's summary is the sum of its rows: 25 + 25 min, of which 12 distracted.
+    let summary = item(block).flatMap { PlannerText.rowsSummary($0) }
+    try check("\(name): the block's summary sums its rows («En curso · 50 min de 2 h · 12 min distraído»)",
+        summary?.time == PlannerText.duration(parts.reduce(0) { $0 + $1.realMinutes }) + " de 2 h"
+        && summary?.distracted == PlannerText.duration(parts.reduce(0) { $0 + $1.distractionMinutes }) + " distraído"
+        && grid.itemViews[block]?.bandLayout?.subTop != nil)
+    let rows = grid.itemViews[block]!.bandLayout!.bands.bands.map(\.rect), inner = grid.itemViews[block]!.bounds
+    try check("\(name): the rows sit inside the running block, one height, no overlap",
+        rows.count == 2 && rows.allSatisfy { inner.contains($0) && $0.height == PlannerBands.row } && rows[0].maxY < rows[1].minY)
+    try check("\(name): the now line stops at the running block", grid.nowLine.map { $0.segments.allSatisfy { !$0.intersects(grid.itemViews[block]!.frame.insetBy(dx: PlannerGrid.nowInset, dy: 0)) } } == true)
 
     // 6. A short 30-min block, hovered: the compact control.
     organizer.createBlock(title: "Llamada", start: fixture.at(18), end: fixture.at(18, 30), taskID: nil)
@@ -133,7 +162,16 @@ import ActivityDomain
     try frame("movido")
     try check("\(name): a drag that begins on the control moves the block (one hour later) and does not start it",
         moved && organizer.openSession.map { organizer.sessionBlock($0) == block } == true)
-    try check("\(name): the storyboard frames exist", frames.count == 8 && frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    try check("\(name): the storyboard frames exist", frames.count == 10 && frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+}
+
+private func contrastRatio(_ a: CGColor, _ b: CGColor) -> Double {
+    func luminance(_ color: CGColor) -> Double {
+        let c = NSColor(cgColor: color)!.usingColorSpace(.sRGB)!
+        func channel(_ v: CGFloat) -> Double { let x = Double(v); return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+        return 0.2126 * channel(c.redComponent) + 0.7152 * channel(c.greenComponent) + 0.0722 * channel(c.blueComponent)
+    }
+    let x = luminance(a), y = luminance(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 }
 
 @MainActor private func event(_ type: NSEvent.EventType, _ view: NSView, _ point: NSPoint, clicks: Int = 1) -> NSEvent {

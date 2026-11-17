@@ -13,18 +13,37 @@ extension PlannerGrid: NSTextFieldDelegate {
         addSubview(draftField); addSubview(draftHint)
     }
     func draftRect(day: Int, _ start: Date, _ end: Date) -> NSRect {
-        if let block = draftBlock.flatMap({ id in placements.first { $0.item.id == id } }) { return blockDraftRect(block, start, end) }
+        if let view = draftBlock.flatMap({ itemViews[$0] }), let row = view.draftRow { return view.convert(row, to: self) }
         return geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)
     }
     func layoutDraft() {
+        syncBlockDrafts()
         guard let draft, let day = geometry.dayIndex(draft.start) else { draftField.isHidden = true; draftHint.isHidden = true; return }
-        let rect = draftRect(day: day, draft.start, draft.end)
-        draftField.isHidden = false; draftHint.isHidden = false
+        draftField.isHidden = false
         draftField.textColor = palette.foreground
+        // A task's draft is a row of its block: the field, its minutes and the hint all inside that row.
+        if let view = draftBlock.flatMap({ itemViews[$0] }), let parts = view.draftParts(hint: PlannerDraftHint.inlineWidth) {
+            draftField.frame = view.convert(parts.field, to: self)
+            draftHint.inline = true; draftHint.isHidden = parts.hint == nil
+            if let hint = parts.hint { draftHint.frame = view.convert(hint, to: self) }
+            draftHint.needsDisplay = true
+            return
+        }
+        let rect = draftRect(day: day, draft.start, draft.end)
+        draftHint.inline = false; draftHint.isHidden = false
         draftField.frame = NSRect(x: rect.minX + 7, y: rect.minY + 4, width: rect.width - 14, height: PlannerText.titleLine + 2)
         let size = draftHint.fittingSize
         draftHint.frame = NSRect(x: rect.minX, y: min(rect.maxY + 7, bounds.maxY - size.height - 2), width: size.width, height: size.height)
         draftHint.needsDisplay = true
+    }
+    /// Tells each block whether a task is being dragged or typed into it, so it lays the draft out as one of its rows.
+    func syncBlockDrafts() {
+        var drafts: [String: PlannerItemView.Draft] = [:]
+        if let draft, let id = draftBlock { drafts[id] = .init(minutes: PlannerText.minutes(draft.start, draft.end), editing: true) }
+        if case let .create(day, from, to)? = gesture, case let span = createSpan(day: day, from: from, to: to), let block = span.block, span.end > span.start {
+            drafts[block.item.id] = .init(minutes: PlannerText.minutes(span.start, span.end), editing: false)
+        }
+        for (id, view) in itemViews { view.draft = drafts[id] }
     }
     /// A dragged or double-clicked slot waits for its title; nothing is written yet. With `log` it notes past
     /// time instead of planning a block: what was done (`.work`) or the time lost on an app (`.waste`).
@@ -37,6 +56,7 @@ extension PlannerGrid: NSTextFieldDelegate {
     }
     func endDraft() {
         draft = nil; draftLog = nil; draftBlock = nil; draftField.isHidden = true; draftHint.isHidden = true; needsDisplay = true; overlay.needsDisplay = true
+        syncBlockDrafts()
         if window?.firstResponder === draftField.currentEditor() { window?.makeFirstResponder(self) }
     }
     /// ↵ creates it with the typed title (empty: nothing); ⌘↵ opens the full editor with it.
@@ -70,9 +90,7 @@ extension PlannerGrid: NSTextFieldDelegate {
         let path = NSBezierPath(continuousRect: rect.insetBy(dx: 0.75, dy: 0.75), radius: 7.25); path.lineWidth = 1.5
         Theme.activeBackground.setFill(); path.fill(); palette.active.setStroke(); path.stroke()
         guard let draft else { return }
-        let text = draftBlock != nil ? PlannerText.duration(PlannerText.minutes(draft.start, draft.end)) + " de atención"
-            : PlannerText.clock(draft.start, state.calendar) + " – " + PlannerText.clock(draft.end, state.calendar)
-        guard draftBlock == nil || rect.height >= 5 + PlannerText.titleLine + 2 + PlannerText.subLine else { return }
+        let text = PlannerText.clock(draft.start, state.calendar) + " – " + PlannerText.clock(draft.end, state.calendar)
         PlannerText.draw(text, x: rect.minX + 9, top: rect.minY + 5 + PlannerText.titleLine + 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
     }
     // MARK: a task inside an own block (never a Google event over it)
@@ -114,26 +132,6 @@ extension PlannerGrid: NSTextFieldDelegate {
         draftHint.text = PlannerDraftHint.task
         layoutDraft()
     }
-    /// A task's draft inside its block: the block's width less a margin, at least one title row, never past the box.
-    func blockDraftRect(_ block: PlannerPlacement, _ start: Date, _ end: Date) -> NSRect {
-        var rect = geometry.box(start, end, day: block.day, x: block.frame.minX + 4, width: max(1, block.frame.width - 8), minimum: 24)
-        rect.size.height = min(rect.height, block.frame.height - 4)
-        rect.origin.y = max(block.frame.minY + 2, min(rect.minY, block.frame.maxY - 2 - rect.height))
-        return rect
-    }
-    /// Drafts of tasks in blocks, drawn over their block (the overlay calls this).
-    func drawBlockDrafts() {
-        if case let .create(day, from, to)? = gesture, case let span = createSpan(day: day, from: from, to: to), let block = span.block, span.end > span.start {
-            let rect = blockDraftRect(block, span.start, span.end)
-            let path = NSBezierPath(continuousRect: rect.insetBy(dx: 0.75, dy: 0.75), radius: 6.25); path.lineWidth = 1.5
-            palette.startFill.setFill(); path.fill(); path.setLineDash([4.5, 3], count: 2, phase: 0); palette.active.setStroke(); path.stroke()
-            let text = PlannerText.duration(PlannerText.minutes(span.start, span.end)) + " de atención"
-            PlannerText.draw(PlannerText.ellipsized(text, width: rect.width - 14, font: PlannerText.subFont), x: rect.minX + 7, top: rect.minY + 4,
-                             height: PlannerText.subLine, font: PlannerText.subFont, color: palette.foreground)
-        }
-        if let draft, draftBlock != nil, let day = geometry.dayIndex(draft.start) { drawTitledDraft(draftRect(day: day, draft.start, draft.end)) }
-    }
-
     /// The block's old place while it moves: dashed outline and its title at low contrast.
     func drawGhost(_ frame: NSRect, title: String) {
         let path = NSBezierPath(continuousRect: frame.insetBy(dx: 0.5, dy: 0.5), radius: 7.5)
@@ -143,14 +141,22 @@ extension PlannerGrid: NSTextFieldDelegate {
     }
 }
 
-/// «↵ crear · ⌘↵ más opciones · esc cancelar» under the draft, on the pop background.
+/// «↵ crear · ⌘↵ más opciones · esc cancelar» under the draft, on the pop background; a task's draft carries it
+/// inline, as plain text at the right of its row (`inline`).
 final class PlannerDraftHint: NSView {
     static let create = "↵ crear · ⌘↵ más opciones · esc cancelar", note = "↵ apuntar · esc cancelar", task = "↵ añadir tarea · esc cancelar"
+    static let inlineWidth = ceil(PlannerText.width(task, PlannerText.labelFont))
     var text = PlannerDraftHint.create
+    var inline = false { didSet { if inline != oldValue { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     override var fittingSize: NSSize { NSSize(width: ceil(PlannerText.width(text, PlannerText.labelFont)) + 16 + 8, height: 20 + 8) }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
+        if inline {
+            PlannerText.draw(text, x: bounds.width - PlannerText.width(text, PlannerText.labelFont), top: (bounds.height - 14) / 2, height: 14,
+                             font: PlannerText.labelFont, color: Theme.text2)
+            return
+        }
         let box = NSRect(x: 0, y: 0, width: bounds.width - 8, height: 20)
         Theme.drawPopover(NSBezierPath(continuousRect: box, radius: 6), blur: 12, offset: 3)
         PlannerText.draw(text, x: 8, top: 3, height: 14, font: PlannerText.labelFont, color: Theme.text2)
