@@ -550,7 +550,7 @@ final class PlannerLegend: NSView {
         case .deep: palette.fill(.deep).setFill(); shape.fill()
         case .shallow: palette.fill(.shallow).setFill(); shape.fill()
         case .routine: palette.routineDone.setFill(); shape.fill()
-        case .distraction: palette.distraction.setFill(); NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.midY - 1.5, width: rect.width, height: 3), radius: 1.5).fill(); return
+        case .distraction: palette.distractionMark.setFill(); NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.midY - 1.5, width: rect.width, height: 3), radius: 1.5).fill(); return
         case .event: break
         case .iPhone: PlannerOverlay.hatch(rect, color: palette.hatchSwatch, period: 4, radius: radius)
         }

@@ -417,6 +417,8 @@ final class OrganizerSettingsPanel: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        // Its own warm ground (never the popover's white), as the calendar card.
+        Theme.surface.setFill(); bounds.fill()
         Theme.hair.setFill(); NSRect(x: 0, y: Self.barHeight - 1, width: bounds.width, height: 1).fill()
     }
 }
