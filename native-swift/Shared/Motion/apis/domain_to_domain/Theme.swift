@@ -32,7 +32,7 @@ public enum Theme {
     public static let hover = color(0xF6F6F4, 0x252524)
     public static let control = color(0xFCFCFA, 0x2A2A28)
     public static let segOn = color(0xFFFFFF, 0x3A3A38)
-    public static let popBackground = color(0xFFFFFF, 0x262625)
+    public static let popBackground = color(0xFCFCFA, 0x262625)
     public static let toastBackground = color(0x18181A, 0x2E2E2C)
     public static let toastText = color(0xFFFFFF, 0xEDEDEA)
     public static let desk = color(0xE9E9E6, 0x0E0E0E)

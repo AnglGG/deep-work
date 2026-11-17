@@ -452,8 +452,9 @@ final class PlannerItemView: NSView {
         if fits, let red {
             let start = x + PlannerText.width(head, font)
             PlannerText.draw(PlannerText.separator, x: start, top: top, height: PlannerText.subLine, font: font, color: palette.muted)
+            // The block's total stays quiet: the red belongs to the row of the task it fell in.
             PlannerText.draw(String(red.dropFirst(PlannerText.separator.count)), x: start + PlannerText.width(PlannerText.separator, font), top: top,
-                             height: PlannerText.subLine, font: font, color: palette.distraction)
+                             height: PlannerText.subLine, font: font, color: palette.muted)
         }
     }
     /// The right side of a task's row: the distracted minutes in red with the app they went to («12 min Instagram»)
@@ -1095,10 +1096,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 return bottom > top ? (top, bottom) : nil
             }, within: rect)
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: rect, radius: radius).addClip()
-            palette.now.withAlphaComponent(0.16).setFill(); bands.forEach { $0.fill() }
+            palette.distractionGround.setFill(); bands.forEach { $0.fill() }
             let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
             palette.foreground.withAlphaComponent(0.55).setFill(); edge.fill()
-            palette.now.setFill(); bands.forEach { NSRect(x: edge.minX, y: $0.minY, width: 3, height: $0.height).fill() }
+            palette.distractionMark.setFill(); bands.forEach { NSRect(x: edge.minX, y: $0.minY, width: 3, height: $0.height).fill() }
             NSGraphicsContext.restoreGraphicsState()
             guard rect.height >= 17, let main = entry.apps.first else { continue }
             let inner = NSRect(x: rect.minX + 9, y: rect.minY + 2, width: rect.width - 13, height: rect.height - 4)

@@ -131,7 +131,7 @@ extension CalendarChooser {
             let countWidth = ceil((count as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width) + 2
             style.text(count, in: NSRect(x: card.maxX - countWidth - 4, y: 31, width: countWidth, height: 18), size: 11, color: style.muted)
             let shape = NSBezierPath(continuousRect: card.insetBy(dx: 0.5, dy: 0.5), radius: 10)
-            style.soft.setFill(); shape.fill()
+            style.listCard.setFill(); shape.fill()
             style.line.setStroke(); shape.lineWidth = 1; shape.stroke()
             return
         }

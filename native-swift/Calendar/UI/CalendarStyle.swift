@@ -9,6 +9,8 @@ final class CalendarStyle {
     var muted: NSColor { dark ? NSColor(srgbRed: 170/255, green: 170/255, blue: 170/255, alpha: 1) : NSColor(srgbRed: 97/255, green: 97/255, blue: 97/255, alpha: 1) }
     var line: NSColor { gray(dark ? 51/255 : 230/255) }
     var soft: NSColor { gray(dark ? 29/255 : 239/255) }
+    /// The calendar list's card in Ajustes: the organizer's warm sunken grey in light (never a cool flat grey).
+    var listCard: NSColor { dark ? gray(29/255) : NSColor(srgbRed: 241/255, green: 241/255, blue: 238/255, alpha: 1) }
     var popoverLine: NSColor { gray(dark ? 0.55 : 0.5) }
     var success: NSColor { dark ? NSColor(red: 0.83, green: 0.96, blue: 0.60, alpha: 1) : NSColor(red: 0.18, green: 0.30, blue: 0.06, alpha: 1) }
     func text(_ text: String, in rect: NSRect, size: CGFloat = 12, color: NSColor? = nil, weight: NSFont.Weight = .regular, centered: Bool = false, wrap: Bool = false) {
