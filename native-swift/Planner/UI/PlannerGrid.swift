@@ -495,9 +495,13 @@ final class PlannerItemView: NSView {
         if bar {
             palette.rowTrack.setFill(); NSBezierPath(continuousRect: track, radius: 1.5).fill()
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: track, radius: 1.5).addClip()
-            let real = PlannerBands.realRect(part, in: track)
+            // The focused time in the block's colour, then the distracted share after a 1 px gap in a soft red (on
+            // the track, never over the colour), so the row keeps the block's colour and the red only says how much.
+            var real = PlannerBands.realRect(part, in: track)
+            let lost = PlannerBands.lostRect(part, in: track)
+            if let lost { real.size.width = max(0, lost.minX - 1 - real.minX) }
             if real.width > 0 { (item.color ?? palette.outline(item.depth)).setFill(); real.fill() }
-            if let lost = PlannerBands.lostRect(part, in: track) { palette.distraction.setFill(); lost.fill() }
+            if let lost { palette.distractionMark.setFill(); lost.fill() }
             NSGraphicsContext.restoreGraphicsState()
         }
         // The text line sits above the bar, never on it.
@@ -1091,10 +1095,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 return bottom > top ? (top, bottom) : nil
             }, within: rect)
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: rect, radius: radius).addClip()
-            palette.distraction.withAlphaComponent(0.22).setFill(); bands.forEach { $0.fill() }
+            palette.now.withAlphaComponent(0.16).setFill(); bands.forEach { $0.fill() }
             let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
             palette.foreground.withAlphaComponent(0.55).setFill(); edge.fill()
-            palette.distraction.setFill(); bands.forEach { NSRect(x: edge.minX, y: $0.minY, width: 3, height: $0.height).fill() }
+            palette.now.setFill(); bands.forEach { NSRect(x: edge.minX, y: $0.minY, width: 3, height: $0.height).fill() }
             NSGraphicsContext.restoreGraphicsState()
             guard rect.height >= 17, let main = entry.apps.first else { continue }
             let inner = NSRect(x: rect.minX + 9, y: rect.minY + 2, width: rect.width - 13, height: rect.height - 4)

@@ -23,22 +23,22 @@ public enum Theme {
     }
 
     // Surfaces
-    public static let surface = color(0xFFFFFF, 0x19191B)
+    public static let surface = color(0xFAFAF8, 0x19191B)
     public static let toolbar = color(0xF6F6F4, 0x232322)
     public static let aside = color(0xFBFBFA, 0x1F1F1E)
-    public static let today = color(0xFCFCFB, 0x1B1B1D)
+    public static let today = color(0xFDFDFB, 0x1B1B1D)
     public static let track = color(0xEBEBE8, 0x2C2C2A)
     public static let sunken = color(0xF1F1EE, 0x272725)
     public static let hover = color(0xF6F6F4, 0x252524)
-    public static let control = color(0xFFFFFF, 0x2A2A28)
+    public static let control = color(0xFCFCFA, 0x2A2A28)
     public static let segOn = color(0xFFFFFF, 0x3A3A38)
     public static let popBackground = color(0xFFFFFF, 0x262625)
     public static let toastBackground = color(0x18181A, 0x2E2E2C)
     public static let toastText = color(0xFFFFFF, 0xEDEDEA)
     public static let desk = color(0xE9E9E6, 0x0E0E0E)
     /// A list item drawn as its own card inside a panel (task rows).
-    public static let card = color(0xF4F3F1, 0x242426)
-    public static let canvas = color(0x0E0E0F, 0x0E0E0F)
+    public static let card = color(0xF5F4F1, 0x242426)
+    public static let canvas = color(0xE7E6E2, 0x0E0E0F)
     // Lines
     public static let line = color(0xE6E6E2, 0x333331)
     public static let lineStrong = color(0xDADAD6, 0x3D3D3A)
@@ -78,7 +78,7 @@ public enum Theme {
     public static let popShadow = color(0x000000, 0x000000, alpha: 0.14, darkAlpha: 0.55)
     public static let popRing = color(0x000000, 0xFFFFFF, alpha: 0.06, darkAlpha: 0.08)
     /// The 1 px edge of an organizer card over the canvas.
-    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0, darkAlpha: 0.12)
+    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0.08, darkAlpha: 0.12)
 
     /// The 11 Google Calendar event colours (same in both themes; in dark they are only borders and dots).
     public static let googleColors: [(id: String, name: String, color: NSColor)] = [
