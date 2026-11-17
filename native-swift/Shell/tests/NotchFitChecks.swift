@@ -78,10 +78,42 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Bloque's discard reads «Descartar», as its notice says", (view.buttons["discard"] as? NotchButton)?.caption == "Descartar"
         && view.buttons["discard"]?.toolTip?.contains("evento del calendario se queda") == true)
     let row = ["toggle", "rest", "finish"].compactMap { view.buttons[$0] }
-    try checks.expect("Bloque: Pausar, Descanso and Terminar are one compact row; «Eliminar» sits apart on the right",
+    try checks.expect("Bloque: Pausar, Descanso and Terminar are one compact row; «Descartar» sits apart on the right",
         row.count == 3 && Set(row.map(\.frame.minY)).count == 1 && row.allSatisfy { $0.frame.height == 30 }
             && view.buttons["discard"]!.frame.minY == row[0].frame.minY
             && view.buttons["discard"]!.frame.minX - row[2].frame.maxX >= 24 && view.buttons["discard"]!.frame.maxX <= view.contentLeft + view.contentWidth)
+    // «Descartar» is a quiet destructive text button: no fill around its ✕ and word (the notch's black shows through),
+    // the word in the error colour, lighter than the answers and after them in reading order.
+    let discard = view.buttons["discard"] as! NotchButton, finish = view.buttons["finish"] as! NotchButton
+    let (edges, inked): ([CGFloat], Int) = {
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsHigh) / view.bounds.height
+        func bright(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB).map { max($0.redComponent, $0.greenComponent, $0.blueComponent) } ?? 1
+        }
+        let frame = discard.frame
+        let edges = [bright(frame.minX + 3, frame.midY), bright(frame.maxX - 3, frame.midY), bright(frame.midX, frame.minY + 3), bright(frame.midX, frame.maxY - 3)]
+        var red = 0
+        for x in stride(from: Int(frame.minX * scale), to: Int(frame.maxX * scale), by: 1) {
+            for y in stride(from: Int(frame.minY * scale), to: Int(frame.maxY * scale), by: 1) {
+                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.redComponent > 0.7, c.greenComponent < 0.5 { red += 1 }
+            }
+        }
+        return (edges, red)
+    }()
+    var errorInk = NSColor.clear
+    view.effectiveAppearance.performAsCurrentDrawingAppearance { errorInk = Theme.error.usingColorSpace(.sRGB)! }
+    func luminance(_ c: NSColor) -> CGFloat {
+        func ch(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * ch(c.redComponent) + 0.7152 * ch(c.greenComponent) + 0.0722 * ch(c.blueComponent)
+    }
+    let inkContrast = (luminance(errorInk) + 0.05) / 0.05
+    try checks.expect("«Descartar» has no fill: its padding is the notch's black (\(edges.map { String(format: "%.2f", $0) })) while Terminar is a pill (\(fill(finish)))",
+        edges.allSatisfy { $0 < 0.04 } && fill(finish) > 0.08 && discard.destructive)
+    try checks.expect("…its ✕ and word are the error colour (\(inked) red px), ≥ 4.5:1 on the black (\(String(format: "%.1f", inkContrast)):1)",
+        inked > 20 && inkContrast >= 4.5)
+    try checks.expect("…and it reads last: right of Pausar · Descanso · Terminar and narrower than Terminar",
+        discard.frame.minX > finish.frame.maxX && discard.frame.width < finish.frame.width + 12)
     view.buttons["discard"]!.performClick(nil)
     try checks.expect("«Descartar» asks composition once and is no session command", discarded == 1 && actions.isEmpty)
 
@@ -141,7 +173,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         && !tasks.rows.contains { $0.row == .task(feed.tasks[1]) } && view.state.height == tall - Double(NotchTasksView.rowHeight) && tasks.trash.isHidden)
     var refused = feed; refused.tasks[1].error = "Todoist no lo dejó borrar: sin permiso"
     view.feed = refused; resize()
-    try checks.expect("A refusal brings the row back with the origin's error, no modal", tasks.rows.contains { if case .task(let task) = $0.row { task.id == "b" && task.error != nil } else { false } }
+    try checks.expect("A refusal brings the row back with the origin's error inline under its title, no modal", tasks.rows.contains { if case .task(let task) = $0.row { task.id == "b" && task.error != nil } else { false } }
         && view.state.height == tall && window.attachedSheet == nil)
     try snapshot(view, root.appendingPathComponent("notch-fit-tasks-refused.png"))
     var gone = feed; gone.tasks.remove(at: 1); view.feed = gone; resize()

@@ -59,7 +59,7 @@ final class TaskDetailCard: NSView {
         }
         if !item.completed && !active {
             // With a block's session open, «Empezar» would read as a second start: the task joins the block instead.
-            let button = TaskButton(.filled, title: switching ? "Cambiar a esta tarea" : "▶  Empezar",
+            let button = TaskButton(.start(switching: switching), title: switching ? "Cambiar a esta tarea" : "Empezar",
                                     label: switching ? "Cambiar a «\(item.title)» en el bloque en curso" : "Empezar «\(item.title)»",
                                     style: style) { [weak self] in self?.onStart() }
             addSubview(button); start = button
@@ -173,7 +173,7 @@ final class TaskDetailCard: NSView {
             case .actions:
                 var x = Self.textX
                 if let start {
-                    let width = style.width(start.title, style.font(12, .semibold)) + 24
+                    let width = TaskButton.startWidth(start.title, style: style)
                     start.frame = NSRect(x: x, y: row.y + 1, width: width, height: 28); x = start.frame.maxX + 16
                 }
                 if let open {

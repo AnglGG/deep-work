@@ -401,6 +401,8 @@ func tokenChecks(_ checks: Checks) throws {
             TaskStyle.contrast($0, style.background) >= 4.5 && TaskStyle.contrast($0, style.soft) >= 4.5 && TaskStyle.contrast($0, style.activeBackground) >= 4.5 }
             && TaskStyle.contrast(style.muted, style.tray) >= 4.5 && TaskStyle.contrast(style.foreground, style.alertBackground) >= 4.5
             && TaskStyle.contrast(style.active, style.activeBackground) >= 4.5)
+        try checks.check("\(name): the start controls' accent glyph ≥ 4.5:1 on their quiet fill",
+            TaskStyle.contrast(style.startGlyph, style.startFill) >= 4.5)
         let marks = [style.control, style.origin(.todoist), style.origin(personal), style.origin(budgy), style.origin(.notion(workspace: "CutMax", database: "x"))]
         try checks.check("\(name): checkbox ring and origin dots ≥ 3:1", marks.allSatisfy {
             TaskStyle.contrast($0, style.background) >= 3 && TaskStyle.contrast($0, style.soft) >= 3 })

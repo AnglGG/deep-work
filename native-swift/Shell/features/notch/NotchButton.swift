@@ -8,11 +8,16 @@ final class NotchButton: NSButton {
     /// The tabbed notch's compact form: a pill with the icon and the caption inline. A prominent pill («Pausar»,
     /// «Seguir») is the same muted pill a step stronger, never a white block on the black notch.
     var pill = false
-    /// «Descartar»: the error colour, set apart from the other answers.
+    /// «Descartar»: only for a block started by mistake, so a quiet text button (an ✕ and the word in the error colour,
+    /// no fill) set apart from the answers, which read first; a faint error wash only while pressed.
     var destructive = false
     override var isFlipped: Bool { true }
     static let pillFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-    var pillWidth: CGFloat { ceil((caption as NSString).size(withAttributes: [.font: Self.pillFont]).width) + 12 + 6 + 2 * 12 }
+    static let quietFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+    var pillWidth: CGFloat {
+        destructive ? ceil((caption as NSString).size(withAttributes: [.font: Self.quietFont]).width) + 10 + 5 + 2 * 8
+            : ceil((caption as NSString).size(withAttributes: [.font: Self.pillFont]).width) + 12 + 6 + 2 * 12
+    }
     override func draw(_ dirtyRect: NSRect) {
         if pill { drawPill(); return }
         let circle = NSRect(x: (bounds.width - 32) / 2, y: 0, width: 32, height: 32)
@@ -29,6 +34,7 @@ final class NotchButton: NSButton {
         if window?.firstResponder === self { NSColor.white.setStroke(); NSBezierPath(ovalIn: circle.insetBy(dx: -2, dy: -2)).stroke() }
     }
     private func drawPill() {
+        if destructive { drawQuiet(); return }
         let shape = NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         let (fill, fillAlpha, ink): (NSColor, CGFloat, NSColor) =
             destructive ? (Theme.error, 0.16, Theme.error) : prominent ? (Theme.white, 0.22, Theme.white)
@@ -42,6 +48,22 @@ final class NotchButton: NSButton {
             .font: Self.pillFont, .foregroundColor: ink.withAlphaComponent(alpha)])
         if window?.firstResponder === self {
             ink.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: bounds.height / 2 - 1, yRadius: bounds.height / 2 - 1)
+            ring.lineWidth = 1.5; ring.stroke()
+        }
+    }
+    private func drawQuiet() {
+        let alpha: CGFloat = isEnabled ? 1 : 0.4
+        if isHighlighted {
+            Theme.error.withAlphaComponent(0.14).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
+        }
+        let icon = NSRect(x: 8, y: (bounds.height - 10) / 2, width: 10, height: 10)
+        image?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold).applying(.init(paletteColors: [Theme.error])))?
+            .draw(in: icon, from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
+        (caption as NSString).draw(at: NSPoint(x: icon.maxX + 5, y: (bounds.height - 15) / 2), withAttributes: [
+            .font: Self.quietFont, .foregroundColor: Theme.error.withAlphaComponent(alpha)])
+        if window?.firstResponder === self {
+            Theme.error.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: bounds.height / 2 - 1, yRadius: bounds.height / 2 - 1)
             ring.lineWidth = 1.5; ring.stroke()
         }
     }
