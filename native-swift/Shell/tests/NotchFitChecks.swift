@@ -55,12 +55,33 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         return (Int(CGFloat(inner) / scale), Int(CGFloat(tail) / scale), Int(CGFloat(left) / scale))
     }
 
+    /// Every string a render of `target` shows: what the notch draws and the visible buttons' and fields' text.
+    func shownText(_ target: NSView) -> [String] {
+        var drawn: [String] = []
+        NotchText.drawn = { drawn.append($0) }
+        defer { NotchText.drawn = nil }
+        let rep = target.bitmapImageRepForCachingDisplay(in: target.bounds)!
+        target.cacheDisplay(in: target.bounds, to: rep)
+        func walk(_ view: NSView) -> [String] {
+            guard !view.isHidden else { return [] }
+            var own: [String] = []
+            if let button = view as? NotchButton { own = [button.caption] }
+            else if let button = view as? NSButton { own = [button.title] }
+            else if let field = view as? NSTextField { own = [field.stringValue] }
+            return own + view.subviews.flatMap(walk)
+        }
+        return drawn + target.subviews.flatMap(walk)
+    }
+    func occurrences(_ text: String, in target: NSView) -> Int {
+        shownText(target).reduce(0) { $0 + $1.lowercased().components(separatedBy: text.lowercased()).count - 1 }
+    }
     try checks.expect("Bloque: compact width (400 pt of content, 16 pt margins) unless the session's wings are wider",
         view.contentWidth == CGFloat(view.state.width) - 32 && view.state.width == max(185 + 224 + 60, ShellNotchState.tabsWidth))
     try checks.expect("Bloque: the panel ends 16 pt under the controls row (\(view.state.height) = \(view.contentTop) + \(view.blockHeight) + 16, discard \(String(describing: view.buttons["discard"]?.isHidden)))",
         CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && view.buttons["discard"].map { !$0.isHidden } == true)
     var bands = try emptyBands()
     try checks.expect("Bloque running: no empty band over 24 pt and ≤16 pt at the bottom (\(bands))", bands.inner <= 24 && bands.bottom <= 18 && bands.side <= 18)
+    try checks.expect("Bloque running: «En curso» once, top right", occurrences("En curso", in: view) == 1 && occurrences("en pausa", in: view) == 0)
     try snapshot(view, root.appendingPathComponent("notch-fit-block-running.png"))
     try checks.expect("Tabs sit 2 pt under the physical notch (no black band over them) and the content 8 pt under the tabs",
         view.tabFrame(0).minY == 32 + 2 && view.tabFrame(0).height == 28 && view.contentTop == view.tabFrame(0).maxY + 8)
@@ -120,6 +141,9 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     view.state.update(paused); resize()
     bands = try emptyBands()
     try checks.expect("Bloque paused: «Seguir», same fit (\(bands))", (view.buttons["toggle"] as? NotchButton)?.caption == "Seguir" && bands.inner <= 24 && bands.bottom <= 18)
+    let pausedText = shownText(view)
+    try checks.expect("Bloque paused: «En pausa» is rendered once, beside the timer, and no «En curso» (\(pausedText.filter { $0.lowercased().contains("pausa") || $0.contains("curso") }))",
+        occurrences("en pausa", in: view) == 1 && occurrences("en curso", in: view) == 0 && pausedText.contains("en pausa"))
     try snapshot(view, root.appendingPathComponent("notch-fit-block-paused.png"))
     var noTask = feed; noTask.blockTask = nil; view.feed = noTask; resize()
     try checks.expect("Bloque without a task line shrinks by its row", CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && !view.blockTaskShown)
@@ -133,8 +157,34 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     notice.foldNotice = { undone += 1 }
     notice.frame.size = NSSize(width: notice.state.width, height: notice.state.height); notice.layoutSubtreeIfNeeded(); notice.layout()
     try snapshot(notice, root.appendingPathComponent("notch-fit-discarded-undo.png"))
-    notice.buttons["snooze"]!.performClick(nil)
-    try checks.expect("After «Descartar» the wings say «Bloque descartado» and offer «Deshacer», which answers once", notice.state.nudging && notice.buttons["snooze"]?.title == "Deshacer" && undone == 1)
+    // Its «Deshacer» is Tareas' undo pill (the same factory, type and style), not the plain grey answer of other notices.
+    let tasksUndo = NotchTasksView().undoButton
+    guard let wingUndo = notice.buttons["noticeUndo"] as? NotchButton else { try checks.expect("The discard notice has an undo pill", false); return }
+    /// The pill's own paint (rendered alone, so the backdrop under it does not count): its fill near the right end.
+    func pillFill(_ button: NotchButton) -> [CGFloat] {
+        let rep = button.bitmapImageRepForCachingDisplay(in: button.bounds)!; button.cacheDisplay(in: button.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsHigh) / button.bounds.height
+        let color = rep.colorAt(x: Int((button.bounds.maxX - 5) * scale), y: Int(button.bounds.midY * scale))?.usingColorSpace(.sRGB)
+        return color.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
+    }
+    let tasksHost = ShellNotchView(state: view.state) { _ in }
+    tasksHost.state.tab = .tasks; tasksHost.feed = { var f = feed; f.tasksUndo = ShellNotchUndoNotice(text: "Tarea eliminada", detail: "Tests del webhook"); return f }()
+    tasksHost.frame.size = NSSize(width: tasksHost.state.width, height: tasksHost.state.height); tasksHost.layoutSubtreeIfNeeded(); tasksHost.layout()
+    let tasksPill = tasksHost.tasksView!.undoButton
+    let (wingFill, tasksFill) = (pillFill(wingUndo), pillFill(tasksPill))
+    try checks.expect("«Bloque descartado»'s «Deshacer» is the Tareas undo pill: NotchButton, pill, prominent, ↶, same caption and fill (\(wingFill.map { String(format: "%.2f", $0) }) vs \(tasksFill.map { String(format: "%.2f", $0) }))",
+        type(of: wingUndo) == type(of: tasksUndo) && wingUndo.pill && tasksUndo.pill && wingUndo.prominent && tasksUndo.prominent
+            && !wingUndo.destructive && wingUndo.accent == nil && wingUndo.caption == tasksUndo.caption && wingUndo.caption == "Deshacer"
+            && wingUndo.image?.accessibilityDescription == tasksUndo.image?.accessibilityDescription && wingUndo.pillWidth == tasksUndo.pillWidth
+            && wingFill.count == 4 && zip(wingFill, tasksFill).allSatisfy { abs($0 - $1) < 0.02 } && wingFill[3] > 0.1)
+    try checks.expect("…it sits in the right wing, inside the notch's height, and the grey «Más tarde»-style answer is hidden",
+        !wingUndo.isHidden && notice.buttons["snooze"]!.isHidden && wingUndo.frame.minX >= notice.bounds.width - ShellNotchState.nudgeWing
+            && wingUndo.frame.maxX <= notice.bounds.width - 12 && wingUndo.frame.minY >= 2 && wingUndo.frame.maxY <= notice.state.notchHeight - 2
+            && occurrences("Deshacer", in: notice) == 1 && occurrences("Bloque descartado", in: notice) == 1)
+    wingUndo.performClick(nil)
+    try checks.expect("After «Descartar» the wings say «Bloque descartado» and offer «Deshacer», which answers once", notice.state.nudging && undone == 1)
+    var other = notice.state; other.noticeFold = "Más tarde"; notice.state = other; notice.layoutSubtreeIfNeeded(); notice.layout()
+    try checks.expect("Other notices keep their quiet text answer", wingUndo.isHidden && !notice.buttons["snooze"]!.isHidden)
 
     view.state.update(running); view.state.tab = .music; resize()
     bands = try emptyBands()

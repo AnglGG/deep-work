@@ -17,7 +17,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     var undoNotice: ShellNotchUndoNotice? {
         didSet { if oldValue != undoNotice { undoButton.isHidden = undoNotice == nil; needsLayout = true; needsDisplay = true } }
     }
-    let undoButton = NotchButton(image: NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Deshacer")!, target: nil, action: nil)
+    let undoButton = NotchButton.undo(label: "Deshacer: recuperar la tarea", tip: "Recuperar la tarea eliminada")
     private var undoHandler: NotchHandler?
     /// Deleted here and not yet gone from the feed: hidden at once; a refusal brings the row back with its error.
     private(set) var removing: Set<String> = []
@@ -70,8 +70,6 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         }
         trashHandler = bin; trash.target = bin; trash.action = #selector(NotchHandler.clicked); trash.isHidden = true
         addSubview(trash)
-        undoButton.caption = "Deshacer"; undoButton.pill = true; undoButton.prominent = true; undoButton.isBordered = false
-        undoButton.setAccessibilityLabel("Deshacer: recuperar la tarea"); undoButton.toolTip = "Recuperar la tarea eliminada"
         let undoHandler = NotchHandler { [weak self] in self?.undo() }
         self.undoHandler = undoHandler; undoButton.target = undoHandler; undoButton.action = #selector(NotchHandler.clicked)
         undoButton.isHidden = true; addSubview(undoButton)

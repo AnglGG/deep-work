@@ -146,6 +146,8 @@ public final class ShellNotchView: NSView {
 
 /// Text drawing shared by the notch's views: white on black, medium weight, one truncated line.
 enum NotchText {
+    /// Sees every string the notch draws (checks count what a render shows); nil outside them.
+    static var drawn: ((String) -> Void)?
     static func draw(_ text: String, in rect: NSRect, size: CGFloat, weight: NSFont.Weight = .medium, alpha: CGFloat = 1,
                      alignment: NSTextAlignment = .left, monospaced: Bool = false, color: NSColor = .white, strike: Bool = false) {
         let style = NSMutableParagraphStyle(); style.alignment = alignment; style.lineBreakMode = .byTruncatingTail
@@ -154,5 +156,6 @@ enum NotchText {
             .foregroundColor: color.withAlphaComponent(alpha), .paragraphStyle: style]
         if strike { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         (text as NSString).draw(in: rect, withAttributes: attributes)
+        drawn?(text)
     }
 }

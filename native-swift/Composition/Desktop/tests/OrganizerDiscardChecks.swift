@@ -89,28 +89,66 @@ import TasksDomain
     let view = surface.view
     view.state.notchWidth = 185; view.state.notchHeight = 32; view.state.tab = .tasks; view.state.hover(true)
     func fit() { view.frame.size = NSSize(width: view.state.width, height: view.state.height); view.layoutSubtreeIfNeeded(); view.layout() }
+    // A hidden window carries the synthetic pointer events, as the notch's panel does on screen.
+    let notchWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: .borderless, backing: .buffered, defer: false)
+    notchWindow.isReleasedWhenClosed = false; notchWindow.contentView = view
     organizer.render(); fit()
     guard let list = view.tasksView else { try check("The notch opens on Tareas", false); return }
     let listed = list.tasks.map(\.id)
-    try snapshot(view, root.appendingPathComponent("notch-tasks-before-delete-dark.png"))
+    /// The notch is always black: each state is rendered dark and, with the system in light, again as «-light»; the
+    /// two must be the same pixels (nothing in the notch follows the system's appearance).
+    var differing: [String] = []
+    func shoot(_ name: String) throws {
+        var pixels: [Data] = []
+        for (look, appearance) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            notchWindow.appearance = NSAppearance(named: appearance); view.needsDisplay = true; list.needsDisplay = true
+            view.layoutSubtreeIfNeeded()
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])!.write(to: root.appendingPathComponent("notch-tasks-\(name)-\(look).png"))
+            pixels.append(Data(bytes: rep.bitmapData!, count: rep.bytesPerRow * rep.pixelsHigh))
+        }
+        notchWindow.appearance = NSAppearance(named: .darkAqua)
+        if pixels[0] != pixels[1] { differing.append(name) }
+    }
+    /// A synthetic pointer event at `point` (in the list), sent to the list as AppKit's tracking area would.
+    func move(to point: NSPoint) {
+        let event = NSEvent.mouseEvent(with: .mouseMoved, location: list.convert(point, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: notchWindow.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+        list.mouseMoved(with: event); list.layoutSubtreeIfNeeded()
+    }
+    /// What a click at the middle of `button` would hit in the window.
+    func hits(_ button: NSView) -> Bool {
+        let point = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        return view.hitTest(view.superview?.convert(point, from: nil) ?? point) === button
+    }
+    try shoot("before-delete")
     func row(_ id: String) -> CGFloat? { list.rows.first { if case .task(let task) = $0.row { task.id == id } else { false } }?.y }
     guard let y = row(gone) else { try check("The task is listed in the notch", false); return }
-    list.hover(at: NSPoint(x: 120, y: y + 12)); list.layoutSubtreeIfNeeded()
+    move(to: NSPoint(x: 120, y: y + 12))
+    try check("A synthetic pointer move over «Revisar presupuesto» shows its bin there, and a click at the bin hits it",
+        list.hoveredID == gone && !list.trash.isHidden && list.trash.taskID == gone && hits(list.trash))
+    try shoot("hover-delete")
     let tall = view.state.height
-    list.trash.performClick(nil)
+    // The click itself goes through the button's own action path (a synthetic down/up pair no longer runs NSButton's
+    // tracking loop since the macOS 27 SDK; see clickLocally).
+    clickLocally(list.trash)
     spin { view.feed.tasksUndo != nil }
     fit()
-    try snapshot(view, root.appendingPathComponent("notch-tasks-deleted-undo-dark.png"))
+    try shoot("deleted-undo")
     try check("Right after the bin the notch says «Tarea eliminada · Revisar presupuesto» with «Deshacer», the row gone",
         view.feed.tasksUndo == ShellNotchUndoNotice(text: "Tarea eliminada", detail: "Revisar presupuesto") && !list.undoButton.isHidden
             && list.undoButton.frame.maxY <= NotchTasksView.noticeHeight && row(gone) == nil && organizer.tasks.item(id: gone) == nil
             && abs(view.state.height - tall - Double(NotchTasksView.noticeHeight - NotchTasksView.rowHeight)) < 0.5)
     try check("…and the panel stays open on Tareas while it does", view.state.isOpen && view.state.shownTab == .tasks && !view.state.nudging)
-    list.undoButton.performClick(nil)
+    try check("…its «Deshacer» is the notch's undo pill and a click at it hits it",
+        list.undoButton.pill && list.undoButton.prominent && list.undoButton.caption == "Deshacer" && hits(list.undoButton))
+    clickLocally(list.undoButton)
     try check("«Deshacer» in the notch hides the notice at once", view.feed.tasksUndo == nil && list.undoButton.isHidden)
     spin { organizer.tasks.item(id: gone) != nil && view.feed.tasks.contains { $0.id == gone } }
     fit()
-    try snapshot(view, root.appendingPathComponent("notch-tasks-restored-dark.png"))
+    move(to: NSPoint(x: 120, y: -40))
+    try shoot("restored")
+    try check("The notch renders the same in dark and light (always black; \(differing) differ)", differing.isEmpty)
     try check("…and the task is back in the notch's list, in its place", row(gone) != nil && list.tasks.map(\.id) == listed
         && view.state.height == tall)
     shell.undoNotice()
@@ -135,7 +173,7 @@ import TasksDomain
     spin(timeout: 1) { view.feed.tasksUndo == nil }
     try check("The notice leaves on its own after its time", offered && view.feed.tasksUndo == nil)
     notchTabs.stop()
-    try check("Discard fixture stays hidden", !fixture.window.window.isVisible)
+    try check("Discard fixture stays hidden", !fixture.window.window.isVisible && !notchWindow.isVisible)
 }
 
 final class NotchPreferencesStub: ShellNotchPreferences { var notchEnabled = true }
