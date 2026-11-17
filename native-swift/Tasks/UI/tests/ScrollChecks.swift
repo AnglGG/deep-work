@@ -57,9 +57,7 @@ private func scrollBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     func wheel(_ delta: Int32) {
         // A wheel tick dispatched to the scroll view; offscreen, AppKit's smooth scrolling lands it late or not at all,
         // so the clip is then brought to where the tick ends (as the animation would), through the same bounds change.
-        let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0)!
-        event.location = window.convertPoint(toScreen: column.convert(pointer, to: nil))
-        column.scroll.scrollWheel(with: NSEvent(cgEvent: event)!)
+        column.scroll.scrollWheel(with: WheelTick(delta: CGFloat(delta), at: column.convert(pointer, to: nil), window: window))
         let limit = max(0, column.document.frame.height - clip.bounds.height)
         target = min(limit, target - CGFloat(delta))
         if clip.bounds.origin.y != target { clip.scroll(to: NSPoint(x: 0, y: target)); column.scroll.reflectScrolledClipView(clip) }
@@ -182,11 +180,8 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
         if wait > 0 { RunLoop.current.run(until: Date().addingTimeInterval(wait)) }
         switch entry.step {
         case .wheel(let delta):
-            let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0)!
-            wheel.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-            wheel.location = window.convertPoint(toScreen: column.convert(pointer, to: nil))
             target = min(max(0, column.document.frame.height - clip.bounds.height), target - CGFloat(delta))
-            column.scroll.scrollWheel(with: NSEvent(cgEvent: wheel)!); wheels += 1
+            column.scroll.scrollWheel(with: WheelTick(delta: CGFloat(delta), at: column.convert(pointer, to: nil), window: window)); wheels += 1
         case .refresh:
             if let index = changed.firstIndex(where: { $0.id == "invoice-1" }) { changed[index].title += " (revisada)" }
             column.update(items: changed, today: today.addingTimeInterval(60), states: [:]); refreshed = true
@@ -241,4 +236,24 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
 final class ScrollScreen: NSView {
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) { effectiveAppearance.performAsCurrentDrawingAppearance { Theme.canvas.setFill(); bounds.fill() } }
+}
+
+/// A continuous (trackpad-like) wheel tick in pixels, built as an NSEvent in memory: nothing is posted to the system.
+final class WheelTick: NSEvent {
+    let delta: CGFloat, point: NSPoint, host: NSWindow
+    init(delta: CGFloat, at point: NSPoint, window: NSWindow) { self.delta = delta; self.point = point; host = window; super.init() }
+    required init?(coder: NSCoder) { fatalError() }
+    override var type: NSEvent.EventType { .scrollWheel }
+    override var locationInWindow: NSPoint { point }
+    override var window: NSWindow? { host }
+    override var windowNumber: Int { host.windowNumber }
+    override var scrollingDeltaY: CGFloat { delta }
+    override var scrollingDeltaX: CGFloat { 0 }
+    override var deltaY: CGFloat { delta / 10 }
+    override var deltaX: CGFloat { 0 }
+    override var hasPreciseScrollingDeltas: Bool { true }
+    override var phase: NSEvent.Phase { [] }
+    override var momentumPhase: NSEvent.Phase { [] }
+    override var timestamp: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    override var modifierFlags: NSEvent.ModifierFlags { [] }
 }
