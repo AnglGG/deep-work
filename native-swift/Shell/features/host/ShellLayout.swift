@@ -37,7 +37,8 @@ extension ShellHostView {
         notice.textColor = ShellStyle.gray(dark ? 0.667 : 0.38)
         slots.session.view.layoutSubtreeIfNeeded()
     }
-    /// The organizer fills the window; a notice is a dark toast centred 16 px above the bottom edge (Estados).
+    /// The organizer fills the window; a notice is a dark toast centred 16 px above the bottom edge (Estados), or 12 px
+    /// above the strip the content keeps at the bottom (`toastClearance`, the organizer's legend).
     func layoutSingleScreen() {
         slots.calendar.view.frame = bounds
         for content in [slots.session, slots.history] { content.view.isHidden = true }
@@ -51,7 +52,8 @@ extension ShellHostView {
         let textWidth = min(ceil((notice.stringValue as NSString).size(withAttributes: [.font: font]).width) + 4, bounds.width - 120)
         let actionWidth = undoButton.isHidden ? 0 : ceil((undoButton.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width) + 4
         let width = 28 + textWidth + (undoButton.isHidden ? 0 : 12 + actionWidth), height: CGFloat = 36
-        toast.frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: bounds.height - 16 - height, width: width, height: height)
+        let lift = max(16, toastClearance() + 12)
+        toast.frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: (bounds.height - lift - height).rounded(), width: width, height: height)
         notice.frame = NSRect(x: toast.frame.minX + 14, y: toast.frame.minY + 10, width: textWidth, height: 16)
         undoButton.frame = NSRect(x: notice.frame.maxX + 12, y: toast.frame.minY + 6, width: actionWidth, height: 24)
         undoButton.needsDisplay = true

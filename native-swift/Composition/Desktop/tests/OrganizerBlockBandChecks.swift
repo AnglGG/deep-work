@@ -72,6 +72,10 @@ import MotionSystem
         toPanel >= 1.2 && toAside >= 1.15)
     try check("\(name): the toast has an edge and a shadow (border \(toast.layer?.borderWidth ?? 0), shadow \(toast.layer?.shadowOpacity ?? 0) · \(toast.layer?.shadowColor?.alpha ?? 0))",
         (toast.layer?.borderWidth ?? 0) >= 1 && (toast.layer?.shadowOpacity ?? 0) > 0 && (toast.layer?.shadowColor?.alpha ?? 0) > 0.1)
+    // P7: the toast floats above the legend strip: its rect never meets the legend's text.
+    func legendInShell() -> NSRect? { planner.legendFrame.map { shell.view.convert($0, from: planner) } }
+    try check("\(name): the toast floats above the legend strip, clear of its text (toast \(toast.frame), legend \(legendInShell().map { "\($0)" } ?? "none"))",
+        legendInShell().map { !toast.frame.intersects($0) } == true)
 
     // 2–3. Tasks dragged from the column onto the block, through the grid's drop.
     let practice = fixture.taskID("t1"), call = fixture.taskID("t3")
@@ -106,13 +110,17 @@ import MotionSystem
     organizer.render()
     planner.showHover(block)
     let view = grid.itemViews[block]!, play = view.play!
-    try check("\(name): one start control for a block with tasks, at its top-right", view.subviews.filter { $0 is PlannerStartButton }.count == 1
-        && !play.isHidden && play.frame.maxX > view.bounds.width - 40 && play.frame.minY < 8)
+    try check("\(name): one start control for a block with tasks, pinned to its top-right padding, «Empezar bloque»", view.subviews.filter { $0 is PlannerStartButton }.count == 1
+        && !play.isHidden && abs(play.frame.maxX - (view.bounds.width - view.border - 4)) < 0.01 && play.frame.minY < 8
+        && play.toolTip == "Empezar bloque" && !play.running)
     play.mouseDown(with: event(.leftMouseDown, play, NSPoint(x: 12, y: 12))); play.mouseUp(with: event(.leftMouseUp, play, NSPoint(x: 12, y: 12)))
     try check("\(name): a click on the control starts the block with its first task active", spin { organizer.openSession != nil }
         && organizer.openSession.map { organizer.sessionBlock($0) == block } == true && organizer.activeTask == practice)
     try frame("empezado")
     try check("\(name): the active task's band is highlighted", item(block)?.active == true && item(block)?.parts.map(\.active) == [true, false])
+    let running = grid.itemViews[block]!.play!
+    try check("\(name): while it runs the same spot shows ■ «Terminar bloque»", running.running && !running.isHidden && running.toolTip == "Terminar bloque"
+        && abs(running.frame.maxX - (grid.itemViews[block]!.bounds.width - grid.itemViews[block]!.border - 4)) < 0.01)
 
     // 5. A switch at 15:30 (dropping on the running block, no question), before and after, and Instagram 15:40–15:52 inside it.
     setClock(15, 30)
@@ -124,7 +132,13 @@ import MotionSystem
     try check("\(name): after the switch the second row is the active one, the first keeps its time",
         item(block)?.parts.map(\.active) == [false, true] && (item(block)?.parts.first?.realMinutes ?? 0) == 25)
     setClock(15, 55)
+    // P1: the activity data arriving moves nothing on the grid.
+    organizer.render()
+    let framesBefore = grid.itemViews.mapValues(\.frame)
     readUsage()
+    organizer.render()
+    try check("\(name): every event keeps its frame when the activity strip fills (\(framesBefore.count) boxes)",
+        !framesBefore.isEmpty && grid.itemViews.mapValues(\.frame) == framesBefore)
     try frame("distraccion")
     let parts = item(block)?.parts ?? []
     try check("\(name): real time per band, the distraction in the band of the task it fell in",
@@ -139,7 +153,25 @@ import MotionSystem
     let rows = grid.itemViews[block]!.bandLayout!.bands.bands.map(\.rect), inner = grid.itemViews[block]!.bounds
     try check("\(name): the rows sit inside the running block, one height, no overlap",
         rows.count == 2 && rows.allSatisfy { inner.contains($0) && $0.height == PlannerBands.row } && rows[0].maxY < rows[1].minY)
+    // P2: the distracted row names its app; there is no apps line under the rows.
+    let distracted = parts.count == 2 ? PlannerItemView.rowTail(parts[1], more: 0, room: rows[1].width - 12, title: parts[1].title) : []
+    try check("\(name): the distracted row says «12 min Instagram» (\(distracted.map(\.text).joined()))",
+        parts.count == 2 && parts[1].distractionApp == "Instagram" && distracted.first.map { $0.red && $0.text == "12 min Instagram" } == true)
     try check("\(name): the now line stops at the running block", grid.nowLine.map { $0.segments.allSatisfy { !$0.intersects(grid.itemViews[block]!.frame.insetBy(dx: PlannerGrid.nowInset, dy: 0)) } } == true)
+
+    // P5: ■ finishes the session through the existing finish, and «Deshacer» reopens it, running again.
+    let finishPlay = grid.itemViews[block]!.play!
+    finishPlay.mouseDown(with: event(.leftMouseDown, finishPlay, NSPoint(x: 12, y: 12))); finishPlay.mouseUp(with: event(.leftMouseUp, finishPlay, NSPoint(x: 12, y: 12)))
+    let finished = spin { organizer.openSession == nil }
+    try frame("terminado")
+    try check("\(name): ■ finishes the block and offers «Deshacer» (\(shell.view.notice.stringValue))",
+        finished && !shell.view.toast.isHidden && shell.view.notice.stringValue.hasPrefix("Bloque terminado") && item(block)?.active != true)
+    try check("\(name): after finishing, the block shows ▶ again (not ■)", grid.itemViews[block]?.play?.running == false)
+    shell.undoNotice()
+    let reopened = spin { organizer.openSession.map { organizer.sessionBlock($0) == block && $0.phase == "running" } == true }
+    organizer.render()
+    try check("\(name): «Deshacer» reopens the block's session, running, with ■ back", reopened && item(block)?.active == true
+        && grid.itemViews[block]?.play?.running == true)
 
     // 6. A short 30-min block, hovered: the compact control.
     organizer.createBlock(title: "Llamada", start: fixture.at(18), end: fixture.at(18, 30), taskID: nil)
@@ -162,7 +194,7 @@ import MotionSystem
     try frame("movido")
     try check("\(name): a drag that begins on the control moves the block (one hour later) and does not start it",
         moved && organizer.openSession.map { organizer.sessionBlock($0) == block } == true)
-    try check("\(name): the storyboard frames exist", frames.count == 10 && frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    try check("\(name): the storyboard frames exist", frames.count == 11 && frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 }
 
 private func contrastRatio(_ a: CGColor, _ b: CGColor) -> Double {

@@ -118,10 +118,14 @@ public struct PlannerBlockPart: Equatable {
     public var realMinutes: Int
     public var distractionMinutes: Int
     public var done: Bool
+    /// The task in focus. The block marks it only while its own session runs.
     public var active: Bool
-    public init(id: String, title: String, minutes: Int, realMinutes: Int = 0, distractionMinutes: Int = 0, done: Bool = false, active: Bool = false) {
+    /// The app most of `distractionMinutes` went to («Instagram»), named in the row; nil: «distraído».
+    public var distractionApp: String?
+    public init(id: String, title: String, minutes: Int, realMinutes: Int = 0, distractionMinutes: Int = 0, done: Bool = false, active: Bool = false,
+                distractionApp: String? = nil) {
         self.id = id; self.title = title; self.minutes = minutes; self.realMinutes = realMinutes
-        self.distractionMinutes = distractionMinutes; self.done = done; self.active = active
+        self.distractionMinutes = distractionMinutes; self.done = done; self.active = active; self.distractionApp = distractionApp
     }
 }
 

@@ -31,6 +31,13 @@ extension DesktopOrganizer {
     }
     /// While the editor is open its keys never reach the planner (esc closes it, ⌘↵ saves).
     func connectKeys() {
+        // The toast floats above the planner's legend strip, never over its text.
+        shell?.view.toastClearance = { [weak self] in
+            guard let self, let host = self.shell?.view, let legend = self.screen.planner.legendFrame,
+                  self.screen.planner.isDescendant(of: host) else { return 0 }
+            let frame = host.convert(legend, from: self.screen.planner)
+            return host.isFlipped ? host.bounds.height - frame.minY : frame.maxY
+        }
         shell?.view.keyFirst = { [weak self] event in
             guard let self else { return false }
             if let editor = screen.blockEditor { return editor.handleKey(event) }
