@@ -10,6 +10,10 @@ public final class PlannerView: NSView {
     public var onStart: (String) -> Void = { _ in }
     /// ■ on the running block, in the same spot as its ▶, or «Terminar bloque» in its menu (its item id).
     public var onFinish: (String) -> Void = { _ in }
+    /// The first step of a drag that moves, resizes or creates on the grid: the caller folds its own notice.
+    public var onGestureBegan: () -> Void = {}
+    /// ↻ «Reanudar bloque» on a finished block (its item id): the caller reopens that block's one session.
+    public var onResume: (String) -> Void = { _ in }
     /// The round check of a routine.
     public var onToggleRoutine: (String) -> Void = { _ in }
     /// A new block titled in place (BloqueGestos 3): start, end, title and whether ⌘↵ asked for the full editor.
@@ -101,6 +105,9 @@ public final class PlannerView: NSView {
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
         deadlines.target = grid
         grid.onStart = { [weak self] in self?.onStart($0) }; grid.onFinish = { [weak self] in self?.onFinish($0) }
+        grid.onResume = { [weak self] in self?.onResume($0) }
+        // A new drag folds the toast of the last one (and the caller's own, `onGestureBegan`).
+        grid.onGestureBegan = { [weak self] in self?.hideToast(); self?.onGestureBegan() }
         grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
         grid.onLog = { [weak self] in self?.onLog($0, $1, $2, $3) }
         grid.onOpen = { [weak self] in self?.showDetail($0) }

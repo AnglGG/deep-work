@@ -159,19 +159,66 @@ import MotionSystem
         parts.count == 2 && parts[1].distractionApp == "Instagram" && distracted.first.map { $0.red && $0.text == "12 min Instagram" } == true)
     try check("\(name): the now line stops at the running block", grid.nowLine.map { $0.segments.allSatisfy { !$0.intersects(grid.itemViews[block]!.frame.insetBy(dx: PlannerGrid.nowInset, dy: 0)) } } == true)
 
-    // P5: ■ finishes the session through the existing finish, and «Deshacer» reopens it, running again.
-    let finishPlay = grid.itemViews[block]!.play!
-    finishPlay.mouseDown(with: event(.leftMouseDown, finishPlay, NSPoint(x: 12, y: 12))); finishPlay.mouseUp(with: event(.leftMouseUp, finishPlay, NSPoint(x: 12, y: 12)))
+    // P5 / round 4: ■ finishes the block's one session. The block keeps a quiet ✓ (never ▶) and «Terminado · …»;
+    // «Deshacer» and ↻ «Reanudar bloque» reopen that same session (same id, nothing duplicated, the gap a pause).
+    let recordID = organizer.openSession?.id ?? ""
+    func clickControl() { let p = grid.itemViews[block]!.play!; p.mouseDown(with: event(.leftMouseDown, p, NSPoint(x: 12, y: 12))); p.mouseUp(with: event(.leftMouseUp, p, NSPoint(x: 12, y: 12))) }
+    /// The block's saved sessions (`records()` lists finished ones; the open session is not among them).
+    func blockRecords() -> [SessionRecord] {
+        organizer.runtime.sessions.records().filter { record in PlannedEvents.event(record).map { $0.eventID == block } == true || record.id == recordID }
+    }
+    func saved() -> SessionRecord? { organizer.runtime.sessions.records().first { $0.id == recordID && $0.phase == "finished" } }
+    clickControl()
     let finished = spin { organizer.openSession == nil }
+    grid.hover(id: nil)
     try frame("terminado")
     try check("\(name): ■ finishes the block and offers «Deshacer» (\(shell.view.notice.stringValue))",
         finished && !shell.view.toast.isHidden && shell.view.notice.stringValue.hasPrefix("Bloque terminado") && item(block)?.active != true)
-    try check("\(name): after finishing, the block shows ▶ again (not ■)", grid.itemViews[block]?.play?.running == false)
+    let done = grid.itemViews[block]!
+    try check("\(name): after finishing, the block keeps a quiet ✓ where ■ was, never ▶, and says «Terminado · 50 min de 2 h · 12 min distraído» (finished \(item(block)?.finished == true), mode \(String(describing: done.play?.mode)), hidden \(done.play?.isHidden == true), sub \(done.bandLayout?.subTop != nil), \(item(block).flatMap { PlannerText.rowsSummary($0) }.map { $0.time + " " + ($0.distracted ?? "-") } ?? "nil"), records \(organizer.runtime.sessions.records().map { "\($0.id == recordID) \($0.phase) \($0.source ?? "-") \(PlannedEvents.event($0)?.eventID == block)" }))",
+        item(block)?.finished == true && done.play?.mode == .finished && done.play?.isHidden == false && !done.startable && done.finishedBlock
+        && done.bandLayout?.subTop != nil && item(block).flatMap { PlannerText.rowsSummary($0) }.map { $0.time == "50 min de 2 h" && $0.distracted == "12 min distraído" } == true)
+    let firstElapsed = saved()?.elapsedMs ?? 0, count = blockRecords().count
+    try check("\(name): the finished session is one record, the block's (\(Int(firstElapsed / 60000)) min)", count == 1 && saved() != nil && abs(firstElapsed - 50 * 60000) < 60000)
     shell.undoNotice()
     let reopened = spin { organizer.openSession.map { organizer.sessionBlock($0) == block && $0.phase == "running" } == true }
     organizer.render()
-    try check("\(name): «Deshacer» reopens the block's session, running, with ■ back", reopened && item(block)?.active == true
-        && grid.itemViews[block]?.play?.running == true)
+    try frame("deshacer-reabre")
+    try check("\(name): «Deshacer» reopens the same session (same id), running, with ■ back; no saved copy is left behind", reopened && item(block)?.active == true
+        && organizer.openSession?.id == recordID && grid.itemViews[block]?.play?.running == true && item(block)?.finished == false
+        && blockRecords().isEmpty && abs((organizer.openSession?.elapsedMs ?? 0) - firstElapsed) < 1000)
+
+    // Finished again at 16:00: 55 min, not 50 + 55. A second start is refused by the organizer and by the calendar.
+    setClock(16, 0); organizer.render(); clickControl()
+    let again = spin { organizer.openSession == nil }
+    let secondElapsed = saved()?.elapsedMs ?? 0
+    try check("\(name): finished again, its time continues (\(Int(secondElapsed / 60000)) min) in the same record", again && abs(secondElapsed - 55 * 60000) < 60000 && blockRecords().count == 1)
+    organizer.startBlock(block)
+    try check("\(name): starting a finished block opens no new session (\(shell.view.notice.stringValue))",
+        organizer.openSession == nil && blockRecords().count == 1 && shell.view.notice.stringValue.contains("ya está terminado"))
+    let calendarRefuses: Bool = {
+        guard let event = organizer.reading.events.first(where: { $0.eventID == block }) else { return false }
+        do { _ = try organizer.runtime.calendar.preparedSession(event, fromSchedule: true, minutes: nil, objective: "Bloque de foco"); return false } catch { return true }
+    }()
+    try check("\(name): the calendar itself refuses a second session for the finished block", calendarRefuses && organizer.openSession == nil)
+
+    // ↻ on hover while its hours last: at 16:10 the same session goes on; the 10 minutes between are a pause.
+    setClock(16, 10); organizer.render()
+    planner.showHover(block)
+    let resumeView = grid.itemViews[block]!
+    try frame("reanudar-hover", render: false)
+    try check("\(name): hovering the finished block offers ↻ «Reanudar bloque»", resumeView.play?.mode == .resume && resumeView.play?.toolTip == "Reanudar bloque" && item(block)?.resumable == true)
+    clickControl()
+    let resumed = spin { organizer.openSession.map { $0.id == recordID && $0.phase == "running" } == true }
+    organizer.render()
+    try frame("reanudado")
+    try check("\(name): ↻ reopens the same session (same id), running, nothing duplicated", resumed && blockRecords().isEmpty && item(block)?.active == true
+        && abs((organizer.openSession?.elapsedMs ?? 0) - secondElapsed) < 1000)
+    setClock(16, 15); organizer.render(); clickControl()
+    let third = spin { organizer.openSession == nil }, thirdElapsed = saved()?.elapsedMs ?? 0
+    try check("\(name): the pause before resuming is not counted (\(Int(thirdElapsed / 60000)) min = 55 + 5)", third && abs(thirdElapsed - 60 * 60000) < 60000)
+    shell.undoNotice()
+    try check("\(name): «Deshacer» once more leaves the block running", spin { organizer.openSession?.id == recordID && organizer.openSession?.phase == "running" })
 
     // 6. A short 30-min block, hovered: the compact control.
     organizer.createBlock(title: "Llamada", start: fixture.at(18), end: fixture.at(18, 30), taskID: nil)
@@ -187,14 +234,19 @@ import MotionSystem
     let path = [NSPoint(x: 12, y: 12), NSPoint(x: 12, y: 42), NSPoint(x: 12, y: 72)]
     let down = event(.leftMouseDown, shortPlay, path[0]), middle = event(.leftMouseDragged, shortPlay, path[1])
     let last = event(.leftMouseDragged, shortPlay, path[2]), up = event(.leftMouseUp, shortPlay, path[2])
+    try check("\(name): before the drag the last change's toast is up (\(shell.view.notice.stringValue))", !shell.view.toast.isHidden && shell.undoAction != nil)
     shortPlay.mouseDown(with: down); shortPlay.mouseDragged(with: middle)
+    shell.view.layoutSubtreeIfNeeded()   // the shell lays its notice out on the next pass, as the window would
+    try check("\(name): a new drag folds the previous toast (⌘Z still undoes it) and the moving block shows its grip",
+        shell.view.toast.isHidden && shell.undoAction != nil && grid.itemViews[short]?.grip == true)
     try frame("arrastrando-por-el-control", render: false)
     shortPlay.mouseDragged(with: last); shortPlay.mouseUp(with: up)
+    try check("\(name): on mouse up the grip goes", grid.itemViews.values.allSatisfy { !$0.grip })
     let moved = spin { fixture.service.events.first { $0.eventID == short }.flatMap { CalendarDates.parse($0.start) } == fixture.at(19) }
     try frame("movido")
     try check("\(name): a drag that begins on the control moves the block (one hour later) and does not start it",
         moved && organizer.openSession.map { organizer.sessionBlock($0) == block } == true)
-    try check("\(name): the storyboard frames exist", frames.count == 11 && frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    try check("\(name): the storyboard frames exist", frames.count == 14 && frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 }
 
 private func contrastRatio(_ a: CGColor, _ b: CGColor) -> Double {

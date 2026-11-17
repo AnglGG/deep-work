@@ -99,6 +99,8 @@ struct OrganizerState: Codable, Equatable {
     var openURL: (URL) -> Void = { _ in }
     /// ⌘C on a block: the event ⌘V pastes (in memory, never the general pasteboard).
     var blockClipboard: CalendarEvent?
+    /// The last «Deshacer» offered (`offerUndo`) while its toast lasts: a new drag folds the toast and keeps it on ⌘Z.
+    var liveUndo: (token: UUID, action: () throws -> Void, deadline: Date)?
     /// «Cambiar logo… · Imagen…»: the installed app shows an open panel; fixtures answer nil.
     var projectImageChooser: (@escaping (String?) -> Void) -> Void = { $0(nil) }
     /// The Ajustes tab the next opening shows (back to General once shown).
@@ -468,12 +470,34 @@ struct OrganizerState: Codable, Equatable {
         }
         planner.onStart = { [weak self] id in self?.startBlock(id) }
         planner.onFinish = { [weak self] id in self?.finishBlock(id) }
+        planner.onResume = { [weak self] id in self?.resumeBlock(id) }
+        planner.onGestureBegan = { [weak self] in self?.foldNotice() }
         planner.onToggleRoutine = { [weak self] id in self?.toggleRoutine(id) }
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
         planner.onChangeBlock = { [weak self] id, start, end in self?.changeBlock(id, start: start, end: end) }
         planner.onAllowApp = { [weak self] id, name in self?.allowDistraction(itemID: id, name: name) }
         connectBlocks(); connectLog(); connectDoneTasks(); connectDayPlan()
         connectReconnect()
+    }
+
+    /// Every «Deshacer» of the organizer goes through here (the shell's toast, 8 s), so a new gesture on the planner
+    /// can fold that toast and keep its undo on ⌘Z (`foldNotice`). Running it, by button or ⌘Z, forgets it.
+    func offerUndo(_ message: String, action: @escaping () throws -> Void) {
+        let token = UUID()
+        let run: () throws -> Void = { [weak self] in
+            if self?.liveUndo?.token == token { self?.liveUndo = nil }
+            try action()
+        }
+        liveUndo = (token, run, now().addingTimeInterval(8))
+        shell?.offerUndo(message, action: run)
+    }
+
+    /// A new drag on the planner (move, resize, create): the last action's toast goes away so it never stays over
+    /// the new gesture; its «Deshacer» stays on ⌘Z until the next notice.
+    func foldNotice() {
+        guard let live = liveUndo else { return }
+        liveUndo = nil
+        if now() < live.deadline { shell?.keepUndo(live.action) }
     }
 
     /// Confirms one unit through the engine and offers its undo with the shell's notice.
@@ -484,7 +508,7 @@ struct OrganizerState: Codable, Equatable {
             after?(stored)
             guard let stored else { return }
             guard stored.writes.contains(where: { $0.state == .applied || $0.state == .pending }) else { return }
-            shell?.offerUndo(notice) { [weak self] in
+            offerUndo(notice) { [weak self] in
                 Task { _ = await self?.tasks.undo(unitID: stored.id) }
             }
         }
@@ -513,7 +537,7 @@ struct OrganizerState: Codable, Equatable {
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { return }
-            shell?.offerUndo("Creada en \(destination.label).") { [weak self] in Task { await self?.undoUnits(steps) } }
+            offerUndo("Creada en \(destination.label).") { [weak self] in Task { await self?.undoUnits(steps) } }
         }
     }
 
@@ -607,13 +631,39 @@ struct OrganizerState: Codable, Equatable {
         let record = open.id, running = open.phase == "running"
         do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription); return }
         guard openSession == nil else { shell?.notify("No se pudo terminar el bloque."); return }
-        shell?.offerUndo("Bloque terminado.") { [weak self] in
+        offerUndo("Bloque terminado.") { [weak self] in
             guard let self else { return }
             try runtime.commands.undoFinish(recordID: record)
             if running { try runtime.commands.resume() }
             render()
         }
         render()
+    }
+
+    /// ↻ «Reanudar bloque» on a finished block: its one session opens again, the same record (same id, its time
+    /// goes on from where it stopped; the time in between is a pause, never counted). Only while the block's hours
+    /// last and its session has time left (`OrganizerPlan.resumable`).
+    func resumeBlock(_ id: String, focus: String? = nil) {
+        guard let event = reading.events.first(where: { $0.eventID == id }), let record = finishedRecord(for: event),
+              OrganizerPlan.resumable(record, end: CalendarDates.parse(event.end), now: now()) else { return }
+        let title = OrganizerPlan.taskID(url: event.url).flatMap { tasks.item(id: $0)?.title } ?? event.title
+        switchingSession(to: title) { [weak self] in
+            guard let self else { return }
+            do {
+                try runtime.commands.undoFinish(recordID: record.id)
+                try runtime.commands.resume()
+                if let focus { switchFocus(to: focus) }
+            } catch { shell?.notify(error.localizedDescription) }
+            render()
+        }
+    }
+
+    /// The finished session of a block (un bloque = una sesión), if it has one; matched as the drawing matches it.
+    func finishedRecord(for event: CalendarEvent) -> SessionRecord? {
+        runtime.sessions.records().first { record in
+            guard record.phase == "finished", record.source != "manual", let plan = PlannedEvents.event(record) else { return false }
+            return plan.planKey == event.planKey || plan.eventID == event.eventID
+        }
     }
 
     /// `focus`: the task dropped to start it, made the active one (the block's own task is not linked then).
@@ -624,6 +674,13 @@ struct OrganizerState: Codable, Equatable {
             return
         }
         let taskID = OrganizerPlan.taskID(url: event.url), title = taskID.flatMap { tasks.item(id: $0)?.title } ?? event.title
+        // A finished block is never started again: a task dropped on it while its hours last reopens its session;
+        // anything else only says so (the calendar refuses a second session for it too).
+        if let record = finishedRecord(for: event) {
+            if focus != nil, OrganizerPlan.resumable(record, end: CalendarDates.parse(event.end), now: now()) { resumeBlock(event.eventID, focus: focus) }
+            else { shell?.notify("«\(title)» ya está terminado.") }
+            return
+        }
         switchingSession(to: title) { [weak self] in
             guard let self else { return }
             do {
@@ -643,7 +700,7 @@ struct OrganizerState: Codable, Equatable {
         do {
             let undo = try routines.toggle(id: routine.id, day: routine.day)
             render()
-            shell?.offerUndo("Rutina actualizada.") { [weak self] in try self?.routines.undo(undo); self?.render() }
+            offerUndo("Rutina actualizada.") { [weak self] in try self?.routines.undo(undo); self?.render() }
         } catch { shell?.notify("No se pudo guardar la rutina.") }
     }
 
@@ -654,7 +711,7 @@ struct OrganizerState: Codable, Equatable {
                     url: taskID.map(OrganizerPlan.blockURL) ?? "")
                 render()
             }
-            shell?.offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
         } catch { shell?.notify(error.localizedDescription) }
     }
 
@@ -700,13 +757,13 @@ struct OrganizerState: Codable, Equatable {
             let due = TaskDue(date: RoutineDays.key(start, calendar), time: item.due?.time)
             Task { [self] in
                 let unit = await self.tasks.confirm(TaskWriteUnit(title: item.title, writes: [TaskWrite(.setDue(due), taskID: taskID)]))
-                self.shell?.offerUndo("Bloque y tarea movidos.") { [weak self] in
+                self.offerUndo("Bloque y tarea movidos.") { [weak self] in
                     try self?.runtime.calendar.undo(); replanned?(); self?.render()
                     if let unit { Task { _ = await self?.tasks.undo(unitID: unit.id) } }
                 }
             }
         } else {
-            shell?.offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() }
+            offerUndo("Bloque movido.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() }
         }
     }
 

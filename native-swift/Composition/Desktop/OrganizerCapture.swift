@@ -76,7 +76,7 @@ extension DesktopOrganizer {
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { return }
-            shell?.offerUndo("Creada en \(destination.label).") { [weak self] in
+            offerUndo("Creada en \(destination.label).") { [weak self] in
                 Task { await self?.undoUnits(steps) }
             }
         }
@@ -102,7 +102,7 @@ extension DesktopOrganizer {
         do {
             let undo = try routines.add(draft).undo
             render()
-            shell?.offerUndo("Rutina «\(draft.title)» creada.") { [weak self] in try self?.routines.undo(undo); self?.render() }
+            offerUndo("Rutina «\(draft.title)» creada.") { [weak self] in try self?.routines.undo(undo); self?.render() }
         } catch { shell?.notify("No se pudo guardar la rutina.") }
     }
 

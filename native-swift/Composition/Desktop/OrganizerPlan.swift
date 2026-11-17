@@ -87,6 +87,13 @@ enum OrganizerPlan {
         }
     }
 
+    /// A finished block's session can be reopened (↻) while the block's hours last and its timer has time left.
+    static func resumable(_ record: SessionRecord, end: Date?, now: Date) -> Bool {
+        let at = now.timeIntervalSince1970 * 1000
+        return record.phase == "finished" && record.mode == "timer" && record.elapsedMs < record.targetMs
+            && end.map { now < $0 } == true && record.deadline.map { at < $0 } ?? true
+    }
+
     static func items(_ reading: OrganizerReading, now: Date) -> [PlannerItem] {
         let tasks = Dictionary(reading.tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let iphone = IntervalIndex(reading.usage.filter { $0.device == .iphone }.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) })
@@ -121,8 +128,20 @@ enum OrganizerPlan {
             guard record.endedAt == nil, ["running", "paused"].contains(record.phase), let event = PlannedEvents.event(record) else { return nil }
             return planKeys[event.planKey] ?? event.eventID
         })
+        // Un bloque = una sesión: each block's finished session (its last), so the block shows ✓ and never ▶ again.
+        var finishedRecords: [String: SessionRecord] = [:]
+        for record in reading.records where record.phase == "finished" && record.source != "manual" {
+            guard let event = PlannedEvents.event(record) else { continue }
+            finishedRecords[planKeys[event.planKey] ?? event.eventID] = record
+        }
         for index in items.indices where items[index].kind == .block {
             items[index].active = openBlocks.contains(items[index].id)
+            defer {
+                if !items[index].active, let record = finishedRecords[items[index].id] {
+                    items[index].finished = true
+                    items[index].resumable = resumable(record, end: items[index].end, now: now)
+                }
+            }
             let own = sessions.filter { $0.blockID == items[index].id }
             guard let first = own.min(by: { $0.start < $1.start }), let last = own.max(by: { $0.end < $1.end }) else {
                 let phone = usage[items[index].id]?.iphone ?? 0

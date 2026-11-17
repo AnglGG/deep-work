@@ -95,6 +95,12 @@ public struct PlannerItem: Equatable {
     public var distractionSummary: String?
     /// Block only: the tasks done inside it, in order. The block draws one band per task instead of its text lines.
     public var parts: [PlannerBlockPart] = []
+    /// Block only: its one session was finished with ■ (un bloque = una sesión). It never offers ▶ again: its control
+    /// is a quiet ✓, and its line says «Terminado · …».
+    public var finished = false
+    /// A finished block whose session can still go on (its hours have not ended): hovering its ✓ shows ↻
+    /// «Reanudar bloque», which reopens that same session.
+    public var resumable = false
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,

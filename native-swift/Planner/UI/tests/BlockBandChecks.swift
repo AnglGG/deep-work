@@ -29,18 +29,29 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
             inside=inside && inner.contains(layout.area) && layout.bands.bands.allSatisfy{inner.contains($0.rect) && layout.area.contains($0.rect)}
                 && (layout.bands.moreRect.map{inner.contains($0)} ?? true)
                 && layout.subTop.map{$0+PlannerText.subLine<=layout.area.minY} ?? true
-            // Rows follow the task order, one compact height, stacked from the top of the list with no fillers.
-            let rects=layout.bands.bands.map(\.rect)
-            inside=inside && zip(rects,rects.dropFirst()).allSatisfy{abs($1.minY-$0.maxY-PlannerBands.gap)<0.01}
-                && rects.allSatisfy{$0.height==PlannerBands.row} && rects.first.map{$0.minY==layout.area.minY} ?? false
+            // Rows follow the task order, one height (22 px, or 17 px when tight), stacked from the top with no fillers.
+            let rects=layout.bands.bands.map(\.rect),compact=layout.bands.rowHeight==PlannerBands.compactRow
+            let gap=compact ? PlannerBands.compactGap:PlannerBands.gap
+            inside=inside && zip(rects,rects.dropFirst()).allSatisfy{abs($1.minY-$0.maxY-gap)<0.01}
+                && rects.allSatisfy{$0.height==layout.bands.rowHeight} && rects.first.map{$0.minY==layout.area.minY} ?? false
                 // Text on plain ground: each row's text line ends above its 3 px bar.
-                && rects.allSatisfy{PlannerBands.track($0).minY-1>=$0.minY+1.5+PlannerText.subLine-0.01 && PlannerBands.track($0).height==3}
+                && rects.allSatisfy{PlannerBands.track($0).minY-1>=$0.minY+(compact ? -1.5:1.5)+PlannerText.subLine-0.01 && PlannerBands.track($0).height==3}
+                // Each bar stays at least 4 px clear of the next row's letters.
+                && barClearance(layout)>=4-0.01
         }
         try checks.check(name+": inside the block, in order, without overlap",inside)
         let focusLayout=view.grid.itemViews["focus"]!.bandLayout!,tightLayout=view.grid.itemViews["tight"]!.bandLayout!
         try checks.check(name+": a 2 h block shows its three tasks; one hour shows what fits and «+N»",
             focusLayout.bands.bands.count==3 && focusLayout.bands.more==0 && tightLayout.bands.more>0 && tightLayout.bands.bands.count>=1
             && tightLayout.bands.bands.count+tightLayout.bands.more==3)
+        // Round 4: an hour for three tasks takes 17 px rows (no summary line, title 3 px from the outline) before «+N»;
+        // two rows fit and the second carries «+1». Three 17 px rows need 57 px, more than the 59 px box leaves under its title.
+        let area=tightLayout.area
+        try checks.check(name+": a 1 h block with three tasks shows two 17 px rows and «+1» on the last (\(tightLayout.bands.bands.count) rows, \(Int(area.height)) px for rows)",
+            tightLayout.bands.rowHeight==PlannerBands.compactRow && tightLayout.subTop==nil && tightLayout.bands.bands.count==2 && tightLayout.bands.more==1
+            && tightLayout.bands.moreRect==nil && PlannerBands.height(3,row:PlannerBands.compactRow,gap:PlannerBands.compactGap)>area.height
+            && PlannerBands.height(2,row:PlannerBands.compactRow,gap:PlannerBands.compactGap)<=area.height
+            && tightLayout.titleTop==view.grid.itemViews["tight"]!.border+3)
         // P5: the disc is pinned to each block's top-right padding (6 px in from its edge), whatever its width.
         try checks.check(name+": the disc sits in the block's top-right padding",["focus","tight","short","empty"].allSatisfy{discPinned(view.grid.itemViews[$0]!)})
         // P3: no block runs here, so no row is marked active even when its task is the active one (no tick, no ring).
@@ -104,6 +115,19 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         wideTail.map(\.text)==["10 min Instagram"," · ","30 de 45 min"] && wideTail.map(\.red)==[true,false,false]
         && narrowTail.first?.text.hasPrefix("10′")==true && narrowTail.first?.red==true && narrowTail.last?.text=="30/45′"
         && tinyTail.map(\.text)==["10′"," · ","30/45′"] && tinyTail.first?.red==true && PlannerBands.time(parts[2],compact:true)=="30′")
+    // Round 4: hours stay hours in the compact form («10′/2 h 30», never «10/150′»); the long form while it fits.
+    let long=PlannerBlockPart(id:"l",title:"Memoria",minutes:150,realMinutes:10)
+    try checks.check("compact times keep hours as hours («\(PlannerBands.time(long,compact:true))»)",
+        PlannerBands.time(long,compact:true)=="10′/2 h 30" && PlannerBands.time(long)=="10 min de 2 h 30"
+        && PlannerBands.time(PlannerBlockPart(id:"x",title:"x",minutes:150,realMinutes:70),compact:true)=="1 h 10/2 h 30"
+        && PlannerBands.time(PlannerBlockPart(id:"x",title:"x",minutes:90),compact:true)=="1 h 30"
+        && PlannerBands.time(PlannerBlockPart(id:"x",title:"x",minutes:45,realMinutes:18),compact:true)=="18/45′")
+    try checks.check("a row takes the long time while it fits and the compact one only when it does not",
+        PlannerItemView.rowTail(long,more:0,room:400,title:"Memoria").map(\.text)==["10 min de 2 h 30"]
+        && PlannerItemView.rowTail(long,more:0,room:150,title:"Memoria del trabajo final").map(\.text)==["10′/2 h 30"])
+    try checks.check("a block's only task whose time the summary already says keeps just its red distraction",
+        PlannerItemView.rowTail(long,more:0,room:400,title:"Memoria",time:false).isEmpty
+        && PlannerItemView.rowTail(parts[0],more:0,room:400,title:"Práctica",time:false).map(\.text)==["10 min distraído"])
     try checks.check("each row's help tag tells the block's share, not the task's estimate",
         PlannerBands.help(named)=="Práctica 4 de Redes: subredes, VLAN y el informe final de la práctica · 30 de 45 min de atención en este bloque · 10 min en Instagram"
         && (block.toolTip ?? "").contains("de atención en este bloque"))
@@ -141,16 +165,26 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     let path=[NSPoint(x:12,y:2),NSPoint(x:13,y:4),NSPoint(x:12,y:32),NSPoint(x:12,y:62)]
     let events=zip([NSEvent.EventType.leftMouseDown,.leftMouseDragged,.leftMouseDragged,.leftMouseDragged],path).map{mouse($0,play,$1)}
     let release=mouse(.leftMouseUp,play,path[3])
+    // Round 4: the last change's toast is up when the next drag starts; the drag folds it, once.
+    var gestures=0;view.onGestureBegan={gestures+=1}
+    view.showToast("Bloque creado",undo:{})
+    try snapshot(view,root.appendingPathComponent("light-day-drag-by-control-0-toast.png"))
     play.mouseDown(with:events[0]);play.mouseDragged(with:events[1])
     try checks.check("under 4 px the press stays the control's",grid.gesture==nil && !play.handedOff)
+    try checks.check("a press that has not moved yet leaves the toast and shows no grip",view.toast != nil && gestures==0 && !block.grip)
     play.mouseDragged(with:events[2])
     let moving={if case .move(let id,_,_,_)? = grid.gesture{return id=="focus"};return false}()
+    try checks.check("once the drag starts the previous toast is gone and the moving block shows its grip",
+        view.toast==nil && gestures==1 && grid.itemViews["focus"]!.grip && grid.gripID=="focus")
     try snapshot(view,root.appendingPathComponent("light-day-drag-by-control.png"))
     play.mouseDragged(with:events[3])
-    try checks.check("a drag that begins on the control hands the gesture to the grid's move",moving && play.handedOff)
+    try checks.check("a drag that begins on the control hands the gesture to the grid's move",moving && play.handedOff && gestures==1)
     play.mouseUp(with:release)
     try checks.check("dragging by the control moves the block, without starting it",
         started==["focus"] && changed.count==1 && changed[0].0=="focus" && changed[0].1==at(16) && changed[0].2==at(18))
+    try checks.check("on mouse up the grip goes (the block stays selected)",
+        grid.itemViews.values.allSatisfy{!$0.grip} && grid.gripID==nil && grid.itemViews["focus"]!.selected)
+    try snapshot(view,root.appendingPathComponent("light-day-drag-by-control-2-after.png"))
     var moved=view.state;moved.items[0].start=at(15);moved.items[0].end=at(17);view.update(moved)
 
     // Creating inside a block adds a task to it, never an overlapping event.
@@ -193,6 +227,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     window.close()
     try nowLineChecks(root,checks,items:items)
     try draftMatrix(root,checks,parts:parts)
+    try finishedChecks(root,checks,parts:parts)
     try resizeChecks(root,checks,parts:parts)
     try shortBlockChecks(root,checks)
 }
@@ -216,7 +251,20 @@ func discPinned(_ item:PlannerItemView)->Bool{
     let right=min(item.bounds.width,item.placement.uncovered ?? item.bounds.width)
     let disc=play.discRect.offsetBy(dx:play.frame.minX,dy:play.frame.minY)
     if item.placement.short{ return abs(disc.midY-item.bounds.midY)<0.51 && disc.maxX<=right-item.border-6+0.01 && disc.maxX>=right-item.border-10 }
-    return abs(disc.maxX-(right-item.border-6))<0.01 && abs(disc.minY-(item.border+4))<0.01
+    return abs(disc.maxX-(right-item.border-6))<0.01 && abs(disc.minY-((item.bandLayout?.titleTop ?? item.border+6)-2))<0.01
+}
+/// The smallest room, in px, between a row's bar and the cap height of the next row's letters (the draft row's
+/// ground and field when one follows the rows).
+func barClearance(_ layout:PlannerItemView.BandLayout)->CGFloat{
+    let font=PlannerText.bandFont,natural=font.ascender-font.descender+font.leading
+    func capTop(_ row:NSRect)->CGFloat{
+        let top=PlannerBands.track(row).minY-1-PlannerText.subLine
+        return top+(PlannerText.subLine-natural)/2+(font.ascender-font.capHeight)
+    }
+    let rects=layout.bands.bands.map(\.rect)
+    var gaps=zip(rects,rects.dropFirst()).map{capTop($1)-PlannerBands.track($0).maxY}
+    if let draft=layout.bands.draftRect,let last=rects.last{ gaps.append(draft.minY+(font.ascender-font.capHeight)-PlannerBands.track(last).maxY) }
+    return gaps.min() ?? .infinity
 }
 /// Whether row `row` of `item` draws the 3 px accent tick at its left (the active task of the running block).
 func tickDrawn(_ view:PlannerView,_ item:PlannerItemView,row:Int,dark:Bool,_ bitmap:NSBitmapImageRep?=nil)->Bool{
@@ -329,6 +377,9 @@ func draftMatrix(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
                 row.minX>=boxView.border+11+min(40,boxView.draftTitleRoom) && row.minY<boxView.border+6+PlannerText.titleLine)
         }
         try checks.check(name+": the field says «Nueva tarea»",grid.draftField.placeholderString=="Nueva tarea")
+        if let layout=boxView.bandLayout{
+            try checks.check(name+": each bar stays ≥4 px clear of the next title (\(String(format:"%.1f",barClearance(layout))) px)",barClearance(layout)>=4-0.01)
+        }
         try snapshot(view,root.appendingPathComponent(name+".png"))
         grid.cancel();window.close()
     }}}
@@ -386,6 +437,53 @@ func shortBlockChecks(_ root:URL,_ checks:Checks)throws{
         try snapshot(view,root.appendingPathComponent("\(dark ? "dark":"light")-\(mode == .day ? "day":"3days")-560-short-block-hover.png"))
         window.close()
     }}
+}
+
+/// Round 4: a finished block (un bloque = una sesión) keeps a quiet ✓ where its control was, never ▶; its line says
+/// «Terminado · 58 min de 2 h · 10 min distraído». While its hours last, hovering the ✓ offers ↻ «Reanudar bloque».
+func finishedChecks(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
+    var done=parts;done[0].active=false
+    var block=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true)
+    block.parts=done;block.finished=true;block.resumable=true;block.session=span(15,15+58/60.0)
+    var calm=PlannerItem(id:"calm",kind:.block,title:"Correo y avisos",start:at(10),end:at(11.5),depth:.shallow,editable:true)
+    calm.parts=[PlannerBlockPart(id:"c1",title:"Correo",minutes:60,realMinutes:40),PlannerBlockPart(id:"c2",title:"Avisos",minutes:30,realMinutes:10)]
+    calm.finished=true;calm.session=span(10,11)
+    try checks.check("a finished block's line says «Terminado · 58 min de 2 h · 10 min distraído»; with no distraction it leaves that out",
+        PlannerText.sub(block,now:now,calendar:utc).text=="Terminado · 58 min de 2 h · 10 min distraído"
+        && PlannerText.sub(calm,now:now,calendar:utc).text=="Terminado · 50 min de 1 h 30")
+    for dark in [false,true]{
+        let view=PlannerView(state:state(.day,items:[block,calm]));view.frame=NSRect(x:0,y:0,width:1440,height:900)
+        let window=host(view,dark:dark);view.scroll(toHour:9.5)
+        let name=dark ? "dark":"light",grid=view.grid
+        var started:[String]=[],resumed:[String]=[],finished:[String]=[]
+        view.onStart={started.append($0)};view.onResume={resumed.append($0)};view.onFinish={finished.append($0)}
+        for id in ["focus","calm"]{
+            let item=grid.itemViews[id]!,play=item.play!
+            try checks.check(name+" \(id): a finished block shows ✓ in its control's spot at rest, never ▶",
+                !play.isHidden && play.mode == .finished && play.toolTip==PlannerStartButton.finishedLabel && discPinned(item)
+                && item.bandLayout?.subTop != nil)
+            // A press on the ✓ is the grid's (select or move), never a second start.
+            let disc=play.convert(NSPoint(x:play.bounds.midX,y:play.bounds.midY),to:view.superview ?? view)
+            try checks.check(name+" \(id): the ✓ takes no press; nothing on the block starts it again",
+                !(window.contentView!.hitTest(disc) is PlannerStartButton) && !item.startable)
+        }
+        try snapshot(view,root.appendingPathComponent("\(name)-day-1440-block-finished.png"))
+        // The ended hours («calm», 10–11:30 before now) keep ✓ on hover; «focus» (until 17:00) offers ↻.
+        grid.hover(id:"calm")
+        let calmPlay=grid.itemViews["calm"]!.play!
+        try checks.check(name+" a finished block whose hours ended keeps ✓ on hover, with no resume or start action",
+            calmPlay.mode == .finished && !grid.itemViews["calm"]!.accessibilityPerformPress() && grid.itemViews["calm"]!.accessibilityCustomActions()?.isEmpty != false)
+        grid.hover(id:"focus")
+        let item=grid.itemViews["focus"]!,play=item.play!
+        try checks.check(name+" hovering a finished block that can go on shows ↻ «Reanudar bloque»",
+            play.mode == .resume && play.toolTip==PlannerStartButton.resumeLabel && !play.isHidden
+            && item.accessibilityCustomActions()?.map(\.name)==[PlannerStartButton.resumeLabel])
+        try snapshot(view,root.appendingPathComponent("\(name)-day-1440-block-finished-resume-hover.png"))
+        play.mouseDown(with:mouse(.leftMouseDown,play,NSPoint(x:12,y:12)));play.mouseUp(with:mouse(.leftMouseUp,play,NSPoint(x:12,y:12)))
+        try checks.check(name+" a click on ↻ resumes the block (never a new start)",resumed==["focus"] && started.isEmpty && finished.isEmpty)
+        try checks.check(name+" finished hidden",!window.isVisible && !NSApp.isActive)
+        window.close()
+    }
 }
 
 func render(_ view:NSView)->NSBitmapImageRep{

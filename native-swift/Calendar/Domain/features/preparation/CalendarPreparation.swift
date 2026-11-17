@@ -49,6 +49,12 @@ extension CalendarController {
               [current.eventID, current.externalID, current.calendarID, current.title, current.start, current.end, current.notes]
                 == [expected.eventID, expected.externalID, expected.calendarID, expected.title, expected.start, expected.end, expected.notes],
               eventKind(current) != nil else { throw CalendarFailure.conflict("El evento ha cambiado. Revísalo antes de empezar.") }
+        // Un bloque = una sesión: a block whose session was finished is reopened through Sessions (`undoFinish`, the
+        // same record), never started again as a second session.
+        guard !reading.records().contains(where: { record in record.phase == "finished" && record.source != "manual"
+            && PlannedEvents.event(record)?.planKey == current.planKey }) else {
+            throw CalendarFailure.invalid("Este bloque ya está terminado. Reanúdalo para seguir en la misma sesión.")
+        }
         let config = reading.snapshot().configuration
         let minutes = chosen ?? (detached == current.occurrenceKey && !fromSchedule ? config.minutes : plannedMinutes(current))
         guard let minutes, (1...1440).contains(minutes) else { throw CalendarFailure.invalid("El bloque ya no tiene tiempo disponible.") }

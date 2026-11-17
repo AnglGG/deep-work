@@ -163,7 +163,7 @@ extension DesktopOrganizer {
         list.append(BlockTask(taskID: id, minutes: minutes))
         state.blockTasks[blockID] = list; noteBlockDay(blockID); saveState(); render()
         guard undo else { return }
-        shell?.offerUndo("Tarea añadida al bloque.") { [weak self] in
+        offerUndo("Tarea añadida al bloque.") { [weak self] in
             guard let self else { return }
             state.blockTasks[blockID] = before; saveState(); render()
         }
@@ -193,7 +193,7 @@ extension DesktopOrganizer {
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard Self.reached(result), tasks.item(id: id) != nil else { render(); return }
             addBlockTask(blockID, task: id, minutes: max(5, min(minutes, left)), undo: false)
-            shell?.offerUndo("Tarea creada en el bloque.") { [weak self] in
+            offerUndo("Tarea creada en el bloque.") { [weak self] in
                 guard let self else { return }
                 state.blockTasks[blockID] = before; saveState(); render()
                 Task { await self.undoUnits(steps) }

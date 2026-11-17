@@ -30,7 +30,7 @@ enum PlannerText {
     static func figure(_ item: PlannerItem, now: Date) -> String? {
         guard item.kind == .block || item.kind == .session else { return nil }
         if item.kind == .session { return duration(item.realMinutes) }
-        let happened = item.session != nil || item.iPhoneMinutes > 0 || item.done || item.active
+        let happened = item.session != nil || item.iPhoneMinutes > 0 || item.done || item.active || item.finished
         guard happened else { return nil }
         if let summary = rowsSummary(item) { return summary.time + (summary.distracted.map { separator + $0 } ?? "") }
         let plan = minutes(item.start, item.end), work = item.realMinutes
@@ -52,6 +52,7 @@ enum PlannerText {
         switch item.kind {
         case .block:
             if item.active, let figure = figure(item, now: now) { return ("En curso" + separator + figure, true) }
+            if item.finished, let figure = figure(item, now: now) { return ("Terminado" + separator + figure, true) }
             if let figure = figure(item, now: now) { return (figure, true) }
             if let origin = item.project ?? item.source { return (origin + separator + duration(minutes(item.start, item.end)), true) }
         // The grey outline already tells a Google event: the line keeps just its hours.
@@ -403,7 +404,8 @@ struct PlannerBands {
     /// A row: its text line and, under it, a 3 px progress bar. `minimum` is kept for callers that ask whether a
     /// box has room for one row. `compactRow`/`compactGap`: the tighter rows while a draft joins the list.
     static let row: CGFloat = 22, minimum: CGFloat = row, gap: CGFloat = 2, moreLine: CGFloat = 14, bar: CGFloat = 3
-    static let compactRow: CGFloat = 17, compactGap: CGFloat = 1
+    /// A tight row keeps 3 px before the next one, so its bar stays at least 4 px clear of the next title's letters.
+    static let compactRow: CGFloat = 17, compactGap: CGFloat = 3
     var bands: [(part: PlannerBlockPart, rect: NSRect)] = []
     var more = 0
     var moreRect: NSRect?
@@ -429,8 +431,14 @@ struct PlannerBands {
             if draft { result.draftRect = rect(parts.count) }
             return result
         }
-        // Not all fit: the «+N» line takes one place under the rows that stay, and the draft keeps its row.
+        // Not all fit: the «+N» line takes one place under the rows that stay, and the draft keeps its row. Without a
+        // draft, when the line would cost a row, the last row that fits carries «+N» at its right instead.
         let withMore = Int((area.height - moreLine) / step), shown = max(0, withMore - (draft ? 1 : 0))
+        if !draft, fits > withMore, fits >= 2 {
+            result.bands = parts.prefix(fits).enumerated().map { ($1, rect($0)) }
+            result.more = parts.count - result.bands.count
+            return result
+        }
         if shown >= 1 || (draft && withMore >= 1) {
             result.bands = parts.prefix(shown).enumerated().map { ($1, rect($0)) }
             result.more = parts.count - result.bands.count
@@ -464,7 +472,13 @@ struct PlannerBands {
     }
     /// «25 min», or «18 de 25 min» once it has real time; `compact` (a narrow row): «25′», «18/25′».
     static func time(_ part: PlannerBlockPart, compact: Bool = false) -> String {
-        if compact { return part.realMinutes > 0 ? "\(part.realMinutes)/\(part.minutes)′" : "\(part.minutes)′" }
+        if compact {
+            // Hours stay hours: «10′/2 h 30», «1 h 10/2 h 30»; «18/25′» while both are minutes.
+            func short(_ minutes: Int) -> String { minutes < 60 ? "\(minutes)′" : PlannerText.duration(minutes) }
+            guard part.realMinutes > 0 else { return short(part.minutes) }
+            if part.realMinutes < 60 && part.minutes < 60 { return "\(part.realMinutes)/\(part.minutes)′" }
+            return (part.realMinutes < 60 ? "\(part.realMinutes)′" : PlannerText.duration(part.realMinutes)) + "/" + short(part.minutes)
+        }
         guard part.realMinutes > 0 else { return PlannerText.duration(part.minutes) }
         return part.realMinutes < 60 && part.minutes <= 60 ? "\(part.realMinutes) de \(part.minutes) min"
             : PlannerText.duration(part.realMinutes) + " de " + PlannerText.duration(part.minutes)

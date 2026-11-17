@@ -152,7 +152,7 @@ extension DesktopOrganizer {
             do {
                 try runtime.calendar.create(fields(draft, over: nil), kind: "deep")
                 closeEditor(); render()
-                shell?.offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+                offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
             } catch { shell?.notify(error.localizedDescription) }
             return
         }
@@ -163,7 +163,7 @@ extension DesktopOrganizer {
             do {
                 try runtime.calendar.update(event, to: changed, scope: scope)
                 closeEditor(); render()
-                if scope == .this, runtime.calendar.canUndo { shell?.offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
+                if scope == .this, runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
                 else { shell?.notify("Serie guardada en Google Calendar.") }
             } catch { shell?.notify(error.localizedDescription) }
         }
@@ -184,7 +184,7 @@ extension DesktopOrganizer {
         fields.calendarID = runtime.calendar.settings.destination
         do {
             try runtime.calendar.create(fields, kind: "deep"); render()
-            shell?.offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
         } catch { shell?.notify(error.localizedDescription) }
     }
     /// A copy of `event` at new times, in its calendar, with its colour, notes and task; no guests, no Meet, no rule.
@@ -197,7 +197,7 @@ extension DesktopOrganizer {
         let kind = runtime.calendar.workKind(event)
         do {
             try runtime.calendar.create(fields, kind: ["deep", "shallow", "personal"].contains(kind) ? kind : "deep"); render()
-            shell?.offerUndo(notice) { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            offerUndo(notice) { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
         } catch { shell?.notify(error.localizedDescription) }
     }
     /// ⌘D: right after the original.
