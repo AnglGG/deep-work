@@ -240,5 +240,5 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
 
 final class ScrollScreen: NSView {
     override var isFlipped: Bool { true }
-    override func draw(_ dirtyRect: NSRect) { Theme.canvas.setFill(); bounds.fill() }
+    override func draw(_ dirtyRect: NSRect) { effectiveAppearance.performAsCurrentDrawingAppearance { Theme.canvas.setFill(); bounds.fill() } }
 }
