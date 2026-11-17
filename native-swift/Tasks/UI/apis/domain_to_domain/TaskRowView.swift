@@ -276,7 +276,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
                 (projectsShown ? Theme.muted : style.origin(item.origin)).setFill()
                 NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaLine - 7) / 2, width: 7, height: 7)).fill()
             }
-            let shown = buttonsWidth > 0 ? min(metaWidth, textWidth) : metaWidth
+            // ▶ and «⋯» live on the title line: the meta under it keeps its resting width, so hovering never cuts it.
+            let shown = metaWidth
             for (index, line) in lines.enumerated() {
                 style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: shown - metaIndent, height: metaLine, font: metaFont, color: style.muted)
             }

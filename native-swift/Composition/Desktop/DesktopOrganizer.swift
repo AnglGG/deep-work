@@ -653,6 +653,8 @@ struct OrganizerState: Codable, Equatable {
                 try runtime.commands.undoFinish(recordID: record.id)
                 try runtime.commands.resume()
                 if let focus { switchFocus(to: focus) }
+                // Replaces any notice about the block (e.g. «ya está terminado»): what it says now is that it goes on.
+                offerUndo("Bloque reanudado.") { [weak self] in try self?.runtime.commands.finish(); self?.render() }
             } catch { shell?.notify(error.localizedDescription) }
             render()
         }
@@ -678,7 +680,9 @@ struct OrganizerState: Codable, Equatable {
         // anything else only says so (the calendar refuses a second session for it too).
         if let record = finishedRecord(for: event) {
             if focus != nil, OrganizerPlan.resumable(record, end: CalendarDates.parse(event.end), now: now()) { resumeBlock(event.eventID, focus: focus) }
-            else { shell?.notify("«\(title)» ya está terminado.") }
+            else if OrganizerPlan.resumable(record, end: CalendarDates.parse(event.end), now: now()) {
+                shell?.notify("«\(title)» ya está terminado · ↻ Reanudar en el bloque.")
+            } else { shell?.notify("«\(title)» ya está terminado.") }
             return
         }
         switchingSession(to: title) { [weak self] in

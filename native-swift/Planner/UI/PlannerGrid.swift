@@ -460,8 +460,12 @@ final class PlannerItemView: NSView {
     /// and «25 de 30 min»; in a narrow row the compact «12′ Instagram · 25/30′», then «12′ · 25/30′» and «25/30′», so
     /// the title keeps a readable share of the row. `more` replaces it with «+N» when the hidden tasks have no line.
     static func rowTail(_ part: PlannerBlockPart, more: Int, room: CGFloat, title: String = "", time showsTime: Bool = true) -> [(text: String, red: Bool)] {
-        if more > 0 { return [("+\(more)", false)] }
         let font = PlannerText.subFont
+        // The hidden tasks' «+N» goes after the row's own time, never in its place.
+        if more > 0 {
+            let badge = "  +\(more)"
+            return rowTail(part, more: 0, room: room - PlannerText.width(badge, font), title: title, time: showsTime) + [(badge, false)]
+        }
         func pieces(_ compact: Bool, app: Bool = true, lost: Bool = true) -> [(text: String, red: Bool)] {
             let time = PlannerBands.time(part, compact: compact)
             let red = lost ? PlannerBands.lost(part, compact: compact, app: app) : nil

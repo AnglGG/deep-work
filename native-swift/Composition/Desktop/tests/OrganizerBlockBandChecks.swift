@@ -212,6 +212,8 @@ import MotionSystem
     let resumed = spin { organizer.openSession.map { $0.id == recordID && $0.phase == "running" } == true }
     organizer.render()
     try frame("reanudado")
+    try check("\(name): resuming replaces the stale «ya está terminado» with «Bloque reanudado» and its Deshacer (\(shell.view.notice.stringValue))",
+        !shell.view.toast.isHidden && shell.view.notice.stringValue.hasPrefix("Bloque reanudado") && !shell.view.notice.stringValue.contains("ya está terminado"))
     try check("\(name): ↻ reopens the same session (same id), running, nothing duplicated", resumed && blockRecords().isEmpty && item(block)?.active == true
         && abs((organizer.openSession?.elapsedMs ?? 0) - secondElapsed) < 1000)
     setClock(16, 15); organizer.render(); clickControl()
