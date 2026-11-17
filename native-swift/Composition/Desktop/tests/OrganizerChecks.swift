@@ -3,6 +3,7 @@ import Foundation
 /// Organizer integration checks (fakes only: Todoist, Google).
 @MainActor func organizerChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try organizerWindowChecks(root.appendingPathComponent("window"), check)
+    try organizerTitleBarChecks(root.appendingPathComponent("title-bar"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
     try organizerBlockChecks(root.appendingPathComponent("blocks"), check)
     try organizerDragChecks(root.appendingPathComponent("drag"), check)

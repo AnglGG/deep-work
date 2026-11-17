@@ -662,6 +662,28 @@ final class OrganizerScreen: NSView {
         }
     }
 
+    /// The empty bar is the window's title bar (fullSizeContentView puts it under this view): a press-drag moves the
+    /// window, a double click does what macOS's «Hacer doble clic en la barra de título» says. The buttons keep their own
+    /// clicks (they take the mouse-down), so a double click on them never zooms.
+    enum TitleBarAction: Equatable { case zoom, minimize, none
+        /// AppleActionOnDoubleClick: «Maximize»/«Fill» (and unset) zoom, «Minimize» minimizes, «None» does nothing.
+        init(preference: String?) {
+            switch preference { case "Minimize": self = .minimize; case "None", "No Action": self = .none; default: self = .zoom }
+        }
+    }
+    var titleBarPreference: () -> String? = { UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") }
+    var performTitleBar: (TitleBarAction, NSWindow) -> Void = { action, window in
+        switch action { case .zoom: window.performZoom(nil); case .minimize: window.miniaturize(nil); case .none: break }
+    }
+    var dragWindow: (NSWindow, NSEvent) -> Void = { window, event in window.performDrag(with: event) }
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard point.y < Self.barHeight, let window else { super.mouseDown(with: event); return }
+        if event.clickCount == 2 { performTitleBar(TitleBarAction(preference: titleBarPreference()), window) }
+        else if event.clickCount == 1 { dragWindow(window, event) }
+    }
+
     override func accessibilityChildren() -> [Any]? {
         let bar: [NSView] = [today, previous, next, title, notice, segments, settings, theme].filter { !$0.isHidden }
         let body: [NSView] = [column, planner, detailBox].filter { !$0.isHidden }
