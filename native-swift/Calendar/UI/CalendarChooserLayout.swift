@@ -92,9 +92,10 @@ extension CalendarChooser {
     }
     /// Two columns: on the left what is written and where, on the right the visible calendars by account.
     static let side: CGFloat = 300, margin: CGFloat = 28
+    /// The list card hugs its rows (never an empty slab), up to the panel's height, where the list scrolls.
     var listCard: NSRect {
-        let x = Self.margin + Self.side + 28
-        return NSRect(x: x, y: 64, width: bounds.width - x - Self.margin, height: bounds.height - 64 - Self.margin)
+        let x = Self.margin + Self.side + 28, room = bounds.height - 64 - Self.margin
+        return NSRect(x: x, y: 64, width: bounds.width - x - Self.margin, height: min(room, listRows.map { $0 + 14 } ?? room))
     }
     private func layoutWide() {
         let m = Self.margin, width = Self.side
@@ -107,9 +108,13 @@ extension CalendarChooser {
             note.frame = NSRect(x: m, y: status.frame.maxY + 8, width: width, height: noteHeight - 6)
         }
         shift = 0
-        let card = listCard.insetBy(dx: 1, dy: 1)
+        listRows = nil
+        var card = listCard.insetBy(dx: 1, dy: 1)
         scroll.frame = NSRect(x: card.minX + 10, y: card.minY + 6, width: card.width - 20, height: card.height - 12)
         let needed = layoutRows(width: scroll.contentSize.width)
+        listRows = needed; card = listCard.insetBy(dx: 1, dy: 1)
+        scroll.frame.size.height = card.height - 12
+        needsDisplay = true
         list.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(scroll.contentSize.height, needed))
         let widths: [CGFloat] = [84, 132, 84]
         var x = m
