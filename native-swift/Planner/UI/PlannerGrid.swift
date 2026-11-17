@@ -273,7 +273,18 @@ final class PlannerItemView: NSView {
         drawDraftRow()
         NSGraphicsContext.restoreGraphicsState()
     }
+    /// The text this box drew last, in its own coordinates: the overlay keeps the iPhone stripes and the distraction
+    /// edge off it, so a line never sits on a pattern (the stripes stop where the text starts).
+    private(set) var textGuards: [NSRect] = []
+    private func guardText(x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat) {
+        guard width > 0 else { return }
+        let rect = NSRect(x: x - 4, y: top, width: width + 8, height: height)
+        // Pieces of one line join into one guard (the overlay's even-odd clip would reopen an overlap).
+        if let last = textGuards.last, last.minY == rect.minY, last.maxX >= rect.minX { textGuards[textGuards.count - 1] = last.union(rect) }
+        else { textGuards.append(rect) }
+    }
     private func drawText() {
+        textGuards = []
         let x = border + 11, routine = item.kind == .routine
         let titleX = routine ? x - 4 + 24 - 2 + 6 : x, titleWidth = max(1, textWidth - (titleX - x) - controlReserve)
         if let layout = bandLayout { drawParts(layout, x: x, titleWidth: titleWidth); return }
@@ -304,6 +315,7 @@ final class PlannerItemView: NSView {
         let rowHeight = max(routine ? 16 : 0, CGFloat(titleLines.count) * PlannerText.titleLine)
         var lineTop = y + (rowHeight - CGFloat(titleLines.count) * PlannerText.titleLine) / 2
         for line in titleLines {
+            guardText(x: titleX, top: lineTop, width: PlannerText.width(line, titleFont), height: PlannerText.titleLine)
             PlannerText.draw(line, x: titleX, top: lineTop, height: PlannerText.titleLine, font: titleFont, color: titleColor); lineTop += PlannerText.titleLine
         }
         y += rowHeight + 2
@@ -315,6 +327,7 @@ final class PlannerItemView: NSView {
         let subLines = subRows < 1 || (range && PlannerText.width(sub.text, PlannerText.subFont) > textWidth) ? []
             : PlannerText.wrap(sub.text, width: textWidth, font: PlannerText.subFont, maxLines: range || item.kind == .block ? 1 : subRows)
         for line in subLines {
+            guardText(x: x, top: y, width: PlannerText.width(line, PlannerText.subFont), height: PlannerText.subLine)
             PlannerText.draw(line, x: x, top: y, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted); y += PlannerText.subLine
         }
         // «TikTok 12 min · Xcode 30 min»: what was used, the distraction in its colour, while there is room.
@@ -326,6 +339,7 @@ final class PlannerItemView: NSView {
             let room = x + textWidth - cursor
             guard room > gap + 12 else { break }
             let shown = PlannerText.ellipsized(text, width: room, font: PlannerText.subFont)
+            guardText(x: cursor, top: y, width: PlannerText.width(shown, PlannerText.subFont), height: PlannerText.subLine)
             PlannerText.draw(shown, x: cursor, top: y, height: PlannerText.subLine, font: PlannerText.subFont,
                              color: part.distraction ? palette.distraction : palette.muted)
             cursor += PlannerText.width(shown, PlannerText.subFont)
@@ -545,11 +559,24 @@ final class PlannerOverlay: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let grid else { return }
         let palette = grid.palette
-        for placement in grid.placements { for rect in placement.hatches where rect.intersects(dirtyRect) { Self.hatch(rect, color: palette.hatch, period: 6) } }
-        // Distraction over the fill: its warm ground is drawn by the grid; here only a bar on the left, no stripes.
-        for placement in grid.placements {
+        // The patterns stop under the boxes' text (the lines each box drew); only a pattern that meets text is clipped.
+        func around(_ rect: NSRect, _ guards: [NSRect], draw: () -> Void) {
+            let hits = guards.filter { $0.intersects(rect) }
+            guard !hits.isEmpty else { draw(); return }
+            NSGraphicsContext.saveGraphicsState()
+            let open = NSBezierPath(rect: rect); open.windingRule = .evenOdd
+            hits.forEach { open.append(NSBezierPath(continuousRect: $0, radius: 3)) }
+            open.addClip(); draw()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        for placement in grid.placements where !(placement.hatches.isEmpty && placement.distractions.isEmpty) {
+            let view = grid.itemViews[placement.item.id]
+            let guards = view.map { view in view.textGuards.map { convert($0, from: view) } } ?? []
+            for rect in placement.hatches where rect.intersects(dirtyRect) { around(rect, guards) { Self.hatch(rect, color: palette.hatch, period: 6) } }
+            // Distraction over the fill: its warm ground is drawn by the grid; here only a bar on the left, no stripes.
             for rect in placement.distractions where rect.intersects(dirtyRect) {
-                palette.distractionMark.setFill(); NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height).fill()
+                let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
+                around(edge, guards) { palette.distractionMark.setFill(); edge.fill() }
             }
         }
         let geometry = grid.geometry, state = grid.state
