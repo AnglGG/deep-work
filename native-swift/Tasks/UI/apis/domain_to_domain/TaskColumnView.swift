@@ -90,6 +90,9 @@ public final class TaskColumnView: NSView {
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder
         scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = document
+        scroll.contentView.postsBoundsChangedNotifications = true
+        scrollToken = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView,
+                                                             queue: .main) { [weak self] _ in self?.followDetail() }
         document.addSubview(showAll)
         document.addSubview(addRow)
         addSubview(scroll)
@@ -97,10 +100,16 @@ public final class TaskColumnView: NSView {
         render()
     }
     required init?(coder: NSCoder) { fatalError() }
+    deinit { if let scrollToken { NotificationCenter.default.removeObserver(scrollToken) } }
     public override var isFlipped: Bool { true }
+    private var scrollToken: NSObjectProtocol?
 
     public func update(items: [TaskItem], today: Date, states: [String: TaskRowState] = [:],
                        context: TaskColumnContext = TaskColumnContext()) {
+        // The organizer renders every minute and after every refresh: the same tasks on the same day change nothing,
+        // so the list keeps its frames (and its scroll) and nothing is laid out or drawn again.
+        let sameDay = calendar.isDate(today, inSameDayAs: self.today)
+        guard items != self.items || states != self.states || context != self.context || !sameDay else { return }
         self.items = items; self.today = today; self.states = states; self.context = context
         render()
     }
@@ -286,7 +295,10 @@ public final class TaskColumnView: NSView {
     static let rowInset: CGFloat = 16
     /// The hidden note: margin 12 8 0, a hair line, padding-top 12, one 12 px line.
     static let hiddenHeight: CGFloat = 12 + 1 + 12 + 15
+    /// Passes of `layoutRows` (checks: an identical render lays nothing out).
+    private(set) var layoutPasses = 0
     func layoutRows() {
+        layoutPasses += 1
         let width = scroll.contentSize.width > 0 ? scroll.contentSize.width : bounds.width - 1
         var y: CGFloat = 0, first = true, titled = false
         if showsAdd {
@@ -477,6 +489,14 @@ public final class TaskColumnView: NSView {
         let x = roomRight ? column.maxX + 10 : max(8, column.maxX - TaskDetailCard.width - 8)
         card.frame = NSRect(x: x, y: host.isFlipped ? top : hostHeight - top - height, width: TaskDetailCard.width, height: height)
         card.arrowY = roomRight ? anchor - top : 0
+    }
+    /// While the list scrolls the card stays level with its row; once the row leaves the visible part of the list
+    /// (under the header or past the bottom) the card closes instead of floating beside nothing.
+    func followDetail() {
+        guard let card = detail, let id = detailID, let row = rows[id], let host = card.superview else { return }
+        let clip = scroll.contentView
+        guard row.convert(row.bounds, to: clip).intersects(clip.bounds) else { closeDetail(); return }
+        place(card, beside: row, in: host)
     }
     /// The description read for task `id` at `version`; an open card on it grows to show it.
     public func setNotes(_ text: String?, for id: String, version: String) {

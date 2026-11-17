@@ -46,7 +46,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
     private(set) var editor: Editor?
     var hovered = false {
-        didSet { if hovered != oldValue { feedback.hover(hovered); syncPlay(); needsDisplay = true; if frame.height != preferredHeight { onResize() } } }
+        // Hover only shows ▶ and «⋯»: the row keeps its height, so nothing below it moves while the list scrolls under the pointer.
+        didSet { if hovered != oldValue { feedback.hover(hovered); syncPlay(); needsDisplay = true } }
     }
     /// The hover fill eases in and out like every control's; the row keeps its own pointer tracking.
     private lazy var feedback = ControlFeedback(self, scales: false, tracks: false)
@@ -127,12 +128,17 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var showsMore: Bool { !compact && !placeholder && editor == nil && (hovered || window?.firstResponder === self) }
     /// Room the hover buttons take on the title line: ▶ 28 and «⋯» 26, each with its gap.
     var buttonsWidth: CGFloat { (showsPlay ? 38 : 0) + (showsMore ? 32 : 0) }
-    var textWidth: CGFloat {
+    /// ▶ can show on hover or focus: its 28 px are part of the title line's height at rest too.
+    var canPlay: Bool { !compact && !placeholder && editor == nil && !item.completed && !active }
+    var textWidth: CGFloat { width(buttons: buttonsWidth) }
+    private func width(buttons: CGFloat) -> CGFloat {
         let right = rightWidth > 0 ? rightWidth + 10 : 0
-        return max(20, bounds.width - textX - Self.inset - right - buttonsWidth)
+        return max(20, bounds.width - textX - Self.inset - right - buttons)
     }
     /// The meta line(s) sit under the title; with no badge the estimate stays on the title line, so they may run under it.
-    var metaWidth: CGFloat { badge == nil && buttonsWidth == 0 ? max(20, bounds.width - textX - Self.inset) : textWidth }
+    /// They wrap at their resting width whatever the hover: ▶ and «⋯» never change the row's height (the list would
+    /// move under the pointer); while they show, the lines beside them end in «…» instead.
+    var metaWidth: CGFloat { badge == nil ? max(20, bounds.width - textX - Self.inset) : width(buttons: 0) }
     var metaText: String { meta.joined(separator: " · ") }
     func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: metaFont) }
     /// The meta line: 12 px, 5 below the title, in the list's cards; the compact rows of ⌘K keep 11 px, 3 below.
@@ -141,7 +147,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var metaGap: CGFloat { compact ? 3 : 5 }
     var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: metaWidth - metaIndent).count)) * metaLine }
     var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : metaGap + metaHeight) }
-    var topHeight: CGFloat { max(middleHeight, compact ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
+    var topHeight: CGFloat { max(middleHeight, compact ? 0 : 21, rightHeight, canPlay ? 28 : 0) }
     var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
     public var preferredHeight: CGFloat {
         if let editor { return Self.editorHeight + (editor.error == nil ? 0 : 20) }
@@ -252,8 +258,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
                 (projectsShown ? Theme.muted : style.origin(item.origin)).setFill()
                 NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaLine - 7) / 2, width: 7, height: 7)).fill()
             }
+            let shown = buttonsWidth > 0 ? min(metaWidth, textWidth) : metaWidth
             for (index, line) in lines.enumerated() {
-                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: metaWidth - metaIndent, height: metaLine, font: metaFont, color: style.muted)
+                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: shown - metaIndent, height: metaLine, font: metaFont, color: style.muted)
             }
         }
         var y = p
