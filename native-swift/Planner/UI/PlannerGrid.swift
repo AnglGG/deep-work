@@ -1092,7 +1092,18 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         // What really happened, under the boxes.
         for placement in placements {
             let color = placement.item.kind == .routine ? palette.routineDone : palette.fill(placement.item.depth)
-            for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
+            // A fill meeting an iPhone or distraction band inside the block is square on that side: one block with a
+            // ribbon in it, not two pills.
+            let bands = placement.hatches + placement.distractions
+            for rect in placement.fills where rect.intersects(dirtyRect) {
+                let above = bands.contains { abs($0.maxY - rect.minY) < 1.5 }, below = bands.contains { abs($0.minY - rect.maxY) < 1.5 }
+                color.setFill()
+                guard above || below else { NSBezierPath(continuousRect: rect, radius: 11).fill(); continue }
+                NSGraphicsContext.saveGraphicsState(); rect.clip()
+                let shape = NSRect(x: rect.minX, y: rect.minY - (above ? 12 : 0), width: rect.width, height: rect.height + (above ? 12 : 0) + (below ? 12 : 0))
+                NSBezierPath(continuousRect: shape, radius: 11).fill()
+                NSGraphicsContext.restoreGraphicsState()
+            }
             // Distraction's warm ground goes under the text; its stripes and bar are drawn by the overlay.
             for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionGround.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
         }
