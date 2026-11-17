@@ -48,18 +48,19 @@ struct PlannerPalette {
     var hatch: NSColor { Theme.phoneStripe }
     var hatchSwatch: NSColor { Theme.color(0x6B6B67, 0xC8C8C3, alpha: 0.45, darkAlpha: 0.35) }
     var hatchBorder: NSColor { Theme.lineStrong }
-    /// Distraction inside a deep block: its stripes and its app names.
-    var distraction: NSColor { Theme.warnText }
-    var distractionFill: NSColor { Theme.warnBackground }
+    /// Distraction, everywhere it is drawn (a row's lost time, the block's «distraído», app names, the strip): the red
+    /// error token, never the warm «Superficial» hue (text ≥ 4.5:1 on the surface in both themes).
+    var distraction: NSColor { Theme.error }
+    /// Its faint ground under a block's distracted stretch (text on it keeps 4.5:1).
+    var distractionFill: NSColor { Theme.color(0xA8231A, 0xFF6369, alpha: 0.08, darkAlpha: 0.12) }
     var now: NSColor { Theme.now }
     /// The block's start control: a quiet accent disc (glyph ≥ 4.5:1 on its fill in both themes), never a white pill.
     var startFill: NSColor { Theme.activeBackground }
     var startGlyph: NSColor { Theme.accent }
     var startRing: NSColor { Theme.color(0x2F4FD8, 0x8EA2FF, alpha: 0.28, darkAlpha: 0.32) }
-    /// A task's band inside its block: a faint ink ground under the real fill.
-    var band: NSColor { Theme.color(0x000000, 0xFFFFFF, alpha: 0.045, darkAlpha: 0.06) }
-    /// The part of a task's real time lost to distraction, inside its band.
-    var bandLost: NSColor { Theme.color(0x9A5F0E, 0xE5AC62, alpha: 0.34, darkAlpha: 0.38) }
+    /// A task row's progress track (its 3 px bar at the bottom): the track, then the real time in the block's colour
+    /// and the distracted share in `distraction`.
+    var rowTrack: NSColor { Theme.track }
     /// Neutral project bars of the review panel.
     var bar: NSColor { Theme.color(0x18181A, 0xEDEDEA, alpha: 0.6) }
     var riskBackground: NSColor { Theme.warnBackground }

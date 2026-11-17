@@ -32,9 +32,19 @@ enum PlannerText {
         if item.kind == .session { return duration(item.realMinutes) }
         let happened = item.session != nil || item.iPhoneMinutes > 0 || item.done || item.active
         guard happened else { return nil }
+        if let summary = rowsSummary(item) { return summary.time + (summary.distracted.map { separator + $0 } ?? "") }
         let plan = minutes(item.start, item.end), work = item.realMinutes
         let value = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
         return value + (item.iPhoneMinutes > 0 ? separator + "iPhone " + duration(item.iPhoneMinutes) : "")
+    }
+    /// A block with tasks sums its rows, so the line and the rows always agree: «50 min de 2 h» (every row's real
+    /// time, distraction included) and «12 min distraído» (every row's distracted minutes, drawn in red).
+    static func rowsSummary(_ item: PlannerItem) -> (time: String, distracted: String?)? {
+        guard item.kind == .block, !item.parts.isEmpty else { return nil }
+        let plan = minutes(item.start, item.end), work = item.parts.reduce(0) { $0 + max(0, $1.realMinutes) }
+        let lost = item.parts.reduce(0) { $0 + max(0, min($1.distractionMinutes, $1.realMinutes)) }
+        let time = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
+        return (time, lost > 0 ? duration(lost) + " distraído" : nil)
     }
     /// The second line of an item. `explicit` is false for the bare time range, which a short item hides.
     static func sub(_ item: PlannerItem, now: Date, calendar: Calendar) -> (text: String, explicit: Bool) {
@@ -378,45 +388,49 @@ struct PlannerGeometry {
     }
 }
 
-/// A block's tasks as bands: stacked from the top of the block's band area in task order, each as tall as its
-/// planned minutes on the block's scale (never under one row), and «+N tareas» for those that do not fit.
+/// A block's tasks as rows of one compact height, stacked from the top of the block's list area in task order (no
+/// fillers: a row's height never tells its minutes, its bar does), «+N tareas» for those that do not fit, and the
+/// draft of a new task as one more row at the end of the list (the rows before it give way to «+N»).
 struct PlannerBands {
-    static let minimum: CGFloat = 18, gap: CGFloat = 3, moreLine: CGFloat = 14
+    /// A row: its text line and, under it, a 3 px progress bar. `minimum` is kept for callers that ask whether a
+    /// box has room for one row.
+    static let row: CGFloat = 22, minimum: CGFloat = row, gap: CGFloat = 2, moreLine: CGFloat = 14, bar: CGFloat = 3
     var bands: [(part: PlannerBlockPart, rect: NSRect)] = []
     var more = 0
     var moreRect: NSRect?
+    /// The draft's row, when a task is being typed into the block.
+    var draftRect: NSRect?
 
-    static func layout(_ parts: [PlannerBlockPart], in area: NSRect, blockMinutes: Int) -> PlannerBands {
+    static func layout(_ parts: [PlannerBlockPart], in area: NSRect, blockMinutes: Int = 0, draft: Bool = false) -> PlannerBands {
         var result = PlannerBands()
-        guard !parts.isEmpty, area.height >= minimum, area.width > 0 else { result.more = parts.count; return result }
-        let total = CGFloat(max(1, blockMinutes, parts.reduce(0) { $0 + max(0, $1.minutes) }))
-        let unit = max(0, area.height - gap * CGFloat(parts.count - 1)) / total
-        var y = area.minY
-        for part in parts {
-            let height = max(minimum, CGFloat(max(0, part.minutes)) * unit)
-            guard y + height <= area.maxY + 0.5 else { break }
-            result.bands.append((part, NSRect(x: area.minX, y: y, width: area.width, height: min(height, area.maxY - y))))
-            y += height + gap
-        }
-        guard result.bands.count < parts.count else { return result }
-        // Room for the «+N» line under the last band that stays: that band shrinks to one row, or goes. When not even
-        // one band leaves room for the line, the first band stays and «+N» goes at its right (`moreRect` nil).
-        let first = result.bands.first
-        while var last = result.bands.last, last.rect.maxY + 2 + moreLine > area.maxY {
-            let room = area.maxY - 2 - moreLine - last.rect.minY
-            if room >= minimum { last.rect.size.height = room; result.bands[result.bands.count - 1] = last; break }
-            result.bands.removeLast()
-        }
-        if result.bands.isEmpty, let first {
-            result.bands = [first]; result.more = parts.count - 1
+        guard area.width > 0, area.height >= row else { result.more = parts.count; return result }
+        let step = row + gap, fits = Int((area.height + gap) / step)
+        func rect(_ index: Int, top: CGFloat = area.minY) -> NSRect { NSRect(x: area.minX, y: top + CGFloat(index) * step, width: area.width, height: row) }
+        let slots = parts.count + (draft ? 1 : 0)
+        if slots <= fits {
+            result.bands = parts.enumerated().map { ($1, rect($0)) }
+            if draft { result.draftRect = rect(parts.count) }
             return result
         }
+        // Not all fit: the «+N» line takes one place under the rows that stay, and the draft keeps its row.
+        let withMore = Int((area.height - moreLine) / step), shown = max(0, withMore - (draft ? 1 : 0))
+        if shown >= 1 || (draft && withMore >= 1) {
+            result.bands = parts.prefix(shown).enumerated().map { ($1, rect($0)) }
+            result.more = parts.count - result.bands.count
+            let top = area.minY + CGFloat(result.bands.count) * step
+            result.moreRect = NSRect(x: area.minX, y: top, width: area.width, height: moreLine)
+            if draft { result.draftRect = NSRect(x: area.minX, y: top + moreLine + gap, width: area.width, height: row) }
+            return result
+        }
+        // No room for the line: the draft alone, or the first row carrying «+N» at its right (`moreRect` nil).
+        if draft { result.draftRect = rect(0); result.more = parts.count; return result }
+        if let first = parts.first { result.bands = [(first, rect(0))] }
         result.more = parts.count - result.bands.count
-        let top = result.bands.last.map { $0.rect.maxY + 2 } ?? area.minY
-        if top + moreLine <= area.maxY + 0.5 { result.moreRect = NSRect(x: area.minX, y: top, width: area.width, height: moreLine) }
         return result
     }
-    /// The real time, from the left, on the scale of the plan (or of the real time once it runs over).
+    /// A row's progress track: a 3 px bar along its bottom, inset from its sides.
+    static func track(_ row: NSRect) -> NSRect { NSRect(x: row.minX + 6, y: row.maxY - 2 - bar, width: max(0, row.width - 12), height: bar) }
+    /// The real time, from the left of `rect` (a row's track), on the scale of the plan (or of the real time once it runs over).
     static func realRect(_ part: PlannerBlockPart, in rect: NSRect) -> NSRect {
         let scale = rect.width / CGFloat(max(1, part.minutes, part.realMinutes))
         return NSRect(x: rect.minX, y: rect.minY, width: CGFloat(max(0, part.realMinutes)) * scale, height: rect.height)
