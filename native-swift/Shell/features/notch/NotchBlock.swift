@@ -13,9 +13,11 @@ extension ShellNotchView {
 
     func drawBlock() {
         let p = state.presentation, left = contentLeft, width = contentWidth, top = contentTop
-        let status = p.rest != nil ? "Descanso" : p.phase == "paused" ? "En pausa" : "En curso"
-        NotchText.draw(status, in: NSRect(x: left + width - 90, y: top + 3, width: 90, height: 15), size: 11, alpha: 0.6, alignment: .right,
-                       color: Theme.white)
+        // What the session is doing, top right; paused, it says so once, beside the timer («en pausa»), not here too.
+        if p.rest != nil || p.phase != "paused" {
+            NotchText.draw(p.rest != nil ? "Descanso" : "En curso", in: NSRect(x: left + width - 90, y: top + 3, width: 90, height: 15), size: 11,
+                           alpha: 0.6, alignment: .right, color: Theme.white)
+        }
         NotchText.draw(p.objective, in: NSRect(x: left, y: top, width: width - 96, height: Self.blockTitle), size: 15, weight: .semibold,
                        color: Theme.white)
         if blockTaskShown {

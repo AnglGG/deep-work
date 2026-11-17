@@ -421,8 +421,7 @@ func tokenChecks(_ checks: Checks) throws {
 func performanceChecks(_ checks: Checks) throws {
     let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 360, height: 800), today: today, calendar: calendar)
     let window = host(column, dark: false)
-    let day = (0..<3).flatMap { copy in dayItems().map { item -> TaskItem in
-        var value = item; value.id += "-\(copy)"; value.parentID = value.parentID.map { $0 + "-\(copy)" }; return value } }
+    let day = paddedDay(3)
     column.update(items: day, today: today, states: dayStates); column.layoutSubtreeIfNeeded()
     var states = dayStates; states["essay-1"] = .pending
     let start = Date()

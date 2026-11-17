@@ -21,8 +21,7 @@ private func scrollBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     screen.addSubview(column)
     let window = host(screen)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-    let day = (0..<3).flatMap { copy in dayItems().map { item -> TaskItem in
-        var value = item; value.id += "-\(copy)"; value.parentID = value.parentID.map { $0 + "-\(copy)" }; return value } }
+    let day = paddedDay(3)
     column.update(items: day, today: today, states: [:])
     screen.layoutSubtreeIfNeeded()
     let clip = column.scroll.contentView
@@ -79,7 +78,7 @@ private func scrollBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
         if step == 8 {
             // A refresh lands mid-scroll with one task changed (its title, as a sync would bring it).
             let before = clip.bounds.origin.y
-            if let index = changed.firstIndex(where: { $0.id == "invoice-1" }) { changed[index].title = "Enviar factura de octubre (revisada)" }
+            if let index = changed.firstIndex(where: { $0.id == "invoice-1" }) { changed[index].title += " (revisada)" }
             column.update(items: changed, today: today.addingTimeInterval(60), states: [:])
             screen.layoutSubtreeIfNeeded()
             try checks.check("\(look): a refresh with a changed task during the scroll keeps the offset (\(before) → \(clip.bounds.origin.y))",
@@ -119,14 +118,15 @@ private func scrollBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     try checks.check("\(look): fast scroll stays hidden", !window.isVisible && !NSApp.isActive)
 }
 
-/// A trackpad flick as AppKit sees it: a short gesture (scroll phase began/changed/ended) then momentum events with
-/// decreasing deltas until they stop, ~16 ms apart, with the pointer still over the column and a refresh carrying a
-/// changed task landing mid-momentum. One frame per event (≥ 20) goes to the run directory as
-/// tasks-momentum-NN-{light,dark}.png. Between consecutive frames every row only translates, by the offset's change
-/// (same x, width and height, same order), and the header's pixels never change.
-/// Each event goes through the scroll view's real `scrollWheel(with:)`; offscreen (no screen, no display link)
-/// AppKit's scroll animation does not always land it, so when the clip is not where the event ends it is set there
-/// through the same bounds change, and the number of events AppKit moved on its own is reported in the check.
+/// A trackpad flick on the display's clock: wheel events go through the column's real `scrollWheel(with:)` at a
+/// trackpad's cadence (the gesture 9 ms apart, then a decaying glide about one display frame apart, ±2 ms), a refresh carrying a
+/// changed task lands mid-glide between two frames, and a frame is captured every 16.7 ms as a 60 Hz display would
+/// show it (tasks-momentum-NN-{light,dark}.png). AppKit moves the clip itself; nothing sets it by hand. The events are
+/// continuous pixel deltas without a scroll/momentum phase: offscreen, AppKit hands a phased gesture to its
+/// window-server tracking, which a hidden window never feeds (it lands only «began», and the next phased event blocks
+/// waiting for more), so the flick's shape lives in its deltas and timing. Between consecutive frames every row only
+/// translates by the offset's change (same x, width, height and order), ids and titles stay unique, and the header's
+/// pixels never change.
 private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     let look = dark ? "dark" : "light"
     let screen = ScrollScreen(frame: NSRect(x: 0, y: 0, width: 900, height: 620))
@@ -135,84 +135,105 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     screen.addSubview(column)
     let window = host(screen)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-    let day = (0..<4).flatMap { copy in dayItems().map { item -> TaskItem in
-        var value = item; value.id += "-\(copy)"; value.parentID = value.parentID.map { $0 + "-\(copy)" }; return value } }
+    let day = paddedDay(4)
     column.update(items: day, today: today, states: [:])
     screen.layoutSubtreeIfNeeded()
     let clip = column.scroll.contentView
     let pointer = NSPoint(x: 160, y: 300)
     TaskRowView.pointer = { _ in column.convert(pointer, to: nil) }
 
-    // Gesture: began, changed ×3, ended; then momentum: began, continue with a 0.86 decay, end.
-    var events: [(delta: Int32, phase: Int64, momentum: Int64)] = [(-24, 1, 0), (-56, 2, 0), (-64, 2, 0), (-52, 2, 0), (0, 4, 0)]
-    var speed = 48.0
-    events.append((Int32(-speed.rounded()), 0, 1))
-    while speed > 2 { speed *= 0.86; events.append((Int32(-max(1, speed.rounded())), 0, 2)) }
-    events.append((0, 0, 3))
-    let refreshAt = events.firstIndex { $0.momentum == 2 }! + 4
+    // The timeline (seconds from the start): the gesture, the glide with a 0.86 decay, the refresh, the frames.
+    enum Step { case wheel(Int32), refresh, frame }
+    var timeline: [(at: Double, step: Step)] = []
+    var at = 0.008, glide: [Double] = []
+    for delta: Int32 in [-24, -56, -64, -52] { timeline.append((at, .wheel(delta))); at += 0.009 }
+    var speed = 48.0, tick = 0
+    while speed > 1.5 {
+        timeline.append((at, .wheel(Int32(-max(1, speed.rounded()))))); glide.append(at)
+        at += 1.0 / 60 + (tick % 2 == 0 ? 0.002 : -0.002); speed *= 0.86; tick += 1
+    }
+    let refreshAt = glide[4] + 0.005
+    timeline.append((refreshAt, .refresh))
+    let frameTime = 1.0 / 60
+    for index in 0...Int((at + 2 * frameTime) / frameTime) { timeline.append((Double(index) * frameTime + 0.0005, .frame)) }
+    timeline.sort { $0.at < $1.at }
 
-    var target: CGFloat = 0, native = 0, moving = 0
-    var changed = day
-    struct Frame { let offset: CGFloat; let rows: [(id: String, frame: NSRect)]; let header: [UInt8] }
+    struct Frame { let at: Double; let offset: CGFloat; let expected: CGFloat; let rows: [(id: String, title: String, frame: NSRect)]
+        let header: [UInt8]; let image: NSBitmapImageRep; let refreshed: Bool }
     let header = column.convert(NSRect(x: 0, y: 0, width: column.bounds.width, height: column.headerHeight), to: screen)
-    func frame(_ index: Int) throws -> Frame {
+    var target: CGFloat = 0, refreshed = false, wheels = 0, changed = day, frames: [Frame] = []
+    let start = ProcessInfo.processInfo.systemUptime
+    func capture(_ time: Double) {
         screen.layoutSubtreeIfNeeded()
         let rep = screen.bitmapImageRepForCachingDisplay(in: screen.bounds)!
         screen.cacheDisplay(in: screen.bounds, to: rep)
-        try rep.representation(using: .png, properties: [:])!
-            .write(to: root.appendingPathComponent(String(format: "tasks-momentum-%02d-%@.png", index, look)))
         let scale = CGFloat(rep.pixelsWide) / screen.bounds.width, bytes = rep.bitsPerPixel / 8
         var pixels: [UInt8] = []
         for y in Int(header.minY * scale)..<Int(header.maxY * scale) {
             let start = rep.bitmapData! + y * rep.bytesPerRow + Int(header.minX * scale) * bytes
             pixels += UnsafeBufferPointer(start: start, count: Int(header.width * scale) * bytes)
         }
-        let rows = column.orderedRows.map { ($0.item.id, $0.convert($0.bounds, to: screen)) }
-        return Frame(offset: clip.bounds.origin.y, rows: rows, header: pixels)
+        let rows = column.orderedRows.map { ($0.item.id, $0.item.title, $0.convert($0.bounds, to: screen)) }
+        frames.append(Frame(at: time, offset: clip.bounds.origin.y, expected: target, rows: rows, header: pixels, image: rep, refreshed: refreshed))
     }
-    var frames = [try frame(0)]
-    for (index, event) in events.enumerated() {
-        let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: event.delta, wheel2: 0, wheel3: 0)!
-        wheel.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-        wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: event.phase)
-        wheel.setIntegerValueField(.scrollWheelEventMomentumPhase, value: event.momentum)
-        wheel.location = window.convertPoint(toScreen: column.convert(pointer, to: nil))
-        let limit = max(0, column.document.frame.height - clip.bounds.height)
-        target = min(limit, target - CGFloat(event.delta))
-        column.scroll.scrollWheel(with: NSEvent(cgEvent: wheel)!)
-        // One frame's time for AppKit to land it, as the display would give it.
-        RunLoop.current.run(until: Date().addingTimeInterval(0.016))
-        if event.delta != 0 { moving += 1; if abs(clip.bounds.origin.y - target) < 0.5 { native += 1 } }
-        if clip.bounds.origin.y != target { clip.scroll(to: NSPoint(x: 0, y: target)); column.scroll.reflectScrolledClipView(clip) }
-        if index == refreshAt {
-            if let at = changed.firstIndex(where: { $0.id == "invoice-1" }) { changed[at].title = "Enviar factura de octubre (revisada)" }
-            column.update(items: changed, today: today.addingTimeInterval(60), states: [:])
+    for entry in timeline {
+        // Wait for the moment on the run loop (AppKit lands what it queued meanwhile), as the display would.
+        let wait = start + entry.at - ProcessInfo.processInfo.systemUptime
+        if wait > 0 { RunLoop.current.run(until: Date().addingTimeInterval(wait)) }
+        switch entry.step {
+        case .wheel(let delta):
+            let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0)!
+            wheel.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            wheel.location = window.convertPoint(toScreen: column.convert(pointer, to: nil))
+            target = min(max(0, column.document.frame.height - clip.bounds.height), target - CGFloat(delta))
+            column.scroll.scrollWheel(with: NSEvent(cgEvent: wheel)!); wheels += 1
+        case .refresh:
+            if let index = changed.firstIndex(where: { $0.id == "invoice-1" }) { changed[index].title += " (revisada)" }
+            column.update(items: changed, today: today.addingTimeInterval(60), states: [:]); refreshed = true
+        case .frame:
+            capture(ProcessInfo.processInfo.systemUptime - start)
         }
-        frames.append(try frame(index + 1))
     }
-    let deltas = zip(frames, frames.dropFirst()).map { $1.offset - $0.offset }
-    let momentum = Array(deltas[(events.firstIndex { $0.momentum == 1 }!)...].filter { $0 > 0 })
-    try checks.check("\(look): momentum burst: \(frames.count) frames, the gesture then a decaying glide (\(deltas.map { Int($0) }))",
-        frames.count >= 20 && deltas.allSatisfy { $0 >= 0 } && momentum.count >= 10 && zip(momentum, momentum.dropFirst()).allSatisfy { $0.0 >= $0.1 })
+    for (index, frame) in frames.enumerated() {
+        try frame.image.representation(using: .png, properties: [:])!
+            .write(to: root.appendingPathComponent(String(format: "tasks-momentum-%02d-%@.png", index, look)))
+    }
+    let deltas = zip(frames, frames.dropFirst()).map { Int($1.offset - $0.offset) }
+    let gaps = zip(frames, frames.dropFirst()).map { Int((($1.at - $0.at) * 1000).rounded()) }
+    // AppKit defers a burst's first event a few frames (it lands with a later one); every other event lands at once.
+    let lagging = frames.enumerated().filter { abs($0.element.offset - $0.element.expected) > 0.5 }
+    let off = lagging.map { "\($0.offset): \(Int($0.element.offset)) for \(Int($0.element.expected))" }
+    let late = lagging.filter { $0.offset > 4 || abs($0.element.expected - $0.element.offset - 24) > 0.5 }.count
+    let glideDeltas = Array(deltas.drop { $0 < 40 }.drop { $0 >= 40 }.filter { $0 > 0 })
+    try checks.check("\(look): momentum burst on a 60 Hz clock: \(frames.count) frames \(gaps.max() ?? 0) ms apart at most, \(wheels) wheel events, offsets per frame \(deltas)",
+        frames.count >= 20 && wheels >= 20 && deltas.allSatisfy { $0 >= 0 } && glideDeltas.count >= 8 && gaps.allSatisfy { $0 <= 34 })
+    try checks.check("\(look): AppKit moves the clip itself through scrollWheel: at every frame the offset is where the events so far end, but for the first event landing up to 4 frames late (\(off)), the clip never set by hand",
+        late == 0 && lagging.count <= 4 && frames.last!.offset > 400)
     var broken: [String] = []
     for (step, (before, after)) in zip(frames, frames.dropFirst()).enumerated() {
         let shift = after.offset - before.offset
-        let order = before.rows.map(\.id) == after.rows.map(\.id)
         let old = Dictionary(uniqueKeysWithValues: before.rows.map { ($0.id, $0.frame) })
         let moved = after.rows.filter { row in
             guard let was = old[row.id] else { return true }
             return abs(row.frame.minY - (was.minY - shift)) > 0.01 || row.frame.minX != was.minX || row.frame.width != was.width
                 || (row.frame.height != was.height && row.id != "invoice-1")
         }
-        if !order { broken.append("\(step): order") }
+        if before.rows.map(\.id) != after.rows.map(\.id) { broken.append("\(step): order") }
         if !moved.isEmpty { broken.append("\(step): \(moved.map(\.id))") }
+        if Set(after.rows.map(\.id)).count != after.rows.count { broken.append("\(step): repeated id") }
+        if Set(after.rows.map(\.title)).count != after.rows.count { broken.append("\(step): repeated title") }
         if after.header != frames[0].header { broken.append("\(step): header pixels") }
     }
-    try checks.check("\(look): across consecutive frames rows only translate by the offset's change, keep their order and height, and the header's pixels never change (\(broken))",
+    try checks.check("\(look): across consecutive frames rows only translate by the offset's change, keep their order, height, unique ids and titles, and the header's pixels never change (\(broken))",
         broken.isEmpty)
-    try checks.check("\(look): the refresh mid-momentum brings the changed title in place", column.rows["invoice-1"]?.item.title.hasSuffix("(revisada)") == true)
-    try checks.check("\(look): scroll events go through the real scrollWheel path (AppKit moved \(native) of \(moving) on its own offscreen; the rest the clip was set to)",
-        moving >= 20)
+    let landing = frames.firstIndex { $0.refreshed }!
+    let views = column.document.subviews.compactMap { $0 as? TaskRowView }
+    try checks.check("\(look): the refresh lands between frames \(landing - 1) and \(landing), mid-glide, and brings the changed title in place without adding a row (\(views.count) row views for \(column.rows.count) tasks, \(day.count) items)",
+        landing > 6 && landing < frames.count - 6 && frames[landing].offset > frames[landing - 1].offset
+            && frames[landing].rows.first { $0.id == "invoice-1" }.map { $0.title.hasSuffix("(revisada)") } ?? true
+            && column.rows["invoice-1"]?.item.title.hasSuffix("(revisada)") == true
+            && views.count == column.rows.count && Set(views.map(\.item.id)).count == views.count
+            && column.orderedRows.count == Set(column.orderedRows.map(\.item.id)).count)
     RunLoop.current.run(until: Date().addingTimeInterval(TaskColumnView.hoverSettle + 0.1))
     try checks.check("\(look): momentum burst stays hidden", !window.isVisible && !NSApp.isActive)
 }

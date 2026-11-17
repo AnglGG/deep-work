@@ -12,6 +12,14 @@ final class NotchButton: NSButton {
     /// no fill) set apart from the answers, which read first; a faint error wash only while pressed.
     var destructive = false
     override var isFlipped: Bool { true }
+    /// «↶ Deshacer»: the one undo control of the notch (Tareas' deleted task, the wings' «Bloque descartado»), a muted
+    /// pill a step stronger, like «Pausar».
+    static func undo(label: String, tip: String) -> NotchButton {
+        let button = NotchButton(image: NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Deshacer")!, target: nil, action: nil)
+        button.caption = "Deshacer"; button.pill = true; button.prominent = true; button.isBordered = false
+        button.setAccessibilityLabel(label); button.toolTip = tip
+        return button
+    }
     static let pillFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
     static let quietFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     var pillWidth: CGFloat {
