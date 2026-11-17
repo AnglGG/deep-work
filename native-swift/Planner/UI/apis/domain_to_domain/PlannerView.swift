@@ -38,6 +38,8 @@ public final class PlannerView: NSView {
     public var onDropTask: (String, Date) -> Void = { _, _ in }
     /// A task dropped on an own block: task id and block id (the block holds several tasks at once).
     public var onDropTaskInBlock: (String, String) -> Void = { _, _ in }
+    /// A task typed into an own block (double click or drag inside it): block id, title and its minutes of attention.
+    public var onCreateTaskInBlock: (String, String, Int) -> Void = { _, _, _ in }
     /// «Tareas del bloque»: block id, task id and the outcome chosen when closing it.
     public var onBlockTaskOutcome: (String, String, PlannerBlockTask.Outcome) -> Void = { _, _, _ in }
     /// «Repaso del día»: an overdue task's answer, a deadline's estimate (minutes), and «Listo» or ✕.
@@ -108,6 +110,7 @@ public final class PlannerView: NSView {
         grid.onColor = { [weak self] in self?.onColor($0, $1) }; grid.onCopyMove = { [weak self] in self?.onCopyMove($0, $1, $2) }
         grid.onDeselect = { [weak self] in self?.closeDetail() }
         grid.onDropTask = { [weak self] in self?.onDropTask($0, $1) }
+        grid.onCreateTaskInBlock = { [weak self] in self?.onCreateTaskInBlock($0, $1, $2) }
         grid.onDropTaskInBlock = { [weak self] in self?.onDropTaskInBlock($0, $1) }; grid.onChangeBlock = { [weak self] in self?.onChangeBlock($0, $1, $2) }
         for button in [previous, next, today, reviewToggle] { button.palette = palette }
         modes.palette = palette; risk.palette = palette; rangeLabel.textColor = palette.foreground

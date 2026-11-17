@@ -9,6 +9,8 @@ enum PlannerText {
     static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     /// CSS line heights: title 12 × 1.25, sub 11 × 1.3.
     static let titleLine: CGFloat = 15, subLine: CGFloat = 14.3
+    /// A task's title in its band inside a block; the task in focus a little heavier.
+    static let bandFont = NSFont.systemFont(ofSize: 11, weight: .regular), bandActiveFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
     static let separator = " · "
 
     /// «15 min», «2 h», «1 h 40», «1 h 05».
@@ -346,8 +348,21 @@ struct PlannerGeometry {
                 case .event:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
-                let hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
-                let distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
+                var hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
+                var distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
+                if item.kind == .block, !item.parts.isEmpty {
+                    // With tasks, the bands carry the real time and the distraction inside the box; only an overrun
+                    // past its outline is still drawn on the grid.
+                    func outside(_ rects: [NSRect]) -> [NSRect] {
+                        rects.flatMap { rect -> [NSRect] in
+                            var parts: [NSRect] = []
+                            if rect.minY < frame.minY { parts.append(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.maxY, frame.minY) - rect.minY)) }
+                            if rect.maxY > frame.maxY { let top = max(rect.minY, frame.maxY); parts.append(NSRect(x: rect.minX, y: top, width: rect.width, height: rect.maxY - top)) }
+                            return parts.filter { $0.height >= 1 }
+                        }
+                    }
+                    fills = outside(fills); hatches = outside(hatches); distractions = outside(distractions)
+                }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
                     hatches: hatches, distractions: distractions))
             }
@@ -360,6 +375,64 @@ struct PlannerGeometry {
         // Sessions first (under everything); higher lanes last: they are drawn on top and win hit tests.
         func order(_ p: PlannerPlacement) -> (Int, Int, Int, CGFloat) { (p.item.kind == .session ? 0 : 1, p.lane, p.day, p.frame.minY) }
         return result.sorted { order($0) < order($1) }
+    }
+}
+
+/// A block's tasks as bands: stacked from the top of the block's band area in task order, each as tall as its
+/// planned minutes on the block's scale (never under one row), and «+N tareas» for those that do not fit.
+struct PlannerBands {
+    static let minimum: CGFloat = 18, gap: CGFloat = 3, moreLine: CGFloat = 14
+    var bands: [(part: PlannerBlockPart, rect: NSRect)] = []
+    var more = 0
+    var moreRect: NSRect?
+
+    static func layout(_ parts: [PlannerBlockPart], in area: NSRect, blockMinutes: Int) -> PlannerBands {
+        var result = PlannerBands()
+        guard !parts.isEmpty, area.height >= minimum, area.width > 0 else { result.more = parts.count; return result }
+        let total = CGFloat(max(1, blockMinutes, parts.reduce(0) { $0 + max(0, $1.minutes) }))
+        let unit = max(0, area.height - gap * CGFloat(parts.count - 1)) / total
+        var y = area.minY
+        for part in parts {
+            let height = max(minimum, CGFloat(max(0, part.minutes)) * unit)
+            guard y + height <= area.maxY + 0.5 else { break }
+            result.bands.append((part, NSRect(x: area.minX, y: y, width: area.width, height: min(height, area.maxY - y))))
+            y += height + gap
+        }
+        guard result.bands.count < parts.count else { return result }
+        // Room for the «+N» line under the last band that stays: that band shrinks to one row, or goes. When not even
+        // one band leaves room for the line, the first band stays and «+N» goes at its right (`moreRect` nil).
+        let first = result.bands.first
+        while var last = result.bands.last, last.rect.maxY + 2 + moreLine > area.maxY {
+            let room = area.maxY - 2 - moreLine - last.rect.minY
+            if room >= minimum { last.rect.size.height = room; result.bands[result.bands.count - 1] = last; break }
+            result.bands.removeLast()
+        }
+        if result.bands.isEmpty, let first {
+            result.bands = [first]; result.more = parts.count - 1
+            return result
+        }
+        result.more = parts.count - result.bands.count
+        let top = result.bands.last.map { $0.rect.maxY + 2 } ?? area.minY
+        if top + moreLine <= area.maxY + 0.5 { result.moreRect = NSRect(x: area.minX, y: top, width: area.width, height: moreLine) }
+        return result
+    }
+    /// The real time, from the left, on the scale of the plan (or of the real time once it runs over).
+    static func realRect(_ part: PlannerBlockPart, in rect: NSRect) -> NSRect {
+        let scale = rect.width / CGFloat(max(1, part.minutes, part.realMinutes))
+        return NSRect(x: rect.minX, y: rect.minY, width: CGFloat(max(0, part.realMinutes)) * scale, height: rect.height)
+    }
+    /// The distracted share of the real time, at the end of the real fill.
+    static func lostRect(_ part: PlannerBlockPart, in rect: NSRect) -> NSRect? {
+        guard part.distractionMinutes > 0, part.realMinutes > 0 else { return nil }
+        let real = realRect(part, in: rect), scale = rect.width / CGFloat(max(1, part.minutes, part.realMinutes))
+        let width = CGFloat(min(part.distractionMinutes, part.realMinutes)) * scale
+        return NSRect(x: real.maxX - width, y: rect.minY, width: width, height: rect.height)
+    }
+    /// «25 min», or «18 de 25 min» once it has real time.
+    static func time(_ part: PlannerBlockPart) -> String {
+        guard part.realMinutes > 0 else { return PlannerText.duration(part.minutes) }
+        return part.realMinutes < 60 && part.minutes <= 60 ? "\(part.realMinutes) de \(part.minutes) min"
+            : PlannerText.duration(part.realMinutes) + " de " + PlannerText.duration(part.minutes)
     }
 }
 

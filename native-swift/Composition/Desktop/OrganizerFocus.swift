@@ -160,7 +160,8 @@ extension DesktopOrganizer {
 
     // MARK: Real time
 
-    struct TaskTime { var seconds: TimeInterval = 0; var sessions = Set<String>(); var first: Date? }
+    /// `spans`: the stretches worked on the task (they meet the block's distraction for the task's share of it).
+    struct TaskTime { var seconds: TimeInterval = 0; var sessions = Set<String>(); var first: Date?; var spans: [DateInterval] = [] }
 
     /// Real time per task inside `range`: each switch's span meets the session's worked segments (pauses out).
     /// A session without switches counts whole for the task it was started from. `block` keeps one block's sessions.
@@ -192,6 +193,7 @@ extension DesktopOrganizer {
                     times[task, default: TaskTime()].seconds += shared.duration
                     times[task]!.sessions.insert(record.id)
                     times[task]!.first = min(times[task]!.first ?? shared.start, shared.start)
+                    times[task]!.spans.append(shared)
                 }
             }
         }
