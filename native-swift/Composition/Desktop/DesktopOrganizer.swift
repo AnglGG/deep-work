@@ -476,10 +476,12 @@ struct OrganizerState: Codable, Equatable {
     }
 
     /// Confirms one unit through the engine and offers its undo with the shell's notice.
-    func write(_ unit: TaskWriteUnit, notice: String, after: (() -> Void)? = nil) {
+    /// `after` gets the stored unit (nil when it could not be stored) once the write ends.
+    func write(_ unit: TaskWriteUnit, notice: String, after: ((TaskWriteUnit?) -> Void)? = nil) {
         Task {
-            guard let stored = await tasks.confirm(unit) else { return }
-            after?()
+            let stored = await tasks.confirm(unit)
+            after?(stored)
+            guard let stored else { return }
             guard stored.writes.contains(where: { $0.state == .applied || $0.state == .pending }) else { return }
             shell?.offerUndo(notice) { [weak self] in
                 Task { _ = await self?.tasks.undo(unitID: stored.id) }
@@ -493,13 +495,13 @@ struct OrganizerState: Codable, Equatable {
         let change: TaskChange = item.completed ? .uncomplete : .complete
         if change == .complete { stopFocus(id) } else if state.tasksDone.removeValue(forKey: id) != nil { saveState(); scheduleLog() }
         write(TaskWriteUnit(title: item.title, writes: [TaskWrite(change, taskID: id)]),
-            notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).", after: settled)
+            notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).", after: { _ in settled?() })
     }
 
-    func edit(_ id: String, _ changes: [TaskChange]) {
+    func edit(_ id: String, _ changes: [TaskChange], settled: ((TaskWriteUnit?) -> Void)? = nil) {
         guard let item = tasks.item(id: id), !changes.isEmpty else { return }
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }),
-              notice: OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar))
+              notice: OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar), after: settled)
     }
 
     /// «+ Añadir tarea» in the column: a task in the default origin (Ajustes) for the tab's day, with its undo.

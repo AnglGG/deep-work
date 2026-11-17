@@ -9,9 +9,11 @@ extension ShellHost {
     public func refresh(status: ShellStatus? = nil, render: Bool = true) {
         let snapshot = reading.snapshot(), active = snapshot.active, records = reading.records()
         let totals = dailyTotals.totals(records, revision: reading.recordsRevision, active: snapshot, now: clock.now)
-        if active != nil { completionID = nil; completionDeadline = nil }
+        if let active { completionID = nil; completionDeadline = nil; lastActiveID = active.id }
         else if ["running", "paused"].contains(presentation.phase) || status?.phase == "finished" {
-            if completionID != records.first?.id {
+            // «Eliminar» leaves no record: the previous one must not flash as this session's end.
+            let own = lastActiveID == nil || records.first?.id == lastActiveID
+            if own, completionID != records.first?.id {
                 completionID = records.first?.id
                 completionDeadline = completionID == nil ? nil : clock.now + 8000
             }
@@ -31,6 +33,7 @@ extension ShellHost {
             let worked = ShellFormatting.clock(snapshot.elapsedMs, stopwatch: true), minutes = Int(snapshot.elapsedMs / 60000)
             let planned = active.overtimeFromMs ?? (mode == "stopwatch" ? nil : active.targetMs)
             presentation.progress = planned.map { worked + " de " + ShellFormatting.clock($0, stopwatch: true) } ?? worked
+            presentation.fraction = planned.map { $0 > 0 ? min(1, snapshot.elapsedMs / $0) : 1 }
             presentation.progressMinutes = planned.map { "\(minutes) / \(Int($0 / 60000)) min" } ?? "\(minutes) min"
             presentation.overtime = overtime != nil
             presentation.rest = restUntil.map { "quedan " + ShellFormatting.miniClock($0 - clock.now) }

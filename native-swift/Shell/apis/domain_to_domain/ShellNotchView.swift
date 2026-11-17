@@ -26,11 +26,15 @@ public final class ShellNotchView: NSView {
         self.state = state; self.action = action
         super.init(frame: NSRect(x: 0, y: 0, width: state.width, height: state.height))
         wantsLayer = true
+        // Always black: the theme tokens resolve to their dark values here.
+        appearance = NSAppearance(named: .darkAqua)
         buildControls()
+        fitContent()
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     func stateChanged(from old: ShellNotchState) {
         needsLayout = true; needsDisplay = true
+        if old.shownTab != state.shownTab || old.tabsEnabled != state.tabsEnabled || old.sessionActive != state.sessionActive { fitContent() }
         if old.isOpen != state.isOpen || old.shownTab != state.shownTab {
             if state.isOpen && state.tabsEnabled { events.opened(state.shownTab) }
         }
@@ -42,6 +46,8 @@ public final class ShellNotchView: NSView {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
         if old.rhythm != feed.rhythm { rhythmView?.rhythm = feed.rhythm }
+        if old.blockTask != feed.blockTask { needsDisplay = true }
+        fitContent()
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))
         if feed.tasks.contains(where: { $0.done && wasOpen.contains($0.id) }) { flashDone() }
@@ -113,7 +119,7 @@ public final class ShellNotchView: NSView {
             drawText(p.worked, rect: NSRect(x: x, y: (bounds.height - 16) / 2, width: width, height: 18), size: 13, centered: true, monospaced: true)
         } else {
             if state.tabsEnabled { drawTabSelection() }
-            guard state.shownTab == .block || !state.tabsEnabled else { return }
+            if state.tabsEnabled { if state.shownTab == .block { drawBlock() }; return }
             let top = blockTop
             drawText(p.clock, rect: NSRect(x: 22, y: top + 28, width: 78, height: 23), size: 17, centered: true, monospaced: true)
             drawText(p.phase == "paused" ? "en pausa" : p.mode == "stopwatch" ? "llevas" : "quedan",

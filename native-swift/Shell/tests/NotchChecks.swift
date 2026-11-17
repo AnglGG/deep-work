@@ -61,4 +61,5 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Disabled notch cannot be shown", !state.shown)
     try checks.expect("Notch rendering and events stay hidden and inactive", !window.isVisible && !NSApp.isActive)
     try notchTabChecks(root, checks)
+    try notchFitChecks(root, checks)
 }

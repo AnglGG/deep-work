@@ -27,10 +27,13 @@ extension ShellNotchView {
     func layoutControls() {
         let open = state.shown && state.isOpen && (!state.tabsEnabled || state.shownTab == .block)
         let row = ["toggle", "rest", "finish"]
-        let rowLeft = (bounds.width - CGFloat(row.count * 74 - 2)) / 2
-        for (index, key) in row.enumerated() {
-            buttons[key]?.frame = NSRect(x: rowLeft + CGFloat(index * 74), y: blockTop + 81, width: 72, height: 50)
-            buttons[key]?.isHidden = !open
+        if state.tabsEnabled { layoutBlockControls(open: open) } else {
+            let rowLeft = (bounds.width - CGFloat(row.count * 74 - 2)) / 2
+            for (index, key) in row.enumerated() {
+                buttons[key]?.frame = NSRect(x: rowLeft + CGFloat(index * 74), y: blockTop + 81, width: 72, height: 50)
+                buttons[key]?.isHidden = !open
+            }
+            buttons["discard"]?.isHidden = true
         }
         // A break starts from a running session; while on it, «Seguir» ends it.
         buttons["rest"]?.isEnabled = state.presentation.phase == "running"

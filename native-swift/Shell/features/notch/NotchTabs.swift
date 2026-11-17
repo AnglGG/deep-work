@@ -4,10 +4,35 @@ extension ShellNotchView {
     static let tabSymbols: [ShellNotchTab: (String, String)] = [
         .block: ("timer", "Bloque"), .music: ("play.circle", "Música"),
         .tasks: ("checklist", "Tareas"), .rhythm: ("gauge.with.dots.needle.33percent", "Ritmo")]
-    /// Size of every tab's content: fixed, so the opening animation moves the views without redrawing them.
-    static var contentSize: NSSize { NSSize(width: ShellNotchState.tabsWidth - 40, height: ShellNotchState.tabsHeight - 50 - 18) }
+    /// The largest content a tab can have; each view is created at this size and then fitted.
+    static var contentSize: NSSize { NSSize(width: ShellNotchState.tabsWidth - 2 * ShellNotchState.margin, height: ShellNotchState.maxContentHeight) }
+    /// Content width of the open notch: its target width less the margins (from the state, not the animating
+    /// bounds, so the opening spring moves the views without relaying them out).
+    var contentWidth: CGFloat { CGFloat(state.width - 2 * ShellNotchState.margin) }
+    var contentLeft: CGFloat { (bounds.width - contentWidth) / 2 }
     func tabFrame(_ index: Int) -> NSRect { NSRect(x: tabsLeft + CGFloat(index) * 40, y: state.notchHeight + 10, width: 34, height: 30) }
-    var tabsLeft: CGFloat { (bounds.width - ShellNotchState.tabsWidth) / 2 + 18 }
+    var tabsLeft: CGFloat { contentLeft - 4 }
+    /// What each tab's content needs, so the panel ends 16 pt under it (no empty band).
+    func contentHeight(for tab: ShellNotchTab) -> CGFloat {
+        switch tab {
+        case .block: return blockHeight
+        case .music: return NotchMusicView.height(feed.nowPlaying)
+        case .tasks:
+            let view = tasksView
+            return NotchTasksView.height(tasks: feed.tasks.filter { !(view?.removing.contains($0.id) ?? false) }, more: feed.moreTasks,
+                                         canCreate: feed.canCreate, folded: view?.doneFolded ?? true,
+                                         isDone: { task in view?.isDone(task) ?? task.done })
+        case .rhythm: return NotchRhythmView.cardHeight
+        }
+    }
+    /// Fits the panel to the shown tab; an open panel reshapes with the notch's spring.
+    func fitContent() {
+        guard state.tabsEnabled else { return }
+        let height = Double(min(CGFloat(ShellNotchState.maxContentHeight), contentHeight(for: state.shownTab)))
+        guard state.contentHeight != height else { return }
+        state.contentHeight = height
+        if state.isOpen { geometryChanged() }
+    }
     func layoutTabs() {
         let open = state.isOpen && state.tabsEnabled
         guard open || !tabButtons.isEmpty else { return }
@@ -20,14 +45,16 @@ extension ShellNotchView {
             button.contentTintColor = NSColor.white.withAlphaComponent(tab == shown ? 1 : 0.62)
             button.setAccessibilityValue(tab == shown ? "seleccionada" : nil)
         }
-        let size = Self.contentSize
-        let frame = NSRect(x: (bounds.width - size.width) / 2, y: contentTop, width: size.width, height: size.height)
+        let frame = NSRect(x: contentLeft, y: contentTop, width: contentWidth, height: CGFloat(state.contentHeight))
         if open && shown == .music && musicView == nil { let view = NotchMusicView(events: events); musicView = view; addSubview(view); view.nowPlaying = feed.nowPlaying }
         if open && shown == .tasks && tasksView == nil {
             let view = NotchTasksView(); tasksView = view; addSubview(view)
             view.complete = { [weak self] id in self?.events.complete(id) }
             view.create = { [weak self] title in self?.events.create(title) }
             view.editingChanged = { [weak self] editing in self?.editingChanged(editing) }
+            view.delete = { [weak self] id in self?.events.delete?(id) }
+            view.canDelete = { [weak self] in self?.events.delete != nil }
+            view.reshaped = { [weak self] in self?.fitContent() }
             view.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
         if open && shown == .rhythm && rhythmView == nil { let view = NotchRhythmView(); rhythmView = view; addSubview(view); view.rhythm = feed.rhythm }

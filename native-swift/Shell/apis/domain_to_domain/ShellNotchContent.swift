@@ -12,8 +12,10 @@ public struct ShellNotchTask: Equatable {
     public var done: Bool
     /// The project's color; nil draws a neutral circle.
     public var tint: NSColor?
-    public init(id: String, title: String, detail: String, done: Bool, tint: NSColor? = nil) {
-        self.id = id; self.title = title; self.detail = detail; self.done = done; self.tint = tint
+    /// The origin refused the last change (a delete): shown in place of the detail, in the error colour.
+    public var error: String?
+    public init(id: String, title: String, detail: String, done: Bool, tint: NSColor? = nil, error: String? = nil) {
+        self.id = id; self.title = title; self.detail = detail; self.done = done; self.tint = tint; self.error = error
     }
 }
 
@@ -66,6 +68,8 @@ public struct ShellNotchFeed: Equatable {
     public var canCreate = false
     public var rhythm = ShellNotchRhythm()
     public var nowPlaying: ShellNowPlaying?
+    /// Bloque: the task being worked on, when it is not already the session's title.
+    public var blockTask: String?
     public init() {}
 }
 
@@ -76,5 +80,9 @@ public struct ShellNotchEvents {
     public var media: (ShellMediaCommand) -> Void = { _ in }
     /// The notch opened on `tab` (composition refreshes «Ritmo» only then).
     public var opened: (ShellNotchTab) -> Void = { _ in }
+    /// Bloque's «Eliminar»: the session goes without recording any time. Nil hides the button.
+    public var discard: (() -> Void)?
+    /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
+    public var delete: ((String) -> Void)?
     public init() {}
 }

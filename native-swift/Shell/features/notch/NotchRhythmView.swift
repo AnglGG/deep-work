@@ -5,7 +5,8 @@ final class NotchRhythmView: NSView {
     var rhythm = ShellNotchRhythm() { didSet { if oldValue != rhythm { needsDisplay = true } } }
     /// «Hoy 2 h 10», from the shell's presentation.
     var focus = "" { didSet { if oldValue != focus { needsDisplay = true } } }
-    static let cardHeight: CGFloat = 134
+    /// Title, figure, detail and the segments, with no band to spare.
+    static let cardHeight: CGFloat = 104
     override var isFlipped: Bool { true }
     init() { super.init(frame: NSRect(origin: .zero, size: ShellNotchView.contentSize)); wantsLayer = true }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
@@ -13,7 +14,7 @@ final class NotchRhythmView: NSView {
         let width = (bounds.width - 8) / 2
         let cards = Self.cards(rhythm, focus: focus)
         for (index, card) in cards.enumerated() {
-            let frame = NSRect(x: CGFloat(index) * (width + 8), y: 4, width: width, height: Self.cardHeight)
+            let frame = NSRect(x: CGFloat(index) * (width + 8), y: 0, width: width, height: Self.cardHeight)
             let shape = NSBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
             NSColor(calibratedWhite: 0.067, alpha: 1).setFill(); shape.fill()
             NSColor.white.withAlphaComponent(0.08).setStroke(); shape.lineWidth = 1; shape.stroke()

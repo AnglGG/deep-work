@@ -6,12 +6,24 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     var complete: (String) -> Void = { _ in }
     var create: (String) -> Void = { _ in }
     var editingChanged: (Bool) -> Void = { _ in }
+    /// The bin on the hovered row: the task leaves the list at once and is deleted in its origin.
+    var delete: (String) -> Void = { _ in }
+    var canDelete: () -> Bool = { false }
+    /// The rows changed how much room they need (fold, a delete): the notch refits.
+    var reshaped: () -> Void = {}
+    /// Deleted here and not yet gone from the feed: hidden at once; a refusal brings the row back with its error.
+    private(set) var removing: Set<String> = []
+    /// The open task under the pointer: its row shows the bin.
+    private(set) var hoveredID: String? { didSet { if oldValue != hoveredID { needsLayout = true; needsDisplay = true } } }
+    let trash = NotchTrash()
+    private var trashHandler: NotchHandler?
+    private var hoverArea: NSTrackingArea?
     private(set) var tasks: [ShellNotchTask] = []
     private var more = 0
     private var canCreate = false
     /// Marked here and not yet confirmed by the organizer: drawn as done at once.
     private(set) var pending: Set<String> = []
-    var doneFolded = true { didSet { if oldValue != doneFolded { needsLayout = true; needsDisplay = true } } }
+    var doneFolded = true { didSet { if oldValue != doneFolded { needsLayout = true; needsDisplay = true; reshaped() } } }
     private var checks: [NotchCheck] = []
     private var checkHandlers: [NotchHandler] = []
     private let fold = NSButton()
@@ -40,6 +52,38 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         field.setAccessibilityLabel("Nueva tarea para hoy")
         field.focused = { [weak self] in self?.editingChanged(true) }
         addSubview(field)
+        let bin = NotchHandler { [weak self] in
+            guard let self, let id = self.trash.taskID, !self.removing.contains(id) else { return }
+            self.removing.insert(id); self.hoveredID = nil; self.needsLayout = true; self.needsDisplay = true
+            self.delete(id); self.reshaped()
+        }
+        trashHandler = bin; trash.target = bin; trash.action = #selector(NotchHandler.clicked); trash.isHidden = true
+        addSubview(trash)
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area); hoverArea = area
+    }
+    override func mouseMoved(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseEntered(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { hoveredID = nil }
+    /// The open task whose row holds `point`, if deleting is possible.
+    func hover(at point: NSPoint) {
+        guard canDelete(), bounds.contains(point) else { hoveredID = nil; return }
+        hoveredID = rows.first { entry in
+            guard case .task(let task) = entry.row, !isDone(task) else { return false }
+            return point.y >= entry.y && point.y < entry.y + Self.rowHeight
+        }.flatMap { if case .task(let task) = $0.row { task.id } else { nil } }
+    }
+    /// What the list needs: its rows, the «Hechas» line, the field; «Nada para hoy» is two lines.
+    static func height(tasks: [ShellNotchTask], more: Int, canCreate: Bool, folded: Bool, isDone: (ShellNotchTask) -> Bool) -> CGFloat {
+        let done = tasks.filter(isDone).count, open = tasks.count - done
+        var height: CGFloat = tasks.isEmpty ? 42 : CGFloat(open) * rowHeight + (done > 0 || more > 0 ? groupHeight : 0)
+            + (folded ? 0 : CGFloat(done) * rowHeight)
+        if canCreate { height += fieldHeight + 8 }
+        return height
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     deinit { if let resignToken { NotificationCenter.default.removeObserver(resignToken) } }
@@ -56,7 +100,10 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     func update(tasks: [ShellNotchTask], more: Int, canCreate: Bool) {
         // A confirmed (done or gone) task no longer needs its local mark.
         pending = pending.filter { id in tasks.contains { $0.id == id && !$0.done } }
-        self.tasks = tasks; self.more = more; self.canCreate = canCreate
+        // A deleted task stays hidden until the feed drops it, or brings it back with the origin's refusal.
+        removing = removing.filter { id in tasks.contains { $0.id == id && $0.error == nil } }
+        self.tasks = tasks.filter { !removing.contains($0.id) }; self.more = more; self.canCreate = canCreate
+        if let hoveredID, !self.tasks.contains(where: { $0.id == hoveredID }) { self.hoveredID = nil }
         needsLayout = true; needsDisplay = true
     }
     func isDone(_ task: ShellNotchTask) -> Bool { task.done || pending.contains(task.id) }
@@ -92,6 +139,13 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             }
         }
         for check in checks.dropFirst(used) { check.isHidden = true }
+        let hovered = rows.first { if case .task(let task) = $0.row { task.id == hoveredID } else { false } }
+        trash.isHidden = hovered == nil
+        if let hovered, case .task(let task) = hovered.row {
+            trash.taskID = task.id
+            trash.frame = NSRect(x: bounds.width - 28, y: hovered.y + 7, width: 24, height: 24)
+            trash.setAccessibilityLabel("Borrar «" + task.title + "»"); trash.toolTip = "Borrar en su origen (se puede deshacer)"
+        }
         if !rows.contains(where: { if case .group = $0.row { return true } else { return false } }) { fold.isHidden = true }
         field.frame = NSRect(x: 14, y: bounds.height - Self.fieldHeight + 11, width: bounds.width - 28, height: 19)
         field.isHidden = !canCreate
@@ -108,18 +162,26 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     }
     override func draw(_ dirtyRect: NSRect) {
         if tasks.isEmpty {
-            NotchText.draw("Nada para hoy", in: NSRect(x: 0, y: 60, width: bounds.width, height: 20), size: 15, weight: .semibold, alignment: .center)
+            NotchText.draw("Nada para hoy", in: NSRect(x: 0, y: 2, width: bounds.width, height: 20), size: 15, weight: .semibold, alignment: .center)
             NotchText.draw(canCreate ? "Escribe abajo la primera" : "Las tareas de hoy aparecerán aquí",
-                in: NSRect(x: 0, y: 84, width: bounds.width, height: 18), size: 12, alpha: 0.5, alignment: .center)
+                in: NSRect(x: 0, y: 26, width: bounds.width, height: 18), size: 12, alpha: 0.5, alignment: .center)
         }
         for entry in rows {
             switch entry.row {
             case .task(let task):
-                let done = isDone(task)
-                NotchText.draw(task.title, in: NSRect(x: 34, y: entry.y + 4, width: bounds.width - 40, height: 19), size: 14.5,
+                let done = isDone(task), room = bounds.width - 40 - (task.id == hoveredID ? 32 : 0)
+                if task.id == hoveredID {
+                    Theme.white.withAlphaComponent(0.06).setFill()
+                    NSBezierPath(roundedRect: NSRect(x: -6, y: entry.y + 1, width: bounds.width + 6, height: Self.rowHeight - 2), xRadius: 9, yRadius: 9).fill()
+                }
+                NotchText.draw(task.title, in: NSRect(x: 34, y: entry.y + 4, width: room, height: 19), size: 14.5,
                     alpha: done ? 0.5 : 1, strike: done)
-                NotchText.draw(task.detail, in: NSRect(x: 34, y: entry.y + 22, width: bounds.width - 40, height: 15), size: 11.5,
-                    weight: .regular, alpha: 0.5)
+                if let error = task.error {
+                    NotchText.draw(error, in: NSRect(x: 34, y: entry.y + 22, width: room, height: 15), size: 11.5, weight: .regular, color: Theme.error)
+                } else {
+                    NotchText.draw(task.detail, in: NSRect(x: 34, y: entry.y + 22, width: room, height: 15), size: 11.5,
+                        weight: .regular, alpha: 0.5)
+                }
             case .group(let count):
                 let chevron = NSImage(systemSymbolName: doneFolded ? "chevron.right" : "chevron.down", accessibilityDescription: nil)?
                     .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
@@ -186,5 +248,20 @@ final class NotchCheck: NSButton {
             tint.setStroke(); ring.stroke()
             if isHighlighted { tint.withAlphaComponent(0.3).setFill(); ring.fill() }
         }
+    }
+}
+
+/// The bin of a hovered task row.
+final class NotchTrash: NSButton {
+    var taskID: String?
+    override var isFlipped: Bool { true }
+    override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage }
+    required init?(coder: NSCoder) { fatalError("Unavailable") }
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.error.withAlphaComponent(isHighlighted ? 0.28 : 0.16).setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+        NSImage(systemSymbolName: "trash", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [Theme.error])))?
+            .draw(in: bounds.insetBy(dx: 6, dy: 6), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }

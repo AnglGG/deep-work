@@ -15,6 +15,9 @@ import AppShell
     private var feed = ShellNotchFeed()
     /// Completed from the notch and still being written: shown as done until the write ends (a failure reopens it).
     private var completing: Set<String> = []
+    /// Deleted from the notch and still being written: left out of the list; a refusal brings it back with its reason.
+    private var deleting: Set<String> = []
+    private var refusals: [String: String] = [:]
 
     init(notch: SystemNotchSurface, organizer: DesktopOrganizer, nowPlaying: NowPlayingAdapter?,
          now: @escaping () -> Date = Date.init) {
@@ -30,6 +33,14 @@ import AppShell
             organizer.createFromColumn(title: title, due: TaskDue(date: Self.day(now(), organizer.calendar)))
         }
         events.media = { [weak nowPlaying] command in nowPlaying?.send(command) }
+        events.discard = { [weak organizer] in organizer?.discardSession() }
+        events.delete = { [weak self, weak organizer] id in
+            guard let self, let organizer else { return }
+            self.deleting.insert(id); self.refusals[id] = nil; self.refreshTasks()
+            organizer.deleteFromNotch(id) { [weak self] refusal in
+                self?.deleting.remove(id); self?.refusals[id] = refusal; self?.refreshTasks()
+            }
+        }
         notch.events = events
         notch.tabsEnabled = true
         nowPlaying?.changed = { [weak self] value in self?.feed.nowPlaying = value; self?.push() }
@@ -45,9 +56,12 @@ import AppShell
         let date = now(), calendar = organizer.calendar
         let listed = Self.tasks(organizer.tasks.items, now: date, calendar: calendar,
             project: { organizer.catalog.project($0) ?? ($0.project.isEmpty ? nil : $0.project) })
-        feed.tasks = listed.tasks.map { task in
-            var task = task; if completing.contains(task.id) { task.done = true }; return task
+        feed.tasks = listed.tasks.filter { !deleting.contains($0.id) }.map { task in
+            var task = task; if completing.contains(task.id) { task.done = true }; task.error = refusals[task.id]; return task
         }
+        refusals = refusals.filter { id, _ in listed.tasks.contains { $0.id == id } }
+        let focus = organizer.activeTask.flatMap { organizer.tasks.item(id: $0)?.title }
+        feed.blockTask = focus == organizer.runtime.sessions.snapshot().active?.objective ? nil : focus
         feed.moreTasks = listed.more
         feed.canCreate = organizer.services.createIn != nil
         let day = calendar.dateInterval(of: .day, for: date) ?? DateInterval(start: date, duration: 86_400)

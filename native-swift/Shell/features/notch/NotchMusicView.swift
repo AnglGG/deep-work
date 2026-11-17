@@ -12,7 +12,11 @@ final class NotchMusicView: NSView {
     private var buttons: [ShellMediaCommand: NSButton] = [:]
     private var handlers: [NotchHandler] = []
     static let artSide: CGFloat = 108
-    var progressRect: NSRect { NSRect(x: 0, y: 124, width: bounds.width, height: 22) }
+    var progressRect: NSRect { NSRect(x: 0, y: 118, width: bounds.width, height: 22) }
+    /// The controls' row: under the progress when the track has a length, else right under the header.
+    static func controlsTop(_ nowPlaying: ShellNowPlaying?) -> CGFloat { (nowPlaying?.duration ?? 0) > 0 ? 146 : 118 }
+    /// Header (artwork 108), progress and the 52 pt play button; «Nada sonando» is two lines.
+    static func height(_ nowPlaying: ShellNowPlaying?) -> CGFloat { nowPlaying == nil ? 42 : controlsTop(nowPlaying) + 52 }
     override var isFlipped: Bool { true }
     init(events: ShellNotchEvents) {
         self.events = events
@@ -34,7 +38,7 @@ final class NotchMusicView: NSView {
     deinit { timer?.invalidate() }
     override func layout() {
         super.layout()
-        let center = bounds.midX, y: CGFloat = 158
+        let center = bounds.midX, y = Self.controlsTop(nowPlaying)
         buttons[.toggle]?.frame = NSRect(x: center - 26, y: y, width: 52, height: 52)
         buttons[.previous]?.frame = NSRect(x: center - 26 - 30 - 40, y: y + 6, width: 40, height: 40)
         buttons[.next]?.frame = NSRect(x: center + 26 + 30, y: y + 6, width: 40, height: 40)
@@ -46,7 +50,7 @@ final class NotchMusicView: NSView {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
         toggle?.setAccessibilityLabel(playing ? "Pausar" : "Reproducir"); toggle?.toolTip = playing ? "Pausar" : "Reproducir"
         for button in buttons.values { button.isHidden = nowPlaying == nil }
-        updateTimer(); needsDisplay = true
+        updateTimer(); needsDisplay = true; needsLayout = true
     }
     private func updateTimer() {
         let needed = active && nowPlaying?.playing == true && nowPlaying?.duration != nil
@@ -61,8 +65,8 @@ final class NotchMusicView: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let now = nowPlaying else {
-            NotchText.draw("Nada sonando", in: NSRect(x: 0, y: 82, width: bounds.width, height: 22), size: 15, weight: .semibold, alignment: .center)
-            NotchText.draw("Pon música en Spotify, Música o el navegador", in: NSRect(x: 0, y: 106, width: bounds.width, height: 18),
+            NotchText.draw("Nada sonando", in: NSRect(x: 0, y: 2, width: bounds.width, height: 22), size: 15, weight: .semibold, alignment: .center)
+            NotchText.draw("Pon música en Spotify, Música o el navegador", in: NSRect(x: 0, y: 26, width: bounds.width, height: 18),
                 size: 12, alpha: 0.5, alignment: .center)
             return
         }
