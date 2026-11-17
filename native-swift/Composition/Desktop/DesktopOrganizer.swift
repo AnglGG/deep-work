@@ -506,7 +506,7 @@ struct OrganizerState: Codable, Equatable {
     func createFromColumn(title: String, due: TaskDue?) {
         guard let destination = services.createIn else { shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return }
         Task {
-            let (result, steps) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil)
+            let (result, steps, _) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil)
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { return }
@@ -611,7 +611,9 @@ struct OrganizerState: Codable, Equatable {
                 let now = self.now(), remaining = CalendarDates.parse(event.start).flatMap { start in
                     CalendarDates.parse(event.end).flatMap { end in start < now && end > now ? max(1, Int(ceil(end.timeIntervalSince(now) / 60))) : nil } }
                 try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining, objective: title))
-                if let focus { switchFocus(to: focus) } else { linkActiveSession(taskID) }
+                // Without a dropped or linked task, the block's first pending task becomes the active one.
+                let pending = state.blockTasks[event.eventID]?.first { $0.outcome == nil && self.tasks.item(id: $0.taskID)?.completed != true }?.taskID
+                if let focus = focus ?? (taskID == nil ? pending : nil) { switchFocus(to: focus) } else { linkActiveSession(taskID) }
             } catch { shell?.notify(error.localizedDescription) }
         }
     }

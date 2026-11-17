@@ -52,6 +52,14 @@ struct PlannerPalette {
     var distraction: NSColor { Theme.warnText }
     var distractionFill: NSColor { Theme.warnBackground }
     var now: NSColor { Theme.now }
+    /// The block's start control: a quiet accent disc (glyph ≥ 4.5:1 on its fill in both themes), never a white pill.
+    var startFill: NSColor { Theme.activeBackground }
+    var startGlyph: NSColor { Theme.accent }
+    var startRing: NSColor { Theme.color(0x2F4FD8, 0x8EA2FF, alpha: 0.28, darkAlpha: 0.32) }
+    /// A task's band inside its block: a faint ink ground under the real fill.
+    var band: NSColor { Theme.color(0x000000, 0xFFFFFF, alpha: 0.045, darkAlpha: 0.06) }
+    /// The part of a task's real time lost to distraction, inside its band.
+    var bandLost: NSColor { Theme.color(0x9A5F0E, 0xE5AC62, alpha: 0.34, darkAlpha: 0.38) }
     /// Neutral project bars of the review panel.
     var bar: NSColor { Theme.color(0x18181A, 0xEDEDEA, alpha: 0.6) }
     var riskBackground: NSColor { Theme.warnBackground }
