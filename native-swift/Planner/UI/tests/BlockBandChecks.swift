@@ -104,7 +104,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         let mark=PlannerPalette().distractionMark.usingColorSpace(.sRGB)!,under=PlannerPalette().rowTrack.usingColorSpace(.sRGB)!,a=mark.alphaComponent
         func mix(_ x:CGFloat,_ y:CGFloat)->CGFloat{x*a+y*(1-a)}
         expected=NSColor(srgbRed:mix(mark.redComponent,under.redComponent),green:mix(mark.greenComponent,under.greenComponent),blue:mix(mark.blueComponent,under.blueComponent),alpha:1)}
-    try checks.check("the distracted share of a row's bar is drawn in the soft mark red (\(drawn) vs \(expected))",same(drawn,expected) && drawn.redComponent>drawn.greenComponent+0.2)
+    try checks.check("the distracted share of a row's bar is drawn in the soft mark red",same(drawn,expected) && drawn.redComponent>drawn.greenComponent+0.2)
     try checks.check("its share is the distracted minutes at the end of the real time, on the bar under the text",
         abs(lost.maxX-PlannerBands.realRect(band.part,in:track).maxX)<0.01 && abs(lost.width-track.width*10/45)<0.01 && lost.minY>=band.rect.minY+1.5+PlannerText.subLine)
     let tail=PlannerItemView.rowTail(band.part,more:0,room:band.rect.width-12)
