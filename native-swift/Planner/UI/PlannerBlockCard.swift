@@ -221,7 +221,7 @@ final class PlannerBlockCard: NSView {
                 }
                 y += 4
                 for app in doneRows {
-                    let color = app.distraction ? Theme.error : Theme.text
+                    let color = Theme.text
                     let name = app.name + (app.iPhone ? " · iPhone" : ""), minutes = PlannerText.duration(app.minutes)
                     BlockText.draw(PlannerText.ellipsized(name, width: textWidth - 150, font: Self.smallFont), at: NSPoint(x: Self.textX, y: y + 1), font: Self.smallFont, color: color)
                     let right = app.distraction ? Self.width - 20 - PlannerText.width("Permitir aquí", Self.smallFont) - 12 : Self.width - 20

@@ -83,7 +83,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         appearance.performAsCurrentDrawingAppearance{
             let p=PlannerPalette(),c=p.distraction.usingColorSpace(.sRGB)!,error=Theme.error.usingColorSpace(.sRGB)!
             red=c==error && c.redComponent>0.6 && c.greenComponent<0.45 && c.blueComponent<0.45
-            readable=contrast(p.distraction,p.background)>=4.5 && contrast(p.distraction,p.today)>=4.5 && contrast(p.distraction,over(p.distractionFill,p.background))>=4.5
+            readable=contrast(p.distraction,p.background)>=4.5 && contrast(p.distraction,p.today)>=4.5 && contrast(p.distraction,over(p.distractionGround,p.background))>=4.5
             distinct=hue(p.distraction)<0.03 || hue(p.distraction)>0.95
             distinct=distinct && abs(hue(p.distraction)-hue(p.outline(.shallow)))>0.05
         }

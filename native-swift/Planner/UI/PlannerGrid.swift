@@ -549,7 +549,7 @@ final class PlannerOverlay: NSView {
         // Distraction over the fill: its warm ground is drawn by the grid; here only a bar on the left, no stripes.
         for placement in grid.placements {
             for rect in placement.distractions where rect.intersects(dirtyRect) {
-                palette.distraction.setFill(); NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height).fill()
+                palette.distractionMark.setFill(); NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height).fill()
             }
         }
         let geometry = grid.geometry, state = grid.state
@@ -1067,7 +1067,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             let color = placement.item.kind == .routine ? palette.routineDone : palette.fill(placement.item.depth)
             for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
             // Distraction's warm ground goes under the text; its stripes and bar are drawn by the overlay.
-            for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionFill.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
+            for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionGround.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
         }
         // A draft for a task in a block is one of the block's rows (the block draws it).
         if case let .create(day, from, to)? = gesture, case let span = createSpan(day: day, from: from, to: to), span.block == nil {
@@ -1090,7 +1090,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             palette.activityWork.setFill(); NSBezierPath(continuousRect: rect, radius: radius).fill()
             // The distraction painted at its own hours: a warm band across the bar and on its edge.
             let column = geometry.days.indices.first { geometry.activityX($0) == rect.minX } ?? 0
-            let bands = Self.bands(entry.distraction.compactMap { span -> (CGFloat, CGFloat)? in
+            // A stretch that is all distraction without its own hours (an iPhone app) is warm from end to end.
+            let spans = entry.distraction.isEmpty && entry.apps.first?.distraction == true ? [DateInterval(start: entry.start, end: entry.end)] : entry.distraction
+            let bands = Self.bands(spans.compactMap { span -> (CGFloat, CGFloat)? in
                 let top = max(rect.minY, geometry.y(max(span.start, entry.start), day: column))
                 let bottom = min(rect.maxY, geometry.y(min(span.end, entry.end), day: column))
                 return bottom > top ? (top, bottom) : nil
@@ -1121,8 +1123,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             if rect.height >= 51, entry.distractionMinutes > 0 {
                 // One distraction app is named; several are counted (the help tag lists them).
                 let apps = entry.apps.filter(\.distraction)
-                let total = "⚠ " + PlannerText.duration(entry.distractionMinutes)
-                let full = apps.count == 1 ? "⚠ " + apps[0].name + " " + PlannerText.duration(apps[0].minutes) : total + " · \(apps.count) apps"
+                let total = PlannerText.duration(entry.distractionMinutes)
+                let full = apps.count == 1 ? apps[0].name + " " + PlannerText.duration(apps[0].minutes) : total + " · \(apps.count) apps"
                 // The slim strip keeps just the minutes when the name does not fit.
                 (((full as NSString).size(withAttributes: warn).width <= inner.width ? full : total) as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine * 2), withAttributes: warn)
             }
