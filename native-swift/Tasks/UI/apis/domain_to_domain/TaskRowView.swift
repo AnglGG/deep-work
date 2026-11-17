@@ -46,7 +46,19 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
     private(set) var editor: Editor?
     var hovered = false {
-        didSet { if hovered != oldValue { feedback.hover(hovered); syncPlay(); needsDisplay = true; if frame.height != preferredHeight { onResize() } } }
+        // Hover only shows ▶ and «⋯»: the row keeps its height, so nothing below it moves while the list scrolls under the pointer.
+        didSet { if hovered != oldValue { hoverChanged() } }
+    }
+    /// While the list scrolls, rows pass under a still pointer: none shows its hover (fill, ▶, «⋯») until the scroll
+    /// settles, so the actions never hop from row to row and no title shortens mid-scroll. The pointer's own
+    /// enter/exit keep `hovered` true to where it is; it shows again once this ends.
+    var hoverSuspended = false { didSet { if hoverSuspended != oldValue { hoverChanged() } } }
+    /// The hover as drawn: the pointer's, unless the list is scrolling.
+    var showsHover: Bool { hovered && !hoverSuspended }
+    private var shownHover = false
+    private func hoverChanged() {
+        guard showsHover != shownHover else { return }
+        shownHover = showsHover; feedback.hover(shownHover); syncPlay(); needsDisplay = true
     }
     /// The hover fill eases in and out like every control's; the row keeps its own pointer tracking.
     private lazy var feedback = ControlFeedback(self, scales: false, tracks: false)
@@ -81,20 +93,24 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     private(set) var projectsShown = false
     /// A task of the day's list that is not loaded: its title dimmed, nothing to complete, edit, start or drag.
     private(set) var placeholder = false
+    /// A block's session is open: ▶ becomes ⇄ «Cambiar a esta tarea» (the block's active task, no second session).
+    private(set) var switching = false
 
     func configure(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, meta: [String],
-                   project: TaskProject? = nil, projectsShown: Bool = false, placeholder: Bool = false) {
+                   project: TaskProject? = nil, projectsShown: Bool = false, placeholder: Bool = false, switching: Bool = false) {
         guard item != self.item || children != self.children || state != self.state || active != self.active || meta != self.meta
-            || project != self.project || projectsShown != self.projectsShown || placeholder != self.placeholder else { return }
+            || project != self.project || projectsShown != self.projectsShown || placeholder != self.placeholder
+            || switching != self.switching else { return }
         self.item = item; self.children = children; self.state = state; self.active = active; self.meta = meta
-        self.project = project; self.projectsShown = projectsShown; self.placeholder = placeholder
+        self.project = project; self.projectsShown = projectsShown; self.placeholder = placeholder; self.switching = switching
         rebuild()
     }
     /// Where the meta text starts after its logo (14 + 6) or dot (7 + 6).
     var metaIndent: CGFloat { project == nil ? 13 : 20 }
     /// The ⌘K palette's meta line («Bandeja», «dom 8:30», «Algún día» after the project).
     public func setMeta(_ parts: [String]) {
-        configure(item: item, children: children, state: state, active: active, meta: parts, project: project, projectsShown: projectsShown, placeholder: placeholder)
+        configure(item: item, children: children, state: state, active: active, meta: parts, project: project, projectsShown: projectsShown,
+                  placeholder: placeholder, switching: switching)
     }
 
     // MARK: Layout (TaskRow.dc.html)
@@ -123,16 +139,21 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var rightHeight: CGFloat {
         (estimate == nil ? 0 : 14) + (badge == nil ? 0 : (estimate == nil ? 0 : 3) + (active ? 12 : 13))
     }
-    var showsPlay: Bool { !compact && !placeholder && editor == nil && !item.completed && !active && (hovered || window?.firstResponder === self) }
-    var showsMore: Bool { !compact && !placeholder && editor == nil && (hovered || window?.firstResponder === self) }
+    var showsPlay: Bool { !compact && !placeholder && editor == nil && !item.completed && !active && (showsHover || window?.firstResponder === self) }
+    var showsMore: Bool { !compact && !placeholder && editor == nil && (showsHover || window?.firstResponder === self) }
     /// Room the hover buttons take on the title line: ▶ 28 and «⋯» 26, each with its gap.
     var buttonsWidth: CGFloat { (showsPlay ? 38 : 0) + (showsMore ? 32 : 0) }
-    var textWidth: CGFloat {
+    /// ▶ can show on hover or focus: its 28 px are part of the title line's height at rest too.
+    var canPlay: Bool { !compact && !placeholder && editor == nil && !item.completed && !active }
+    var textWidth: CGFloat { width(buttons: buttonsWidth) }
+    private func width(buttons: CGFloat) -> CGFloat {
         let right = rightWidth > 0 ? rightWidth + 10 : 0
-        return max(20, bounds.width - textX - Self.inset - right - buttonsWidth)
+        return max(20, bounds.width - textX - Self.inset - right - buttons)
     }
     /// The meta line(s) sit under the title; with no badge the estimate stays on the title line, so they may run under it.
-    var metaWidth: CGFloat { badge == nil && buttonsWidth == 0 ? max(20, bounds.width - textX - Self.inset) : textWidth }
+    /// They wrap at their resting width whatever the hover: ▶ and «⋯» never change the row's height (the list would
+    /// move under the pointer); while they show, the lines beside them end in «…» instead.
+    var metaWidth: CGFloat { badge == nil ? max(20, bounds.width - textX - Self.inset) : width(buttons: 0) }
     var metaText: String { meta.joined(separator: " · ") }
     func metaLines(width: CGFloat) -> [String] { TaskText.wrap(metaText, width: width, font: metaFont) }
     /// The meta line: 12 px, 5 below the title, in the list's cards; the compact rows of ⌘K keep 11 px, 3 below.
@@ -141,7 +162,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var metaGap: CGFloat { compact ? 3 : 5 }
     var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: metaWidth - metaIndent).count)) * metaLine }
     var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : metaGap + metaHeight) }
-    var topHeight: CGFloat { max(middleHeight, compact ? 0 : 21, rightHeight, showsPlay ? 28 : 0) }
+    var topHeight: CGFloat { max(middleHeight, compact ? 0 : 21, rightHeight, canPlay ? 28 : 0) }
     var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
     public var preferredHeight: CGFloat {
         if let editor { return Self.editorHeight + (editor.error == nil ? 0 : 20) }
@@ -177,7 +198,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             }
             addSubview(button); keepButton = button
         }
-        playButton.setAccessibilityLabel("Empezar «\(title)»")
+        playButton.kind = switching ? .switchTask : .play
+        playButton.setAccessibilityLabel(switching ? "Cambiar a «\(title)» en el bloque en curso" : "Empezar «\(title)»")
+        playButton.toolTip = switching ? "Cambiar a esta tarea (el bloque en curso sigue; no empieza otra sesión)"
+            : "Empezar ahora (inicia el temporizador del notch)"
         moreButton.setAccessibilityLabel("Acciones de «\(title)»")
         toolTip = item.title
         setAccessibilityElement(true); setAccessibilityRole(.group)
@@ -252,8 +276,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
                 (projectsShown ? Theme.muted : style.origin(item.origin)).setFill()
                 NSBezierPath(ovalIn: NSRect(x: textX, y: top + (metaLine - 7) / 2, width: 7, height: 7)).fill()
             }
+            // ▶ and «⋯» live on the title line: the meta under it keeps its resting width, so hovering never cuts it.
+            let shown = metaWidth
             for (index, line) in lines.enumerated() {
-                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: metaWidth - metaIndent, height: metaLine, font: metaFont, color: style.muted)
+                style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: shown - metaIndent, height: metaLine, font: metaFont, color: style.muted)
             }
         }
         var y = p
@@ -339,7 +365,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     private func customActions() -> [NSAccessibilityCustomAction] {
         var actions: [NSAccessibilityCustomAction] = []
         guard !placeholder else { return actions }
-        if !item.completed && !active { actions.append(NSAccessibilityCustomAction(name: "Empezar") { [weak self] in self?.start(); return true }) }
+        if !item.completed && !active {
+            actions.append(NSAccessibilityCustomAction(name: switching ? "Cambiar a esta tarea" : "Empezar") { [weak self] in self?.start(); return true })
+        }
         if !compact { actions.append(NSAccessibilityCustomAction(name: "Editar") { [weak self] in self?.beginEditing(); return true }) }
         if !compact { actions.append(NSAccessibilityCustomAction(name: "Ver detalles") { [weak self] in self?.onShowDetail(); return true }) }
         if !compact {
@@ -361,6 +389,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
         // A row that moves or resizes under a still pointer (the hovered row grows and pushes the rest) gets no
         // mouseExited: it would keep its hover and ▶. Ask where the pointer is now.
+        settleHover()
+    }
+    /// Drops a hover the pointer already left (no mouseExited came): after a move, a resize or a scroll.
+    func settleHover() {
         if pointerInside, let window, let point = Self.pointer(window), !bounds.contains(convert(point, from: nil)) {
             pointerInside = false; hovered = false
         }

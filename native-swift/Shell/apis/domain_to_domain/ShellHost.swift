@@ -23,6 +23,8 @@ public final class ShellHost: NSObject, ShellOutput {
     var calendarPopover: NSPopover?
     var completionDeadline: Double?
     var completionID: String?
+    /// The session last seen running or paused: only its own record can show as finished (a discarded one leaves none).
+    var lastActiveID: String?
     var dailyTotals = ShellDailyTotals()
     var pulsing = false
     /// End of the current «Descanso» (clock ms); nil when not on a break.

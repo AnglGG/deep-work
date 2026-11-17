@@ -31,6 +31,13 @@ extension DesktopOrganizer {
     }
     /// While the editor is open its keys never reach the planner (esc closes it, ⌘↵ saves).
     func connectKeys() {
+        // The toast floats above the planner's legend strip, never over its text.
+        shell?.view.toastClearance = { [weak self] in
+            guard let self, let host = self.shell?.view, let legend = self.screen.planner.legendFrame,
+                  self.screen.planner.isDescendant(of: host) else { return 0 }
+            let frame = host.convert(legend, from: self.screen.planner)
+            return host.isFlipped ? host.bounds.height - frame.minY : frame.maxY
+        }
         shell?.view.keyFirst = { [weak self] event in
             guard let self else { return false }
             if let editor = screen.blockEditor { return editor.handleKey(event) }
@@ -145,7 +152,7 @@ extension DesktopOrganizer {
             do {
                 try runtime.calendar.create(fields(draft, over: nil), kind: "deep")
                 closeEditor(); render()
-                shell?.offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+                offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
             } catch { shell?.notify(error.localizedDescription) }
             return
         }
@@ -156,7 +163,7 @@ extension DesktopOrganizer {
             do {
                 try runtime.calendar.update(event, to: changed, scope: scope)
                 closeEditor(); render()
-                if scope == .this, runtime.calendar.canUndo { shell?.offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
+                if scope == .this, runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
                 else { shell?.notify("Serie guardada en Google Calendar.") }
             } catch { shell?.notify(error.localizedDescription) }
         }
@@ -177,7 +184,7 @@ extension DesktopOrganizer {
         fields.calendarID = runtime.calendar.settings.destination
         do {
             try runtime.calendar.create(fields, kind: "deep"); render()
-            shell?.offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
         } catch { shell?.notify(error.localizedDescription) }
     }
     /// A copy of `event` at new times, in its calendar, with its colour, notes and task; no guests, no Meet, no rule.
@@ -190,7 +197,7 @@ extension DesktopOrganizer {
         let kind = runtime.calendar.workKind(event)
         do {
             try runtime.calendar.create(fields, kind: ["deep", "shallow", "personal"].contains(kind) ? kind : "deep"); render()
-            shell?.offerUndo(notice) { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            offerUndo(notice) { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
         } catch { shell?.notify(error.localizedDescription) }
     }
     /// ⌘D: right after the original.

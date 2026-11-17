@@ -12,8 +12,19 @@ func activityChecks(_ root:URL,_ checks:Checks)throws{
     let strip=PlannerGeometry(state:day,width:900)
     let before=plain.placements([sem,mail],mode:.day).first{$0.item.id=="sem"}!.frame
     let after=strip.placements([sem,mail],mode:.day).first{$0.item.id=="sem"}!.frame
-    try checks.check("The strip takes 112 pt plus 8 on the left of a wide day and the blocks keep their right edge",
-        strip.activityWidth==112 && abs(after.minX-(before.minX+120))<0.5 && abs(after.maxX-before.maxX)<0.5)
+    // P1: the lane is reserved before any use arrives, so nothing moves when it does.
+    try checks.check("The strip takes 112 pt plus 8 on the left of a wide day, reserved with or without activity: the blocks never move",
+        strip.activityWidth==112 && plain.activityWidth(0)==112 && before==after
+        && plain.placements([sem,mail],mode:.day).map(\.frame)==strip.placements([sem,mail],mode:.day).map(\.frame))
+    for (mode,width) in [(PlannerMode.day,CGFloat(1000)),(.threeDays,1000),(.day,560),(.threeDays,1440)]{
+        var with=state(mode,items:[sem,mail]);with.activity=used
+        let a=PlannerView(state:state(mode,items:[sem,mail]));a.frame=NSRect(x:0,y:0,width:width,height:700)
+        let b=PlannerView(state:with);b.frame=a.frame
+        let wa=host(a),wb=host(b)
+        let frames={(v:PlannerView) in v.grid.itemViews.mapValues(\.frame)}
+        try checks.check("\(mode) \(Int(width)): event frames are identical with and without activity data",frames(a)==frames(b) && !frames(a).isEmpty)
+        wa.close();wb.close()
+    }
     let rects=strip.activityRects(used)
     try checks.check("Each stretch sits on the strip at its hours, left of the blocks",rects.count==4
         && rects.allSatisfy{$0.rect.minX==strip.activityX(0) && $0.rect.maxX<=after.minX-8+0.5}
@@ -22,7 +33,12 @@ func activityChecks(_ root:URL,_ checks:Checks)throws{
         { var three=state(.threeDays);three.activity=used;return PlannerGeometry(state:three,width:1000).activityWidth==72
             && PlannerGeometry(state:three,width:700).activityWidth==0 }()
         && { var week=state(.week);week.activity=used;return PlannerGeometry(state:week,width:1400).activityWidth==0 }()
-        && PlannerGeometry(state:day,width:380).activityWidth==72 && PlannerGeometry(state:day,width:200).activityWidth==0 && plain.activityWidth==0)
+        && PlannerGeometry(state:day,width:380).activityWidth==72 && PlannerGeometry(state:day,width:200).activityWidth==0)
+    // A coming day has nothing to show: no lane in its column.
+    var coming=state(.threeDays);coming.anchor=utc.date(byAdding:.day,value:1,to:coming.anchor)!
+    let ahead=PlannerGeometry(state:coming,width:1440)
+    try checks.check("A coming day reserves no strip; today and past days do",(0..<3).allSatisfy{ahead.activityWidth($0)==0}
+        && { let g=PlannerGeometry(state:state(.threeDays),width:1440);return (0..<3).map{g.activityWidth($0)}.filter{$0>0}.count>=1 }())
     // 3 days in a wide window: each column has its strip, and each stretch sits in its own day's column.
     var wideThree=state(.threeDays);wideThree.activity=used
     let three=PlannerGeometry(state:wideThree,width:1900),threeRects=three.activityRects(used)

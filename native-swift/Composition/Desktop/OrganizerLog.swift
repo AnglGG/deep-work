@@ -57,7 +57,7 @@ extension DesktopOrganizer {
         }
         render()
         let minutes = Int(parts.reduce(0) { $0 + $1.duration } / 60)
-        shell?.offerUndo("Trabajo apuntado: «\(title)», \(minutes) min.") { [weak self] in
+        offerUndo("Trabajo apuntado: «\(title)», \(minutes) min.") { [weak self] in
             guard let self else { return }
             for receipt in receipts.reversed() { _ = try runtime.history.undo(receipt) }
             render()
@@ -70,7 +70,7 @@ extension DesktopOrganizer {
         fields.colorID = Self.wasteColor; fields.notes = Self.wasteMarker + app
         do {
             try runtime.calendar.create(fields, kind: "personal"); render()
-            shell?.offerUndo("Pérdida de tiempo apuntada en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            offerUndo("Pérdida de tiempo apuntada en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
         } catch { shell?.notify(error.localizedDescription) }
     }
 }

@@ -8,6 +8,12 @@ public final class PlannerView: NSView {
     public var onRangeChange: (PlannerMode, Date) -> Void = { _, _ in }
     /// ▶ on a block (its item id).
     public var onStart: (String) -> Void = { _ in }
+    /// ■ on the running block, in the same spot as its ▶, or «Terminar bloque» in its menu (its item id).
+    public var onFinish: (String) -> Void = { _ in }
+    /// The first step of a drag that moves, resizes or creates on the grid: the caller folds its own notice.
+    public var onGestureBegan: () -> Void = {}
+    /// ↻ «Reanudar bloque» on a finished block (its item id): the caller reopens that block's one session.
+    public var onResume: (String) -> Void = { _ in }
     /// The round check of a routine.
     public var onToggleRoutine: (String) -> Void = { _ in }
     /// A new block titled in place (BloqueGestos 3): start, end, title and whether ⌘↵ asked for the full editor.
@@ -38,6 +44,8 @@ public final class PlannerView: NSView {
     public var onDropTask: (String, Date) -> Void = { _, _ in }
     /// A task dropped on an own block: task id and block id (the block holds several tasks at once).
     public var onDropTaskInBlock: (String, String) -> Void = { _, _ in }
+    /// A task typed into an own block (double click or drag inside it): block id, title and its minutes of attention.
+    public var onCreateTaskInBlock: (String, String, Int) -> Void = { _, _, _ in }
     /// «Tareas del bloque»: block id, task id and the outcome chosen when closing it.
     public var onBlockTaskOutcome: (String, String, PlannerBlockTask.Outcome) -> Void = { _, _, _ in }
     /// «Repaso del día»: an overdue task's answer, a deadline's estimate (minutes), and «Listo» or ✕.
@@ -96,7 +104,10 @@ public final class PlannerView: NSView {
         scroll.documentView = grid; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
         deadlines.target = grid
-        grid.onStart = { [weak self] in self?.onStart($0) }
+        grid.onStart = { [weak self] in self?.onStart($0) }; grid.onFinish = { [weak self] in self?.onFinish($0) }
+        grid.onResume = { [weak self] in self?.onResume($0) }
+        // A new drag folds the toast of the last one (and the caller's own, `onGestureBegan`).
+        grid.onGestureBegan = { [weak self] in self?.hideToast(); self?.onGestureBegan() }
         grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
         grid.onLog = { [weak self] in self?.onLog($0, $1, $2, $3) }
         grid.onOpen = { [weak self] in self?.showDetail($0) }
@@ -108,6 +119,7 @@ public final class PlannerView: NSView {
         grid.onColor = { [weak self] in self?.onColor($0, $1) }; grid.onCopyMove = { [weak self] in self?.onCopyMove($0, $1, $2) }
         grid.onDeselect = { [weak self] in self?.closeDetail() }
         grid.onDropTask = { [weak self] in self?.onDropTask($0, $1) }
+        grid.onCreateTaskInBlock = { [weak self] in self?.onCreateTaskInBlock($0, $1, $2) }
         grid.onDropTaskInBlock = { [weak self] in self?.onDropTaskInBlock($0, $1) }; grid.onChangeBlock = { [weak self] in self?.onChangeBlock($0, $1, $2) }
         for button in [previous, next, today, reviewToggle] { button.palette = palette }
         modes.palette = palette; risk.palette = palette; rangeLabel.textColor = palette.foreground
@@ -172,6 +184,9 @@ public final class PlannerView: NSView {
         return PlannerGeometry.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar).contains { $0 <= today }
     }
     var isReviewShown: Bool { state.mode == .week && review != nil && reviewOpen }
+    /// The legend strip under the grid, in this view's coordinates; nil while it is hidden. A host's toast floats
+    /// above it, so no legend text shows under the toast.
+    public var legendFrame: NSRect? { legend.isHidden || legend.frame.height == 0 ? nil : legend.frame }
 
     /// The calendar's range in the window bar's selector.
     public func select(_ mode: PlannerMode) {
@@ -473,14 +488,14 @@ final class PlannerDayHeader: NSView {
     }
 }
 
-/// «Borde = lo previsto · relleno = lo que hiciste» and the five swatches, under the grid.
+/// «Borde = lo previsto · relleno = lo que hiciste» and the six swatches (distraction as the red bar a task row shows), under the grid.
 final class PlannerLegend: NSView {
     let palette = PlannerPalette()
     static let font = NSFont.systemFont(ofSize: 11)
     static let intro = "Borde = lo previsto · relleno = lo que hiciste"
-    enum Swatch: CaseIterable { case deep, shallow, routine, event, iPhone }
+    enum Swatch: CaseIterable { case deep, shallow, distraction, routine, event, iPhone }
     static func name(_ swatch: Swatch) -> String {
-        switch swatch { case .deep: "Profundo"; case .shallow: "Superficial"; case .routine: "Rutina hecha"; case .event: "Evento"; case .iPhone: "iPhone" }
+        switch swatch { case .deep: "Profundo"; case .shallow: "Superficial"; case .distraction: "Distracción"; case .routine: "Rutina hecha"; case .event: "Evento"; case .iPhone: "iPhone" }
     }
     override var isFlipped: Bool { true }
     override init(frame: NSRect) {
@@ -535,10 +550,11 @@ final class PlannerLegend: NSView {
         case .deep: palette.fill(.deep).setFill(); shape.fill()
         case .shallow: palette.fill(.shallow).setFill(); shape.fill()
         case .routine: palette.routineDone.setFill(); shape.fill()
+        case .distraction: palette.distraction.setFill(); NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.midY - 1.5, width: rect.width, height: 3), radius: 1.5).fill(); return
         case .event: break
         case .iPhone: PlannerOverlay.hatch(rect, color: palette.hatchSwatch, period: 4, radius: radius)
         }
-        let stroke: NSColor = switch swatch { case .deep: palette.outline(.deep); case .shallow: palette.outline(.shallow); case .routine, .event: palette.event; case .iPhone: palette.hatchBorder }
+        let stroke: NSColor = switch swatch { case .deep: palette.outline(.deep); case .shallow: palette.outline(.shallow); case .routine, .event: palette.event; case .iPhone: palette.hatchBorder; case .distraction: palette.distraction }
         let border = NSBezierPath(continuousRect: rect.insetBy(dx: 0.5, dy: 0.5), radius: radius - 0.5)
         border.lineWidth = 1; stroke.setStroke(); border.stroke()
     }

@@ -37,7 +37,8 @@ extension ShellHostView {
         notice.textColor = ShellStyle.gray(dark ? 0.667 : 0.38)
         slots.session.view.layoutSubtreeIfNeeded()
     }
-    /// The organizer fills the window; a notice is a dark toast centred 16 px above the bottom edge (Estados).
+    /// The organizer fills the window; a notice is a dark toast centred 16 px above the bottom edge (Estados), or 12 px
+    /// above the strip the content keeps at the bottom (`toastClearance`, the organizer's legend).
     func layoutSingleScreen() {
         slots.calendar.view.frame = bounds
         for content in [slots.session, slots.history] { content.view.isHidden = true }
@@ -47,11 +48,12 @@ extension ShellHostView {
         toast.isHidden = notice.isHidden
         guard !notice.isHidden else { undoButton.isHidden = true; return }
         let font = NSFont.systemFont(ofSize: 12)
-        notice.font = font; notice.textColor = .white; notice.alignment = .left; notice.lineBreakMode = .byTruncatingTail
+        notice.font = font; notice.textColor = Theme.toastText; notice.alignment = .left; notice.lineBreakMode = .byTruncatingTail
         let textWidth = min(ceil((notice.stringValue as NSString).size(withAttributes: [.font: font]).width) + 4, bounds.width - 120)
         let actionWidth = undoButton.isHidden ? 0 : ceil((undoButton.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width) + 4
         let width = 28 + textWidth + (undoButton.isHidden ? 0 : 12 + actionWidth), height: CGFloat = 36
-        toast.frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: bounds.height - 16 - height, width: width, height: height)
+        let lift = max(16, toastClearance() + 12)
+        toast.frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: (bounds.height - lift - height).rounded(), width: width, height: height)
         notice.frame = NSRect(x: toast.frame.minX + 14, y: toast.frame.minY + 10, width: textWidth, height: 16)
         undoButton.frame = NSRect(x: notice.frame.maxX + 12, y: toast.frame.minY + 6, width: actionWidth, height: 24)
         undoButton.needsDisplay = true
@@ -66,16 +68,25 @@ extension ShellHostView {
     public override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); needsDisplay = true }
 }
 
-/// Estados toast: #18181A, radius 10, shadow 0 8 24 rgba(0,0,0,.18).
+/// Estados toast: an elevated surface over whatever lies under it (the legend, the grid), radius 10. Light: the
+/// `toastBackground` ink with a soft shadow. Dark: the raised `toastBackground` grey, a 1 px `cardRing` edge and the
+/// deeper `popShadow`, so it never reads as text written on the panel.
 final class ShellToast: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(srgbRed: 0x18 / 255, green: 0x18 / 255, blue: 0x1A / 255, alpha: 1).cgColor
-        layer?.cornerRadius = 10
-        layer?.shadowColor = NSColor.black.cgColor; layer?.shadowOpacity = 0.18
-        layer?.shadowRadius = 12; layer?.shadowOffset = CGSize(width: 0, height: -8)
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        // Styled here, not in init: AppKit may replace the backing layer, which would drop a shadow set once.
+        let appearance = effectiveAppearance
+        layer?.cornerRadius = 10; layer?.masksToBounds = false
+        layer?.shadowRadius = 12; layer?.shadowOffset = CGSize(width: 0, height: -8); layer?.shadowOpacity = 1
+        layer?.backgroundColor = Theme.cgColor(Theme.toastBackground, for: appearance)
+        layer?.borderColor = Theme.cgColor(Theme.cardRing, for: appearance); layer?.borderWidth = 1
+        layer?.shadowColor = Theme.cgColor(Theme.popShadow, for: appearance)
+    }
+    override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
 }

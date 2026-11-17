@@ -11,6 +11,7 @@ do {
     try historyChecks(root, checks)
     try metadataChecks(root, checks)
     try overtimeChecks(root, checks)
+    try discardChecks(root, checks)
 } catch { errorText = String(describing: error) }
 let report: [String: Any] = ["passed": errorText.isEmpty, "checks": checks.checks, "error": errorText,
     "verification": ["becameActive": app.isActive], "windowCountVisible": app.windows.filter(\.isVisible).count,

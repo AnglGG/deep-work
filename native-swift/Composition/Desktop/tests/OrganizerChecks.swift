@@ -3,6 +3,9 @@ import Foundation
 /// Organizer integration checks (fakes only: Todoist, Google).
 @MainActor func organizerChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try organizerWindowChecks(root.appendingPathComponent("window"), check)
+    try organizerTitleBarChecks(root.appendingPathComponent("title-bar"), check)
+    try organizerDiscardChecks(root.appendingPathComponent("discard"), check)
+    try organizerRowStartChecks(root.appendingPathComponent("row-start"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
     try organizerBlockChecks(root.appendingPathComponent("blocks"), check)
     try organizerDragChecks(root.appendingPathComponent("drag"), check)
@@ -21,6 +24,7 @@ import Foundation
     try organizerTodayChecks(root.appendingPathComponent("today"), check)
     try organizerFocusChecks(root.appendingPathComponent("focus"), check)
     try organizerRecordingChecks(root.appendingPathComponent("recording"), check)
+    try organizerBlockBandChecks(root.appendingPathComponent("block-bands"), check)
     try organizerLookChecks(root.appendingPathComponent("look"), check)
     // The hidden fixture windows still hold layout and display work; let it run now so the groups after this one
     // (the mailbox idle count, latencies) do not measure it.

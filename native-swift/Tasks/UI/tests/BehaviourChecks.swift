@@ -401,6 +401,8 @@ func tokenChecks(_ checks: Checks) throws {
             TaskStyle.contrast($0, style.background) >= 4.5 && TaskStyle.contrast($0, style.soft) >= 4.5 && TaskStyle.contrast($0, style.activeBackground) >= 4.5 }
             && TaskStyle.contrast(style.muted, style.tray) >= 4.5 && TaskStyle.contrast(style.foreground, style.alertBackground) >= 4.5
             && TaskStyle.contrast(style.active, style.activeBackground) >= 4.5)
+        try checks.check("\(name): the start controls' accent glyph ≥ 4.5:1 on their quiet fill",
+            TaskStyle.contrast(style.startGlyph, style.startFill) >= 4.5)
         let marks = [style.control, style.origin(.todoist), style.origin(personal), style.origin(budgy), style.origin(.notion(workspace: "CutMax", database: "x"))]
         try checks.check("\(name): checkbox ring and origin dots ≥ 3:1", marks.allSatisfy {
             TaskStyle.contrast($0, style.background) >= 3 && TaskStyle.contrast($0, style.soft) >= 3 })
@@ -419,8 +421,7 @@ func tokenChecks(_ checks: Checks) throws {
 func performanceChecks(_ checks: Checks) throws {
     let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 360, height: 800), today: today, calendar: calendar)
     let window = host(column, dark: false)
-    let day = (0..<3).flatMap { copy in dayItems().map { item -> TaskItem in
-        var value = item; value.id += "-\(copy)"; value.parentID = value.parentID.map { $0 + "-\(copy)" }; return value } }
+    let day = paddedDay(3)
     column.update(items: day, today: today, states: dayStates); column.layoutSubtreeIfNeeded()
     var states = dayStates; states["essay-1"] = .pending
     let start = Date()

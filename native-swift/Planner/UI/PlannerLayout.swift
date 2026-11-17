@@ -9,6 +9,8 @@ enum PlannerText {
     static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     /// CSS line heights: title 12 × 1.25, sub 11 × 1.3.
     static let titleLine: CGFloat = 15, subLine: CGFloat = 14.3
+    /// A task's title in its band inside a block; the task in focus a little heavier.
+    static let bandFont = NSFont.systemFont(ofSize: 11, weight: .regular), bandActiveFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
     static let separator = " · "
 
     /// «15 min», «2 h», «1 h 40», «1 h 05».
@@ -28,11 +30,21 @@ enum PlannerText {
     static func figure(_ item: PlannerItem, now: Date) -> String? {
         guard item.kind == .block || item.kind == .session else { return nil }
         if item.kind == .session { return duration(item.realMinutes) }
-        let happened = item.session != nil || item.iPhoneMinutes > 0 || item.done || item.active
+        let happened = item.session != nil || item.iPhoneMinutes > 0 || item.done || item.active || item.finished
         guard happened else { return nil }
+        if let summary = rowsSummary(item) { return summary.time + (summary.distracted.map { separator + $0 } ?? "") }
         let plan = minutes(item.start, item.end), work = item.realMinutes
         let value = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
         return value + (item.iPhoneMinutes > 0 ? separator + "iPhone " + duration(item.iPhoneMinutes) : "")
+    }
+    /// A block with tasks sums its rows, so the line and the rows always agree: «50 min de 2 h» (every row's real
+    /// time, distraction included) and «12 min distraído» (every row's distracted minutes, drawn in red).
+    static func rowsSummary(_ item: PlannerItem) -> (time: String, distracted: String?)? {
+        guard item.kind == .block, !item.parts.isEmpty else { return nil }
+        let plan = minutes(item.start, item.end), work = item.parts.reduce(0) { $0 + max(0, $1.realMinutes) }
+        let lost = item.parts.reduce(0) { $0 + max(0, min($1.distractionMinutes, $1.realMinutes)) }
+        let time = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
+        return (time, lost > 0 ? duration(lost) + " distraído" : nil)
     }
     /// The second line of an item. `explicit` is false for the bare time range, which a short item hides.
     static func sub(_ item: PlannerItem, now: Date, calendar: Calendar) -> (text: String, explicit: Bool) {
@@ -40,6 +52,7 @@ enum PlannerText {
         switch item.kind {
         case .block:
             if item.active, let figure = figure(item, now: now) { return ("En curso" + separator + figure, true) }
+            if item.finished, let figure = figure(item, now: now) { return ("Terminado" + separator + figure, true) }
             if let figure = figure(item, now: now) { return (figure, true) }
             if let origin = item.project ?? item.source { return (origin + separator + duration(minutes(item.start, item.end)), true) }
         // The grey outline already tells a Google event: the line keeps just its hours.
@@ -183,22 +196,29 @@ struct PlannerGeometry {
     private let ends: [Date], even: [Bool]
     var height: CGFloat { Self.topPadding + CGFloat(lastHour - firstHour) * Self.hourHeight + Self.bottomPadding }
     var columnWidth: CGFloat { max(1, (width - Self.gutter) / CGFloat(days.count)) }
-    /// The activity strip of every day column with room for it, when something was used in the range: full in a
-    /// wide column (the day view), slimmer in 3 days; none in the week's narrow columns.
+    /// The activity strip's lane: full in a wide column (the day view), slimmer in 3 days, none in the week's narrow
+    /// columns. It is reserved in today's and past columns whether or not anything was used yet, so the blocks never
+    /// shift when the first stretch of use arrives; a coming day has nothing to show and keeps its whole width.
     let showsActivity: Bool
+    /// Per visible day: whether its column reserves the strip (today or earlier).
+    let stripDays: [Bool]
     static let activityWidth: CGFloat = 112, slimActivityWidth: CGFloat = 72, activityGap: CGFloat = 8
     var activityWidth: CGFloat {
         guard showsActivity else { return 0 }
         return columnWidth >= 400 ? Self.activityWidth : columnWidth >= 240 ? Self.slimActivityWidth : 0
     }
+    /// The strip's width in `day`'s column (0 on a coming day).
+    func activityWidth(_ day: Int) -> CGFloat { stripDays.indices.contains(day) && stripDays[day] ? activityWidth : 0 }
     /// The strip's place in `day`: from the column's left padding, as wide as `activityWidth`.
     func activityX(_ day: Int) -> CGFloat { columnX(day) + 1 + 4 }
 
     init(state: PlannerState, width: CGFloat) {
         calendar = state.calendar; self.width = width; now = state.now
-        showsActivity = !state.activity.isEmpty
+        showsActivity = state.mode != .week
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
+        let today = state.calendar.startOfDay(for: state.now)
+        stripDays = days.map { $0 <= today }
         firstHour = Self.firstHour; lastHour = Self.lastHour
         let calendar = state.calendar
         ends = days.map { calendar.date(byAdding: .day, value: 1, to: $0)! }
@@ -317,7 +337,7 @@ struct PlannerGeometry {
             // The column's padding box starts after its 1 px left border; items keep 4 px on each side, and a wide
             // column (the day view) leaves 16 px on the right so the blocks breathe inside the calendar card.
             let right: CGFloat = columnWidth >= 400 ? 16 : 4
-            let activity = activityWidth > 0 ? activityWidth + Self.activityGap : 0
+            let activity = activityWidth(day) > 0 ? activityWidth(day) + Self.activityGap : 0
             let left = columnX(day) + 1 + 4 + activity, inner = columnWidth - 1 - 4 - right - activity
             for (item, _, _) in entries {
                 let (lane, count) = lanes[item.id] ?? (0, 1)
@@ -346,8 +366,21 @@ struct PlannerGeometry {
                 case .event:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
-                let hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
-                let distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
+                var hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
+                var distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
+                if item.kind == .block, !item.parts.isEmpty {
+                    // With tasks, the bands carry the real time and the distraction inside the box; only an overrun
+                    // past its outline is still drawn on the grid.
+                    func outside(_ rects: [NSRect]) -> [NSRect] {
+                        rects.flatMap { rect -> [NSRect] in
+                            var parts: [NSRect] = []
+                            if rect.minY < frame.minY { parts.append(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.maxY, frame.minY) - rect.minY)) }
+                            if rect.maxY > frame.maxY { let top = max(rect.minY, frame.maxY); parts.append(NSRect(x: rect.minX, y: top, width: rect.width, height: rect.maxY - top)) }
+                            return parts.filter { $0.height >= 1 }
+                        }
+                    }
+                    fills = outside(fills); hatches = outside(hatches); distractions = outside(distractions)
+                }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
                     hatches: hatches, distractions: distractions))
             }
@@ -363,13 +396,119 @@ struct PlannerGeometry {
     }
 }
 
+/// A block's tasks as rows of one compact height, stacked from the top of the block's list area in task order (no
+/// fillers: a row's height never tells its minutes, its bar does), «+N tareas» for those that do not fit, and the
+/// draft of a new task as one more row at the end of the list. While a task is typed the rows tighten (`compact`)
+/// before any of them gives way to «+N».
+struct PlannerBands {
+    /// A row: its text line and, under it, a 3 px progress bar. `minimum` is kept for callers that ask whether a
+    /// box has room for one row. `compactRow`/`compactGap`: the tighter rows while a draft joins the list.
+    static let row: CGFloat = 22, minimum: CGFloat = row, gap: CGFloat = 2, moreLine: CGFloat = 14, bar: CGFloat = 3
+    /// A tight row keeps 3 px before the next one, so its bar stays at least 4 px clear of the next title's letters.
+    static let compactRow: CGFloat = 17, compactGap: CGFloat = 3
+    var bands: [(part: PlannerBlockPart, rect: NSRect)] = []
+    var more = 0
+    var moreRect: NSRect?
+    /// The draft's row, when a task is being typed into the block.
+    var draftRect: NSRect?
+    /// The rows' height (`row`, or `compactRow` while a draft needs the room).
+    var rowHeight = PlannerBands.row
+
+    /// Height of `count` rows of `height` with `gap` between them.
+    static func height(_ count: Int, row height: CGFloat = row, gap: CGFloat = gap) -> CGFloat {
+        count <= 0 ? 0 : CGFloat(count) * height + CGFloat(count - 1) * gap
+    }
+    static func layout(_ parts: [PlannerBlockPart], in area: NSRect, blockMinutes: Int = 0, draft: Bool = false, compact: Bool = false) -> PlannerBands {
+        var result = PlannerBands()
+        let row = compact ? compactRow : row, gap = compact ? compactGap : gap
+        result.rowHeight = row
+        guard area.width > 0, area.height >= row else { result.more = parts.count; return result }
+        let step = row + gap, fits = Int((area.height + gap) / step)
+        func rect(_ index: Int, top: CGFloat = area.minY) -> NSRect { NSRect(x: area.minX, y: top + CGFloat(index) * step, width: area.width, height: row) }
+        let slots = parts.count + (draft ? 1 : 0)
+        if slots <= fits {
+            result.bands = parts.enumerated().map { ($1, rect($0)) }
+            if draft { result.draftRect = rect(parts.count) }
+            return result
+        }
+        // Not all fit: the «+N» line takes one place under the rows that stay, and the draft keeps its row. Without a
+        // draft, when the line would cost a row, the last row that fits carries «+N» at its right instead.
+        let withMore = Int((area.height - moreLine) / step), shown = max(0, withMore - (draft ? 1 : 0))
+        if !draft, fits > withMore, fits >= 2 {
+            result.bands = parts.prefix(fits).enumerated().map { ($1, rect($0)) }
+            result.more = parts.count - result.bands.count
+            return result
+        }
+        if shown >= 1 || (draft && withMore >= 1) {
+            result.bands = parts.prefix(shown).enumerated().map { ($1, rect($0)) }
+            result.more = parts.count - result.bands.count
+            let top = area.minY + CGFloat(result.bands.count) * step
+            result.moreRect = NSRect(x: area.minX, y: top, width: area.width, height: moreLine)
+            if draft { result.draftRect = NSRect(x: area.minX, y: top + moreLine + gap, width: area.width, height: row) }
+            return result
+        }
+        // No room for the line: the draft alone, or the first row carrying «+N» at its right (`moreRect` nil).
+        if draft { result.draftRect = rect(0); result.more = parts.count; return result }
+        if let first = parts.first { result.bands = [(first, rect(0))] }
+        result.more = parts.count - result.bands.count
+        return result
+    }
+    /// A row's progress track: a 3 px bar along its bottom, inset from its sides.
+    /// A compact row keeps its bar flush with its bottom edge, so its text line keeps the same height.
+    static func track(_ row: NSRect) -> NSRect {
+        NSRect(x: row.minX + 6, y: row.maxY - (row.height < Self.row ? 0 : 2) - bar, width: max(0, row.width - 12), height: bar)
+    }
+    /// The real time, from the left of `rect` (a row's track), on the scale of the plan (or of the real time once it runs over).
+    static func realRect(_ part: PlannerBlockPart, in rect: NSRect) -> NSRect {
+        let scale = rect.width / CGFloat(max(1, part.minutes, part.realMinutes))
+        return NSRect(x: rect.minX, y: rect.minY, width: CGFloat(max(0, part.realMinutes)) * scale, height: rect.height)
+    }
+    /// The distracted share of the real time, at the end of the real fill.
+    static func lostRect(_ part: PlannerBlockPart, in rect: NSRect) -> NSRect? {
+        guard part.distractionMinutes > 0, part.realMinutes > 0 else { return nil }
+        let real = realRect(part, in: rect), scale = rect.width / CGFloat(max(1, part.minutes, part.realMinutes))
+        let width = CGFloat(min(part.distractionMinutes, part.realMinutes)) * scale
+        return NSRect(x: real.maxX - width, y: rect.minY, width: width, height: rect.height)
+    }
+    /// «25 min», or «18 de 25 min» once it has real time; `compact` (a narrow row): «25′», «18/25′».
+    static func time(_ part: PlannerBlockPart, compact: Bool = false) -> String {
+        if compact {
+            // Hours stay hours: «10′/2 h 30», «1 h 10/2 h 30»; «18/25′» while both are minutes.
+            func short(_ minutes: Int) -> String { minutes < 60 ? "\(minutes)′" : PlannerText.duration(minutes) }
+            guard part.realMinutes > 0 else { return short(part.minutes) }
+            if part.realMinutes < 60 && part.minutes < 60 { return "\(part.realMinutes)/\(part.minutes)′" }
+            return (part.realMinutes < 60 ? "\(part.realMinutes)′" : PlannerText.duration(part.realMinutes)) + "/" + short(part.minutes)
+        }
+        guard part.realMinutes > 0 else { return PlannerText.duration(part.minutes) }
+        return part.realMinutes < 60 && part.minutes <= 60 ? "\(part.realMinutes) de \(part.minutes) min"
+            : PlannerText.duration(part.realMinutes) + " de " + PlannerText.duration(part.minutes)
+    }
+    /// The distracted minutes of a row: «12 min Instagram» (or «12 min distraído» when no app is known); compact
+    /// «12′ Instagram» or «12′». nil without distraction.
+    static func lost(_ part: PlannerBlockPart, compact: Bool = false, app: Bool = true) -> String? {
+        guard part.distractionMinutes > 0, part.realMinutes > 0 else { return nil }
+        let minutes = min(part.distractionMinutes, part.realMinutes)
+        let name = app ? part.distractionApp : nil
+        if compact { return "\(minutes)′" + (name.map { " " + $0 } ?? "") }
+        return PlannerText.duration(minutes) + " " + (name ?? "distraído")
+    }
+    /// The help tag of a row: «Práctica 4 de Redes · 25 de 60 min de atención en este bloque · 12 min en Instagram».
+    /// The minutes are the share of this block given to the task, not the task's whole estimate.
+    static func help(_ part: PlannerBlockPart) -> String {
+        let attention = time(part) + " de atención en este bloque"
+        let lost = part.distractionMinutes > 0 && part.realMinutes > 0
+            ? PlannerText.duration(min(part.distractionMinutes, part.realMinutes)) + (part.distractionApp.map { " en " + $0 } ?? " distraído") : nil
+        return ([(part.done ? "✓ " : "") + part.title, attention, lost].compactMap { $0 }).joined(separator: PlannerText.separator)
+    }
+}
+
 extension PlannerGeometry {
     /// Each stretch of activity with its rect on the strip (none when the strip is not shown).
     func activityRects(_ activity: [PlannerActivity]) -> [(activity: PlannerActivity, rect: NSRect)] {
         guard activityWidth > 0 else { return [] }
         return activity.flatMap { entry in
             // Tall enough for its name: a 10-minute stretch is shorter than a line of text.
-            days.indices.compactMap { day in fill(entry.start, entry.end, day: day, x: activityX(day), width: activityWidth).map { rect in
+            days.indices.filter { activityWidth($0) > 0 }.compactMap { day in fill(entry.start, entry.end, day: day, x: activityX(day), width: activityWidth).map { rect in
                 (entry, NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(rect.height, 18))) } }
         }
     }

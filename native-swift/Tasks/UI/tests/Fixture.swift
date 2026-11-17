@@ -52,6 +52,16 @@ func dayItems() -> [TaskItem] {
     ]
 }
 
+/// A long day for scrolling: `copies` copies of `dayItems()`, each with its own ids («invoice-0», «invoice-1»…) and its
+/// own titles (the first copy as written, the others with « · B», « · C»…), so a render never shows the same title twice
+/// and a duplicated row would be visible as such.
+func paddedDay(_ copies: Int) -> [TaskItem] {
+    (0..<copies).flatMap { copy in dayItems().map { item -> TaskItem in
+        var value = item; value.id += "-\(copy)"; value.parentID = value.parentID.map { $0 + "-\(copy)" }
+        if copy > 0 { value.title += " · " + String(UnicodeScalar(UInt8(65 + copy))) }
+        return value } }
+}
+
 let dayStates: [String: TaskRowState] = [
     "meeting": .pending, "gestor": .failed("sin conexión"), "roadmap": .conflict, "mail": .undoRefused,
 ]

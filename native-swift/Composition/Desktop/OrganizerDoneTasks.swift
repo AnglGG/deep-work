@@ -63,7 +63,7 @@ extension DesktopOrganizer {
         // «Deshacer» is offered right after the calendar write, so no later calendar edit can take its place; the
         // completions join it when the origin answers (undone before that: they are reverted as soon as they land).
         let unit = TaskWriteUnit(title: "Tareas hechas", writes: writes), state = DoneUndo()
-        shell?.offerUndo(notice) { [weak self] in
+        offerUndo(notice) { [weak self] in
             try self?.runtime.calendar.undo(); self?.render()
             state.undone = true
             if let id = state.stored { Task { _ = await self?.tasks.undo(unitID: id) } }

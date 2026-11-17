@@ -26,11 +26,15 @@ public final class ShellNotchView: NSView {
         self.state = state; self.action = action
         super.init(frame: NSRect(x: 0, y: 0, width: state.width, height: state.height))
         wantsLayer = true
+        // Always black: the theme tokens resolve to their dark values here.
+        appearance = NSAppearance(named: .darkAqua)
         buildControls()
+        fitContent()
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     func stateChanged(from old: ShellNotchState) {
         needsLayout = true; needsDisplay = true
+        if old.shownTab != state.shownTab || old.tabsEnabled != state.tabsEnabled || old.sessionActive != state.sessionActive { fitContent() }
         if old.isOpen != state.isOpen || old.shownTab != state.shownTab {
             if state.isOpen && state.tabsEnabled { events.opened(state.shownTab) }
         }
@@ -41,7 +45,10 @@ public final class ShellNotchView: NSView {
         if old.tasks != feed.tasks || old.moreTasks != feed.moreTasks || old.canCreate != feed.canCreate {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
+        if old.tasksUndo != feed.tasksUndo { tasksView?.undoNotice = feed.tasksUndo }
         if old.rhythm != feed.rhythm { rhythmView?.rhythm = feed.rhythm }
+        if old.blockTask != feed.blockTask { needsDisplay = true }
+        fitContent()
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))
         if feed.tasks.contains(where: { $0.done && wasOpen.contains($0.id) }) { flashDone() }
@@ -62,7 +69,7 @@ public final class ShellNotchView: NSView {
         else if state.presentation.phase == "finished" { action(.show) }
     }
     /// Top of the open notch's content, under the tab bar when there is one.
-    var contentTop: CGFloat { state.notchHeight + (state.tabsEnabled ? 50 : 0) }
+    var contentTop: CGFloat { state.notchHeight + (state.tabsEnabled ? CGFloat(ShellNotchState.tabBarHeight) : 0) }
     /// Bloque's content, lowered a little under the tabs so it sits centered in the taller panel.
     var blockTop: CGFloat { contentTop + (state.tabsEnabled ? 26 : 0) }
     public override func draw(_ dirtyRect: NSRect) {
@@ -113,7 +120,7 @@ public final class ShellNotchView: NSView {
             drawText(p.worked, rect: NSRect(x: x, y: (bounds.height - 16) / 2, width: width, height: 18), size: 13, centered: true, monospaced: true)
         } else {
             if state.tabsEnabled { drawTabSelection() }
-            guard state.shownTab == .block || !state.tabsEnabled else { return }
+            if state.tabsEnabled { if state.shownTab == .block { drawBlock() }; return }
             let top = blockTop
             drawText(p.clock, rect: NSRect(x: 22, y: top + 28, width: 78, height: 23), size: 17, centered: true, monospaced: true)
             drawText(p.phase == "paused" ? "en pausa" : p.mode == "stopwatch" ? "llevas" : "quedan",
@@ -139,6 +146,8 @@ public final class ShellNotchView: NSView {
 
 /// Text drawing shared by the notch's views: white on black, medium weight, one truncated line.
 enum NotchText {
+    /// Sees every string the notch draws (checks count what a render shows); nil outside them.
+    static var drawn: ((String) -> Void)?
     static func draw(_ text: String, in rect: NSRect, size: CGFloat, weight: NSFont.Weight = .medium, alpha: CGFloat = 1,
                      alignment: NSTextAlignment = .left, monospaced: Bool = false, color: NSColor = .white, strike: Bool = false) {
         let style = NSMutableParagraphStyle(); style.alignment = alignment; style.lineBreakMode = .byTruncatingTail
@@ -147,5 +156,6 @@ enum NotchText {
             .foregroundColor: color.withAlphaComponent(alpha), .paragraphStyle: style]
         if strike { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         (text as NSString).draw(in: rect, withAttributes: attributes)
+        drawn?(text)
     }
 }

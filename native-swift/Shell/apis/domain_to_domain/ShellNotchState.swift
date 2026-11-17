@@ -45,8 +45,14 @@ public struct ShellNotchState {
     public static let nudgeWing: Double = 150
     /// A running or paused session: the task on the left wing, «10 / 60 min» (or the break) on the right.
     public static let sessionWing: Double = 112
-    public static let tabsWidth: Double = 560
-    public static let tabsHeight: Double = 300
+    /// Compact open notch: 400 pt of content between 16 pt margins (wider only when the collapsed session is).
+    public static let tabsWidth: Double = 432
+    public static let margin: Double = 16
+    /// The tab bar over the content: 2 under the physical notch (its height is `notchHeight`), 28 tall, 8 above the content.
+    public static let tabBarHeight: Double = 38
+    /// The tallest a tab's content gets; each tab asks for what it needs (`contentHeight`).
+    public static let maxContentHeight: Double = 232
+    public var contentHeight: Double = ShellNotchState.maxContentHeight
     public var clockWidth: Double { Double(presentation.phase == "finished" ? 66 : 56) + Double(max(0, presentation.clock.count - 5)) * 8 }
     public var collapsedWidth: Double {
         nudging ? notchWidth + Self.nudgeWing * 2
@@ -54,7 +60,9 @@ public struct ShellNotchState {
             : presentation.phase == "finished" ? notchWidth + clockWidth * 2 : notchWidth + Self.sessionWing * 2
     }
     public var width: Double { isOpen ? max(collapsedWidth + 60, tabsEnabled ? Self.tabsWidth : 420) : collapsedWidth }
-    public var height: Double { isOpen ? notchHeight + (tabsEnabled ? Self.tabsHeight : 114) : notchHeight }
+    public var height: Double {
+        isOpen ? notchHeight + (tabsEnabled ? Self.tabBarHeight + min(contentHeight, Self.maxContentHeight) + Self.margin : 114) : notchHeight
+    }
     /// Every collapsed shape is symmetric around the physical notch.
     public var collapsedOffset: Double { 0 }
     public mutating func hover(_ inside: Bool) { if !menuTracking && !editing { expanded = inside } }

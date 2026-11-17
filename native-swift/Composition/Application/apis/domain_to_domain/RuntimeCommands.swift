@@ -2,7 +2,7 @@ import Foundation
 import Sessions
 import Contracts
 
-public final class RuntimeCommands: SessionCommands, SessionCompletionCommands, SessionPreparedCommands, SessionLifecycleCommands {
+public final class RuntimeCommands: SessionCommands, SessionCompletionCommands, SessionPreparedCommands, SessionLifecycleCommands, SessionDiscardCommands {
     let owner: any SessionsAPI
     public var changed: () -> Void = {}
     public var sound: (SessionSoundIntent) -> Void = { _ in }
@@ -52,6 +52,19 @@ public final class RuntimeCommands: SessionCommands, SessionCompletionCommands, 
         let active = owner.snapshot().active != nil
         try commit { try lifecycle.suspend() }
         sound(active && owner.snapshot().active == nil ? .finish : .pause)
+    }
+    /// «Eliminar»: the session goes without a record; its audio stops as on a pause (no end chime: nothing ended).
+    public func discard() throws -> SessionDiscardReceipt {
+        guard let discard = sessionDiscard(for: owner) else { throw SessionFailure.invalidTransition }
+        var receipt: SessionDiscardReceipt?
+        try commit({ receipt = try discard.discard() }, intent: .pause)
+        return receipt!
+    }
+    /// «Deshacer»: the same record again; a running one resumes its audio.
+    public func restore(_ receipt: SessionDiscardReceipt) throws {
+        guard let discard = sessionDiscard(for: owner) else { throw SessionFailure.invalidTransition }
+        try commit { try discard.restore(receipt) }
+        if let active = owner.snapshot().active, active.phase == "running", !active.audioPaused { sound(.play) }
     }
     public func recoverReview() throws {
         guard let lifecycle = sessionLifecycle(for: owner) else { throw SessionFailure.invalidTransition }

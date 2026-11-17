@@ -71,25 +71,25 @@ extension DesktopOrganizer {
             shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return
         }
         Task {
-            let (result, steps) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0, time: task.time) },
+            let (result, steps, _) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0, time: task.time) },
                 origin: destination.origin, minutes: task.durationMinutes)
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { return }
-            shell?.offerUndo("Creada en \(destination.label).") { [weak self] in
+            offerUndo("Creada en \(destination.label).") { [weak self] in
                 Task { await self?.undoUnits(steps) }
             }
         }
     }
 
     /// A new task in `origin`; its estimate follows in the next engine unit (the engine only writes tasks it
-    /// knows). Both units are returned for undo, newest last.
-    func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?) async -> (OrganizerWriteResult, [OrganizerUndoStep]) {
+    /// knows). Both units are returned for undo, newest last, with the new task's id.
+    func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?) async -> (OrganizerWriteResult, [OrganizerUndoStep], String) {
         let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil))
         let (result, steps) = await confirm(TaskWriteUnit(title: title, writes: [create]), source: OrganizerText.source(origin: origin))
-        guard result == .applied, let minutes, let item = tasks.item(id: create.taskID) else { return (result, steps) }
+        guard result == .applied, let minutes, let item = tasks.item(id: create.taskID) else { return (result, steps, create.taskID) }
         let (estimate, more) = await confirm(TaskWriteUnit(title: title, writes: [TaskWrite(.setEstimate(minutes), taskID: item.id)]), item)
-        return (estimate, steps + more)
+        return (estimate, steps + more, create.taskID)
     }
 
     /// Undoes engine units, newest first.
@@ -102,7 +102,7 @@ extension DesktopOrganizer {
         do {
             let undo = try routines.add(draft).undo
             render()
-            shell?.offerUndo("Rutina «\(draft.title)» creada.") { [weak self] in try self?.routines.undo(undo); self?.render() }
+            offerUndo("Rutina «\(draft.title)» creada.") { [weak self] in try self?.routines.undo(undo); self?.render() }
         } catch { shell?.notify("No se pudo guardar la rutina.") }
     }
 

@@ -13,36 +13,59 @@ extension PlannerGrid: NSTextFieldDelegate {
         addSubview(draftField); addSubview(draftHint)
     }
     func draftRect(day: Int, _ start: Date, _ end: Date) -> NSRect {
-        geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)
+        if let view = draftBlock.flatMap({ itemViews[$0] }), let row = view.draftRow { return view.convert(row, to: self) }
+        return geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)
     }
     func layoutDraft() {
+        syncBlockDrafts()
         guard let draft, let day = geometry.dayIndex(draft.start) else { draftField.isHidden = true; draftHint.isHidden = true; return }
-        let rect = draftRect(day: day, draft.start, draft.end)
-        draftField.isHidden = false; draftHint.isHidden = false
+        draftField.isHidden = false
         draftField.textColor = palette.foreground
+        // A task's draft is a row of its block: the field, its minutes and the hint all inside that row.
+        if let view = draftBlock.flatMap({ itemViews[$0] }), let parts = view.draftParts(hint: PlannerDraftHint.inlineWidth) {
+            draftField.frame = view.convert(parts.field, to: self)
+            draftHint.inline = true; draftHint.isHidden = parts.hint == nil
+            if let hint = parts.hint { draftHint.frame = view.convert(hint, to: self) }
+            draftHint.needsDisplay = true
+            return
+        }
+        let rect = draftRect(day: day, draft.start, draft.end)
+        draftHint.inline = false; draftHint.isHidden = false
         draftField.frame = NSRect(x: rect.minX + 7, y: rect.minY + 4, width: rect.width - 14, height: PlannerText.titleLine + 2)
         let size = draftHint.fittingSize
         draftHint.frame = NSRect(x: rect.minX, y: min(rect.maxY + 7, bounds.maxY - size.height - 2), width: size.width, height: size.height)
         draftHint.needsDisplay = true
     }
+    /// Tells each block whether a task is being dragged or typed into it, so it lays the draft out as one of its rows.
+    func syncBlockDrafts() {
+        var drafts: [String: PlannerItemView.Draft] = [:]
+        if let draft, let id = draftBlock { drafts[id] = .init(minutes: PlannerText.minutes(draft.start, draft.end), editing: true) }
+        if case let .create(day, from, to)? = gesture, case let span = createSpan(day: day, from: from, to: to), let block = span.block, span.end > span.start {
+            drafts[block.item.id] = .init(minutes: PlannerText.minutes(span.start, span.end), editing: false)
+        }
+        for (id, view) in itemViews { view.draft = drafts[id] }
+    }
     /// A dragged or double-clicked slot waits for its title; nothing is written yet. With `log` it notes past
     /// time instead of planning a block: what was done (`.work`) or the time lost on an app (`.waste`).
     func beginDraft(_ start: Date, _ end: Date, log: PlannerLog? = nil, title: String = "") {
-        draft = (start, end); draftLog = log; draftField.stringValue = title
+        draft = (start, end); draftLog = log; draftField.stringValue = title; draftField.font = PlannerText.titleFont
         draftField.placeholderString = log == .work ? "¿Qué hiciste?" : log == .waste ? "¿En qué app?" : "Título"
+        draftField.setAccessibilityLabel("Título del bloque nuevo")
         draftHint.text = log == nil ? PlannerDraftHint.create : PlannerDraftHint.note
-        layoutDraft(); needsDisplay = true
+        layoutDraft(); needsDisplay = true; overlay.needsDisplay = true
         window?.makeFirstResponder(draftField)
     }
     func endDraft() {
-        draft = nil; draftLog = nil; draftField.isHidden = true; draftHint.isHidden = true; needsDisplay = true
+        draft = nil; draftLog = nil; draftBlock = nil; draftField.isHidden = true; draftHint.isHidden = true; needsDisplay = true; overlay.needsDisplay = true
+        syncBlockDrafts()
         if window?.firstResponder === draftField.currentEditor() { window?.makeFirstResponder(self) }
     }
     /// ↵ creates it with the typed title (empty: nothing); ⌘↵ opens the full editor with it.
     func commitDraft(more: Bool) {
         guard let draft else { return }
-        let title = draftField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), log = draftLog
+        let title = draftField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), log = draftLog, block = draftBlock
         endDraft()
+        if let block { if !title.isEmpty { onCreateTaskInBlock(block, title, PlannerText.minutes(draft.start, draft.end)) }; return }
         if let log { if !title.isEmpty { onLog(draft.start, draft.end, title, log) }; return }
         if !title.isEmpty || more { onCreateBlock(draft.start, draft.end, title, more) }
     }
@@ -71,6 +94,47 @@ extension PlannerGrid: NSTextFieldDelegate {
         let text = PlannerText.clock(draft.start, state.calendar) + " – " + PlannerText.clock(draft.end, state.calendar)
         PlannerText.draw(text, x: rect.minX + 9, top: rect.minY + 5 + PlannerText.titleLine + 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
     }
+    // MARK: a task inside an own block (never a Google event over it)
+
+    /// The own, not yet done block whose hours hold `date` on `day`: a slot there becomes a task in it.
+    func taskBlock(day: Int, at date: Date) -> PlannerPlacement? {
+        placements.first { $0.day == day && $0.item.kind == .block && $0.item.editable && !$0.item.done && $0.item.start <= date && date < $0.item.end }
+    }
+    /// The part of `from…to` a new block may take: it stops at the first own block it would run into.
+    func freeSpan(day: Int, from: Date, to: Date) -> (start: Date, end: Date) {
+        var start = min(from, to), end = max(from, to)
+        let blocks = placements.filter { $0.day == day && $0.item.kind == .block && $0.item.editable }.map(\.item)
+        if to >= from {
+            if let next = blocks.filter({ $0.end > from && $0.start < end }).map(\.start).min() { end = max(start, min(end, next)) }
+        } else if let previous = blocks.filter({ $0.start < from && $0.end > start }).map(\.end).max() { start = min(end, max(start, previous)) }
+        return (start, end)
+    }
+    /// What a drag from `from` to `to` drafts: a task kept inside the block it starts in, or a block in free time.
+    func createSpan(day: Int, from: Date, to: Date) -> (start: Date, end: Date, block: PlannerPlacement?) {
+        if let block = taskBlock(day: day, at: from) {
+            let start = max(min(from, to), block.item.start), end = min(max(from, to), block.item.end)
+            return (start, max(start, end), block)
+        }
+        let span = freeSpan(day: day, from: from, to: to)
+        return (span.start, span.end, nil)
+    }
+    /// A double click in a block: half an hour from the clicked slot, inside the block.
+    func beginTaskDraft(_ block: PlannerPlacement, at slot: Date) {
+        let step = TimeInterval(PlannerGeometry.snapMinutes * 60)
+        var start = max(block.item.start, min(slot, block.item.end.addingTimeInterval(-step)))
+        let end = min(block.item.end, start.addingTimeInterval(1800))
+        start = min(start, max(block.item.start, end.addingTimeInterval(-step)))
+        beginTaskDraft(block, start, end)
+    }
+    func beginTaskDraft(_ block: PlannerPlacement, _ start: Date, _ end: Date) {
+        draftBlock = block.item.id
+        beginDraft(start, end)
+        // The block already says where it goes: a short placeholder, in the rows' font.
+        draftField.placeholderString = "Nueva tarea"; draftField.font = PlannerText.bandFont
+        draftField.setAccessibilityLabel("Nueva tarea en «\(block.item.title)»")
+        draftHint.text = PlannerDraftHint.task
+        layoutDraft()
+    }
     /// The block's old place while it moves: dashed outline and its title at low contrast.
     func drawGhost(_ frame: NSRect, title: String) {
         let path = NSBezierPath(continuousRect: frame.insetBy(dx: 0.5, dy: 0.5), radius: 7.5)
@@ -80,14 +144,22 @@ extension PlannerGrid: NSTextFieldDelegate {
     }
 }
 
-/// «↵ crear · ⌘↵ más opciones · esc cancelar» under the draft, on the pop background.
+/// «↵ crear · ⌘↵ más opciones · esc cancelar» under the draft, on the pop background; a task's draft carries it
+/// inline, as plain text at the right of its row (`inline`).
 final class PlannerDraftHint: NSView {
-    static let create = "↵ crear · ⌘↵ más opciones · esc cancelar", note = "↵ apuntar · esc cancelar"
+    static let create = "↵ crear · ⌘↵ más opciones · esc cancelar", note = "↵ apuntar · esc cancelar", task = "↵ añadir tarea · esc cancelar"
+    static let inlineWidth = ceil(PlannerText.width(task, PlannerText.labelFont))
     var text = PlannerDraftHint.create
+    var inline = false { didSet { if inline != oldValue { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     override var fittingSize: NSSize { NSSize(width: ceil(PlannerText.width(text, PlannerText.labelFont)) + 16 + 8, height: 20 + 8) }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
+        if inline {
+            PlannerText.draw(text, x: bounds.width - PlannerText.width(text, PlannerText.labelFont), top: (bounds.height - 14) / 2, height: 14,
+                             font: PlannerText.labelFont, color: Theme.text2)
+            return
+        }
         let box = NSRect(x: 0, y: 0, width: bounds.width - 8, height: 20)
         Theme.drawPopover(NSBezierPath(continuousRect: box, radius: 6), blur: 12, offset: 3)
         PlannerText.draw(text, x: 8, top: 3, height: 14, font: PlannerText.labelFont, color: Theme.text2)

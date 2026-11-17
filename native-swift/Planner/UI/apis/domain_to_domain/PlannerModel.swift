@@ -93,6 +93,14 @@ public struct PlannerItem: Equatable {
     public var distraction: [DateInterval] = []
     /// «25 de 60 min en TikTok/Instagram» when there was distraction.
     public var distractionSummary: String?
+    /// Block only: the tasks done inside it, in order. The block draws one band per task instead of its text lines.
+    public var parts: [PlannerBlockPart] = []
+    /// Block only: its one session was finished with ■ (un bloque = una sesión). It never offers ▶ again: its control
+    /// is a quiet ✓, and its line says «Terminado · …».
+    public var finished = false
+    /// A finished block whose session can still go on (its hours have not ended): hovering its ✓ shows ↻
+    /// «Reanudar bloque», which reopens that same session.
+    public var resumable = false
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,
@@ -104,6 +112,26 @@ public struct PlannerItem: Equatable {
         self.iPhoneMinutes = iPhoneMinutes; self.taskID = taskID; self.source = source; self.project = project
         self.account = account; self.done = done; self.streak = streak; self.active = active; self.subtitle = subtitle
         self.color = color; self.stale = stale
+    }
+}
+
+/// A task inside a block as the block draws it: a band with its planned attention, the real time worked on it in the
+/// block, the part of that time lost to distraction, and whether it is done or the one Ángel is on now.
+public struct PlannerBlockPart: Equatable {
+    public var id: String, title: String
+    /// Planned attention, minutes.
+    public var minutes: Int
+    public var realMinutes: Int
+    public var distractionMinutes: Int
+    public var done: Bool
+    /// The task in focus. The block marks it only while its own session runs.
+    public var active: Bool
+    /// The app most of `distractionMinutes` went to («Instagram»), named in the row; nil: «distraído».
+    public var distractionApp: String?
+    public init(id: String, title: String, minutes: Int, realMinutes: Int = 0, distractionMinutes: Int = 0, done: Bool = false, active: Bool = false,
+                distractionApp: String? = nil) {
+        self.id = id; self.title = title; self.minutes = minutes; self.realMinutes = realMinutes
+        self.distractionMinutes = distractionMinutes; self.done = done; self.active = active; self.distractionApp = distractionApp
     }
 }
 

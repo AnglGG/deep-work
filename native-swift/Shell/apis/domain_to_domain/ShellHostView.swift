@@ -14,6 +14,9 @@ public final class ShellHostView: NSView {
     /// music or mini timer. Notices float at the bottom as a dark toast.
     public internal(set) var singleScreen = false { didSet { applySingleScreen() } }
     let toast = ShellToast()
+    /// Single screen: the height at the bottom of the window the toast must clear (the organizer's legend strip), so
+    /// it floats over the content above it and nothing shows under it. Read on each layout; 0 keeps the 16 px margin.
+    public var toastClearance: () -> CGFloat = { 0 }
     public var sessionOverlayPresented = false { didSet { if sessionOverlayPresented != oldValue { needsLayout = true } } }
     var selected: ShellDestination = .session
     var soundGeneration = 0, soundClosing = false

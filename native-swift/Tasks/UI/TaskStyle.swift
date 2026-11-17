@@ -29,6 +29,11 @@ final class TaskStyle {
     /// The task being worked on now, and its «EN CURSO».
     var activeBackground: NSColor { Theme.activeBackground }
     var active: NSColor { Theme.accent }
+    /// The start controls (a row's ▶, the card's «Empezar»), as the planner's: the accent ▶ on a quiet accent
+    /// surface with a faint accent ring, never a white or black disc.
+    var startFill: NSColor { Theme.activeBackground }
+    var startGlyph: NSColor { Theme.accent }
+    var startRing: NSColor { Theme.color(0x2F4FD8, 0x8EA2FF, alpha: 0.28, darkAlpha: 0.32) }
     var postponed: NSColor { Theme.warnText }
     var alertBackground: NSColor { Theme.warnBackground }
     var alertBorder: NSColor { Theme.warnLine }
@@ -85,7 +90,12 @@ final class TaskStyle {
 
 /// Borderless button drawn with the column's tokens. Kinds keep the drawing in one place.
 final class TaskButton: NSButton {
-    enum Kind { case checkbox(done: Bool, small: Bool), play, more, text(prominent: Bool), tab(selected: Bool), filled, quiet, link, icon(ThemeIcon) }
+    /// `switchTask`: ▶'s place while a block runs, ⇄ on the soft circle, so it never reads as a second «start».
+    /// `start`: the card's «Empezar» (or «Cambiar a esta tarea»), the row's ▶ widened into a pill with its word.
+    enum Kind { case checkbox(done: Bool, small: Bool), play, switchTask, more, text(prominent: Bool), tab(selected: Bool), start(switching: Bool), quiet, link, icon(ThemeIcon) }
+    /// The «Empezar» pill's width for `title`: glyph, gap, word and its padding.
+    static func startWidth(_ title: String, style: TaskStyle) -> CGFloat { 12 + 10 + 6 + style.width(title, startFont(style)) + 12 }
+    static func startFont(_ style: TaskStyle) -> NSFont { style.font(12, .semibold) }
     var kind: Kind { didSet { needsDisplay = true; syncAccessibility() } }
     var style: TaskStyle
     var handler: () -> Void
@@ -133,9 +143,14 @@ final class TaskButton: NSButton {
                 path.lineWidth = 1; feedback.blend(style.control, style.muted).setStroke(); path.stroke()
             }
         case .play:
-            style.foreground.setFill(); NSBezierPath(ovalIn: bounds).fill(); feedback.fill(NSBezierPath(ovalIn: bounds), .primary)
-            let font = style.font(10), text = "▶" as NSString, size = text.size(withAttributes: [.font: font])
-            text.draw(at: NSPoint(x: (bounds.width - size.width) / 2 + 1, y: (bounds.height - size.height) / 2), withAttributes: [.font: font, .foregroundColor: style.onForeground])
+            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+            style.startFill.setFill(); circle.fill(); feedback.fill(circle)
+            circle.lineWidth = 1; style.startRing.setStroke(); circle.stroke()
+            style.startGlyph.setFill(); Self.triangle(center: NSPoint(x: bounds.midX + 0.75, y: bounds.midY)).fill()
+        case .switchTask:
+            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+            style.soft.setFill(); circle.fill(); feedback.fill(circle)
+            Self.symbol("arrow.left.arrow.right", center: NSPoint(x: bounds.midX, y: bounds.midY), color: feedback.blend(style.muted, style.foreground))
         case .more:
             // «⋯»: three dots on a soft circle that deepens on hover.
             let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
@@ -155,10 +170,15 @@ final class TaskButton: NSButton {
             // The white pill and its shadow (which overflows the button) are drawn by the tray.
             style.line(title, x: 4, top: 0, width: bounds.width - 8, height: bounds.height, font: style.font(12, selected ? .semibold : .regular),
                        color: selected ? style.foreground : feedback.blend(style.muted, style.foreground), alignment: .center)
-        case .filled:
-            let shape = NSBezierPath(continuousRect: bounds, radius: 7)
-            style.foreground.setFill(); shape.fill(); feedback.fill(shape, .primary)
-            style.line(title, x: 10, top: 0, width: bounds.width - 20, height: bounds.height, font: style.font(12, .semibold), color: style.onForeground)
+        case let .start(switching):
+            let shape = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: (bounds.height - 1) / 2)
+            style.startFill.setFill(); shape.fill(); feedback.fill(shape)
+            shape.lineWidth = 1; style.startRing.setStroke(); shape.stroke()
+            let glyph = NSPoint(x: 12 + 5, y: bounds.midY)
+            if switching { Self.symbol("arrow.left.arrow.right", center: glyph, color: style.startGlyph) }
+            else { style.startGlyph.setFill(); Self.triangle(center: NSPoint(x: glyph.x + 0.75, y: glyph.y)).fill() }
+            style.line(title, x: 12 + 10 + 6, top: 0, width: bounds.width - 12 - 10 - 6 - 12, height: bounds.height,
+                       font: Self.startFont(style), color: style.startGlyph)
         case .link:
             // «Ver todos»: 12 px, text colour, underlined.
             let attributes: [NSAttributedString.Key: Any] = [.font: style.font(12), .foregroundColor: feedback.blend(style.foreground, style.muted),
@@ -177,5 +197,21 @@ final class TaskButton: NSButton {
             let ring = NSBezierPath(continuousRect: bounds.insetBy(dx: 1, dy: 1), radius: min(bounds.height / 2, 7))
             ring.lineWidth = 1.5; ring.stroke()
         }
+    }
+
+    /// The ▶ as a path (8 × 8 at scale 1), optically centred a hair right of `center`, as the planner draws it.
+    static func triangle(center: NSPoint, scale k: CGFloat = 1) -> NSBezierPath {
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: center.x - 3 * k, y: center.y - 4 * k)); path.line(to: NSPoint(x: center.x + 4 * k, y: center.y))
+        path.line(to: NSPoint(x: center.x - 3 * k, y: center.y + 4 * k)); path.close()
+        return path
+    }
+    /// An 11 pt SF Symbol tinted `color`, centred on `center`.
+    static func symbol(_ name: String, center: NSPoint, color: NSColor) {
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [color]))) else { return }
+        let size = symbol.size
+        symbol.draw(in: NSRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height),
+                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }

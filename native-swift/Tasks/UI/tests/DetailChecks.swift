@@ -57,10 +57,14 @@ func detailChecks(_ root: URL, _ checks: Checks) throws {
     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     try checks.check("The focused row takes the height its wrapped meta needs (subtasks stay under it)",
                      essay.frame.height == essay.preferredHeight && essay.childBoxes.allSatisfy { essay.bounds.contains($0.frame) })
+    column.showHover("essay")
     try snapshot(screen, root.appendingPathComponent("tasks-detail-light.png"))
+    try startControlChecks(screen, column, card, dark: false, checks)
     window.appearance = NSAppearance(named: .darkAqua)
     try snapshot(screen, root.appendingPathComponent("tasks-detail-dark.png"))
+    try startControlChecks(screen, column, card, dark: true, checks)
     window.appearance = NSAppearance(named: .aqua)
+    column.showHover(nil)
 
     card?.open?.performClick(nil)
     try checks.check("«Abrir en Todoist ↗» opens the task in its origin", opened == ["essay"] && card?.open?.title == "Abrir en Todoist ↗")
@@ -112,4 +116,41 @@ func detailChecks(_ root: URL, _ checks: Checks) throws {
     column.update(items: items.filter { $0.id != "essay" }, today: today, states: dayStates)
     try checks.check("A task that leaves the list closes its card", column.detail == nil && column.detailID == nil)
     try checks.check("Detail fixture stays hidden", !window.isVisible && !NSApp.isActive)
+}
+
+/// The card's «Empezar» and a row's ▶, read from the render: the planner's quiet treatment (an accent tint with the
+/// accent ▶), never a white disc or a black/white filled pill, and the glyph ≥ 4.5:1 on its own fill.
+private func startControlChecks(_ screen: NSView, _ column: TaskColumnView, _ card: TaskDetailCard?, dark: Bool, _ checks: Checks) throws {
+    let look = dark ? "dark" : "light"
+    column.showHover("essay"); screen.layoutSubtreeIfNeeded()
+    guard let start = card?.start, let play = column.rows["essay"]?.playButton, !play.isHidden else {
+        try checks.check("\(look): the card's «Empezar» and the hovered row's ▶ are shown", false); return
+    }
+    let rep = screen.bitmapImageRepForCachingDisplay(in: screen.bounds)!
+    screen.cacheDisplay(in: screen.bounds, to: rep)
+    let scale = CGFloat(rep.pixelsWide) / screen.bounds.width
+    func pixel(_ view: NSView, _ point: NSPoint) -> NSColor {
+        let p = view.convert(point, to: screen)
+        return rep.colorAt(x: Int(p.x * scale), y: Int((screen.isFlipped ? p.y : screen.bounds.height - p.y) * scale))!.usingColorSpace(.sRGB)!
+    }
+    let style = TaskStyle()
+    var expected = NSColor.clear, white = NSColor.clear, foreground = NSColor.clear
+    (dark ? NSAppearance(named: .darkAqua)! : NSAppearance(named: .aqua)!).performAsCurrentDrawingAppearance {
+        expected = style.startFill.usingColorSpace(.sRGB)!; white = Theme.white.usingColorSpace(.sRGB)!; foreground = style.foreground.usingColorSpace(.sRGB)!
+    }
+    func distance(_ a: NSColor, _ b: NSColor) -> CGFloat {
+        max(abs(a.redComponent - b.redComponent), abs(a.greenComponent - b.greenComponent), abs(a.blueComponent - b.blueComponent))
+    }
+    // Fill: inside the shape, clear of the glyph and the word (the pill's right padding, the disc's left side).
+    let fills = [("«Empezar»", pixel(start, NSPoint(x: start.bounds.maxX - 6, y: start.bounds.midY)),
+                  pixel(start, NSPoint(x: 12 + 5, y: start.bounds.midY))),
+                 ("▶", pixel(play, NSPoint(x: play.bounds.minX + 5, y: play.bounds.midY)),
+                  pixel(play, NSPoint(x: play.bounds.midX, y: play.bounds.midY)))]
+    for (name, fill, glyph) in fills {
+        let bright = max(fill.redComponent, fill.greenComponent, fill.blueComponent)
+        try checks.check("\(look): \(name) is filled with the quiet accent tint (\(fill)), not white nor the text colour",
+            distance(fill, expected) <= 0.05 && distance(fill, white) > 0.03 && distance(fill, foreground) > 0.3 && (!dark || bright < 0.35))
+        try checks.check("\(look): \(name)'s accent glyph reads ≥ 4.5:1 on its fill (\(String(format: "%.2f", TaskStyle.contrast(glyph, fill))):1)",
+            TaskStyle.contrast(glyph, fill) >= 4.5 && glyph.blueComponent > glyph.redComponent)
+    }
 }

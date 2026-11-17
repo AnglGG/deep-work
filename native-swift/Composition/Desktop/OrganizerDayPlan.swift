@@ -3,6 +3,7 @@ import CalendarDomain
 import TasksDomain
 import PlannerUI
 import RoutinesDomain
+import ActivityDomain
 
 /// «Repaso del día» of one day ("yyyy-MM-dd"): it opens once per day and stays closed once answered («Listo» or ✕).
 struct DayReviewState: Codable, Equatable {
@@ -88,6 +89,7 @@ extension DesktopOrganizer {
         let planner = screen.planner
         planner.offersDayReview = true
         planner.onDropTaskInBlock = { [weak self] task, block in self?.dropTask(task, inBlock: block) }
+        planner.onCreateTaskInBlock = { [weak self] block, title, minutes in self?.createTaskInBlock(block, title: title, minutes: minutes) }
         planner.onBlockTaskOutcome = { [weak self] block, task, outcome in self?.setOutcome(block: block, task: task, outcome) }
         planner.onOverdue = { [weak self] id, action in self?.answerOverdue(id, action) }
         planner.onDeadlineEstimate = { [weak self] id, minutes in self?.edit(id, [.setEstimate(minutes)]) }
@@ -149,7 +151,8 @@ extension DesktopOrganizer {
         min(OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes), length)
     }
 
-    func addBlockTask(_ blockID: String, task id: String, minutes: Int) {
+    /// `undo` false when the caller offers its own «Deshacer» (a task created for the block).
+    func addBlockTask(_ blockID: String, task id: String, minutes: Int, undo: Bool = true) {
         guard let event = event(blockID), let length = blockMinutes(event) else { return }
         let before = state.blockTasks[blockID]
         var list = before ?? []
@@ -159,7 +162,8 @@ extension DesktopOrganizer {
         }
         list.append(BlockTask(taskID: id, minutes: minutes))
         state.blockTasks[blockID] = list; noteBlockDay(blockID); saveState(); render()
-        shell?.offerUndo("Tarea añadida al bloque.") { [weak self] in
+        guard undo else { return }
+        offerUndo("Tarea añadida al bloque.") { [weak self] in
             guard let self else { return }
             state.blockTasks[blockID] = before; saveState(); render()
         }
@@ -175,15 +179,68 @@ extension DesktopOrganizer {
         else if outcome == .complete { stopFocus(id) } else { scheduleLog() }
     }
 
-    /// The second line of a block holding tasks: the tasks themselves, so they read as inside it
-    /// («Vulnerabilidades hardware · Práctica 4»); the attention of each stays in the card.
+    /// A task typed into an own block (double click or drag inside it): it is created in the usual destination, due
+    /// the block's day, and joins the block with the dragged minutes (capped at what the block has left). One
+    /// «Deshacer» takes both back. Nothing is written to Google: the block stays one event.
+    func createTaskInBlock(_ blockID: String, title: String, minutes: Int) {
+        guard let event = event(blockID), let length = blockMinutes(event), let start = CalendarDates.parse(event.start) else { return }
+        guard let destination = services.createIn else { shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return }
+        let left = length - blockAttention(blockID, event: event, length: length)
+        guard left >= 5 else { shell?.notify("«\(event.title)» ya está lleno: crea la tarea en otro hueco."); return }
+        let before = state.blockTasks[blockID]
+        Task {
+            let (result, steps, id) = await createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil)
+            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
+            guard Self.reached(result), tasks.item(id: id) != nil else { render(); return }
+            addBlockTask(blockID, task: id, minutes: max(5, min(minutes, left)), undo: false)
+            offerUndo("Tarea creada en el bloque.") { [weak self] in
+                guard let self else { return }
+                state.blockTasks[blockID] = before; saveState(); render()
+                Task { await self.undoUnits(steps) }
+            }
+        }
+    }
+
+    /// A block holding tasks: one band per task (its attention, real time, distraction, done and the one in focus),
+    /// and the second line kept as the tasks themselves («Vulnerabilidades hardware · Práctica 4») for a short box.
     func sharedBlocks(_ items: [PlannerItem]) -> [PlannerItem] {
-        items.map { item in
+        let open = openSession
+        return items.map { item in
             guard item.kind == .block, let list = state.blockTasks[item.id], !list.isEmpty else { return item }
             var item = item
             item.subtitle = list.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
+            let times = taskTimes(in: DateInterval(start: .distantPast, end: .distantFuture), block: item.id).tasks
+            let active = open.flatMap { sessionBlock($0) == item.id ? focusTask($0.id) : nil }, distraction = item.distraction
+            let distractors = Set(item.apps.filter(\.distraction).map(\.name))
+            item.parts = list.map { entry in
+                let task = tasks.item(id: entry.taskID), time = times[entry.taskID]
+                let lost = (time?.spans ?? []).reduce(0.0) { sum, span in
+                    sum + distraction.reduce(0.0) { $0 + (span.intersection(with: $1)?.duration ?? 0) }
+                }
+                return PlannerBlockPart(id: entry.taskID, title: task?.title ?? "Tarea", minutes: entry.minutes,
+                    realMinutes: Int((time?.seconds ?? 0) / 60), distractionMinutes: Int((lost / 60).rounded()),
+                    done: entry.outcome == PlannerBlockTask.Outcome.complete.rawValue || task?.completed == true, active: entry.taskID == active,
+                    distractionApp: lost > 0 ? lostApp(spans: time?.spans ?? [], distraction: distraction, apps: distractors) : nil)
+            }
             return item
         }
+    }
+
+    /// The distraction app that took most of a task's distracted time in its block (its spans ∩ the block's
+    /// distraction), named as the block's «Lo hecho» names it; with one distraction app in the block, that one.
+    func lostApp(spans: [DateInterval], distraction: [DateInterval], apps: Set<String>) -> String? {
+        if apps.count <= 1 { return apps.first }
+        var seconds: [String: TimeInterval] = [:]
+        for use in reading.usage where use.end > use.start {
+            let name = UsageNames.name(bundleID: use.bundleID, appName: use.appName, list: reading.distractions)
+            guard apps.contains(name) else { continue }
+            let used = DateInterval(start: use.start, end: use.end)
+            for span in spans { for lost in distraction {
+                guard let both = span.intersection(with: lost), let shared = both.intersection(with: used) else { continue }
+                seconds[name, default: 0] += shared.duration
+            } }
+        }
+        return seconds.max { $0.value < $1.value }?.key
     }
 
     /// «Tareas del bloque» of the card.

@@ -22,12 +22,13 @@ func interactionChecks(_ checks:Checks)throws{
     try checks.check("▶ starts the block",started==["sem"])
     var activeState=view.state;activeState.items[0].active=true;view.update(activeState)
     grid.mouseMoved(with:mouse(.mouseMoved,grid,center("paper")));grid.mouseMoved(with:mouse(.mouseMoved,grid,center("sem")))
-    try checks.check("the active block shows no ▶",grid.itemViews["sem"]!.play!.isHidden && grid.itemViews["sem"]!.accessibilityCustomActions()?.isEmpty==true)
+    try checks.check("the active block shows ■ «Terminar bloque» instead of ▶",grid.itemViews["sem"]!.play.map{!$0.isHidden && $0.running} == true
+        && grid.itemViews["sem"]!.accessibilityCustomActions()?.map(\.name)==["Terminar bloque"])
     activeState.items[0].active=false;view.update(activeState)
     grid.mouseMoved(with:mouse(.mouseMoved,grid,center("tutor")))
     try checks.check("events get no ▶",block.play!.isHidden && grid.itemViews["tutor"]!.play==nil)
-    try checks.check("▶ «Empezar» and check keep 24 px hit areas",block.play!.frame.width>=60 && block.play!.frame.height>=24 && grid.itemViews["gym"]!.check!.frame.size==NSSize(width:24,height:24))
-    try checks.check("VoiceOver actions for blocks",block.accessibilityCustomActions()?.map(\.name)==["Empezar"] && block.accessibilityPerformPress() && started==["sem","sem"])
+    try checks.check("▶ «Empezar» and check keep 24 px hit areas",block.play!.frame.width>=24 && block.play!.frame.height>=24 && grid.itemViews["gym"]!.check!.frame.size==NSSize(width:24,height:24))
+    try checks.check("VoiceOver actions for blocks",block.accessibilityCustomActions()?.map(\.name)==["Empezar bloque"] && block.accessibilityPerformPress() && started==["sem","sem"])
     try checks.check("tooltip keeps the whole title",block.toolTip?.hasPrefix("Estudiar SEM · ejercicios del tema 4") == true)
 
     grid.itemViews["gym"]!.check!.performClick(nil)

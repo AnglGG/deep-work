@@ -13,7 +13,7 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     state.hover(true)
     try checks.expect("Hovering the resting notch opens Música, Tareas and Ritmo (no Bloque), on Tareas",
         state.isOpen && state.tabs == [.music, .tasks, .rhythm] && state.shownTab == .tasks
-            && state.width == ShellNotchState.tabsWidth && state.height == 32 + ShellNotchState.tabsHeight)
+            && state.width == ShellNotchState.tabsWidth && state.height == 32 + ShellNotchState.tabBarHeight + state.contentHeight + ShellNotchState.margin)
     state.editing = true; state.hover(false)
     try checks.expect("Typing a task keeps the notch open after the pointer leaves", state.isOpen)
     state.editing = false; state.hover(false)

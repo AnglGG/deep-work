@@ -23,14 +23,23 @@ extension ShellNotchView {
         let snoozeHandler = NotchHandler { [weak self] in self?.foldNotice() }
         handlers.append(snoozeHandler); snooze.target = snoozeHandler; snooze.action = #selector(NotchHandler.clicked)
         buttons["snooze"] = snooze; addSubview(snooze)
+        // A notice whose answer is «Deshacer» («Bloque descartado») offers it as the notch's undo pill, as Tareas does.
+        let undo = NotchButton.undo(label: "Deshacer", tip: "Deshacer")
+        let undoHandler = NotchHandler { [weak self] in self?.foldNotice() }
+        handlers.append(undoHandler); undo.target = undoHandler; undo.action = #selector(NotchHandler.clicked)
+        undo.isHidden = true; buttons["noticeUndo"] = undo; addSubview(undo)
     }
+    static let undoFold = "Deshacer"
     func layoutControls() {
         let open = state.shown && state.isOpen && (!state.tabsEnabled || state.shownTab == .block)
         let row = ["toggle", "rest", "finish"]
-        let rowLeft = (bounds.width - CGFloat(row.count * 74 - 2)) / 2
-        for (index, key) in row.enumerated() {
-            buttons[key]?.frame = NSRect(x: rowLeft + CGFloat(index * 74), y: blockTop + 81, width: 72, height: 50)
-            buttons[key]?.isHidden = !open
+        if state.tabsEnabled { layoutBlockControls(open: open) } else {
+            let rowLeft = (bounds.width - CGFloat(row.count * 74 - 2)) / 2
+            for (index, key) in row.enumerated() {
+                buttons[key]?.frame = NSRect(x: rowLeft + CGFloat(index * 74), y: blockTop + 81, width: 72, height: 50)
+                buttons[key]?.isHidden = !open
+            }
+            buttons["discard"]?.isHidden = true
         }
         // A break starts from a running session; while on it, «Seguir» ends it.
         buttons["rest"]?.isEnabled = state.presentation.phase == "running"
@@ -39,9 +48,17 @@ extension ShellNotchView {
         buttons["toggle"]?.image = NSImage(systemSymbolName: state.presentation.phase == "running" ? "pause.fill" : "play.fill", accessibilityDescription: "Pausar o continuar")
         buttons["toggle"]?.setAccessibilityLabel(state.presentation.phase == "running" ? "Pausar" : "Continuar")
         (buttons["toggle"] as? NotchButton)?.caption = state.presentation.phase == "running" ? "Pausar" : "Seguir"
+        let undoes = state.noticeFold == Self.undoFold
         if let snooze = buttons["snooze"] {
             snooze.frame = NSRect(x: bounds.width - ShellNotchState.nudgeWing + 8, y: (state.notchHeight - 22) / 2, width: ShellNotchState.nudgeWing - 22, height: 22)
-            snooze.isHidden = !(state.shown && state.nudging); updateSnoozeTitle(snooze)
+            snooze.isHidden = !(state.shown && state.nudging) || undoes; updateSnoozeTitle(snooze)
+        }
+        if let undo = buttons["noticeUndo"] as? NotchButton {
+            // Right-aligned in the right wing, 14 pt in as the notice is on the left, centred on the notch's height.
+            let width = undo.pillWidth, height: CGFloat = 24
+            undo.frame = NSRect(x: bounds.width - 14 - width, y: (state.notchHeight - height) / 2, width: width, height: height)
+            undo.isHidden = !(state.shown && state.nudging && undoes)
+            undo.toolTip = "Deshacer: " + (state.notice ?? "")
         }
         // The collapsed session's equalizer sits next to the artwork while something plays.
         let showsEqualizer = state.present && !state.isOpen && state.sessionActive && !state.nudging && collapsedArtwork != nil
