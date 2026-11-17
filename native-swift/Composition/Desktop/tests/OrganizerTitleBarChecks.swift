@@ -55,5 +55,34 @@ import AppKit
     actions = []; drags = 0
     screen.mouseDown(with: event(.leftMouseDown, screen.convert(NSPoint(x: empty.x, y: OrganizerScreen.barHeight + 4), to: nil), 2))
     try check("A double click under the bar is not a title bar click", actions.isEmpty && drags == 0)
+
+    // The real zoom on the real (hidden) window: the production answer, not a recorder. performZoom works on a window
+    // that was never ordered in; macOS zooms it to the visible frame of the screen its frame lies on and back.
+    if let display = NSScreen.main ?? NSScreen.screens.first {
+        let visible = display.visibleFrame
+        let start = NSRect(x: visible.minX + 40, y: visible.minY + 40, width: max(960, visible.width * 0.6).rounded(),
+                           height: max(600, visible.height * 0.6).rounded())
+        window.setFrame(start, display: false)
+        let before = window.frame
+        OrganizerScreen.perform(.zoom, window)
+        spin(timeout: 1) { window.frame != before }
+        let zoomed = window.frame
+        try check("Zoom changes the hidden window's frame to fill the screen's visible area (\(before) → \(zoomed), \(visible))",
+            zoomed != before && window.isZoomed && zoomed.width >= visible.width - 2 && zoomed.height >= visible.height - 2
+                && visible.insetBy(dx: -1, dy: -1).contains(zoomed))
+        OrganizerScreen.perform(.zoom, window)
+        spin(timeout: 1) { window.frame == before }
+        try check("Zoom again returns it to the frame it had (\(window.frame))", window.frame == before && !window.isZoomed)
+        // Through the bar itself: a double click with the system's default runs the same zoom.
+        screen.performTitleBar = OrganizerScreen.perform
+        press(empty, clicks: 2)
+        spin(timeout: 1) { window.frame != before }
+        try check("A double click on the empty bar zooms the real window (\(window.frame))", window.frame != before && window.isZoomed)
+        press(empty, clicks: 2)
+        spin(timeout: 1) { window.frame == before }
+        try check("…and a second double click restores it", window.frame == before)
+    } else {
+        try check("No screen to zoom on (headless): the zoom frames are not measured here", true)
+    }
     try check("Title bar fixture stays hidden", !window.isVisible)
 }

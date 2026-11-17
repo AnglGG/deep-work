@@ -18,6 +18,10 @@ import AppShell
     /// Deleted from the notch and still being written: left out of the list; a refusal brings it back with its reason.
     private var deleting: Set<String> = []
     private var refusals: [String: String] = [:]
+    /// The last delete's «Deshacer», shown over Tareas until it runs or `undoVisible` passes.
+    private var pendingUndo: (token: Int, run: () -> Void)?
+    private var undoCount = 0
+    var undoVisible: TimeInterval = 8
 
     init(notch: SystemNotchSurface, organizer: DesktopOrganizer, nowPlaying: NowPlayingAdapter?,
          now: @escaping () -> Date = Date.init) {
@@ -36,11 +40,16 @@ import AppShell
         events.discard = { [weak organizer] in organizer?.discardSession() }
         events.delete = { [weak self, weak organizer] id in
             guard let self, let organizer else { return }
+            let title = organizer.tasks.item(id: id)?.title ?? ""
             self.deleting.insert(id); self.refusals[id] = nil; self.refreshTasks()
-            organizer.deleteFromNotch(id) { [weak self] refusal in
-                self?.deleting.remove(id); self?.refusals[id] = refusal; self?.refreshTasks()
+            organizer.deleteFromNotch(id) { [weak self] refusal, undo in
+                guard let self else { return }
+                self.deleting.remove(id); self.refusals[id] = refusal
+                if let undo { self.offerUndo(title: title, undo) }
+                self.refreshTasks()
             }
         }
+        events.undoDelete = { [weak self] in self?.runUndo() }
         notch.events = events
         notch.tabsEnabled = true
         nowPlaying?.changed = { [weak self] value in self?.feed.nowPlaying = value; self?.push() }
@@ -49,6 +58,24 @@ import AppShell
         refreshTasks()
     }
     func stop() { nowPlaying?.stop() }
+
+    /// «Tarea eliminada · title · Deshacer» over the list, right where the bin was used. A newer delete replaces it.
+    private func offerUndo(title: String, _ undo: @escaping () -> Void) {
+        undoCount += 1
+        let token = undoCount
+        pendingUndo = (token, undo)
+        feed.tasksUndo = ShellNotchUndoNotice(text: "Tarea eliminada", detail: title)
+        DispatchQueue.main.asyncAfter(deadline: .now() + undoVisible) { [weak self] in
+            guard let self, self.pendingUndo?.token == token else { return }
+            self.pendingUndo = nil; self.feed.tasksUndo = nil; self.push()
+        }
+    }
+    /// Runs once: the notice goes at once and the task comes back with the next render.
+    private func runUndo() {
+        guard let undo = pendingUndo else { return }
+        pendingUndo = nil; feed.tasksUndo = nil; push()
+        undo.run()
+    }
 
     /// After each organizer render: cheap (a filter over the cached tasks); the view ignores an equal feed.
     func refreshTasks() {

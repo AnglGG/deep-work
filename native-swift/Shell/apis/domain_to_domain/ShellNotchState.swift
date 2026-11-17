@@ -48,8 +48,8 @@ public struct ShellNotchState {
     /// Compact open notch: 400 pt of content between 16 pt margins (wider only when the collapsed session is).
     public static let tabsWidth: Double = 432
     public static let margin: Double = 16
-    /// The tab bar over the content (10 above, 30 tall, 10 under).
-    public static let tabBarHeight: Double = 50
+    /// The tab bar over the content: 2 under the physical notch (its height is `notchHeight`), 28 tall, 8 above the content.
+    public static let tabBarHeight: Double = 38
     /// The tallest a tab's content gets; each tab asks for what it needs (`contentHeight`).
     public static let maxContentHeight: Double = 232
     public var contentHeight: Double = ShellNotchState.maxContentHeight

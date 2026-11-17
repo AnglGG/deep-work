@@ -60,6 +60,14 @@ public struct ShellNowPlaying: Equatable {
 
 public enum ShellMediaCommand: Equatable { case toggle, next, previous }
 
+/// «Tarea eliminada» over Tareas' list right after its bin, with «Deshacer» (`ShellNotchEvents.undoDelete`).
+public struct ShellNotchUndoNotice: Equatable {
+    public var text: String
+    /// The deleted task's title, dimmed after the text.
+    public var detail: String
+    public init(text: String, detail: String = "") { self.text = text; self.detail = detail }
+}
+
 /// What the notch's tabs show. Composition pushes it; the view redraws only what changed.
 public struct ShellNotchFeed: Equatable {
     public var tasks: [ShellNotchTask] = []
@@ -70,6 +78,8 @@ public struct ShellNotchFeed: Equatable {
     public var nowPlaying: ShellNowPlaying?
     /// Bloque: the task being worked on, when it is not already the session's title.
     public var blockTask: String?
+    /// Tareas: the last delete, still undoable; nil hides the notice.
+    public var tasksUndo: ShellNotchUndoNotice?
     public init() {}
 }
 
@@ -80,9 +90,11 @@ public struct ShellNotchEvents {
     public var media: (ShellMediaCommand) -> Void = { _ in }
     /// The notch opened on `tab` (composition refreshes «Ritmo» only then).
     public var opened: (ShellNotchTab) -> Void = { _ in }
-    /// Bloque's «Eliminar»: the session goes without recording any time. Nil hides the button.
+    /// Bloque's «Descartar»: the session goes without recording any time. Nil hides the button.
     public var discard: (() -> Void)?
     /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
     public var delete: ((String) -> Void)?
+    /// «Deshacer» of `ShellNotchFeed.tasksUndo`: brings the deleted task back.
+    public var undoDelete: () -> Void = {}
     public init() {}
 }

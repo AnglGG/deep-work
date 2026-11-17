@@ -672,7 +672,9 @@ final class OrganizerScreen: NSView {
         }
     }
     var titleBarPreference: () -> String? = { UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") }
-    var performTitleBar: (TitleBarAction, NSWindow) -> Void = { action, window in
+    var performTitleBar: (TitleBarAction, NSWindow) -> Void = OrganizerScreen.perform
+    /// What the system's title bar does for each answer: the window's own zoom (and back) and minimize.
+    static func perform(_ action: TitleBarAction, _ window: NSWindow) {
         switch action { case .zoom: window.performZoom(nil); case .minimize: window.miniaturize(nil); case .none: break }
     }
     var dragWindow: (NSWindow, NSEvent) -> Void = { window, event in window.performDrag(with: event) }

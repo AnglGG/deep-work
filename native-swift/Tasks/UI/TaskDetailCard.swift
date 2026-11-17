@@ -35,7 +35,7 @@ final class TaskDetailCard: NSView {
     static let maxNoteLines = 8
 
     init(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, project: TaskProject?,
-         today: Date, calendar: Calendar, style: TaskStyle, notes: String? = nil) {
+         today: Date, calendar: Calendar, style: TaskStyle, notes: String? = nil, switching: Bool = false) {
         self.item = item; self.children = children; self.state = state; self.active = active; self.project = project
         self.today = today; self.calendar = calendar; self.style = style
         self.notes = (item.notes ?? notes).flatMap(Self.plain)
@@ -58,7 +58,10 @@ final class TaskDetailCard: NSView {
             addSubview(box); childBoxes.append(box)
         }
         if !item.completed && !active {
-            let button = TaskButton(.filled, title: "▶  Empezar", label: "Empezar «\(item.title)»", style: style) { [weak self] in self?.onStart() }
+            // With a block's session open, «Empezar» would read as a second start: the task joins the block instead.
+            let button = TaskButton(.filled, title: switching ? "Cambiar a esta tarea" : "▶  Empezar",
+                                    label: switching ? "Cambiar a «\(item.title)» en el bloque en curso" : "Empezar «\(item.title)»",
+                                    style: style) { [weak self] in self?.onStart() }
             addSubview(button); start = button
         }
         if !item.url.isEmpty {

@@ -1,7 +1,7 @@
 import AppKit
 
 /// «Bloque» in the tabbed notch: the session's title and its task, a large timer with what it counts, a slim
-/// progress bar and one row of compact controls (Pausar · Descanso · Terminar, and «Eliminar» apart on the right).
+/// progress bar and one row of compact controls (Pausar · Descanso · Terminar, and «Descartar» apart on the right).
 extension ShellNotchView {
     static let blockTitle: CGFloat = 20, blockTask: CGFloat = 18, blockTimer: CGFloat = 40, blockBar: CGFloat = 4, blockButtons: CGFloat = 30
     /// Offsets inside the content: title 0, task 22, timer under them, the bar 6 under the timer, the buttons 14 under the bar.
@@ -44,7 +44,7 @@ extension ShellNotchView {
         }
     }
 
-    /// One row of pills under the bar: the session's three answers left, «Eliminar» alone on the right.
+    /// One row of pills under the bar: the session's three answers left, «Descartar» alone on the right.
     func layoutBlockControls(open: Bool) {
         if buttons["discard"] == nil { buildDiscard() }
         let running = state.presentation.phase == "running"
@@ -65,10 +65,13 @@ extension ShellNotchView {
         }
     }
     private func buildDiscard() {
-        let button = NotchButton(image: NSImage(systemSymbolName: "trash", accessibilityDescription: "Eliminar")!, target: nil, action: nil)
-        button.caption = "Eliminar"; button.pill = true; button.destructive = true
+        // «Descartar», as its notice says («Bloque descartado»): only the started block goes, its time unrecorded; the
+        // calendar event stays.
+        let button = NotchButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Descartar")!, target: nil, action: nil)
+        button.caption = "Descartar"; button.pill = true; button.destructive = true
         button.isBordered = false
-        button.setAccessibilityLabel("Eliminar la sesión sin guardar tiempo"); button.toolTip = "Eliminar la sesión sin guardar tiempo (se puede deshacer)"
+        button.setAccessibilityLabel("Descartar el bloque sin registrar tiempo")
+        button.toolTip = "Descartar el bloque empezado sin registrar tiempo. El evento del calendario se queda; se puede deshacer."
         let handler = NotchHandler { [weak self] in self?.events.discard?() }
         handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
         buttons["discard"] = button; addSubview(button)

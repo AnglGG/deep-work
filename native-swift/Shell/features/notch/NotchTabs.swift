@@ -10,7 +10,8 @@ extension ShellNotchView {
     /// bounds, so the opening spring moves the views without relaying them out).
     var contentWidth: CGFloat { CGFloat(state.width - 2 * ShellNotchState.margin) }
     var contentLeft: CGFloat { (bounds.width - contentWidth) / 2 }
-    func tabFrame(_ index: Int) -> NSRect { NSRect(x: tabsLeft + CGFloat(index) * 40, y: state.notchHeight + 10, width: 34, height: 30) }
+    /// Right under the physical notch (2 pt), so the panel carries no black band above the tabs.
+    func tabFrame(_ index: Int) -> NSRect { NSRect(x: tabsLeft + CGFloat(index) * 40, y: state.notchHeight + 2, width: 34, height: 28) }
     var tabsLeft: CGFloat { contentLeft - 4 }
     /// What each tab's content needs, so the panel ends 16 pt under it (no empty band).
     func contentHeight(for tab: ShellNotchTab) -> CGFloat {
@@ -20,7 +21,7 @@ extension ShellNotchView {
         case .tasks:
             let view = tasksView
             return NotchTasksView.height(tasks: feed.tasks.filter { !(view?.removing.contains($0.id) ?? false) }, more: feed.moreTasks,
-                                         canCreate: feed.canCreate, folded: view?.doneFolded ?? true,
+                                         canCreate: feed.canCreate, folded: view?.doneFolded ?? true, notice: feed.tasksUndo != nil,
                                          isDone: { task in view?.isDone(task) ?? task.done })
         case .rhythm: return NotchRhythmView.cardHeight
         }
@@ -55,7 +56,9 @@ extension ShellNotchView {
             view.delete = { [weak self] id in self?.events.delete?(id) }
             view.canDelete = { [weak self] in self?.events.delete != nil }
             view.reshaped = { [weak self] in self?.fitContent() }
+            view.undo = { [weak self] in self?.events.undoDelete() }
             view.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
+            view.undoNotice = feed.tasksUndo
         }
         if open && shown == .rhythm && rhythmView == nil { let view = NotchRhythmView(); rhythmView = view; addSubview(view); view.rhythm = feed.rhythm }
         musicView?.events = events

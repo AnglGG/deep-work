@@ -5,9 +5,10 @@ final class NotchButton: NSButton {
     /// «Terminar»: green, so ending a session is never mistaken for pausing it.
     var accent: NSColor?
     var caption = "" { didSet { if oldValue != caption { needsDisplay = true } } }
-    /// The tabbed notch's compact form: a pill with the icon and the caption inline.
+    /// The tabbed notch's compact form: a pill with the icon and the caption inline. A prominent pill («Pausar»,
+    /// «Seguir») is the same muted pill a step stronger, never a white block on the black notch.
     var pill = false
-    /// «Eliminar»: the error colour, set apart from the other answers.
+    /// «Descartar»: the error colour, set apart from the other answers.
     var destructive = false
     override var isFlipped: Bool { true }
     static let pillFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
@@ -30,7 +31,7 @@ final class NotchButton: NSButton {
     private func drawPill() {
         let shape = NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         let (fill, fillAlpha, ink): (NSColor, CGFloat, NSColor) =
-            destructive ? (Theme.error, 0.16, Theme.error) : prominent ? (Theme.white, 1, Theme.black)
+            destructive ? (Theme.error, 0.16, Theme.error) : prominent ? (Theme.white, 0.22, Theme.white)
             : accent != nil ? (Theme.ok, 0.2, Theme.ok) : (Theme.white, 0.12, Theme.white)
         let alpha: CGFloat = isEnabled ? (isHighlighted ? 0.7 : 1) : 0.4
         fill.withAlphaComponent(fillAlpha * alpha).setFill(); shape.fill()

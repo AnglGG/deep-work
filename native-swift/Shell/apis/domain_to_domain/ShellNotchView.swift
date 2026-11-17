@@ -45,6 +45,7 @@ public final class ShellNotchView: NSView {
         if old.tasks != feed.tasks || old.moreTasks != feed.moreTasks || old.canCreate != feed.canCreate {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
+        if old.tasksUndo != feed.tasksUndo { tasksView?.undoNotice = feed.tasksUndo }
         if old.rhythm != feed.rhythm { rhythmView?.rhythm = feed.rhythm }
         if old.blockTask != feed.blockTask { needsDisplay = true }
         fitContent()
@@ -68,7 +69,7 @@ public final class ShellNotchView: NSView {
         else if state.presentation.phase == "finished" { action(.show) }
     }
     /// Top of the open notch's content, under the tab bar when there is one.
-    var contentTop: CGFloat { state.notchHeight + (state.tabsEnabled ? 50 : 0) }
+    var contentTop: CGFloat { state.notchHeight + (state.tabsEnabled ? CGFloat(ShellNotchState.tabBarHeight) : 0) }
     /// Bloque's content, lowered a little under the tabs so it sits centered in the taller panel.
     var blockTop: CGFloat { contentTop + (state.tabsEnabled ? 26 : 0) }
     public override func draw(_ dirtyRect: NSRect) {

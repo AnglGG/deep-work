@@ -1,8 +1,10 @@
 import AppKit
 @testable import AppShell
 
-/// The compact tabbed notch: every tab's panel ends 16 pt under its content with no empty band, Bloque's new layout
-/// with «Eliminar», the «Deshacer» wings after it, and the hover bin of Tareas. Storyboard frames (dark only: the notch
+/// The compact tabbed notch: tabs right under the physical notch, every tab's panel ends 16 pt under its content with
+/// no empty band and the tabs' heights stay close, Bloque's layout with a muted «Pausar» and «Descartar», the «Bloque
+/// descartado · Deshacer» wings after it, the hover bin of Tareas with its in-place «Tarea eliminada · Deshacer», and
+/// the collapsed resting shapes. Storyboard frames (dark only: the notch
 /// is always black) go to the run directory as notch-fit-*.png.
 func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
@@ -13,9 +15,9 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
 
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block; state.hover(true)
-    var discarded = 0, deleted: [String] = [], actions: [ShellAction] = []
+    var discarded = 0, deleted: [String] = [], actions: [ShellAction] = [], undos = 0
     var events = ShellNotchEvents()
-    events.discard = { discarded += 1 }; events.delete = { deleted.append($0) }
+    events.discard = { discarded += 1 }; events.delete = { deleted.append($0) }; events.undoDelete = { undos += 1 }
     let view = ShellNotchView(state: state) { actions.append($0) }
     view.events = events
     let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
@@ -60,13 +62,28 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     var bands = try emptyBands()
     try checks.expect("Bloque running: no empty band over 24 pt and ≤16 pt at the bottom (\(bands))", bands.inner <= 24 && bands.bottom <= 18 && bands.side <= 18)
     try snapshot(view, root.appendingPathComponent("notch-fit-block-running.png"))
+    try checks.expect("Tabs sit 2 pt under the physical notch (no black band over them) and the content 8 pt under the tabs",
+        view.tabFrame(0).minY == 32 + 2 && view.tabFrame(0).height == 28 && view.contentTop == view.tabFrame(0).maxY + 8)
+    /// The brightest pixel inside a button, sampled from the panel's render (the caption's glyphs left out by a margin).
+    func fill(_ button: NSView) -> CGFloat {
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsHigh) / view.bounds.height
+        let x = Int((button.frame.maxX - 6) * scale), y = Int(button.frame.midY * scale)
+        guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return 1 }
+        return max(color.redComponent, color.greenComponent, color.blueComponent)
+    }
+    let pause = view.buttons["toggle"] as! NotchButton
+    try checks.expect("«Pausar» is a muted pill (fill \(fill(pause)) like the others, not white)", fill(pause) < 0.35 && fill(pause) > 0.08)
+    try checks.expect("Bloque's discard reads «Descartar», as its notice says", (view.buttons["discard"] as? NotchButton)?.caption == "Descartar"
+        && view.buttons["discard"]?.toolTip?.contains("evento del calendario se queda") == true)
     let row = ["toggle", "rest", "finish"].compactMap { view.buttons[$0] }
     try checks.expect("Bloque: Pausar, Descanso and Terminar are one compact row; «Eliminar» sits apart on the right",
         row.count == 3 && Set(row.map(\.frame.minY)).count == 1 && row.allSatisfy { $0.frame.height == 30 }
             && view.buttons["discard"]!.frame.minY == row[0].frame.minY
             && view.buttons["discard"]!.frame.minX - row[2].frame.maxX >= 24 && view.buttons["discard"]!.frame.maxX <= view.contentLeft + view.contentWidth)
     view.buttons["discard"]!.performClick(nil)
-    try checks.expect("«Eliminar» asks composition once and is no session command", discarded == 1 && actions.isEmpty)
+    try checks.expect("«Descartar» asks composition once and is no session command", discarded == 1 && actions.isEmpty)
 
     view.state.update(paused); resize()
     bands = try emptyBands()
@@ -76,22 +93,32 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Bloque without a task line shrinks by its row", CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && !view.blockTaskShown)
     view.feed = feed
 
-    // After «Eliminar»: no session; the wings say so and offer «Deshacer» (ShellHost.showNotchNotice).
+    // After «Descartar»: no session; the wings say so and offer «Deshacer» (ShellHost.showNotchNotice).
     var after = view.state
-    after.update(ready); after.notice = "Sesión eliminada"; after.noticeFold = "Deshacer"
+    after.update(ready); after.notice = "Bloque descartado"; after.noticeFold = "Deshacer"
     let notice = ShellNotchView(state: after) { _ in }
     var undone = 0
     notice.foldNotice = { undone += 1 }
     notice.frame.size = NSSize(width: notice.state.width, height: notice.state.height); notice.layoutSubtreeIfNeeded(); notice.layout()
     try snapshot(notice, root.appendingPathComponent("notch-fit-discarded-undo.png"))
     notice.buttons["snooze"]!.performClick(nil)
-    try checks.expect("After «Eliminar» the wings offer «Deshacer», which answers once", notice.state.nudging && notice.buttons["snooze"]?.title == "Deshacer" && undone == 1)
+    try checks.expect("After «Descartar» the wings say «Bloque descartado» and offer «Deshacer», which answers once", notice.state.nudging && notice.buttons["snooze"]?.title == "Deshacer" && undone == 1)
 
     view.state.update(running); view.state.tab = .music; resize()
     bands = try emptyBands()
     try checks.expect("Música fits: header, progress and controls with no empty band (\(bands))",
         CGFloat(view.state.height) == view.contentTop + NotchMusicView.height(feed.nowPlaying) + 16 && bands.inner <= 24 && bands.bottom <= 18)
     try snapshot(view, root.appendingPathComponent("notch-fit-music.png"))
+    let block = view.blockHeight, music = NotchMusicView.height(feed.nowPlaying)
+    try checks.expect("Música stays compact: within 16 pt of Bloque (\(music) vs \(block)), artwork 72", abs(music - block) <= 16 && NotchMusicView.artSide == 72)
+    let play = view.musicView!.subviews.first { $0 is NotchPlayButton }!
+    let playFill: CGFloat = {
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: rep)
+        let frame = play.convert(play.bounds, to: view), scale = CGFloat(rep.pixelsHigh) / view.bounds.height
+        let color = rep.colorAt(x: Int((frame.minX + 6) * scale), y: Int(frame.midY * scale))?.usingColorSpace(.sRGB)
+        return color.map { max($0.redComponent, $0.greenComponent, $0.blueComponent) } ?? 1
+    }()
+    try checks.expect("Música's play button is muted too (fill \(playFill))", playFill < 0.4)
     var silent = feed; silent.nowPlaying = nil; view.feed = silent; resize()
     try checks.expect("Música with nothing playing is two lines tall", CGFloat(view.state.height) == view.contentTop + 42 + 16 && (try emptyBands()).bottom <= 18)
     view.feed = feed
@@ -119,6 +146,20 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try snapshot(view, root.appendingPathComponent("notch-fit-tasks-refused.png"))
     var gone = feed; gone.tasks.remove(at: 1); view.feed = gone; resize()
     try checks.expect("Once the origin confirms, the row is gone", !tasks.tasks.contains { $0.id == "b" })
+    // Right after a delete the list carries «Tarea eliminada · title» with «Deshacer», in place of the gone row.
+    let withoutNotice = view.state.height
+    var undoable = gone; undoable.tasksUndo = ShellNotchUndoNotice(text: "Tarea eliminada", detail: "Tests del webhook")
+    view.feed = undoable; resize()
+    bands = try emptyBands()
+    try checks.expect("The undo notice sits over the list, its «Deshacer» on the right, and the panel grows by it (\(bands))",
+        !tasks.undoButton.isHidden && tasks.undoButton.frame.maxX <= tasks.bounds.width && tasks.undoButton.frame.maxY <= NotchTasksView.noticeHeight
+            && view.state.height == withoutNotice + Double(NotchTasksView.noticeHeight) && tasks.rows.first?.y == NotchTasksView.noticeHeight
+            && bands.bottom <= 18)
+    try snapshot(view, root.appendingPathComponent("notch-fit-tasks-undo-notice.png"))
+    tasks.undoButton.performClick(nil)
+    try checks.expect("Its «Deshacer» answers composition once", undos == 1)
+    view.feed = gone; resize()
+    try checks.expect("Without the notice the list is back to its height", view.state.height == withoutNotice && tasks.undoButton.isHidden)
     var noDelete = view.events; noDelete.delete = nil; view.events = noDelete
     tasks.mouseMoved(with: moved); tasks.layoutSubtreeIfNeeded()
     try checks.expect("Without a delete answer there is no bin", tasks.trash.isHidden)
@@ -128,5 +169,16 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Ritmo: two cards and nothing under them (\(bands))",
         CGFloat(view.state.height) == view.contentTop + NotchRhythmView.cardHeight + 16 && bands.bottom <= 18)
     try snapshot(view, root.appendingPathComponent("notch-fit-rhythm.png"))
+    let heights = [view.blockHeight, NotchMusicView.height(feed.nowPlaying), view.contentHeight(for: .tasks), NotchRhythmView.cardHeight]
+    try checks.expect("Tab heights stay close (\(heights)): ≤ 48 pt apart", heights.max()! - heights.min()! <= 48)
+
+    // Collapsed: the session's wings, and the resting panel over the notch with no session (just the notch's black).
+    view.state.hover(false); view.state.update(running); resize()
+    try checks.expect("Collapsed session: notch height only", view.state.height == 32 && !view.state.isOpen)
+    try snapshot(view, root.appendingPathComponent("notch-fit-collapsed-session.png"))
+    view.state.update(ready); resize()
+    try checks.expect("Resting with no session: exactly the physical notch (\(view.state.width)×\(view.state.height))",
+        view.state.resting && view.state.width == 185 && view.state.height == 32 && view.tabButtons.values.allSatisfy(\.isHidden))
+    try snapshot(view, root.appendingPathComponent("notch-fit-collapsed-resting.png"))
     try checks.expect("Notch fit stays hidden", !window.isVisible && !NSApp.isActive)
 }

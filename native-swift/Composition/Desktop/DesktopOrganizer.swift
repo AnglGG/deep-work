@@ -376,7 +376,7 @@ struct OrganizerState: Codable, Equatable {
     /// What the column knows beyond the tasks: the task in progress, today's load and the risk notice.
     func columnContext(_ capacity: OrganizerCapacity, now: Date, today: [PlannerItem]? = nil) -> TaskColumnContext {
         var context = TaskColumnContext()
-        if let active = openSession { context.activeID = focusTask(active.id) }
+        if let active = openSession { context.activeID = focusTask(active.id); context.switching = runningBlock != nil }
         let items = today ?? todayItems(now)
         let free = capacity.free
         context.today = todayColumn()
@@ -524,9 +524,10 @@ struct OrganizerState: Codable, Equatable {
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }), notice: "Guardada tu versión en \(OrganizerText.source(item)).")
     }
 
-    /// ▶ on a row: the existing timer with the task's minutes and type; the notch takes it from there.
+    /// ▶ on a row: with a block's session open, the task switches in (`switchToTask`); otherwise the existing timer with
+    /// the task's minutes and type, and the notch takes it from there.
     func startTask(_ id: String, minutes: Int?) {
-        guard let item = tasks.item(id: id) else { return }
+        guard let item = tasks.item(id: id), !switchToTask(id) else { return }
         let block = reading.events.first { OrganizerPlan.taskID(url: $0.url) == id && CalendarDates.parse($0.end).map { $0 > now() } == true }
         let kind = block.map { runtime.calendar.workKind($0) == "shallow" ? "shallow" : "deep" } ?? "deep"
         let duration = minutes ?? item.estimateMinutes ?? block.flatMap(blockMinutes) ?? 45

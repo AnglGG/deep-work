@@ -92,10 +92,11 @@ public final class TaskColumnView: NSView {
         scroll.documentView = document
         scroll.contentView.postsBoundsChangedNotifications = true
         scrollToken = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView,
-                                                             queue: .main) { [weak self] _ in self?.followDetail() }
+                                                             queue: .main) { [weak self] _ in self?.followDetail(); self?.scrolled() }
         document.addSubview(showAll)
         document.addSubview(addRow)
         addSubview(scroll)
+        addSubview(edge)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Tareas")
         render()
     }
@@ -188,11 +189,12 @@ public final class TaskColumnView: NSView {
         let missing = Set(tab == .now ? context.today?.missing.map(\.id) ?? [] : [])
         for item in listed {
             let row = rows[item.id] ?? makeRow(item)
-            row.today = today
+            row.today = today; row.hoverSuspended = scrolling
             let project = projects.project(item.id)
             row.configure(item: item, children: listing.children[item.id] ?? [], state: states[item.id],
                           active: item.id == context.activeID, meta: listing.meta(item, context: context, tab: tab, project: project),
-                          project: project, projectsShown: projectsShown, placeholder: missing.contains(item.id))
+                          project: project, projectsShown: projectsShown, placeholder: missing.contains(item.id),
+                          switching: context.switching)
             visible[item.id] = row
         }
         for (id, row) in rows where visible[id] == nil { row.removeFromSuperview() }
@@ -284,7 +286,9 @@ public final class TaskColumnView: NSView {
         } else { alertFrame = .zero }
         headerHeight = y + (heading == nil ? 12 : 4)
         scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width - 1, height: max(0, bounds.height - headerHeight))
+        edge.frame = NSRect(x: 0, y: headerHeight, width: scroll.frame.width, height: TaskScrollEdge.height)
         layoutRows()
+        updateEdge()
     }
 
     /// Group titles 12 medium with padding 12 above and 8 below; rows are cards 8 px apart.
@@ -395,10 +399,42 @@ public final class TaskColumnView: NSView {
         next.scrollToVisible(next.bounds)
     }
 
+    // MARK: Scrolling
+
+    /// How long after the last scroll event the rows show their hover again.
+    static var hoverSettle: TimeInterval = 0.15
+    /// The list is moving (a scroll event less than `hoverSettle` ago): no row shows its hover.
+    private(set) var scrolling = false
+    private var settle: DispatchWorkItem?
+    private var lastOffset: CGFloat = 0
+    /// The fade under the header: rows slide under it instead of being cut by a hard edge.
+    let edge = TaskScrollEdge()
+
+    /// Each scroll step: hover waits until the list stops; the header's fade follows the offset.
+    func scrolled() {
+        let offset = scroll.contentView.bounds.origin.y
+        guard offset != lastOffset else { return }
+        lastOffset = offset
+        updateEdge()
+        if !scrolling { scrolling = true; for row in rows.values { row.hoverSuspended = true } }
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.endScroll() }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverSettle, execute: work)
+    }
+    func endScroll() {
+        settle = nil; scrolling = false
+        for row in rows.values { row.settleHover(); row.hoverSuspended = false }
+    }
+    private func updateEdge() {
+        edge.color = surface ?? style.background; edge.line = style.line
+        edge.strength = min(1, max(0, scroll.contentView.bounds.origin.y / 16))
+    }
+
     /// The 1 px line on the right edge; off when the column sits in its own card.
     public var drawsEdge = true { didSet { needsDisplay = true } }
     /// The fill behind the column; nil keeps the task style's surface (the organizer lays it straight on its canvas).
-    public var surface: NSColor? { didSet { needsDisplay = true } }
+    public var surface: NSColor? { didSet { needsDisplay = true; updateEdge() } }
 
     public override func draw(_ dirtyRect: NSRect) {
         (surface ?? style.background).setFill(); bounds.fill()
@@ -453,7 +489,7 @@ public final class TaskColumnView: NSView {
         let loaded = loadedNotes[id].flatMap { $0.version == row.item.version ? $0 : nil }
         if row.item.notes == nil, loaded == nil, let onLoadNotes, askedNotes.insert(id + "@" + row.item.version).inserted { onLoadNotes(id) }
         let card = TaskDetailCard(item: row.item, children: row.children, state: row.state, active: row.active, project: row.project,
-                                  today: today, calendar: calendar, style: style, notes: loaded?.text)
+                                  today: today, calendar: calendar, style: style, notes: loaded?.text, switching: row.switching)
         card.onClose = { [weak self] in self?.closeDetail() }
         card.onEdit = { [weak self, weak row] in self?.closeDetail(); row?.beginEditing() }
         card.onStart = { [weak self, weak row] in self?.closeDetail(); row?.start() }
@@ -575,9 +611,13 @@ public struct TaskColumnContext: Equatable {
     public var capacities: [TaskTab: TaskCapacity]
     /// The day's list from outside (Gestor): «Hoy» on top of Ahora in its order; nil keeps the column as it was.
     public var today: TaskToday?
+    /// A block's session is open: a row's ▶ makes that task the block's active one («Cambiar a esta tarea») instead of
+    /// starting another session.
+    public var switching: Bool
     public init(activeID: String? = nil, notes: [String: String] = [:], alert: TaskAlert? = nil,
-                capacities: [TaskTab: TaskCapacity] = [:], today: TaskToday? = nil) {
+                capacities: [TaskTab: TaskCapacity] = [:], today: TaskToday? = nil, switching: Bool = false) {
         self.activeID = activeID; self.notes = notes; self.alert = alert; self.capacities = capacities; self.today = today
+        self.switching = switching
     }
 }
 
@@ -650,5 +690,23 @@ final class TaskDocumentView: NSView {
         if let (label, rect) = hiddenNote { children.append(text(label, rect)) }
         children += subviews.filter { !$0.isHidden }.map { ($0.frame.minY, $0 as Any) }
         return children.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+}
+
+/// The top of the scrolled list: a short fade from the column's surface and a faint hairline, shown in proportion to
+/// the offset (nothing at rest). It takes no clicks and no pointer tracking.
+final class TaskScrollEdge: NSView {
+    static let height: CGFloat = 14
+    var color: NSColor = .clear { didSet { if color != oldValue { needsDisplay = true } } }
+    var line: NSColor = .clear { didSet { if line != oldValue { needsDisplay = true } } }
+    var strength: CGFloat = 0 { didSet { if strength != oldValue { isHidden = strength == 0; needsDisplay = true } } }
+    override var isFlipped: Bool { true }
+    override init(frame: NSRect) { super.init(frame: frame); isHidden = true }
+    required init?(coder: NSCoder) { fatalError() }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        NSGradient(colors: [color.withAlphaComponent(strength), color.withAlphaComponent(0)])?.draw(in: bounds, angle: 90)
+        line.withAlphaComponent(line.alphaComponent * strength).setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
     }
 }

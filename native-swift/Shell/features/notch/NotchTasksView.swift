@@ -11,6 +11,14 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     var canDelete: () -> Bool = { false }
     /// The rows changed how much room they need (fold, a delete): the notch refits.
     var reshaped: () -> Void = {}
+    /// «Deshacer» of the notice over the list.
+    var undo: () -> Void = {}
+    /// «Tarea eliminada · title» with «Deshacer», over the list right after the bin (composition clears it).
+    var undoNotice: ShellNotchUndoNotice? {
+        didSet { if oldValue != undoNotice { undoButton.isHidden = undoNotice == nil; needsLayout = true; needsDisplay = true } }
+    }
+    let undoButton = NotchButton(image: NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Deshacer")!, target: nil, action: nil)
+    private var undoHandler: NotchHandler?
     /// Deleted here and not yet gone from the feed: hidden at once; a refusal brings the row back with its error.
     private(set) var removing: Set<String> = []
     /// The open task under the pointer: its row shows the bin.
@@ -31,6 +39,9 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     let field = NotchField()
     private var resignToken: NSObjectProtocol?
     static let rowHeight: CGFloat = 38, groupHeight: CGFloat = 26, fieldHeight: CGFloat = 40
+    /// The undo notice: a 36 pt row and 8 under it.
+    static let noticeHeight: CGFloat = 44
+    var listTop: CGFloat { undoNotice == nil ? 0 : Self.noticeHeight }
     /// Rows as laid out: a task, the «Hechas» group, or the overflow line.
     enum Row: Equatable { case task(ShellNotchTask), group(done: Int), overflow(Int) }
     private(set) var rows: [(row: Row, y: CGFloat)] = []
@@ -59,6 +70,11 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         }
         trashHandler = bin; trash.target = bin; trash.action = #selector(NotchHandler.clicked); trash.isHidden = true
         addSubview(trash)
+        undoButton.caption = "Deshacer"; undoButton.pill = true; undoButton.prominent = true; undoButton.isBordered = false
+        undoButton.setAccessibilityLabel("Deshacer: recuperar la tarea"); undoButton.toolTip = "Recuperar la tarea eliminada"
+        let undoHandler = NotchHandler { [weak self] in self?.undo() }
+        self.undoHandler = undoHandler; undoButton.target = undoHandler; undoButton.action = #selector(NotchHandler.clicked)
+        undoButton.isHidden = true; addSubview(undoButton)
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -77,11 +93,13 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             return point.y >= entry.y && point.y < entry.y + Self.rowHeight
         }.flatMap { if case .task(let task) = $0.row { task.id } else { nil } }
     }
-    /// What the list needs: its rows, the «Hechas» line, the field; «Nada para hoy» is two lines.
-    static func height(tasks: [ShellNotchTask], more: Int, canCreate: Bool, folded: Bool, isDone: (ShellNotchTask) -> Bool) -> CGFloat {
+    /// What the list needs: the undo notice, its rows, the «Hechas» line, the field; «Nada para hoy» is two lines.
+    static func height(tasks: [ShellNotchTask], more: Int, canCreate: Bool, folded: Bool, notice: Bool = false,
+                       isDone: (ShellNotchTask) -> Bool) -> CGFloat {
         let done = tasks.filter(isDone).count, open = tasks.count - done
         var height: CGFloat = tasks.isEmpty ? 42 : CGFloat(open) * rowHeight + (done > 0 || more > 0 ? groupHeight : 0)
             + (folded ? 0 : CGFloat(done) * rowHeight)
+        if notice { height += noticeHeight }
         if canCreate { height += fieldHeight + 8 }
         return height
     }
@@ -111,7 +129,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         super.layout()
         let open = tasks.filter { !isDone($0) }, done = tasks.filter { isDone($0) }
         let bottom = bounds.height - (canCreate ? Self.fieldHeight + 8 : 0)
-        var result: [(Row, CGFloat)] = [], y: CGFloat = 0
+        var result: [(Row, CGFloat)] = [], y: CGFloat = listTop
         let footer = done.isEmpty && more == 0 ? 0 : Self.groupHeight
         var hidden = more
         for (index, task) in open.enumerated() {
@@ -149,6 +167,8 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         if !rows.contains(where: { if case .group = $0.row { return true } else { return false } }) { fold.isHidden = true }
         field.frame = NSRect(x: 14, y: bounds.height - Self.fieldHeight + 11, width: bounds.width - 28, height: 19)
         field.isHidden = !canCreate
+        let undoWidth = undoButton.pillWidth
+        undoButton.frame = NSRect(x: bounds.width - undoWidth - 4, y: 4, width: undoWidth, height: 28)
     }
     private func makeCheck() {
         let check = NotchCheck()
@@ -161,10 +181,22 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         checks.append(check); checkHandlers.append(handler); addSubview(check)
     }
     override func draw(_ dirtyRect: NSRect) {
+        if let notice = undoNotice {
+            Theme.white.withAlphaComponent(0.08).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: bounds.width, height: 36), xRadius: 12, yRadius: 12).fill()
+            let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            let textWidth = ceil((notice.text as NSString).size(withAttributes: [.font: font]).width)
+            let room = undoButton.frame.minX - 12 - 8
+            NotchText.draw(notice.text, in: NSRect(x: 12, y: 9, width: min(textWidth + 1, room), height: 18), size: 13, weight: .semibold)
+            if !notice.detail.isEmpty, textWidth + 8 < room {
+                NotchText.draw("· " + notice.detail, in: NSRect(x: 12 + textWidth + 5, y: 9.5, width: room - textWidth - 5, height: 17), size: 12.5,
+                    weight: .regular, alpha: 0.55)
+            }
+        }
         if tasks.isEmpty {
-            NotchText.draw("Nada para hoy", in: NSRect(x: 0, y: 2, width: bounds.width, height: 20), size: 15, weight: .semibold, alignment: .center)
+            NotchText.draw("Nada para hoy", in: NSRect(x: 0, y: listTop + 2, width: bounds.width, height: 20), size: 15, weight: .semibold, alignment: .center)
             NotchText.draw(canCreate ? "Escribe abajo la primera" : "Las tareas de hoy aparecerán aquí",
-                in: NSRect(x: 0, y: 26, width: bounds.width, height: 18), size: 12, alpha: 0.5, alignment: .center)
+                in: NSRect(x: 0, y: listTop + 26, width: bounds.width, height: 18), size: 12, alpha: 0.5, alignment: .center)
         }
         for entry in rows {
             switch entry.row {

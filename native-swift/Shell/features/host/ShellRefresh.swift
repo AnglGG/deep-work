@@ -11,7 +11,7 @@ extension ShellHost {
         let totals = dailyTotals.totals(records, revision: reading.recordsRevision, active: snapshot, now: clock.now)
         if let active { completionID = nil; completionDeadline = nil; lastActiveID = active.id }
         else if ["running", "paused"].contains(presentation.phase) || status?.phase == "finished" {
-            // «Eliminar» leaves no record: the previous one must not flash as this session's end.
+            // «Descartar» leaves no record: the previous one must not flash as this session's end.
             let own = lastActiveID == nil || records.first?.id == lastActiveID
             if own, completionID != records.first?.id {
                 completionID = records.first?.id

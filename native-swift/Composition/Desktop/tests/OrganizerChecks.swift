@@ -5,6 +5,7 @@ import Foundation
     try organizerWindowChecks(root.appendingPathComponent("window"), check)
     try organizerTitleBarChecks(root.appendingPathComponent("title-bar"), check)
     try organizerDiscardChecks(root.appendingPathComponent("discard"), check)
+    try organizerRowStartChecks(root.appendingPathComponent("row-start"), check)
     try organizerActionChecks(root.appendingPathComponent("actions"), check)
     try organizerBlockChecks(root.appendingPathComponent("blocks"), check)
     try organizerDragChecks(root.appendingPathComponent("drag"), check)

@@ -43,7 +43,7 @@ import TasksDomain
             && ((organizer.dayLog(fixture.today, list: nil)?["tasks"] as? [[String: Any]]) ?? []).allSatisfy {
                 (($0["task"] as? [String: Any])?["originID"] as? String) != "t1" || (($0["realMinutes"] as? Int) ?? 0) == 0 && (($0["sessions"] as? Int) ?? 0) == 0 })
     try check("…the shell does not show the earlier session as just finished", shell.presentation.phase == "ready")
-    try check("…the notch says «Sesión eliminada» with «Deshacer»", shell.notchNotice?.text == DesktopOrganizer.discardNotice
+    try check("…the notch says «Bloque descartado» with «Deshacer»", shell.notchNotice?.text == DesktopOrganizer.discardNotice
         && shell.notchNotice?.fold == "Deshacer")
     organizer.render()
     spin(timeout: 1) { false }
@@ -73,7 +73,7 @@ import TasksDomain
     // Tareas' bin: the day review's delete, with its undo.
     let gone = fixture.taskID("t2")
     var outcome: String?? = .none
-    organizer.deleteFromNotch(gone) { outcome = .some($0) }
+    organizer.deleteFromNotch(gone) { refusal, _ in outcome = .some(refusal) }
     spin { outcome != nil }
     try check("The bin deletes the task in its origin", outcome == .some(nil) && organizer.tasks.item(id: gone) == nil
         && fixture.source.writes.contains { $0.change == .delete && $0.originID == "t2" })
@@ -81,12 +81,61 @@ import TasksDomain
     spin { organizer.tasks.item(id: gone) != nil }
     try check("«Deshacer» brings it back", organizer.tasks.item(id: gone) != nil)
 
+    // The same bin through the notch as production wires it (OrganizerNotch over a hidden SystemNotchSurface): the
+    // notch itself offers «Tarea eliminada · Deshacer» right after the delete, and «Deshacer» puts the row back.
+    let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in },
+                                     watchesScreenCapture: false) { _ in }
+    let notchTabs = OrganizerNotch(notch: surface, organizer: organizer, nowPlaying: nil, now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
+    let view = surface.view
+    view.state.notchWidth = 185; view.state.notchHeight = 32; view.state.tab = .tasks; view.state.hover(true)
+    func fit() { view.frame.size = NSSize(width: view.state.width, height: view.state.height); view.layoutSubtreeIfNeeded(); view.layout() }
+    organizer.render(); fit()
+    guard let list = view.tasksView else { try check("The notch opens on Tareas", false); return }
+    let listed = list.tasks.map(\.id)
+    try snapshot(view, root.appendingPathComponent("notch-tasks-before-delete-dark.png"))
+    func row(_ id: String) -> CGFloat? { list.rows.first { if case .task(let task) = $0.row { task.id == id } else { false } }?.y }
+    guard let y = row(gone) else { try check("The task is listed in the notch", false); return }
+    list.hover(at: NSPoint(x: 120, y: y + 12)); list.layoutSubtreeIfNeeded()
+    let tall = view.state.height
+    list.trash.performClick(nil)
+    spin { view.feed.tasksUndo != nil }
+    fit()
+    try snapshot(view, root.appendingPathComponent("notch-tasks-deleted-undo-dark.png"))
+    try check("Right after the bin the notch says «Tarea eliminada · Revisar presupuesto» with «Deshacer», the row gone",
+        view.feed.tasksUndo == ShellNotchUndoNotice(text: "Tarea eliminada", detail: "Revisar presupuesto") && !list.undoButton.isHidden
+            && list.undoButton.frame.maxY <= NotchTasksView.noticeHeight && row(gone) == nil && organizer.tasks.item(id: gone) == nil
+            && abs(view.state.height - tall - Double(NotchTasksView.noticeHeight - NotchTasksView.rowHeight)) < 0.5)
+    try check("…and the panel stays open on Tareas while it does", view.state.isOpen && view.state.shownTab == .tasks && !view.state.nudging)
+    list.undoButton.performClick(nil)
+    try check("«Deshacer» in the notch hides the notice at once", view.feed.tasksUndo == nil && list.undoButton.isHidden)
+    spin { organizer.tasks.item(id: gone) != nil && view.feed.tasks.contains { $0.id == gone } }
+    fit()
+    try snapshot(view, root.appendingPathComponent("notch-tasks-restored-dark.png"))
+    try check("…and the task is back in the notch's list, in its place", row(gone) != nil && list.tasks.map(\.id) == listed
+        && view.state.height == tall)
+    shell.undoNotice()
+    spin(timeout: 0.3) { false }
+    // The restore may come back under a new origin id, so the copy is counted by its title.
+    let copies = organizer.tasks.items.filter { $0.title == "Revisar presupuesto" }.count
+    try check("The window's «Deshacer» after the notch's does nothing more (one task, listed once; copies \(copies))",
+        copies == 1 && organizer.tasks.item(id: gone) != nil && view.feed.tasks.filter { $0.id == gone }.count == 1)
+
     let kept = fixture.taskID("t3")
     fixture.source.rejected.insert("t3")
-    outcome = .none
-    organizer.deleteFromNotch(kept) { outcome = .some($0) }
-    spin { outcome != nil }
-    try check("A refusal keeps the task and says why, without a modal", (outcome ?? nil) != nil && organizer.tasks.item(id: kept) != nil
-        && fixture.window.window.attachedSheet == nil && NSApp.modalWindow == nil)
+    surface.events.delete?(kept)
+    spin { view.feed.tasks.contains { $0.id == kept && $0.error != nil } }
+    fit()
+    try check("A refusal keeps the task and says why, without a modal or an undo notice",
+        organizer.tasks.item(id: kept) != nil && view.feed.tasksUndo == nil && fixture.window.window.attachedSheet == nil && NSApp.modalWindow == nil)
+    notchTabs.undoVisible = 0.2
+    let last = fixture.taskID("t1")
+    surface.events.delete?(last)
+    spin { view.feed.tasksUndo != nil }
+    let offered = view.feed.tasksUndo != nil
+    spin(timeout: 1) { view.feed.tasksUndo == nil }
+    try check("The notice leaves on its own after its time", offered && view.feed.tasksUndo == nil)
+    notchTabs.stop()
     try check("Discard fixture stays hidden", !fixture.window.window.isVisible)
 }
+
+final class NotchPreferencesStub: ShellNotchPreferences { var notchEnabled = true }

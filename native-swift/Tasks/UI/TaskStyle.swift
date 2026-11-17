@@ -85,7 +85,8 @@ final class TaskStyle {
 
 /// Borderless button drawn with the column's tokens. Kinds keep the drawing in one place.
 final class TaskButton: NSButton {
-    enum Kind { case checkbox(done: Bool, small: Bool), play, more, text(prominent: Bool), tab(selected: Bool), filled, quiet, link, icon(ThemeIcon) }
+    /// `switchTask`: ▶'s place while a block runs, ⇄ on the soft circle, so it never reads as a second «start».
+    enum Kind { case checkbox(done: Bool, small: Bool), play, switchTask, more, text(prominent: Bool), tab(selected: Bool), filled, quiet, link, icon(ThemeIcon) }
     var kind: Kind { didSet { needsDisplay = true; syncAccessibility() } }
     var style: TaskStyle
     var handler: () -> Void
@@ -136,6 +137,16 @@ final class TaskButton: NSButton {
             style.foreground.setFill(); NSBezierPath(ovalIn: bounds).fill(); feedback.fill(NSBezierPath(ovalIn: bounds), .primary)
             let font = style.font(10), text = "▶" as NSString, size = text.size(withAttributes: [.font: font])
             text.draw(at: NSPoint(x: (bounds.width - size.width) / 2 + 1, y: (bounds.height - size.height) / 2), withAttributes: [.font: font, .foregroundColor: style.onForeground])
+        case .switchTask:
+            let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1))
+            style.soft.setFill(); circle.fill(); feedback.fill(circle)
+            let color = feedback.blend(style.muted, style.foreground)
+            if let symbol = NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [color]))) {
+                let size = symbol.size
+                symbol.draw(in: NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height),
+                            from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
         case .more:
             // «⋯»: three dots on a soft circle that deepens on hover.
             let circle = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))

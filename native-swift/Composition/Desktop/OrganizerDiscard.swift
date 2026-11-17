@@ -4,14 +4,14 @@ import Sessions
 import TasksDomain
 
 /// The notch's two destructive answers, both with «Deshacer» and no modal:
-/// «Eliminar» in Bloque drops the running or paused session without recording any time (no record, so nothing for
+/// «Descartar» in Bloque drops the running or paused session without recording any time (no record, so nothing for
 /// history, the calendar, registro-*.json or the focus totals; the block's Google event is left as it is), and the
 /// bin in Tareas deletes a task in its origin through the same write as the day review's «Borrar».
 extension DesktopOrganizer {
-    static let discardNotice = "Sesión eliminada"
+    static let discardNotice = "Bloque descartado"
 
     /// Undo restores the very record (see SessionDiscardReceipt): a paused session comes back with its exact time, a
-    /// running one keeps counting from its own start as if «Eliminar» had not happened, so its segments and calendar
+    /// running one keeps counting from its own start as if «Descartar» had not happened, so its segments and calendar
     /// link stay whole. The task link (`sessionTasks`) and focus switches are left in place for that reason.
     func discardSession(visible: TimeInterval = 8) {
         guard let shell else { return }
@@ -31,7 +31,7 @@ extension DesktopOrganizer {
             catch { self.shell?.notify("No se pudo deshacer: ya hay otra sesión en curso.") }
             self.render()
         }
-        shell.offerUndo("«\(title)» eliminada sin guardar tiempo.") { undo() }
+        shell.offerUndo("«\(title)» descartado: no se registró tiempo y el evento del calendario sigue.") { undo() }
         shell.showNotchNotice(ShellNotchNotice(text: Self.discardNotice, fold: "Deshacer",
             onOpen: { [weak self] in hide(); self?.showWindow() }, onFold: { undo() }))
         DispatchQueue.main.asyncAfter(deadline: .now() + visible) { if !state.settled { hide() } }
@@ -39,9 +39,10 @@ extension DesktopOrganizer {
     }
 
     /// The bin of a notch row: `answerOverdue(.delete)`'s write (edit → TaskWriteUnit → confirm, with its «Deshacer»).
-    /// `settled` gets the origin's refusal, if any; the task then stays where it was.
-    func deleteFromNotch(_ id: String, settled: @escaping (String?) -> Void) {
-        guard let item = tasks.item(id: id) else { settled(nil); return }
+    /// `settled` gets the origin's refusal, if any (the task then stays where it was), or, once deleted, the undo the
+    /// notch offers in place. That undo and the window's are the same engine undo: whichever runs second does nothing.
+    func deleteFromNotch(_ id: String, settled: @escaping (_ refusal: String?, _ undo: (() -> Void)?) -> Void) {
+        guard let item = tasks.item(id: id) else { settled(nil, nil); return }
         edit(id, [.delete]) { [weak self] stored in
             let refusal: String? = stored.map { unit in
                 unit.writes.lazy.compactMap { write -> String? in
@@ -51,7 +52,11 @@ extension DesktopOrganizer {
             if let refusal {
                 self?.shell?.notify("No se pudo borrar «\(item.title)» en \(OrganizerText.source(item)): \(refusal).")
             }
-            settled(refusal.map { "No se pudo borrar: " + $0 })
+            var undo: (() -> Void)?
+            if refusal == nil, let unitID = stored?.id {
+                undo = { [weak self] in Task { _ = await self?.tasks.undo(unitID: unitID); self?.render() }; return }
+            }
+            settled(refusal.map { "No se pudo borrar: " + $0 }, undo)
             self?.render()
         }
     }
