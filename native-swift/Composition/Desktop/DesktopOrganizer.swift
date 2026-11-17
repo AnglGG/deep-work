@@ -467,6 +467,7 @@ struct OrganizerState: Codable, Equatable {
             Task { await self.readUsage(); self.render() }
         }
         planner.onStart = { [weak self] id in self?.startBlock(id) }
+        planner.onFinish = { [weak self] id in self?.finishBlock(id) }
         planner.onToggleRoutine = { [weak self] id in self?.toggleRoutine(id) }
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
         planner.onChangeBlock = { [weak self] id, start, end in self?.changeBlock(id, start: start, end: end) }
@@ -597,6 +598,22 @@ struct OrganizerState: Codable, Equatable {
     func startBlock(_ id: String) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         startBlock(event, focus: nil)
+    }
+
+    /// ■ on the running block (where its ▶ was): its session ends through the same finish as the notch's «Terminar»
+    /// (time kept, record saved) and «Deshacer» reopens it with `undoFinish`, running again if it was running.
+    func finishBlock(_ id: String) {
+        guard let open = openSession, sessionBlock(open) == id else { return }
+        let record = open.id, running = open.phase == "running"
+        do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription); return }
+        guard openSession == nil else { shell?.notify("No se pudo terminar el bloque."); return }
+        shell?.offerUndo("Bloque terminado.") { [weak self] in
+            guard let self else { return }
+            try runtime.commands.undoFinish(recordID: record)
+            if running { try runtime.commands.resume() }
+            render()
+        }
+        render()
     }
 
     /// `focus`: the task dropped to start it, made the active one (the block's own task is not linked then).

@@ -48,8 +48,9 @@ extension PlannerGrid: NSTextFieldDelegate {
     /// A dragged or double-clicked slot waits for its title; nothing is written yet. With `log` it notes past
     /// time instead of planning a block: what was done (`.work`) or the time lost on an app (`.waste`).
     func beginDraft(_ start: Date, _ end: Date, log: PlannerLog? = nil, title: String = "") {
-        draft = (start, end); draftLog = log; draftField.stringValue = title
+        draft = (start, end); draftLog = log; draftField.stringValue = title; draftField.font = PlannerText.titleFont
         draftField.placeholderString = log == .work ? "¿Qué hiciste?" : log == .waste ? "¿En qué app?" : "Título"
+        draftField.setAccessibilityLabel("Título del bloque nuevo")
         draftHint.text = log == nil ? PlannerDraftHint.create : PlannerDraftHint.note
         layoutDraft(); needsDisplay = true; overlay.needsDisplay = true
         window?.makeFirstResponder(draftField)
@@ -128,7 +129,9 @@ extension PlannerGrid: NSTextFieldDelegate {
     func beginTaskDraft(_ block: PlannerPlacement, _ start: Date, _ end: Date) {
         draftBlock = block.item.id
         beginDraft(start, end)
-        draftField.placeholderString = "Tarea en «\(block.item.title)»"
+        // The block already says where it goes: a short placeholder, in the rows' font.
+        draftField.placeholderString = "Nueva tarea"; draftField.font = PlannerText.bandFont
+        draftField.setAccessibilityLabel("Nueva tarea en «\(block.item.title)»")
         draftHint.text = PlannerDraftHint.task
         layoutDraft()
     }

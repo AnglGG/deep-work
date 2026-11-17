@@ -41,9 +41,10 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check(name+": a 2 h block shows its three tasks; one hour shows what fits and «+N»",
             focusLayout.bands.bands.count==3 && focusLayout.bands.more==0 && tightLayout.bands.more>0 && tightLayout.bands.bands.count>=1
             && tightLayout.bands.bands.count+tightLayout.bands.more==3)
-        if mode == .threeDays && width<1000{
-            try checks.check(name+": a narrow block gets the bare disc",view.grid.itemViews["focus"]!.play!.compact && view.grid.itemViews["focus"]!.play!.frame.width==24)
-        }
+        // P5: the disc is pinned to each block's top-right padding (6 px in from its edge), whatever its width.
+        try checks.check(name+": the disc sits in the block's top-right padding",["focus","tight","short","empty"].allSatisfy{discPinned(view.grid.itemViews[$0]!)})
+        // P3: no block runs here, so no row is marked active even when its task is the active one (no tick, no ring).
+        try checks.check(name+": no active marker in a block whose session is not running",["focus","tight"].allSatisfy{!tickDrawn(view,view.grid.itemViews[$0]!,row:0,dark:dark)})
         try checks.check(name+": a short block or one without tasks keeps its plain lines",
             view.grid.itemViews["short"]!.bandLayout==nil && view.grid.itemViews["empty"]!.bandLayout==nil)
         try snapshot(view,root.appendingPathComponent("\(dark ? "dark":"light")-\(mode == .day ? "day":"3days")-\(Int(width))-block-bands.png"))
@@ -94,6 +95,18 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     let tail=PlannerItemView.rowTail(band.part,more:0,room:band.rect.width-12)
     try checks.check("a row with distraction says «10 min distraído» in red, then «30 de 45 min»",
         tail.map(\.text)==["10 min distraído"," · ","30 de 45 min"] && tail.map(\.red)==[true,false,false])
+    // P2/P8: the row names the app; a narrow row turns to the compact «10′ Instagram · 30/45′», then drops the app.
+    var named=parts[0];named.distractionApp="Instagram"
+    let wideTail=PlannerItemView.rowTail(named,more:0,room:400,title:"Práctica 4")
+    let narrowTail=PlannerItemView.rowTail(named,more:0,room:190,title:"Práctica 4 de Redes")
+    let tinyTail=PlannerItemView.rowTail(named,more:0,room:120,title:"Práctica 4 de Redes")
+    try checks.check("the distracted row names its app («10 min Instagram · 30 de 45 min»), compact when narrow (\(narrowTail.map(\.text).joined()) / \(tinyTail.map(\.text).joined()))",
+        wideTail.map(\.text)==["10 min Instagram"," · ","30 de 45 min"] && wideTail.map(\.red)==[true,false,false]
+        && narrowTail.first?.text.hasPrefix("10′")==true && narrowTail.first?.red==true && narrowTail.last?.text=="30/45′"
+        && tinyTail.map(\.text)==["10′"," · ","30/45′"] && tinyTail.first?.red==true && PlannerBands.time(parts[2],compact:true)=="30′")
+    try checks.check("each row's help tag tells the block's share, not the task's estimate",
+        PlannerBands.help(named)=="Práctica 4 de Redes: subredes, VLAN y el informe final de la práctica · 30 de 45 min de atención en este bloque · 10 min en Instagram"
+        && (block.toolTip ?? "").contains("de atención en este bloque"))
     // The block's summary is the sum of its rows.
     let summary=PlannerText.rowsSummary(focus)!
     let rowsReal=parts.reduce(0){$0+$1.realMinutes},rowsLost=parts.reduce(0){$0+$1.distractionMinutes}
@@ -111,16 +124,15 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     let buttons=block.subviews.filter{$0 is PlannerStartButton}
     try checks.check("one start control for a block with three tasks",buttons.count==1 && buttons[0]===play && !play.isHidden)
     let disc=play.discRect.offsetBy(dx:play.frame.minX,dy:play.frame.minY)
-    try checks.check("the control is a 20 px disc (with «Empezar» on this wide block) at the top-right, never on the title or the bands",
-        !play.compact && play.frame.width==PlannerStartButton.width && play.frame.height==24 && disc.width==20 && disc.height==20 && play.frame.maxX>=block.bounds.width-block.border-6
-        && play.frame.minX>=block.border+11+block.textWidth-block.controlReserve && disc.maxY<=block.bandLayout!.area.minY)
+    try checks.check("the control is a 20 px disc in the block's top-right padding, never on the title or the bands, «Empezar bloque»",
+        play.frame.width==24 && play.frame.height==24 && disc.width==20 && disc.height==20 && discPinned(block)
+        && play.frame.minX>=block.border+11+block.textWidth-block.controlReserve && disc.maxY<=block.bandLayout!.area.minY
+        && play.toolTip==PlannerStartButton.startLabel && !play.running)
     for (name,appearance) in [("light",NSAppearance(named:.aqua)!),("dark",NSAppearance(named:.darkAqua)!)]{
         var ratio=0.0
         appearance.performAsCurrentDrawingAppearance{let p=PlannerPalette();ratio=contrast(p.startGlyph,p.startFill)}
         try checks.check(name+" ▶ on its disc 4.5:1",ratio>=4.5)
     }
-    let wide=PlannerStartButton.width(room:400),narrow=PlannerStartButton.width(room:200)
-    try checks.check("«Empezar» beside the disc only on a wide block",!wide.compact && narrow.compact && narrow.width==24)
 
     // A click on the control starts the block; a press that drags moves it (even from the top, where a resize would start).
     play.mouseDown(with:mouse(.leftMouseDown,play,NSPoint(x:12,y:12)));play.mouseUp(with:mouse(.leftMouseUp,play,NSPoint(x:12,y:12)))
@@ -146,7 +158,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     grid.mouseDown(with:mouse(.leftMouseDown,grid,NSPoint(x:margin,y:grid.geometry.y(hour:15.5))))
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:margin,y:grid.geometry.y(hour:16.25))))
     let dragged=grid.itemViews["focus"]!
-    try checks.check("while dragged, the new task is a dashed row of the block's list, not a card over its rows",
+    try checks.check("while dragged, the new task is a row of the block's list, not a card over its rows",
         dragged.draft==PlannerItemView.Draft(minutes:45,editing:false) && dragged.bandLayout?.bands.draftRect != nil
         && dragged.bandLayout!.bands.bands.allSatisfy{!$0.rect.intersects(dragged.bandLayout!.bands.draftRect!)})
     try snapshot(view,root.appendingPathComponent("light-day-task-draft-drag.png"))
@@ -156,6 +168,10 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         && frame.contains(grid.draftRect(day:0,at(15.5),at(16.25))))
     try checks.check("the draft is a row of the block's list: inside the block, under its rows, never over them; field and hint inside it",
         draftRowFits(grid,"focus"))
+    try checks.check("the task draft's field says «Nueva tarea» in the rows' font",grid.draftField.placeholderString=="Nueva tarea" && grid.draftField.font==PlannerText.bandFont)
+    // P6: the three rows stay (tighter) while the draft joins them; none gives way to «+N».
+    try checks.check("with the draft open the block still draws its three rows, tightened",
+        grid.itemViews["focus"]!.bandLayout.map{$0.bands.bands.count==3 && $0.bands.more==0} == true)
     try snapshot(view,root.appendingPathComponent("light-day-task-draft.png"))
     grid.draftTitle="Preparar la memoria";grid.commitDraft(more:false)
     try checks.check("↵ adds the task with the dragged minutes, and creates no event",
@@ -193,6 +209,32 @@ func draftRowFits(_ grid:PlannerGrid,_ id:String)->Bool{
         && !grid.draftField.isHidden && grid.draftHint.inline
 }
 
+/// The start/finish disc pinned to the box's top-right padding: 6 px in from the visible right edge, level with the
+/// title (centred in a one-row box).
+func discPinned(_ item:PlannerItemView)->Bool{
+    guard let play=item.play else{return false}
+    let right=min(item.bounds.width,item.placement.uncovered ?? item.bounds.width)
+    let disc=play.discRect.offsetBy(dx:play.frame.minX,dy:play.frame.minY)
+    if item.placement.short{ return abs(disc.midY-item.bounds.midY)<0.51 && disc.maxX<=right-item.border-6+0.01 && disc.maxX>=right-item.border-10 }
+    return abs(disc.maxX-(right-item.border-6))<0.01 && abs(disc.minY-(item.border+4))<0.01
+}
+/// Whether row `row` of `item` draws the 3 px accent tick at its left (the active task of the running block).
+func tickDrawn(_ view:PlannerView,_ item:PlannerItemView,row:Int,dark:Bool,_ bitmap:NSBitmapImageRep?=nil)->Bool{
+    guard let band=item.bandLayout?.bands.bands.dropFirst(row).first else{return false}
+    var accent=NSColor.black
+    (dark ? NSAppearance(named:.darkAqua)!:NSAppearance(named:.aqua)!).performAsCurrentDrawingAppearance{accent=PlannerPalette().active.usingColorSpace(.sRGB)!}
+    let point=item.convert(NSPoint(x:band.rect.minX+1.5,y:band.rect.minY+7),to:view)
+    return same(pixel(bitmap ?? render(view),point),accent,0.1)
+}
+/// Whether the row draws an outline of its own (a ring in the accent on its right edge).
+func rowRing(_ view:PlannerView,_ item:PlannerItemView,row:Int,dark:Bool,_ bitmap:NSBitmapImageRep)->Bool{
+    guard let band=item.bandLayout?.bands.bands.dropFirst(row).first else{return false}
+    var accent=NSColor.black
+    (dark ? NSAppearance(named:.darkAqua)!:NSAppearance(named:.aqua)!).performAsCurrentDrawingAppearance{accent=PlannerPalette().active.usingColorSpace(.sRGB)!}
+    return [NSPoint(x:band.rect.maxX-0.75,y:band.rect.midY),NSPoint(x:band.rect.midX,y:band.rect.minY+0.5)].contains{
+        same(pixel(bitmap,item.convert($0,to:view)),accent,0.15)}
+}
+
 /// The now line never runs through a block: it stops at each box's edges (the gutter dot and the stretches between
 /// boxes stay), checked on its segments and on the pixels where it would cross the block's text.
 func nowLineChecks(_ root:URL,_ checks:Checks,items:[PlannerItem])throws{
@@ -221,6 +263,40 @@ func nowLineChecks(_ root:URL,_ checks:Checks,items:[PlannerItem])throws{
         try checks.check(name+" no now-line pixel inside the block; the line still shows beside it",
             !crossing.contains{same($0,nowColour,0.12)} && same(outside,nowColour,0.12) && !same(outside,ground,0.05))
         try snapshot(view,root.appendingPathComponent("\(name)-day-1440-now-line.png"))
+        // P3: only the running block marks its active task (semibold + accent tick), with no ring of its own; «tight»
+        // also lists that task as active, but its session is not the one running.
+        let focusView=grid.itemViews["focus"]!,tightView=grid.itemViews["tight"]!
+        try checks.check(name+" the running block marks its active row with the accent tick and no inner outline",
+            tickDrawn(view,focusView,row:0,dark:dark,bitmap) && !tickDrawn(view,focusView,row:1,dark:dark,bitmap) && !rowRing(view,focusView,row:0,dark:dark,bitmap))
+        try checks.check(name+" a block that is not running marks no row",!tickDrawn(view,tightView,row:0,dark:dark,bitmap))
+        // P5: the running block's control is ■ «Terminar bloque» in the same place, always shown; a click finishes it.
+        var started:[String]=[],finished:[String]=[]
+        view.onStart={started.append($0)};view.onFinish={finished.append($0)}
+        let play=focusView.play!
+        try checks.check(name+" a running block shows ■ «Terminar bloque» at the top-right padding",
+            play.running && !play.isHidden && play.toolTip==PlannerStartButton.finishLabel && discPinned(focusView)
+            && focusView.accessibilityCustomActions()?.map(\.name)==[PlannerStartButton.finishLabel])
+        play.mouseDown(with:mouse(.leftMouseDown,play,NSPoint(x:12,y:12)));play.mouseUp(with:mouse(.leftMouseUp,play,NSPoint(x:12,y:12)))
+        try checks.check(name+" a click on ■ finishes the block (never starts it)",finished==["focus"] && started.isEmpty)
+        try snapshot(view,root.appendingPathComponent("\(name)-day-1440-switch-before.png"))
+        // The active task switched to the third row: the tick follows it.
+        var switched=running;switched.items[0].parts[0].active=false;switched.items[0].parts[2].active=true
+        view.update(switched)
+        let after=render(view),moved=grid.itemViews["focus"]!
+        try checks.check(name+" after a switch the tick marks the new active row only",
+            tickDrawn(view,moved,row:2,dark:dark,after) && !tickDrawn(view,moved,row:0,dark:dark,after))
+        try snapshot(view,root.appendingPathComponent("\(name)-day-1440-switch-after.png"))
+        if dark{
+            // The now line level with the first row's red distraction bar: it stops at the block, the bar stays clear.
+            let row=moved.bandLayout!.bands.bands[0].rect,trackY=moved.convert(NSPoint(x:0,y:PlannerBands.track(row).midY),to:grid).y
+            let geometry=grid.geometry,hour=15+(trackY-geometry.y(hour:15))/(geometry.y(hour:16)-geometry.y(hour:15))
+            var level=running;level.now=at(Double(hour));level.items[0].session=span(15,Double(hour))
+            view.update(level)
+            let line=grid.nowLine!,box=grid.itemViews["focus"]!.frame
+            try checks.check("dark the now line beside a red distraction bar stops at the block's edge",abs(line.dot.y-trackY)<2
+                && line.segments.allSatisfy{!box.insetBy(dx:PlannerGrid.nowInset,dy:0).intersects($0)})
+            try snapshot(view,root.appendingPathComponent("dark-day-1440-now-line-red-bar.png"))
+        }
         window.close()
     }
 }
@@ -244,6 +320,15 @@ func draftMatrix(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
         try checks.check(name+": the draft row stays inside the block, under its rows, field and hint inside it",draftRowFits(grid,id))
         try checks.check(name+": no start control over the draft",grid.itemViews[id]!.play!.isHidden)
         if mode == .day && id == "focus"{ try checks.check(name+": a wide block keeps the hint in the row",!grid.draftHint.isHidden) }
+        let boxView=grid.itemViews[id]!
+        if id == "focus"{
+            try checks.check(name+": the three rows stay drawn (tightened) beside the draft",
+                boxView.bandLayout.map{$0.bands.bands.count==3 && $0.bands.more==0} == true)
+        }else if boxView.placement.short, let row=boxView.draftRow{
+            try checks.check(name+": a one-row block takes the task beside its title, never over it",
+                row.minX>=boxView.border+11+min(40,boxView.draftTitleRoom) && row.minY<boxView.border+6+PlannerText.titleLine)
+        }
+        try checks.check(name+": the field says «Nueva tarea»",grid.draftField.placeholderString=="Nueva tarea")
         try snapshot(view,root.appendingPathComponent(name+".png"))
         grid.cancel();window.close()
     }}}
@@ -252,7 +337,7 @@ func draftMatrix(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
 /// A block with tasks resized from its bottom edge: mid-drag the rows stay at the top in one height and inside the
 /// box; on release the block keeps its new end.
 func resizeChecks(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
-    var focus=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(16),depth:.deep,editable:true)
+    var focus=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true)
     focus.parts=parts
     let view=PlannerView(state:state(.day,items:[focus]));view.frame=NSRect(x:0,y:0,width:1440,height:900)
     let window=host(view);view.scroll(toHour:14)
@@ -264,12 +349,13 @@ func resizeChecks(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:edge.x,y:edge.y+40)))
     grid.mouseDragged(with:mouse(.leftMouseDragged,grid,NSPoint(x:edge.x,y:edge.y+62)))
     let middle=grid.itemViews["focus"]!,layout=middle.bandLayout!
-    try checks.check("mid-resize the block grows and its rows stay at the top, one height, inside the box",
-        middle.frame.height>box.height+50 && layout.bands.bands.count>before.bands.count
+    try checks.check("mid-resize a 3-row 2 h block grows and its rows stay put at the top, one height, inside the box",
+        middle.frame.height>box.height+50 && before.bands.count==3 && layout.bands.bands.count==3
+        && zip(layout.bands.bands,before.bands).allSatisfy{$0.rect==$1.rect}
         && layout.bands.bands.allSatisfy{middle.bounds.contains($0.rect) && $0.rect.height==PlannerBands.row} && layout.bands.bands[0].rect.minY==layout.area.minY)
     try snapshot(view,root.appendingPathComponent("light-day-1440-resize-middle.png"))
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:edge.x,y:edge.y+62)))
-    try checks.check("on release the block keeps its new end (17:00)",changed.count==1 && changed[0].0=="focus" && changed[0].2==at(17))
+    try checks.check("on release the block keeps its new end (18:00)",changed.count==1 && changed[0].0=="focus" && changed[0].2==at(18))
     try snapshot(view,root.appendingPathComponent("light-day-1440-resize-after.png"))
     window.close()
 }

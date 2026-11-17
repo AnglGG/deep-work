@@ -30,21 +30,21 @@ final class PlannerIconButton: NSButton {
     }
 }
 
-/// The block's start control: a 20 px round ▶ (accent on a quiet accent disc) in the box's top-right corner, with
-/// «Empezar» beside it only when the box is wide. Shown on the hovered startable block. A press that drags (4 px or
-/// more) is handed to the grid, which moves the block; a click without drag starts it.
+/// The block's one control, pinned to its top-right padding: a 20 px round ▶ («Empezar bloque», accent on a quiet
+/// accent disc) and, while the block's session runs, a ■ in the same spot («Terminar bloque»), so a block starts and
+/// ends from the same place. A press that drags (4 px or more) is handed to the grid, which moves the block; a click
+/// without drag runs it.
 final class PlannerStartButton: NSButton {
     var palette = PlannerPalette() { didSet { needsDisplay = true } }
-    var compact = true { didSet { needsDisplay = true } }
-    /// Not hovered: only the quiet disc is drawn (no ring, no word) and only the disc takes the click, so the rest
-    /// of the box can still be grabbed to move it.
+    /// The block's session runs: ■ finishes it.
+    var running = false { didSet { if running != oldValue { needsDisplay = true; refreshLabels() } } }
+    /// Not hovered: only the quiet disc is drawn (no ring) and only the disc takes the click, so the rest of the box
+    /// can still be grabbed to move it.
     var resting = false { didSet { if resting != oldValue { needsDisplay = true } } }
     var handler: () -> Void = {}
-    static let font = NSFont.systemFont(ofSize: 11, weight: .semibold), text = "Empezar"
-    /// The drawn disc, the square hit area around it, and the room a box needs before the word is shown.
-    static let disc: CGFloat = 20, hit: CGFloat = 24, wideRoom: CGFloat = 260, dragThreshold: CGFloat = 4
-    static let width: CGFloat = 2 + disc + 4 + PlannerText.width(text, font) + 10
-    static func width(room: CGFloat) -> (width: CGFloat, compact: Bool) { room >= wideRoom ? (width, false) : (hit, true) }
+    static let startLabel = "Empezar bloque", finishLabel = "Terminar bloque"
+    /// The drawn disc, the square hit area around it, and the travel that turns a press into a move.
+    static let disc: CGFloat = 20, hit: CGFloat = 24, dragThreshold: CGFloat = 4
     override var acceptsFirstResponder: Bool { false }
     private(set) var feedback: ControlFeedback!
     /// The press while it may still become a drag; `handedOff` once the grid owns the gesture.
@@ -54,8 +54,10 @@ final class PlannerStartButton: NSButton {
         super.init(frame: .zero)
         isBordered = false; title = ""; target = self; action = #selector(invoke); focusRingType = .none
         feedback = ControlFeedback(self)
+        refreshLabels()
     }
     required init?(coder: NSCoder) { fatalError() }
+    func refreshLabels() { toolTip = running ? Self.finishLabel : Self.startLabel; setAccessibilityLabel(toolTip) }
     @objc func invoke() { handler() }
     // No NSButton tracking loop (it would swallow the drag): the press is followed here.
     override func mouseDown(with event: NSEvent) { down = event; handedOff = false; feedback.press(true) }
@@ -81,23 +83,25 @@ final class PlannerStartButton: NSButton {
         let local = convert(point, from: superview)
         return discRect.insetBy(dx: -2, dy: -2).contains(local) ? self : nil
     }
-    /// The disc in the hit area (left of the word when it is shown), vertically centred.
     /// The disc's size: 20 px, smaller in a box too short for it (a 15-min block), so it never crosses the outline.
     var discSize = PlannerStartButton.disc { didSet { if discSize != oldValue { needsDisplay = true } } }
-    var discRect: NSRect { NSRect(x: compact ? (bounds.width - discSize) / 2 : 2, y: (bounds.height - discSize) / 2, width: discSize, height: discSize) }
+    /// The disc, centred in the hit area.
+    var discRect: NSRect { NSRect(x: (bounds.width - discSize) / 2, y: (bounds.height - discSize) / 2, width: discSize, height: discSize) }
     override func draw(_ dirtyRect: NSRect) {
-        let disc = discRect
-        let shape = compact || resting ? NSBezierPath(ovalIn: disc)
-            : NSBezierPath(continuousRect: NSRect(x: disc.minX, y: disc.minY, width: bounds.width - disc.minX, height: discSize), radius: discSize / 2)
+        let disc = discRect, shape = NSBezierPath(ovalIn: disc)
         palette.startFill.setFill(); shape.fill(); feedback.fill(shape)
         if !resting { palette.startRing.setStroke(); shape.lineWidth = 1; shape.stroke() }
-        // The ▶ as a path, optically centred (a hair right of the middle).
-        let glyph = NSBezierPath(), cx = disc.midX + 0.75, cy = disc.midY, k = discSize / Self.disc
-        glyph.move(to: NSPoint(x: cx - 3 * k, y: cy - 4 * k)); glyph.line(to: NSPoint(x: cx + 4 * k, y: cy)); glyph.line(to: NSPoint(x: cx - 3 * k, y: cy + 4 * k)); glyph.close()
-        palette.startGlyph.setFill(); glyph.fill()
-        if !compact && !resting {
-            PlannerText.draw(Self.text, x: disc.maxX + 4, top: disc.minY, height: discSize, font: Self.font, color: palette.startGlyph)
+        let k = discSize / Self.disc
+        palette.startGlyph.setFill()
+        if running {
+            // ■: a 7 px rounded square, centred.
+            NSBezierPath(roundedRect: NSRect(x: disc.midX - 3.5 * k, y: disc.midY - 3.5 * k, width: 7 * k, height: 7 * k), xRadius: 1.2 * k, yRadius: 1.2 * k).fill()
+            return
         }
+        // The ▶ as a path, optically centred (a hair right of the middle).
+        let glyph = NSBezierPath(), cx = disc.midX + 0.75, cy = disc.midY
+        glyph.move(to: NSPoint(x: cx - 3 * k, y: cy - 4 * k)); glyph.line(to: NSPoint(x: cx + 4 * k, y: cy)); glyph.line(to: NSPoint(x: cx - 3 * k, y: cy + 4 * k)); glyph.close()
+        glyph.fill()
     }
 }
 
@@ -111,10 +115,12 @@ final class PlannerItemView: NSView {
     /// Selected (BloqueGestos 2): 1.5 border in its colour and the resize grip at the bottom edge.
     var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
     let play: PlannerStartButton?, check: PlannerIconButton?
-    var onStart: (String) -> Void = { _ in }, onToggle: (String) -> Void = { _ in }
+    var onStart: (String) -> Void = { _ in }, onToggle: (String) -> Void = { _ in }, onFinish: (String) -> Void = { _ in }
     override var isFlipped: Bool { true }
     var item: PlannerItem { placement.item }
     var startable: Bool { item.kind == .block && !item.done && !item.active }
+    /// The block's own session runs: its control is ■.
+    var finishable: Bool { item.kind == .block && item.active }
 
     init(_ placement: PlannerPlacement, palette: PlannerPalette, now: Date, calendar: Calendar) {
         self.placement = placement; self.palette = palette; self.now = now; self.calendar = calendar
@@ -124,19 +130,21 @@ final class PlannerItemView: NSView {
         for button in [play, check].compactMap({ $0 }) as [NSButton] { addSubview(button) }
         play?.palette = palette; check?.palette = palette
         play?.isHidden = true
-        play?.handler = { [weak self] in self?.start() }
+        play?.handler = { [weak self] in guard let self else { return }; if self.finishable { self.finish() } else { self.start() } }
         check?.handler = { [weak self] in self.map { $0.onToggle($0.item.id) } }
         setAccessibilityElement(true)
         refresh()
     }
     required init?(coder: NSCoder) { fatalError() }
     func start() { onStart(item.id) }
-    /// The control shows on hover; a block of today that has not ended keeps a quiet disc at rest too (a 15-min box
-    /// with no hover must still say it can be started). It always sits in the room the title leaves for it.
+    func finish() { onFinish(item.id) }
+    /// ▶ shows on hover, and at rest on a block of today that has not ended (a 15-min box with no hover must still say
+    /// it can be started); ■ always shows while the block runs. It always sits in the room the title leaves for it.
     func refreshPlay() {
         // While a task is typed into the block its draft row owns the box: no control over it.
-        play?.isHidden = !(startable && (hovered || restsVisible)) || draft != nil
+        play?.isHidden = !(finishable || (startable && (hovered || restsVisible))) || draft != nil
         play?.resting = !hovered
+        play?.running = finishable
     }
     var restsVisible: Bool { item.kind == .block && calendar.isDate(item.start, inSameDayAs: now) && item.end > now }
 
@@ -148,27 +156,27 @@ final class PlannerItemView: NSView {
         alphaValue = item.dimmed ? 0.35 : 1
         let full = PlannerText.full(item, now: now, calendar: calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: PlannerText.separator)
-        toolTip = [full, origin.isEmpty || item.kind == .session ? nil : origin, PlannerText.breakdown(item)].compactMap { $0 }.joined(separator: "\n")
+        // Each task with the share of this block it was given («25 de 60 min de atención en este bloque»), which is not
+        // the task's whole estimate in the column.
+        toolTip = ([full, origin.isEmpty || item.kind == .session ? nil : origin, PlannerText.breakdown(item)] + item.parts.map(PlannerBands.help))
+            .compactMap { $0 }.joined(separator: "\n")
         setAccessibilityLabel(PlannerText.accessibility(item, now: now, calendar: calendar))
         setAccessibilityRole(item.kind == .block || item.kind == .routine ? .button : .group)
         var actions: [NSAccessibilityCustomAction] = []
-        if startable { actions = [NSAccessibilityCustomAction(name: "Empezar") { [weak self] in self?.start(); return true }] }
+        if startable { actions = [NSAccessibilityCustomAction(name: PlannerStartButton.startLabel) { [weak self] in self?.start(); return true }] }
+        if finishable { actions = [NSAccessibilityCustomAction(name: PlannerStartButton.finishLabel) { [weak self] in self?.finish(); return true }] }
         if item.kind == .routine {
             actions = [NSAccessibilityCustomAction(name: item.done ? "Marcar como pendiente" : "Marcar como hecha") { [weak self] in self.map { $0.onToggle($0.item.id) }; return true }]
         }
         setAccessibilityCustomActions(actions)
-        let size = bounds.size
-        let room = min(size.width, placement.uncovered ?? size.width) - 2 * border - 12
-        let start = PlannerStartButton.width(room: room), right = min(size.width, placement.uncovered ?? size.width)
-        play?.compact = start.compact
-        // Top-right, level with the title (its 24 px hit area 4 px above the title row); centred in a one-row box.
+        let size = bounds.size, right = min(size.width, placement.uncovered ?? size.width)
+        // Pinned to the box's top-right padding (the disc 6 px in from the edge), level with the title; centred in a
+        // one-row box. The hit area stays 24 px; in a short box it overhangs a little and the disc shrinks to fit.
         let hit = PlannerStartButton.hit
-        // The hit area stays 24 px; in a short box it is centred on it (overhanging a little) and the disc shrinks to fit.
-        play?.frame = NSRect(x: right - border - 4 - start.width, y: placement.short ? (size.height - hit) / 2 : border + 6 - 4,
-                             width: start.width, height: hit)
+        play?.frame = NSRect(x: right - border - 4 - hit, y: placement.short ? (size.height - hit) / 2 : border + 6 - 4, width: hit, height: hit)
         play?.discSize = min(PlannerStartButton.disc, max(12, size.height - 2 * border - 2))
-        play?.setAccessibilityLabel("Empezar «\(item.title)»")
         refreshPlay()
+        play?.setAccessibilityLabel((finishable ? PlannerStartButton.finishLabel : PlannerStartButton.startLabel) + " «\(item.title)»")
         if let check {
             // CSS: a 24 px check with margins −4 −2 −4 −4 in the title row.
             let top = placement.short ? (size.height - 24) / 2 : border + 6 - 4
@@ -180,6 +188,7 @@ final class PlannerItemView: NSView {
     }
     override func accessibilityPerformPress() -> Bool {
         if startable { start(); return true }
+        if finishable { finish(); return true }
         if item.kind == .routine { onToggle(item.id); return true }
         return false
     }
@@ -190,7 +199,7 @@ final class PlannerItemView: NSView {
     var titleFont: NSFont { item.kind == .routine || (item.done && item.kind != .routine) ? PlannerText.quietTitleFont : PlannerText.titleFont }
     var titleColor: NSColor { item.done && item.kind != .routine ? palette.muted : item.kind == .event ? palette.eventText : palette.foreground }
     /// Room the title leaves at its right for the start control, so showing it never covers or reflows the title.
-    var controlReserve: CGFloat { startable ? (play?.frame.width ?? 0) + 2 : 0 }
+    var controlReserve: CGFloat { startable || finishable ? (play?.frame.width ?? 0) + 2 : 0 }
     /// Width available to the text after the routine check and, in a covered cascade, the next lane.
     var textWidth: CGFloat {
         let visible = min(bounds.width, placement.uncovered ?? bounds.width)
@@ -226,11 +235,12 @@ final class PlannerItemView: NSView {
         let sub = sub
         if placement.short {
             let top = border + 2, height = bounds.height - 2 * border - 4, middle = top + height / 2
-            // The second part only beside a title that keeps some room; never cut at the box's edge.
-            let explicit = sub.explicit ? sub.text : nil
+            // The second part only beside a title that keeps some room; never cut at the box's edge. While a task is
+            // typed into the box, its draft row takes the second part's place and the title keeps `draftTitleRoom`.
+            let explicit = sub.explicit && draft == nil ? sub.text : nil
             let subText = explicit.flatMap { PlannerText.width($0, PlannerText.subFont) + 6 + 36 <= titleWidth ? $0 : nil }
             let subWidth = subText.map { PlannerText.width($0, PlannerText.subFont) } ?? 0
-            let room = max(0, titleWidth - (subText == nil ? 0 : subWidth + 6))
+            let room = draft != nil ? draftTitleRoom : max(0, titleWidth - (subText == nil ? 0 : subWidth + 6))
             let title = PlannerText.ellipsized(item.title, width: room, font: titleFont)
             PlannerText.draw(title, x: titleX, top: middle - PlannerText.titleLine / 2, height: PlannerText.titleLine, font: titleFont, color: titleColor)
             if let subText {
@@ -241,8 +251,9 @@ final class PlannerItemView: NSView {
         }
         var y = border + 6
         let bottom = bounds.height - border - 4
-        // Only whole lines: the title takes the rows that fit (at least one) and ends with «…» when it is cut.
-        let titleRows = max(1, Int((bottom - y) / PlannerText.titleLine))
+        // Only whole lines: the title takes the rows that fit (at least one) and ends with «…» when it is cut; one line
+        // while a task's draft takes the second line's place.
+        let titleRows = draft != nil ? 1 : max(1, Int((bottom - y) / PlannerText.titleLine))
         let titleLines = PlannerText.wrap(item.title, width: titleWidth, font: titleFont, maxLines: titleRows)
         // A routine's row is as tall as its check (16 px of margin box) and centres the title.
         let rowHeight = max(routine ? 16 : 0, CGFloat(titleLines.count) * PlannerText.titleLine)
@@ -251,6 +262,7 @@ final class PlannerItemView: NSView {
             PlannerText.draw(line, x: titleX, top: lineTop, height: PlannerText.titleLine, font: titleFont, color: titleColor); lineTop += PlannerText.titleLine
         }
         y += rowHeight + 2
+        guard draft == nil else { return }
         // A time range is one line or nothing; other second lines wrap into the whole rows left.
         let subRows = Int((bottom - y) / PlannerText.subLine)
         let range = sub.text == PlannerText.range(item, calendar)
@@ -275,46 +287,58 @@ final class PlannerItemView: NSView {
             if shown != text { break }
         }
     }
-    /// Where a block with tasks draws: its title row, its summary line and apps line when there is room for them
-    /// (the apps line goes first, then the summary), and the rows (with the draft's row while a task is typed into
-    /// it). nil when the box is too short for one row under its title.
+    /// Where a block with tasks draws: its title row, its summary line when there is room for it, and the rows (with
+    /// the draft's row while a task is typed into it). The distraction is told in the rows and the summary, so there
+    /// is no apps line under them. nil when the box is too short for one row under its title.
     /// Rows start this far inside the box's edge (its outline included).
     static let rowInset: CGFloat = 6
     struct BandLayout {
-        var titleTop: CGFloat, subTop: CGFloat?, appsTop: CGFloat?, area: NSRect, bands: PlannerBands
+        var titleTop: CGFloat, subTop: CGFloat?, area: NSRect, bands: PlannerBands
     }
     var bandLayout: BandLayout? {
         guard item.kind == .block, !item.parts.isEmpty || draft != nil, !placement.short else { return nil }
         let visible = min(bounds.width, placement.uncovered ?? bounds.width)
         let titleTop = border + 6, bottom = bounds.height - border - 4
-        var top = titleTop + PlannerText.titleLine + 2
-        let count = CGFloat(item.parts.count + (draft == nil ? 0 : 1))
-        let allRows = count * PlannerBands.row + (count - 1) * PlannerBands.gap
-        let line = PlannerText.subLine + 1
-        guard bottom - top >= PlannerBands.row else { return nil }
-        // A started block keeps its summary (the sum of its rows) while one row still fits; the rest go to «+N».
+        let first = titleTop + PlannerText.titleLine + 2, line = PlannerText.subLine + 1
+        guard bottom - first >= PlannerBands.row else { return nil }
+        // A started block keeps its summary (the sum of its rows) while one row still fits; the rest go to «+N». The
+        // draft does not count here, so opening one never takes the summary away when the rows can tighten instead.
         let started = item.active || item.done || item.parts.contains { $0.realMinutes > 0 }
-        let showSub = !item.parts.isEmpty && bottom - top - line >= (started ? PlannerBands.row : allRows)
-        let showApps = showSub && !PlannerText.apps(item).isEmpty && bottom - top - 2 * line >= allRows
-        let subTop: CGFloat? = showSub ? top : nil
-        if showSub { top += line }
-        let areaBottom = showApps ? bottom - line : bottom
+        var showSub = !item.parts.isEmpty && bottom - first - line >= (started ? PlannerBands.row : PlannerBands.height(item.parts.count))
+        // With a draft the rows tighten before any gives way to «+N»; the summary goes only if that is not enough.
+        var compact = false
+        if draft != nil {
+            let slots = item.parts.count + 1
+            let room = { (sub: Bool) in bottom - first - (sub ? line : 0) }
+            if PlannerBands.height(slots) > room(showSub) {
+                let tight = PlannerBands.height(slots, row: PlannerBands.compactRow, gap: PlannerBands.compactGap)
+                if tight <= room(showSub) { compact = true } else if showSub && tight <= room(false) { compact = true; showSub = false }
+            }
+        }
+        let top = first + (showSub ? line : 0)
         let inset = Self.rowInset - 1 + border
-        let area = NSRect(x: inset, y: top, width: max(1, visible - 2 * inset), height: areaBottom - top)
-        return BandLayout(titleTop: titleTop, subTop: subTop, appsTop: showApps ? areaBottom + 2 : nil, area: area,
-                          bands: PlannerBands.layout(item.parts, in: area, draft: draft != nil))
+        let area = NSRect(x: inset, y: top, width: max(1, visible - 2 * inset), height: bottom - top)
+        return BandLayout(titleTop: titleTop, subTop: showSub ? first : nil, area: area,
+                          bands: PlannerBands.layout(item.parts, in: area, draft: draft != nil, compact: compact))
     }
     /// A task being added to this block: its minutes, and whether it already takes its title (false while dragged).
     struct Draft: Equatable { var minutes: Int, editing: Bool }
     var draft: Draft? { didSet { if draft != oldValue { refreshPlay(); needsDisplay = true } } }
-    /// The draft's row in the box: in the list when the box has one, otherwise one row inside the box at its bottom
-    /// (a short block lends its whole inside to the draft while it is typed).
+    /// The draft's row in the box: in the list when the box has one; otherwise it is typed in place of the second
+    /// line (under the title in a box of two lines, beside the title in a one-row box), never over the title.
     var draftRow: NSRect? {
         guard draft != nil else { return nil }
         if let row = bandLayout?.bands.draftRect { return row }
-        let height = min(PlannerBands.row, bounds.height - 2 * border - 2), width = min(bounds.width, placement.uncovered ?? bounds.width)
-        return NSRect(x: border + 3, y: max(border + 1, bounds.height - border - 2 - PlannerBands.row), width: max(1, width - 2 * (border + 3)), height: max(1, height))
+        let width = min(bounds.width, placement.uncovered ?? bounds.width)
+        if placement.short {
+            let left = border + 11 + draftTitleRoom + 6
+            return NSRect(x: left, y: border + 2, width: max(1, width - border - 3 - left), height: max(1, bounds.height - 2 * border - 4))
+        }
+        let top = border + 6 + PlannerText.titleLine + 1
+        return NSRect(x: border + 5, y: top, width: max(1, width - 2 * (border + 5)), height: max(1, min(PlannerBands.row, bounds.height - border - 2 - top)))
     }
+    /// The title's room in a one-row box while a task is typed beside it: its whole width up to 40 % of the line.
+    var draftTitleRoom: CGFloat { min(PlannerText.width(item.title, titleFont), max(40, textWidth * 0.4)) }
     /// Inside the draft's row: the title field, the minutes and «↵ añadir tarea · esc cancelar» at the right, each only
     /// while the field keeps at least 64 px.
     func draftParts(hint: CGFloat) -> (field: NSRect, minutes: NSRect?, hint: NSRect?)? {
@@ -327,15 +351,14 @@ final class PlannerItemView: NSView {
             hintRect = NSRect(x: right - hint, y: row.minY, width: hint, height: row.height); right -= hint + 8
         }
         if room(minutesWidth) { minutesRect = NSRect(x: right - minutesWidth, y: row.minY, width: minutesWidth, height: row.height); right -= minutesWidth + 8 }
-        let field = NSRect(x: fieldLeft, y: row.minY + (row.height - PlannerText.titleLine - 2) / 2, width: max(1, right - fieldLeft), height: PlannerText.titleLine + 2)
+        let height = min(row.height, PlannerText.titleLine + 2)
+        let field = NSRect(x: fieldLeft, y: row.minY + (row.height - height) / 2, width: max(1, right - fieldLeft), height: height)
         return (field, minutesRect, hintRect)
     }
+    /// The draft's row: a faint accent ground (no outline of its own inside the block's), its minutes at the right.
     private func drawDraftRow() {
         guard let row = draftRow, let draft else { return }
-        let path = NSBezierPath(continuousRect: row.insetBy(dx: 0.75, dy: 0.75), radius: 5.25); path.lineWidth = 1.5
-        palette.startFill.setFill(); path.fill()
-        if !draft.editing { path.setLineDash([4.5, 3], count: 2, phase: 0) }
-        palette.active.setStroke(); path.stroke()
+        palette.startFill.setFill(); NSBezierPath(continuousRect: row, radius: 5).fill()
         let text = PlannerText.duration(draft.minutes)
         if !draft.editing {
             let label = PlannerText.ellipsized(text + " de atención", width: row.width - 14, font: PlannerText.subFont)
@@ -357,17 +380,6 @@ final class PlannerItemView: NSView {
             let text = "+\(layout.bands.more) " + (layout.bands.more == 1 ? "tarea" : "tareas")
             PlannerText.draw(PlannerText.ellipsized(text, width: rect.width - 12, font: PlannerText.subFont), x: rect.minX + 6, top: rect.minY,
                              height: rect.height, font: PlannerText.subFont, color: palette.muted)
-        }
-        guard let top = layout.appsTop else { return }
-        var cursor = x
-        for (index, part) in PlannerText.apps(item).enumerated() {
-            let text = (index > 0 ? PlannerText.separator : "") + part.text, room = x + textWidth - cursor
-            guard room > 24 else { break }
-            let shown = PlannerText.ellipsized(text, width: room, font: PlannerText.subFont)
-            PlannerText.draw(shown, x: cursor, top: top, height: PlannerText.subLine, font: PlannerText.subFont,
-                             color: part.distraction ? palette.distraction : palette.muted)
-            cursor += PlannerText.width(shown, PlannerText.subFont)
-            if shown != text { break }
         }
     }
     /// The block's summary: «En curso · 50 min de 2 h» and, in red, «· 12 min distraído» (the sums of its rows), or
@@ -391,27 +403,36 @@ final class PlannerItemView: NSView {
                              height: PlannerText.subLine, font: font, color: palette.distraction)
         }
     }
-    /// The right side of a task's row: «12 min distraído» in red (when there was distraction and room) and «25 de 30
-    /// min»; `more` replaces both with «+N» when the hidden tasks have no line of their own.
-    static func rowTail(_ part: PlannerBlockPart, more: Int, room: CGFloat) -> [(text: String, red: Bool)] {
+    /// The right side of a task's row: the distracted minutes in red with the app they went to («12 min Instagram»)
+    /// and «25 de 30 min»; in a narrow row the compact «12′ Instagram · 25/30′», then «12′ · 25/30′» and «25/30′», so
+    /// the title keeps a readable share of the row. `more` replaces it with «+N» when the hidden tasks have no line.
+    static func rowTail(_ part: PlannerBlockPart, more: Int, room: CGFloat, title: String = "") -> [(text: String, red: Bool)] {
         if more > 0 { return [("+\(more)", false)] }
-        let font = PlannerText.subFont, time = PlannerBands.time(part)
-        let lost = part.distractionMinutes > 0 && part.realMinutes > 0 ? PlannerText.duration(min(part.distractionMinutes, part.realMinutes)) + " distraído" : nil
-        // The title keeps at least 40 px; the red words go first, then the time.
-        if let lost, PlannerText.width(lost + PlannerText.separator + time, font) + 6 + 40 <= room {
-            return [(lost, true), (PlannerText.separator, false), (time, false)]
+        let font = PlannerText.subFont
+        func pieces(_ compact: Bool, app: Bool = true, lost: Bool = true) -> [(text: String, red: Bool)] {
+            let time = PlannerBands.time(part, compact: compact)
+            guard lost, let red = PlannerBands.lost(part, compact: compact, app: app) else { return [(time, false)] }
+            return [(red, true), (PlannerText.separator, false), (time, false)]
         }
-        return PlannerText.width(time, font) + 6 + 40 <= room ? [(time, false)] : []
+        func width(_ tail: [(text: String, red: Bool)]) -> CGFloat { tail.reduce(0) { $0 + PlannerText.width($1.text, font) } }
+        // The title keeps its whole width, or at least half the row (64 px minimum); the red «12′» goes last, so the
+        // title shrinks to 40 px before the distraction is dropped.
+        let comfortable = min(PlannerText.width(title, PlannerText.bandActiveFont), max(64, room * 0.5))
+        let options = [(pieces(false), comfortable), (pieces(true), comfortable), (pieces(true, app: false), comfortable),
+                       (pieces(true, app: false), 40), (pieces(true, lost: false), comfortable), (pieces(true, lost: false), 40)]
+        return options.first { width($0.0) + 6 + $0.1 <= room }?.0 ?? []
     }
     /// One task: a row of plain ground with its title and its tail on one line, and its 3 px progress bar under them
-    /// (real time in the block's colour, the distracted share at its end in red). The task in focus is outlined and
-    /// semibold; a done one is quiet with «✓».
+    /// (real time in the block's colour, the distracted share at its end in red). The task in focus of the running
+    /// block is semibold with a 3 px accent tick at its left (no outline of its own inside the block's); a done one is
+    /// quiet with «✓».
     private func drawBand(_ part: PlannerBlockPart, in rect: NSRect, more: Int, bar: Bool) {
-        if part.active {
-            let ring = NSBezierPath(continuousRect: rect.insetBy(dx: 0.75, dy: 0.75), radius: 5.25); ring.lineWidth = 1.5
-            palette.active.setStroke(); ring.stroke()
-        }
+        let focused = part.active && item.active
         let track = PlannerBands.track(rect)
+        if focused {
+            palette.active.setFill()
+            NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.minY + 2, width: 3, height: max(4, (bar ? track.minY - 1 : rect.maxY - 2) - rect.minY - 2)), radius: 1.5).fill()
+        }
         if bar {
             palette.rowTrack.setFill(); NSBezierPath(continuousRect: track, radius: 1.5).fill()
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: track, radius: 1.5).addClip()
@@ -422,10 +443,11 @@ final class PlannerItemView: NSView {
         }
         // The text line sits above the bar, never on it.
         let top = (bar ? track.minY - 1 : rect.midY + PlannerText.subLine / 2) - PlannerText.subLine
-        let font = part.active ? PlannerText.bandActiveFont : PlannerText.bandFont, inner = rect.width - 12
-        let tail = Self.rowTail(part, more: more, room: inner)
+        let font = focused ? PlannerText.bandActiveFont : PlannerText.bandFont, inner = rect.width - 12
+        let titleText = (part.done ? "✓ " : "") + part.title
+        let tail = Self.rowTail(part, more: more, room: inner, title: titleText)
         let tailWidth = tail.reduce(0) { $0 + PlannerText.width($1.text, PlannerText.subFont) }
-        let title = PlannerText.ellipsized((part.done ? "✓ " : "") + part.title, width: tail.isEmpty ? inner : inner - tailWidth - 6, font: font)
+        let title = PlannerText.ellipsized(titleText, width: tail.isEmpty ? inner : inner - tailWidth - 6, font: font)
         PlannerText.draw(title, x: rect.minX + 6, top: top, height: PlannerText.subLine, font: font, color: part.done ? palette.muted : palette.foreground)
         var cursor = rect.maxX - 6 - tailWidth
         for piece in tail {
@@ -544,6 +566,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     /// The pointer's last time slot, where ⌘V pastes.
     private(set) var pointerTime: Date?
     var onStart: (String) -> Void = { _ in }, onToggleRoutine: (String) -> Void = { _ in }
+    /// ■ on the running block (its id): the caller finishes its session.
+    var onFinish: (String) -> Void = { _ in }
     var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }, onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     var onDropTask: (String, Date) -> Void = { _, _ in }
     /// A task dropped on an own block: task id and block id.
@@ -603,6 +627,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             } else {
                 view = PlannerItemView(placement, palette: palette, now: state.now, calendar: state.calendar)
                 view.onStart = { [weak self] in self?.onStart($0) }
+                view.onFinish = { [weak self] in self?.onFinish($0) }
                 view.onToggle = { [weak self] in self?.onToggleRoutine($0) }
                 dirty = dirty.union(placement.reach); added = true
             }
@@ -882,7 +907,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         add("Pegar", "v", enabled: canPaste() && time != nil) { [weak self] in if let time { self?.onPaste(time) } }
         menu.addItem(.separator())
         if item.kind == .block {
-            add("Empezar ahora", enabled: !item.done && !item.active) { [weak self] in self?.onStart(id) }
+            if item.active { add(PlannerStartButton.finishLabel) { [weak self] in self?.onFinish(id) } }
+            else { add("Empezar ahora", enabled: !item.done) { [weak self] in self?.onStart(id) } }
         }
         let colors = NSMenu()
         for (colorID, name, color) in [("", "Color del calendario", palette.event)] + Theme.googleColors.map({ ($0.id, $0.name, $0.color) }) {

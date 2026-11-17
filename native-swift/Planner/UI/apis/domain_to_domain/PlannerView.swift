@@ -8,6 +8,8 @@ public final class PlannerView: NSView {
     public var onRangeChange: (PlannerMode, Date) -> Void = { _, _ in }
     /// ▶ on a block (its item id).
     public var onStart: (String) -> Void = { _ in }
+    /// ■ on the running block, in the same spot as its ▶, or «Terminar bloque» in its menu (its item id).
+    public var onFinish: (String) -> Void = { _ in }
     /// The round check of a routine.
     public var onToggleRoutine: (String) -> Void = { _ in }
     /// A new block titled in place (BloqueGestos 3): start, end, title and whether ⌘↵ asked for the full editor.
@@ -98,7 +100,7 @@ public final class PlannerView: NSView {
         scroll.documentView = grid; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
         deadlines.target = grid
-        grid.onStart = { [weak self] in self?.onStart($0) }
+        grid.onStart = { [weak self] in self?.onStart($0) }; grid.onFinish = { [weak self] in self?.onFinish($0) }
         grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
         grid.onLog = { [weak self] in self?.onLog($0, $1, $2, $3) }
         grid.onOpen = { [weak self] in self?.showDetail($0) }
@@ -175,6 +177,9 @@ public final class PlannerView: NSView {
         return PlannerGeometry.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar).contains { $0 <= today }
     }
     var isReviewShown: Bool { state.mode == .week && review != nil && reviewOpen }
+    /// The legend strip under the grid, in this view's coordinates; nil while it is hidden. A host's toast floats
+    /// above it, so no legend text shows under the toast.
+    public var legendFrame: NSRect? { legend.isHidden || legend.frame.height == 0 ? nil : legend.frame }
 
     /// The calendar's range in the window bar's selector.
     public func select(_ mode: PlannerMode) {

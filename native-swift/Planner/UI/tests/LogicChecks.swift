@@ -64,7 +64,9 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("the iPhone time is hatched, not filled",s.fills.count==2 && s.hatches.count==1 && s.fills.allSatisfy{!$0.intersects(s.hatches[0].insetBy(dx:0,dy:1))})
     try checks.check("iPhone without session hatches with no fill",placed["paper"]!.fills.isEmpty && placed["paper"]!.hatches.count==1)
     try checks.check("a done routine is filled",placed["gym"]!.fills.count==1 && placed["meditate"]!.fills.isEmpty)
-    try checks.check("unplanned session is a fill without outline, full column",placed["call"]!.fills.isEmpty && placed["call"]!.frame.minX==geometry.columnX(0)+5 && placed["call"]!.frame.width==geometry.columnWidth-5-(geometry.columnWidth>=400 ? 16 : 4))
+    // Today's column keeps the activity strip's lane (reserved before any use arrives); the rest is the session's.
+    let lane=geometry.activityWidth(0)>0 ? geometry.activityWidth(0)+PlannerGeometry.activityGap : 0
+    try checks.check("unplanned session is a fill without outline, full column beside the strip's lane",placed["call"]!.fills.isEmpty && placed["call"]!.frame.minX==geometry.columnX(0)+5+lane && placed["call"]!.frame.width==geometry.columnWidth-5-lane-(geometry.columnWidth>=400 ? 16 : 4))
     let standup=PlannerItem(id:"standup",kind:.event,title:"Daily",start:at(12.75),end:at(13),account:"CutMax")
     let crowded=Dictionary(uniqueKeysWithValues:geometry.placements([call,standup],mode:.day).map{($0.item.id,$0)})
     try checks.check("an event during unplanned work sits beside it, not over its text",crowded["call"]!.lanes==2 && crowded["standup"]!.lanes==2

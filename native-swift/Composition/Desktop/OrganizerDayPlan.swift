@@ -3,6 +3,7 @@ import CalendarDomain
 import TasksDomain
 import PlannerUI
 import RoutinesDomain
+import ActivityDomain
 
 /// «Repaso del día» of one day ("yyyy-MM-dd"): it opens once per day and stays closed once answered («Listo» or ✕).
 struct DayReviewState: Codable, Equatable {
@@ -210,6 +211,7 @@ extension DesktopOrganizer {
             item.subtitle = list.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
             let times = taskTimes(in: DateInterval(start: .distantPast, end: .distantFuture), block: item.id).tasks
             let active = open.flatMap { sessionBlock($0) == item.id ? focusTask($0.id) : nil }, distraction = item.distraction
+            let distractors = Set(item.apps.filter(\.distraction).map(\.name))
             item.parts = list.map { entry in
                 let task = tasks.item(id: entry.taskID), time = times[entry.taskID]
                 let lost = (time?.spans ?? []).reduce(0.0) { sum, span in
@@ -217,10 +219,28 @@ extension DesktopOrganizer {
                 }
                 return PlannerBlockPart(id: entry.taskID, title: task?.title ?? "Tarea", minutes: entry.minutes,
                     realMinutes: Int((time?.seconds ?? 0) / 60), distractionMinutes: Int((lost / 60).rounded()),
-                    done: entry.outcome == PlannerBlockTask.Outcome.complete.rawValue || task?.completed == true, active: entry.taskID == active)
+                    done: entry.outcome == PlannerBlockTask.Outcome.complete.rawValue || task?.completed == true, active: entry.taskID == active,
+                    distractionApp: lost > 0 ? lostApp(spans: time?.spans ?? [], distraction: distraction, apps: distractors) : nil)
             }
             return item
         }
+    }
+
+    /// The distraction app that took most of a task's distracted time in its block (its spans ∩ the block's
+    /// distraction), named as the block's «Lo hecho» names it; with one distraction app in the block, that one.
+    func lostApp(spans: [DateInterval], distraction: [DateInterval], apps: Set<String>) -> String? {
+        if apps.count <= 1 { return apps.first }
+        var seconds: [String: TimeInterval] = [:]
+        for use in reading.usage where use.end > use.start {
+            let name = UsageNames.name(bundleID: use.bundleID, appName: use.appName, list: reading.distractions)
+            guard apps.contains(name) else { continue }
+            let used = DateInterval(start: use.start, end: use.end)
+            for span in spans { for lost in distraction {
+                guard let both = span.intersection(with: lost), let shared = both.intersection(with: used) else { continue }
+                seconds[name, default: 0] += shared.duration
+            } }
+        }
+        return seconds.max { $0.value < $1.value }?.key
     }
 
     /// «Tareas del bloque» of the card.
