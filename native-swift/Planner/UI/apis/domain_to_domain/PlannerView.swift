@@ -62,6 +62,8 @@ public final class PlannerView: NSView {
     public var onAddTasks: (String) -> Void = { _ in }
     /// An own item moved or resized: id, new start and end.
     public var onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
+    /// «Mostrar la franja de uso en la cuadrícula» in a day's «iPhone · total ▾»: the caller keeps it and renders again.
+    public var onShowUsageStrip: (Bool) -> Void = { _ in }
 
     public private(set) var state: PlannerState
     /// The window bar owns the range controls (mode, ‹ ›, Hoy, title) and the risk notice: the view hides its own.
@@ -118,6 +120,8 @@ public final class PlannerView: NSView {
         grid.onDelete = { [weak self] in self?.closeDetail(); self?.onDelete($0) }
         grid.onColor = { [weak self] in self?.onColor($0, $1) }; grid.onCopyMove = { [weak self] in self?.onCopyMove($0, $1, $2) }
         grid.onDeselect = { [weak self] in self?.closeDetail() }
+        header.onUsage = { [weak self] index, rect in self?.toggleUsage(index, from: rect) }
+        header.onOutside = { [weak self] in self?.closeUsage() }
         grid.onDropTask = { [weak self] in self?.onDropTask($0, $1) }
         grid.onCreateTaskInBlock = { [weak self] in self?.onCreateTaskInBlock($0, $1, $2) }
         grid.onDropTaskInBlock = { [weak self] in self?.onDropTaskInBlock($0, $1) }; grid.onChangeBlock = { [weak self] in self?.onChangeBlock($0, $1, $2) }
@@ -171,8 +175,17 @@ public final class PlannerView: NSView {
         } else { dayReview?.removeFromSuperview(); dayReview = nil }
         grid.update(state)
         header.state = state
+        // An open day's use follows new data (a late iPhone sync): rebuilt under its button, or closed when it is gone.
+        if let card = usageCard {
+            let index = grid.geometry.days.firstIndex(of: card.day)
+            if rangeChanged || index.flatMap({ header.usages.indices.contains($0) ? header.usages[$0] : nil }) != card.usage {
+                closeUsage()
+                if !rangeChanged, let index, let rect = header.usageRect(index) { toggleUsage(index, from: rect) }
+            }
+        }
         deadlines.deadlines = state.deadlineFlags
         legend.isHidden = !Self.showsReal(state)
+        legend.swatches = PlannerLegend.Swatch.allCases.filter { $0 != .iPhone || state.showsUsageStrip }
         reviewToggle.emphasized = isReviewShown || isDayReviewShown
         needsLayout = true; layoutSubtreeIfNeeded()
         if let review, isReviewShown, modeChanged { Motion.reveal(review, rise: 0) }
@@ -220,7 +233,11 @@ public final class PlannerView: NSView {
         if let review, isReviewShown { Motion.reveal(review, rise: 0) }
     }
 
-    public override func setFrameSize(_ newSize: NSSize) { super.setFrameSize(newSize); needsLayout = true }
+    public override func setFrameSize(_ newSize: NSSize) {
+        // The day's use is placed under its button; a new size moves the button, so it closes.
+        if newSize != frame.size { closeUsage() }
+        super.setFrameSize(newSize); needsLayout = true
+    }
     public override func layout() {
         super.layout()
         let inset: CGFloat = 12, bar: CGFloat = 28, compact = bounds.width < Self.compactWidth
@@ -285,6 +302,7 @@ public final class PlannerView: NSView {
         grid.select(id)
         guard let detail = detail(id), let view = grid.itemViews[id] else { return }
         let card = PlannerBlockCard(detail)
+        card.calendar = state.calendar
         card.onClose = { [weak self] in self?.closeDetail() }
         card.onEdit = { [weak self] in self?.closeDetail(); self?.onEdit(id) }
         card.onDuplicate = { [weak self] in self?.closeDetail(); self?.onDuplicate(id) }
@@ -309,7 +327,24 @@ public final class PlannerView: NSView {
         // The arrow sits on the side facing the block.
         card.arrowRight = !right; card.arrowY = anchor - y
     }
-    public func closeDetail() { card?.removeFromSuperview(); card = nil; closeTaskPicker() }
+    public func closeDetail() { card?.removeFromSuperview(); card = nil; closeTaskPicker(); closeUsage() }
+
+    /// The day's use under its «iPhone · total ▾»; pressing the same button again closes it.
+    private(set) var usageCard: PlannerUsageCard?
+    func toggleUsage(_ index: Int, from rect: NSRect) {
+        let columns = grid.geometry
+        guard columns.days.indices.contains(index), let usage = header.usages[index] else { return }
+        let day = columns.days[index], same = usageCard?.day == day
+        closeDetail(); grid.select(nil)
+        guard !same else { return }
+        let card = PlannerUsageCard(usage, day: day, strip: state.showsUsageStrip, calendar: state.calendar)
+        card.onStrip = { [weak self] in self?.closeUsage(); self?.onShowUsageStrip($0) }
+        let anchor = convert(rect, from: header), width = PlannerUsageCard.width
+        let x = max(8, min(anchor.maxX - width, scroll.frame.maxX - width - 8))
+        card.frame = NSRect(x: x, y: anchor.maxY + 6, width: width, height: card.frame.height)
+        usageCard = card; addSubview(card)
+    }
+    func closeUsage() { usageCard?.removeFromSuperview(); usageCard = nil }
 
     /// The duration of a dropped task: beside the slot at `start` (a new block) or beside block `blockID` (the task's
     /// attention inside it). `answer` gets the minutes, or nil when it is cancelled.
@@ -405,7 +440,7 @@ public final class PlannerView: NSView {
         // Typing elsewhere (a text field, the draft's title) keeps its keys; the draft still takes ⌘↵.
         if let text = window?.firstResponder as? NSTextView, !(grid.draft != nil && text.isDescendant(of: grid)) { return false }
         if taskPicker != nil, event.keyCode == 53 { closeTaskPicker(); return true }
-        if card != nil, event.keyCode == 53 { closeDetail(); return true }
+        if card != nil || usageCard != nil, event.keyCode == 53 { closeDetail(); return true }
         // Block shortcuts (⌘D, ⌘C, ⌫…) only while the calendar has the focus: the shell keeps its own elsewhere.
         if let window, window.firstResponder !== grid, grid.draft == nil { return false }
         return grid.handleKey(event)
@@ -448,13 +483,50 @@ final class PlannerRiskBanner: NSView {
 final class PlannerDayHeader: NSView {
     /// 32 px of titles and the 1 px line under them.
     static let height: CGFloat = 33
-    var state: PlannerState? { didSet { needsDisplay = true } }
-    var columns: PlannerGeometry? { didSet { needsDisplay = true; updateAccessibility() } }
+    var state: PlannerState? { didSet { refreshUsage(); needsDisplay = true } }
+    var columns: PlannerGeometry? { didSet { refreshUsage(); needsDisplay = true; updateAccessibility() } }
+    /// Per visible day, its use («iPhone · 2 h 42 ▾» at the column's right) when something was used that day.
+    private(set) var usages: [PlannerUsageDay?] = []
+    /// «iPhone · total ▾» pressed: the day's index and the button's frame in this view.
+    var onUsage: (Int, NSRect) -> Void = { _, _ in }
+    /// A press elsewhere on the header: an open day's use closes.
+    var onOutside: () -> Void = {}
+    static let usageFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    private func refreshUsage() {
+        guard let state, let columns else { usages = []; return }
+        let today = state.calendar.startOfDay(for: state.now)
+        usages = columns.days.map { $0 <= today ? PlannerUsageDay.make(state, day: $0) : nil }
+    }
+    /// The day's «iPhone · total ▾» button: 20 px tall at the column's right, only where the column also keeps its title.
+    /// Narrower than 200 px (a small window's «3 días»), the button keeps only its total, «24 min ▾».
+    func usageText(_ index: Int) -> String? {
+        guard let columns, usages.indices.contains(index), let usage = usages[index], columns.columnWidth >= 110 else { return nil }
+        return columns.columnWidth >= 200 ? usage.button : usage.compactButton
+    }
+    func usageRect(_ index: Int) -> NSRect? {
+        guard let columns, let text = usageText(index) else { return nil }
+        let width = PlannerText.width(text, Self.usageFont) + 16
+        return NSRect(x: columns.columnX(index) + columns.columnWidth - 8 - width, y: (Self.height - 1 - 20) / 2, width: width, height: 20)
+    }
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let index = usages.indices.first(where: { usageRect($0)?.contains(point) ?? false }), let rect = usageRect(index) { onUsage(index, rect) }
+        else { onOutside() }
+    }
+    override func resetCursorRects() {
+        for index in usages.indices { if let rect = usageRect(index) { addCursorRect(rect, cursor: .pointingHand) } }
+    }
     let palette = PlannerPalette()
     static let todayFont = NSFont.systemFont(ofSize: 13, weight: NSFont.Weight(0.35))
     static let dayFont = NSFont.systemFont(ofSize: 13, weight: .medium)
     static let loadFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    static let laneFont = NSFont.systemFont(ofSize: 10, weight: .semibold)
     override var isFlipped: Bool { true }
+    /// A lane's SF Symbol at 12 pt in the muted ink.
+    static func symbol(_ name: String) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular).applying(.init(paletteColors: [Theme.text2]))
+        return NSImage(systemSymbolName: name, accessibilityDescription: name == "iphone" ? "iPhone" : "Mac")?.withSymbolConfiguration(config)
+    }
     func titles() -> [String] {
         guard let state, let columns else { return [] }
         return columns.days.map { PlannerDates.dayTitle($0, state: state) }
@@ -468,7 +540,15 @@ final class PlannerDayHeader: NSView {
     private func updateAccessibility() {
         setAccessibilityElement(true); setAccessibilityRole(.staticText)
         let days = columns?.days ?? []
-        setAccessibilityLabel(zip(titles(), days).map { title, day in [title, load(day)].compactMap { $0 }.joined(separator: ", ") }.joined(separator: "; "))
+        let lanes = (columns?.activityWidth ?? 0) > 0 ? "; franja de uso: Mac e iPhone (los datos del iPhone pueden llegar con retraso)" : ""
+        let usage = { (index: Int) in self.usages.indices.contains(index) ? self.usages[index].map { "iPhone " + PlannerText.duration($0.minutes) } : nil }
+        setAccessibilityCustomActions(usages.indices.compactMap { index in
+            guard usageRect(index) != nil, let rect = usageRect(index) else { return nil }
+            return NSAccessibilityCustomAction(name: "Ver el uso del " + (titles().indices.contains(index) ? titles()[index] : "día")) { [weak self] in
+                self?.onUsage(index, rect); return true
+            }
+        })
+        setAccessibilityLabel(zip(titles(), days).enumerated().map { index, pair in [pair.0, load(pair.1), usage(index)].compactMap { $0 }.joined(separator: ", ") }.joined(separator: "; ") + lanes)
     }
     override func draw(_ dirtyRect: NSRect) {
         palette.background.setFill(); bounds.fill()
@@ -480,9 +560,26 @@ final class PlannerDayHeader: NSView {
             let isToday = day == today, font = isToday ? Self.todayFont : Self.dayFont
             let shown = shown(title, day: day, font: font), load = load(day)
             let titleWidth = PlannerText.width(shown, font), loadWidth = load.map { PlannerText.width($0, Self.loadFont) + 6 } ?? 0
-            let left = x + 1 + (width - 1 - titleWidth - loadWidth) / 2
+            let usage = usageRect(index)
+            // Centred, or moved left so it ends before the day's «iPhone · total ▾».
+            let left = max(x + 9, min(x + 1 + (width - 1 - titleWidth - loadWidth) / 2, (usage?.minX ?? .greatestFiniteMagnitude) - 10 - titleWidth - loadWidth))
+            if let usage, let text = usageText(index) {
+                palette.soft.setFill(); NSBezierPath(roundedRect: usage, xRadius: 6, yRadius: 6).fill()
+                PlannerText.draw(text, x: usage.minX + 8, top: usage.minY, height: usage.height, font: Self.usageFont, color: palette.muted)
+            }
             PlannerText.draw(shown, x: left, top: 0, height: line, font: font, color: isToday ? palette.foreground : palette.muted)
             if let load { PlannerText.draw(load, x: left + titleWidth + 6, top: 0, height: line, font: Self.loadFont, color: palette.muted) }
+            // The strip's two lanes named over them: the Mac's and the iPhone's, where the column reserves the strip.
+            if columns.activityWidth(index) > 0, left > columns.activityX(index) + columns.activityWidth + 4 {
+                for (iPhone, symbol) in [(false, "laptopcomputer"), (true, "iphone")] {
+                    guard let image = Self.symbol(symbol) else { continue }
+                    let laneX = columns.laneX(index, iPhone: iPhone)
+                    let x = iPhone ? laneX + (PlannerGeometry.phoneLaneWidth - image.size.width) / 2 : laneX + 6
+                    image.draw(in: NSRect(x: x, y: (line - image.size.height) / 2, width: image.size.width, height: image.size.height))
+                    // The Mac's lane is wide enough to name itself; the iPhone's keeps only its symbol.
+                    if !iPhone { PlannerText.draw("Mac", x: x + image.size.width + 4, top: 0, height: line, font: Self.laneFont, color: Theme.text2) }
+                }
+            }
         }
         palette.separator.setFill(); NSRect(x: 0, y: line, width: bounds.width, height: 1).fill()
     }
@@ -498,15 +595,18 @@ final class PlannerLegend: NSView {
         switch swatch { case .deep: "Profundo"; case .shallow: "Superficial"; case .distraction: "Distracción"; case .routine: "Rutina hecha"; case .event: "Evento"; case .iPhone: "iPhone" }
     }
     override var isFlipped: Bool { true }
+    /// The iPhone's swatch only while the usage strip shows its beads.
+    var swatches: [Swatch] = Swatch.allCases { didSet { if swatches != oldValue { updateAccessibility(); needsDisplay = true } } }
+    private func updateAccessibility() { setAccessibilityLabel(([Self.intro] + swatches.map(Self.name)).joined(separator: ", ")) }
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.staticText)
-        setAccessibilityLabel(([Self.intro] + Swatch.allCases.map(Self.name)).joined(separator: ", "))
+        updateAccessibility()
     }
     required init?(coder: NSCoder) { fatalError() }
     /// Items laid out as CSS flex-wrap: column gap 14, row gap 4, padding 6 × 14, at least 32 px of content.
     private func rows(width: CGFloat) -> [[(index: Int, width: CGFloat)]] {
-        let widths = [PlannerText.width(Self.intro, Self.font)] + Swatch.allCases.map { 15 + PlannerText.width(Self.name($0), Self.font) }
+        let widths = [PlannerText.width(Self.intro, Self.font)] + swatches.map { 15 + PlannerText.width(Self.name($0), Self.font) }
         var rows: [[(Int, CGFloat)]] = [[]], used: CGFloat = 0
         // Too narrow for one line: the sentence gets its own line and the swatches the next, never a stray swatch.
         let oneLine = widths.reduce(0, +) + 14 * CGFloat(widths.count - 1) <= width - 28
@@ -534,7 +634,7 @@ final class PlannerLegend: NSView {
             for (index, width) in row {
                 if index == 0 { PlannerText.draw(Self.intro, x: x, top: top, height: Self.rowHeight, font: Self.font, color: palette.muted) }
                 else {
-                    let swatch = Swatch.allCases[index - 1]
+                    let swatch = swatches[index - 1]
                     drawSwatch(swatch, NSRect(x: x, y: top + (Self.rowHeight - 10) / 2, width: 10, height: 10))
                     PlannerText.draw(Self.name(swatch), x: x + 15, top: top, height: Self.rowHeight, font: Self.font, color: palette.muted)
                 }
@@ -552,9 +652,10 @@ final class PlannerLegend: NSView {
         case .routine: palette.routineDone.setFill(); shape.fill()
         case .distraction: palette.distraction.setFill(); NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.midY - 1.5, width: rect.width, height: 3), radius: 1.5).fill(); return
         case .event: break
-        case .iPhone: PlannerOverlay.hatch(rect, color: palette.hatchSwatch, period: 4, radius: radius)
+        // The iPhone lane's bead, as the strip draws a glance.
+        case .iPhone: palette.muted.setFill(); NSBezierPath(ovalIn: NSRect(x: rect.midX - 4, y: rect.midY - 4, width: 8, height: 8)).fill(); return
         }
-        let stroke: NSColor = switch swatch { case .deep: palette.outline(.deep); case .shallow: palette.outline(.shallow); case .routine, .event: palette.event; case .iPhone: palette.hatchBorder; case .distraction: palette.distraction }
+        let stroke: NSColor = switch swatch { case .deep: palette.outline(.deep); case .shallow: palette.outline(.shallow); case .routine, .event, .iPhone: palette.event; case .distraction: palette.distraction }
         let border = NSBezierPath(continuousRect: rect.insetBy(dx: 0.5, dy: 0.5), radius: radius - 0.5)
         border.lineWidth = 1; stroke.setStroke(); border.stroke()
     }

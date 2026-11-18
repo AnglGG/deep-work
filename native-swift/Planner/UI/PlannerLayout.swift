@@ -7,6 +7,8 @@ enum PlannerText {
     static let quietTitleFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     static let subFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    /// The red focus line and pill: the sub line's size, a little heavier so the warning reads.
+    static let focusFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     /// CSS line heights: title 12 × 1.25, sub 11 × 1.3.
     static let titleLine: CGFloat = 15, subLine: CGFloat = 14.3
     /// A task's title in its band inside a block; the task in focus a little heavier.
@@ -26,16 +28,35 @@ enum PlannerText {
     }
     static func range(_ item: PlannerItem, _ calendar: Calendar) -> String { clock(item.start, calendar) + " – " + clock(item.end, calendar) }
 
-    /// Plan against real of a block that has happened: «40 de 30 min», «10 de 60 min», «1 h 40 de 2 h · iPhone 15 min».
+    /// Plan against real of a block that has happened: «40 de 30 min», «10 de 60 min», «1 h 40 de 2 h». The iPhone is
+    /// not on the card: its own lane on the strip shows it at its hours.
     static func figure(_ item: PlannerItem, now: Date) -> String? {
         guard item.kind == .block || item.kind == .session else { return nil }
         if item.kind == .session { return duration(item.realMinutes) }
-        let happened = item.session != nil || item.iPhoneMinutes > 0 || item.done || item.active || item.finished
+        let happened = item.session != nil || item.done || item.active || item.finished
         guard happened else { return nil }
         if let summary = rowsSummary(item) { return summary.time + (summary.distracted.map { separator + $0 } ?? "") }
         let plan = minutes(item.start, item.end), work = item.realMinutes
         let value = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
-        return value + (item.iPhoneMinutes > 0 ? separator + "iPhone " + duration(item.iPhoneMinutes) : "")
+        return value
+    }
+    /// A distraction use's length: «31 s», «1 min 32 s», «1 min», «1 h 05».
+    static func seconds(_ value: Int) -> String {
+        if value < 60 { return "\(max(0, value)) s" }
+        if value < 3600 { return "\(value / 60) min" + (value % 60 > 0 ? " \(value % 60) s" : "") }
+        return duration(value / 60)
+    }
+    /// The focus uses of a deep item without task rows (those tell it per row): what its card draws in red.
+    static func focusUses(_ item: PlannerItem) -> [PlannerUse] {
+        item.depth == .deep && item.parts.isEmpty ? item.distractionUses : []
+    }
+    /// «3 min 37 s»: the listed uses together.
+    static func focusTime(_ item: PlannerItem) -> String { seconds(focusUses(item).reduce(0) { $0 + $1.seconds }) }
+    /// «3 distracciones en foco · 3 min 37 s ›» (the chevron: a click opens the block's uses); nil without any.
+    static func focus(_ item: PlannerItem) -> String? {
+        let uses = focusUses(item)
+        guard !uses.isEmpty else { return nil }
+        return "\(uses.count) " + (uses.count == 1 ? "distracción" : "distracciones") + " en foco" + separator + focusTime(item) + " ›"
     }
     /// A block with tasks sums its rows, so the line and the rows always agree: «50 min de 2 h» (every row's real
     /// time, distraction included) and «12 min distraído» (every row's distracted minutes, drawn in red).
@@ -167,16 +188,14 @@ struct PlannerPlacement: Equatable {
     let frame: NSRect
     /// What really happened (session minus iPhone, a done routine): fills drawn under the boxes.
     let fills: [NSRect]
-    /// iPhone use: hatching drawn over the boxes.
-    let hatches: [NSRect]
-    /// Distraction in a deep block: highlighted over fills and hatching.
+    /// Distraction in a deep block: highlighted over the fills.
     var distractions: [NSRect] = []
     /// Cascaded and covered by a later lane: width of the strip left uncovered, where its label goes.
     var uncovered: CGFloat? = nil
     /// Less than 36 px: one row, the title cut with «…».
     var short: Bool { frame.height < 36 }
-    /// Everything this placement paints in the grid and its overlay: box, fills, hatches and the hover shadow.
-    var reach: NSRect { (fills + hatches + distractions).reduce(frame) { $0.union($1) }.insetBy(dx: -12, dy: -12) }
+    /// Everything this placement paints in the grid and its overlay: box, fills, distraction and the hover shadow.
+    var reach: NSRect { (fills + distractions).reduce(frame) { $0.union($1) }.insetBy(dx: -12, dy: -12) }
 }
 
 struct PlannerGeometry {
@@ -211,10 +230,16 @@ struct PlannerGeometry {
     func activityWidth(_ day: Int) -> CGFloat { stripDays.indices.contains(day) && stripDays[day] ? activityWidth : 0 }
     /// The strip's place in `day`: from the column's left padding, as wide as `activityWidth`.
     func activityX(_ day: Int) -> CGFloat { columnX(day) + 1 + 4 }
+    /// The strip's two lanes share its width: the Mac's first, then `laneGap` and the iPhone's `phoneLaneWidth`
+    /// (84 + 4 + 24 in the day view, 44 + 4 + 24 in 3 days), so the blocks keep their place.
+    static let phoneLaneWidth: CGFloat = 24, laneGap: CGFloat = 4
+    var macLaneWidth: CGFloat { max(0, activityWidth - Self.laneGap - Self.phoneLaneWidth) }
+    /// x of a lane in `day`.
+    func laneX(_ day: Int, iPhone: Bool) -> CGFloat { activityX(day) + (iPhone ? macLaneWidth + Self.laneGap : 0) }
 
     init(state: PlannerState, width: CGFloat) {
         calendar = state.calendar; self.width = width; now = state.now
-        showsActivity = state.mode != .week
+        showsActivity = state.mode != .week && state.showsUsageStrip
         let days = Self.days(mode: state.mode, anchor: state.anchor, calendar: state.calendar)
         self.days = days
         let today = state.calendar.startOfDay(for: state.now)
@@ -278,6 +303,11 @@ struct PlannerGeometry {
         guard point.x >= Self.gutter, !days.isEmpty else { return nil }
         let day = min(days.count - 1, max(0, Int((point.x - Self.gutter) / columnWidth)))
         return (day, snap(day: day, y: point.y))
+    }
+    /// The minute under `y` in `day`, unsnapped: what a click on the activity strip points at.
+    func instant(day: Int, y: CGFloat) -> Date {
+        let hours = Double(min(max(Self.topPadding, y), height - Self.bottomPadding) - Self.topPadding) / Double(Self.hourHeight) + Double(firstHour)
+        return date(day: day, minutes: Int((hours * 60).rounded(.down)))
     }
     func snap(day: Int, y: CGFloat, rule: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> Date {
         let step = Double(Self.snapMinutes)
@@ -352,7 +382,7 @@ struct PlannerGeometry {
                 case .block:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                     if let session = item.session {
-                        // Real work is the session minus the iPhone time, which is hatched instead.
+                        // Real work is the session minus the iPhone time, left unfilled (the strip's iPhone lane shows it).
                         var cursor = session.start
                         for phone in item.iPhone.sorted(by: { $0.start < $1.start }) where phone.end > cursor && phone.start < session.end {
                             if phone.start > cursor, let rect = fill(cursor, phone.start, day: day, x: x, width: width) { fills.append(rect) }
@@ -366,7 +396,6 @@ struct PlannerGeometry {
                 case .event:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                 }
-                var hatches = item.iPhone.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
                 var distractions = item.distraction.compactMap { fill($0.start, $0.end, day: day, x: x, width: width) }
                 if item.kind == .block, !item.parts.isEmpty {
                     // With tasks, the bands carry the real time and the distraction inside the box; only an overrun
@@ -379,10 +408,10 @@ struct PlannerGeometry {
                             return parts.filter { $0.height >= 1 }
                         }
                     }
-                    fills = outside(fills); hatches = outside(hatches); distractions = outside(distractions)
+                    fills = outside(fills); distractions = outside(distractions)
                 }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
-                    hatches: hatches, distractions: distractions))
+                    distractions: distractions))
             }
         }
         for index in result.indices where result[index].cascaded {
@@ -503,23 +532,33 @@ struct PlannerBands {
 }
 
 extension PlannerGeometry {
-    /// Each stretch of activity with its rect on the strip (none when the strip is not shown).
+    /// Each stretch of activity with its rect in its lane of the strip (none when the strip is not shown). A Mac stretch
+    /// is tall enough for its name (a 10-minute stretch is shorter than a line of text); an iPhone one keeps its real
+    /// height, and a glance shorter than `phoneMinimum` becomes a bead of that height centred on its moment.
     func activityRects(_ activity: [PlannerActivity]) -> [(activity: PlannerActivity, rect: NSRect)] {
         guard activityWidth > 0 else { return [] }
         return activity.flatMap { entry in
-            // Tall enough for its name: a 10-minute stretch is shorter than a line of text.
-            days.indices.filter { activityWidth($0) > 0 }.compactMap { day in fill(entry.start, entry.end, day: day, x: activityX(day), width: activityWidth).map { rect in
-                (entry, NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(rect.height, 18))) } }
+            let width = entry.iPhone ? Self.phoneLaneWidth : macLaneWidth
+            return days.indices.filter { activityWidth($0) > 0 }.compactMap { day in
+                fill(entry.start, entry.end, day: day, x: laneX(day, iPhone: entry.iPhone), width: width).map { rect in
+                    guard entry.iPhone else { return (entry, NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(rect.height, 18))) }
+                    guard rect.height < Self.phoneMinimum else { return (entry, rect) }
+                    let mid = (y(max(entry.start, days[day]), day: day) + y(min(entry.end, dayEnd(day)), day: day)) / 2
+                    return (entry, NSRect(x: rect.minX, y: mid - Self.phoneMinimum / 2, width: rect.width, height: Self.phoneMinimum)) } }
         }
     }
+    static let phoneMinimum: CGFloat = 10
 }
 
 extension PlannerText {
     /// The help tag of a stretch: «13:04 – 13:41 · 37 min» and then its apps, «T3 Code 28 min · WhatsApp 4 min (distracción)».
+    /// An iPhone stretch says so first and counts only the minutes used, not the short pauses it joins:
+    /// «iPhone · 17:40 – 17:52 · 12 min».
     static func activity(_ entry: PlannerActivity, _ calendar: Calendar) -> String {
-        let head = clock(entry.start, calendar) + " – " + clock(entry.end, calendar) + separator + duration(entry.minutes)
+        let head = (entry.iPhone ? "iPhone" + separator : "") + clock(entry.start, calendar) + " – " + clock(entry.end, calendar)
+            + separator + duration(entry.iPhone ? entry.usedMinutes : entry.minutes)
         let apps = entry.apps.map { app in
-            app.name + " " + duration(app.minutes) + (app.distraction ? " (distracción)" : "") + (app.iPhone ? " · iPhone" : "")
+            app.name + " " + duration(app.minutes) + (app.distraction ? " (distracción)" : "") + (app.iPhone && !entry.iPhone ? " · iPhone" : "")
         }
         return head + "\n" + apps.joined(separator: separator)
     }

@@ -34,6 +34,8 @@ struct OrganizerState: Codable, Equatable {
     var tasksDone: [String: Date] = [:]
     /// Block (event id) holding tasks → its local day, for the day log.
     var blockDays: [String: String] = [:]
+    /// The usage strip beside the blocks («Mostrar la franja de uso en la cuadrícula»); off by default.
+    var usageStrip = false
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -48,6 +50,7 @@ struct OrganizerState: Codable, Equatable {
         focusSwitches = (try? values.decodeIfPresent([String: [FocusSwitch]].self, forKey: .focusSwitches)) ?? [:]
         tasksDone = (try? values.decodeIfPresent([String: Date].self, forKey: .tasksDone)) ?? [:]
         blockDays = (try? values.decodeIfPresent([String: String].self, forKey: .blockDays)) ?? [:]
+        usageStrip = (try? values.decodeIfPresent(Bool.self, forKey: .usageStrip)) ?? false
     }
 }
 
@@ -330,6 +333,7 @@ struct OrganizerState: Codable, Equatable {
         let planned = OrganizerPlan.items(reading, now: now)
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)), calendar: calendar)
         planner.deadlines = deadlineMarks(range)
+        planner.showsUsageStrip = state.usageStrip
         // The planner draws it only in columns wide enough (the day view, 3 days in a wide window).
         if mode != .week { planner.activity = OrganizerPlan.activity(reading, range: range, calendar: calendar) }
         if mode == .week {
@@ -476,6 +480,10 @@ struct OrganizerState: Codable, Equatable {
         planner.onDropTask = { [weak self] id, start in self?.dropTask(id, at: start) }
         planner.onChangeBlock = { [weak self] id, start, end in self?.changeBlock(id, start: start, end: end) }
         planner.onAllowApp = { [weak self] id, name in self?.allowDistraction(itemID: id, name: name) }
+        planner.onShowUsageStrip = { [weak self] shown in
+            guard let self, self.state.usageStrip != shown else { return }
+            self.state.usageStrip = shown; self.saveState(); self.render()
+        }
         connectBlocks(); connectLog(); connectDoneTasks(); connectDayPlan()
         connectReconnect()
     }

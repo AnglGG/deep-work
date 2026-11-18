@@ -29,12 +29,14 @@ extension ShellHost {
             objective: active?.objective.isEmpty == false ? active!.objective : "Deep work",
             worked: ShellFormatting.worked(completion?.elapsedMs ?? snapshot.elapsedMs), mode: mode,
             today: "Hoy \(totals.0) min profundo · \(totals.1) min total")
+        presentation.deepMinutes = totals.0
         if let active {
             let worked = ShellFormatting.clock(snapshot.elapsedMs, stopwatch: true), minutes = Int(snapshot.elapsedMs / 60000)
             let planned = active.overtimeFromMs ?? (mode == "stopwatch" ? nil : active.targetMs)
             presentation.progress = planned.map { worked + " de " + ShellFormatting.clock($0, stopwatch: true) } ?? worked
             presentation.fraction = planned.map { $0 > 0 ? min(1, snapshot.elapsedMs / $0) : 1 }
             presentation.progressMinutes = planned.map { "\(minutes) / \(Int($0 / 60000)) min" } ?? "\(minutes) min"
+            presentation.planned = planned.map { ShellFormatting.worked($0) } ?? ""
             presentation.overtime = overtime != nil
             presentation.rest = restUntil.map { "quedan " + ShellFormatting.miniClock($0 - clock.now) }
         }

@@ -8,6 +8,10 @@ final class NotchButton: NSButton {
     /// The tabbed notch's compact form: a pill with the icon and the caption inline. A prominent pill («Pausar»,
     /// «Seguir») is the same muted pill a step stronger, never a white block on the black notch.
     var pill = false
+    /// Bloque's «Pausar»/«Reanudar»: the one white pill of the notch, black ink.
+    var filled = false
+    /// Caption size of a pill (13 in Bloque's 32 pt row).
+    var fontSize: CGFloat = 12 { didSet { if oldValue != fontSize { needsDisplay = true } } }
     /// «Descartar»: only for a block started by mistake, so a quiet text button (an ✕ and the word in the error colour,
     /// no fill) set apart from the answers, which read first; a faint error wash only while pressed.
     var destructive = false
@@ -24,7 +28,7 @@ final class NotchButton: NSButton {
     static let quietFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     var pillWidth: CGFloat {
         destructive ? ceil((caption as NSString).size(withAttributes: [.font: Self.quietFont]).width) + 10 + 5 + 2 * 8
-            : ceil((caption as NSString).size(withAttributes: [.font: Self.pillFont]).width) + 12 + 6 + 2 * 12
+            : ceil((caption as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: fontSize, weight: .semibold)]).width) + 12 + 6 + 2 * 12
     }
     override func draw(_ dirtyRect: NSRect) {
         if pill { drawPill(); return }
@@ -44,16 +48,20 @@ final class NotchButton: NSButton {
     private func drawPill() {
         if destructive { drawQuiet(); return }
         let shape = NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        // Disabled: no pill, only a grey label, in the same box (nothing moves).
         let (fill, fillAlpha, ink): (NSColor, CGFloat, NSColor) =
-            destructive ? (Theme.error, 0.16, Theme.error) : prominent ? (Theme.white, 0.22, Theme.white)
-            : accent != nil ? (Theme.ok, 0.2, Theme.ok) : (Theme.white, 0.12, Theme.white)
-        let alpha: CGFloat = isEnabled ? (isHighlighted ? 0.7 : 1) : 0.4
+            !isEnabled ? (Theme.white, 0, Theme.white.withAlphaComponent(0.49))
+            : filled ? (Theme.white, 0.92, .black) : prominent ? (Theme.white, 0.22, Theme.white) : (Theme.white, 0.12, Theme.white)
+        let alpha: CGFloat = isHighlighted ? 0.7 : 1
         fill.withAlphaComponent(fillAlpha * alpha).setFill(); shape.fill()
-        let icon = NSRect(x: 12, y: (bounds.height - 12) / 2, width: 12, height: 12)
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let textWidth = ceil((caption as NSString).size(withAttributes: [.font: font]).width)
+        let left = max(12, (bounds.width - 12 - 6 - textWidth) / 2)
+        let icon = NSRect(x: left, y: (bounds.height - 12) / 2, width: 12, height: 12)
         image?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [ink])))?
             .draw(in: icon, from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
-        (caption as NSString).draw(at: NSPoint(x: icon.maxX + 6, y: (bounds.height - 15) / 2), withAttributes: [
-            .font: Self.pillFont, .foregroundColor: ink.withAlphaComponent(alpha)])
+        (caption as NSString).draw(at: NSPoint(x: icon.maxX + 6, y: (bounds.height - (font.ascender - font.descender)) / 2), withAttributes: [
+            .font: font, .foregroundColor: ink.withAlphaComponent(ink.alphaComponent * alpha)])
         if window?.firstResponder === self {
             ink.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: bounds.height / 2 - 1, yRadius: bounds.height / 2 - 1)
             ring.lineWidth = 1.5; ring.stroke()

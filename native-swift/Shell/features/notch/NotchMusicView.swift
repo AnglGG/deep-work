@@ -11,22 +11,20 @@ final class NotchMusicView: NSView {
     var timerRunning: Bool { timer != nil }
     private var buttons: [ShellMediaCommand: NSButton] = [:]
     private var handlers: [NotchHandler] = []
-    /// Compact, so the tab is about as tall as Bloque and Tareas: a 72 pt artwork beside three lines.
-    static let artSide: CGFloat = 72, playSide: CGFloat = 40
-    var progressRect: NSRect { NSRect(x: 0, y: 82, width: bounds.width, height: 22) }
-    /// The controls' row: under the progress when the track has a length, else right under the header.
-    static func controlsTop(_ nowPlaying: ShellNowPlaying?) -> CGFloat { (nowPlaying?.duration ?? 0) > 0 ? 108 : 80 }
-    /// Header (artwork 72), progress and the 40 pt play button; «Nada sonando» is two lines.
-    static func height(_ nowPlaying: ShellNowPlaying?) -> CGFloat { nowPlaying == nil ? 42 : controlsTop(nowPlaying) + playSide }
+    /// One row: a 40 pt artwork, title and «artist · app», the three controls on the right; the progress under it.
+    static let artSide: CGFloat = 40, playSide: CGFloat = 40, controlSide: CGFloat = 28
+    var progressRect: NSRect { NSRect(x: 0, y: 52, width: bounds.width, height: 14) }
+    /// Header and, when the track has a length, the progress row; «Nada sonando» is two lines.
+    static func height(_ nowPlaying: ShellNowPlaying?) -> CGFloat { nowPlaying == nil ? 42 : (nowPlaying?.duration ?? 0) > 0 ? 66 : artSide }
     override var isFlipped: Bool { true }
     init(events: ShellNotchEvents) {
         self.events = events
         super.init(frame: NSRect(origin: .zero, size: ShellNotchView.contentSize))
         wantsLayer = true
-        for (command, symbol, label) in [(ShellMediaCommand.previous, "backward.fill", "Anterior"), (.toggle, "play.fill", "Reproducir"), (.next, "forward.fill", "Siguiente")] {
+        for (command, symbol, label) in [(ShellMediaCommand.previous, "backward.end.fill", "Anterior"), (.toggle, "play.fill", "Reproducir"), (.next, "forward.end.fill", "Siguiente")] {
             let button = command == .toggle ? NotchPlayButton() : NSButton()
             button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: command == .toggle ? 16 : 17, weight: .semibold))
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: command == .toggle ? 16 : 14, weight: .semibold))
             button.isBordered = false; button.imagePosition = .imageOnly; button.contentTintColor = .white
             button.setAccessibilityLabel(label); button.toolTip = label
             let handler = NotchHandler { [weak self] in self?.events.media(command) }
@@ -39,11 +37,11 @@ final class NotchMusicView: NSView {
     deinit { timer?.invalidate() }
     override func layout() {
         super.layout()
-        let center = bounds.midX, y = Self.controlsTop(nowPlaying)
-        let half = Self.playSide / 2
-        buttons[.toggle]?.frame = NSRect(x: center - half, y: y, width: Self.playSide, height: Self.playSide)
-        buttons[.previous]?.frame = NSRect(x: center - half - 20 - 34, y: y + 3, width: 34, height: 34)
-        buttons[.next]?.frame = NSRect(x: center + half + 20, y: y + 3, width: 34, height: 34)
+        let side = Self.controlSide, mid = Self.artSide / 2
+        let next = NSRect(x: bounds.width - side, y: mid - side / 2, width: side, height: side)
+        let play = NSRect(x: next.minX - 8 - Self.playSide, y: 0, width: Self.playSide, height: Self.playSide)
+        buttons[.next]?.frame = next; buttons[.toggle]?.frame = play
+        buttons[.previous]?.frame = NSRect(x: play.minX - 8 - side, y: mid - side / 2, width: side, height: side)
     }
     private func changed() {
         let playing = nowPlaying?.playing ?? false
@@ -72,47 +70,40 @@ final class NotchMusicView: NSView {
                 size: 12, alpha: 0.5, alignment: .center)
             return
         }
-        if dirtyRect.intersects(NSRect(x: 0, y: 0, width: bounds.width, height: 80)) { drawHeader(now) }
+        if dirtyRect.intersects(NSRect(x: 0, y: 0, width: bounds.width, height: Self.artSide)) { drawHeader(now) }
         if dirtyRect.intersects(progressRect) { drawProgress(now) }
     }
     private func drawHeader(_ now: ShellNowPlaying) {
         let side = Self.artSide, art = NSRect(x: 0, y: 0, width: side, height: side)
-        let clip = NSBezierPath(roundedRect: art, xRadius: 11, yRadius: 11)
+        let clip = NSBezierPath(roundedRect: art, xRadius: 8, yRadius: 8)
         if let artwork = now.artwork {
             NSGraphicsContext.saveGraphicsState(); clip.addClip()
             artwork.draw(in: art, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
             NSGraphicsContext.restoreGraphicsState()
         } else {
-            NSColor.white.withAlphaComponent(0.08).setFill(); clip.fill()
+            NSColor.white.withAlphaComponent(0.1).setFill(); clip.fill()
             NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)?
-                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 24, weight: .regular).applying(.init(paletteColors: [NSColor.white.withAlphaComponent(0.5)])))?
-                .draw(in: art.insetBy(dx: 24, dy: 22), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .regular).applying(.init(paletteColors: [NSColor.white.withAlphaComponent(0.6)])))?
+                .draw(in: art.insetBy(dx: 13, dy: 12), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
-        let x = side + 14, width = bounds.width - x
-        NotchText.draw(now.title, in: NSRect(x: x, y: 6, width: width, height: 21), size: 16, weight: .bold)
-        NotchText.draw(now.artist, in: NSRect(x: x, y: 29, width: width, height: 18), size: 13, weight: .regular, alpha: 0.62)
-        if !now.app.isEmpty {
-            NSColor.white.withAlphaComponent(0.62).setFill()
-            NSBezierPath(ovalIn: NSRect(x: x, y: 55, width: 7, height: 7)).fill()
-            NotchText.draw(now.app, in: NSRect(x: x + 13, y: 50, width: width - 13, height: 16), size: 12, weight: .regular, alpha: 0.62)
-        }
+        let x = side + 12, room = (buttons[.previous]?.frame.minX ?? bounds.width) - 12 - x
+        NotchText.draw(now.title, in: NSRect(x: x, y: 1, width: room, height: 20), size: 15, weight: .semibold)
+        let detail = [now.artist, now.app].filter { !$0.isEmpty }.joined(separator: " · ")
+        NotchText.draw(detail, in: NSRect(x: x, y: 22, width: room, height: 16), size: 12, weight: .regular, alpha: 0.6)
     }
     private func drawProgress(_ now: ShellNowPlaying) {
         guard let duration = now.duration, duration > 0 else { return }
         let elapsed = now.elapsed(at: Date()), row = progressRect
-        NotchText.draw(Self.time(elapsed), in: NSRect(x: 0, y: row.minY + 3, width: 44, height: 16), size: 12, alpha: 0.62, monospaced: true)
-        NotchText.draw("-" + Self.time(duration - elapsed), in: NSRect(x: row.maxX - 50, y: row.minY + 3, width: 50, height: 16),
-            size: 12, alpha: 0.62, alignment: .right, monospaced: true)
-        let left = row.minX + 52, right = row.maxX - 58, mid = row.midY
-        let split = left + (right - left) * CGFloat(min(1, elapsed / duration))
-        // Played part: a gentle wave (as ILoveNotch); the rest: a flat, dimmer line.
-        let wave = NSBezierPath(); wave.move(to: NSPoint(x: left, y: mid))
-        var x = left
-        while x < split { x = min(split, x + 2); wave.line(to: NSPoint(x: x, y: mid + sin((x - left) / 5) * 2.2)) }
-        wave.lineWidth = 3; wave.lineCapStyle = .round; NSColor.white.setStroke(); wave.stroke()
-        let rest = NSBezierPath(); rest.move(to: NSPoint(x: split + 4, y: mid)); rest.line(to: NSPoint(x: right, y: mid))
-        rest.lineWidth = 3; rest.lineCapStyle = .round; NSColor.white.withAlphaComponent(0.25).setStroke()
-        if split + 4 < right { rest.stroke() }
+        NotchText.draw(Self.time(elapsed), in: NSRect(x: 0, y: row.minY, width: 32, height: 14), size: 11, weight: .regular, alpha: 0.6, monospaced: true)
+        NotchText.draw("−" + Self.time(duration - elapsed), in: NSRect(x: row.maxX - 40, y: row.minY, width: 40, height: 14),
+            size: 11, weight: .regular, alpha: 0.6, alignment: .right, monospaced: true)
+        let track = NSRect(x: row.minX + 44, y: row.midY - 1.5, width: row.width - 44 - 52, height: 3)
+        NSColor.white.withAlphaComponent(0.38).setFill(); NSBezierPath(roundedRect: track, xRadius: 1.5, yRadius: 1.5).fill()
+        let played = track.width * CGFloat(min(1, elapsed / duration))
+        if played > 0 {
+            NSColor.white.setFill()
+            NSBezierPath(roundedRect: NSRect(x: track.minX, y: track.minY, width: max(3, played), height: track.height), xRadius: 1.5, yRadius: 1.5).fill()
+        }
     }
     static func time(_ seconds: Double) -> String {
         let total = max(0, Int(seconds.rounded(.down)))
@@ -120,13 +111,13 @@ final class NotchMusicView: NSView {
     }
 }
 
-/// The round play button of the music tab: the same muted fill as Bloque's «Pausar», never a white disc.
+/// The round play button of the music tab: white with black ink, as Bloque's «Pausar».
 final class NotchPlayButton: NSButton {
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        Theme.white.withAlphaComponent(isHighlighted ? 0.32 : 0.22).setFill(); NSBezierPath(ovalIn: bounds).fill()
+        Theme.white.withAlphaComponent(isHighlighted ? 0.7 : 0.92).setFill(); NSBezierPath(ovalIn: bounds).fill()
         let symbol = image?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [Theme.white])))
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.black])))
         guard let symbol else { return }
         let size = symbol.size, rect = NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
         symbol.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)

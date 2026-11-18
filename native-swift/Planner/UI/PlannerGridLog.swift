@@ -3,15 +3,19 @@ import AppKit
 /// Noting past time from the planner: a stretch of the activity strip or a free slot becomes work done (a registered
 /// session) or time lost on an app (a coloured event). The grid only asks; the caller writes (`onLog`).
 extension PlannerGrid {
-    /// The activity stretch under `point`, if the strip is shown there.
+    /// The activity stretch under `point`, in the lane the point is in, if the strip is shown there.
     func activity(at point: NSPoint) -> PlannerActivity? {
         geometry.activityRects(state.activity).last { $0.rect.contains(point) }?.activity
     }
-    /// What a free slot notes: the activity stretch at `time` when there is one, else the half hour from the slot; never
-    /// past now. Nil for the future.
+    /// The Mac's stretch at `time`: work is noted from the Mac's lane only.
+    func macActivity(at time: Date) -> PlannerActivity? {
+        state.activity.first { !$0.iPhone && $0.start <= time && time < $0.end }
+    }
+    /// What a free slot notes: the Mac's activity stretch at `time` when there is one, else the half hour from the slot;
+    /// never past now. Nil for the future.
     func logRange(at time: Date) -> DateInterval? {
         let now = state.now
-        if let entry = state.activity.first(where: { $0.start <= time && time < $0.end }), entry.start < now {
+        if let entry = macActivity(at: time), entry.start < now {
             return DateInterval(start: entry.start, end: min(entry.end, now))
         }
         let step = TimeInterval(PlannerGeometry.snapMinutes * 60)
@@ -26,7 +30,9 @@ extension PlannerGrid {
         let sessions = state.items.compactMap { item -> DateInterval? in
             item.kind == .session ? DateInterval(start: item.start, end: max(item.start, item.end)) : item.session
         }
-        let taken = (sessions + entry.distraction + entry.apps.filter(\.distraction).flatMap(\.spans)).sorted { $0.start < $1.start }
+        // The iPhone's distraction is not work either: saving leaves it out, so the gaps do too.
+        let phone = state.activity.filter { $0.iPhone && $0.start < end && $0.end > entry.start }.flatMap(\.distraction)
+        let taken = (sessions + entry.distraction + entry.apps.filter(\.distraction).flatMap(\.spans) + phone).sorted { $0.start < $1.start }
         var gaps: [DateInterval] = [], cursor = entry.start
         for span in taken where span.end > cursor && span.start < end {
             if span.start > cursor { gaps.append(DateInterval(start: cursor, end: span.start)) }
@@ -44,22 +50,22 @@ extension PlannerGrid {
     }
     /// What «Apuntar trabajo aquí…» drafts: the grey gap of the stretch at `time`, or the slot's half hour without one.
     func workRange(at time: Date) -> DateInterval? {
-        guard let entry = state.activity.first(where: { $0.start <= time && time < $0.end }), entry.start < state.now else {
+        guard let entry = macActivity(at: time), entry.start < state.now else {
             return logRange(at: time)
         }
         return Self.gap(workGaps(entry), near: time)
     }
-    /// The distraction app used around `time`, to prefill «Apuntar pérdida de tiempo…».
+    /// The distraction app used around `time` on either device, to prefill «Apuntar pérdida de tiempo…».
     func lostApp(at time: Date) -> String? {
-        let lost = state.activity.first { $0.start <= time && time < $0.end }?.apps.filter(\.distraction) ?? []
+        let lost = state.activity.filter { $0.start <= time && time < $0.end }.flatMap { $0.apps.filter(\.distraction) }
         return (lost.first { $0.spans.contains { $0.start <= time && time < $0.end } } ?? lost.first)?.name
     }
     /// The run of `spans` around `time`: pieces joined when less than 5 min apart, the run holding `time` or else the
     /// nearest one. Nil without spans.
-    static func lostRun(_ spans: [DateInterval], near time: Date) -> DateInterval? {
+    static func lostRun(_ spans: [DateInterval], near time: Date, join: TimeInterval = 300) -> DateInterval? {
         var runs: [DateInterval] = []
         for span in spans.sorted(by: { $0.start < $1.start }) {
-            if let last = runs.last, span.start.timeIntervalSince(last.end) < 300 {
+            if let last = runs.last, span.start.timeIntervalSince(last.end) < join {
                 runs[runs.count - 1] = DateInterval(start: last.start, end: max(last.end, span.end))
             } else { runs.append(span) }
         }
@@ -68,16 +74,23 @@ extension PlannerGrid {
         }
         return runs.min { distance($0) < distance($1) }
     }
-    /// «Apuntar trabajo…» over the grey gap at the click (and over every gap when there are several), and «Pérdida de
-    /// tiempo · App (hh:mm – hh:mm)» for each distraction app (its own run around the click) or, without distraction,
-    /// for its main app over the whole stretch.
+    /// A Mac stretch: «Apuntar trabajo…» over the grey gap at the click (and over every gap when there are several).
+    /// Both lanes: «Pérdida de tiempo · App (hh:mm – hh:mm)» for each distraction app (its own run around the click) or,
+    /// without distraction, for its main app over the whole stretch. An iPhone stretch first says what it was
+    /// («iPhone · 17:40 – 17:52 · 12 min» and its apps) and never offers work: the draft it opens is confirmed by Ángel.
     func activityMenu(_ entry: PlannerActivity, at time: Date) -> NSMenu {
         let menu = NSMenu(); menu.autoenablesItems = false
         let end = min(entry.end, state.now), calendar = state.calendar
         func hours(_ range: DateInterval) -> String { PlannerText.clock(range.start, calendar) + " – " + PlannerText.clock(range.end, calendar) }
         guard end > entry.start else { return menu }
         let whole = DateInterval(start: entry.start, end: end)
-        let gaps = workGaps(entry)
+        if entry.iPhone {
+            for line in PlannerText.activity(entry, calendar).split(separator: "\n") {
+                let item = NSMenuItem(title: String(line), action: nil, keyEquivalent: ""); item.isEnabled = false; menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+        let gaps = entry.iPhone ? [] : workGaps(entry)
         if let gap = Self.gap(gaps, near: time) {
             menu.addItem(PlannerMenuItem("Apuntar trabajo… (" + hours(gap) + ")", key: "", modifiers: []) { [weak self] in
                 self?.beginDraft(gap.start, gap.end, log: .work)
@@ -92,10 +105,12 @@ extension PlannerGrid {
         }
         let lost = entry.apps.filter(\.distraction)
         for app in lost.isEmpty ? Array(entry.apps.prefix(1)) : lost {
-            // Each app its own hours; an app given without them falls back on the stretch's distraction.
-            let run = lost.isEmpty ? nil : Self.lostRun(app.spans.isEmpty ? entry.distraction : app.spans, near: time)
-                .map { DateInterval(start: max($0.start, entry.start), end: min($0.end, end)) }
-            let range = run.flatMap { $0.duration > 0 ? $0 : nil } ?? whole
+            // Each app its own hours; an app given without them falls back on the stretch's distraction. On the iPhone
+            // only its own use nearest the click, never the pauses joined for drawing.
+            let run = entry.iPhone ? Self.lostRun(app.spans, near: time, join: 0)
+                : lost.isEmpty ? nil : Self.lostRun(app.spans.isEmpty ? entry.distraction : app.spans, near: time)
+            let clipped = run.map { DateInterval(start: max($0.start, entry.start), end: min($0.end, end)) }
+            let range = clipped.flatMap { $0.duration > 0 ? $0 : nil } ?? whole
             menu.addItem(PlannerMenuItem("Pérdida de tiempo · " + app.name + " (" + hours(range) + ")", key: "", modifiers: []) { [weak self] in
                 self?.onLog(range.start, range.end, app.name, .waste)
             })

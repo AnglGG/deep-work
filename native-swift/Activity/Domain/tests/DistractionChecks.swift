@@ -17,6 +17,9 @@ func distractionChecks(_ checks:Checks)throws{
         minutes(named("TikTok",report)!.seconds)==17 && minutes(named("Instagram",report)!.seconds)==10 && named("Xcode",report).map{minutes($0.seconds)}==35)
     try checks.check("A Catalyst copy on the Mac is the same distraction app",named("TikTok",report)!.distraction && report.apps.filter{$0.name=="TikTok"}.count==1)
     try checks.check("Distraction spans are merged and sorted for painting",report.spans==[span(5,20),span(45,55),span(60,62)])
+    try checks.check("Each distraction use keeps its app, device and own hours, by start",
+        report.uses.map(\.name)==["TikTok","Instagram","TikTok"] && report.uses.map(\.iPhone)==[true,true,false]
+        && report.uses.map{DateInterval(start:$0.start,end:$0.end)}==[span(5,20),span(45,55),span(60,62)] && allowedUses(worked,intervals,tiktok))
 
     let allowed=DistractionReport(spans:worked,intervals:intervals,allowed:[tiktok])
     try checks.check("An app allowed for the block is named but not a distraction",minutes(allowed.distracted)==10 && named("TikTok",allowed)?.distraction==false
@@ -56,4 +59,9 @@ func distractionChecks(_ checks:Checks)throws{
         && (try? DistractionList.parse("").get())?.apps.isEmpty==true)
     try checks.check("A custom app comes back as its bundle ID and parses again",(try? parsed.get())?.text=="TikTok, Instagram, com.ejemplo.Juego"
         && (try? DistractionList.parse((try? parsed.get())?.text ?? "").get())==(try? parsed.get()))
+}
+
+/// An app allowed for the block leaves no use behind.
+func allowedUses(_ worked:[DateInterval],_ intervals:[UsageInterval],_ allowed:String)->Bool{
+    DistractionReport(spans:worked,intervals:intervals,allowed:[allowed]).uses.map(\.name)==["Instagram"]
 }

@@ -95,9 +95,8 @@ public final class ShellNotchView: NSView {
             // Left wing: the notice. Right wing: its fold button (see layoutControls).
             drawText(state.notice ?? "", rect: NSRect(x: 14, y: (bounds.height - 16) / 2, width: ShellNotchState.nudgeWing - 18, height: 18), size: 12)
         } else if !state.isOpen && p.phase != "finished" && p.phase != "ready" {
-            // Left wing: the artwork of what plays, or the task. Right wing: «10 / 60 min», or the break's countdown.
+            // Left wing: the artwork of what plays, or the task. Right wing: the clock and its ring, or the break's countdown.
             let wing = ShellNotchState.sessionWing, y = (bounds.height - 16) / 2
-            let right = (p.phase == "paused" && p.rest == nil ? "Ⅱ " : "") + (p.rest ?? (p.progressMinutes.isEmpty ? p.clock : p.progressMinutes))
             if flashing {
                 let check = NSRect(x: 14, y: (bounds.height - 14) / 2, width: 14, height: 14)
                 NSColor(srgbRed: 0.31, green: 0.82, blue: 0.55, alpha: 1).setFill(); NSBezierPath(ovalIn: check).fill()
@@ -109,9 +108,25 @@ public final class ShellNotchView: NSView {
                 artwork.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
                 NSGraphicsContext.restoreGraphicsState()
             } else {
-                drawText(p.objective, rect: NSRect(x: 14, y: y, width: wing - 20, height: 18), size: 12)
+                // The task being worked on when there is one (the same title as Bloque's).
+                NotchText.draw(blockTitleText, in: NSRect(x: 14, y: y, width: wing - 22, height: 18), size: 12, weight: .semibold,
+                               alpha: p.phase == "paused" ? 0.75 : 1, color: Theme.white)
             }
-            drawText(right, rect: NSRect(x: bounds.width - wing + 6, y: y, width: wing - 20, height: 18), size: 12, secondary: p.rest != nil, right: true, monospaced: true)
+            if let rest = p.rest {
+                drawText(rest, rect: NSRect(x: bounds.width - wing + 6, y: y, width: wing - 20, height: 18), size: 12, secondary: true, right: true, monospaced: true)
+            } else {
+                // The clock left over and, in the same 12 pt box, the ring of time worked (a pause mark when paused).
+                let mark = NSRect(x: bounds.width - 14 - 12, y: (bounds.height - 12) / 2, width: 12, height: 12)
+                if p.phase == "paused" {
+                    Theme.warnText.setFill()
+                    NSBezierPath(roundedRect: NSRect(x: mark.minX + 2, y: mark.minY + 1, width: 2.8, height: 10), xRadius: 0.8, yRadius: 0.8).fill()
+                    NSBezierPath(roundedRect: NSRect(x: mark.minX + 7, y: mark.minY + 1, width: 2.8, height: 10), xRadius: 0.8, yRadius: 0.8).fill()
+                } else {
+                    Self.drawRing(in: mark, fraction: CGFloat(p.fraction ?? 0))
+                }
+                NotchText.draw(p.clock, in: NSRect(x: bounds.width - wing + 6, y: (bounds.height - 17) / 2, width: mark.minX - 8 - (bounds.width - wing + 6), height: 17),
+                               size: 13, weight: .semibold, alpha: p.phase == "paused" ? 0.8 : 1, alignment: .right, monospaced: true, color: Theme.white)
+            }
         } else if !state.isOpen {
             guard p.phase == "finished" else { return }
             let width = state.clockWidth
@@ -120,7 +135,10 @@ public final class ShellNotchView: NSView {
             drawText(p.worked, rect: NSRect(x: x, y: (bounds.height - 16) / 2, width: width, height: 18), size: 13, centered: true, monospaced: true)
         } else {
             if state.tabsEnabled { drawTabSelection() }
-            if state.tabsEnabled { if state.shownTab == .block { drawBlock() }; return }
+            if state.tabsEnabled {
+                if state.shownTab == .block && state.sessionActive { drawBlock() } else if state.sessionActive { drawSessionSummary() }
+                return
+            }
             let top = blockTop
             drawText(p.clock, rect: NSRect(x: 22, y: top + 28, width: 78, height: 23), size: 17, centered: true, monospaced: true)
             drawText(p.phase == "paused" ? "en pausa" : p.mode == "stopwatch" ? "llevas" : "quedan",

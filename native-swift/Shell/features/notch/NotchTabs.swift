@@ -2,8 +2,8 @@ import AppKit
 
 extension ShellNotchView {
     static let tabSymbols: [ShellNotchTab: (String, String)] = [
-        .block: ("timer", "Bloque"), .music: ("play.circle", "Música"),
-        .tasks: ("checklist", "Tareas"), .rhythm: ("gauge.with.dots.needle.33percent", "Ritmo")]
+        .block: ("timer", "Bloque"), .music: ("music.note", "Música"),
+        .tasks: ("checklist", "Tareas"), .rhythm: ("chart.bar.fill", "Ritmo")]
     /// The largest content a tab can have; each view is created at this size and then fitted.
     static var contentSize: NSSize { NSSize(width: ShellNotchState.tabsWidth - 2 * ShellNotchState.margin, height: ShellNotchState.maxContentHeight) }
     /// Content width of the open notch: its target width less the margins (from the state, not the animating
@@ -68,7 +68,9 @@ extension ShellNotchView {
             view.isHidden = !(open && shown == tab)
         }
         musicView?.active = open && shown == .music
-        rhythmView?.focus = state.presentation.today
+        tasksView?.activeID = state.sessionActive ? feed.activeTaskID : nil
+        rhythmView?.focus = state.presentation.deepMinutes.map { NotchRhythmView.minutesText($0) }
+            ?? (state.presentation.today.hasPrefix("Hoy ") ? String(state.presentation.today.dropFirst(4)) : state.presentation.today)
     }
     func makeTabButton(_ tab: ShellNotchTab) -> NSButton {
         let (symbol, label) = Self.tabSymbols[tab]!

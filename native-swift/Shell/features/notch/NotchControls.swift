@@ -39,15 +39,15 @@ extension ShellNotchView {
                 buttons[key]?.frame = NSRect(x: rowLeft + CGFloat(index * 74), y: blockTop + 81, width: 72, height: 50)
                 buttons[key]?.isHidden = !open
             }
-            buttons["discard"]?.isHidden = true
+            buttons["more"]?.isHidden = true
         }
         // A break starts from a running session; while on it, «Seguir» ends it.
         buttons["rest"]?.isEnabled = state.presentation.phase == "running"
         buttons["rest"]?.setAccessibilityLabel("Descanso de \(ShellHost.restMinutes) minutos")
         buttons["rest"]?.toolTip = "Pausa \(ShellHost.restMinutes) min con cuenta atrás"
         buttons["toggle"]?.image = NSImage(systemSymbolName: state.presentation.phase == "running" ? "pause.fill" : "play.fill", accessibilityDescription: "Pausar o continuar")
-        buttons["toggle"]?.setAccessibilityLabel(state.presentation.phase == "running" ? "Pausar" : "Continuar")
-        (buttons["toggle"] as? NotchButton)?.caption = state.presentation.phase == "running" ? "Pausar" : "Seguir"
+        buttons["toggle"]?.setAccessibilityLabel(state.presentation.phase == "running" ? "Pausar" : state.tabsEnabled ? "Reanudar" : "Continuar")
+        if !state.tabsEnabled { (buttons["toggle"] as? NotchButton)?.caption = state.presentation.phase == "running" ? "Pausar" : "Seguir" }
         let undoes = state.noticeFold == Self.undoFold
         if let snooze = buttons["snooze"] {
             snooze.frame = NSRect(x: bounds.width - ShellNotchState.nudgeWing + 8, y: (state.notchHeight - 22) / 2, width: ShellNotchState.nudgeWing - 22, height: 22)

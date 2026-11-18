@@ -9,6 +9,10 @@ public struct ShellPresentation: Equatable {
     public let today: String
     /// Worked of planned («10:42 de 60:00», or «10:42» in stopwatch mode) and its folded form («10 / 60 min»).
     public var progress = "", progressMinutes = ""
+    /// The planned length («60 min»); empty in stopwatch mode.
+    public var planned = ""
+    /// Deep-work minutes today (Ritmo's «Foco hoy»); nil when not counted.
+    public var deepMinutes: Int?
     /// Worked over planned (0…1); nil in stopwatch mode, where nothing is planned.
     public var fraction: Double?
     /// While on a break: «quedan 3:12», then «fin del descanso» until the session continues.

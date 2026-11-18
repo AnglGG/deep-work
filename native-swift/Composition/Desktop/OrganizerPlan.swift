@@ -176,7 +176,7 @@ enum OrganizerPlan {
             if session.manual {
                 // Registered afterwards: the hours Ángel declared, whole. Phone use and distraction are not guessed into it.
                 item.iPhone = []; item.iPhoneMinutes = 0; item.realMinutes = Int(session.elapsed / 60)
-                item.distraction = []; item.distractionSummary = nil
+                item.distraction = []; item.distractionSummary = nil; item.distractionUses = []
             }
             items.append(item)
         }
@@ -199,6 +199,9 @@ enum OrganizerPlan {
         }
         item.distraction = report.spans
         item.distractionSummary = report.summary
+        // Under half a minute a use is noise: it still counts in the minutes, but is not listed or counted.
+        item.distractionUses = report.uses.filter { $0.end.timeIntervalSince($0.start) >= 30 }
+            .map { PlannerUse(name: $0.name, start: $0.start, end: $0.end, iPhone: $0.iPhone) }
     }
 
     /// Usage sorted once per reading, so each block takes only the uses that reach it.
@@ -254,27 +257,38 @@ enum OrganizerPlan {
         }
     }
 
-    /// The activity strip: stretches of real use (Mac and iPhone), each with its apps by minutes used.
-    /// Grouped day by day, so a stretch past midnight counts in each day only its own minutes.
+    /// The activity strip: stretches of real use, each with its apps by minutes used, in two lanes. Each lane is built
+    /// from its own device's intervals, so the Mac keeps the time the iPhone overlapped (`UsageAttribution` still
+    /// decides what counts as work). The Mac joins switches into readable stretches; the iPhone is drawn to scale,
+    /// joining only pauses up to `ActivityTimeline.joinGap`. Grouped day by day, so a stretch past midnight counts in
+    /// each day only its own minutes.
     static func activity(_ reading: OrganizerReading, range: DateInterval, calendar: Calendar) -> [PlannerActivity] {
         var days: [DateInterval] = [], start = range.start
         while start < range.end {
             let end = min(range.end, calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start)) ?? range.end)
             days.append(DateInterval(start: start, end: end)); start = end
         }
+        let mac = reading.usage.filter { $0.device == .mac }, phone = reading.usage.filter { $0.device == .iphone }
         return days.flatMap { day -> [PlannerActivity] in
-            let segments = ActivityTimeline.segments(reading.usage, in: day, distractions: reading.distractions)
-            return ActivityTimeline.blocks(segments).map { block in
-            // A distraction app keeps its own hours in the stretch, so «Pérdida de tiempo · App» notes only its time.
-            let apps = block.apps.map { app in PlannerApp(name: app.name, minutes: Int((app.seconds / 60).rounded()),
-                iPhone: app.device == .iphone, distraction: app.category == .distraction,
-                spans: app.category != .distraction ? [] : segments.filter { $0.name == app.name && $0.device == app.device
-                    && $0.start < block.end && $0.end > block.start }.map { DateInterval(start: max($0.start, block.start), end: min($0.end, block.end)) }) }
-            // Apps used under half a minute are left out of the list (the most used one always stays).
-            return PlannerActivity(start: block.start, end: block.end, apps: apps.enumerated().filter { $0.offset == 0 || $0.element.minutes > 0 }.map(\.element),
-                                   distraction: block.distraction)
-            }
+            let macSegments = ActivityTimeline.segments(mac, in: day, distractions: reading.distractions)
+            // The pause is joined only when drawing (`blocks`), so the apps' minutes leave it out.
+            let phoneSegments = ActivityTimeline.segments(phone, in: day, distractions: reading.distractions, joinGap: 0)
+            return ActivityTimeline.blocks(macSegments).map { lane($0, segments: macSegments, iPhone: false) }
+                + ActivityTimeline.blocks(phoneSegments, gap: ActivityTimeline.joinGap, minimum: 0).map { lane($0, segments: phoneSegments, iPhone: true) }
         }
+    }
+
+    private static func lane(_ block: ActivityBlock, segments: [ActivitySegment], iPhone: Bool) -> PlannerActivity {
+        // A distraction app keeps its own hours in the stretch, so «Pérdida de tiempo · App» notes only its time; on the
+        // iPhone every app does, so its lane never notes the pauses it joins for drawing.
+        let apps = block.apps.map { app in PlannerApp(name: app.name, minutes: Int((app.seconds / 60).rounded()),
+            iPhone: app.device == .iphone, distraction: app.category == .distraction,
+            spans: app.category != .distraction && !iPhone ? [] : segments.filter { $0.name == app.name && $0.device == app.device
+                && $0.start < block.end && $0.end > block.start }.map { DateInterval(start: max($0.start, block.start), end: min($0.end, block.end)) }) }
+        // Apps used under half a minute are left out of the list (the most used one always stays).
+        return PlannerActivity(start: block.start, end: block.end, apps: apps.enumerated().filter { $0.offset == 0 || $0.element.minutes > 0 }.map(\.element),
+                               distraction: block.distraction, iPhone: iPhone,
+                               usedMinutes: Int((block.apps.reduce(0) { $0 + $1.seconds } / 60).rounded()))
     }
 
     /// «Semana · Repaso» figures of one period, from blocks, the session ledger, routines and usage totals.

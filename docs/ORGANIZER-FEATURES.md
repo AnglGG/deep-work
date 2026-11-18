@@ -127,8 +127,8 @@ vídeo a TikTok); una app se puede permitir en un bloque concreto; lista razonab
   el foco, unos 45 s. «Permitir aquí» deja de contar esa app en ese bloque; tocar el aviso lo
   descarta y solo cuenta lo nuevo. Las pausas no cuentan.
 - Al terminar: «25 de 60 min en TikTok/Instagram» (o «Sin distracciones · 60 min») en el notch.
-- Calendario: cada bloque lista sus apps (la distracción primero y en color de aviso, con rayado
-  cálido y barra a la izquierda); la tarjeta tiene «Lo hecho» con «Permitir aquí» por app.
+- Calendario: cada bloque lista sus apps (la distracción primero y en color de aviso, con barra
+  a la izquierda); la tarjeta tiene «Lo hecho» con «Permitir aquí» por app.
 - Ajustes › Distracciones: nombres de la lista estándar (TikTok, Instagram, YouTube, X, Facebook,
   Threads, Reddit, Snapchat, Pinterest, Twitch, Netflix) o bundle IDs. Se guarda en
   `organizer-state.json` (`distractions`, `distractionAllowed`), nunca en state.json.
