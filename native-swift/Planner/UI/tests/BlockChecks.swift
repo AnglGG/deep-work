@@ -53,6 +53,10 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     editor.allDay.performClick(nil)
     try checks.check("Todo el día hides the times and spans the day",editor.draft.allDay && editor.start.isHidden && editor.draft.end.timeIntervalSince(editor.draft.start)==86400)
     editor.allDay.performClick(nil)
+    try checks.check("A block is deep work unless unchecked; «Deep work» off makes it a normal block, beside Repetición",
+        editor.draft.deep && { editor.deepWork.performClick(nil); return !editor.draft.deep }()
+        && editor.deepWork.frame.minY==editor.repeats.frame.minY && editor.repeats.frame.maxX<editor.deepWork.frame.minX)
+    editor.deepWork.performClick(nil)
     editor.repeats.performClick(nil)
     try checks.check("Repetición opens its menu with the custom row ticked",editor.repeatMenu?.rows.last?.on==true && editor.repeats.focused)
     editor.repeatMenu!.pick(2)

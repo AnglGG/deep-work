@@ -58,8 +58,9 @@ public final class CalendarController {
     public func requestPermission(_ completion: @escaping (CalendarPermission) -> Void) {
         service.requestPermission(completion)
     }
-    public func setKind(_ kind: String, event: CalendarEvent) throws {
-        guard !isSessionActive else { throw CalendarFailure.invalid("Termina la sesión actual para cambiar su clasificación.") }
+    /// `otherSessionRuns`: the caller knows the running session is on another event, so this one may change.
+    public func setKind(_ kind: String, event: CalendarEvent, otherSessionRuns: Bool = false) throws {
+        guard otherSessionRuns || !isSessionActive else { throw CalendarFailure.invalid("Termina la sesión actual para cambiar su clasificación.") }
         guard ["deep", "shallow", "personal", "hidden"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
         try storeKind(kind, event: event)
     }

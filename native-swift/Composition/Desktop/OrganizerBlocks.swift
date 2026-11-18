@@ -119,7 +119,8 @@ extension DesktopOrganizer {
         let guests = event.attendees.filter { !$0.isSelf }.map { PlannerBlockDraft.Guest(email: $0.email, name: $0.name, note: $0.organizer ? "organizador" : "") }
         return PlannerBlockDraft(id: event.eventID, title: event.title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
             calendarID: event.calendarID, calendars: calendarChoices, colorID: event.colorID, meetURL: event.meetURL, addMeet: false,
-            guests: guests, task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes)
+            guests: guests, task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes,
+            deep: runtime.calendar.workKind(event) != "shallow")
     }
     func editBlock(_ id: String) {
         guard !reading.stale, let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
@@ -150,23 +151,40 @@ extension DesktopOrganizer {
     func saveDraft(_ draft: PlannerBlockDraft) {
         guard !draft.id.isEmpty else {
             do {
-                try runtime.calendar.create(fields(draft, over: nil), kind: "deep")
+                try runtime.calendar.create(fields(draft, over: nil), kind: draft.deep ? "deep" : "shallow")
                 closeEditor(); render()
                 offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
             } catch { shell?.notify(error.localizedDescription) }
             return
         }
         guard let event = event(draft.id) else { closeEditor(); return }
+        guard kindChangeAllowed(draft, of: event) else { return }
         let changed = fields(draft, over: event)
         withScope(event, verb: "Guardar") { [weak self] scope in
             guard let self else { return }
             do {
                 try runtime.calendar.update(event, to: changed, scope: scope)
+                try saveKind(draft, of: event)
                 closeEditor(); render()
                 if scope == .this, runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
                 else { shell?.notify("Serie guardada en Google Calendar.") }
             } catch { shell?.notify(error.localizedDescription) }
         }
+    }
+
+    /// Deep work ↔ normal, kept by Deep Work (never in Google) for the whole series. Refused while this block's own
+    /// session runs, since its watch already started; another block's session does not block it.
+    func kindChanges(_ draft: PlannerBlockDraft, of event: CalendarEvent) -> Bool {
+        let kind = runtime.calendar.workKind(event)
+        return ["deep", "shallow"].contains(kind) && (kind == "deep") != draft.deep
+    }
+    func kindChangeAllowed(_ draft: PlannerBlockDraft, of event: CalendarEvent) -> Bool {
+        guard kindChanges(draft, of: event), openSession.map({ sessionBlock($0) == event.eventID }) == true else { return true }
+        shell?.notify("Termina la sesión de este bloque para cambiar si es deep work."); return false
+    }
+    func saveKind(_ draft: PlannerBlockDraft, of event: CalendarEvent) throws {
+        guard kindChanges(draft, of: event) else { return }
+        try runtime.calendar.setKind(draft.deep ? "deep" : "shallow", event: event, otherSessionRuns: openSession != nil)
     }
 
     // MARK: BloqueGestos

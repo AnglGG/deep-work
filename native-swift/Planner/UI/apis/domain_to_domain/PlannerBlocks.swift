@@ -239,12 +239,14 @@ public struct PlannerBlockDraft: Equatable {
     public var guests: [Guest]
     public var task: PlannerBlockDetail.Task?
     public var notes: String
+    /// Deep work (focus: distraction is watched and told on the block) or a normal block (no focus, no distraction).
+    public var deep: Bool
     public init(id: String = "", title: String, start: Date, end: Date, allDay: Bool = false, recurrence: [String] = [], calendarID: String,
                 calendars: [CalendarChoice], colorID: String = "", meetURL: String = "", addMeet: Bool = false, guests: [Guest] = [],
-                task: PlannerBlockDetail.Task? = nil, notes: String = "") {
+                task: PlannerBlockDetail.Task? = nil, notes: String = "", deep: Bool = true) {
         self.id = id; self.title = title; self.start = start; self.end = end; self.allDay = allDay; self.recurrence = recurrence
         self.calendarID = calendarID; self.calendars = calendars; self.colorID = colorID; self.meetURL = meetURL; self.addMeet = addMeet
-        self.guests = guests; self.task = task; self.notes = notes
+        self.guests = guests; self.task = task; self.notes = notes; self.deep = deep
     }
     public var calendar: CalendarChoice? { calendars.first { $0.id == calendarID } }
 }
