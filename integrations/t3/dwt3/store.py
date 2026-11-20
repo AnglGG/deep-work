@@ -119,8 +119,9 @@ class Store:
             return dict(entry)
         return self.update(change)
 
-    def set_close(self, session_id, status, expect=None, **details):
-        """Move a session's closing to ``status``. With ``expect``, only from those states (returns None otherwise)."""
+    def set_close(self, session_id, status, expect=None, unchanged=None, **details):
+        """Move a session's closing to ``status``. With ``expect``, only from those states; with ``unchanged``, only if
+        the closing is still exactly that one (as read before deciding). Returns None when refused."""
         if status not in CLOSE_STATES:
             raise ValueError(status)
 
@@ -128,6 +129,8 @@ class Store:
             entry = state["sessions"].setdefault(session_id, {})
             current = entry.get("close", {}).get("status")
             if expect is not None and current not in expect:
+                return None
+            if unchanged is not None and entry.get("close", {}) != unchanged:
                 return None
             close = {key: value for key, value in details.items() if value is not None}
             close["status"] = status

@@ -71,7 +71,10 @@ class FakeDeepWork:
         return {"ok": True, "focus": self.status()["focus"]}
 
     def sessions(self, start, end):
-        return {"ok": True, "sessions": sorted(self.records.values(), key=lambda item: item["startedAt"])}
+        """Like Deep Work: sessions whose start falls in [start, end)."""
+        low, high = report.parse(start), report.parse(end)
+        listed = [item for item in self.records.values() if low <= report.parse(item["startedAt"]) < high]
+        return {"ok": True, "sessions": sorted(listed, key=lambda item: item["startedAt"])}
 
     def read(self, session_id):
         record = self.records.get(session_id)
@@ -343,9 +346,14 @@ class BridgeRules(Base):
         self.app.records["S1"]["segments"].append({"start": iso(NOW - timedelta(minutes=10)), "end": iso(NOW)})
         # The earlier proposal (reviewed for the first end) can no longer be written.
         with self.assertRaises(BridgeError) as caught:
-            self.bridge.complete("S1", {"summary": "Informe.", "projects": [{"project": "Universidad", "minutes": 70}],
+            self.bridge.complete("S1", {"summary": "Informe.", "projects": [{"project": "Universidad", "minutes": 60}],
                                         "sessionEndedAt": first_end}, check=True)
-        self.assertEqual(caught.exception.code, "stale_close")
+        self.assertEqual(caught.exception.code, "stale_close")  # Not «invalid_result»: the session changed first.
+        # Two triggers that read the old closing: only the first claim wins.
+        old = self.store.session("S1")["close"]
+        self.store.set_close("S1", "done", **{k: v for k, v in old.items() if k != "status"}, note="changed")
+        self.assertIsNone(self.store.set_close("S1", "launching", expect=("done",), unchanged=old))
+        self.store.set_close("S1", "done", **{k: v for k, v in old.items() if k != "status"})
         row = self.bridge.closings()[0]
         self.assertEqual((row["close"]["status"], row["close"]["extended"]), ("pending", True))
         week = report.week(self.app, self.store, NOW.date())
@@ -388,6 +396,10 @@ class BridgeRules(Base):
                    (thread, activity.utc(iso(NOW + timedelta(seconds=5)))))
         db.commit()
         db.close()
+        # The run was registered before the bridge noted «launched»: still found, by the time the turn was sent.
+        close = self.store.session("S1")["close"]
+        self.store.set_close("S1", "launched", **dict({k: v for k, v in close.items() if k != "status"},
+                                                       launchedAt=iso(NOW + timedelta(minutes=1))))
         row = self.bridge.closings()[0]
         self.assertEqual((row["close"]["status"], row["close"]["error"]), ("failed", "el agente del cierre se detuvo en T3"))
         self.assertIsNone(self.bridge.auto_close("S1"))  # Never on its own: Ángel decides.
@@ -541,6 +553,26 @@ class Report(Base):
         self.assertEqual(next_week["byDay"], [{"day": "2026-11-23", "minutes": 30, "sessions": 1}])
         self.assertEqual(next_week["byProject"][0]["minutes"], 30)
         self.assertEqual(record["elapsedMs"], 3600000)
+
+    def test_session_resumed_days_later_counts_in_the_later_week(self):
+        saturday = datetime(2026, 11, 21, 10, 0).astimezone()
+        monday = datetime(2026, 11, 23, 10, 0).astimezone()
+        record = self.app.finished("R", 60, monday + timedelta(minutes=30))
+        record.update(startedAt=iso(saturday), segments=[{"start": iso(saturday), "end": iso(saturday + timedelta(minutes=30))},
+                                                         {"start": iso(monday), "end": iso(monday + timedelta(minutes=30))}])
+        this_week = report.week(self.app, self.store, date(2026, 11, 18))
+        next_week = report.week(self.app, self.store, date(2026, 11, 23))
+        self.assertEqual((this_week["totalMinutes"], next_week["totalMinutes"]), (30, 30))
+        self.assertEqual(next_week["byDay"], [{"day": "2026-11-23", "minutes": 30, "sessions": 1}])
+
+    def test_open_session_proposal_is_stale(self):
+        self.app.finished("S1", 60, NOW)
+        ended = self.app.records["S1"]["endedAt"]
+        self.app.records["S1"]["endedAt"] = None  # Resumed and still running.
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.complete("S1", {"summary": "x", "projects": [{"project": "A", "minutes": 60}],
+                                        "sessionEndedAt": ended}, check=True)
+        self.assertEqual(caught.exception.code, "stale_close")
 
     def test_closing_rounding_never_leaves_minutes_out(self):
         session = {"elapsedMs": 61 * 60000, "tasks": []}

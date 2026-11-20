@@ -13,6 +13,7 @@ from . import activity
 ORGANIZER_CONFIG = Path.home() / ".config/deep-work/organizer.json"
 LOG_FOLDER = Path.home() / "Developer/t3-workspaces/organizador/omb/registro"
 UNASSIGNED = "Sin asignar"
+LOOKBACK_DAYS = 14
 
 
 def local_iso(value):
@@ -179,8 +180,9 @@ def week_bounds(day):
 def week(deep_work, store, day=None, logs=LOG_FOLDER):
     """Hours per project, per day and plan vs done for the week (Monday to Sunday) holding ``day``."""
     monday, start, end = week_bounds(day or date.today())
-    # A session that began late on the Sunday before still has minutes in this week.
-    listed = deep_work.sessions(local_iso(start - timedelta(days=1)), local_iso(end))
+    # Deep Work lists sessions by start; one that began before this week (late on Sunday, or resumed days later)
+    # can still have stretches inside it, so look back and keep what overlaps.
+    listed = deep_work.sessions(local_iso(start - timedelta(days=LOOKBACK_DAYS)), local_iso(end))
     if not listed.get("ok"):
         return {"ok": False, "error": listed.get("error", "unavailable")}
     days = {monday + timedelta(days=offset) for offset in range(7)}

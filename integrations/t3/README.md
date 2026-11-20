@@ -62,6 +62,8 @@ semanal.
   - No se leen textos de mensajes.
 - Los minutos son los de foco de Deep Work, sin pausas. El reparto por proyecto es una estimación que Ángel aprueba en
   cada cierre. Sin cierre, el informe atribuye la sesión al proyecto elegido al empezar o al de su tarea, y lo indica.
+- El resumen de T3 se guarda en la nota de la sesión, pero no sale de Deep Work: el evento de calendario solo lleva la
+  nota propia de Ángel (lo anterior a «— Resumen de T3 —», `CalendarController.calendarResult`).
 - La credencial de T3 está en `auth.json` (0600) y caduca según T3. Si caduca, el panel pide vincular de nuevo.
 
 ## Pruebas

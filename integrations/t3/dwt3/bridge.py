@@ -200,7 +200,7 @@ class Bridge:
 
     def _turn_failed(self, close):
         """T3 accepted the closing's turn but its run ended without finishing (failed, interrupted, cancelled)."""
-        since = close.get("launchedAt") or close.get("startedAt")
+        since = close.get("turnSentAt") or close.get("startedAt")
         if not close.get("threadId") or not since:
             return False
         return activity.latest_run(close["threadId"], since, self.database) in ("failed", "interrupted", "cancelled")
@@ -254,16 +254,18 @@ class Bridge:
         if previous.get("status") == "launching" and self._stuck(previous):
             allowed += ("launching",)  # Interrupted midway (process killed): its saved ids let it finish.
         close = {key: previous.get(key) for key in ("threadId", "threadTitle", "stage", "environmentId", "createCommand",
-                                                     "turnCommand", "turnMessage", "turnFor", "extended")}
+                                                     "turnCommand", "turnMessage", "turnFor", "turnSentAt", "extended")}
         close["threadId"] = close["threadId"] or str(uuid.uuid4())
         close["createCommand"] = close["createCommand"] or str(uuid.uuid4())
         if (extended or moved or previous.get("status") in ("launched", "done", "skipped") or not close["turnCommand"]):
-            close.update(turnCommand=str(uuid.uuid4()), turnMessage=str(uuid.uuid4()), turnFor=session["endedAt"])
+            close.update(turnCommand=str(uuid.uuid4()), turnMessage=str(uuid.uuid4()), turnFor=session["endedAt"],
+                         turnSentAt=t3api._iso(self.clock()))
         if extended:
             close["extended"] = True
         close.update(automatic=automatic, startedAt=t3api._iso(self.clock()), sessionEndedAt=session["endedAt"])
         close.pop("launchedAt", None)
-        if self.store.set_close(session_id, "launching", expect=allowed, **close) is None:
+        # Claimed only if nobody changed the closing since it was read: two triggers never both send a turn.
+        if self.store.set_close(session_id, "launching", expect=allowed, unchanged=previous, **close) is None:
             if automatic:
                 return None
             status = previous.get("status")
@@ -316,20 +318,19 @@ class Bridge:
         ``check``: validate the result and that the note fits, writing nothing (run it before touching Notion).
         """
         record = guarded(lambda: self.deep_work.read(session_id))["record"]
-        if not record.get("endedAt"):
-            raise BridgeError("invalid_state", "La sesión sigue abierta.", 409)
+        # First of all, the proposal must be for the session as it is now (tied to the end it reviewed): a session
+        # resumed since, or open again, makes it stale, whatever else it says.
+        reviewed = result.get("sessionEndedAt") if isinstance(result, dict) else None
+        try:
+            same = bool(reviewed) and bool(record.get("endedAt")) and report.parse(reviewed) == report.parse(record["endedAt"])
+        except (TypeError, ValueError, AttributeError):
+            same = False
+        if not same:
+            raise BridgeError("stale_close", "La sesión cambió después de esta propuesta (se reanudó o sigue abierta): no "
+                              "escribas nada; vuelve a pedir close-info y actualiza la propuesta.", 409)
         session = next((item for item in self.recent(force=True) if item["id"] == session_id), None)
         minutes = report.session_minutes(session) if session else None
         value = validate_result(result, minutes)
-        # The proposal is tied to the end of the session it reviewed: if the session was resumed since, it is stale.
-        reviewed = result.get("sessionEndedAt") if isinstance(result, dict) else None
-        try:
-            same = bool(reviewed) and report.parse(reviewed) == report.parse(record["endedAt"])
-        except (TypeError, ValueError):
-            same = False
-        if not same:
-            raise BridgeError("stale_close", "La sesión cambió después de esta propuesta (o falta sessionEndedAt): vuelve a "
-                              "pedir close-info y actualiza la propuesta antes de escribir.", 409)
         value["sessionEndedAt"] = record["endedAt"]
         note = merge_note(record.get("note", ""), result.get("note") or value["summary"])
         if check:
