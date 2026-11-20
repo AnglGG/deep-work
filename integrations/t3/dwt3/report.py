@@ -152,22 +152,62 @@ def share(total, weights):
     return result
 
 
-def minutes_by_day(session):
-    """The session's focus minutes per local day, splitting its stretches at local midnights."""
+def minutes_by_part(session, cut=None):
+    """The session's focus minutes per (local day, covered), splitting its stretches at local midnights and at ``cut``
+    (the end its approved closing reviewed): ``covered`` is False for focus after it."""
     pieces = {}
     for segment in session.get("segments") or [{"start": session["startedAt"], "end": session.get("endedAt")}]:
         if not segment.get("end"):
             continue
         start, end = parse(segment["start"]).astimezone(), parse(segment["end"]).astimezone()
         while start < end:
-            midnight = datetime.combine(start.date() + timedelta(days=1), dtime()).astimezone()
-            stop = min(end, midnight)
-            pieces[start.date()] = pieces.get(start.date(), 0) + (stop - start).total_seconds()
+            stop = min(end, datetime.combine(start.date() + timedelta(days=1), dtime()).astimezone())
+            if cut is not None and start < cut < stop:
+                stop = cut
+            key = (start.date(), cut is None or stop <= cut)
+            pieces[key] = pieces.get(key, 0) + (stop - start).total_seconds()
             start = stop
-    days = sorted(pieces)
-    if not days:
-        return {parse(session["startedAt"]).astimezone().date(): session_minutes(session)}
-    return dict(zip(days, share(session_minutes(session), [pieces[day] for day in days])))
+    keys = sorted(pieces)
+    if not keys:
+        return {(parse(session["startedAt"]).astimezone().date(), True): session_minutes(session)}
+    return dict(zip(keys, share(session_minutes(session), [pieces[key] for key in keys])))
+
+
+def minutes_by_day(session):
+    """The session's focus minutes per local day."""
+    days = {}
+    for (day, _), minutes in minutes_by_part(session).items():
+        days[day] = days.get(day, 0) + minutes
+    return days
+
+
+def week_split(session, entry, known, days):
+    """This week's minutes of one session: per day and per project, with where the split came from.
+
+    An approved closing splits the focus it reviewed (up to its ``sessionEndedAt``); focus after it (the session was
+    resumed) goes to the project chosen at start or its task's, as «cierre parcial».
+    """
+    result = entry.get("result") or {}
+    reviewed = result.get("projects") and result.get("sessionEndedAt")
+    parts = minutes_by_part(session, parse(reviewed).astimezone() if reviewed else None)
+    per_day = {}
+    for (day, _), minutes in parts.items():
+        if day in days and minutes:
+            per_day[day] = per_day.get(day, 0) + minutes
+    covered = sum(minutes for (day, done), minutes in parts.items() if day in days and done)
+    extra = sum(minutes for (day, done), minutes in parts.items() if day in days and not done)
+    project, source = fallback(session, entry, known)
+    split = {}
+    if result.get("projects"):
+        names = [canonical(item["project"], known) for item in result["projects"]]
+        for name, minutes in zip(names, share(covered, [int(item["minutes"]) for item in result["projects"]])):
+            split[name] = split.get(name, 0) + minutes
+        source = "cierre parcial" if any(not done and minutes for (_, done), minutes in parts.items()) else "cierre"
+    else:
+        extra += covered
+    if extra:
+        split[project] = split.get(project, 0) + extra
+    return per_day, [{"project": name, "minutes": minutes} for name, minutes in split.items() if minutes], source
 
 
 def week_bounds(day):
@@ -186,25 +226,22 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
     if not listed.get("ok"):
         return {"ok": False, "error": listed.get("error", "unavailable")}
     days = {monday + timedelta(days=offset) for offset in range(7)}
+    state = store.read()["sessions"]
+    known = projects()
     sessions, inside = [], {}
     for item in listed["sessions"]:
         if not item.get("endedAt"):
             continue
-        per_day = {day: minutes for day, minutes in minutes_by_day(item).items() if day in days and minutes > 0}
-        if per_day:
+        parts = week_split(item, state.get(item["id"], {}), known, days)
+        if parts[0]:
             sessions.append(item)
-            inside[item["id"]] = per_day
-    state = store.read()["sessions"]
-    known = projects()
+            inside[item["id"]] = parts
     by_project, by_day, sources, closes = {}, {}, {}, {"done": 0, "pending": 0, "skipped": 0}
     rows = []
     for session in sessions:
         entry = state.get(session["id"], {})
-        split, source = attribution(session, entry, known)
-        per_day = inside[session["id"]]
+        per_day, split, source = inside[session["id"]]
         in_week = sum(per_day.values())
-        if in_week != session_minutes(session):  # Crosses the week's edge: only this week's part counts.
-            split = [dict(item, minutes=value) for item, value in zip(split, share(in_week, [item["minutes"] for item in split]))]
         sources[source] = sources.get(source, 0) + 1
         status = "pending" if outdated(session, entry) else (entry.get("close") or {}).get("status", "pending")
         closes["done" if status == "done" else "skipped" if status == "skipped" else "pending"] += 1
@@ -245,8 +282,8 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
             verdicts[row["plan"]] = verdicts.get(row["plan"], 0) + 1
     return {
         "ok": True, "week": monday.isoformat(), "from": local_iso(start), "to": local_iso(end),
-        "totalMinutes": sum(sum(inside[item["id"]].values()) for item in sessions),
-        "deepMinutes": sum(sum(inside[item["id"]].values()) for item in sessions if item["kind"] == "deep"),
+        "totalMinutes": sum(sum(inside[item["id"]][0].values()) for item in sessions),
+        "deepMinutes": sum(sum(inside[item["id"]][0].values()) for item in sessions if item["kind"] == "deep"),
         "byProject": sorted(by_project.values(), key=lambda item: -item["minutes"]),
         "byDay": [by_day[key] for key in sorted(by_day)],
         "attributionSources": sources, "closes": closes, "sessionVerdicts": verdicts, "plan": plan, "sessions": rows,

@@ -162,14 +162,19 @@ class Bridge:
 
     # Sessions and closings --------------------------------------------------------------------------------------
     def recent(self, force=False):
-        """Sessions of the last week (cached a few seconds: the panel polls)."""
+        """Sessions open or ended in the last week (cached a few seconds: the panel polls).
+
+        Deep Work lists by start, so this looks further back and keeps what ended recently (a session resumed days
+        after it began still shows up).
+        """
         stamp, value = self._recent
         if not force and value is not None and time.monotonic() - stamp < 10:
             return value
         now = self.clock()
-        start = (now - timedelta(days=PENDING_DAYS)).astimezone()
+        start = (now - timedelta(days=report.LOOKBACK_DAYS)).astimezone()
         listed = guarded(lambda: self.deep_work.sessions(report.local_iso(start), report.local_iso(now + timedelta(minutes=1))))
-        value = listed["sessions"]
+        since = now - timedelta(days=PENDING_DAYS)
+        value = [item for item in listed["sessions"] if not item.get("endedAt") or parse(item["endedAt"]) >= since]
         self._recent = (time.monotonic(), value)
         return value
 
@@ -223,11 +228,16 @@ class Bridge:
         ) % (session["id"], self.launcher, session["id"])
 
     def _session(self, session_id):
+        """The session as Deep Work lists it (focus minutes, stretches, tasks), wherever its start falls."""
         session = next((item for item in self.recent(force=True) if item["id"] == session_id), None)
         if session is None:
             read = guarded(lambda: self.deep_work.read(session_id))["record"]
-            session = {"id": session_id, "objective": read["objective"], "kind": read["kind"],
-                       "startedAt": read["startedAt"], "endedAt": read.get("endedAt"), "elapsedMs": 0}
+            began = parse(read["startedAt"])
+            listed = guarded(lambda: self.deep_work.sessions(report.local_iso(began - timedelta(seconds=1)),
+                                                             report.local_iso(began + timedelta(seconds=1))))
+            session = next((item for item in listed["sessions"] if item["id"] == session_id), None)
+            if session is None:
+                raise BridgeError("not_found", "Deep Work no encuentra los datos de esa sesión.", 404)
         return session
 
     def launch_close(self, session_id, automatic=False):
@@ -317,7 +327,14 @@ class Bridge:
 
         ``check``: validate the result and that the note fits, writing nothing (run it before touching Notion).
         """
-        record = guarded(lambda: self.deep_work.read(session_id))["record"]
+        try:
+            record = guarded(lambda: self.deep_work.read(session_id))["record"]
+        except BridgeError as error:
+            # A session resumed and still running is not among the saved ones: the proposal is stale.
+            if error.code == "not_found" and ((self.status().get("active") or {}).get("id") == session_id):
+                record = {"endedAt": None}
+            else:
+                raise
         # First of all, the proposal must be for the session as it is now (tied to the end it reviewed): a session
         # resumed since, or open again, makes it stale, whatever else it says.
         reviewed = result.get("sessionEndedAt") if isinstance(result, dict) else None
@@ -328,8 +345,7 @@ class Bridge:
         if not same:
             raise BridgeError("stale_close", "La sesión cambió después de esta propuesta (se reanudó o sigue abierta): no "
                               "escribas nada; vuelve a pedir close-info y actualiza la propuesta.", 409)
-        session = next((item for item in self.recent(force=True) if item["id"] == session_id), None)
-        minutes = report.session_minutes(session) if session else None
+        minutes = report.session_minutes(self._session(session_id))
         value = validate_result(result, minutes)
         value["sessionEndedAt"] = record["endedAt"]
         note = merge_note(record.get("note", ""), result.get("note") or value["summary"])
