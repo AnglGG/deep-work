@@ -97,7 +97,9 @@ function renderFocus() {
   $("pause").hidden = session.phase !== "running";
   $("resume").hidden = session.phase !== "paused";
   const settings = state.settings;
+  const shortNow = Math.round((session.elapsedMs || 0) / 60000) < settings.minCloseMinutes;
   $("finish-hint").textContent = !settings.autoClose ? "Al terminar, el cierre queda pendiente aquí." :
+    shortNow ? "Con menos de " + settings.minCloseMinutes + " min de foco, el cierre no se abre solo: podrás abrirlo aquí." :
     state.t3.ready ? "Al terminar se abrirá el cierre en T3." : "T3 no responde ahora: si sigue así al terminar, el cierre quedará pendiente aquí.";
   tick();
 }
@@ -146,9 +148,9 @@ function closingItem(row) {
   // T3's own thread link (from its CLI): opens the thread in the desktop app.
   open.hidden = !((status === "launched" || (status === "done" && row.close.notionPending)) && row.close.link);
   if (!open.hidden) open.href = row.close.link;
-  const notionOnly = status === "done" && row.close.notionPending && !row.close.link;
+  const notionOnly = status === "done" && row.close.notionPending;
   close.hidden = !(["pending", "failed", "short", "skipped"].includes(status) || notionOnly);
-  close.textContent = notionOnly ? "Aplicar Notion en T3" : status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
+  close.textContent = notionOnly ? "Revisar Notion pendiente" : status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
   close.addEventListener("click", (event) => act(event.currentTarget, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/close", {}),
     () => notice("Cierre abierto en T3. Lo encontrarás en el proyecto " + projectName() + ".")));
   skip.hidden = !["pending", "failed", "short"].includes(status);
@@ -162,8 +164,13 @@ function projectName() {
   return "«" + path.split("/").filter(Boolean).pop() + "»";
 }
 
+let closingsShown = null;
 function renderClosings() {
   const rows = state.closings || [];
+  // Rebuilt only when something changed: a refresh never takes away the button under the keyboard focus.
+  const key = JSON.stringify(rows);
+  if (key === closingsShown) return;
+  closingsShown = key;
   const main = rows.filter((row) => ["pending", "failed", "launching", "launched"].includes(row.close.status) || (row.close.status === "done" && (isToday(row.endedAt) || row.close.notionPending)));
   const others = rows.filter((row) => !main.includes(row));
   $("closings").replaceChildren(...main.map(closingItem));
@@ -304,8 +311,8 @@ $("finish").addEventListener("click", (event) => {
   // A session under the minimum isn't closed on its own: say so instead of announcing a closing.
   const elapsed = (state.focus.active && state.focus.active.elapsedMs) || 0;
   const short = Math.round(elapsed / 60000) < (state.settings.minCloseMinutes || 0);
-  act(event.target, () => api("/api/focus/finish", shown()), () => {
-  notice(short ? "Sesión terminada. Es corta: no se cierra sola; la tienes en «Otras sesiones» con «Cerrar en T3»."
+  act(event.target, () => api("/api/focus/finish", shown()), (value) => {
+  notice((value && typeof value.short === "boolean" ? value.short : short) ? "Sesión terminada. Es corta: no se cierra sola; la tienes en «Otras sesiones» con «Cerrar en T3»."
     : state.settings.autoClose && state.t3.ready ? "Sesión terminada. Abriendo el cierre en T3…" : "Sesión terminada. Tienes el cierre pendiente abajo.");
   loadTasks();
   });

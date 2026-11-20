@@ -45,7 +45,7 @@ semanal.
     propuesta también a sus tramos (`segmentsKey`): si la sesión se reanuda o se mueve un tramo, no se reutilizan y
     `complete-close` responde `stale_close`.
   - Un cierre con cambios de Notion sin aplicar (`"pending": true`) se muestra como «Resumen guardado · Notion
-    pendiente», conserva «Abrir hilo» (o «Aplicar Notion en T3» si no hay hilo enlazado) y sigue en la lista
+    pendiente», ofrece «Revisar Notion pendiente» (reabre el mismo hilo y pide el visto bueno) y sigue en la lista
     principal hasta aplicarlos.
   - Mover un tramo de una sesión ya cerrada la devuelve a pendiente («Actualizar en T3», mismo hilo).
   - Si la sesión se reanuda después de su cierre, al volver a terminar el cierre pasa a pendiente («Actualizar en T3»)

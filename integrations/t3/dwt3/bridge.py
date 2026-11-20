@@ -131,6 +131,12 @@ def validate_result(result, focus_minutes=None):
     return value
 
 
+def notion_pending(entry):
+    """How many Notion changes the saved closing left to apply (no connector then): kept until a closing saves them
+    applied, whatever happens to the closing in between (a failed reopening, a retry)."""
+    return sum(1 for item in (entry.get("result") or {}).get("notion") or [] if item.get("pending"))
+
+
 class Bridge:
     def __init__(self, deep_work, store, launcher, client=t3api.Client, clock=lambda: datetime.now(timezone.utc),
                  database=activity.DEFAULT_DATABASE, notify=None):
@@ -193,6 +199,11 @@ class Bridge:
         if action == "finish":
             focus = answer.get("focus")
             self.background(lambda: self.tick(focus))
+            # Whether the finished session is under the minimum (not closed on its own), as the closings list sees it.
+            last = (focus or {}).get("lastFinished") or {}
+            if last.get("elapsedMs") is not None:
+                short = report.session_minutes(last) < self.store.settings()["minCloseMinutes"]
+                return {"focus": answer["focus"], "short": short}
         return {"focus": answer["focus"]}
 
     def set_project(self, session_id, project):
@@ -229,7 +240,7 @@ class Bridge:
         # A closing with Notion changes still to apply stays listed however old it gets.
         listed = {item["id"] for item in sessions}
         for session_id, entry in state.items():
-            if (entry.get("close") or {}).get("notionPending") and session_id not in listed:
+            if notion_pending(entry) and session_id not in listed:
                 try:
                     sessions.append(self._listed(session_id))
                 except BridgeError:
@@ -239,6 +250,7 @@ class Bridge:
                 continue
             entry = state.get(session["id"], {})
             close = dict(entry.get("close") or {})
+            close["notionPending"] = notion_pending(entry)
             minutes = report.session_minutes(session)
             status = close.get("status") or ("short" if minutes < settings["minCloseMinutes"] else "pending")
             if report.outdated(session, entry):
@@ -331,8 +343,7 @@ class Bridge:
         if failed_turn and not automatic:
             allowed += ("launched",)
         # Saved with Notion changes still to apply (no connector then): reopened by hand to apply them.
-        notion_only = (not automatic and not extended and previous.get("status") == "done"
-                       and bool(previous.get("notionPending")))
+        notion_only = not automatic and not extended and bool(notion_pending(entry))
         if notion_only:
             allowed += ("done",)
         if previous.get("status") == "launching" and self._stuck(previous):

@@ -565,6 +565,18 @@ class BridgeRules(Base):
                                      "notion": [{"page": "p", "changes": ["Estado: Hecho"], "pending": True}]})
         self.assertEqual(entry["close"]["notionPending"], 1)
         self.assertIsNone(self.bridge.launch_close("S1", automatic=True))  # Never on its own.
+        # T3 down when reopening: the closing fails, the pending changes stay listed (also when old) and retryable.
+        FakeClient.fail = t3api.T3Error("T3 Code no está abierto.", unavailable=True)
+        with self.assertRaises(BridgeError):
+            self.bridge.launch_close("S1")
+        FakeClient.fail = None
+        self.now = NOW + timedelta(days=20)
+        self.bridge._recent = (0.0, None)
+        with mock.patch.object(self.bridge, "_turn_failed", return_value=False):
+            row = next(item for item in self.bridge.closings() if item["id"] == "S1")
+        self.assertEqual((row["close"]["status"], row["close"]["notionPending"]), ("failed", 1))
+        self.now = NOW
+        self.bridge._recent = (0.0, None)
         FakeClient.threads["th"] = {"title": "t", "createdAt": NOW, "messages": []}
         self.bridge.launch_close("S1")
         self.assertIn("Notion pendientes", FakeClient.opened[-1]["prompt"])
@@ -836,7 +848,9 @@ class Report(Base):
         later = []
         self.bridge.background = later.append
         self.app.start(30, "Informe")
-        self.assertIsNone(self.bridge.control("finish")["focus"]["active"])
+        answer = self.bridge.control("finish")
+        self.assertIsNone(answer["focus"]["active"])
+        self.assertEqual(answer["short"], report.session_minutes(answer["focus"]["lastFinished"]) < 10)
         self.assertEqual(FakeClient.opened, [])
         later[0]()
         self.assertEqual(len(FakeClient.opened), 1)
