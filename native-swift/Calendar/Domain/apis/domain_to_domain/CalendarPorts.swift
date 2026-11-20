@@ -37,6 +37,11 @@ public protocol CalendarService: AnyObject {
     var savesInBackground: Bool { get }
     /// Same write as `save`, answered later: `completion` runs on the main queue, never inside this call's wait.
     func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void)
+    /// A create that reads at once with its final id (Google); `completion` brings the answer on the main queue, after
+    /// this call returns. Nil: the service only creates synchronously (`save`).
+    func createInBackground(_ fields: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent?
+    /// A delete that reads at once (Google); `completion` on the main queue, after this call returns. False: use `delete`.
+    func deleteInBackground(_ expected: CalendarEvent, completion: @escaping (Error?) -> Void) throws -> Bool
 }
 /// «Solo este / Este y los siguientes / Todos».
 public enum CalendarScope: String, Sendable, CaseIterable { case this, following, all }
@@ -54,6 +59,8 @@ extension CalendarService {
     public func saveInBackground(_ fields: CalendarEvent, replacing expected: CalendarEvent?, completion: @escaping (Result<CalendarEvent, Error>) -> Void) {
         completion(Result { try save(fields, replacing: expected) })
     }
+    public func createInBackground(_ fields: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent? { nil }
+    public func deleteInBackground(_ expected: CalendarEvent, completion: @escaping (Error?) -> Void) throws -> Bool { false }
 }
 // B3 connects this to Sessions' transactional history commands. No Calendar time owner.
 public protocol CalendarSegmentEditing: AnyObject {

@@ -717,14 +717,9 @@ struct OrganizerState: Codable, Equatable {
     }
 
     func createBlock(title: String, start: Date, end: Date, taskID: String?) {
-        do {
-            try coalescingRenders {
-                try runtime.calendar.create(title: title, start: CalendarDates.text(start), end: CalendarDates.text(end), kind: "deep",
-                    url: taskID.map(OrganizerPlan.blockURL) ?? "")
-                render()
-            }
-            offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
-        } catch { shell?.notify(error.localizedDescription) }
+        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: title, start: CalendarDates.text(start), end: CalendarDates.text(end))
+        fields.url = taskID.map(OrganizerPlan.blockURL) ?? ""
+        createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.")
     }
 
     /// Moves or resizes an own block (a repeating one asks «Solo este / Este y los siguientes / Todos» first).

@@ -4,6 +4,9 @@ public struct CalendarEditConflict: Sendable {
     public let message: String, expected: CalendarEvent, fields: CalendarEvent?
     public let deleting: Bool
 }
+extension Result {
+    var failure: Failure? { if case .failure(let error) = self { error } else { nil } }
+}
 struct CalendarUndo {
     let before: CalendarEvent?, after: CalendarEvent?
     var segment = false
@@ -58,6 +61,48 @@ extension CalendarController {
         let saved = try service.save(event, replacing: nil)
         do { try storeKind(kind, event: saved) } catch { try service.delete(saved); throw error }
         undoReceipt = CalendarUndo(before: nil, after: saved); refreshSchedule(); return saved
+    }
+    /// `create(_:kind:)` without waiting for Google (a new block): on return the block reads with its final id, its kind
+    /// and its undo; `done` runs on the main thread with Google's answer (a refusal takes the block away). Nil: the
+    /// service only creates synchronously, so the caller uses `create`.
+    public func createInBackground(_ fields: CalendarEvent, kind: String = "deep", done: @escaping (Error?) -> Void) throws -> CalendarEvent? {
+        var event = fields
+        if event.calendarID.isEmpty { event.calendarID = settings.destination }
+        event.eventID = ""
+        try validateFields(event)
+        guard settings.enabled, permission == .fullAccess else { throw CalendarFailure.permission }
+        guard ["deep", "shallow", "personal"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
+        var shownID = ""
+        guard let shown = try service.createInBackground(event, completion: { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let saved):
+                // The undo deletes the version Google keeps now, not the one shown while it answered.
+                if undoReceipt?.after?.eventID == saved.eventID, undoReceipt?.before == nil { undoReceipt = CalendarUndo(before: nil, after: saved) }
+                refreshSchedule(); done(nil)
+            case .failure(let error):
+                if undoReceipt?.after?.eventID == shownID { undoReceipt = nil }
+                refreshSchedule(); done(error)
+            }
+        }) else { return nil }
+        shownID = shown.eventID
+        undoReceipt = CalendarUndo(before: nil, after: shown); refreshSchedule()
+        try storeKind(kind, event: shown)
+        return shown
+    }
+    /// `remove` of one occurrence or block without waiting for Google: on return it no longer reads and «Deshacer» is ready;
+    /// `done` brings Google's answer (a refusal puts it back). False: the service deletes only synchronously, use `remove`.
+    public func removeInBackground(_ expected: CalendarEvent, done: @escaping (Error?) -> Void) throws -> Bool {
+        try validateOwned(expected)
+        guard !expected.recurrent || service.editsOccurrences else { throw CalendarFailure.invalid("Los eventos recurrentes se eliminan en Calendario de macOS.") }
+        guard try service.deleteInBackground(expected, completion: { [weak self] error in
+            guard let self else { return }
+            if error != nil, undoReceipt?.restore?.eventID == expected.eventID { undoReceipt = nil }
+            refreshSchedule(); done(error)
+        }) else { return false }
+        var restore = expected; restore.recurrence = []; restore.addMeet = !expected.meetURL.isEmpty; restore.meetURL = ""
+        undoReceipt = CalendarUndo(before: nil, after: nil, restore: restore); conflict = nil; refreshSchedule()
+        return true
     }
     /// The organizer's edit: own events, with guests or not. One occurrence keeps its undo; a series change has none.
     @discardableResult public func update(_ expected: CalendarEvent, to fields: CalendarEvent, scope: CalendarScope = .this) throws -> CalendarEvent {
@@ -119,8 +164,28 @@ extension CalendarController {
     public func undo() throws {
         guard let receipt = undoReceipt else { throw CalendarFailure.invalid("No hay una edición que deshacer.") }
         if receipt.segment { try segmentEditing?.undo() }
+        else if service.savesInBackground { try applyUndoInBackground(receipt) }
         else { try applyUndo(receipt) }
         undoReceipt = nil; refreshSchedule()
+    }
+    /// «Deshacer» without waiting for Google: the block reads as before at once, queued behind the write it undoes; a
+    /// refusal comes back through `onFailure` with the block as Google keeps it.
+    func applyUndoInBackground(_ receipt: CalendarUndo) throws {
+        let answered: (Error?) -> Void = { [weak self] error in
+            guard let self else { return }
+            refreshSchedule()
+            if let error { syncError = error.localizedDescription; onFailure(error) }
+            onChange(.storeChanged)
+        }
+        let current = { (event: CalendarEvent) in self.schedule.events.first { $0.eventID == event.eventID } ?? event }
+        if let restore = receipt.restore {
+            var fields = restore; fields.eventID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false
+            if try service.createInBackground(fields, completion: { answered($0.failure) }) == nil { _ = try service.save(fields, replacing: nil) }
+        } else if let before = receipt.before, let after = receipt.after {
+            service.saveInBackground(before, replacing: current(after)) { answered($0.failure) }
+        } else if let after = receipt.after {
+            if try !service.deleteInBackground(current(after), completion: answered) { try service.delete(current(after)) }
+        }
     }
     func applyUndo(_ receipt: CalendarUndo) throws {
         if let restore = receipt.restore {
