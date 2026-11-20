@@ -5,6 +5,7 @@ channel, opens one closing thread in T3 per finished session, and keeps the clos
 project, plan verdict, Notion changes) so the weekly report can use it.
 """
 from datetime import datetime, timedelta, timezone
+import subprocess
 import threading
 import time
 import uuid
@@ -24,6 +25,16 @@ PENDING_DAYS = 7
 # What a closing keeps of its T3 thread across retries, skips and reopenings.
 THREAD_FIELDS = ("threadId", "threadTitle", "stage", "environmentId", "createCommand", "turnCommand", "turnMessage",
                  "turnFor", "turnSentAt", "extended")
+
+
+def system_notification(title, message):
+    """A macOS notification (Notification Center; it opens nothing and takes no focus). Best effort."""
+    script = "on run argv\ndisplay notification (item 2 of argv) with title \"Deep Work\" subtitle (item 1 of argv)\nend run"
+    try:
+        subprocess.run(["/usr/bin/osascript", "-e", script, title, message], timeout=5, check=False,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 class BridgeError(Exception):
@@ -118,9 +129,10 @@ def validate_result(result, focus_minutes=None):
 
 class Bridge:
     def __init__(self, deep_work, store, launcher, client=t3api.Client, clock=lambda: datetime.now(timezone.utc),
-                 database=activity.DEFAULT_DATABASE):
+                 database=activity.DEFAULT_DATABASE, notify=None):
+        notify = notify or system_notification
         self.deep_work, self.store, self.launcher, self.database = deep_work, store, launcher, database
-        self.client, self.clock = client, clock
+        self.client, self.clock, self.notify = client, clock, notify
         self._lock = threading.Lock()
         self._recent = (0.0, None)
         self._t3 = (None, None)
@@ -155,7 +167,8 @@ class Bridge:
                 raise error from None
             active = focus.get("active") or {}
             started = parse(active.get("startedAt"))
-            same = ((active.get("task") or {}).get("id") == task) if task else (not objective or active.get("objective") == objective)
+            current = (active.get("task") or {}).get("id")
+            same = active.get("kind") == kind and (current == task if task else not current and active.get("objective") == (objective or "Deep work"))
             if not active.get("id") or not started or started < began - timedelta(seconds=5) or not same:
                 raise error from None
             answer = {"focus": focus, "warning": "slow_start"}
@@ -343,8 +356,14 @@ class Bridge:
             return None
         try:
             return self.launch_close(session_id, automatic=True)
-        except BridgeError:
-            return self.store.session(session_id).get("close")  # Failed, with its reason; the panel offers the fix.
+        except BridgeError as error:
+            # Failed, with its reason. Ángel may not have the panel open: a system notification says so (no window).
+            close = self.store.session(session_id).get("close")
+            if (close or {}).get("status") == "failed":
+                self.notify("El cierre de «%s» no se abrió en T3" % session.get("objective", "la sesión")[:60],
+                            "Hay que volver a vincular T3: panel Deep Work → Ajustes." if error.code == "pair_t3"
+                            else "Reinténtalo desde el panel Deep Work en T3 («Reintentar en T3»).")
+            return close
 
     def skip(self, session_id):
         # The thread and its command ids stay: reopening reuses that thread, and it stays out of later activity.

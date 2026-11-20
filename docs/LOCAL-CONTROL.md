@@ -46,7 +46,8 @@ resultado. La app anterior a esta interfaz no responde a estas solicitudes.
 Operaciones para `integrations/t3/` (orden `deep-work-t3`). Todas responden `ok` o `error`:
 
 - `focus_status`: devuelve `active` (id, fase, tipo, modo, objetivo, inicio, `targetMs`, `elapsedMs`, `remainingMs` y
-  tarea) y `lastFinished`.
+  tarea) y `lastFinished`. En prórroga (pasado el objetivo, el temporizador sigue como cronómetro) `active` trae
+  además `overtimeFromMs`, el objetivo original; `remainingMs` deja de tener sentido.
 - `focus_start {minutes 1…480, objective ≤180, kind deep|shallow, task?}`:
   - Pasa por el organizador: crea el bloque en Calendar desde el minuto actual, asocia la tarea y empieza el foco.
   - Sin organizador responde `warning: no_organizer`.

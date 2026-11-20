@@ -131,8 +131,9 @@ class Base(unittest.TestCase):
                          "CREATE TABLE orchestration_command_receipts (command_id, status);")
         db.close()
         self.now = NOW
+        self.notified = []
         self.bridge = Bridge(self.app, self.store, "/opt/deep-work-t3", FakeClient, clock=lambda: self.now,
-                             database=self.receipts)
+                             database=self.receipts, notify=lambda *message: self.notified.append(message))
 
     def accept(self, command_id):
         db = sqlite3.connect(self.receipts)
@@ -434,6 +435,9 @@ class BridgeRules(Base):
         self.assertEqual(self.bridge.tick()["status"], "failed")
         close = self.store.session("S1")["close"]
         self.assertEqual((close["status"], close["repair"]), ("failed", True))
+        # Ángel hears about it without the panel open, with the fix.
+        self.assertEqual(len(self.notified), 1)
+        self.assertIn("vincular", self.notified[0][1])
         FakeClient.fail = None
         self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
 

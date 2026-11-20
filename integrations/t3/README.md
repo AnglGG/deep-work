@@ -33,7 +33,8 @@ semanal.
   (`T3CloseTrigger.swift`). Es un proceso breve, no un agente residente. Con el panel abierto, su vigilante hace lo mismo.
   - Según los ajustes, el cierre se abre en el proyecto Personal de T3: sesiones de 10 min o más, con T3 vinculado y
     terminadas hace menos de 30 min.
-  - Si no se puede abrir, queda pendiente o fallido con su motivo, y se puede abrir con «Cerrar en T3».
+  - Si no se puede abrir, queda pendiente o fallido con su motivo, y se puede abrir con «Cerrar en T3». Si falla el
+    cierre automático, una notificación de macOS lo dice y explica cómo arreglarlo (sin abrir ninguna ventana).
   - Cada sesión se reclama antes de abrir el hilo. El id del hilo y los de las órdenes a T3 se eligen y se guardan
     antes de llamarlo, y se consultan sus recibos antes de repetir una orden: un reintento termina el mismo hilo sin
     abrir otro ni enviar dos veces el mismo turno. Un cierre interrumpido más de 2 min aparece como fallido, con

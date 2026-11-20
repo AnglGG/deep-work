@@ -18,6 +18,8 @@ struct FocusStatus: Encodable {
     struct Active: Encodable {
         let id: String, phase: String, kind: String, mode: String, objective: String, startedAt: String
         let targetMs: Double, elapsedMs: Double, remainingMs: Double
+        /// Past its target the timer keeps counting as a stopwatch: the original target (nil before that).
+        let overtimeFromMs: Double?
         let task: FocusTask?
     }
     let active: Active?
@@ -141,7 +143,7 @@ extension LocalHistoryMailbox {
             guard record.phase != "finished" else { return nil }
             return FocusStatus.Active(id: record.id, phase: record.phase, kind: record.kind, mode: record.mode,
                 objective: record.objective, startedAt: record.startedAt, targetMs: record.targetMs,
-                elapsedMs: snapshot.elapsedMs, remainingMs: snapshot.remainingMs,
+                elapsedMs: snapshot.elapsedMs, remainingMs: snapshot.remainingMs, overtimeFromMs: record.overtimeFromMs,
                 task: focusOrganizer?.controlCurrentTask(record.id))
         }
         let last = runtime.sessions.records().filter { $0.phase == "finished" && $0.endedAt != nil }

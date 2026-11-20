@@ -108,6 +108,8 @@ function tick() {
   const session = state && state.focus && state.focus.active;
   if (!session) return;
   const running = session.phase === "running", drift = running ? Date.now() - fetchedAt : 0;
+  // In overtime the clock shows the time past the target, with a «+».
+  if (session.overtimeFromMs != null) { $("clock").textContent = "+" + clockText(session.elapsedMs + drift - session.overtimeFromMs); return; }
   const value = session.mode === "timer" && session.remainingMs != null ? session.remainingMs - drift : session.elapsedMs + drift;
   $("clock").textContent = clockText(value);
 }
