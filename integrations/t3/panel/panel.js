@@ -137,11 +137,18 @@ function fromTemplate(id) {
   return { root, slot: (name) => find('[data-slot="' + name + '"]'), action: (name) => find('[data-action="' + name + '"]') };
 }
 
+// A short session's exact length: «5 s», «9 min 31 s» (so 9:31 never reads as the 10-minute minimum).
+function shortLength(ms) {
+  const total = Math.round(ms / 1000), m = Math.floor(total / 60), s = total % 60;
+  return m ? m + " min" + (s ? " " + s + " s" : "") : s + " s";
+}
+
 function closingItem(row) {
   const view = fromTemplate("tpl-closing"), status = row.close.status;
   view.root.dataset.status = status;
+  view.root.dataset.session = row.id;
   view.slot("objective").textContent = row.objective || "Deep work";
-  view.slot("meta").textContent = (isToday(row.startedAt) ? "Hoy" : day(row.startedAt)) + " · " + time(row.startedAt) + "–" + time(row.endedAt) + " · " + (status === "short" ? clockText(row.elapsedMs || 0) + " min" : row.minutes + " min") + (row.project ? " · " + row.project : "");
+  view.slot("meta").textContent = (isToday(row.startedAt) ? "Hoy" : day(row.startedAt)) + " · " + time(row.startedAt) + "–" + time(row.endedAt) + " · " + (status === "short" ? shortLength(row.elapsedMs || 0) : row.minutes + " min") + (row.project ? " · " + row.project : "");
   view.slot("status").textContent = statusText(row);
   const summary = row.result && row.result.summary;
   view.slot("summary").textContent = summary || "";
@@ -173,6 +180,9 @@ function renderClosings() {
   const key = JSON.stringify(rows);
   if (key === closingsShown) return;
   closingsShown = key;
+  // When it must be rebuilt, the focused action comes back on the same row (by session id and action).
+  const focused = document.activeElement && document.activeElement.closest("[data-session]");
+  const keep = focused && { id: focused.dataset.session, action: document.activeElement.dataset.action };
   const main = rows.filter((row) => ["pending", "failed", "launching", "launched"].includes(row.close.status) || (row.close.status === "done" && (isToday(row.endedAt) || row.close.notionPending)));
   const others = rows.filter((row) => !main.includes(row));
   $("closings").replaceChildren(...main.map(closingItem));
@@ -180,6 +190,11 @@ function renderClosings() {
   $("others").hidden = !others.length;
   $("others-summary").textContent = "Otras sesiones de la semana (" + others.length + ")";
   $("closings-others").replaceChildren(...others.map(closingItem));
+  if (keep && keep.action) {
+    const row = [...document.querySelectorAll("[data-session]")].find((item) => item.dataset.session === keep.id);
+    const target = row && row.querySelector('[data-action="' + keep.action + '"]');
+    if (target && !target.hidden) target.focus();
+  }
 }
 
 function renderSettings() {
