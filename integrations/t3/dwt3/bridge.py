@@ -114,6 +114,10 @@ def validate_result(result, focus_minutes=None):
     total = sum(item["minutes"] for item in clean)
     if focus_minutes is not None and abs(total - focus_minutes) > 1:
         raise BridgeError("invalid_result", "El reparto suma %d min y la sesión tuvo %d min de foco." % (total, focus_minutes))
+    if focus_minutes is not None and total != focus_minutes:
+        # Within the rounding tolerance: the largest share absorbs it, so saved splits always add up to the session
+        # and later periods (a resumed session) compare like with like.
+        max(clean, key=lambda item: item["minutes"])["minutes"] += focus_minutes - total
     plan = result.get("plan", "sin plan")
     if plan not in PLAN_VERDICTS:
         raise BridgeError("invalid_result", "plan debe ser uno de: %s." % ", ".join(PLAN_VERDICTS))
@@ -292,7 +296,8 @@ class Bridge:
         moved = bool(previous.get("turnFor")) and report.parse(previous["turnFor"]) != report.parse(session["endedAt"])
         extended = report.outdated(session, entry) or (moved and bool(entry.get("result")))
         failed_turn = previous.get("status") == "launched" and self._turn_failed(previous)
-        allowed = (None, "pending", "failed") if automatic else (None, "pending", "failed", "skipped")
+        # A failed opening is retried by hand; automatically only for a new end (two triggers never retry one failure).
+        allowed = ((None, "pending") + (("failed",) if moved else ())) if automatic else (None, "pending", "failed", "skipped")
         if extended:
             allowed += ("launched", "done")
         if failed_turn and not automatic:
@@ -316,13 +321,14 @@ class Bridge:
                               else "Esa sesión ya tiene su cierre hecho.", 409)
         settings = self.store.settings()
         begun = parse(session["startedAt"]).astimezone()
-        close["threadTitle"] = close["threadTitle"] or "Cierre de foco · %s · %s" % (
-            session["objective"][:60], begun.strftime("%d/%m %H:%M"))
+        # The session id in the title: a retry finds this session's thread and never another's with the same objective.
+        close["threadTitle"] = close["threadTitle"] or "Cierre de foco · %s · %s · %s" % (
+            session["objective"][:60], begun.strftime("%d/%m %H:%M"), session_id[-8:])
         prompt = "%s\n\nRef. del cierre: %s" % (self._prompt(session, close.get("extended")), close["turnCommand"])
         try:
             client = self.client()
             path, sent = settings["closeProjectPath"], False
-            if not close["threadId"]:  # An interrupted start may have created it (with this first turn) already.
+            if not close["threadId"] and close["stage"] == "creating":  # An interrupted start may have created it.
                 close["threadId"] = client.find_thread(path, close["threadTitle"], close["createdSince"])
             if not close["threadId"]:
                 close["stage"] = "creating"

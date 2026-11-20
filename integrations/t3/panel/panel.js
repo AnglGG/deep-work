@@ -259,22 +259,24 @@ function renderWeek(week) {
 
 function show(view) {
   for (const name of ["focus", "week", "settings"]) $("view-" + name).hidden = name !== view;
-  for (const element of document.querySelectorAll("nav button")) element.setAttribute("aria-pressed", String(element.dataset.view === view));
+  choose("view", view);
   if (view === "week") loadWeek();
 }
 
-function choose(group, attribute, value) {
-  for (const element of document.querySelectorAll(group + " button")) element.setAttribute("aria-pressed", String(element.dataset[attribute] === String(value)));
+// Controls are found by their data-* attribute alone, so a redesign can change the markup around them freely.
+function choose(attribute, value) {
+  for (const element of document.querySelectorAll("[data-" + attribute + "]")) element.setAttribute("aria-pressed", String(element.dataset[attribute] === String(value)));
 }
 
-document.querySelectorAll("nav button").forEach((element) => element.addEventListener("click", () => show(element.dataset.view)));
-$("durations").addEventListener("click", (event) => {
-  const value = event.target.dataset && event.target.dataset.minutes;
-  if (!value) return;
-  minutes = Number(value); minutesChosen = true; minutesFromTask = false; $("minutes").value = value; choose("#durations", "minutes", value);
+document.querySelectorAll("[data-view]").forEach((element) => element.addEventListener("click", () => show(element.dataset.view)));
+document.addEventListener("click", (event) => {
+  const control = event.target.closest && event.target.closest("[data-minutes]");
+  if (!control) return;
+  const value = control.dataset.minutes;
+  minutes = Number(value); minutesChosen = true; minutesFromTask = false; $("minutes").value = value; choose("minutes", value);
 });
-$("minutes").addEventListener("input", () => { minutes = Number($("minutes").value); minutesChosen = true; minutesFromTask = false; choose("#durations", "minutes", minutes); });
-document.querySelectorAll(".kind button").forEach((element) => element.addEventListener("click", () => { kind = element.dataset.kind; choose(".kind", "kind", kind); }));
+$("minutes").addEventListener("input", () => { minutes = Number($("minutes").value); minutesChosen = true; minutesFromTask = false; choose("minutes", minutes); });
+document.querySelectorAll("[data-kind]").forEach((element) => element.addEventListener("click", () => { kind = element.dataset.kind; choose("kind", kind); }));
 $("task").addEventListener("change", () => {
   const task = tasks.find((item) => item.id === $("task").value);
   if (task && task.project) { fillProjects($("project"), task.project); $("project").dataset.auto = "1"; }
@@ -283,7 +285,7 @@ $("task").addEventListener("change", () => {
   if (!minutesChosen && (task && task.estimateMinutes || minutesFromTask)) {
     minutesFromTask = Boolean(task && task.estimateMinutes);
     minutes = minutesFromTask ? Math.min(480, task.estimateMinutes) : 60;
-    $("minutes").value = minutes; choose("#durations", "minutes", minutes);
+    $("minutes").value = minutes; choose("minutes", minutes);
   }
   $("objective").placeholder = task ? task.title : "Opcional: si eliges tarea, se usa su nombre";
 });
@@ -296,7 +298,7 @@ $("start-form").addEventListener("submit", (event) => {
     $("objective").value = ""; $("task").value = ""; $("project").value = "";
     delete $("project").dataset.touched; delete $("project").dataset.auto;
     // A duration taken from the task does not carry over to the next session.
-    if (minutesFromTask) { minutes = 60; $("minutes").value = minutes; choose("#durations", "minutes", minutes); }
+    if (minutesFromTask) { minutes = 60; $("minutes").value = minutes; choose("minutes", minutes); }
     minutesChosen = minutesFromTask = false;
     $("objective").placeholder = "Opcional: si eliges tarea, se usa su nombre";
     if (value.warning === "calendar_block_failed") notice("Foco en marcha. No se pudo crear el bloque en el calendario.", "error");

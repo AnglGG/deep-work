@@ -449,6 +449,31 @@ class BridgeRules(Base):
         self.assertEqual(len(self.notified), 1)
         self.assertIn("falló", self.notified[0][1])
 
+    def test_sessions_with_the_same_objective_and_minute_get_their_own_threads(self):
+        self.app.finished("SESSION-A", 20, NOW)
+        self.app.finished("SESSION-B", 20, NOW)
+        first = self.bridge.launch_close("SESSION-A")["close"]
+        second = self.bridge.launch_close("SESSION-B")["close"]
+        self.assertNotEqual(first["threadId"], second["threadId"])
+        self.assertNotEqual(first["threadTitle"], second["threadTitle"])
+        self.assertEqual(len(FakeClient.created), 2)
+
+    def test_split_within_rounding_is_saved_to_the_exact_focus_minutes(self):
+        self.app.finished("S1", 60, NOW)
+        entry = self.bridge.complete("S1", {"summary": "x", "projects": [{"project": "A", "minutes": 41}, {"project": "B", "minutes": 20}],
+                                            "sessionEndedAt": iso(NOW)})
+        self.assertEqual(entry["result"]["projects"], [{"project": "A", "minutes": 40}, {"project": "B", "minutes": 20}])
+
+    def test_a_failed_automatic_opening_is_not_retried_by_the_other_trigger(self):
+        self.app.finished("S1", 60, NOW)
+        FakeClient.fail = t3api.T3Error("T3 no responde")
+        self.bridge.auto_close("S1")
+        FakeClient.fail = None
+        self.now = NOW + timedelta(seconds=3)
+        self.bridge.auto_close("S1")  # The panel's watcher, a moment later: Ángel retries by hand.
+        self.assertEqual((len(self.notified), FakeClient.opened), (1, []))
+        self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
+
     def test_closing_opened_from_the_panel_is_watched_too(self):
         self.app.finished("S1", 60, NOW)
         self.bridge.launch_close("S1")  # The panel (or a finish from T3) got there before Deep Work's trigger.
