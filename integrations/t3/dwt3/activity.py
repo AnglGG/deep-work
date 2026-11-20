@@ -37,6 +37,15 @@ LEFT JOIN projection_projects p ON p.project_id = t.project_id
 WHERE (r.thread_id IS NOT NULL OR m.thread_id IS NOT NULL OR w.thread_id IS NOT NULL) AND t.deleted_at IS NULL
 """
 
+THREADS = """
+SELECT t.thread_id, t.title, t.project_id, COALESCE(p.title, ''), COALESCE(p.workspace_root, ''),
+       json_extract(t.payload_json, '$.lineage.parentThreadId'),
+       json_extract(t.payload_json, '$.lineage.relationshipToParent')
+FROM orchestration_v2_projection_threads t
+LEFT JOIN projection_projects p ON p.project_id = t.project_id
+WHERE t.thread_id IN (%s)
+"""
+
 PULLS = """
 SELECT thread_id, url, repository, number, linked_at FROM projection_thread_pull_requests
 WHERE thread_id IN (%s)
@@ -68,6 +77,19 @@ def window(start, end, database=DEFAULT_DATABASE):
                 "workspaceRoot": root, "parentThreadId": parent, "relationship": relation,
                 "runs": runs, "ownMessages": own, "firstAt": first_at, "lastAt": last_at, "pullRequests": [],
             }
+        # A subagent's work counts for the thread that launched it, even if that thread was idle in the window.
+        for _ in range(4):
+            missing = sorted({item["parentThreadId"] for item in threads.values() if item["relationship"] == "subagent"
+                              and item["parentThreadId"] and item["parentThreadId"] not in threads})
+            if not missing:
+                break
+            for (thread_id, title, project_id, project, root, parent, relation) in connection.execute(
+                    THREADS % ",".join("?" * len(missing)), missing):
+                threads[thread_id] = {
+                    "threadId": thread_id, "title": title, "projectId": project_id, "project": project,
+                    "workspaceRoot": root, "parentThreadId": parent, "relationship": relation,
+                    "runs": 0, "ownMessages": 0, "firstAt": None, "lastAt": None, "pullRequests": [],
+                }
         if threads:
             marks = ",".join("?" * len(threads))
             for thread_id, url, repository, number, linked_at in connection.execute(PULLS % marks, list(threads)):
@@ -78,10 +100,17 @@ def window(start, end, database=DEFAULT_DATABASE):
     finally:
         connection.close()
     # Delegated children count for the thread that launched them (same project, same work).
-    roots = [item for item in threads.values() if item["relationship"] != "subagent" or item["parentThreadId"] not in threads]
+    def root_of(item):
+        seen = set()
+        while item["relationship"] == "subagent" and item["parentThreadId"] in threads and item["threadId"] not in seen:
+            seen.add(item["threadId"])
+            item = threads[item["parentThreadId"]]
+        return item
+
+    roots = [item for item in threads.values() if root_of(item) is item]
     for child in threads.values():
-        parent = threads.get(child["parentThreadId"] or "")
-        if child["relationship"] == "subagent" and parent is not None:
+        parent = root_of(child)
+        if parent is not child:
             parent.setdefault("children", []).append(child["threadId"])
             parent["runs"] += child["runs"]
             parent["pullRequests"] += [item for item in child["pullRequests"] if item not in parent["pullRequests"]]
@@ -140,6 +169,24 @@ def segments_window(segments, database=DEFAULT_DATABASE, now=None):
     merged.pop("start", None)
     merged.pop("end", None)
     return merged
+
+
+def latest_run(thread_id, since, database=DEFAULT_DATABASE):
+    """Status of the thread's latest run requested at or after ``since`` (None if none yet or unreadable)."""
+    try:
+        connection = sqlite3.connect("file:%s?mode=ro" % Path(database), uri=True, timeout=2)
+    except sqlite3.Error:
+        return None
+    try:
+        connection.execute("PRAGMA query_only = ON")
+        row = connection.execute(
+            "SELECT status FROM orchestration_v2_projection_runs WHERE thread_id = ? AND requested_at >= ? "
+            "ORDER BY ordinal DESC LIMIT 1", (thread_id, utc(since))).fetchone()
+        return row[0] if row else None
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
 
 
 def accepted(command_ids, database=DEFAULT_DATABASE):

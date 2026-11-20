@@ -334,10 +334,18 @@ class BridgeRules(Base):
         self.store.save_credential({"accessToken": "a", "url": "http://t3"})
         self.app.finished("S1", 60, NOW - timedelta(minutes=15))
         self.bridge.launch_close("S1")
-        self.bridge.complete("S1", {"summary": "Informe.", "projects": [{"project": "Universidad", "minutes": 60}]})
+        first_end = self.app.records["S1"]["endedAt"]
+        self.bridge.complete("S1", {"summary": "Informe.", "projects": [{"project": "Universidad", "minutes": 60}],
+                                    "sessionEndedAt": first_end})
         self.store.patch_session("S1", project="T3 Code")
         # Resumed and finished again 10 minutes later.
         self.app.records["S1"].update(endedAt=iso(NOW), elapsedMs=70 * 60000)
+        self.app.records["S1"]["segments"].append({"start": iso(NOW - timedelta(minutes=10)), "end": iso(NOW)})
+        # The earlier proposal (reviewed for the first end) can no longer be written.
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.complete("S1", {"summary": "Informe.", "projects": [{"project": "Universidad", "minutes": 70}],
+                                        "sessionEndedAt": first_end}, check=True)
+        self.assertEqual(caught.exception.code, "stale_close")
         row = self.bridge.closings()[0]
         self.assertEqual((row["close"]["status"], row["close"]["extended"]), ("pending", True))
         week = report.week(self.app, self.store, NOW.date())
@@ -350,9 +358,42 @@ class BridgeRules(Base):
         self.assertIn("se reanudó", FakeClient.opened[1]["prompt"])
         self.assertNotEqual(FakeClient.opened[1]["command"], FakeClient.opened[0]["command"])
         self.bridge.complete("S1", {"summary": "Informe y T3.", "projects": [{"project": "Universidad", "minutes": 60},
-                                                                            {"project": "T3 Code", "minutes": 10}]})
+                                                                            {"project": "T3 Code", "minutes": 10}],
+                                    "sessionEndedAt": iso(NOW)})
         self.assertEqual(self.bridge.closings()[0]["close"]["status"], "done")
         self.assertEqual(report.week(self.app, self.store, NOW.date())["attributionSources"], {"cierre": 1})
+
+    def test_turn_is_tied_to_the_end_it_was_written_for(self):
+        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
+        self.app.finished("S1", 60, NOW - timedelta(minutes=15))
+        old_end = self.app.records["S1"]["endedAt"]
+        # T3 accepted a turn for the first end, the bridge died, and the session was resumed and finished again.
+        self.store.set_close("S1", "launching", threadId="th", stage="created", createCommand="c1", turnCommand="c2",
+                             turnMessage="m2", turnFor=old_end, startedAt=iso(NOW - timedelta(minutes=10)))
+        FakeClient.created.append({"project": "project-personal"})
+        self.accept("c2")
+        self.app.records["S1"].update(endedAt=iso(NOW), elapsedMs=70 * 60000)
+        close = self.bridge.launch_close("S1")["close"]
+        self.assertEqual(len(FakeClient.opened), 1)  # A new turn for the new end, not the accepted old one.
+        self.assertNotEqual(FakeClient.opened[0]["command"], "c2")
+        self.assertEqual(close["turnFor"], iso(NOW))
+
+    def test_failed_closing_run_offers_a_retry_in_the_same_thread(self):
+        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
+        self.app.finished("S1", 60, NOW)
+        thread = self.bridge.launch_close("S1")["close"]["threadId"]
+        db = sqlite3.connect(self.receipts)
+        db.execute("CREATE TABLE orchestration_v2_projection_runs (thread_id, ordinal, status, requested_at)")
+        db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?, 1, 'failed', ?)",
+                   (thread, activity.utc(iso(NOW + timedelta(seconds=5)))))
+        db.commit()
+        db.close()
+        row = self.bridge.closings()[0]
+        self.assertEqual((row["close"]["status"], row["close"]["error"]), ("failed", "el agente del cierre se detuvo en T3"))
+        self.assertIsNone(self.bridge.auto_close("S1"))  # Never on its own: Ángel decides.
+        self.bridge.launch_close("S1")
+        self.assertEqual((len(FakeClient.created), len(FakeClient.opened)), (1, 2))
+        self.assertEqual(FakeClient.opened[1]["thread"], thread)
 
     def test_panel_controls_name_the_session_they_show(self):
         self.app.start(30, "B")
@@ -387,7 +428,7 @@ class BridgeRules(Base):
         self.app.finished("S1", 60, NOW, note="Me costó arrancar")
         self.store.set_close("S1", "launched", threadId="th")
         result = {"summary": "Terminé el informe.", "projects": [{"project": "Universidad", "minutes": 60}], "plan": "cumplido",
-                  "notion": [{"page": "p", "changes": ["Estado: Hecho"]}]}
+                  "notion": [{"page": "p", "changes": ["Estado: Hecho"]}], "sessionEndedAt": iso(NOW)}
         entry = self.bridge.complete("S1", result)
         self.assertEqual(entry["close"]["status"], "done")
         self.assertEqual(entry["close"]["threadId"], "th")
@@ -490,6 +531,23 @@ class Report(Base):
         self.assertEqual([item["day"] for item in next_week["byDay"]][-1], "2026-11-23")
         self.assertIn("1 h 30 min", text)
 
+    def test_session_across_midnight_counts_for_each_day_and_week(self):
+        sunday = datetime(2026, 11, 22, 23, 30).astimezone()
+        record = self.app.finished("X", 60, sunday + timedelta(hours=1))
+        self.store.patch_session("X", project="CutMax")
+        this_week = report.week(self.app, self.store, date(2026, 11, 18))
+        next_week = report.week(self.app, self.store, date(2026, 11, 23))
+        self.assertEqual((this_week["totalMinutes"], next_week["totalMinutes"]), (30, 30))
+        self.assertEqual(next_week["byDay"], [{"day": "2026-11-23", "minutes": 30, "sessions": 1}])
+        self.assertEqual(next_week["byProject"][0]["minutes"], 30)
+        self.assertEqual(record["elapsedMs"], 3600000)
+
+    def test_closing_rounding_never_leaves_minutes_out(self):
+        session = {"elapsedMs": 61 * 60000, "tasks": []}
+        split, source = report.attribution(session, {"result": {"projects": [{"project": "A", "minutes": 40},
+                                                                             {"project": "B", "minutes": 20}]}}, [])
+        self.assertEqual((sum(item["minutes"] for item in split), source), (61, "cierre"))
+
     def test_week_bounds_follow_local_midnights_across_a_clock_change(self):
         previous = os.environ.get("TZ")
         os.environ["TZ"] = "Europe/Madrid"
@@ -532,14 +590,21 @@ class Activity(unittest.TestCase):
                 ('t1', 'user', '2026-11-20T17:11:00.000Z', '{"createdBy":"orchestrator"}');
               INSERT INTO projection_thread_pull_requests VALUES ('t1', 'https://github.com/x/y/pull/1', 'x/y', 1, '2026-11-20T17:19:00.000Z'),
                 ('c1', 'https://github.com/x/y/pull/2', 'x/y', 2, '2026-11-20T17:14:00.000Z'),
-                ('t4', 'https://github.com/x/z/pull/3', 'x/z', 3, '2026-11-20T17:40:00.000Z');
-              INSERT INTO orchestration_v2_projection_threads VALUES ('t4', 'Antiguo', 'p1', '{}', NULL);
+                ('t4', 'https://github.com/x/z/pull/3', 'x/z', 3, '2026-11-20T17:40:00.000Z'),
+                ('c5', 'https://github.com/x/z/pull/4', 'x/z', 4, '2026-11-20T17:41:00.000Z');
+              INSERT INTO orchestration_v2_projection_threads VALUES ('t4', 'Antiguo', 'p1', '{}', NULL),
+                ('t5', 'Padre quieto', 'p2', '{}', NULL),
+                ('c5', 'Hijo', 'p1', '{"lineage":{"parentThreadId":"t5","relationshipToParent":"subagent"}}', NULL);
             """)
             db.commit()
             db.close()
             seen = activity.window("2026-11-20T18:00:00+01:00", "2026-11-20T19:00:00+01:00", path)
             self.assertTrue(seen["available"])
-            self.assertEqual([item["threadId"] for item in seen["threads"]], ["t1", "t2", "t4"])  # t4: only a PR linked.
+            # t4: only a PR linked. c5's PR goes to its idle parent t5, in the parent's project.
+            self.assertEqual([item["threadId"] for item in seen["threads"]], ["t1", "t2", "t4", "t5"])
+            idle = seen["threads"][-1]
+            self.assertEqual((idle["project"], idle["children"], [pr["number"] for pr in idle["pullRequests"]]),
+                             ("Personal", ["c5"], [4]))
             first = seen["threads"][0]
             self.assertEqual((first["runs"], first["ownMessages"], first["children"]), (2, 1, ["c1"]))
             self.assertEqual(sorted(item["number"] for item in first["pullRequests"]), [1, 2])  # The subagent's PR too.
@@ -550,9 +615,9 @@ class Activity(unittest.TestCase):
             # A pause from 17:15 to 17:35 UTC leaves out the run of «Correo» and keeps the PR linked inside focus.
             split_seen = activity.segments_window([{"start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:15:00Z"},
                                                    {"start": "2026-11-20T17:35:00Z", "end": "2026-11-20T18:00:00Z"}], path)
-            self.assertEqual(sorted(item["threadId"] for item in split_seen["threads"]), ["t1", "t4"])
+            self.assertEqual(sorted(item["threadId"] for item in split_seen["threads"]), ["t1", "t4", "t5"])
             pulls = {item["threadId"]: [pr["number"] for pr in item["pullRequests"]] for item in split_seen["threads"]}
-            self.assertEqual(pulls, {"t1": [2], "t4": [3]})
+            self.assertEqual(pulls, {"t1": [2], "t4": [3], "t5": [4]})
 
 
 if __name__ == "__main__":

@@ -81,8 +81,10 @@ def attribution(session, entry, known):
     if result.get("projects"):
         split = [{"project": canonical(item["project"], known), "minutes": int(item["minutes"])} for item in result["projects"]]
         extra = minutes - sum(item["minutes"] for item in split)
-        if extra <= 1:
-            return split, "cierre"
+        if abs(extra) <= 1:  # The closing may round a minute off: the largest project absorbs it.
+            if extra:
+                max(split, key=lambda item: item["minutes"])["minutes"] += extra
+            return [item for item in split if item["minutes"] > 0], "cierre"
         project, _ = fallback(session, entry, known)
         known_item = next((item for item in split if item["project"] == project), None)
         if known_item:
@@ -137,6 +139,36 @@ def day_log(day, folder=LOG_FOLDER):
         return None
 
 
+def share(total, weights):
+    """``total`` split by ``weights`` into whole numbers that add up to it (largest remainder)."""
+    weight = sum(weights)
+    if weight <= 0 or total <= 0:
+        return [0] * len(weights)
+    raw = [total * item / weight for item in weights]
+    result = [int(item) for item in raw]
+    for index in sorted(range(len(raw)), key=lambda index: -(raw[index] - result[index]))[:total - sum(result)]:
+        result[index] += 1
+    return result
+
+
+def minutes_by_day(session):
+    """The session's focus minutes per local day, splitting its stretches at local midnights."""
+    pieces = {}
+    for segment in session.get("segments") or [{"start": session["startedAt"], "end": session.get("endedAt")}]:
+        if not segment.get("end"):
+            continue
+        start, end = parse(segment["start"]).astimezone(), parse(segment["end"]).astimezone()
+        while start < end:
+            midnight = datetime.combine(start.date() + timedelta(days=1), dtime()).astimezone()
+            stop = min(end, midnight)
+            pieces[start.date()] = pieces.get(start.date(), 0) + (stop - start).total_seconds()
+            start = stop
+    days = sorted(pieces)
+    if not days:
+        return {parse(session["startedAt"]).astimezone().date(): session_minutes(session)}
+    return dict(zip(days, share(session_minutes(session), [pieces[day] for day in days])))
+
+
 def week_bounds(day):
     monday = day - timedelta(days=day.weekday())
     # Each local midnight on its own: a week with a clock change is 167 or 169 hours long.
@@ -147,10 +179,19 @@ def week_bounds(day):
 def week(deep_work, store, day=None, logs=LOG_FOLDER):
     """Hours per project, per day and plan vs done for the week (Monday to Sunday) holding ``day``."""
     monday, start, end = week_bounds(day or date.today())
-    listed = deep_work.sessions(local_iso(start), local_iso(end))
+    # A session that began late on the Sunday before still has minutes in this week.
+    listed = deep_work.sessions(local_iso(start - timedelta(days=1)), local_iso(end))
     if not listed.get("ok"):
         return {"ok": False, "error": listed.get("error", "unavailable")}
-    sessions = [item for item in listed["sessions"] if item.get("endedAt")]
+    days = {monday + timedelta(days=offset) for offset in range(7)}
+    sessions, inside = [], {}
+    for item in listed["sessions"]:
+        if not item.get("endedAt"):
+            continue
+        per_day = {day: minutes for day, minutes in minutes_by_day(item).items() if day in days and minutes > 0}
+        if per_day:
+            sessions.append(item)
+            inside[item["id"]] = per_day
     state = store.read()["sessions"]
     known = projects()
     by_project, by_day, sources, closes = {}, {}, {}, {"done": 0, "pending": 0, "skipped": 0}
@@ -158,20 +199,26 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
     for session in sessions:
         entry = state.get(session["id"], {})
         split, source = attribution(session, entry, known)
+        per_day = inside[session["id"]]
+        in_week = sum(per_day.values())
+        if in_week != session_minutes(session):  # Crosses the week's edge: only this week's part counts.
+            split = [dict(item, minutes=value) for item, value in zip(split, share(in_week, [item["minutes"] for item in split]))]
         sources[source] = sources.get(source, 0) + 1
         status = "pending" if outdated(session, entry) else (entry.get("close") or {}).get("status", "pending")
         closes["done" if status == "done" else "skipped" if status == "skipped" else "pending"] += 1
-        key = parse(session["startedAt"]).astimezone().date().isoformat()
-        day_entry = by_day.setdefault(key, {"day": key, "minutes": 0, "sessions": 0})
-        day_entry["minutes"] += session_minutes(session)
-        day_entry["sessions"] += 1
+        for day, value in per_day.items():
+            day_entry = by_day.setdefault(day.isoformat(), {"day": day.isoformat(), "minutes": 0, "sessions": 0})
+            day_entry["minutes"] += value
+            day_entry["sessions"] += 1
         for item in split:
+            if not item["minutes"]:
+                continue
             project = by_project.setdefault(item["project"], {"project": item["project"], "minutes": 0, "sessions": 0})
             project["minutes"] += item["minutes"]
             project["sessions"] += 1
         result = entry.get("result") or {}
         rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
-                     "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": session_minutes(session),
+                     "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": in_week,
                      "projects": split, "source": source, "close": status, "plan": result.get("plan"),
                      "summary": result.get("summary")})
     plan = {"tasks": 0, "done": 0, "partial": 0, "notDone": 0, "untouched": 0, "estimateMinutes": 0, "realMinutes": 0,
@@ -196,8 +243,8 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
             verdicts[row["plan"]] = verdicts.get(row["plan"], 0) + 1
     return {
         "ok": True, "week": monday.isoformat(), "from": local_iso(start), "to": local_iso(end),
-        "totalMinutes": sum(session_minutes(item) for item in sessions),
-        "deepMinutes": sum(session_minutes(item) for item in sessions if item["kind"] == "deep"),
+        "totalMinutes": sum(sum(inside[item["id"]].values()) for item in sessions),
+        "deepMinutes": sum(sum(inside[item["id"]].values()) for item in sessions if item["kind"] == "deep"),
         "byProject": sorted(by_project.values(), key=lambda item: -item["minutes"]),
         "byDay": [by_day[key] for key in sorted(by_day)],
         "attributionSources": sources, "closes": closes, "sessionVerdicts": verdicts, "plan": plan, "sessions": rows,

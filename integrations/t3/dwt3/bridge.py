@@ -189,12 +189,21 @@ class Bridge:
                 status, close["extended"] = "pending", True  # Resumed after its closing: the closing needs updating.
             elif status == "launching" and self._stuck(close):
                 status, close["error"] = "failed", "se interrumpió al abrir el hilo"
+            elif status == "launched" and self._turn_failed(close):
+                status, close["error"] = "failed", "el agente del cierre se detuvo en T3"
             rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
                          "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": minutes,
                          "project": entry.get("project") or ((session.get("tasks") or [{}])[0].get("project")),
                          "tasks": session.get("tasks", []), "close": dict(close, status=status),
                          "result": entry.get("result")})
         return rows
+
+    def _turn_failed(self, close):
+        """T3 accepted the closing's turn but its run ended without finishing (failed, interrupted, cancelled)."""
+        since = close.get("launchedAt") or close.get("startedAt")
+        if not close.get("threadId") or not since:
+            return False
+        return activity.latest_run(close["threadId"], since, self.database) in ("failed", "interrupted", "cancelled")
 
     def _stuck(self, close):
         started = parse(close.get("startedAt"))
@@ -233,21 +242,27 @@ class Bridge:
             raise BridgeError("invalid_state", "La sesión sigue abierta: termínala antes de cerrarla en T3.", 409)
         entry = self.store.session(session_id)
         previous = entry.get("close") or {}
-        extended = report.outdated(session, entry)
+        # The turn is tied to the end it was written for: a session resumed since needs a new turn, never the old one.
+        moved = bool(previous.get("turnFor")) and report.parse(previous["turnFor"]) != report.parse(session["endedAt"])
+        extended = report.outdated(session, entry) or (moved and bool(entry.get("result")))
+        failed_turn = previous.get("status") == "launched" and self._turn_failed(previous)
         allowed = (None, "pending", "failed") if automatic else (None, "pending", "failed", "skipped")
         if extended:
             allowed += ("launched", "done")
+        if failed_turn and not automatic:
+            allowed += ("launched",)
         if previous.get("status") == "launching" and self._stuck(previous):
             allowed += ("launching",)  # Interrupted midway (process killed): its saved ids let it finish.
         close = {key: previous.get(key) for key in ("threadId", "threadTitle", "stage", "environmentId", "createCommand",
-                                                     "turnCommand", "turnMessage", "extended")}
+                                                     "turnCommand", "turnMessage", "turnFor", "extended")}
         close["threadId"] = close["threadId"] or str(uuid.uuid4())
         close["createCommand"] = close["createCommand"] or str(uuid.uuid4())
-        if extended or previous.get("status") in ("launched", "done", "skipped") or not close["turnCommand"]:
-            close.update(turnCommand=str(uuid.uuid4()), turnMessage=str(uuid.uuid4()))
+        if (extended or moved or previous.get("status") in ("launched", "done", "skipped") or not close["turnCommand"]):
+            close.update(turnCommand=str(uuid.uuid4()), turnMessage=str(uuid.uuid4()), turnFor=session["endedAt"])
         if extended:
             close["extended"] = True
         close.update(automatic=automatic, startedAt=t3api._iso(self.clock()), sessionEndedAt=session["endedAt"])
+        close.pop("launchedAt", None)
         if self.store.set_close(session_id, "launching", expect=allowed, **close) is None:
             if automatic:
                 return None
@@ -306,6 +321,16 @@ class Bridge:
         session = next((item for item in self.recent(force=True) if item["id"] == session_id), None)
         minutes = report.session_minutes(session) if session else None
         value = validate_result(result, minutes)
+        # The proposal is tied to the end of the session it reviewed: if the session was resumed since, it is stale.
+        reviewed = result.get("sessionEndedAt") if isinstance(result, dict) else None
+        try:
+            same = bool(reviewed) and report.parse(reviewed) == report.parse(record["endedAt"])
+        except (TypeError, ValueError):
+            same = False
+        if not same:
+            raise BridgeError("stale_close", "La sesión cambió después de esta propuesta (o falta sessionEndedAt): vuelve a "
+                              "pedir close-info y actualiza la propuesta antes de escribir.", 409)
+        value["sessionEndedAt"] = record["endedAt"]
         note = merge_note(record.get("note", ""), result.get("note") or value["summary"])
         if check:
             return {"ok": True, "noteBytes": len(note.encode("utf-8")), "noteLimit": NOTE_BYTES, "focusMinutes": minutes}

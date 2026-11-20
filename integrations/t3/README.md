@@ -9,7 +9,7 @@ terminar, T3 abre un hilo de cierre que:
 - con el visto bueno de Ángel, marca en Notion los criterios cumplidos y el estado, y guarda el resumen en la sesión de
   Deep Work.
 
-La vista «Semana» y la skill `informe-semanal-foco` dan las horas por proyecto, el plan frente a lo hecho y el informe
+Una sesión que cruza la medianoche reparte sus minutos entre los días (y semanas) en que ocurrieron. La vista «Semana» y la skill `informe-semanal-foco` dan las horas por proyecto, el plan frente a lo hecho y el informe
 semanal.
 
 ## Piezas
@@ -37,7 +37,9 @@ semanal.
   - Cada sesión se reclama antes de abrir el hilo. El id del hilo y los de las órdenes a T3 se eligen y se guardan
     antes de llamarlo, y se consultan sus recibos antes de repetir una orden: un reintento termina el mismo hilo sin
     abrir otro ni enviar dos veces el mismo turno. Un cierre interrumpido más de 2 min aparece como fallido, con
-    «Reintentar en T3».
+    «Reintentar en T3». Si el agente del cierre se detiene en T3 (ejecución fallida, interrumpida o cancelada), también.
+  - Cada turno y cada propuesta quedan ligados al final de sesión que revisaron (`turnFor`, `sessionEndedAt`): si la
+    sesión se reanuda, no se reutilizan y `complete-close` responde `stale_close`.
   - Si la sesión se reanuda después de su cierre, al volver a terminar el cierre pasa a pendiente («Actualizar en T3»)
     y se reabre en el mismo hilo para ampliarlo. Mientras tanto, el informe atribuye los minutos nuevos al proyecto
     de inicio o de la tarea (`cierre parcial`).
