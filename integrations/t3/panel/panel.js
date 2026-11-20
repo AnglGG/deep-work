@@ -128,44 +128,38 @@ function statusText(row) {
   }
 }
 
+// A copy of an HTML <template>, with ``slot(name)`` for its [data-slot] parts and ``action(name)`` for [data-action].
+function fromTemplate(id) {
+  const root = $(id).content.firstElementChild.cloneNode(true);
+  const find = (selector) => root.matches(selector) ? root : root.querySelector(selector);
+  return { root, slot: (name) => find('[data-slot="' + name + '"]'), action: (name) => find('[data-action="' + name + '"]') };
+}
+
 function closingItem(row) {
-  const item = document.createElement("li");
-  item.className = "closing";
-  item.dataset.status = row.close.status;
-  const head = document.createElement("header");
-  head.append(Object.assign(document.createElement("h3"), { textContent: row.objective || "Deep work" }),
-    Object.assign(document.createElement("span"), { className: "meta", textContent: (isToday(row.startedAt) ? "Hoy" : day(row.startedAt)) + " · " + time(row.startedAt) + "–" + time(row.endedAt) + " · " + row.minutes + " min" + (row.project ? " · " + row.project : "") }));
-  item.append(head, Object.assign(document.createElement("p"), { className: "status", textContent: statusText(row) }));
-  if (row.result && row.result.summary) item.append(Object.assign(document.createElement("p"), { className: "summary", textContent: row.result.summary }));
-  const actions = document.createElement("div");
-  actions.className = "actions";
-  const status = row.close.status;
-  if (status === "launched" && row.close.environmentId) {
-    const link = Object.assign(document.createElement("a"), { textContent: "Ir al hilo", className: "button",
-      href: "t3-thread://v2/" + encodeURIComponent(row.close.environmentId) + "/" + encodeURIComponent(row.close.threadId) });
-    actions.append(link);
-  }
-  if (["pending", "failed", "short", "skipped"].includes(status)) {
-    const label = status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
-    actions.append(button(label, (event) => act(event.target, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/close", {}),
-      () => notice("Cierre abierto en T3. Lo encontrarás en el proyecto " + projectName() + "."))));
-  }
-  if (["pending", "failed", "short"].includes(status)) {
-    actions.append(button("Omitir", (event) => act(event.target, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/skip", {}))));
-  }
-  if (actions.childElementCount) item.append(actions);
-  return item;
+  const view = fromTemplate("tpl-closing"), status = row.close.status;
+  view.root.dataset.status = status;
+  view.slot("objective").textContent = row.objective || "Deep work";
+  view.slot("meta").textContent = (isToday(row.startedAt) ? "Hoy" : day(row.startedAt)) + " · " + time(row.startedAt) + "–" + time(row.endedAt) + " · " + row.minutes + " min" + (row.project ? " · " + row.project : "");
+  view.slot("status").textContent = statusText(row);
+  const summary = row.result && row.result.summary;
+  view.slot("summary").textContent = summary || "";
+  view.slot("summary").hidden = !summary;
+  const open = view.action("open-thread"), close = view.action("close"), skip = view.action("skip");
+  open.hidden = !(status === "launched" && row.close.environmentId);
+  if (!open.hidden) open.href = "t3-thread://v2/" + encodeURIComponent(row.close.environmentId) + "/" + encodeURIComponent(row.close.threadId);
+  close.hidden = !["pending", "failed", "short", "skipped"].includes(status);
+  close.textContent = status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
+  close.addEventListener("click", (event) => act(event.currentTarget, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/close", {}),
+    () => notice("Cierre abierto en T3. Lo encontrarás en el proyecto " + projectName() + ".")));
+  skip.hidden = !["pending", "failed", "short"].includes(status);
+  skip.addEventListener("click", (event) => act(event.currentTarget, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/skip", {})));
+  view.slot("actions").hidden = open.hidden && close.hidden && skip.hidden;
+  return view.root;
 }
 
 function projectName() {
   const path = state.settings.closeProjectPath || "";
   return "«" + path.split("/").filter(Boolean).pop() + "»";
-}
-
-function button(label, handler) {
-  const element = Object.assign(document.createElement("button"), { type: "button", textContent: label });
-  element.addEventListener("click", handler);
-  return element;
 }
 
 function renderClosings() {
@@ -212,49 +206,43 @@ async function loadTasks() {
 }
 
 async function loadWeek() {
-  const body = $("week-body");
   try {
     const week = (await api("/api/week" + (weekDate ? "?date=" + weekDate : ""))).week;
     weekDate = week.week;
     renderWeek(week);
-  } catch (error) { body.replaceChildren(Object.assign(document.createElement("p"), { className: "muted", textContent: error.message })); }
+  } catch (error) { $("week-message").textContent = error.message; $("week-message").hidden = false; $("week-content").hidden = true; }
+}
+
+function bars(list, label, value) {
+  const max = Math.max(1, ...list.map(value));
+  return list.map((item) => {
+    const view = fromTemplate("tpl-bar");
+    view.slot("label").textContent = label(item);
+    view.slot("fill").style.width = Math.round(100 * value(item) / max) + "%";
+    view.slot("value").textContent = hours(value(item));
+    return view.root;
+  });
 }
 
 function renderWeek(week) {
   const monday = new Date(week.week + "T12:00:00");
   $("week-title").textContent = "Semana del " + monday.toLocaleDateString("es-ES", { day: "numeric", month: "long" });
-  const stats = document.createElement("div");
-  stats.className = "stats";
-  const stat = (value, label) => { const box = document.createElement("div"); box.className = "stat"; box.append(Object.assign(document.createElement("b"), { textContent: value }), Object.assign(document.createElement("span"), { textContent: label })); return box; };
-  stats.append(stat(hours(week.totalMinutes), "de foco"), stat(String(week.sessions.length), "sesiones"), stat(week.closes.done + "/" + week.sessions.length, "cerradas"));
-  const max = Math.max(1, ...week.byProject.map((item) => item.minutes));
-  const bars = (list, label, value) => {
-    const element = document.createElement("ol");
-    element.className = "bars";
-    element.append(...list.map((item) => {
-      const row = document.createElement("li"), bar = document.createElement("span"), fill = document.createElement("i");
-      bar.className = "bar"; fill.style.width = Math.round(100 * value(item) / max) + "%"; bar.append(fill);
-      row.append(Object.assign(document.createElement("span"), { textContent: label(item) }), bar, Object.assign(document.createElement("span"), { className: "value", textContent: hours(value(item)) }));
-      return row;
-    }));
-    return element;
-  };
-  const plan = week.plan, planList = document.createElement("ul");
-  planList.className = "plan";
-  const line = (text) => planList.append(Object.assign(document.createElement("li"), { textContent: text }));
+  const stats = { total: hours(week.totalMinutes), sessions: String(week.sessions.length), closed: week.closes.done + "/" + week.sessions.length };
+  for (const element of document.querySelectorAll("[data-stat]")) element.textContent = stats[element.dataset.stat] || "";
+  $("week-projects").replaceChildren(...bars(week.byProject, (item) => item.project, (item) => item.minutes));
+  $("week-projects-empty").hidden = week.byProject.length > 0;
+  $("week-days").replaceChildren(...bars(week.byDay, (item) => day(item.day + "T12:00:00"), (item) => item.minutes));
+  const plan = week.plan, lines = [];
   if (plan.daysWithLog) {
-    line(plan.tasks + " tareas planificadas: " + plan.done + " hechas, " + plan.partial + " parciales, " + plan.notDone + " no hechas, " + plan.untouched + " sin tocar.");
-    line("Estimado " + hours(plan.estimateMinutes) + " frente a real " + hours(plan.realMinutes) + ".");
-  } else line("Sin registro del organizador esta semana.");
+    lines.push(plan.tasks + " tareas planificadas: " + plan.done + " hechas, " + plan.partial + " parciales, " + plan.notDone + " no hechas, " + plan.untouched + " sin tocar.");
+    lines.push("Estimado " + hours(plan.estimateMinutes) + " frente a real " + hours(plan.realMinutes) + ".");
+  } else lines.push("Sin registro del organizador esta semana.");
   const verdicts = Object.entries(week.sessionVerdicts);
-  if (verdicts.length) line("Objetivo de las sesiones: " + verdicts.map(([name, count]) => name + " " + count).join(", ") + ".");
-  const pending = week.closes.pending;
-  if (pending) line(pending + " sesiones sin cerrar: sus minutos se atribuyen por el proyecto elegido al empezar o por su tarea.");
-  const title = (text) => Object.assign(document.createElement("h2"), { textContent: text });
-  const days = week.byDay.map((item) => ({ ...item, label: day(item.day + "T12:00:00") }));
-  $("week-body").replaceChildren(stats, title("Por proyecto"),
-    week.byProject.length ? bars(week.byProject, (item) => item.project, (item) => item.minutes) : Object.assign(document.createElement("p"), { className: "muted", textContent: "Sin sesiones terminadas." }),
-    title("Por día"), bars(days, (item) => item.label, (item) => item.minutes), title("Plan frente a hecho"), planList);
+  if (verdicts.length) lines.push("Objetivo de las sesiones: " + verdicts.map(([name, count]) => name + " " + count).join(", ") + ".");
+  if (week.closes.pending) lines.push(week.closes.pending + " sesiones sin cerrar: sus minutos se atribuyen por el proyecto elegido al empezar o por su tarea.");
+  $("week-plan").replaceChildren(...lines.map((text) => { const view = fromTemplate("tpl-line"); view.slot("text").textContent = text; return view.root; }));
+  $("week-message").hidden = true;
+  $("week-content").hidden = false;
 }
 
 function show(view) {

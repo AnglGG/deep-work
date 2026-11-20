@@ -91,7 +91,23 @@
         <h2 id="week-title">Semana</h2>
         <button type="button" id="next-week" aria-label="Semana siguiente">›</button>
       </div>
-      <div id="week-body" aria-live="polite"><p class="muted">Cargando…</p></div>
+      <div id="week-body" aria-live="polite">
+        <p class="muted" id="week-message">Cargando…</p>
+        <div id="week-content" hidden>
+          <div class="stats">
+            <div class="stat"><b data-stat="total"></b><span>de foco</span></div>
+            <div class="stat"><b data-stat="sessions"></b><span>sesiones</span></div>
+            <div class="stat"><b data-stat="closed"></b><span>cerradas</span></div>
+          </div>
+          <h2>Por proyecto</h2>
+          <ol class="bars" id="week-projects"></ol>
+          <p class="muted" id="week-projects-empty" hidden>Sin sesiones terminadas.</p>
+          <h2>Por día</h2>
+          <ol class="bars" id="week-days"></ol>
+          <h2>Plan frente a hecho</h2>
+          <ul class="plan" id="week-plan"></ul>
+        </div>
+      </div>
     </section>
 
     <section id="view-settings" hidden>
@@ -110,6 +126,23 @@
     </section>
   </main>
 </div>
+<!-- Repeated pieces: the script fills [data-slot] and shows or hides [data-action]; the markup around them is free. -->
+<template id="tpl-closing">
+  <li class="closing">
+    <header><h3 data-slot="objective"></h3><span class="meta" data-slot="meta"></span></header>
+    <p class="status" data-slot="status"></p>
+    <p class="summary" data-slot="summary"></p>
+    <div class="actions" data-slot="actions">
+      <a class="button" data-action="open-thread">Ir al hilo</a>
+      <button type="button" data-action="close">Cerrar en T3</button>
+      <button type="button" data-action="skip">Omitir</button>
+    </div>
+  </li>
+</template>
+<template id="tpl-bar">
+  <li><span data-slot="label"></span><span class="bar"><i data-slot="fill"></i></span><span class="value" data-slot="value"></span></li>
+</template>
+<template id="tpl-line"><li data-slot="text"></li></template>
 <script src="panel.js"></script>
 </body>
 </html>

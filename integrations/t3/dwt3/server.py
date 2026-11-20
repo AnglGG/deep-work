@@ -174,6 +174,8 @@ def serve(bridge, port=DEFAULT_PORT, ready=None):
             return False
         raise
     server.daemon_threads = True
+    # «Terminar» answers with Deep Work's state at once; the closing opens beside it (and the watcher backs it up).
+    bridge.background = lambda work: threading.Thread(target=work, daemon=True).start()
     stop = threading.Event()
     watcher = threading.Thread(target=watch, args=(bridge, stop), daemon=True)
     watcher.start()

@@ -14,6 +14,7 @@ ORGANIZER_CONFIG = Path.home() / ".config/deep-work/organizer.json"
 LOG_FOLDER = Path.home() / "Developer/t3-workspaces/organizador/omb/registro"
 UNASSIGNED = "Sin asignar"
 LOOKBACK_DAYS = 14
+LIST_LIMIT = 200  # Deep Work's most sessions per answer (HandleFocusRequest.listSessions).
 
 
 def local_iso(value):
@@ -187,10 +188,10 @@ def share(total, weights):
     return result
 
 
-def minutes_by_part(session, cuts=()):
-    """The session's focus minutes per (local day, period), splitting its stretches at local midnights and at
-    ``cuts`` (ascending ends reviewed by its approved closings). The period is the index of the first cut at or
-    after the piece, or None for focus after the last cut (the session was resumed since)."""
+def _pieces(session, cuts=()):
+    """Focus seconds per (local day, period): stretches split at local midnights and at ``cuts`` (ascending ends
+    reviewed by approved closings). The period is the index of the first cut at or after the piece, or None for
+    focus after the last cut (the session was resumed since); without cuts, 0."""
     cuts = list(cuts)
     pieces = {}
     for segment in session.get("segments") or [{"start": session["startedAt"], "end": session.get("endedAt")}]:
@@ -204,16 +205,48 @@ def minutes_by_part(session, cuts=()):
             key = (start.date(), period)
             pieces[key] = pieces.get(key, 0) + (stop - start).total_seconds()
             start = stop
-    keys = sorted(pieces, key=lambda key: (key[0], -1 if key[1] is None else key[1]))
-    if not keys:
-        return {(parse(session["startedAt"]).astimezone().date(), 0): session_minutes(session)}
-    return dict(zip(keys, share(session_minutes(session), [pieces[key] for key in keys])))
+    return pieces
+
+
+def allocation(session, approved=(), fallback_project=None, known=None):
+    """The session's focus minutes per (local day, project), whole numbers that keep every total exact.
+
+    Each approved closing's split (``approved``: its periods, oldest first) goes over the days of the focus it
+    reviewed, project by project, so a project's approved minutes never change whatever week is asked; the focus no
+    closing reviewed goes to ``fallback_project``. The minutes always add up to the session's focus minutes."""
+    approved = list(approved)
+    cuts = [parse(item["until"]).astimezone() for item in approved if item.get("until")]
+    if approved and len(cuts) != len(approved):
+        cuts = []  # An old closing without its reviewed end covers the whole session.
+    pieces = _pieces(session, cuts)
+    if not pieces:
+        pieces = {(parse(session["startedAt"]).astimezone().date(), 0): 1.0}
+    total = session_minutes(session)
+    groups = []
+    for index, item in enumerate(approved):
+        split = {}
+        for entry in item["projects"]:
+            name = canonical(entry["project"], known) if known is not None else entry["project"]
+            split[name] = split.get(name, 0) + int(entry["minutes"])
+        groups.append((index if cuts else 0, split))
+    rest = total - sum(sum(split.values()) for _, split in groups)
+    if rest > 0:
+        groups.append((None if cuts else 0, {fallback_project: rest}))
+    result = {}
+    for period, split in groups:
+        days = sorted(day for day, piece in pieces if piece == period) or [min(day for day, _ in pieces)]
+        weights = [pieces.get((day, period), 1.0) for day in days]
+        for project, minutes in split.items():
+            for day, value in zip(days, share(minutes, weights)):
+                if value:
+                    result[(day, project)] = result.get((day, project), 0) + value
+    return result
 
 
 def minutes_by_day(session):
     """The session's focus minutes per local day."""
     days = {}
-    for (day, _), minutes in minutes_by_part(session).items():
+    for (day, _), minutes in allocation(session).items():
         days[day] = days.get(day, 0) + minutes
     return days
 
@@ -237,30 +270,35 @@ def week_split(session, entry, known, days):
     chosen at start or its task's, as «cierre parcial».
     """
     approved = periods(entry.get("result") or {})
-    cuts = [parse(item["until"]).astimezone() for item in approved if item.get("until")]
-    if approved and len(cuts) != len(approved):
-        cuts = []  # An old closing without its reviewed end covers the whole session.
-    parts = minutes_by_part(session, cuts)
-    per_day, split = {}, {}
     project, source = fallback(session, entry, known)
-    extra = 0
-    for (day, period), minutes in parts.items():
-        if day not in days or not minutes:
-            continue
-        per_day[day] = per_day.get(day, 0) + minutes
-    for index, item in enumerate(approved if approved else []):
-        covered = sum(minutes for (day, period), minutes in parts.items() if day in days and period == index)
-        names = [canonical(entry_["project"], known) for entry_ in item["projects"]]
-        for name, minutes in zip(names, share(covered, [int(entry_["minutes"]) for entry_ in item["projects"]])):
+    per_day, split = {}, {}
+    for (day, name), minutes in allocation(session, approved, project, known).items():
+        if day in days:
+            per_day[day] = per_day.get(day, 0) + minutes
             split[name] = split.get(name, 0) + minutes
     if approved:
-        source = "cierre parcial" if any(period is None and minutes for (_, period), minutes in parts.items()) else "cierre"
-        extra = sum(minutes for (day, period), minutes in parts.items() if day in days and period is None)
-    else:
-        extra = sum(per_day.values())
-    if extra:
-        split[project] = split.get(project, 0) + extra
+        reviewed = sum(int(item["minutes"]) for period in approved for item in period["projects"])
+        source = "cierre parcial" if session_minutes(session) > reviewed else "cierre"
     return per_day, [{"project": name, "minutes": minutes} for name, minutes in split.items() if minutes], source
+
+
+def sessions_between(deep_work, start, end, depth=0):
+    """Deep Work's sessions that began in [start, end). It answers at most 200 (the oldest): a full answer is split
+    in halves and merged, so a busy stretch never drops its latest sessions."""
+    listed = deep_work.sessions(local_iso(start), local_iso(end))
+    if not listed.get("ok") or len(listed.get("sessions") or []) < LIST_LIMIT or depth >= 8:
+        return listed
+    middle = start + (end - start) / 2
+    halves = [sessions_between(deep_work, start, middle, depth + 1), sessions_between(deep_work, middle, end, depth + 1)]
+    bad = next((half for half in halves if not half.get("ok")), None)
+    if bad:
+        return bad
+    seen, merged = set(), []
+    for item in halves[0]["sessions"] + halves[1]["sessions"]:
+        if item["id"] not in seen:
+            seen.add(item["id"])
+            merged.append(item)
+    return dict(listed, sessions=merged)
 
 
 def week_bounds(day):
@@ -275,7 +313,7 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
     monday, start, end = week_bounds(day or date.today())
     # Deep Work lists sessions by start; one that began before this week (late on Sunday, or resumed days later)
     # can still have stretches inside it, so look back and keep what overlaps.
-    listed = deep_work.sessions(local_iso(start - timedelta(days=LOOKBACK_DAYS)), local_iso(end))
+    listed = sessions_between(deep_work, start - timedelta(days=LOOKBACK_DAYS), end)
     if not listed.get("ok"):
         return {"ok": False, "error": listed.get("error", "unavailable")}
     days = {monday + timedelta(days=offset) for offset in range(7)}

@@ -18,7 +18,7 @@ semanal.
 | --- | --- |
 | Canal de control de Deep Work (`docs/LOCAL-CONTROL.md`) | Operaciones `focus_*` y `sessions` en la app, en el hilo principal. Empezar pasa por el organizador (bloque de calendario y tarea) igual que en la app. |
 | `deep-work-t3` (`dwt3/`) | Orden y servidor local sin dependencias (Python 3.9+). Su estado está en `~/Library/Application Support/Deep Work T3/` (0700): cierres, resultados y ajustes. |
-| `panel/` | Panel provisional para el visor de T3. Solo usa los ids del HTML, `[hidden]`, `aria-pressed`, `data-status`/`data-phase` y los controles `[data-view]`, `[data-kind]` y `[data-minutes]` (buscados por su atributo, sin depender del marcado que los rodea), para que el rediseño cambie el aspecto sin tocar la lógica. |
+| `panel/` | Panel provisional para el visor de T3. Solo usa los ids del HTML, `[hidden]`, `aria-pressed`, `data-status`/`data-phase` y los controles `[data-view]`, `[data-kind]` y `[data-minutes]` (buscados por su atributo, sin depender del marcado que los rodea), `[data-stat]` en la semana y las plantillas `<template>` (`tpl-closing`, `tpl-bar`, `tpl-line`) con sus `[data-slot]` y `[data-action]`: el rediseño cambia el marcado y el CSS, incluidas filas de cierre y barras, sin tocar la lógica. |
 | Skills `deep-work-foco` e `informe-semanal-foco` | Empezar o terminar el foco desde un hilo, cerrar sesiones e informe semanal. |
 | Notion personal: «Sesiones de foco» | Una fila por sesión cerrada (resumen, reparto, objetivo). |
 

@@ -682,6 +682,40 @@ class Report(Base):
                 totals[item["project"]] = totals.get(item["project"], 0) + item["minutes"]
         self.assertEqual(totals, {"A": 35, "B": 35})
 
+    def test_an_extension_keeps_each_closings_minutes_in_its_own_week(self):
+        sunday, monday = datetime(2026, 11, 22, 19, 0, tzinfo=timezone.utc), datetime(2026, 11, 23, 9, 0, tzinfo=timezone.utc)
+        record = self.app.finished("W2", 10, sunday + timedelta(minutes=10))
+        self.bridge.complete("W2", {"summary": "A", "projects": [{"project": "A", "minutes": 10}], "sessionEndedAt": record["endedAt"]})
+        record["segments"].append({"start": iso(monday), "end": iso(monday + timedelta(minutes=11))})
+        record.update(endedAt=iso(monday + timedelta(minutes=11)), elapsedMs=21 * 60000)
+        self.bridge.complete("W2", {"summary": "A y B", "projects": [{"project": "A", "minutes": 10}, {"project": "B", "minutes": 11}],
+                                    "sessionEndedAt": record["endedAt"]})
+        split = [{item["project"]: item["minutes"] for item in report.week(self.app, self.store, day)["byProject"]}
+                 for day in (date(2026, 11, 22), date(2026, 11, 23))]
+        self.assertEqual(split, [{"A": 10}, {"B": 11}])
+
+    def test_week_lists_every_session_of_a_busy_fortnight(self):
+        class Busy:
+            def __init__(self):
+                start = datetime(2026, 11, 2, 8, 0, tzinfo=timezone.utc)
+                self.all = [{"id": "S%03d" % index, "startedAt": iso(start + timedelta(hours=index))} for index in range(250)]
+
+            def sessions(self, start, end):
+                inside = [item for item in self.all if report.parse(start) <= report.parse(item["startedAt"]) < report.parse(end)]
+                return {"ok": True, "sessions": inside[:report.LIST_LIMIT]}  # The oldest 200, as Deep Work answers.
+        busy = Busy()
+        listed = report.sessions_between(busy, datetime(2026, 11, 1, tzinfo=timezone.utc), datetime(2026, 11, 30, tzinfo=timezone.utc))
+        self.assertEqual(sorted(item["id"] for item in listed["sessions"]), [item["id"] for item in busy.all])
+
+    def test_finish_from_the_panel_answers_before_the_closing_opens(self):
+        later = []
+        self.bridge.background = later.append
+        self.app.start(30, "Informe")
+        self.assertIsNone(self.bridge.control("finish")["focus"]["active"])
+        self.assertEqual(FakeClient.opened, [])
+        later[0]()
+        self.assertEqual(len(FakeClient.opened), 1)
+
     def test_long_session_ended_today_is_listed_and_checked_against_its_minutes(self):
         record = self.app.finished("L", 60, NOW)
         record["startedAt"] = iso(NOW - timedelta(days=8))

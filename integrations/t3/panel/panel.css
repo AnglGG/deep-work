@@ -1,5 +1,5 @@
 /* Provisional look on Deep Work's own tokens (web/style.css). The redesign thread will replace this file;
-   panel.js only relies on the ids, [hidden], aria-pressed and the data-status attribute. */
+   panel.js only relies on the ids, [hidden], aria-pressed, data-status/data-phase, the [data-view|kind|minutes|stat] controls and the <template>s' [data-slot]/[data-action] parts. */
 :root{color-scheme:light dark;--control-radius:8px;--bg:#fafafa;--fg:#161616;--muted:#616161;--faint:#c9c9c9;--line:#e6e6e6;--soft:#efefef;
   --button:#161616;--on-button:#fafafa;--warn:#8a5a00;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;font-size:13px;-webkit-font-smoothing:antialiased}
 @media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#ededed;--muted:#aaa;--faint:#3a3a3a;--line:#262626;--soft:#1d1d1d;--button:#ededed;--on-button:#111;--warn:#e0b050}}

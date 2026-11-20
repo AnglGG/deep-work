@@ -137,6 +137,9 @@ class Bridge:
         notify = notify or system_notification
         self.deep_work, self.store, self.launcher, self.database = deep_work, store, launcher, database
         self.client, self.clock, self.notify, self.sleep = client, clock, notify, time.sleep
+        # How a finish opens its closing: inline (the CLI, a short process) or on a thread (the panel's server, so
+        # «Terminar» answers at once even when T3 is slow).
+        self.background = lambda work: work()
         self._lock = threading.Lock()
         self._recent = (0.0, None)
         self._t3 = (None, None)
@@ -188,7 +191,8 @@ class Bridge:
         answer = guarded(lambda: self.deep_work.call("focus_" + action, id=session_id or None))
         self._recent = (0.0, None)
         if action == "finish":
-            self.tick(answer.get("focus"))
+            focus = answer.get("focus")
+            self.background(lambda: self.tick(focus))
         return {"focus": answer["focus"]}
 
     def set_project(self, session_id, project):
@@ -211,7 +215,7 @@ class Bridge:
             return value
         now = self.clock()
         start = (now - timedelta(days=report.LOOKBACK_DAYS)).astimezone()
-        listed = guarded(lambda: self.deep_work.sessions(report.local_iso(start), report.local_iso(now + timedelta(minutes=1))))
+        listed = guarded(lambda: report.sessions_between(self.deep_work, start, now + timedelta(minutes=1)))
         since = now - timedelta(days=PENDING_DAYS)
         value = [item for item in listed["sessions"] if not item.get("endedAt") or parse(item["endedAt"]) >= since]
         self._recent = (time.monotonic(), value)
