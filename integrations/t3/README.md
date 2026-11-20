@@ -30,7 +30,8 @@ semanal.
   Solo pide permisos de orquestación (`orchestration:read operate`).
 - Desde cualquier hilo: «empieza una hora de foco en la práctica de Redes», o `deep-work-t3 start --minutes 60 --task ID`.
 - Al terminar una sesión, desde donde sea (app, notch, panel o T3), Deep Work llama a `deep-work-t3 auto-close ID`
-  (`T3CloseTrigger.swift`). Es un proceso breve, no un agente residente. Con el panel abierto, su vigilante hace lo mismo.
+  (`T3CloseTrigger.swift`). Es un proceso breve (vigila el arranque del agente del cierre 90 s y termina), no
+  un agente residente. Con el panel abierto, su vigilante hace lo mismo.
   - Según los ajustes, el cierre se abre en el proyecto Personal de T3: sesiones de 10 min o más, con T3 vinculado y
     terminadas hace menos de 30 min.
   - Si no se puede abrir, queda pendiente o fallido con su motivo, y se puede abrir con «Cerrar en T3». Si falla el

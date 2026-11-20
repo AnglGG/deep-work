@@ -30,11 +30,13 @@ public final class HistoryBridge {
     public func read(id: String) throws -> Snapshot { try snapshot(record(id)) }
     public func edit(id: String, version: String, objective: String, kind: String, note: String) throws -> Snapshot {
         guard UUID(uuidString: id) != nil, ["deep", "shallow"].contains(kind),
-              !objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               objective.count <= 180, note.utf8.count <= 16384 else { throw Failure.invalidFields }
         let before = try record(id)
+        // A session started without an objective keeps it empty: only a new objective must say something.
+        let keeps = objective == before.objective
+        guard keeps || !objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.invalidFields }
         guard let expected = versions[version], expected == before, expected.id == id else { throw Failure.conflict }
-        _ = try runtime.history.edit(id: id, patch: HistoryPatch(objective: objective, note: note, kind: kind), expected: before)
+        _ = try runtime.history.edit(id: id, patch: HistoryPatch(objective: keeps ? nil : objective, note: note, kind: kind), expected: before)
         versions.removeValue(forKey: version)
         return try read(id: id)
     }

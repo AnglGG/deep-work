@@ -180,6 +180,16 @@ class Store:
             _write_json(self.auth_path, credential)
             return True
 
+    def claim_notice(self, session_id, key):
+        """True the first time ``key`` (one failed attempt) is claimed for this session's closing: notify once."""
+        def change(state):
+            close = state["sessions"].get(session_id, {}).get("close")
+            if not isinstance(close, dict) or close.get("noticeFor") == key:
+                return False
+            close["noticeFor"] = key
+            return True
+        return self.update(change)
+
     def closing_threads(self):
         """Thread ids of the closings this bridge opened in T3 (not work of the session being closed)."""
         return {entry["close"]["threadId"] for entry in self.read()["sessions"].values()

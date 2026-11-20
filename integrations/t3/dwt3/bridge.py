@@ -24,7 +24,7 @@ PENDING_DAYS = 7
 
 # What a closing keeps of its T3 thread across retries, skips and reopenings.
 THREAD_FIELDS = ("threadId", "threadTitle", "stage", "environmentId", "createCommand", "turnCommand", "turnMessage",
-                 "turnFor", "turnSentAt", "extended")
+                 "turnFor", "turnSentAt", "extended", "noticeFor")
 
 
 def system_notification(title, message):
@@ -132,7 +132,7 @@ class Bridge:
                  database=activity.DEFAULT_DATABASE, notify=None):
         notify = notify or system_notification
         self.deep_work, self.store, self.launcher, self.database = deep_work, store, launcher, database
-        self.client, self.clock, self.notify = client, clock, notify
+        self.client, self.clock, self.notify, self.sleep = client, clock, notify, time.sleep
         self._lock = threading.Lock()
         self._recent = (0.0, None)
         self._t3 = (None, None)
@@ -168,7 +168,7 @@ class Bridge:
             active = focus.get("active") or {}
             started = parse(active.get("startedAt"))
             current = (active.get("task") or {}).get("id")
-            same = active.get("kind") == kind and (current == task if task else not current and active.get("objective") == (objective or "Deep work"))
+            same = active.get("kind") == kind and active.get("targetMs") == minutes * 60000 and (current == task if task else not current and active.get("objective") == (objective or "Deep work"))
             if not active.get("id") or not started or started < began - timedelta(seconds=5) or not same:
                 raise error from None
             answer = {"focus": focus, "warning": "slow_start"}
@@ -346,24 +346,41 @@ class Bridge:
                      else close.get("environmentId"))
         return self.store.set_close(session_id, "launched", **close)
 
-    def auto_close(self, session_id):
-        """Deep Work's trigger when a session ends: open its closing if the settings allow it (else leave it pending)."""
+    def auto_close(self, session_id, watch=0):
+        """Deep Work's trigger when a session ends: open its closing if the settings allow it (else leave it pending).
+
+        ``watch``: seconds to keep checking the closing's run once T3 accepted it (Deep Work's trigger, a short process
+        that ends then), so a closing whose agent fails at once is also notified with the panel closed."""
         settings = self.store.settings()
         session = self._session(session_id)
         ended = parse(session.get("endedAt"))
         if (not settings["autoClose"] or ended is None or self.clock() - ended > AUTO_WINDOW
                 or report.session_minutes(session) < settings["minCloseMinutes"]):
             return None
+        title = "El cierre de «%s» no se abrió en T3" % (session.get("objective") or "Deep work")[:60]
         try:
-            return self.launch_close(session_id, automatic=True)
+            entry = self.launch_close(session_id, automatic=True)
         except BridgeError as error:
-            # Failed, with its reason. Ángel may not have the panel open: a system notification says so (no window).
+            # Failed, with its reason. Ángel may not have the panel open: a system notification says so (no window),
+            # once per failed attempt even if the panel's watcher and Deep Work's trigger both see it.
             close = self.store.session(session_id).get("close")
-            if (close or {}).get("status") == "failed":
-                self.notify("El cierre de «%s» no se abrió en T3" % session.get("objective", "la sesión")[:60],
-                            "Hay que volver a vincular T3: panel Deep Work → Ajustes." if error.code == "pair_t3"
+            if (close or {}).get("status") == "failed" and self.store.claim_notice(session_id, "open:%s" % close.get("createCommand")):
+                self.notify(title, "Hay que volver a vincular T3: panel Deep Work → Ajustes." if error.code == "pair_t3"
                             else "Reinténtalo desde el panel Deep Work en T3 («Reintentar en T3»).")
             return close
+        close = (entry or {}).get("close") or {}
+        deadline = time.monotonic() + watch
+        while close.get("status") == "launched" and time.monotonic() < deadline:
+            status = activity.latest_run(close["threadId"], close.get("turnSentAt") or close.get("startedAt"), self.database)
+            if status in ("failed", "interrupted", "cancelled"):
+                if self.store.claim_notice(session_id, "turn:%s" % close.get("turnCommand")):
+                    self.notify(title.replace("no se abrió", "se detuvo"),
+                                "El agente del cierre falló. Reinténtalo desde el panel Deep Work en T3 («Reintentar en T3»).")
+                break
+            if status == "completed":
+                break
+            self.sleep(5)
+        return entry
 
     def skip(self, session_id):
         # The thread and its command ids stay: reopening reuses that thread, and it stays out of later activity.

@@ -466,6 +466,24 @@ class BridgeRules(Base):
         self.assertEqual(self.bridge.tick()["status"], "failed")
         self.assertNotIn("rejectedAt", self.store.credential())
 
+    def test_failed_closing_is_notified_once(self):
+        self.app.finished("S1", 60, NOW)
+        FakeClient.fail = t3api.T3Error("T3 no responde")
+        self.bridge.auto_close("S1")
+        self.bridge.auto_close("S1")  # The panel's watcher and Deep Work's trigger both see the same failure.
+        self.assertEqual(len(self.notified), 1)
+        FakeClient.fail = None
+
+    def test_closing_agent_failing_right_away_is_notified(self):
+        self.app.finished("S1", 60, NOW)
+        runs = iter([None, "failed"])
+        self.bridge.sleep = lambda seconds: None
+        with mock.patch.object(activity, "latest_run", side_effect=lambda *args: next(runs, "failed")):
+            entry = self.bridge.auto_close("S1", watch=60)
+        self.assertEqual(entry["close"]["status"], "launched")
+        self.assertEqual(len(self.notified), 1)
+        self.assertIn("falló", self.notified[0][1])
+
     def test_complete_saves_note_and_result(self):
         self.app.finished("S1", 60, NOW, note="Me costó arrancar")
         self.store.set_close("S1", "launched", threadId="th")

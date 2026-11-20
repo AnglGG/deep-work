@@ -124,7 +124,8 @@ def run(bridge, args):
     if command == "close":
         return {"close": bridge.launch_close(args.session)}
     if command == "auto-close":
-        return {"close": bridge.auto_close(args.session)}
+        # Deep Work's trigger: a short process that also watches the closing's first minute and a half.
+        return {"close": bridge.auto_close(args.session, watch=90)}
     if command == "complete-close":
         if args.check:
             return {"check": bridge.complete(args.session, read_json(args.result), check=True)}
