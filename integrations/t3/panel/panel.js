@@ -272,16 +272,20 @@ $("minutes").addEventListener("input", () => { minutes = Number($("minutes").val
 document.querySelectorAll(".kind button").forEach((element) => element.addEventListener("click", () => { kind = element.dataset.kind; choose(".kind", "kind", kind); }));
 $("task").addEventListener("change", () => {
   const task = tasks.find((item) => item.id === $("task").value);
-  if (task && task.project) { fillProjects($("project"), task.project); }
+  if (task && task.project) { fillProjects($("project"), task.project); $("project").dataset.auto = "1"; }
+  else if (!task && $("project").dataset.auto) { $("project").value = ""; delete $("project").dataset.auto; }
   if (task && task.estimateMinutes) { minutes = Math.min(480, task.estimateMinutes); $("minutes").value = minutes; choose("#durations", "minutes", minutes); }
   $("objective").placeholder = task ? task.title : "Opcional: si eliges tarea, se usa su nombre";
 });
-$("project").addEventListener("change", () => { $("project").dataset.touched = "1"; });
+$("project").addEventListener("change", () => { $("project").dataset.touched = "1"; delete $("project").dataset.auto; });
 $("start-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 480) { notice("La duración va de 1 a 480 minutos.", "error"); return; }
   act($("start"), () => api("/api/focus/start", { minutes, objective: $("objective").value, kind, task: $("task").value || null, project: $("project").value || null }), (value) => {
-    $("objective").value = ""; delete $("project").dataset.touched;
+    // The next session starts clean: no task, objective or project carried over from this one.
+    $("objective").value = ""; $("task").value = ""; $("project").value = "";
+    delete $("project").dataset.touched; delete $("project").dataset.auto;
+    $("objective").placeholder = "Opcional: si eliges tarea, se usa su nombre";
     if (value.warning === "calendar_block_failed") notice("Foco en marcha. No se pudo crear el bloque en el calendario.", "error");
   });
 });

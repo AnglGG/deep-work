@@ -152,24 +152,26 @@ def share(total, weights):
     return result
 
 
-def minutes_by_part(session, cut=None):
-    """The session's focus minutes per (local day, covered), splitting its stretches at local midnights and at ``cut``
-    (the end its approved closing reviewed): ``covered`` is False for focus after it."""
+def minutes_by_part(session, cuts=()):
+    """The session's focus minutes per (local day, period), splitting its stretches at local midnights and at
+    ``cuts`` (ascending ends reviewed by its approved closings). The period is the index of the first cut at or
+    after the piece, or None for focus after the last cut (the session was resumed since)."""
+    cuts = list(cuts)
     pieces = {}
     for segment in session.get("segments") or [{"start": session["startedAt"], "end": session.get("endedAt")}]:
         if not segment.get("end"):
             continue
         start, end = parse(segment["start"]).astimezone(), parse(segment["end"]).astimezone()
         while start < end:
-            stop = min(end, datetime.combine(start.date() + timedelta(days=1), dtime()).astimezone())
-            if cut is not None and start < cut < stop:
-                stop = cut
-            key = (start.date(), cut is None or stop <= cut)
+            stop = min([end, datetime.combine(start.date() + timedelta(days=1), dtime()).astimezone()]
+                       + [cut for cut in cuts if start < cut])
+            period = next((index for index, cut in enumerate(cuts) if stop <= cut), None) if cuts else 0
+            key = (start.date(), period)
             pieces[key] = pieces.get(key, 0) + (stop - start).total_seconds()
             start = stop
-    keys = sorted(pieces)
+    keys = sorted(pieces, key=lambda key: (key[0], -1 if key[1] is None else key[1]))
     if not keys:
-        return {(parse(session["startedAt"]).astimezone().date(), True): session_minutes(session)}
+        return {(parse(session["startedAt"]).astimezone().date(), 0): session_minutes(session)}
     return dict(zip(keys, share(session_minutes(session), [pieces[key] for key in keys])))
 
 
@@ -181,30 +183,46 @@ def minutes_by_day(session):
     return days
 
 
+def periods(result):
+    """The approved splits of a session, each for the focus up to the end it reviewed (oldest first)."""
+    if not result.get("projects"):
+        return []
+    if result.get("periods"):
+        return result["periods"]
+    if result.get("sessionEndedAt"):
+        return [{"until": result["sessionEndedAt"], "projects": result["projects"]}]
+    return [{"until": None, "projects": result["projects"]}]
+
+
 def week_split(session, entry, known, days):
     """This week's minutes of one session: per day and per project, with where the split came from.
 
-    An approved closing splits the focus it reviewed (up to its ``sessionEndedAt``); focus after it (the session was
-    resumed) goes to the project chosen at start or its task's, as «cierre parcial».
+    Each approved closing splits the focus it reviewed; a later closing (the session was resumed) splits only the
+    stretches it added, so approving it never changes earlier weeks. Focus after the last closing goes to the project
+    chosen at start or its task's, as «cierre parcial».
     """
-    result = entry.get("result") or {}
-    reviewed = result.get("projects") and result.get("sessionEndedAt")
-    parts = minutes_by_part(session, parse(reviewed).astimezone() if reviewed else None)
-    per_day = {}
-    for (day, _), minutes in parts.items():
-        if day in days and minutes:
-            per_day[day] = per_day.get(day, 0) + minutes
-    covered = sum(minutes for (day, done), minutes in parts.items() if day in days and done)
-    extra = sum(minutes for (day, done), minutes in parts.items() if day in days and not done)
+    approved = periods(entry.get("result") or {})
+    cuts = [parse(item["until"]).astimezone() for item in approved if item.get("until")]
+    if approved and len(cuts) != len(approved):
+        cuts = []  # An old closing without its reviewed end covers the whole session.
+    parts = minutes_by_part(session, cuts)
+    per_day, split = {}, {}
     project, source = fallback(session, entry, known)
-    split = {}
-    if result.get("projects"):
-        names = [canonical(item["project"], known) for item in result["projects"]]
-        for name, minutes in zip(names, share(covered, [int(item["minutes"]) for item in result["projects"]])):
+    extra = 0
+    for (day, period), minutes in parts.items():
+        if day not in days or not minutes:
+            continue
+        per_day[day] = per_day.get(day, 0) + minutes
+    for index, item in enumerate(approved if approved else []):
+        covered = sum(minutes for (day, period), minutes in parts.items() if day in days and period == index)
+        names = [canonical(entry_["project"], known) for entry_ in item["projects"]]
+        for name, minutes in zip(names, share(covered, [int(entry_["minutes"]) for entry_ in item["projects"]])):
             split[name] = split.get(name, 0) + minutes
-        source = "cierre parcial" if any(not done and minutes for (_, done), minutes in parts.items()) else "cierre"
+    if approved:
+        source = "cierre parcial" if any(period is None and minutes for (_, period), minutes in parts.items()) else "cierre"
+        extra = sum(minutes for (day, period), minutes in parts.items() if day in days and period is None)
     else:
-        extra += covered
+        extra = sum(per_day.values())
     if extra:
         split[project] = split.get(project, 0) + extra
     return per_day, [{"project": name, "minutes": minutes} for name, minutes in split.items() if minutes], source

@@ -78,7 +78,7 @@ class FakeDeepWork:
 
     def read(self, session_id):
         record = self.records.get(session_id)
-        return {"ok": True, "record": record} if record else {"ok": False, "error": "not_found"}
+        return {"ok": True, "record": record} if record else {"ok": False, "error": "unavailable"}  # As Swift answers.
 
     def call(self, operation, **fields):
         self.calls.append((operation, fields))
@@ -589,6 +589,24 @@ class Report(Base):
         self.assertEqual({item["project"]: item["minutes"] for item in after["byProject"]}, {"B": 30})
         self.assertEqual(after["attributionSources"], {"cierre parcial": 1})
 
+    def test_reapproving_a_resumed_closing_keeps_the_earlier_week(self):
+        sunday = datetime(2026, 11, 22, 18, 0).astimezone()
+        monday = datetime(2026, 11, 23, 10, 0).astimezone()
+        first_end = iso(sunday + timedelta(minutes=60))
+        record = self.app.finished("W", 60, sunday + timedelta(minutes=60))
+        record["startedAt"] = iso(sunday)
+        self.bridge.complete("W", {"summary": "A", "projects": [{"project": "A", "minutes": 60}], "sessionEndedAt": first_end})
+        record.update(endedAt=iso(monday + timedelta(minutes=10)), elapsedMs=70 * 60000, version="v3",
+                      segments=[{"start": iso(sunday), "end": first_end},
+                                {"start": iso(monday), "end": iso(monday + timedelta(minutes=10))}])
+        self.bridge.complete("W", {"summary": "A y B", "projects": [{"project": "A", "minutes": 60}, {"project": "B", "minutes": 10}],
+                                   "sessionEndedAt": record["endedAt"]})
+        before = report.week(self.app, self.store, date(2026, 11, 18))
+        after = report.week(self.app, self.store, date(2026, 11, 23))
+        self.assertEqual({item["project"]: item["minutes"] for item in before["byProject"]}, {"A": 60})
+        self.assertEqual({item["project"]: item["minutes"] for item in after["byProject"]}, {"B": 10})
+        self.assertEqual(after["attributionSources"], {"cierre": 1})
+
     def test_long_session_ended_today_is_listed_and_checked_against_its_minutes(self):
         self.store.save_credential({"accessToken": "a", "url": "http://t3"})
         record = self.app.finished("L", 60, NOW)
@@ -674,8 +692,12 @@ class Activity(unittest.TestCase):
             split_seen = activity.segments_window([{"start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:15:00Z"},
                                                    {"start": "2026-11-20T17:35:00Z", "end": "2026-11-20T18:00:00Z"}], path)
             self.assertEqual(sorted(item["threadId"] for item in split_seen["threads"]), ["t1", "t4", "t5"])
-            pulls = {item["threadId"]: [pr["number"] for pr in item["pullRequests"]] for item in split_seen["threads"]}
+            pulls = {item["threadId"]: [pr["number"] for pr in item["pullRequests"] if pr["linkedInside"]]
+                     for item in split_seen["threads"]}
             self.assertEqual(pulls, {"t1": [2], "t4": [3], "t5": [4]})
+            # PR 1 was linked during the pause: still listed (it may have changed during focus), marked as outside.
+            earlier = [pr for pr in split_seen["threads"][0]["pullRequests"] if not pr["linkedInside"]]
+            self.assertEqual([pr["number"] for pr in earlier], [1])
 
 
 if __name__ == "__main__":

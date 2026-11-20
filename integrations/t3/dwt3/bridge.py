@@ -331,7 +331,7 @@ class Bridge:
             record = guarded(lambda: self.deep_work.read(session_id))["record"]
         except BridgeError as error:
             # A session resumed and still running is not among the saved ones: the proposal is stale.
-            if error.code == "not_found" and ((self.status().get("active") or {}).get("id") == session_id):
+            if error.code in ("not_found", "unavailable") and ((self.status().get("active") or {}).get("id") == session_id):
                 record = {"endedAt": None}
             else:
                 raise
@@ -365,9 +365,27 @@ class Bridge:
         close.pop("startedAt", None)
         close.pop("extended", None)
         close["sessionEndedAt"] = record["endedAt"]
+        value["periods"] = self._periods(entry.get("result") or {}, value)
         self.store.patch_session(session_id, result=dict(value, savedAt=t3api._iso(self.clock()), focusMinutes=minutes))
         self._recent = (0.0, None)
         return self.store.set_close(session_id, "done", doneAt=t3api._iso(self.clock()), **close)
+
+    @staticmethod
+    def _periods(previous, value):
+        """Earlier approved splits stay with the focus they reviewed; this closing adds a split for the new focus only
+        (its minutes per project minus what the earlier closings already gave each)."""
+        earlier = [item for item in report.periods(previous) if item.get("until")]
+        if not earlier or report.parse(earlier[-1]["until"]) >= report.parse(value["sessionEndedAt"]):
+            return [{"until": value["sessionEndedAt"], "projects": value["projects"]}]
+        given = {}
+        for item in earlier:
+            for entry in item["projects"]:
+                given[entry["project"]] = given.get(entry["project"], 0) + int(entry["minutes"])
+        added = [{"project": entry["project"], "minutes": max(0, entry["minutes"] - given.get(entry["project"], 0))}
+                 for entry in value["projects"]]
+        if not any(entry["minutes"] for entry in added):
+            added = value["projects"]
+        return earlier + [{"until": value["sessionEndedAt"], "projects": [entry for entry in added if entry["minutes"]]}]
 
     def tick(self, focus=None):
         """Watcher step (panel open): when a session has just finished, open its closing. Deep Work's own trigger

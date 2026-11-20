@@ -127,7 +127,11 @@ def window(start, end, database=DEFAULT_DATABASE):
 
 
 def segments_window(segments, database=DEFAULT_DATABASE, now=None):
-    """``window`` over each stretch of focus (pauses excluded), merged per thread. PRs count only if linked inside."""
+    """``window`` over each stretch of focus (pauses excluded), merged per thread.
+
+    Each PR says whether it was linked inside the focus (``linkedInside``); one linked earlier counts only if it
+    changed during the focus (merged, approved…), which the closing skill checks with T3's PR tools.
+    """
     merged = None
     for segment in segments:
         end = segment.get("end") or now or datetime.now(timezone.utc).isoformat()
@@ -136,8 +140,8 @@ def segments_window(segments, database=DEFAULT_DATABASE, now=None):
             return part
         start_utc, end_utc = utc(segment["start"]), utc(end)
         for thread in part["threads"]:
-            thread["pullRequests"] = [item for item in thread["pullRequests"]
-                                      if item.get("linkedAt") and start_utc <= item["linkedAt"] < end_utc]
+            for item in thread["pullRequests"]:
+                item["linkedInside"] = bool(item.get("linkedAt")) and start_utc <= item["linkedAt"] < end_utc
         if merged is None:
             merged = part
             continue
@@ -152,7 +156,12 @@ def segments_window(segments, database=DEFAULT_DATABASE, now=None):
             known["ownMessages"] += thread["ownMessages"]
             known["firstAt"] = min(filter(None, [known["firstAt"], thread["firstAt"]]), default=None)
             known["lastAt"] = max(filter(None, [known["lastAt"], thread["lastAt"]]), default=None)
-            known["pullRequests"] += [item for item in thread["pullRequests"] if item not in known["pullRequests"]]
+            urls = {item["url"]: item for item in known["pullRequests"]}
+            for item in thread["pullRequests"]:
+                if item["url"] in urls:
+                    urls[item["url"]]["linkedInside"] = urls[item["url"]]["linkedInside"] or item["linkedInside"]
+                else:
+                    known["pullRequests"].append(item)
             known["children"] = sorted(set(known.get("children", []) + thread.get("children", [])))
         projects = {}
         for item in merged["threads"]:
