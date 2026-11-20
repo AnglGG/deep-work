@@ -564,6 +564,11 @@ class BridgeRules(Base):
         entry = self.complete("S1", {"summary": "x", "projects": [{"project": "U", "minutes": 60}], "sessionEndedAt": iso(NOW),
                                      "notion": [{"page": "p", "changes": ["Estado: Hecho"], "pending": True}]})
         self.assertEqual(entry["close"]["notionPending"], 1)
+        self.assertIsNone(self.bridge.launch_close("S1", automatic=True))  # Never on its own.
+        FakeClient.threads["th"] = {"title": "t", "createdAt": NOW, "messages": []}
+        self.bridge.launch_close("S1")
+        self.assertIn("Notion pendientes", FakeClient.opened[-1]["prompt"])
+        self.store.set_close("S1", "done", **{k: v for k, v in entry["close"].items() if k != "status"})
         self.now = NOW + timedelta(days=20)  # Long out of the recent sessions: still listed until applied.
         self.bridge._recent = (0.0, None)
         with mock.patch.object(self.bridge, "_turn_failed", return_value=False):
@@ -735,6 +740,21 @@ class Report(Base):
         before, after = (report.week(self.app, self.store, day) for day in (date(2026, 11, 22), date(2026, 11, 23)))
         self.assertEqual((before["totalMinutes"], after["totalMinutes"]), (0, 60))
         self.assertEqual({item["project"]: item["minutes"] for item in after["byProject"]}, {"A": 60})
+
+    def test_reapproving_after_a_stretch_moved_splits_by_the_current_hours(self):
+        sunday, monday = datetime(2026, 11, 22, 19, 0, tzinfo=timezone.utc), datetime(2026, 11, 23, 9, 0, tzinfo=timezone.utc)
+        record = self.app.finished("M", 30, sunday + timedelta(minutes=30))
+        self.complete("M", {"summary": "A", "projects": [{"project": "A", "minutes": 30}], "sessionEndedAt": record["endedAt"]})
+        record["segments"].append({"start": iso(monday), "end": iso(monday + timedelta(minutes=30))})
+        record.update(endedAt=iso(monday + timedelta(minutes=30)), elapsedMs=60 * 60000, version="v2")
+        self.complete("M", {"summary": "A y B", "projects": [{"project": "A", "minutes": 30}, {"project": "B", "minutes": 30}],
+                            "sessionEndedAt": record["endedAt"]})
+        record["segments"][0] = {"start": iso(sunday + timedelta(hours=2)), "end": iso(sunday + timedelta(hours=2, minutes=30))}
+        record["version"] = "v3"
+        self.complete("M", {"summary": "A y B", "projects": [{"project": "A", "minutes": 30}, {"project": "B", "minutes": 30}],
+                            "sessionEndedAt": record["endedAt"]})
+        weeks = [report.week(self.app, self.store, day)["totalMinutes"] for day in (date(2026, 11, 22), date(2026, 11, 23))]
+        self.assertEqual(weeks, [30, 30])
 
     def test_reapproving_a_resumed_closing_keeps_the_earlier_week(self):
         sunday = datetime(2026, 11, 22, 18, 0).astimezone()

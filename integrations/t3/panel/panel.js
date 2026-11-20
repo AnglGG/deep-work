@@ -146,8 +146,9 @@ function closingItem(row) {
   // T3's own thread link (from its CLI): opens the thread in the desktop app.
   open.hidden = !((status === "launched" || (status === "done" && row.close.notionPending)) && row.close.link);
   if (!open.hidden) open.href = row.close.link;
-  close.hidden = !["pending", "failed", "short", "skipped"].includes(status);
-  close.textContent = status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
+  const notionOnly = status === "done" && row.close.notionPending && !row.close.link;
+  close.hidden = !(["pending", "failed", "short", "skipped"].includes(status) || notionOnly);
+  close.textContent = notionOnly ? "Aplicar Notion en T3" : status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
   close.addEventListener("click", (event) => act(event.currentTarget, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/close", {}),
     () => notice("Cierre abierto en T3. Lo encontrarás en el proyecto " + projectName() + ".")));
   skip.hidden = !["pending", "failed", "short"].includes(status);
@@ -299,10 +300,16 @@ $("start-form").addEventListener("submit", (event) => {
 const shown = () => ({ session: state.focus.active && state.focus.active.id });
 $("pause").addEventListener("click", (event) => act(event.target, () => api("/api/focus/pause", shown())));
 $("resume").addEventListener("click", (event) => act(event.target, () => api("/api/focus/resume", shown())));
-$("finish").addEventListener("click", (event) => act(event.target, () => api("/api/focus/finish", shown()), () => {
-  notice(state.settings.autoClose && state.t3.ready ? "Sesión terminada. Abriendo el cierre en T3…" : "Sesión terminada. Tienes el cierre pendiente abajo.");
+$("finish").addEventListener("click", (event) => {
+  // A session under the minimum isn't closed on its own: say so instead of announcing a closing.
+  const elapsed = (state.focus.active && state.focus.active.elapsedMs) || 0;
+  const short = Math.round(elapsed / 60000) < (state.settings.minCloseMinutes || 0);
+  act(event.target, () => api("/api/focus/finish", shown()), () => {
+  notice(short ? "Sesión terminada. Es corta: no se cierra sola; la tienes en «Otras sesiones» con «Cerrar en T3»."
+    : state.settings.autoClose && state.t3.ready ? "Sesión terminada. Abriendo el cierre en T3…" : "Sesión terminada. Tienes el cierre pendiente abajo.");
   loadTasks();
-}));
+  });
+});
 $("active-project").addEventListener("change", (event) => act(null, () => api("/api/sessions/" + encodeURIComponent(state.focus.active.id) + "/project", { project: event.target.value })));
 $("settings-form").addEventListener("submit", (event) => {
   event.preventDefault();

@@ -269,7 +269,11 @@ class Bridge:
 
     def _prompt(self, session, extended=False):
         """Fixed instructions plus the id: titles and notes (imported from Notion/Todoist) never become instructions."""
-        if extended == "stretches":
+        if extended == "notion":
+            lead = ("El cierre de la sesión de foco %s se guardó con cambios de Notion pendientes (previousResult.notion, "
+                    "los que llevan pending). Comprueba que siguen siendo correctos, pídeme el visto bueno, aplícalos y "
+                    "vuelve a guardar el cierre con el mismo resumen y reparto, ya sin pending.\n\n" % session["id"])
+        elif extended == "stretches":
             lead = ("Los tramos de la sesión de foco %s cambiaron de hora después de su cierre (mismo final). Vuelve a "
                     "contrastar todo el resumen y el reparto con los tramos actuales: quita la actividad que haya quedado "
                     "fuera y añade la nueva. Misma fila de «Sesiones de foco» (por Id Deep Work).\n\n" % session["id"])
@@ -326,12 +330,19 @@ class Bridge:
             allowed += ("launched", "done")
         if failed_turn and not automatic:
             allowed += ("launched",)
+        # Saved with Notion changes still to apply (no connector then): reopened by hand to apply them.
+        notion_only = (not automatic and not extended and previous.get("status") == "done"
+                       and bool(previous.get("notionPending")))
+        if notion_only:
+            allowed += ("done",)
         if previous.get("status") == "launching" and self._stuck(previous):
             allowed += ("launching",)  # Interrupted midway (process killed): its saved ids let it finish.
         close = {key: previous.get(key) for key in THREAD_FIELDS}
         close["createdSince"] = close["createdSince"] or t3api._iso(self.clock() - timedelta(seconds=5))
         if (extended or moved or previous.get("status") in ("launched", "done", "skipped") or not close["turnCommand"]):
             close.update(turnCommand=str(uuid.uuid4()), turnFor=session["endedAt"], turnSentAt=t3api._iso(self.clock()))
+        if notion_only:
+            close["extended"] = "notion"
         if extended:
             same_end = bool(previous.get("sessionEndedAt")) and parse(previous["sessionEndedAt"]) == parse(session["endedAt"])
             close["extended"] = "stretches" if same_end and report.stretches_moved(session, entry.get("result") or {}) else True
@@ -481,7 +492,10 @@ class Bridge:
         close["sessionEndedAt"], close["segmentsKey"] = record["endedAt"], reviewed_key
         # Notion changes the closing couldn't apply (no connector): the panel shows them as still to do.
         close["notionPending"] = sum(1 for item in value["notion"] if item.get("pending"))
-        value["periods"] = self._periods(entry.get("result") or {}, value)
+        previous_result = entry.get("result") or {}
+        # Stretches moved since the last approval: its cuts no longer match the calendar, so this split covers all.
+        value["periods"] = (self._periods({}, value) if report.stretches_moved(session, previous_result)
+                            else self._periods(previous_result, value))
         self.store.patch_session(session_id, result=dict(value, savedAt=t3api._iso(self.clock()), focusMinutes=minutes))
         self._recent = (0.0, None)
         return self.store.set_close(session_id, "done", doneAt=t3api._iso(self.clock()), **close)
