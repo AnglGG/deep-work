@@ -2,7 +2,7 @@
 "use strict";
 const token = document.querySelector('meta[name="dw-token"]').content;
 const $ = (id) => document.getElementById(id);
-let state = null, fetchedAt = 0, tasks = [], tasksAt = 0, minutes = 60, minutesChosen = false, minutesFromTask = false, kind = "deep", weekDate = null, busy = false;
+let state = null, fetchedAt = 0, tasks = [], tasksAt = 0, minutes = 60, minutesChosen = false, minutesFromTask = false, kind = "deep", weekDate = null;
 
 async function api(path, body) {
   const options = { headers: { "X-Deep-Work-Token": token } };
@@ -27,13 +27,15 @@ function notice(text, tone) {
   if (text && tone !== "error") notice.timer = setTimeout(() => { box.hidden = true; }, 6000);
 }
 
-async function act(button, call, done) {
-  if (busy) return;
-  busy = true;
+// One action at a time per lane: the focus controls never wait for a closing that T3 is slow to open.
+const busyLanes = new Set();
+async function act(button, call, done, lane = "focus") {
+  if (busyLanes.has(lane)) return;
+  busyLanes.add(lane);
   if (button) button.disabled = true;
   try { const value = await call(); if (done) done(value); await refresh(); }
   catch (error) { notice(error.message, "error"); }
-  finally { busy = false; if (button) button.disabled = false; }
+  finally { busyLanes.delete(lane); if (button) button.disabled = false; }
 }
 
 const clockText = (ms) => {
@@ -97,7 +99,7 @@ function renderFocus() {
   $("pause").hidden = session.phase !== "running";
   $("resume").hidden = session.phase !== "paused";
   const settings = state.settings;
-  const shortNow = Math.round((session.elapsedMs || 0) / 60000) < settings.minCloseMinutes;
+  const shortNow = (session.elapsedMs || 0) < settings.minCloseMinutes * 60000;
   $("finish-hint").textContent = !settings.autoClose ? "Al terminar, el cierre queda pendiente aquí." :
     shortNow ? "Con menos de " + settings.minCloseMinutes + " min de foco, el cierre no se abre solo: podrás abrirlo aquí." :
     state.t3.ready ? "Al terminar se abrirá el cierre en T3." : "T3 no responde ahora: si sigue así al terminar, el cierre quedará pendiente aquí.";
@@ -152,9 +154,9 @@ function closingItem(row) {
   close.hidden = !(["pending", "failed", "short", "skipped"].includes(status) || notionOnly);
   close.textContent = notionOnly ? "Revisar Notion pendiente" : status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
   close.addEventListener("click", (event) => act(event.currentTarget, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/close", {}),
-    () => notice("Cierre abierto en T3. Lo encontrarás en el proyecto " + projectName() + ".")));
+    () => notice("Cierre abierto en T3. Lo encontrarás en el proyecto " + projectName() + "."), "closing:" + row.id));
   skip.hidden = !["pending", "failed", "short"].includes(status);
-  skip.addEventListener("click", (event) => act(event.currentTarget, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/skip", {})));
+  skip.addEventListener("click", (event) => act(event.currentTarget, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/skip", {}), null, "closing:" + row.id));
   view.slot("actions").hidden = open.hidden && close.hidden && skip.hidden;
   return view.root;
 }
@@ -310,7 +312,7 @@ $("resume").addEventListener("click", (event) => act(event.target, () => api("/a
 $("finish").addEventListener("click", (event) => {
   // A session under the minimum isn't closed on its own: say so instead of announcing a closing.
   const elapsed = (state.focus.active && state.focus.active.elapsedMs) || 0;
-  const short = Math.round(elapsed / 60000) < (state.settings.minCloseMinutes || 0);
+  const short = elapsed < (state.settings.minCloseMinutes || 0) * 60000;
   act(event.target, () => api("/api/focus/finish", shown()), (value) => {
   notice((value && typeof value.short === "boolean" ? value.short : short) ? "Sesión terminada. Es corta: no se cierra sola; la tienes en «Otras sesiones» con «Cerrar en T3»."
     : state.settings.autoClose && state.t3.ready ? "Sesión terminada. Abriendo el cierre en T3…" : "Sesión terminada. Tienes el cierre pendiente abajo.");

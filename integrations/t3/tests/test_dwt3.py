@@ -577,6 +577,15 @@ class BridgeRules(Base):
         self.assertEqual((row["close"]["status"], row["close"]["notionPending"]), ("failed", 1))
         self.now = NOW
         self.bridge._recent = (0.0, None)
+        # A stretch moved after that failure (same end): the retry re-checks the whole closing, not just Notion.
+        record = self.app.records["S1"]
+        record["segments"] = [{"start": iso(NOW - timedelta(minutes=90)), "end": iso(NOW - timedelta(minutes=60))},
+                              {"start": iso(NOW - timedelta(minutes=30)), "end": iso(NOW)}]
+        FakeClient.threads["th"] = {"title": "t", "createdAt": NOW, "messages": []}
+        self.bridge.launch_close("S1")
+        self.assertIn("cambiaron de hora", FakeClient.opened[-1]["prompt"])
+        record["segments"] = [{"start": iso(NOW - timedelta(minutes=60)), "end": iso(NOW)}]
+        self.store.set_close("S1", "done", **{k: v for k, v in entry["close"].items() if k != "status"})
         FakeClient.threads["th"] = {"title": "t", "createdAt": NOW, "messages": []}
         self.bridge.launch_close("S1")
         self.assertIn("Notion pendientes", FakeClient.opened[-1]["prompt"])

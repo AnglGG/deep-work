@@ -131,6 +131,11 @@ def validate_result(result, focus_minutes=None):
     return value
 
 
+def too_short(session, settings):
+    """Under the minimum focus for a closing to open on its own (exact time: 9 min 31 s is under 10 min)."""
+    return (session.get("elapsedMs") or 0) < settings["minCloseMinutes"] * 60000
+
+
 def notion_pending(entry):
     """How many Notion changes the saved closing left to apply (no connector then): kept until a closing saves them
     applied, whatever happens to the closing in between (a failed reopening, a retry)."""
@@ -202,7 +207,7 @@ class Bridge:
             # Whether the finished session is under the minimum (not closed on its own), as the closings list sees it.
             last = (focus or {}).get("lastFinished") or {}
             if last.get("elapsedMs") is not None:
-                short = report.session_minutes(last) < self.store.settings()["minCloseMinutes"]
+                short = too_short(last, self.store.settings())
                 return {"focus": answer["focus"], "short": short}
         return {"focus": answer["focus"]}
 
@@ -252,7 +257,7 @@ class Bridge:
             close = dict(entry.get("close") or {})
             close["notionPending"] = notion_pending(entry)
             minutes = report.session_minutes(session)
-            status = close.get("status") or ("short" if minutes < settings["minCloseMinutes"] else "pending")
+            status = close.get("status") or ("short" if too_short(session, settings) else "pending")
             if report.outdated(session, entry):
                 status, close["extended"] = "pending", True  # Resumed after its closing: the closing needs updating.
             elif status == "launching" and self._stuck(close):
@@ -334,7 +339,9 @@ class Bridge:
         previous = entry.get("close") or {}
         # The turn is tied to the end it was written for: a session resumed since needs a new turn, never the old one.
         moved = bool(previous.get("turnFor")) and report.parse(previous["turnFor"]) != report.parse(session["endedAt"])
-        extended = report.outdated(session, entry) or (moved and bool(entry.get("result")))
+        # Stretches moved since the approved closing (whatever happened to the closing since): a full re-check first.
+        extended = (report.outdated(session, entry) or (moved and bool(entry.get("result")))
+                    or report.stretches_moved(session, entry.get("result") or {}))
         failed_turn = previous.get("status") == "launched" and self._turn_failed(previous)
         # A failed opening is retried by hand; automatically only for a new end (two triggers never retry one failure).
         allowed = ((None, "pending") + (("failed",) if moved else ())) if automatic else (None, "pending", "failed", "skipped")
@@ -406,7 +413,7 @@ class Bridge:
         session = self._session(session_id)
         ended = parse(session.get("endedAt"))
         if (not settings["autoClose"] or ended is None or self.clock() - ended > AUTO_WINDOW
-                or report.session_minutes(session) < settings["minCloseMinutes"]):
+                or too_short(session, settings)):
             return None
         title = "El cierre de «%s» no se abrió en T3" % (session.get("objective") or "Deep work")[:60]
         try:
