@@ -8,6 +8,7 @@ import sqlite3
 import stat
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -102,14 +103,15 @@ class FakeClient:
     def project_for_path(self, path):
         return {"id": "project-personal"}
 
-    def create_thread(self, thread_id, project_id, title, model, runtime_mode):
-        FakeClient.created.append({"thread": thread_id, "project": project_id, "title": title})
+    def create_thread(self, thread_id, project_id, title, model, runtime_mode, command_id=None):
+        FakeClient.created.append({"thread": thread_id, "project": project_id, "title": title, "command": command_id})
 
-    def start_turn(self, thread_id, prompt, model, runtime_mode):
+    def start_turn(self, thread_id, prompt, model, runtime_mode, command_id=None, message_id=None):
         if FakeClient.fail_turn:
             error, FakeClient.fail_turn = FakeClient.fail_turn, None
             raise error
-        FakeClient.opened.append({"thread": thread_id, "project": FakeClient.created[-1]["project"], "prompt": prompt})
+        FakeClient.opened.append({"thread": thread_id, "project": FakeClient.created[-1]["project"], "prompt": prompt,
+                                  "command": command_id, "message": message_id})
 
 
 class Base(unittest.TestCase):
@@ -119,7 +121,20 @@ class Base(unittest.TestCase):
         self.store = store.Store(Path(self.folder.name) / "home")
         self.app = FakeDeepWork()
         FakeClient.opened, FakeClient.created, FakeClient.fail, FakeClient.fail_turn = [], [], None, None
-        self.bridge = Bridge(self.app, self.store, "/opt/deep-work-t3", FakeClient, clock=lambda: NOW)
+        self.receipts = Path(self.folder.name) / "t3.sqlite"
+        db = sqlite3.connect(self.receipts)
+        db.executescript("CREATE TABLE orchestration_v2_command_receipts (command_id, status);"
+                         "CREATE TABLE orchestration_command_receipts (command_id, status);")
+        db.close()
+        self.now = NOW
+        self.bridge = Bridge(self.app, self.store, "/opt/deep-work-t3", FakeClient, clock=lambda: self.now,
+                             database=self.receipts)
+
+    def accept(self, command_id):
+        db = sqlite3.connect(self.receipts)
+        db.execute("INSERT INTO orchestration_command_receipts VALUES (?, 'accepted')", (command_id,))
+        db.commit()
+        db.close()
 
 
 class ControlChannel(unittest.TestCase):
@@ -293,6 +308,52 @@ class BridgeRules(Base):
         self.assertEqual(len(FakeClient.created), 1)
         self.assertEqual(FakeClient.opened[0]["thread"], close["threadId"])
 
+    def test_interrupted_launch_is_retryable_and_never_repeats_a_turn(self):
+        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
+        self.app.finished("S1", 60, NOW)
+        # The process died after T3 accepted the turn but before the bridge saved «launched».
+        self.store.set_close("S1", "launching", threadId="th", stage="created", createCommand="c1", turnCommand="c2",
+                             turnMessage="m2", startedAt=iso(NOW), sessionEndedAt=self.app.records["S1"]["endedAt"])
+        FakeClient.created.append({"project": "project-personal"})
+        self.accept("c2")
+        self.assertEqual(self.bridge.closings()[0]["close"]["status"], "launching")
+        with self.assertRaises(BridgeError):
+            self.bridge.launch_close("S1")
+        self.now = NOW + timedelta(minutes=3)
+        row = self.bridge.closings()[0]
+        self.assertEqual((row["close"]["status"], row["close"]["error"]), ("failed", "se interrumpió al abrir el hilo"))
+        self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
+        self.assertEqual((len(FakeClient.created), FakeClient.opened), (1, []))  # Neither a new thread nor a second turn.
+        # Not accepted: the retry sends the same command ids, so T3 can't run it twice either.
+        self.store.set_close("S1", "launching", threadId="th", stage="created", createCommand="c1", turnCommand="c3",
+                             turnMessage="m3", startedAt=iso(NOW))
+        self.bridge.launch_close("S1")
+        self.assertEqual((FakeClient.opened[0]["command"], FakeClient.opened[0]["message"]), ("c3", "m3"))
+
+    def test_resumed_session_reopens_its_closing_in_the_same_thread(self):
+        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
+        self.app.finished("S1", 60, NOW - timedelta(minutes=15))
+        self.bridge.launch_close("S1")
+        self.bridge.complete("S1", {"summary": "Informe.", "projects": [{"project": "Universidad", "minutes": 60}]})
+        self.store.patch_session("S1", project="T3 Code")
+        # Resumed and finished again 10 minutes later.
+        self.app.records["S1"].update(endedAt=iso(NOW), elapsedMs=70 * 60000)
+        row = self.bridge.closings()[0]
+        self.assertEqual((row["close"]["status"], row["close"]["extended"]), ("pending", True))
+        week = report.week(self.app, self.store, NOW.date())
+        self.assertEqual({item["project"]: item["minutes"] for item in week["byProject"]}, {"Universidad": 60, "T3 Code": 10})
+        self.assertEqual((week["attributionSources"], week["closes"]["pending"]), ({"cierre parcial": 1}, 1))
+        self.bridge.auto_close("S1")
+        self.assertEqual(len(FakeClient.created), 1)
+        self.assertEqual(len(FakeClient.opened), 2)
+        self.assertEqual(FakeClient.opened[1]["thread"], FakeClient.opened[0]["thread"])
+        self.assertIn("se reanudó", FakeClient.opened[1]["prompt"])
+        self.assertNotEqual(FakeClient.opened[1]["command"], FakeClient.opened[0]["command"])
+        self.bridge.complete("S1", {"summary": "Informe y T3.", "projects": [{"project": "Universidad", "minutes": 60},
+                                                                            {"project": "T3 Code", "minutes": 10}]})
+        self.assertEqual(self.bridge.closings()[0]["close"]["status"], "done")
+        self.assertEqual(report.week(self.app, self.store, NOW.date())["attributionSources"], {"cierre": 1})
+
     def test_panel_controls_name_the_session_they_show(self):
         self.app.start(30, "B")
         with self.assertRaises(BridgeError) as caught:
@@ -336,11 +397,15 @@ class BridgeRules(Base):
                     dict(result, projects=[{"project": "Universidad", "minutes": 90}])):
             with self.assertRaises(BridgeError):
                 self.bridge.complete("S1", bad)
-        self.app.records["S1"]["note"] = "x" * 48000
-        with self.assertRaises(BridgeError) as caught:
-            self.bridge.complete("S1", result)
-        self.assertEqual(caught.exception.code, "note_too_long")
-        self.assertEqual(self.app.records["S1"]["note"], "x" * 48000)
+        check = self.bridge.complete("S1", dict(result, summary="Otro."), check=True)
+        self.assertEqual((check["ok"], check["noteLimit"]), (True, 16384))
+        self.assertIn("Terminé el informe.", self.app.records["S1"]["note"])  # The check writes nothing.
+        self.app.records["S1"]["note"] = "x" * 16380  # Deep Work's own limit is 16384 bytes.
+        for checking in (True, False):
+            with self.assertRaises(BridgeError) as caught:
+                self.bridge.complete("S1", result, check=checking)
+            self.assertEqual(caught.exception.code, "note_too_long")
+        self.assertEqual(self.app.records["S1"]["note"], "x" * 16380)
 
     def test_note_merge_replaces_previous_summary(self):
         self.bridge.store.save_launcher("/opt/deep-work-t3")
@@ -425,6 +490,20 @@ class Report(Base):
         self.assertEqual([item["day"] for item in next_week["byDay"]][-1], "2026-11-23")
         self.assertIn("1 h 30 min", text)
 
+    def test_week_bounds_follow_local_midnights_across_a_clock_change(self):
+        previous = os.environ.get("TZ")
+        os.environ["TZ"] = "Europe/Madrid"
+        time.tzset()
+        try:
+            _, start, end = report.week_bounds(date(2026, 10, 21))  # Clocks go back on Sunday 25 October.
+            self.assertEqual((start.isoformat(), end.isoformat()), ("2026-10-19T00:00:00+02:00", "2026-10-26T00:00:00+01:00"))
+        finally:
+            if previous is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = previous
+            time.tzset()
+
 
 class Activity(unittest.TestCase):
     def test_window_groups_children_and_splits_minutes(self):
@@ -451,16 +530,19 @@ class Activity(unittest.TestCase):
               INSERT INTO orchestration_v2_projection_messages VALUES
                 ('t1', 'user', '2026-11-20T17:09:00.000Z', '{"createdBy":"user"}'),
                 ('t1', 'user', '2026-11-20T17:11:00.000Z', '{"createdBy":"orchestrator"}');
-              INSERT INTO projection_thread_pull_requests VALUES ('t1', 'https://github.com/x/y/pull/1', 'x/y', 1, '2026-11-20T17:19:00.000Z');
+              INSERT INTO projection_thread_pull_requests VALUES ('t1', 'https://github.com/x/y/pull/1', 'x/y', 1, '2026-11-20T17:19:00.000Z'),
+                ('c1', 'https://github.com/x/y/pull/2', 'x/y', 2, '2026-11-20T17:14:00.000Z'),
+                ('t4', 'https://github.com/x/z/pull/3', 'x/z', 3, '2026-11-20T17:40:00.000Z');
+              INSERT INTO orchestration_v2_projection_threads VALUES ('t4', 'Antiguo', 'p1', '{}', NULL);
             """)
             db.commit()
             db.close()
             seen = activity.window("2026-11-20T18:00:00+01:00", "2026-11-20T19:00:00+01:00", path)
             self.assertTrue(seen["available"])
-            self.assertEqual([item["threadId"] for item in seen["threads"]], ["t1", "t2"])
+            self.assertEqual([item["threadId"] for item in seen["threads"]], ["t1", "t2", "t4"])  # t4: only a PR linked.
             first = seen["threads"][0]
             self.assertEqual((first["runs"], first["ownMessages"], first["children"]), (2, 1, ["c1"]))
-            self.assertEqual(first["pullRequests"][0]["number"], 1)
+            self.assertEqual(sorted(item["number"] for item in first["pullRequests"]), [1, 2])  # The subagent's PR too.
             split = activity.split_minutes(60, seen["projects"])
             self.assertEqual(sum(item["minutes"] for item in split), 60)
             self.assertEqual(split[0], {"project": "Deep Work", "minutes": 50})
@@ -468,8 +550,9 @@ class Activity(unittest.TestCase):
             # A pause from 17:15 to 17:35 UTC leaves out the run of «Correo» and keeps the PR linked inside focus.
             split_seen = activity.segments_window([{"start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:15:00Z"},
                                                    {"start": "2026-11-20T17:35:00Z", "end": "2026-11-20T18:00:00Z"}], path)
-            self.assertEqual([item["threadId"] for item in split_seen["threads"]], ["t1"])
-            self.assertEqual(split_seen["threads"][0]["pullRequests"], [])
+            self.assertEqual(sorted(item["threadId"] for item in split_seen["threads"]), ["t1", "t4"])
+            pulls = {item["threadId"]: [pr["number"] for pr in item["pullRequests"]] for item in split_seen["threads"]}
+            self.assertEqual(pulls, {"t1": [2], "t4": [3]})
 
 
 if __name__ == "__main__":

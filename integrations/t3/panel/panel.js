@@ -113,7 +113,7 @@ function tick() {
 function statusText(row) {
   const close = row.close;
   switch (close.status) {
-    case "pending": return "Pendiente de cerrar";
+    case "pending": return close.extended ? "Se reanudó después del cierre: hay que actualizarlo" : "Pendiente de cerrar";
     case "launching": return "Abriendo el cierre en T3…";
     case "launched": return "Abierto en T3, en el proyecto " + projectName() + (close.threadTitle ? ": «" + close.threadTitle + "»" : "") + ". Revisa la propuesta allí.";
     case "failed": return close.repair ? "No se abrió: hay que vincular T3." : "No se abrió: " + (close.error || "error de T3") + ".";
@@ -143,7 +143,7 @@ function closingItem(row) {
     actions.append(link);
   }
   if (["pending", "failed", "short", "skipped"].includes(status)) {
-    const label = status === "failed" ? "Reintentar en T3" : "Cerrar en T3";
+    const label = status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
     actions.append(button(label, (event) => act(event.target, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/close", {}),
       () => notice("Cierre abierto en T3. Lo encontrarás en el proyecto " + projectName() + "."))));
   }

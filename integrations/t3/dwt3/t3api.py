@@ -127,17 +127,18 @@ class Client:
                 return project
         raise T3Error("T3 no tiene un proyecto en %s" % target)
 
-    def create_thread(self, thread_id, project_id, title, model, runtime_mode="full-access"):
+    def create_thread(self, thread_id, project_id, title, model, runtime_mode="full-access", command_id=None):
+        """``command_id``: reuse it on a retry; T3 keeps one receipt per command id."""
         self._request("POST", "/api/orchestration/dispatch", {
-            "type": "thread.create", "commandId": str(uuid.uuid4()), "threadId": thread_id, "projectId": project_id,
+            "type": "thread.create", "commandId": command_id or str(uuid.uuid4()), "threadId": thread_id, "projectId": project_id,
             "title": title, "modelSelection": model, "runtimeMode": runtime_mode, "interactionMode": "default",
             "branch": None, "worktreePath": None, "createdAt": _iso(_now()),
         })
 
-    def start_turn(self, thread_id, prompt, model, runtime_mode="full-access"):
+    def start_turn(self, thread_id, prompt, model, runtime_mode="full-access", command_id=None, message_id=None):
         self._request("POST", "/api/orchestration/dispatch", {
-            "type": "thread.turn.start", "commandId": str(uuid.uuid4()), "threadId": thread_id,
-            "message": {"messageId": str(uuid.uuid4()), "role": "user", "text": prompt, "attachments": []},
+            "type": "thread.turn.start", "commandId": command_id or str(uuid.uuid4()), "threadId": thread_id,
+            "message": {"messageId": message_id or str(uuid.uuid4()), "role": "user", "text": prompt, "attachments": []},
             "modelSelection": model, "runtimeMode": runtime_mode, "interactionMode": "default",
             "createdAt": _iso(_now()),
         })

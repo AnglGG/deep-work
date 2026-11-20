@@ -52,18 +52,46 @@ def session_minutes(session):
     return round(session.get("elapsedMs", 0) / 60000)
 
 
-def attribution(session, entry, known):
-    """Minutes per project for one session: the closing result, else the project chosen at start, else its task's."""
-    result = entry.get("result") or {}
-    if result.get("projects"):
-        return [{"project": canonical(item["project"], known), "minutes": int(item["minutes"])} for item in result["projects"]], "cierre"
-    minutes = session_minutes(session)
+def outdated(session, entry):
+    """The session was resumed after its closing opened: that closing covers an earlier end, so it needs updating."""
+    close = entry.get("close") or {}
+    ended = close.get("sessionEndedAt")
+    return (close.get("status") in ("launched", "done") and bool(ended) and bool(session.get("endedAt"))
+            and parse(session["endedAt"]) != parse(ended))
+
+
+def fallback(session, entry, known):
+    """Where minutes without a closing go: the project chosen at start, else its task's."""
     if entry.get("project"):
-        return [{"project": canonical(entry["project"], known), "minutes": minutes}], "inicio"
+        return canonical(entry["project"], known), "inicio"
     tasks = session.get("tasks") or []
     if tasks and tasks[0].get("project"):
-        return [{"project": canonical(tasks[0]["project"], known), "minutes": minutes}], "tarea"
-    return [{"project": UNASSIGNED, "minutes": minutes}], "sin datos"
+        return canonical(tasks[0]["project"], known), "tarea"
+    return UNASSIGNED, "sin datos"
+
+
+def attribution(session, entry, known):
+    """Minutes per project for one session: the closing result, else the project chosen at start, else its task's.
+
+    If the session was resumed after its closing, the minutes the closing doesn't cover go to the fallback project
+    («cierre parcial»), so the per-project total always matches the focus minutes.
+    """
+    result = entry.get("result") or {}
+    minutes = session_minutes(session)
+    if result.get("projects"):
+        split = [{"project": canonical(item["project"], known), "minutes": int(item["minutes"])} for item in result["projects"]]
+        extra = minutes - sum(item["minutes"] for item in split)
+        if extra <= 1:
+            return split, "cierre"
+        project, _ = fallback(session, entry, known)
+        known_item = next((item for item in split if item["project"] == project), None)
+        if known_item:
+            known_item["minutes"] += extra
+        else:
+            split.append({"project": project, "minutes": extra})
+        return split, "cierre parcial"
+    project, source = fallback(session, entry, known)
+    return [{"project": project, "minutes": minutes}], source
 
 
 def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE, logs=LOG_FOLDER):
@@ -111,8 +139,9 @@ def day_log(day, folder=LOG_FOLDER):
 
 def week_bounds(day):
     monday = day - timedelta(days=day.weekday())
+    # Each local midnight on its own: a week with a clock change is 167 or 169 hours long.
     start = datetime.combine(monday, dtime()).astimezone()
-    return monday, start, start + timedelta(days=7)
+    return monday, start, datetime.combine(monday + timedelta(days=7), dtime()).astimezone()
 
 
 def week(deep_work, store, day=None, logs=LOG_FOLDER):
@@ -130,7 +159,7 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
         entry = state.get(session["id"], {})
         split, source = attribution(session, entry, known)
         sources[source] = sources.get(source, 0) + 1
-        status = (entry.get("close") or {}).get("status", "pending")
+        status = "pending" if outdated(session, entry) else (entry.get("close") or {}).get("status", "pending")
         closes["done" if status == "done" else "skipped" if status == "skipped" else "pending"] += 1
         key = parse(session["startedAt"]).astimezone().date().isoformat()
         day_entry = by_day.setdefault(key, {"day": key, "minutes": 0, "sessions": 0})

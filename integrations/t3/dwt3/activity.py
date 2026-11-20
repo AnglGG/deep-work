@@ -22,6 +22,8 @@ WITH window_runs AS (
   WHERE role = 'user' AND COALESCE(json_extract(payload_json, '$.createdBy'), 'user') = 'user'
     AND created_at >= :start AND created_at < :end
   GROUP BY thread_id
+), window_pulls AS (
+  SELECT DISTINCT thread_id FROM projection_thread_pull_requests WHERE linked_at >= :start AND linked_at < :end
 )
 SELECT t.thread_id, t.title, t.project_id, COALESCE(p.title, ''), COALESCE(p.workspace_root, ''),
        json_extract(t.payload_json, '$.lineage.parentThreadId'),
@@ -30,8 +32,9 @@ SELECT t.thread_id, t.title, t.project_id, COALESCE(p.title, ''), COALESCE(p.wor
 FROM orchestration_v2_projection_threads t
 LEFT JOIN window_runs r ON r.thread_id = t.thread_id
 LEFT JOIN window_messages m ON m.thread_id = t.thread_id
+LEFT JOIN window_pulls w ON w.thread_id = t.thread_id
 LEFT JOIN projection_projects p ON p.project_id = t.project_id
-WHERE (r.thread_id IS NOT NULL OR m.thread_id IS NOT NULL) AND t.deleted_at IS NULL
+WHERE (r.thread_id IS NOT NULL OR m.thread_id IS NOT NULL OR w.thread_id IS NOT NULL) AND t.deleted_at IS NULL
 """
 
 PULLS = """
@@ -81,6 +84,7 @@ def window(start, end, database=DEFAULT_DATABASE):
         if child["relationship"] == "subagent" and parent is not None:
             parent.setdefault("children", []).append(child["threadId"])
             parent["runs"] += child["runs"]
+            parent["pullRequests"] += [item for item in child["pullRequests"] if item not in parent["pullRequests"]]
     projects = {}
     for item in roots:
         entry = projects.setdefault(item["project"] or "Sin proyecto", {"project": item["project"] or "Sin proyecto",
@@ -136,6 +140,29 @@ def segments_window(segments, database=DEFAULT_DATABASE, now=None):
     merged.pop("start", None)
     merged.pop("end", None)
     return merged
+
+
+def accepted(command_ids, database=DEFAULT_DATABASE):
+    """Which of these commands T3 already accepted (its receipts), or None when the database can't be read."""
+    ids = [item for item in command_ids if item]
+    if not ids:
+        return set()
+    try:
+        connection = sqlite3.connect("file:%s?mode=ro" % Path(database), uri=True, timeout=2)
+    except sqlite3.Error:
+        return None
+    try:
+        connection.execute("PRAGMA query_only = ON")
+        marks = ",".join("?" * len(ids))
+        found = set()
+        for table in ("orchestration_v2_command_receipts", "orchestration_command_receipts"):
+            found.update(row[0] for row in connection.execute(
+                "SELECT command_id FROM %s WHERE command_id IN (%s) AND status = 'accepted'" % (table, marks), ids))
+        return found
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
 
 
 def split_minutes(minutes, projects):

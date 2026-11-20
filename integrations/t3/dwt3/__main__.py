@@ -61,6 +61,7 @@ def main(argv=None):
     complete = commands.add_parser("complete-close", help="Guardar el resultado del cierre (nota en Deep Work)")
     complete.add_argument("session")
     complete.add_argument("--result", required=True, help="Archivo JSON o - para leer de la entrada")
+    complete.add_argument("--check", action="store_true", help="Solo comprobar el resultado y que la nota cabe; no escribe nada")
     skip = commands.add_parser("skip-close", help="No cerrar esta sesión")
     skip.add_argument("session")
     project = commands.add_parser("set-project", help="Proyecto de una sesión")
@@ -125,6 +126,8 @@ def run(bridge, args):
     if command == "auto-close":
         return {"close": bridge.auto_close(args.session)}
     if command == "complete-close":
+        if args.check:
+            return {"check": bridge.complete(args.session, read_json(args.result), check=True)}
         return {"session": bridge.complete(args.session, read_json(args.result))}
     if command == "skip-close":
         return {"session": bridge.skip(args.session)}

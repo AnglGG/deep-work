@@ -34,8 +34,13 @@ semanal.
   - Según los ajustes, el cierre se abre en el proyecto Personal de T3: sesiones de 10 min o más, con T3 vinculado y
     terminadas hace menos de 30 min.
   - Si no se puede abrir, queda pendiente o fallido con su motivo, y se puede abrir con «Cerrar en T3».
-  - Cada sesión se reclama antes de abrir el hilo. Su id se elige y se guarda antes de llamar a T3, de modo que un
-    reintento termina el mismo hilo y nunca se abren dos cierres.
+  - Cada sesión se reclama antes de abrir el hilo. El id del hilo y los de las órdenes a T3 se eligen y se guardan
+    antes de llamarlo, y se consultan sus recibos antes de repetir una orden: un reintento termina el mismo hilo sin
+    abrir otro ni enviar dos veces el mismo turno. Un cierre interrumpido más de 2 min aparece como fallido, con
+    «Reintentar en T3».
+  - Si la sesión se reanuda después de su cierre, al volver a terminar el cierre pasa a pendiente («Actualizar en T3»)
+    y se reabre en el mismo hilo para ampliarlo. Mientras tanto, el informe atribuye los minutos nuevos al proyecto
+    de inicio o de la tarea (`cierre parcial`).
 - El puente guarda la ruta de su lanzador en `~/Library/Application Support/Deep Work T3/launcher`, de donde la leen
   Deep Work y las skills.
 
