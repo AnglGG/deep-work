@@ -110,6 +110,9 @@ struct OrganizerState: Codable, Equatable {
     var settingsTab: OrganizerSettingsTab = .calendars
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
+    /// Called once when the watched session ends, wherever it was finished (app, notch, T3). Production opens its
+    /// closing in T3 (`T3CloseTrigger`); a no-op otherwise.
+    var onSessionFinished: (String) -> Void = { _ in }
     /// Today's list from Gestor (`propuestas/dia-*.json`), read after each task refresh; nil when there is none.
     var gestorToday: GestorDay?
     /// Why today's file was refused, shown only in the sync detail.
@@ -604,6 +607,7 @@ struct OrganizerState: Codable, Equatable {
         if let watched = watchedSession, active?.id != watched || active?.phase == "finished" {
             let finished = active?.id == watched && active?.phase == "finished"
                 || runtime.sessions.records().contains { $0.id == watched && $0.phase == "finished" }
+            if finished { onSessionFinished(watched) }
             if finished, let taskID = state.sessionTasks[watched], let item = tasks.item(id: taskID), !item.completed {
                 shell?.offer("Sesión de «\(item.title)» terminada.", button: "Marcar hecha") { [weak self] in
                     guard self?.tasks.item(id: taskID)?.completed == false else { return }

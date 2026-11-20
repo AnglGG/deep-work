@@ -22,6 +22,11 @@ def output(value):
 def build():
     deep_work = DeepWork(os.environ.get("DEEP_WORK_CONTROL_DIR") or DeepWork().directory)
     store = Store(os.environ.get("DEEP_WORK_T3_HOME") or Store().home)
+    if not os.environ.get("DEEP_WORK_T3_HOME"):
+        try:
+            store.save_launcher(LAUNCHER)  # Lets Deep Work and the skills find this launcher, wherever it lives.
+        except OSError:
+            pass
     return Bridge(deep_work, store, LAUNCHER)
 
 
@@ -51,6 +56,8 @@ def main(argv=None):
     info.add_argument("session")
     launch = commands.add_parser("close", help="Abrir en T3 el hilo de cierre de una sesión")
     launch.add_argument("session")
+    auto = commands.add_parser("auto-close", help="Lo llama Deep Work al terminar una sesión (según ajustes)")
+    auto.add_argument("session")
     complete = commands.add_parser("complete-close", help="Guardar el resultado del cierre (nota en Deep Work)")
     complete.add_argument("session")
     complete.add_argument("--result", required=True, help="Archivo JSON o - para leer de la entrada")
@@ -115,6 +122,8 @@ def run(bridge, args):
         return value
     if command == "close":
         return {"close": bridge.launch_close(args.session)}
+    if command == "auto-close":
+        return {"close": bridge.auto_close(args.session)}
     if command == "complete-close":
         return {"session": bridge.complete(args.session, read_json(args.result))}
     if command == "skip-close":

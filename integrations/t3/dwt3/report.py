@@ -78,7 +78,9 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
     session = next((item for item in listed.get("sessions") or [] if item["id"] == session_id), {})
     entry = store.session(session_id)
     known = projects()
-    seen = activity.window(local_iso(start), local_iso(end), database)
+    # Only the stretches of focus count: what happened during pauses or after the end is not this session's work.
+    segments = session.get("segments") or [{"start": record["startedAt"], "end": record.get("endedAt")}]
+    seen = activity.segments_window(segments, database)
     minutes = session_minutes(session) if session else round((end - start).total_seconds() / 60)
     suggestion = activity.split_minutes(minutes, [dict(item, project=canonical(item["project"], known))
                                                   for item in seen.get("projects", [])]) if seen.get("available") else []
@@ -86,14 +88,14 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
         "ok": True,
         "session": {"id": session_id, "objective": record["objective"], "kind": record["kind"],
                     "startedAt": record["startedAt"], "endedAt": record.get("endedAt"), "focusMinutes": minutes,
-                    "note": record.get("note", ""), "tasks": session.get("tasks", []),
+                    "note": record.get("note", ""), "tasks": session.get("tasks", []), "segments": segments,
                     "calendarConflicts": record.get("calendarConflicts", 0)},
         "projectAtStart": entry.get("project"),
         "close": entry.get("close"),
         "previousResult": entry.get("result"),
         "activity": seen,
         "suggestedProjects": suggestion,
-        "dayLog": day_log(start.date(), logs),
+        "dayLog": day_log(start.astimezone().date(), logs),
         "knownProjects": [project["name"] for project in known],
     }
 
@@ -130,7 +132,7 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
         sources[source] = sources.get(source, 0) + 1
         status = (entry.get("close") or {}).get("status", "pending")
         closes["done" if status == "done" else "skipped" if status == "skipped" else "pending"] += 1
-        key = parse(session["startedAt"]).date().isoformat()
+        key = parse(session["startedAt"]).astimezone().date().isoformat()
         day_entry = by_day.setdefault(key, {"day": key, "minutes": 0, "sessions": 0})
         day_entry["minutes"] += session_minutes(session)
         day_entry["sessions"] += 1

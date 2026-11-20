@@ -36,7 +36,7 @@ class FakeDeepWork:
         started = ended - timedelta(minutes=minutes)
         self.records[session_id] = {"id": session_id, "objective": objective, "kind": "deep", "startedAt": iso(started),
                                     "endedAt": iso(ended), "elapsedMs": minutes * 60000, "note": note, "tasks": [],
-                                    "version": "v1"}
+                                    "version": "v1", "segments": [{"start": iso(started), "end": iso(ended)}]}
         return self.records[session_id]
 
     def status(self):
@@ -78,6 +78,10 @@ class FakeDeepWork:
 
     def call(self, operation, **fields):
         self.calls.append((operation, fields))
+        if operation.startswith("focus_"):
+            if fields.get("id") and (self.active or {}).get("id") != fields["id"]:
+                return {"ok": False, "error": "stale_session"}
+            return getattr(self, operation[len("focus_"):])()
         record = self.records[fields["id"]]
         if fields["version"] != record["version"]:
             return {"ok": False, "error": "conflict"}
@@ -87,7 +91,9 @@ class FakeDeepWork:
 
 class FakeClient:
     opened = []
+    created = []
     fail = None
+    fail_turn = None
 
     def __init__(self, credential):
         if FakeClient.fail:
@@ -96,9 +102,14 @@ class FakeClient:
     def project_for_path(self, path):
         return {"id": "project-personal"}
 
-    def open_thread(self, project_id, title, prompt, model, runtime_mode):
-        FakeClient.opened.append({"project": project_id, "title": title, "prompt": prompt})
-        return "thread-%d" % len(FakeClient.opened)
+    def create_thread(self, thread_id, project_id, title, model, runtime_mode):
+        FakeClient.created.append({"thread": thread_id, "project": project_id, "title": title})
+
+    def start_turn(self, thread_id, prompt, model, runtime_mode):
+        if FakeClient.fail_turn:
+            error, FakeClient.fail_turn = FakeClient.fail_turn, None
+            raise error
+        FakeClient.opened.append({"thread": thread_id, "project": FakeClient.created[-1]["project"], "prompt": prompt})
 
 
 class Base(unittest.TestCase):
@@ -107,7 +118,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.store = store.Store(Path(self.folder.name) / "home")
         self.app = FakeDeepWork()
-        FakeClient.opened, FakeClient.fail = [], None
+        FakeClient.opened, FakeClient.created, FakeClient.fail, FakeClient.fail_turn = [], [], None, None
         self.bridge = Bridge(self.app, self.store, "/opt/deep-work-t3", FakeClient, clock=lambda: NOW)
 
 
@@ -219,10 +230,11 @@ class T3Api(unittest.TestCase):
         self.assertFalse(t3api.expired(credential))
         client = t3api.Client(credential)
         project = client.project_for_path("/Users/a/personal")
-        thread = client.open_thread(project["id"], "Cierre", "hola", {"instanceId": "claudeAgent", "model": "m"})
+        client.create_thread("th-1", project["id"], "Cierre", {"instanceId": "claudeAgent", "model": "m"})
+        client.start_turn("th-1", "hola", {"instanceId": "claudeAgent", "model": "m"})
         kinds = [json.loads(body)["type"] for path, body in FakeT3.log if path == "/api/orchestration/dispatch"]
         self.assertEqual(kinds, ["thread.create", "thread.turn.start"])
-        self.assertIn(thread, FakeT3.log[-1][1])
+        self.assertIn("th-1", FakeT3.log[-1][1])
         with self.assertRaises(t3api.T3Error) as caught:
             t3api.pair(self.base + "/pair#token=bad")
         self.assertTrue(caught.exception.repair)
@@ -259,10 +271,36 @@ class BridgeRules(Base):
         self.assertIn("deep-work-foco", opened["prompt"])
         self.assertIn("/opt/deep-work-t3 close-info S-NEW", opened["prompt"])
         self.assertIn("visto bueno", opened["prompt"])
+        self.assertNotIn("Informe", opened["prompt"])  # Titles are data: only fixed instructions and the id.
         self.assertEqual(self.store.session("S-NEW")["close"]["status"], "launched")
         self.bridge._seen_finished = None
         self.bridge.tick()
-        self.assertEqual(len(FakeClient.opened), 1)
+        self.bridge.auto_close("S-NEW")
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.launch_close("S-NEW")
+        self.assertEqual(caught.exception.code, "already_closed")
+        self.assertEqual((len(FakeClient.opened), len(FakeClient.created)), (1, 1))
+
+    def test_retry_after_turn_failure_reuses_the_thread(self):
+        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
+        self.app.finished("S1", 60, NOW)
+        FakeClient.fail_turn = t3api.T3Error("T3 respondió 500")
+        with self.assertRaises(BridgeError):
+            self.bridge.launch_close("S1")
+        close = self.store.session("S1")["close"]
+        self.assertEqual((close["status"], close["stage"]), ("failed", "created"))
+        self.bridge.launch_close("S1")
+        self.assertEqual(len(FakeClient.created), 1)
+        self.assertEqual(FakeClient.opened[0]["thread"], close["threadId"])
+
+    def test_panel_controls_name_the_session_they_show(self):
+        self.app.start(30, "B")
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.control("finish", "A")
+        self.assertEqual(caught.exception.code, "stale_session")
+        self.assertIsNotNone(self.app.active)
+        self.bridge.control("finish", "S-NEW")
+        self.assertIsNone(self.app.active)
 
     def test_watcher_skips_short_old_or_disabled(self):
         self.app.finished("SHORT", 5, NOW)
@@ -278,7 +316,7 @@ class BridgeRules(Base):
     def test_unpaired_closing_is_failed_with_repair(self):
         self.app.finished("S1", 60, NOW)
         FakeClient.fail = t3api.T3Error("sin vincular", repair=True)
-        self.assertIsNone(self.bridge.tick())
+        self.assertEqual(self.bridge.tick()["status"], "failed")
         close = self.store.session("S1")["close"]
         self.assertEqual((close["status"], close["repair"]), ("failed", True))
         FakeClient.fail = None
@@ -294,11 +332,19 @@ class BridgeRules(Base):
         self.assertEqual(entry["close"]["threadId"], "th")
         self.assertEqual(entry["result"]["plan"], "cumplido")
         self.assertEqual(self.app.records["S1"]["note"], "Me costó arrancar\n\n" + NOTE_MARK + "\nTerminé el informe.")
-        for bad in ({}, dict(result, projects=[]), dict(result, plan="quizá"), dict(result, projects=[{"project": "X", "minutes": "5"}])):
+        for bad in ({}, dict(result, projects=[]), dict(result, plan="quizá"), dict(result, projects=[{"project": "X", "minutes": "5"}]),
+                    dict(result, projects=[{"project": "Universidad", "minutes": 90}])):
             with self.assertRaises(BridgeError):
                 self.bridge.complete("S1", bad)
+        self.app.records["S1"]["note"] = "x" * 48000
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.complete("S1", result)
+        self.assertEqual(caught.exception.code, "note_too_long")
+        self.assertEqual(self.app.records["S1"]["note"], "x" * 48000)
 
     def test_note_merge_replaces_previous_summary(self):
+        self.bridge.store.save_launcher("/opt/deep-work-t3")
+        self.assertEqual((self.store.home / "launcher").read_text(), "/opt/deep-work-t3\n")
         once = merge_note("Mía", "A")
         self.assertEqual(merge_note(once, "B"), "Mía\n\n" + NOTE_MARK + "\nB")
         self.assertEqual(merge_note("", "B"), NOTE_MARK + "\nB")
@@ -372,6 +418,11 @@ class Report(Base):
         self.assertEqual((week["plan"]["tasks"], week["plan"]["done"], week["plan"]["untouched"], week["plan"]["estimateMinutes"]), (2, 1, 1, 90))
         text = report.markdown(week)
         self.assertIn("Universidad: 40 min", text)
+        # Days are local: a session at 00:10 on Monday in Madrid (23:10 UTC on Sunday) belongs to Monday.
+        local = datetime(2026, 11, 23, 0, 10).astimezone()
+        self.app.finished("C", 30, local + timedelta(minutes=30))
+        next_week = report.week(self.app, self.store, date(2026, 11, 23), logs)
+        self.assertEqual([item["day"] for item in next_week["byDay"]][-1], "2026-11-23")
         self.assertIn("1 h 30 min", text)
 
 
@@ -395,7 +446,7 @@ class Activity(unittest.TestCase):
               INSERT INTO orchestration_v2_projection_runs VALUES
                 ('t1', '2026-11-20T17:10:00.000Z', '2026-11-20T17:20:00.000Z'),
                 ('c1', '2026-11-20T17:12:00.000Z', '2026-11-20T17:15:00.000Z'),
-                ('t2', '2026-11-20T17:30:00.000Z', NULL),
+                ('t2', '2026-11-20T17:30:00.000Z', '2026-11-20T17:33:00.000Z'),
                 ('t3', '2026-11-20T15:00:00.000Z', '2026-11-20T15:10:00.000Z');
               INSERT INTO orchestration_v2_projection_messages VALUES
                 ('t1', 'user', '2026-11-20T17:09:00.000Z', '{"createdBy":"user"}'),
@@ -414,6 +465,11 @@ class Activity(unittest.TestCase):
             self.assertEqual(sum(item["minutes"] for item in split), 60)
             self.assertEqual(split[0], {"project": "Deep Work", "minutes": 50})
             self.assertFalse(activity.window("2026-11-20T18:00:00Z", "2026-11-20T19:00:00Z", Path(folder) / "none.sqlite")["available"])
+            # A pause from 17:15 to 17:35 UTC leaves out the run of «Correo» and keeps the PR linked inside focus.
+            split_seen = activity.segments_window([{"start": "2026-11-20T17:00:00Z", "end": "2026-11-20T17:15:00Z"},
+                                                   {"start": "2026-11-20T17:35:00Z", "end": "2026-11-20T18:00:00Z"}], path)
+            self.assertEqual([item["threadId"] for item in split_seen["threads"]], ["t1"])
+            self.assertEqual(split_seen["threads"][0]["pullRequests"], [])
 
 
 if __name__ == "__main__":

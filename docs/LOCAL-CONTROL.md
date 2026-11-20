@@ -53,9 +53,13 @@ Operaciones para `integrations/t3/` (orden `deep-work-t3`). Todas responden `ok`
   - Si Calendar falla, empieza igualmente y responde `warning: calendar_block_failed`.
   - Errores: `busy` (ya hay sesión) y `unknown_task`.
 - `focus_pause`, `focus_resume`, `focus_finish`: devuelven `invalid_state` si no encajan con la fase actual.
+  - Con `id` opcional, devuelven `stale_session` si la sesión abierta es otra, y no la tocan.
+  - Al terminar una sesión, venga de donde venga, la app ejecuta `deep-work-t3 auto-close ID`. La ruta del lanzador
+    está en `~/Library/Application Support/Deep Work T3/launcher`, que debe ser del usuario y no escribible por otros.
+    No se ejecuta nada si ese archivo no existe.
 - `focus_tasks`: tareas abiertas del organizador, las de hoy primero, hasta 120.
 - `sessions {from, to}`: sesiones en ISO 8601, con un rango de hasta 62 días y 200 sesiones. Incluye la sesión abierta
-  con su tiempo en vivo y las tareas trabajadas.
+  con su tiempo en vivo, las tareas trabajadas y los tramos de foco sin pausas (`segments`).
 
 La versión anterior de la app responde `invalid_fields` a estas operaciones. El cliente lo traduce como «instala la
 versión nueva».

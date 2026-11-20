@@ -29,14 +29,18 @@ semanal.
 - Vincular una vez: T3 → Ajustes → Acceso remoto → Crear enlace, y pegarlo en el panel (Ajustes) o en `deep-work-t3 pair`.
   Solo pide permisos de orquestación (`orchestration:read operate`).
 - Desde cualquier hilo: «empieza una hora de foco en la práctica de Redes», o `deep-work-t3 start --minutes 60 --task ID`.
-- Cada 5 s, el panel comprueba si ha terminado alguna sesión de al menos 10 min (ajustable) y abre su cierre en el
-  proyecto Personal de T3.
-  - Solo abre sesiones terminadas hace menos de 30 min.
-  - Las que se terminen con el panel cerrado aparecen como pendientes, con «Cerrar en T3».
-  - Cada sesión se reclama antes de abrir el hilo, así que dos paneles nunca abren dos cierres.
+- Al terminar una sesión, desde donde sea (app, notch, panel o T3), Deep Work llama a `deep-work-t3 auto-close ID`
+  (`T3CloseTrigger.swift`). Es un proceso breve, no un agente residente. Con el panel abierto, su vigilante hace lo mismo.
+  - Según los ajustes, el cierre se abre en el proyecto Personal de T3: sesiones de 10 min o más, con T3 vinculado y
+    terminadas hace menos de 30 min.
+  - Si no se puede abrir, queda pendiente o fallido con su motivo, y se puede abrir con «Cerrar en T3».
+  - Cada sesión se reclama antes de abrir el hilo. Su id se elige y se guarda antes de llamar a T3, de modo que un
+    reintento termina el mismo hilo y nunca se abren dos cierres.
+- El puente guarda la ruta de su lanzador en `~/Library/Application Support/Deep Work T3/launcher`, de donde la leen
+  Deep Work y las skills.
 
 Órdenes: `status`, `tasks`, `projects`, `start`, `pause`, `resume`, `finish`, `closings`, `close-info`, `close`,
-`complete-close`, `skip-close`, `set-project`, `activity`, `week [--markdown]`, `pair`, `unpair`, `settings`.
+`auto-close`, `complete-close`, `skip-close`, `set-project`, `activity`, `week [--markdown]`, `pair`, `unpair`, `settings`.
 
 ## Seguridad y límites
 

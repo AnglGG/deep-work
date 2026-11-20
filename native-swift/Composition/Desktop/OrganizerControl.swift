@@ -50,6 +50,8 @@ extension DesktopOrganizer: FocusControlOrganizer {
 
     func controlCurrentTask(_ sessionID: String) -> FocusTask? { focusTask(sessionID).flatMap(controlTask(id:)) }
 
+    func controlLinkActive(_ taskID: String) { linkActiveSession(taskID) }
+
     private func controlValue(_ item: TaskItem, today: String) -> FocusTask {
         var origin = "todoist", workspace: String?
         if case .notion(let name, _) = item.origin { origin = "notion"; workspace = name }

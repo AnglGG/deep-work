@@ -12,7 +12,7 @@ import tempfile
 
 DEFAULT_HOME = Path.home() / "Library/Application Support/Deep Work T3"
 SCHEMA = "deep-work-t3/1"
-CLOSE_STATES = ("pending", "launched", "failed", "done", "skipped")
+CLOSE_STATES = ("pending", "launching", "launched", "failed", "done", "skipped")
 DEFAULT_SETTINGS = {
     "autoClose": True,
     # Sessions shorter than this are not closed automatically (still listed, closable by hand).
@@ -134,6 +134,21 @@ class Store:
             entry["close"] = close
             return dict(entry)
         return self.update(change)
+
+    def save_launcher(self, path):
+        """Where Deep Work (T3CloseTrigger) and the skills find this bridge's launcher. Written only when it changes."""
+        _private_dir(self.home)
+        target = self.home / "launcher"
+        try:
+            if target.read_text(encoding="utf-8").strip() == str(path):
+                return
+        except OSError:
+            pass
+        fd, name = tempfile.mkstemp(dir=self.home, prefix=".tmp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(str(path) + "\n")
+        os.chmod(name, 0o600)
+        os.replace(name, target)
 
     # Credential for T3's HTTP API (pairing). Stored apart, 0600, never logged.
     def credential(self):

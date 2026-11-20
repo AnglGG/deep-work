@@ -93,6 +93,51 @@ def window(start, end, database=DEFAULT_DATABASE):
             "projects": sorted(projects.values(), key=lambda entry: -(entry["ownMessages"] * 3 + entry["runs"]))}
 
 
+def segments_window(segments, database=DEFAULT_DATABASE, now=None):
+    """``window`` over each stretch of focus (pauses excluded), merged per thread. PRs count only if linked inside."""
+    merged = None
+    for segment in segments:
+        end = segment.get("end") or now or datetime.now(timezone.utc).isoformat()
+        part = window(segment["start"], end, database)
+        if not part.get("available"):
+            return part
+        start_utc, end_utc = utc(segment["start"]), utc(end)
+        for thread in part["threads"]:
+            thread["pullRequests"] = [item for item in thread["pullRequests"]
+                                      if item.get("linkedAt") and start_utc <= item["linkedAt"] < end_utc]
+        if merged is None:
+            merged = part
+            continue
+        threads = {item["threadId"]: item for item in merged["threads"]}
+        for thread in part["threads"]:
+            known = threads.get(thread["threadId"])
+            if known is None:
+                merged["threads"].append(thread)
+                threads[thread["threadId"]] = thread
+                continue
+            known["runs"] += thread["runs"]
+            known["ownMessages"] += thread["ownMessages"]
+            known["firstAt"] = min(filter(None, [known["firstAt"], thread["firstAt"]]), default=None)
+            known["lastAt"] = max(filter(None, [known["lastAt"], thread["lastAt"]]), default=None)
+            known["pullRequests"] += [item for item in thread["pullRequests"] if item not in known["pullRequests"]]
+            known["children"] = sorted(set(known.get("children", []) + thread.get("children", [])))
+        projects = {}
+        for item in merged["threads"]:
+            entry = projects.setdefault(item["project"] or "Sin proyecto", {"project": item["project"] or "Sin proyecto",
+                                                                          "threads": 0, "runs": 0, "ownMessages": 0})
+            entry["threads"] += 1
+            entry["runs"] += item["runs"]
+            entry["ownMessages"] += item["ownMessages"]
+        merged["projects"] = sorted(projects.values(), key=lambda entry: -(entry["ownMessages"] * 3 + entry["runs"]))
+    if merged is None:
+        return {"available": True, "threads": [], "projects": []}
+    merged["threads"].sort(key=lambda item: (-(item["ownMessages"] * 3 + item["runs"]), item["title"]))
+    merged["segments"] = segments
+    merged.pop("start", None)
+    merged.pop("end", None)
+    return merged
+
+
 def split_minutes(minutes, projects):
     """An estimate of focus minutes per project, by share of activity (own messages weigh 3, runs 1).
 

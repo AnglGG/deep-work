@@ -114,7 +114,8 @@ function statusText(row) {
   const close = row.close;
   switch (close.status) {
     case "pending": return "Pendiente de cerrar";
-    case "launched": return "Abierto en T3" + (close.threadTitle ? ": «" + close.threadTitle + "»" : "") + ". Revisa la propuesta allí.";
+    case "launching": return "Abriendo el cierre en T3…";
+    case "launched": return "Abierto en T3, en el proyecto " + projectName() + (close.threadTitle ? ": «" + close.threadTitle + "»" : "") + ". Revisa la propuesta allí.";
     case "failed": return close.repair ? "No se abrió: hay que vincular T3." : "No se abrió: " + (close.error || "error de T3") + ".";
     case "done": return "Cerrado" + (row.result && row.result.plan ? " · objetivo " + row.result.plan : "");
     case "skipped": return "Omitido";
@@ -136,8 +137,13 @@ function closingItem(row) {
   actions.className = "actions";
   const status = row.close.status;
   if (status === "failed" && row.close.repair) actions.append(button("Vincular T3", () => show("settings")));
-  if (["pending", "failed", "short", "skipped"].includes(status) || status === "launched") {
-    const label = status === "launched" ? "Abrir otro hilo de cierre" : status === "failed" ? "Reintentar en T3" : "Cerrar en T3";
+  if (status === "launched" && row.close.environmentId) {
+    const link = Object.assign(document.createElement("a"), { textContent: "Ir al hilo", className: "button",
+      href: "t3-thread://v2/" + encodeURIComponent(row.close.environmentId) + "/" + encodeURIComponent(row.close.threadId) });
+    actions.append(link);
+  }
+  if (["pending", "failed", "short", "skipped"].includes(status)) {
+    const label = status === "failed" ? "Reintentar en T3" : "Cerrar en T3";
     actions.append(button(label, (event) => act(event.target, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/close", {}),
       () => notice("Cierre abierto en T3. Lo encontrarás en el proyecto " + projectName() + "."))));
   }
@@ -161,7 +167,7 @@ function button(label, handler) {
 
 function renderClosings() {
   const rows = state.closings || [];
-  const main = rows.filter((row) => ["pending", "failed", "launched"].includes(row.close.status) || (row.close.status === "done" && isToday(row.endedAt)));
+  const main = rows.filter((row) => ["pending", "failed", "launching", "launched"].includes(row.close.status) || (row.close.status === "done" && isToday(row.endedAt)));
   const others = rows.filter((row) => !main.includes(row));
   $("closings").replaceChildren(...main.map(closingItem));
   $("closings-empty").hidden = main.length > 0;
@@ -279,9 +285,10 @@ $("start-form").addEventListener("submit", (event) => {
     if (value.warning === "calendar_block_failed") notice("Foco en marcha. No se pudo crear el bloque en el calendario.", "error");
   });
 });
-$("pause").addEventListener("click", (event) => act(event.target, () => api("/api/focus/pause", {})));
-$("resume").addEventListener("click", (event) => act(event.target, () => api("/api/focus/resume", {})));
-$("finish").addEventListener("click", (event) => act(event.target, () => api("/api/focus/finish", {}), () => {
+const shown = () => ({ session: state.focus.active && state.focus.active.id });
+$("pause").addEventListener("click", (event) => act(event.target, () => api("/api/focus/pause", shown())));
+$("resume").addEventListener("click", (event) => act(event.target, () => api("/api/focus/resume", shown())));
+$("finish").addEventListener("click", (event) => act(event.target, () => api("/api/focus/finish", shown()), () => {
   notice(state.settings.autoClose && state.t3.paired ? "Sesión terminada. Abriendo el cierre en T3…" : "Sesión terminada. Tienes el cierre pendiente abajo.");
   loadTasks();
 }));

@@ -28,11 +28,14 @@ struct FocusStatus: Encodable {
 
 /// A closed (or open) session for summaries and reports. `elapsedMs` is focus time without pauses.
 struct FocusSession: Encodable {
+    /// A stretch of focus between pauses (end nil while it runs). Activity outside these is not this session's.
+    struct Segment: Encodable { let start: String, end: String? }
     let id: String, objective: String, kind: String, startedAt: String
     let endedAt: String?
     let elapsedMs: Double
     let note: String
     let tasks: [FocusTask]
+    let segments: [Segment]
 }
 
 /// What the control channel needs from the organizer. Composition connects `DesktopOrganizer`.
@@ -45,6 +48,8 @@ struct FocusSession: Encodable {
     func controlSessionTasks(_ sessionID: String) -> [FocusTask]
     /// The task the session is on now (its last switch, else the task it started from).
     func controlCurrentTask(_ sessionID: String) -> FocusTask?
+    /// Link the open session to a task (a start without its calendar block still records the task's time).
+    func controlLinkActive(_ taskID: String)
 }
 
 enum FocusControlFailure: Error { case busy, unknownTask }
@@ -63,15 +68,16 @@ extension LocalHistoryMailbox {
             case "focus_tasks": return Response(ok: true, error: nil, record: nil, tasks: focusOrganizer?.controlTasks() ?? [])
             case "sessions": return try listSessions(request)
             case "focus_start": return try startFocus(request)
-            case "focus_pause":
-                guard runtime.sessions.snapshot().active?.phase == "running" else { return failure("invalid_state") }
-                try commands.pause()
-            case "focus_resume":
-                guard runtime.sessions.snapshot().active?.phase == "paused" else { return failure("invalid_state") }
-                try commands.resume()
-            case "focus_finish":
-                guard let phase = runtime.sessions.snapshot().active?.phase, phase != "finished" else { return failure("invalid_state") }
-                try commands.finish()
+            case "focus_pause", "focus_resume", "focus_finish":
+                let active = runtime.sessions.snapshot().active
+                // A client that names the session it shows never acts on a different one started meanwhile.
+                if let id = request.id, active?.id != id { return failure("stale_session") }
+                switch (request.operation, active?.phase) {
+                case ("focus_pause", "running"?): try commands.pause()
+                case ("focus_resume", "paused"?): try commands.resume()
+                case ("focus_finish", let phase?) where phase != "finished": try commands.finish()
+                default: return failure("invalid_state")
+                }
             default: return failure("unknown_operation")
             }
             return Response(ok: true, error: nil, record: nil, focus: focusStatus())
@@ -107,6 +113,7 @@ extension LocalHistoryMailbox {
         if runtime.sessions.snapshot().active == nil {
             try runtime.commands.configure(SessionConfiguration(minutes: minutes, mode: "timer", kind: kind))
             try runtime.commands.start(objective: title)
+            if let task = request.task { focusOrganizer?.controlLinkActive(task) }
         }
         guard runtime.sessions.snapshot().active != nil else { return failure("failed") }
         return Response(ok: true, error: nil, record: nil, focus: focusStatus(), warning: warning)
@@ -146,7 +153,8 @@ extension LocalHistoryMailbox {
     private func session(_ record: SessionRecord, elapsedMs: Double) -> FocusSession {
         FocusSession(id: record.id, objective: record.objective, kind: record.kind, startedAt: record.startedAt,
                      endedAt: record.endedAt, elapsedMs: elapsedMs, note: record.result ?? "",
-                     tasks: focusOrganizer?.controlSessionTasks(record.id) ?? [])
+                     tasks: focusOrganizer?.controlSessionTasks(record.id) ?? [],
+                     segments: (record.segments ?? []).filter { $0.removed != true }.map { FocusSession.Segment(start: $0.start, end: $0.end) })
     }
 
     static func date(_ stamp: String) -> Date? {
