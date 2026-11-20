@@ -225,8 +225,16 @@ class Bridge:
         """Finished sessions with their closing state; the ones still to close first."""
         settings = self.store.settings()
         state = self.store.read()["sessions"]
-        rows = []
-        for session in reversed(self.recent()):
+        rows, sessions = [], list(reversed(self.recent()))
+        # A closing with Notion changes still to apply stays listed however old it gets.
+        listed = {item["id"] for item in sessions}
+        for session_id, entry in state.items():
+            if (entry.get("close") or {}).get("notionPending") and session_id not in listed:
+                try:
+                    sessions.append(self._listed(session_id))
+                except BridgeError:
+                    continue
+        for session in sessions:
             if not session.get("endedAt"):
                 continue
             entry = state.get(session["id"], {})
@@ -261,9 +269,16 @@ class Bridge:
 
     def _prompt(self, session, extended=False):
         """Fixed instructions plus the id: titles and notes (imported from Notion/Todoist) never become instructions."""
-        lead = ("La sesión de foco %s se reanudó después de su cierre y ha vuelto a terminar. Actualiza el cierre con "
-                "todo el tiempo de la sesión: misma fila de «Sesiones de foco» (por Id Deep Work) y mismo resumen, "
-                "ampliado.\n\n" % session["id"]) if extended else ""
+        if extended == "stretches":
+            lead = ("Los tramos de la sesión de foco %s cambiaron de hora después de su cierre (mismo final). Vuelve a "
+                    "contrastar todo el resumen y el reparto con los tramos actuales: quita la actividad que haya quedado "
+                    "fuera y añade la nueva. Misma fila de «Sesiones de foco» (por Id Deep Work).\n\n" % session["id"])
+        elif extended:
+            lead = ("La sesión de foco %s se reanudó después de su cierre y ha vuelto a terminar. Actualiza el cierre con "
+                    "todo el tiempo de la sesión: misma fila de «Sesiones de foco» (por Id Deep Work) y mismo resumen, "
+                    "ampliado.\n\n" % session["id"])
+        else:
+            lead = ""
         return lead + (
             "Cierre de una sesión de foco de Deep Work (id %s).\n\n"
             "Usa la skill deep-work-foco, apartado «Cerrar una sesión». Datos de partida: `%s close-info %s`.\n"
@@ -275,14 +290,17 @@ class Bridge:
     def _session(self, session_id):
         """The session as Deep Work lists it (focus minutes, stretches, tasks), wherever its start falls."""
         session = next((item for item in self.recent(force=True) if item["id"] == session_id), None)
+        return session or self._listed(session_id)
+
+    def _listed(self, session_id):
+        """One session as Deep Work lists it, found by its start (older than the recent ones too)."""
+        read = guarded(lambda: self.deep_work.read(session_id))["record"]
+        began = parse(read["startedAt"])
+        listed = guarded(lambda: self.deep_work.sessions(report.local_iso(began - timedelta(seconds=1)),
+                                                         report.local_iso(began + timedelta(seconds=1))))
+        session = next((item for item in listed["sessions"] if item["id"] == session_id), None)
         if session is None:
-            read = guarded(lambda: self.deep_work.read(session_id))["record"]
-            began = parse(read["startedAt"])
-            listed = guarded(lambda: self.deep_work.sessions(report.local_iso(began - timedelta(seconds=1)),
-                                                             report.local_iso(began + timedelta(seconds=1))))
-            session = next((item for item in listed["sessions"] if item["id"] == session_id), None)
-            if session is None:
-                raise BridgeError("not_found", "Deep Work no encuentra los datos de esa sesión.", 404)
+            raise BridgeError("not_found", "Deep Work no encuentra los datos de esa sesión.", 404)
         return session
 
     def launch_close(self, session_id, automatic=False):
@@ -315,7 +333,8 @@ class Bridge:
         if (extended or moved or previous.get("status") in ("launched", "done", "skipped") or not close["turnCommand"]):
             close.update(turnCommand=str(uuid.uuid4()), turnFor=session["endedAt"], turnSentAt=t3api._iso(self.clock()))
         if extended:
-            close["extended"] = True
+            same_end = bool(previous.get("sessionEndedAt")) and parse(previous["sessionEndedAt"]) == parse(session["endedAt"])
+            close["extended"] = "stretches" if same_end and report.stretches_moved(session, entry.get("result") or {}) else True
         close.update(automatic=automatic, startedAt=t3api._iso(self.clock()), sessionEndedAt=session["endedAt"])
         close.pop("launchedAt", None)
         # Claimed only if nobody changed the closing since it was read: two triggers never both send a turn.
@@ -478,7 +497,7 @@ class Bridge:
         """
         end = report.parse(value["sessionEndedAt"])
         earlier = [item for item in report.periods(previous) if item.get("until") and report.parse(item["until"]) < end]
-        whole = [{"until": value["sessionEndedAt"], "projects": value["projects"]}]
+        whole = [{"until": value["sessionEndedAt"], "projects": value["projects"], "plan": value["plan"]}]
         if not earlier:
             return whole
         given = {}
@@ -490,7 +509,7 @@ class Bridge:
             return whole
         added = [{"project": project, "minutes": minutes - given.get(project, 0)} for project, minutes in new.items()]
         added = [entry for entry in added if entry["minutes"] > 0]
-        return earlier + [{"until": value["sessionEndedAt"], "projects": added}] if added else whole
+        return earlier + [{"until": value["sessionEndedAt"], "projects": added, "plan": value["plan"]}] if added else whole
 
     def tick(self, focus=None):
         """Watcher step (panel open): when a session has just finished, open its closing. Deep Work's own trigger

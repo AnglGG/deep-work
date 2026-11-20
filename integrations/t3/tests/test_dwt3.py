@@ -556,6 +556,7 @@ class BridgeRules(Base):
         self.assertEqual((row()["close"]["status"], row()["close"].get("extended")), ("pending", True))
         self.bridge.launch_close("S1")
         self.assertEqual(self.store.session("S1")["close"]["threadId"], thread)  # Updated in the same thread.
+        self.assertIn("cambiaron de hora", FakeClient.opened[-1]["prompt"])  # Re-checked whole, not just extended.
 
     def test_pending_notion_changes_stay_visible(self):
         self.app.finished("S1", 60, NOW)
@@ -563,6 +564,12 @@ class BridgeRules(Base):
         entry = self.complete("S1", {"summary": "x", "projects": [{"project": "U", "minutes": 60}], "sessionEndedAt": iso(NOW),
                                      "notion": [{"page": "p", "changes": ["Estado: Hecho"], "pending": True}]})
         self.assertEqual(entry["close"]["notionPending"], 1)
+        self.now = NOW + timedelta(days=20)  # Long out of the recent sessions: still listed until applied.
+        self.bridge._recent = (0.0, None)
+        with mock.patch.object(self.bridge, "_turn_failed", return_value=False):
+            self.assertIn("S1", [item["id"] for item in self.bridge.closings()])
+        self.now = NOW
+        self.bridge._recent = (0.0, None)
         with mock.patch.object(self.bridge, "_turn_failed", return_value=False):
             row = next(item for item in self.bridge.closings() if item["id"] == "S1")
         self.assertEqual((row["close"]["status"], row["close"]["notionPending"]), ("done", 1))
@@ -711,6 +718,23 @@ class Report(Base):
         for status in ("launching", "launched", "failed"):
             self.store.set_close("V", status, sessionEndedAt=record["endedAt"], threadId="th")
             self.assertEqual(report.week(self.app, self.store, date(2026, 11, 23))["sessionVerdicts"], {})
+
+    def test_each_week_keeps_its_own_verdict_and_moved_stretches_count_where_they_are(self):
+        sunday, monday = datetime(2026, 11, 22, 19, 0, tzinfo=timezone.utc), datetime(2026, 11, 23, 9, 0, tzinfo=timezone.utc)
+        record = self.app.finished("V", 30, sunday + timedelta(minutes=30))
+        self.complete("V", {"summary": "A", "projects": [{"project": "A", "minutes": 30}], "plan": "cumplido",
+                            "sessionEndedAt": record["endedAt"]})
+        record["segments"].append({"start": iso(monday), "end": iso(monday + timedelta(minutes=30))})
+        record.update(endedAt=iso(monday + timedelta(minutes=30)), elapsedMs=60 * 60000, version="v2")
+        self.complete("V", {"summary": "A y B", "projects": [{"project": "A", "minutes": 60}], "plan": "parcial",
+                            "sessionEndedAt": record["endedAt"]})
+        verdicts = [report.week(self.app, self.store, day)["sessionVerdicts"] for day in (date(2026, 11, 22), date(2026, 11, 23))]
+        self.assertEqual(verdicts, [{"cumplido": 1}, {"parcial": 1}])
+        # The Sunday stretch moved to Monday (same end): its minutes count on Monday, as the calendar now shows.
+        record["segments"][0] = {"start": iso(monday - timedelta(hours=2)), "end": iso(monday - timedelta(hours=1, minutes=30))}
+        before, after = (report.week(self.app, self.store, day) for day in (date(2026, 11, 22), date(2026, 11, 23)))
+        self.assertEqual((before["totalMinutes"], after["totalMinutes"]), (0, 60))
+        self.assertEqual({item["project"]: item["minutes"] for item in after["byProject"]}, {"A": 60})
 
     def test_reapproving_a_resumed_closing_keeps_the_earlier_week(self):
         sunday = datetime(2026, 11, 22, 18, 0).astimezone()

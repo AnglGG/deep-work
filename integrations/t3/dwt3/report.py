@@ -319,6 +319,28 @@ def periods(result):
     return [{"until": None, "projects": result["projects"]}]
 
 
+def stretches_moved(session, result):
+    """The stretches its approved closing reviewed (up to the end it covered) are no longer the same: one moved in
+    Deep Work's calendar. Stretches added by resuming the session afterwards don't count."""
+    if not result.get("segmentsKey") or not session.get("segments"):
+        return False
+    end = parse(result["sessionEndedAt"]) if result.get("sessionEndedAt") else None
+    reviewed = [item for item in session["segments"]
+                if end is None or (item.get("end") and parse(item["end"]) <= end)]
+    return segments_key(reviewed) != result["segmentsKey"]
+
+
+def week_verdict(session, result, days):
+    """The plan verdict of the latest approved closing that reviewed focus in these days; None when the only focus
+    here is still to close (a resumed session whose update isn't approved yet)."""
+    plan, approved = result.get("plan"), periods(result)
+    cuts = [parse(item["until"]).astimezone() for item in approved if item.get("until")]
+    if not plan or not approved or len(cuts) != len(approved) or stretches_moved(session, result):
+        return plan
+    present = {period for day, period in _pieces(session, cuts) if day in days and period is not None}
+    return approved[max(present)].get("plan", plan) if present else None
+
+
 def week_split(session, entry, known, days):
     """This week's minutes of one session: per day and per project, with where the split came from.
 
@@ -326,8 +348,14 @@ def week_split(session, entry, known, days):
     stretches it added, so approving it never changes earlier weeks. Focus after the last closing goes to the project
     chosen at start or its task's, as «cierre parcial».
     """
-    approved = periods(entry.get("result") or {})
+    result = entry.get("result") or {}
+    approved = periods(result)
     project, source = fallback(session, entry, known)
+    moved = bool(approved) and stretches_moved(session, result)
+    if moved:
+        # Its stretches moved after the closing: the approved split still holds, but over the current hours (one
+        # period), never the old cuts, until the closing is updated.
+        approved = [{"until": None, "projects": [item for period in approved for item in period["projects"]]}]
     per_day, split = {}, {}
     for (day, name), minutes in allocation(session, approved, project, known).items():
         if day in days:
@@ -335,7 +363,7 @@ def week_split(session, entry, known, days):
             split[name] = split.get(name, 0) + minutes
     if approved:
         reviewed = sum(int(item["minutes"]) for period in approved for item in period["projects"])
-        source = "cierre parcial" if session_minutes(session) > reviewed else "cierre"
+        source = "cierre parcial" if moved or session_minutes(session) > reviewed else "cierre"
     return per_day, [{"project": name, "minutes": minutes} for name, minutes in split.items() if minutes], source
 
 
@@ -404,11 +432,7 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
             project["minutes"] += item["minutes"]
             project["sessions"] += 1
         result = entry.get("result") or {}
-        verdict = result.get("plan")
-        approved_end = result.get("sessionEndedAt")  # The end the approved result covers (not a closing still open).
-        if (verdict and approved_end and parse(approved_end) < parse(session["endedAt"])
-                and parse(approved_end) <= start):
-            verdict = None  # Only focus added after the approved closing falls in this week: its verdict isn't this week's.
+        verdict = week_verdict(session, result, days)
         rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
                      "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": in_week,
                      "projects": split, "source": source, "close": status, "plan": verdict,
