@@ -2,7 +2,7 @@
 "use strict";
 const token = document.querySelector('meta[name="dw-token"]').content;
 const $ = (id) => document.getElementById(id);
-let state = null, fetchedAt = 0, tasks = [], minutes = 60, kind = "deep", weekDate = null, busy = false;
+let state = null, fetchedAt = 0, tasks = [], tasksAt = 0, minutes = 60, kind = "deep", weekDate = null, busy = false;
 
 async function api(path, body) {
   const options = { headers: { "X-Deep-Work-Token": token } };
@@ -200,10 +200,14 @@ async function refresh() {
   renderClosings();
   renderSettings();
   if (!$("start-form").hidden && document.activeElement !== $("project") && !$("project").dataset.touched) fillProjects($("project"), $("project").value);
+  // Tasks follow Deep Work: reloaded when it answers again (opened after the panel) and every minute while choosing.
+  const available = state.deepWork && state.deepWork.available;
+  if (available && (!tasksAt || Date.now() - tasksAt > 60000) && document.activeElement !== $("task")) loadTasks();
+  if (!available) tasksAt = 0;
 }
 
 async function loadTasks() {
-  try { tasks = (await api("/api/tasks")).tasks; fillTasks(); } catch { tasks = []; fillTasks(); }
+  try { tasks = (await api("/api/tasks")).tasks; tasksAt = Date.now(); fillTasks(); } catch { tasks = []; tasksAt = 0; fillTasks(); }
 }
 
 async function loadWeek() {
@@ -309,7 +313,8 @@ $("settings-form").addEventListener("submit", (event) => {
 $("prev-week").addEventListener("click", () => { const d = new Date(weekDate + "T12:00:00"); d.setDate(d.getDate() - 7); weekDate = d.toISOString().slice(0, 10); loadWeek(); });
 $("next-week").addEventListener("click", () => { const d = new Date(weekDate + "T12:00:00"); d.setDate(d.getDate() + 7); weekDate = d.toISOString().slice(0, 10); loadWeek(); });
 
-refresh().then(loadTasks);
+refresh();
+$("reload-tasks").addEventListener("click", () => loadTasks());
 setInterval(() => { if (!document.hidden) refresh(); }, 4000);
 setInterval(tick, 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); loadTasks(); } });

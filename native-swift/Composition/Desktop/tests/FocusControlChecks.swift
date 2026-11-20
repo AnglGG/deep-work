@@ -110,6 +110,13 @@ import CalendarDomain
     try check("…and keeps the chosen task linked to it", offline.focus?.active?.task?.id == practice)
     _ = ask(mailbox, "focus_finish")
 
+    fixture.service.rejectedCreates = []
+    let named = ask(mailbox, "focus_start", minutes: 30, objective: "Validar las capturas", task: practice)
+    try check("An objective named apart from the task is the session's objective, with the task still active",
+        named.ok && named.warning == nil && named.focus?.active?.objective == "Validar las capturas"
+            && named.focus?.active?.task?.id == practice)
+    _ = ask(mailbox, "focus_finish")
+
     let folder = root.appendingPathComponent("trigger")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let script = folder.appendingPathComponent("launcher"), out = folder.appendingPathComponent("args")

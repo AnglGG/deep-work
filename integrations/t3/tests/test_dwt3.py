@@ -606,6 +606,22 @@ class Report(Base):
         self.assertEqual({item["project"]: item["minutes"] for item in before["byProject"]}, {"A": 60})
         self.assertEqual({item["project"]: item["minutes"] for item in after["byProject"]}, {"B": 10})
         self.assertEqual(after["attributionSources"], {"cierre": 1})
+        # Saving the same closing again (a retry) keeps both weeks as they were.
+        record["version"] = "v4"
+        self.bridge.complete("W", {"summary": "A y B", "projects": [{"project": "A", "minutes": 60}, {"project": "B", "minutes": 10}],
+                                   "sessionEndedAt": record["endedAt"]})
+        self.assertEqual({item["project"]: item["minutes"] for item in report.week(self.app, self.store, date(2026, 11, 18))["byProject"]}, {"A": 60})
+        self.assertEqual({item["project"]: item["minutes"] for item in report.week(self.app, self.store, date(2026, 11, 23))["byProject"]}, {"B": 10})
+        # A correction that takes minutes away from A re-splits the whole session as approved.
+        record["version"] = "v5"
+        self.bridge.complete("W", {"summary": "Corregido", "projects": [{"project": "A", "minutes": 35}, {"project": "B", "minutes": 35}],
+                                   "sessionEndedAt": record["endedAt"]})
+        both = [report.week(self.app, self.store, date(2026, 11, day)) for day in (18, 23)]
+        totals = {}
+        for week in both:
+            for item in week["byProject"]:
+                totals[item["project"]] = totals.get(item["project"], 0) + item["minutes"]
+        self.assertEqual(totals, {"A": 35, "B": 35})
 
     def test_long_session_ended_today_is_listed_and_checked_against_its_minutes(self):
         self.store.save_credential({"accessToken": "a", "url": "http://t3"})
@@ -617,6 +633,17 @@ class Report(Base):
                                        "sessionEndedAt": record["endedAt"]}, check=True)
         self.assertEqual(caught.exception.code, "invalid_result")
         self.assertEqual(self.bridge.auto_close("L")["close"]["status"], "launched")
+
+    def test_close_info_gathers_the_session_and_its_evidence(self):
+        self.app.finished("S1", 60, NOW, objective="Informe")
+        self.store.patch_session("S1", project="Universidad")
+        info = report.close_info(self.app, self.store, "S1", Path(self.folder.name) / "none.sqlite", Path(self.folder.name))
+        self.assertTrue(info["ok"])
+        self.assertEqual((info["session"]["focusMinutes"], info["session"]["endedAt"], info["projectAtStart"]),
+                         (60, self.app.records["S1"]["endedAt"], "Universidad"))
+        self.assertEqual(len(info["session"]["segments"]), 1)
+        self.assertFalse(info["activity"]["available"])
+        self.assertEqual((info["suggestedProjects"], info["recentPullRequests"]), ([], []))
 
     def test_closing_rounding_never_leaves_minutes_out(self):
         session = {"elapsedMs": 61 * 60000, "tasks": []}
@@ -698,6 +725,10 @@ class Activity(unittest.TestCase):
             # PR 1 was linked during the pause: still listed (it may have changed during focus), marked as outside.
             earlier = [pr for pr in split_seen["threads"][0]["pullRequests"] if not pr["linkedInside"]]
             self.assertEqual([pr["number"] for pr in earlier], [1])
+            # Every PR linked recently, idle threads included, for the skill to check what changed during focus.
+            recent = activity.open_pulls("2026-11-01T00:00:00Z", path)
+            self.assertEqual(sorted(item["number"] for item in recent), [1, 2, 3, 4])
+            self.assertEqual(activity.open_pulls("2026-11-01T00:00:00Z", Path(folder) / "none.sqlite"), [])
 
 
 if __name__ == "__main__":

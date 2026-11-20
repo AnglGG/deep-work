@@ -125,6 +125,10 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
         "close": entry.get("close"),
         "previousResult": entry.get("result"),
         "activity": seen,
+        # PRs linked in the last month, to check whether one changed during the focus from an idle thread.
+        "recentPullRequests": [item for item in activity.open_pulls((start - timedelta(days=30)).isoformat(), database)
+                               if not any(item["url"] == pr["url"] for thread in seen.get("threads", [])
+                                          for pr in thread.get("pullRequests", []))],
         "suggestedProjects": suggestion,
         "dayLog": day_log(start.astimezone().date(), logs),
         "knownProjects": [project["name"] for project in known],

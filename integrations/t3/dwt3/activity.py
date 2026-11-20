@@ -180,6 +180,32 @@ def segments_window(segments, database=DEFAULT_DATABASE, now=None):
     return merged
 
 
+def open_pulls(since, database=DEFAULT_DATABASE, limit=40):
+    """PRs linked to any T3 thread since ``since`` (most recent first, at most ``limit``), with the thread and project.
+
+    One of them may have changed during the focus (merged, approved) from a thread that was otherwise idle: the closing
+    skill checks their timeline with the PR tools. Empty when the database can't be read.
+    """
+    try:
+        connection = sqlite3.connect("file:%s?mode=ro" % Path(database), uri=True, timeout=2)
+    except sqlite3.Error:
+        return []
+    try:
+        connection.execute("PRAGMA query_only = ON")
+        rows = connection.execute(
+            "SELECT pr.url, pr.repository, pr.number, pr.thread_id, t.title, COALESCE(p.title, '') "
+            "FROM projection_thread_pull_requests pr "
+            "JOIN orchestration_v2_projection_threads t ON t.thread_id = pr.thread_id AND t.deleted_at IS NULL "
+            "LEFT JOIN projection_projects p ON p.project_id = t.project_id "
+            "WHERE pr.linked_at >= ? ORDER BY pr.linked_at DESC LIMIT ?", (utc(since), limit)).fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        connection.close()
+    return [{"url": url, "repository": repository, "number": number, "threadId": thread, "title": title, "project": project}
+            for url, repository, number, thread, title, project in rows]
+
+
 def latest_run(thread_id, since, database=DEFAULT_DATABASE):
     """Status of the thread's latest run requested at or after ``since`` (None if none yet or unreadable)."""
     try:

@@ -373,19 +373,27 @@ class Bridge:
     @staticmethod
     def _periods(previous, value):
         """Earlier approved splits stay with the focus they reviewed; this closing adds a split for the new focus only
-        (its minutes per project minus what the earlier closings already gave each)."""
-        earlier = [item for item in report.periods(previous) if item.get("until")]
-        if not earlier or report.parse(earlier[-1]["until"]) >= report.parse(value["sessionEndedAt"]):
-            return [{"until": value["sessionEndedAt"], "projects": value["projects"]}]
+        (its minutes per project minus what the earlier closings already gave each).
+
+        Saving the same closing again replaces its own period. If the new split takes minutes away from what was
+        approved before (Ángel corrected it), it applies to the whole session instead, so the report always shows
+        exactly what was last approved.
+        """
+        end = report.parse(value["sessionEndedAt"])
+        earlier = [item for item in report.periods(previous) if item.get("until") and report.parse(item["until"]) < end]
+        whole = [{"until": value["sessionEndedAt"], "projects": value["projects"]}]
+        if not earlier:
+            return whole
         given = {}
         for item in earlier:
             for entry in item["projects"]:
                 given[entry["project"]] = given.get(entry["project"], 0) + int(entry["minutes"])
-        added = [{"project": entry["project"], "minutes": max(0, entry["minutes"] - given.get(entry["project"], 0))}
-                 for entry in value["projects"]]
-        if not any(entry["minutes"] for entry in added):
-            added = value["projects"]
-        return earlier + [{"until": value["sessionEndedAt"], "projects": [entry for entry in added if entry["minutes"]]}]
+        new = {entry["project"]: entry["minutes"] for entry in value["projects"]}
+        if any(new.get(project, 0) < minutes for project, minutes in given.items()):
+            return whole
+        added = [{"project": project, "minutes": minutes - given.get(project, 0)} for project, minutes in new.items()]
+        added = [entry for entry in added if entry["minutes"] > 0]
+        return earlier + [{"until": value["sessionEndedAt"], "projects": added}] if added else whole
 
     def tick(self, focus=None):
         """Watcher step (panel open): when a session has just finished, open its closing. Deep Work's own trigger

@@ -27,7 +27,7 @@ extension DesktopOrganizer: FocusControlOrganizer {
             state.blockTasks[event.eventID] = [BlockTask(taskID: task.id, minutes: minutes)]
             noteBlockDay(event.eventID, start: from); saveState()
         }
-        startBlock(event, focus: task?.id)
+        startBlock(event, focus: task?.id, objective: objective)
     }
 
     func controlTasks() -> [FocusTask] {
