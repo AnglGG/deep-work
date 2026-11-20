@@ -160,6 +160,8 @@ def make_handler(bridge, token, port):
 
 
 def watch(bridge, stop, interval=5.0):
+    """The watcher: a first check right away (a session that ended with the panel closed), then every ``interval``."""
+    bridge.tick()
     while not stop.wait(interval):
         bridge.tick()
 
@@ -178,8 +180,7 @@ def serve(bridge, port=DEFAULT_PORT, ready=None):
     bridge.background = lambda work: threading.Thread(target=work, daemon=True).start()
     stop = threading.Event()
     watcher = threading.Thread(target=watch, args=(bridge, stop), daemon=True)
-    watcher.start()
-    bridge.tick()
+    watcher.start()  # In the background: the panel answers at once even while a closing opens.
     if ready:
         ready(server)
     try:

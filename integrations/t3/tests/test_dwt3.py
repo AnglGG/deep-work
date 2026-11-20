@@ -766,6 +766,17 @@ class Report(Base):
         self.assertEqual([item["day"] for item in info["dayLogs"]][-1], next_day.isoformat())
         self.assertEqual(info["dayLogs"][-1]["log"]["tasks"], ["x"])
 
+    def test_focus_ending_at_midnight_brings_only_its_own_day(self):
+        start = datetime.combine(date(2026, 11, 22), datetime.min.time().replace(hour=23, minute=30)).astimezone()
+        self.assertEqual(report.focus_days([{"start": iso(start), "end": iso(start + timedelta(minutes=30))}]), [date(2026, 11, 22)])
+        self.assertEqual(report.focus_days([{"start": iso(start), "end": None}]), [])
+
+    def test_watcher_checks_at_once_in_the_background(self):
+        ticks, stop = [], threading.Event()
+        bridge = mock.Mock(tick=lambda: (ticks.append(1), stop.set()))
+        server.watch(bridge, stop, interval=60)
+        self.assertEqual(ticks, [1])
+
     def test_an_old_split_a_minute_over_never_inflates_the_week(self):
         record = self.app.finished("OLD", 60, NOW)
         cells = report.allocation(record, [{"until": record["endedAt"], "projects": [{"project": "A", "minutes": 41},

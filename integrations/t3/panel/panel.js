@@ -204,12 +204,17 @@ async function loadTasks() {
   try { tasks = (await api("/api/tasks")).tasks; tasksAt = Date.now(); fillTasks(); } catch { tasks = []; tasksAt = 0; fillTasks(); }
 }
 
+// Only the latest request paints: an earlier week answering late never takes the view back.
+let weekRequest = 0;
 async function loadWeek() {
+  const request = ++weekRequest;
   try {
     const week = (await api("/api/week" + (weekDate ? "?date=" + weekDate : ""))).week;
+    if (request !== weekRequest) return;
     weekDate = week.week;
     renderWeek(week);
-  } catch (error) { $("week-message").textContent = error.message; $("week-message").hidden = false; $("week-content").hidden = true; }
+  } catch (error) {
+    if (request !== weekRequest) return; $("week-message").textContent = error.message; $("week-message").hidden = false; $("week-content").hidden = true; }
 }
 
 function bars(list, label, value) {
@@ -303,8 +308,13 @@ $("settings-form").addEventListener("submit", (event) => {
   event.preventDefault();
   act(event.submitter, () => api("/api/settings", { autoClose: $("auto-close").checked, minCloseMinutes: Number($("min-minutes").value), closeProjectPath: $("close-project").value.trim() }), () => notice("Ajustes guardados."));
 });
-$("prev-week").addEventListener("click", () => { const d = new Date(weekDate + "T12:00:00"); d.setDate(d.getDate() - 7); weekDate = d.toISOString().slice(0, 10); loadWeek(); });
-$("next-week").addEventListener("click", () => { const d = new Date(weekDate + "T12:00:00"); d.setDate(d.getDate() + 7); weekDate = d.toISOString().slice(0, 10); loadWeek(); });
+// The arrows move from the week shown; before the first one is known they do nothing.
+const moveWeek = (days) => {
+  if (!weekDate) return;
+  const d = new Date(weekDate + "T12:00:00"); d.setDate(d.getDate() + days); weekDate = d.toISOString().slice(0, 10); loadWeek();
+};
+$("prev-week").addEventListener("click", () => moveWeek(-7));
+$("next-week").addEventListener("click", () => moveWeek(7));
 
 refresh();
 $("reload-tasks").addEventListener("click", () => loadTasks());

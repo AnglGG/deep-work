@@ -170,16 +170,11 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
 
 
 def focus_days(segments):
-    """The local days the focus stretches touch, in order."""
-    days = set()
-    for segment in segments:
-        if not segment.get("start") or not segment.get("end"):
-            continue
-        day, last = parse(segment["start"]).astimezone().date(), parse(segment["end"]).astimezone().date()
-        while day <= last:
-            days.add(day)
-            day += timedelta(days=1)
-    return sorted(days)
+    """The local days with focus time, in order (a stretch ending exactly at midnight adds no day)."""
+    if not any(segment.get("start") and segment.get("end") for segment in segments):
+        return []
+    pieces = _pieces({"segments": segments, "startedAt": segments[0].get("start")})
+    return sorted({day for (day, _), seconds in pieces.items() if seconds > 0})
 
 
 def day_log(day, folder=LOG_FOLDER):
