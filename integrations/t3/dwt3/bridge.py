@@ -283,8 +283,9 @@ class Bridge:
                               else "Esa sesión ya tiene su cierre hecho.", 409)
         settings = self.store.settings()
         close["threadTitle"] = close["threadTitle"] or "Cierre de foco · %s" % session["objective"][:60]
+        used = self.store.credential()
         try:
-            client = self.client(self.store.credential())
+            client = self.client(used)
             done = activity.accepted([close["createCommand"], close["turnCommand"]], self.database) or set()
             if close["stage"] not in ("created", "started") and close["createCommand"] not in done:
                 project = client.project_for_path(settings["closeProjectPath"])
@@ -297,7 +298,9 @@ class Bridge:
                                   settings["runtimeMode"], command_id=close["turnCommand"], message_id=close["turnMessage"])
         except t3api.T3Error as error:
             credential = self.store.credential()
-            if error.repair and credential and not t3api.expired(credential) and not credential.get("rejectedAt"):
+            # Only the credential this call used: a new pairing made meanwhile stays valid.
+            if (error.repair and credential and used and credential.get("accessToken") == used.get("accessToken")
+                    and not t3api.expired(credential) and not credential.get("rejectedAt")):
                 # T3 refused a credential it had issued (revoked): the panel asks to pair again.
                 self.store.save_credential(dict(credential, rejectedAt=t3api._iso(self.clock())))
             self.store.set_close(session_id, "failed", error=str(error), repair=error.repair or None,

@@ -58,6 +58,8 @@ semanal.
   - Eso basta frente a otras webs abiertas en el navegador, pero no frente a procesos de la misma cuenta, igual que el
     canal de control.
 - La actividad de T3 se lee en solo lectura de su base local (`statev2.sqlite`), que es interna y puede cambiar.
+  - Las PRs salen de cada hilo (`pullRequests` del hilo v2, con su estado y fusión según la última copia de GitHub) y,
+    si existe, de la tabla antigua `projection_thread_pull_requests`.
   - Si falla, `activity.available` es falso y la skill usa las herramientas de hilos de T3.
   - No se leen textos de mensajes.
 - Los minutos son los de foco de Deep Work, sin pausas. El reparto por proyecto es una estimación que Ángel aprueba en

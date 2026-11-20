@@ -448,6 +448,20 @@ class BridgeRules(Base):
             self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
             self.assertEqual((self.bridge.t3()["paired"], self.bridge.t3()["rejected"]), (True, False))
 
+    def test_late_rejection_keeps_a_new_pairing(self):
+        self.store.save_credential({"accessToken": "old", "url": "http://t3"})
+        self.app.finished("S1", 60, NOW)
+        store = self.store
+
+        class Repaired(FakeClient):
+            def __init__(self, credential):
+                store.save_credential({"accessToken": "new", "url": "http://t3"})  # Paired again meanwhile.
+                raise t3api.T3Error("T3 respondió 401", repair=True)
+
+        self.bridge.client = Repaired
+        self.assertEqual(self.bridge.tick()["status"], "failed")
+        self.assertNotIn("rejectedAt", self.store.credential())
+
     def test_complete_saves_note_and_result(self):
         self.app.finished("S1", 60, NOW, note="Me costó arrancar")
         self.store.set_close("S1", "launched", threadId="th")
@@ -691,8 +705,8 @@ class Activity(unittest.TestCase):
               CREATE TABLE projection_thread_pull_requests (thread_id, url, repository, number, linked_at);
               INSERT INTO projection_projects VALUES ('p1', 'Deep Work', '/dw'), ('p2', 'Personal', '/p');
               INSERT INTO orchestration_v2_projection_threads VALUES
-                ('t1', 'Integración', 'p1', '{"lineage":{}}', NULL),
-                ('c1', 'Revisión', 'p1', '{"lineage":{"parentThreadId":"t1","relationshipToParent":"subagent"}}', NULL),
+                ('t1', 'Integración', 'p1', '{"lineage":{},"pullRequests":[{"url":"https://github.com/x/y/pull/1","repository":"x/y","number":1,"linkedAt":"2026-11-20T17:19:00.000Z","snapshot":{"state":"merged","mergedAt":"2026-11-20T17:40:00Z"}}]}', NULL),
+                ('c1', 'Revisión', 'p1', '{"lineage":{"parentThreadId":"t1","relationshipToParent":"subagent"},"pullRequests":[{"url":"https://github.com/x/y/pull/2","repository":"x/y","number":2,"linkedAt":"2026-11-20T17:14:00.000Z","snapshot":null}]}', NULL),
                 ('t2', 'Correo', 'p2', '{}', NULL),
                 ('t3', 'Fuera', 'p2', '{}', NULL);
               INSERT INTO orchestration_v2_projection_runs VALUES
@@ -703,8 +717,7 @@ class Activity(unittest.TestCase):
               INSERT INTO orchestration_v2_projection_messages VALUES
                 ('t1', 'user', '2026-11-20T17:09:00.000Z', '{"createdBy":"user"}'),
                 ('t1', 'user', '2026-11-20T17:11:00.000Z', '{"createdBy":"orchestrator"}');
-              INSERT INTO projection_thread_pull_requests VALUES ('t1', 'https://github.com/x/y/pull/1', 'x/y', 1, '2026-11-20T17:19:00.000Z'),
-                ('c1', 'https://github.com/x/y/pull/2', 'x/y', 2, '2026-11-20T17:14:00.000Z'),
+              INSERT INTO projection_thread_pull_requests VALUES ('c1', 'https://github.com/x/y/pull/2', 'x/y', 2, '2026-11-20T17:14:00.000Z'),
                 ('t4', 'https://github.com/x/z/pull/3', 'x/z', 3, '2026-11-20T17:40:00.000Z'),
                 ('c5', 'https://github.com/x/z/pull/4', 'x/z', 4, '2026-11-20T17:41:00.000Z');
               INSERT INTO orchestration_v2_projection_threads VALUES ('t4', 'Antiguo', 'p1', '{}', NULL),
@@ -736,7 +749,7 @@ class Activity(unittest.TestCase):
             self.assertEqual(pulls, {"t1": [2], "t4": [3], "t5": [4]})
             # PR 1 was linked during the pause: still listed (it may have changed during focus), marked as outside.
             earlier = [pr for pr in split_seen["threads"][0]["pullRequests"] if not pr["linkedInside"]]
-            self.assertEqual([pr["number"] for pr in earlier], [1])
+            self.assertEqual([(pr["number"], pr["mergedInside"], pr["state"]) for pr in earlier], [(1, True, "merged")])
             # Every PR linked recently, idle threads included, for the skill to check what changed during focus.
             recent = activity.open_pulls("2026-11-01T00:00:00Z", path)
             self.assertEqual(sorted(item["number"] for item in recent), [1, 2, 3, 4])

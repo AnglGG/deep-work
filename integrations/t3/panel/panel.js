@@ -2,7 +2,7 @@
 "use strict";
 const token = document.querySelector('meta[name="dw-token"]').content;
 const $ = (id) => document.getElementById(id);
-let state = null, fetchedAt = 0, tasks = [], tasksAt = 0, minutes = 60, minutesChosen = false, kind = "deep", weekDate = null, busy = false;
+let state = null, fetchedAt = 0, tasks = [], tasksAt = 0, minutes = 60, minutesChosen = false, minutesFromTask = false, kind = "deep", weekDate = null, busy = false;
 
 async function api(path, body) {
   const options = { headers: { "X-Deep-Work-Token": token } };
@@ -279,7 +279,11 @@ $("task").addEventListener("change", () => {
   if (task && task.project) { fillProjects($("project"), task.project); $("project").dataset.auto = "1"; }
   else if ($("project").dataset.auto) { $("project").value = ""; delete $("project").dataset.auto; }
   // The task's estimate only fills in a duration Ángel has not chosen himself.
-  if (task && task.estimateMinutes && !minutesChosen) { minutes = Math.min(480, task.estimateMinutes); $("minutes").value = minutes; choose("#durations", "minutes", minutes); }
+  if (!minutesChosen && (task && task.estimateMinutes || minutesFromTask)) {
+    minutesFromTask = Boolean(task && task.estimateMinutes);
+    minutes = minutesFromTask ? Math.min(480, task.estimateMinutes) : 60;
+    $("minutes").value = minutes; choose("#durations", "minutes", minutes);
+  }
   $("objective").placeholder = task ? task.title : "Opcional: si eliges tarea, se usa su nombre";
 });
 $("project").addEventListener("change", () => { $("project").dataset.touched = "1"; delete $("project").dataset.auto; });
@@ -289,7 +293,7 @@ $("start-form").addEventListener("submit", (event) => {
   act($("start"), () => api("/api/focus/start", { minutes, objective: $("objective").value, kind, task: $("task").value || null, project: $("project").value || null }), (value) => {
     // The next session starts clean: no task, objective or project carried over from this one.
     $("objective").value = ""; $("task").value = ""; $("project").value = "";
-    delete $("project").dataset.touched; delete $("project").dataset.auto; minutesChosen = false;
+    delete $("project").dataset.touched; delete $("project").dataset.auto; minutesChosen = minutesFromTask = false;
     $("objective").placeholder = "Opcional: si eliges tarea, se usa su nombre";
     if (value.warning === "calendar_block_failed") notice("Foco en marcha. No se pudo crear el bloque en el calendario.", "error");
   });

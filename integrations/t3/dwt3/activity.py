@@ -10,6 +10,31 @@ import sqlite3
 
 DEFAULT_DATABASE = Path.home() / ".t3/userdata/statev2.sqlite"
 
+# T3 keeps each thread's PRs in its v2 payload (``pullRequests``, with GitHub's last snapshot); older builds also filled
+# ``projection_thread_pull_requests``. Both are read when present, one row per thread and PR, times in T3's UTC form.
+PULLS_V2 = """
+SELECT t.thread_id AS thread_id, json_extract(p.value, '$.url') AS url, json_extract(p.value, '$.repository') AS repository,
+       json_extract(p.value, '$.number') AS number, strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(p.value, '$.linkedAt')) AS linked_at,
+       strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(p.value, '$.snapshot.mergedAt')) AS merged_at,
+       json_extract(p.value, '$.snapshot.state') AS state
+FROM orchestration_v2_projection_threads t, json_each(t.payload_json, '$.pullRequests') p
+WHERE t.deleted_at IS NULL AND json_type(t.payload_json, '$.pullRequests') = 'array'
+"""
+PULLS_V1 = """
+SELECT thread_id, url, repository, number, strftime('%Y-%m-%dT%H:%M:%fZ', linked_at) AS linked_at, NULL AS merged_at, NULL AS state
+FROM projection_thread_pull_requests
+"""
+
+
+def _pulls(connection):
+    """A subquery of every PR linked to a thread: thread_id, url, repository, number, linked_at, merged_at, state."""
+    parts = [PULLS_V2]
+    if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'projection_thread_pull_requests'").fetchone():
+        parts.append(PULLS_V1)
+    return ("(SELECT thread_id, url, MAX(repository) AS repository, MAX(number) AS number, MIN(linked_at) AS linked_at, "
+            "MAX(merged_at) AS merged_at, MAX(state) AS state FROM (%s) GROUP BY thread_id, url)" % " UNION ALL ".join(parts))
+
+
 QUERY = """
 WITH window_runs AS (
   SELECT thread_id, COUNT(*) AS runs, MIN(requested_at) AS first_at, MAX(COALESCE(completed_at, requested_at)) AS last_at
@@ -23,7 +48,8 @@ WITH window_runs AS (
     AND created_at >= :start AND created_at < :end
   GROUP BY thread_id
 ), window_pulls AS (
-  SELECT DISTINCT thread_id FROM projection_thread_pull_requests WHERE linked_at >= :start AND linked_at < :end
+  SELECT DISTINCT thread_id FROM {pulls} AS pr
+  WHERE (linked_at >= :start AND linked_at < :end) OR (merged_at >= :start AND merged_at < :end)
 )
 SELECT t.thread_id, t.title, t.project_id, COALESCE(p.title, ''), COALESCE(p.workspace_root, ''),
        json_extract(t.payload_json, '$.lineage.parentThreadId'),
@@ -47,8 +73,7 @@ WHERE t.thread_id IN (%s)
 """
 
 PULLS = """
-SELECT thread_id, url, repository, number, linked_at FROM projection_thread_pull_requests
-WHERE thread_id IN (%s)
+SELECT thread_id, url, repository, number, linked_at, merged_at, state FROM {pulls} AS pr WHERE thread_id IN ({marks})
 """
 
 
@@ -69,7 +94,7 @@ def window(start, end, database=DEFAULT_DATABASE):
     try:
         connection.execute("PRAGMA query_only = ON")
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        rows = connection.execute(QUERY, {"start": utc(start), "end": utc(end), "now": now}).fetchall()
+        rows = connection.execute(QUERY.replace("{pulls}", _pulls(connection)), {"start": utc(start), "end": utc(end), "now": now}).fetchall()
         threads = {}
         for (thread_id, title, project_id, project, root, parent, relation, runs, own, first_at, last_at) in rows:
             threads[thread_id] = {
@@ -92,9 +117,10 @@ def window(start, end, database=DEFAULT_DATABASE):
                 }
         if threads:
             marks = ",".join("?" * len(threads))
-            for thread_id, url, repository, number, linked_at in connection.execute(PULLS % marks, list(threads)):
-                threads[thread_id]["pullRequests"].append(
-                    {"url": url, "repository": repository, "number": number, "linkedAt": linked_at})
+            for thread_id, url, repository, number, linked_at, merged_at, state in connection.execute(
+                    PULLS.replace("{marks}", marks).replace("{pulls}", _pulls(connection)), list(threads)):
+                threads[thread_id]["pullRequests"].append({"url": url, "repository": repository, "number": number,
+                                                           "linkedAt": linked_at, "mergedAt": merged_at, "state": state})
     except sqlite3.Error as error:
         return {"available": False, "reason": str(error)}
     finally:
@@ -142,6 +168,7 @@ def segments_window(segments, database=DEFAULT_DATABASE, now=None):
         for thread in part["threads"]:
             for item in thread["pullRequests"]:
                 item["linkedInside"] = bool(item.get("linkedAt")) and start_utc <= item["linkedAt"] < end_utc
+                item["mergedInside"] = bool(item.get("mergedAt")) and start_utc <= item["mergedAt"] < end_utc
         if merged is None:
             merged = part
             continue
@@ -159,7 +186,8 @@ def segments_window(segments, database=DEFAULT_DATABASE, now=None):
             urls = {item["url"]: item for item in known["pullRequests"]}
             for item in thread["pullRequests"]:
                 if item["url"] in urls:
-                    urls[item["url"]]["linkedInside"] = urls[item["url"]]["linkedInside"] or item["linkedInside"]
+                    for flag in ("linkedInside", "mergedInside"):
+                        urls[item["url"]][flag] = urls[item["url"]][flag] or item[flag]
                 else:
                     known["pullRequests"].append(item)
             known["children"] = sorted(set(known.get("children", []) + thread.get("children", [])))
@@ -193,17 +221,19 @@ def open_pulls(since, database=DEFAULT_DATABASE, limit=40):
     try:
         connection.execute("PRAGMA query_only = ON")
         rows = connection.execute(
-            "SELECT pr.url, pr.repository, pr.number, pr.thread_id, t.title, COALESCE(p.title, '') "
-            "FROM projection_thread_pull_requests pr "
+            "SELECT pr.url, pr.repository, pr.number, pr.thread_id, t.title, COALESCE(p.title, ''), pr.merged_at, pr.state "
+            "FROM " + _pulls(connection) + " AS pr "
             "JOIN orchestration_v2_projection_threads t ON t.thread_id = pr.thread_id AND t.deleted_at IS NULL "
             "LEFT JOIN projection_projects p ON p.project_id = t.project_id "
-            "WHERE pr.linked_at >= ? ORDER BY pr.linked_at DESC LIMIT ?", (utc(since), limit)).fetchall()
+            "WHERE pr.linked_at >= ? OR pr.merged_at >= ? ORDER BY MAX(pr.linked_at, COALESCE(pr.merged_at, '')) DESC LIMIT ?",
+            (utc(since), utc(since), limit)).fetchall()
     except sqlite3.Error:
         return []
     finally:
         connection.close()
-    return [{"url": url, "repository": repository, "number": number, "threadId": thread, "title": title, "project": project}
-            for url, repository, number, thread, title, project in rows]
+    return [{"url": url, "repository": repository, "number": number, "threadId": thread, "title": title, "project": project,
+             "mergedAt": merged_at, "state": state}
+            for url, repository, number, thread, title, project, merged_at, state in rows]
 
 
 def latest_run(thread_id, since, database=DEFAULT_DATABASE):
