@@ -601,6 +601,16 @@ class BridgeRules(Base):
         self.assertEqual((row["close"]["status"], row["close"]["notionPending"]), ("done", 1))
         self.assertTrue(row["close"]["link"])
 
+    def test_skip_never_loses_to_a_closing_being_opened(self):
+        self.app.finished("S1", 60, NOW)
+        self.store.set_close("S1", "launching", startedAt=iso(NOW), turnCommand="c1")
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.skip("S1")
+        self.assertEqual(caught.exception.code, "already_closed")
+        self.assertEqual(self.store.session("S1")["close"]["status"], "launching")
+        self.store.set_close("S1", "failed", error="x")
+        self.assertEqual(self.bridge.skip("S1")["close"]["status"], "skipped")
+
     def test_note_merge_replaces_previous_summary(self):
         self.bridge.store.save_launcher("/opt/deep-work-t3")
         self.assertEqual((self.store.home / "launcher").read_text(), "/opt/deep-work-t3\n")

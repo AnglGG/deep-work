@@ -268,6 +268,7 @@ class Bridge:
                 close["link"] = t3api.thread_link(close["environmentId"], close["threadId"])  # Opened before links.
             rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
                          "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": minutes,
+                         "elapsedMs": session.get("elapsedMs"),
                          "project": entry.get("project") or ((session.get("tasks") or [{}])[0].get("project")),
                          "tasks": session.get("tasks", []), "close": dict(close, status=status),
                          "result": entry.get("result")})
@@ -291,7 +292,7 @@ class Bridge:
                     "los que llevan pending). Comprueba que siguen siendo correctos, pídeme el visto bueno, aplícalos y "
                     "vuelve a guardar el cierre con el mismo resumen y reparto, ya sin pending.\n\n" % session["id"])
         elif extended == "stretches":
-            lead = ("Los tramos de la sesión de foco %s cambiaron de hora después de su cierre (mismo final). Vuelve a "
+            lead = ("Los tramos de la sesión de foco %s cambiaron de hora después de su cierre. Vuelve a "
                     "contrastar todo el resumen y el reparto con los tramos actuales: quita la actividad que haya quedado "
                     "fuera y añade la nueva. Misma fila de «Sesiones de foco» (por Id Deep Work).\n\n" % session["id"])
         elif extended:
@@ -362,8 +363,8 @@ class Bridge:
         if notion_only:
             close["extended"] = "notion"
         if extended:
-            same_end = bool(previous.get("sessionEndedAt")) and parse(previous["sessionEndedAt"]) == parse(session["endedAt"])
-            close["extended"] = "stretches" if same_end and report.stretches_moved(session, entry.get("result") or {}) else True
+            # A moved stretch comes first (even if the session was also resumed): the whole closing is re-checked.
+            close["extended"] = "stretches" if report.stretches_moved(session, entry.get("result") or {}) else True
         close.update(automatic=automatic, startedAt=t3api._iso(self.clock()), sessionEndedAt=session["endedAt"])
         close.pop("launchedAt", None)
         # Claimed only if nobody changed the closing since it was read: two triggers never both send a turn.
@@ -454,8 +455,15 @@ class Bridge:
     def skip(self, session_id):
         # The thread and its command ids stay: reopening reuses that thread, and it stays out of later activity.
         previous = self.store.session(session_id).get("close") or {}
-        self.store.set_close(session_id, "skipped", skippedAt=t3api._iso(self.clock()),
-                             **{key: previous.get(key) for key in THREAD_FIELDS})
+        status = previous.get("status")
+        # Never while T3 is opening the thread (it would write «launched» over the skip); from the open thread itself
+        # («launched»), yes. ``unchanged``: a trigger claiming it meanwhile makes the skip fail instead of being lost.
+        if status == "launching" and not self._stuck(previous):
+            raise BridgeError("already_closed", "El cierre de esa sesión se está abriendo en T3 ahora mismo: omítelo "
+                              "desde allí o vuelve a intentarlo en unos segundos.", 409)
+        if self.store.set_close(session_id, "skipped", unchanged=previous, skippedAt=t3api._iso(self.clock()),
+                                **{key: previous.get(key) for key in THREAD_FIELDS}) is None:
+            raise BridgeError("already_closed", "El cierre de esa sesión cambió mientras lo omitías: vuelve a intentarlo.", 409)
         return self.store.session(session_id)
 
     def complete(self, session_id, result, check=False):

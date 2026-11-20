@@ -141,7 +141,7 @@ function closingItem(row) {
   const view = fromTemplate("tpl-closing"), status = row.close.status;
   view.root.dataset.status = status;
   view.slot("objective").textContent = row.objective || "Deep work";
-  view.slot("meta").textContent = (isToday(row.startedAt) ? "Hoy" : day(row.startedAt)) + " · " + time(row.startedAt) + "–" + time(row.endedAt) + " · " + row.minutes + " min" + (row.project ? " · " + row.project : "");
+  view.slot("meta").textContent = (isToday(row.startedAt) ? "Hoy" : day(row.startedAt)) + " · " + time(row.startedAt) + "–" + time(row.endedAt) + " · " + (status === "short" ? clockText(row.elapsedMs || 0) + " min" : row.minutes + " min") + (row.project ? " · " + row.project : "");
   view.slot("status").textContent = statusText(row);
   const summary = row.result && row.result.summary;
   view.slot("summary").textContent = summary || "";
