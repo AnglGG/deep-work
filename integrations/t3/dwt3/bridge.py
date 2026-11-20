@@ -136,7 +136,19 @@ class Bridge:
             raise BridgeError("invalid_fields", "El objetivo admite hasta 180 caracteres.")
         if kind not in KINDS:
             raise BridgeError("invalid_fields", "El tipo es deep o shallow.")
-        answer = guarded(lambda: self.deep_work.start(minutes, objective, kind, task or None))
+        began = self.clock()
+        try:
+            answer = guarded(lambda: self.deep_work.start(minutes, objective, kind, task or None))
+        except BridgeError as error:
+            # A slow calendar write can keep Deep Work busy past the wait. If the session started anyway, carry on.
+            if error.code != "timeout":
+                raise
+            focus = self.status()
+            active = focus.get("active") or {}
+            started = parse(active.get("startedAt"))
+            if not active.get("id") or not started or started < began - timedelta(minutes=1):
+                raise
+            answer = {"focus": focus, "warning": "slow_start"}
         active = answer["focus"].get("active") or {}
         chosen = (project or "").strip() or ((active.get("task") or {}).get("project"))
         if active.get("id"):
@@ -297,19 +309,16 @@ class Bridge:
                 client.start_turn(close["threadId"], self._prompt(session, close.get("extended")), settings["model"],
                                   settings["runtimeMode"], command_id=close["turnCommand"], message_id=close["turnMessage"])
         except t3api.T3Error as error:
-            credential = self.store.credential()
-            # Only the credential this call used: a new pairing made meanwhile stays valid.
-            if (error.repair and credential and used and credential.get("accessToken") == used.get("accessToken")
-                    and not t3api.expired(credential) and not credential.get("rejectedAt")):
-                # T3 refused a credential it had issued (revoked): the panel asks to pair again.
-                self.store.save_credential(dict(credential, rejectedAt=t3api._iso(self.clock())))
+            # T3 refused a credential it had issued (revoked): the panel asks to pair again. Only the credential this
+            # call used, checked and written under the store's lock: a pairing made meanwhile stays valid.
+            if error.repair and used and not t3api.expired(used) and not used.get("rejectedAt"):
+                self.store.mark_credential(used.get("accessToken"), t3api._iso(self.clock()))
             self.store.set_close(session_id, "failed", error=str(error), repair=error.repair or None,
                                  failedAt=t3api._iso(self.clock()), **close)
             raise BridgeError("pair_t3" if error.repair else "t3_failed", str(error), 502)
+        if used and used.get("rejectedAt"):
+            self.store.mark_credential(used.get("accessToken"), None)
         credential = self.store.credential()
-        if credential and credential.get("rejectedAt"):
-            credential.pop("rejectedAt")
-            self.store.save_credential(credential)
         close.update(stage="started", launchedAt=t3api._iso(self.clock()),
                      environmentId=(t3api.descriptor(credential.get("url")) or {}).get("environmentId") if credential
                      else close.get("environmentId"))

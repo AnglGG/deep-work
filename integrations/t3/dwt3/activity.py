@@ -140,16 +140,20 @@ def window(start, end, database=DEFAULT_DATABASE):
             parent.setdefault("children", []).append(child["threadId"])
             parent["runs"] += child["runs"]
             parent["pullRequests"] += [item for item in child["pullRequests"] if item not in parent["pullRequests"]]
+    roots.sort(key=lambda item: (-(item["ownMessages"] * 3 + item["runs"]), item["title"]))
+    return {"available": True, "start": start, "end": end, "threads": roots, "projects": by_project(roots)}
+
+
+def by_project(threads):
+    """Threads, runs and Ángel's own messages per project, busiest first."""
     projects = {}
-    for item in roots:
+    for item in threads:
         entry = projects.setdefault(item["project"] or "Sin proyecto", {"project": item["project"] or "Sin proyecto",
                                                                       "threads": 0, "runs": 0, "ownMessages": 0})
         entry["threads"] += 1
         entry["runs"] += item["runs"]
         entry["ownMessages"] += item["ownMessages"]
-    roots.sort(key=lambda item: (-(item["ownMessages"] * 3 + item["runs"]), item["title"]))
-    return {"available": True, "start": start, "end": end, "threads": roots,
-            "projects": sorted(projects.values(), key=lambda entry: -(entry["ownMessages"] * 3 + entry["runs"]))}
+    return sorted(projects.values(), key=lambda entry: -(entry["ownMessages"] * 3 + entry["runs"]))
 
 
 def segments_window(segments, database=DEFAULT_DATABASE, now=None):
@@ -191,14 +195,7 @@ def segments_window(segments, database=DEFAULT_DATABASE, now=None):
                 else:
                     known["pullRequests"].append(item)
             known["children"] = sorted(set(known.get("children", []) + thread.get("children", [])))
-        projects = {}
-        for item in merged["threads"]:
-            entry = projects.setdefault(item["project"] or "Sin proyecto", {"project": item["project"] or "Sin proyecto",
-                                                                          "threads": 0, "runs": 0, "ownMessages": 0})
-            entry["threads"] += 1
-            entry["runs"] += item["runs"]
-            entry["ownMessages"] += item["ownMessages"]
-        merged["projects"] = sorted(projects.values(), key=lambda entry: -(entry["ownMessages"] * 3 + entry["runs"]))
+        merged["projects"] = by_project(merged["threads"])
     if merged is None:
         return {"available": True, "threads": [], "projects": []}
     merged["threads"].sort(key=lambda item: (-(item["ownMessages"] * 3 + item["runs"]), item["title"]))

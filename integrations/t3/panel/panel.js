@@ -64,6 +64,8 @@ function fillTasks() {
   select.replaceChildren(new Option(tasks.length ? "Sin tarea" : "Sin tareas abiertas en Deep Work", ""),
     ...(today.length ? [group("Hoy", today)] : []), ...(rest.length ? [group("Otras", rest)] : []));
   select.value = tasks.some((task) => task.id === current) ? current : "";
+  // The chosen task disappeared (done elsewhere): undo what it had filled in.
+  if (current && !select.value) select.dispatchEvent(new Event("change"));
 }
 
 function renderLinks() {
@@ -293,7 +295,10 @@ $("start-form").addEventListener("submit", (event) => {
   act($("start"), () => api("/api/focus/start", { minutes, objective: $("objective").value, kind, task: $("task").value || null, project: $("project").value || null }), (value) => {
     // The next session starts clean: no task, objective or project carried over from this one.
     $("objective").value = ""; $("task").value = ""; $("project").value = "";
-    delete $("project").dataset.touched; delete $("project").dataset.auto; minutesChosen = minutesFromTask = false;
+    delete $("project").dataset.touched; delete $("project").dataset.auto;
+    // A duration taken from the task does not carry over to the next session.
+    if (minutesFromTask) { minutes = 60; $("minutes").value = minutes; choose("#durations", "minutes", minutes); }
+    minutesChosen = minutesFromTask = false;
     $("objective").placeholder = "Opcional: si eliges tarea, se usa su nombre";
     if (value.warning === "calendar_block_failed") notice("Foco en marcha. No se pudo crear el bloque en el calendario.", "error");
   });

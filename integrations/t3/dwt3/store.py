@@ -163,8 +163,27 @@ class Store:
             return None
 
     def save_credential(self, credential):
-        _private_dir(self.home)
-        _write_json(self.auth_path, credential)
+        with self._locked():
+            _private_dir(self.home)
+            _write_json(self.auth_path, credential)
+
+    def mark_credential(self, token, rejected_at):
+        """Set (or clear, with None) ``rejectedAt`` on the stored credential only if it is still ``token``'s."""
+        with self._locked():
+            credential = self.credential()
+            if not credential or credential.get("accessToken") != token or credential.get("rejectedAt") == rejected_at:
+                return False
+            if rejected_at:
+                credential["rejectedAt"] = rejected_at
+            else:
+                credential.pop("rejectedAt", None)
+            _write_json(self.auth_path, credential)
+            return True
+
+    def closing_threads(self):
+        """Thread ids of the closings this bridge opened in T3 (not work of the session being closed)."""
+        return {entry["close"]["threadId"] for entry in self.read()["sessions"].values()
+                if isinstance(entry.get("close"), dict) and entry["close"].get("threadId")}
 
     def clear_credential(self):
         with contextlib.suppress(FileNotFoundError):

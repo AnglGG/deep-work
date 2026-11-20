@@ -112,6 +112,11 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
     # Only the stretches of focus count: what happened during pauses or after the end is not this session's work.
     segments = session.get("segments") or [{"start": record["startedAt"], "end": record.get("endedAt")}]
     seen = activity.segments_window(segments, database)
+    if seen.get("available"):
+        # The closing threads this bridge opened (an earlier one may still be running) are not the session's work.
+        closings = store.closing_threads()
+        seen["threads"] = [item for item in seen["threads"] if item["threadId"] not in closings]
+        seen["projects"] = activity.by_project(seen["threads"])
     minutes = session_minutes(session) if session else round((end - start).total_seconds() / 60)
     suggestion = activity.split_minutes(minutes, [dict(item, project=canonical(item["project"], known))
                                                   for item in seen.get("projects", [])]) if seen.get("available") else []

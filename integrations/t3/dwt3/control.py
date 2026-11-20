@@ -96,7 +96,11 @@ class DeepWork:
         return self.call("focus_tasks")
 
     def start(self, minutes, objective="", kind="deep", task=None):
-        return self.call("focus_start", minutes=int(minutes), objective=objective, kind=kind, task=task)
+        # Starting writes the calendar block first, which may wait on Google: give it longer than other calls.
+        payload = {"operation": "focus_start", "minutes": int(minutes), "objective": objective, "kind": kind}
+        if task is not None:
+            payload["task"] = task
+        return request(payload, self.directory, max(self.timeout, 30.0))
 
     def pause(self):
         return self.call("focus_pause")

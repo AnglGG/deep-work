@@ -671,6 +671,37 @@ class Report(Base):
         self.assertFalse(info["activity"]["available"])
         self.assertEqual((info["suggestedProjects"], info["recentPullRequests"]), ([], []))
 
+    def test_close_info_leaves_out_the_closing_threads(self):
+        self.app.finished("S0", 30, NOW - timedelta(hours=1))
+        self.store.set_close("S0", "launched", threadId="closing-0")
+        self.app.finished("S1", 60, NOW)
+        thread = lambda name, project: {"threadId": name, "title": name, "project": project, "runs": 3, "ownMessages": 0,
+                                        "pullRequests": []}
+        seen = {"available": True, "threads": [thread("closing-0", "Personal"), thread("work", "T3 Code")], "projects": []}
+        with mock.patch.object(activity, "segments_window", return_value=seen), \
+                mock.patch.object(activity, "open_pulls", return_value=[]):
+            info = report.close_info(self.app, self.store, "S1", Path(self.folder.name) / "none.sqlite", Path(self.folder.name))
+        self.assertEqual([item["threadId"] for item in info["activity"]["threads"]], ["work"])
+        self.assertEqual(info["suggestedProjects"], [{"project": "T3 Code", "minutes": 60}])
+
+    def test_slow_start_that_went_through_is_not_an_error(self):
+        app = self.app
+        original = app.start
+
+        def slow(*args, **kwargs):
+            original(*args, **kwargs)
+            raise control.ControlTimeout("sin respuesta")
+
+        app.start = slow
+        answer = self.bridge.start(60, "Informe", project="Universidad")
+        self.assertEqual((answer["warning"], answer["focus"]["active"]["id"]), ("slow_start", "S-NEW"))
+        self.assertEqual(self.store.session("S-NEW")["project"], "Universidad")
+        app.active = None
+        app.start = lambda *args, **kwargs: (_ for _ in ()).throw(control.ControlTimeout("sin respuesta"))
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.start(60, "Informe")
+        self.assertEqual(caught.exception.code, "timeout")
+
     def test_closing_rounding_never_leaves_minutes_out(self):
         session = {"elapsedMs": 61 * 60000, "tasks": []}
         split, source = report.attribution(session, {"result": {"projects": [{"project": "A", "minutes": 40},
