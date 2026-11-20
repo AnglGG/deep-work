@@ -1,0 +1,335 @@
+"""The bridge's behaviour, shared by the panel server and the CLI.
+
+Deep Work owns sessions and tasks; T3 owns threads. The bridge starts and controls focus through Deep Work's control
+channel, opens one closing thread in T3 per finished session, and keeps the closing's result (summary, minutes per
+project, plan verdict, Notion changes) so the weekly report can use it.
+"""
+from datetime import datetime, timedelta, timezone
+import threading
+import time
+
+from . import report, t3api
+from .control import ControlError, ControlTimeout
+
+KINDS = ("deep", "shallow")
+PLAN_VERDICTS = ("cumplido", "parcial", "no cumplido", "sin plan")
+NOTE_MARK = "— Resumen de T3 —"
+NOTE_LIMIT = 6000
+AUTO_WINDOW = timedelta(minutes=30)  # Older endings are listed as pending, never launched on their own.
+PENDING_DAYS = 7
+
+
+class BridgeError(Exception):
+    """A refusal with a stable code (for the panel) and a message for Ángel."""
+
+    def __init__(self, code, message, status=400):
+        super().__init__(message)
+        self.code, self.message, self.status = code, message, status
+
+
+APP_ERRORS = {
+    "busy": ("Ya hay una sesión en marcha: termínala antes de empezar otra.", 409),
+    "unknown_task": ("Esa tarea ya no está en Deep Work. Actualiza la lista.", 409),
+    "invalid_state": ("Esa acción no encaja con el estado actual de la sesión.", 409),
+    "invalid_fields": ("Datos no válidos para Deep Work.", 400),
+    "conflict": ("La sesión cambió mientras tanto; vuelve a intentarlo.", 409),
+    "not_found": ("Deep Work no encuentra esa sesión.", 404),
+    "unauthorized": ("Deep Work rechazó el acceso; reinicia el panel.", 503),
+    "failed": ("Deep Work no pudo completar la acción.", 500),
+}
+
+
+def app_answer(answer):
+    """Deep Work's answer, or a BridgeError with a readable message."""
+    if answer.get("ok"):
+        return answer
+    code = answer.get("error", "failed")
+    message, status = APP_ERRORS.get(code, ("Deep Work respondió «%s»." % code, 500))
+    raise BridgeError(code, message, status)
+
+
+OUTDATED = BridgeError("outdated_app", "El Deep Work abierto es anterior a la integración con T3: instala la versión nueva.", 503)
+
+
+def guarded(call, probe=False):
+    """``probe``: a field-less operation, so «invalid_fields» means the running app does not know it."""
+    try:
+        answer = call()
+        if probe and answer.get("error") == "invalid_fields":
+            raise OUTDATED
+        return app_answer(answer)
+    except ControlTimeout:
+        raise BridgeError("timeout", "Deep Work tardó en responder; comprueba el estado antes de repetir.", 504)
+    except ControlError as error:
+        raise BridgeError("deep_work_closed", "%s. Ábrelo y vuelve a intentarlo." % error, 503)
+
+
+def parse(stamp):
+    return report.parse(stamp) if stamp else None
+
+
+def merge_note(existing, summary):
+    """Ángel's own note stays; the T3 summary goes after a mark and replaces an earlier T3 summary."""
+    own = (existing or "").split(NOTE_MARK)[0].rstrip()
+    text = (own + "\n\n" if own else "") + NOTE_MARK + "\n" + summary.strip()
+    return text[:NOTE_LIMIT]
+
+
+def validate_result(result):
+    if not isinstance(result, dict):
+        raise BridgeError("invalid_result", "El resultado del cierre debe ser un objeto JSON.")
+    summary = result.get("summary")
+    if not isinstance(summary, str) or not summary.strip() or len(summary) > 4000:
+        raise BridgeError("invalid_result", "Falta el resumen (texto de hasta 4000 caracteres).")
+    projects = result.get("projects")
+    if not isinstance(projects, list) or not projects:
+        raise BridgeError("invalid_result", "Falta el reparto de minutos por proyecto.")
+    clean = []
+    for item in projects:
+        if (not isinstance(item, dict) or not isinstance(item.get("project"), str) or not item["project"].strip()
+                or not isinstance(item.get("minutes"), int) or isinstance(item["minutes"], bool) or item["minutes"] < 0):
+            raise BridgeError("invalid_result", "Cada proyecto necesita nombre y minutos enteros.")
+        clean.append({"project": item["project"].strip(), "minutes": item["minutes"]})
+    plan = result.get("plan", "sin plan")
+    if plan not in PLAN_VERDICTS:
+        raise BridgeError("invalid_result", "plan debe ser uno de: %s." % ", ".join(PLAN_VERDICTS))
+    notion = result.get("notion", [])
+    if not isinstance(notion, list) or not all(isinstance(item, dict) for item in notion):
+        raise BridgeError("invalid_result", "notion debe ser una lista de cambios aplicados.")
+    value = {"summary": summary.strip(), "projects": clean, "plan": plan, "notion": notion}
+    for key in ("sessionPage", "threadId", "highlights"):
+        if result.get(key) is not None:
+            value[key] = result[key]
+    return value
+
+
+class Bridge:
+    def __init__(self, deep_work, store, launcher, client=t3api.Client, clock=lambda: datetime.now(timezone.utc)):
+        self.deep_work, self.store, self.launcher = deep_work, store, launcher
+        self.client, self.clock = client, clock
+        self._lock = threading.Lock()
+        self._recent = (0.0, None)
+        self._t3 = (None, None)
+        self._seen_finished = None
+
+    # Focus ------------------------------------------------------------------------------------------------------
+    def status(self):
+        return guarded(self.deep_work.status, probe=True)["focus"]
+
+    def tasks(self):
+        return guarded(self.deep_work.tasks, probe=True)["tasks"]
+
+    def start(self, minutes, objective="", kind="deep", task=None, project=None, origin="panel"):
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 480:
+            raise BridgeError("invalid_fields", "La duración va de 1 a 480 minutos.")
+        objective = (objective or "").strip()
+        if len(objective) > 180:
+            raise BridgeError("invalid_fields", "El objetivo admite hasta 180 caracteres.")
+        if kind not in KINDS:
+            raise BridgeError("invalid_fields", "El tipo es deep o shallow.")
+        answer = guarded(lambda: self.deep_work.start(minutes, objective, kind, task or None))
+        active = answer["focus"].get("active") or {}
+        chosen = (project or "").strip() or ((active.get("task") or {}).get("project"))
+        if active.get("id"):
+            self.store.patch_session(active["id"], project=chosen or None, startedFrom=origin)
+        self._recent = (0.0, None)
+        return {"focus": answer["focus"], "warning": answer.get("warning")}
+
+    def control(self, action):
+        call = {"pause": self.deep_work.pause, "resume": self.deep_work.resume, "finish": self.deep_work.finish}[action]
+        answer = guarded(call)
+        self._recent = (0.0, None)
+        if action == "finish":
+            self.tick(answer.get("focus"))
+        return {"focus": answer["focus"]}
+
+    def set_project(self, session_id, project):
+        project = (project or "").strip()
+        if len(project) > 80:
+            raise BridgeError("invalid_fields", "Nombre de proyecto demasiado largo.")
+        self.store.patch_session(session_id, project=project or None)
+        self._recent = (0.0, None)
+        return self.store.session(session_id)
+
+    # Sessions and closings --------------------------------------------------------------------------------------
+    def recent(self, force=False):
+        """Sessions of the last week (cached a few seconds: the panel polls)."""
+        stamp, value = self._recent
+        if not force and value is not None and time.monotonic() - stamp < 10:
+            return value
+        now = self.clock()
+        start = (now - timedelta(days=PENDING_DAYS)).astimezone()
+        listed = guarded(lambda: self.deep_work.sessions(report.local_iso(start), report.local_iso(now + timedelta(minutes=1))))
+        value = listed["sessions"]
+        self._recent = (time.monotonic(), value)
+        return value
+
+    def closings(self):
+        """Finished sessions with their closing state; the ones still to close first."""
+        settings = self.store.settings()
+        state = self.store.read()["sessions"]
+        rows = []
+        for session in reversed(self.recent()):
+            if not session.get("endedAt"):
+                continue
+            entry = state.get(session["id"], {})
+            close = entry.get("close") or {}
+            minutes = report.session_minutes(session)
+            status = close.get("status") or ("short" if minutes < settings["minCloseMinutes"] else "pending")
+            rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
+                         "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": minutes,
+                         "project": entry.get("project") or ((session.get("tasks") or [{}])[0].get("project")),
+                         "tasks": session.get("tasks", []), "close": dict(close, status=status),
+                         "result": entry.get("result")})
+        return rows
+
+    def _prompt(self, session):
+        start, end = parse(session["startedAt"]).astimezone(), parse(session["endedAt"]).astimezone()
+        return (
+            "Cierre de una sesión de foco de Deep Work.\n\n"
+            "- Sesión: «%s» (%s), %s–%s, %d min de foco.\n"
+            "- Id: %s\n\n"
+            "Usa la skill deep-work-foco, apartado «Cerrar una sesión». Datos de partida:\n"
+            "`%s close-info %s`\n\n"
+            "Propónme el resumen, el reparto por proyecto, el plan frente a lo hecho y los cambios de Notion; "
+            "no escribas en Notion ni en Deep Work hasta que te dé el visto bueno."
+        ) % (session["objective"], "profundo" if session["kind"] == "deep" else "ligero", start.strftime("%d/%m %H:%M"),
+             end.strftime("%H:%M"), report.session_minutes(session), session["id"], self.launcher, session["id"])
+
+    def launch_close(self, session_id, automatic=False):
+        """Open the closing thread in T3. Claims the session first, so two bridges never open two threads."""
+        session = next((item for item in self.recent(force=True) if item["id"] == session_id), None)
+        if session is None:
+            read = guarded(lambda: self.deep_work.read(session_id))["record"]
+            session = {"id": session_id, "objective": read["objective"], "kind": read["kind"],
+                       "startedAt": read["startedAt"], "endedAt": read.get("endedAt"), "elapsedMs": 0}
+        if not session.get("endedAt"):
+            raise BridgeError("invalid_state", "La sesión sigue abierta: termínala antes de cerrarla en T3.", 409)
+        allowed = (None, "pending", "failed") if automatic else (None, "pending", "failed", "skipped", "launched")
+        claimed = self.store.set_close(session_id, "launched", expect=allowed, launchedAt=t3api._iso(self.clock()),
+                                       automatic=automatic)
+        if claimed is None:
+            if automatic:
+                return None
+            raise BridgeError("already_closed", "Esa sesión ya tiene su cierre hecho.", 409)
+        settings = self.store.settings()
+        try:
+            client = self.client(self.store.credential())
+            project = client.project_for_path(settings["closeProjectPath"])
+            title = "Cierre de foco · %s" % session["objective"][:60]
+            thread_id = client.open_thread(project.get("id") or project.get("projectId"), title, self._prompt(session),
+                                           settings["model"], settings["runtimeMode"])
+        except t3api.T3Error as error:
+            self.store.set_close(session_id, "failed", error=str(error), repair=error.repair or None,
+                                 failedAt=t3api._iso(self.clock()), automatic=automatic)
+            raise BridgeError("pair_t3" if error.repair else "t3_failed", str(error), 502)
+        return self.store.set_close(session_id, "launched", threadId=thread_id, threadTitle=title,
+                                    launchedAt=t3api._iso(self.clock()), automatic=automatic)
+
+    def skip(self, session_id):
+        self.store.set_close(session_id, "skipped", skippedAt=t3api._iso(self.clock()))
+        return self.store.session(session_id)
+
+    def complete(self, session_id, result):
+        """The closing skill's last step: the note in Deep Work, the result here, the closing marked done."""
+        value = validate_result(result)
+        record = guarded(lambda: self.deep_work.read(session_id))["record"]
+        if not record.get("endedAt"):
+            raise BridgeError("invalid_state", "La sesión sigue abierta.", 409)
+        note = merge_note(record.get("note", ""), result.get("note") or value["summary"])
+        guarded(lambda: self.deep_work.call("edit", id=session_id, version=record["version"],
+                                            objective=record["objective"], kind=record["kind"], note=note))
+        entry = self.store.session(session_id)
+        close = dict(entry.get("close") or {})
+        close.pop("status", None)
+        close.pop("error", None)
+        close.pop("repair", None)
+        close.pop("doneAt", None)
+        self.store.patch_session(session_id, result=dict(value, savedAt=t3api._iso(self.clock())))
+        self._recent = (0.0, None)
+        return self.store.set_close(session_id, "done", doneAt=t3api._iso(self.clock()), **close)
+
+    def tick(self, focus=None):
+        """Watcher step: when a session has just finished, open its closing in T3 (if the settings allow it)."""
+        with self._lock:
+            if focus is None:
+                try:
+                    focus = self.status()
+                except BridgeError:
+                    return None
+            finished = (focus or {}).get("lastFinished") or {}
+            if not finished.get("id") or finished["id"] == self._seen_finished:
+                return None
+            self._seen_finished = finished["id"]
+            settings = self.store.settings()
+            ended = parse(finished.get("endedAt"))
+            if (not settings["autoClose"] or ended is None or self.clock() - ended > AUTO_WINDOW
+                    or report.session_minutes(finished) < settings["minCloseMinutes"]
+                    or (self.store.session(finished["id"]).get("close") or {}).get("status")):
+                return None
+            try:
+                return self.launch_close(finished["id"], automatic=True)
+            except BridgeError:
+                return None  # Recorded as failed with its reason; the panel offers the fix.
+
+    # T3 pairing and settings -----------------------------------------------------------------------------------
+    def t3(self):
+        credential = self.store.credential()
+        stamp, reachable = self._t3
+        if stamp is None or time.monotonic() - stamp > 30:
+            reachable = t3api.descriptor((credential or {}).get("url") or t3api.DEFAULT_URL) is not None
+            self._t3 = (time.monotonic(), reachable)
+        return {"paired": bool(credential) and not t3api.expired(credential), "expired": bool(credential) and t3api.expired(credential),
+                "reachable": reachable, "url": (credential or {}).get("url") or t3api.DEFAULT_URL,
+                "pairedAt": (credential or {}).get("pairedAt"), "expiresAt": (credential or {}).get("expiresAt")}
+
+    def pair(self, text):
+        try:
+            credential = t3api.pair(text)
+            self.client(credential).projects()
+        except t3api.T3Error as error:
+            raise BridgeError("pair_failed", str(error), 400)
+        self.store.save_credential(credential)
+        self._t3 = (None, None)
+        return self.t3()
+
+    def unpair(self):
+        self.store.clear_credential()
+        return self.t3()
+
+    def settings(self, values=None):
+        if not values:
+            return self.store.settings()
+        clean = {}
+        if "autoClose" in values:
+            if not isinstance(values["autoClose"], bool):
+                raise BridgeError("invalid_fields", "autoClose es sí o no.")
+            clean["autoClose"] = values["autoClose"]
+        if "minCloseMinutes" in values:
+            minutes = values["minCloseMinutes"]
+            if isinstance(minutes, bool) or not isinstance(minutes, int) or not 0 <= minutes <= 240:
+                raise BridgeError("invalid_fields", "El mínimo va de 0 a 240 minutos.")
+            clean["minCloseMinutes"] = minutes
+        if "closeProjectPath" in values:
+            path = values["closeProjectPath"]
+            if not isinstance(path, str) or not path.startswith("/"):
+                raise BridgeError("invalid_fields", "La carpeta del proyecto de T3 debe ser una ruta absoluta.")
+            clean["closeProjectPath"] = path.rstrip("/")
+        return self.store.set_settings(**clean)
+
+    # Panel snapshot ---------------------------------------------------------------------------------------------
+    def snapshot(self):
+        value = {"t3": self.t3(), "settings": self.store.settings(), "projects": [item["name"] for item in report.projects()]}
+        try:
+            focus = self.status()
+            active = focus.get("active")
+            if active:
+                active = dict(active, project=self.store.session(active["id"]).get("project")
+                              or (active.get("task") or {}).get("project"))
+            value.update(deepWork={"available": True}, focus=dict(focus, active=active), closings=self.closings())
+        except BridgeError as error:
+            value.update(deepWork={"available": False, "code": error.code, "message": error.message}, focus=None, closings=[])
+        today = datetime.now().astimezone().date()
+        done_today = [row for row in value["closings"] if parse(row["startedAt"]).astimezone().date() == today]
+        value["today"] = {"minutes": sum(row["minutes"] for row in done_today), "sessions": len(done_today)}
+        return value

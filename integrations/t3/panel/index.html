@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dw-token" content="__DW_TOKEN__">
+<title>Deep Work</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div class="app">
+  <header>
+    <nav aria-label="Vistas">
+      <button type="button" data-view="focus" aria-pressed="true">Foco</button>
+      <button type="button" data-view="week" aria-pressed="false">Semana</button>
+      <button type="button" data-view="settings" aria-pressed="false">Ajustes</button>
+    </nav>
+    <p class="links" id="links" aria-live="polite"></p>
+  </header>
+
+  <p class="notice" id="notice" role="status" hidden></p>
+
+  <main>
+    <section id="view-focus">
+      <div class="blocked" id="blocked" hidden></div>
+
+      <form id="start-form" class="card" hidden>
+        <label class="field">
+          <span>Qué vas a hacer</span>
+          <input id="objective" maxlength="180" autocomplete="off" placeholder="Opcional: si eliges tarea, se usa su nombre">
+        </label>
+        <label class="field">
+          <span>Tarea</span>
+          <select id="task"><option value="">Sin tarea</option></select>
+        </label>
+        <label class="field">
+          <span>Proyecto</span>
+          <select id="project"><option value="">Sin asignar</option></select>
+        </label>
+        <fieldset class="field">
+          <legend>Duración</legend>
+          <div class="durations" id="durations">
+            <button type="button" data-minutes="25" aria-pressed="false">25</button>
+            <button type="button" data-minutes="50" aria-pressed="false">50</button>
+            <button type="button" data-minutes="60" aria-pressed="true">60</button>
+            <button type="button" data-minutes="90" aria-pressed="false">90</button>
+            <label class="custom"><input id="minutes" type="number" min="1" max="480" value="60" inputmode="numeric" aria-label="Minutos"><span>min</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="field kind">
+          <legend>Tipo</legend>
+          <button type="button" data-kind="deep" aria-pressed="true">Profundo</button>
+          <button type="button" data-kind="shallow" aria-pressed="false">Ligero</button>
+        </fieldset>
+        <button class="primary" id="start" type="submit">Empezar foco</button>
+        <p class="hint">También en Deep Work o pidiéndoselo a T3 en cualquier hilo: es la misma sesión.</p>
+      </form>
+
+      <section id="active" class="card active" hidden aria-live="polite">
+        <p class="eyebrow" id="active-meta"></p>
+        <h1 id="active-objective"></h1>
+        <p class="clock" id="clock">--:--</p>
+        <p class="muted" id="active-detail"></p>
+        <label class="field inline">
+          <span>Proyecto</span>
+          <select id="active-project"><option value="">Sin asignar</option></select>
+        </label>
+        <div class="controls">
+          <button type="button" id="pause">Pausar</button>
+          <button type="button" id="resume" hidden>Seguir</button>
+          <button type="button" id="finish">Terminar</button>
+        </div>
+        <p class="hint" id="finish-hint"></p>
+      </section>
+
+      <section class="closings" aria-labelledby="closings-title">
+        <h2 id="closings-title">Cierres</h2>
+        <p class="muted" id="closings-empty">Al terminar una sesión, T3 abre un hilo que resume lo que hiciste, actualiza Notion cuando le das el visto bueno y guarda el resumen en Deep Work.</p>
+        <ol id="closings"></ol>
+        <details id="others" hidden>
+          <summary id="others-summary"></summary>
+          <ol id="closings-others"></ol>
+        </details>
+      </section>
+    </section>
+
+    <section id="view-week" hidden>
+      <div class="week-nav">
+        <button type="button" id="prev-week" aria-label="Semana anterior">‹</button>
+        <h2 id="week-title">Semana</h2>
+        <button type="button" id="next-week" aria-label="Semana siguiente">›</button>
+      </div>
+      <div id="week-body" aria-live="polite"><p class="muted">Cargando…</p></div>
+    </section>
+
+    <section id="view-settings" hidden>
+      <div class="card">
+        <h2>Vincular con T3</h2>
+        <p id="pair-status" class="muted"></p>
+        <ol class="steps" id="pair-steps">
+          <li>En T3: Ajustes → Acceso remoto → <b>Crear enlace</b>.</li>
+          <li>Copia el enlace y pégalo aquí.</li>
+        </ol>
+        <form id="pair-form" class="row">
+          <input id="pair-link" type="password" autocomplete="off" placeholder="http://…/pair#token=…" aria-label="Enlace de vinculación">
+          <button type="submit">Vincular</button>
+        </form>
+        <button type="button" id="unpair" class="link" hidden>Desvincular</button>
+      </div>
+      <form class="card" id="settings-form">
+        <h2>Cierres</h2>
+        <label class="check"><input type="checkbox" id="auto-close"> Abrir el cierre en T3 al terminar cada sesión</label>
+        <label class="field inline"><span>Solo sesiones de al menos</span>
+          <span class="unit"><input id="min-minutes" type="number" min="0" max="240" inputmode="numeric"> min</span></label>
+        <label class="field"><span>Proyecto de T3 donde se abren (carpeta)</span><input id="close-project" autocomplete="off"></label>
+        <button type="submit">Guardar</button>
+      </form>
+    </section>
+  </main>
+</div>
+<script src="panel.js"></script>
+</body>
+</html>

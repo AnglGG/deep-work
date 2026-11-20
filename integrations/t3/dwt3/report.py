@@ -1,0 +1,208 @@
+"""Per-session closing data and the weekly tracking report.
+
+Sources: Deep Work's sessions (focus time without pauses), the bridge's state (project chosen at start, closing
+result) and the organizer's day logs (`registro-AAAA-MM-DD.json`, `deep-work.log/1`: planned tasks, estimate,
+real minutes, outcome). Every figure says where it came from; nothing is invented when a source is missing.
+"""
+from datetime import date, datetime, time as dtime, timedelta
+import json
+from pathlib import Path
+
+from . import activity
+
+ORGANIZER_CONFIG = Path.home() / ".config/deep-work/organizer.json"
+LOG_FOLDER = Path.home() / "Developer/t3-workspaces/organizador/omb/registro"
+UNASSIGNED = "Sin asignar"
+
+
+def local_iso(value):
+    return value.astimezone().isoformat(timespec="seconds")
+
+
+def parse(stamp):
+    value = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    return value if value.tzinfo else value.astimezone()
+
+
+def projects(config=ORGANIZER_CONFIG):
+    """Deep Work's project list (names and aliases) from organizer.json; empty when unreadable."""
+    try:
+        with open(config, encoding="utf-8") as stream:
+            listed = json.load(stream).get("projects", {}).get("list", [])
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [{"name": item["name"], "aliases": item.get("aliases", []), "combines": item.get("combines", [])}
+            for item in listed if isinstance(item, dict) and item.get("name")]
+
+
+def canonical(name, known):
+    """A T3 project title or task project → Deep Work's project name (case-insensitive, aliases, «X · Y» → X)."""
+    if not name:
+        return UNASSIGNED
+    candidates = [name, name.split(" · ")[0]]
+    for candidate in candidates:
+        lowered = candidate.strip().lower()
+        for project in known:
+            if lowered == project["name"].lower() or lowered in (alias.lower() for alias in project["aliases"]):
+                return project["name"]
+    return name.strip()
+
+
+def session_minutes(session):
+    return round(session.get("elapsedMs", 0) / 60000)
+
+
+def attribution(session, entry, known):
+    """Minutes per project for one session: the closing result, else the project chosen at start, else its task's."""
+    result = entry.get("result") or {}
+    if result.get("projects"):
+        return [{"project": canonical(item["project"], known), "minutes": int(item["minutes"])} for item in result["projects"]], "cierre"
+    minutes = session_minutes(session)
+    if entry.get("project"):
+        return [{"project": canonical(entry["project"], known), "minutes": minutes}], "inicio"
+    tasks = session.get("tasks") or []
+    if tasks and tasks[0].get("project"):
+        return [{"project": canonical(tasks[0]["project"], known), "minutes": minutes}], "tarea"
+    return [{"project": UNASSIGNED, "minutes": minutes}], "sin datos"
+
+
+def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE, logs=LOG_FOLDER):
+    """Everything the closing skill needs for one session, in one JSON."""
+    read = deep_work.read(session_id)
+    if not read.get("ok"):
+        return {"ok": False, "error": read.get("error", "unavailable")}
+    record = read["record"]
+    start = parse(record["startedAt"])
+    end = parse(record["endedAt"]) if record.get("endedAt") else datetime.now().astimezone()
+    listed = deep_work.sessions(local_iso(start - timedelta(seconds=1)), local_iso(start + timedelta(seconds=1)))
+    session = next((item for item in listed.get("sessions") or [] if item["id"] == session_id), {})
+    entry = store.session(session_id)
+    known = projects()
+    seen = activity.window(local_iso(start), local_iso(end), database)
+    minutes = session_minutes(session) if session else round((end - start).total_seconds() / 60)
+    suggestion = activity.split_minutes(minutes, [dict(item, project=canonical(item["project"], known))
+                                                  for item in seen.get("projects", [])]) if seen.get("available") else []
+    return {
+        "ok": True,
+        "session": {"id": session_id, "objective": record["objective"], "kind": record["kind"],
+                    "startedAt": record["startedAt"], "endedAt": record.get("endedAt"), "focusMinutes": minutes,
+                    "note": record.get("note", ""), "tasks": session.get("tasks", []),
+                    "calendarConflicts": record.get("calendarConflicts", 0)},
+        "projectAtStart": entry.get("project"),
+        "close": entry.get("close"),
+        "previousResult": entry.get("result"),
+        "activity": seen,
+        "suggestedProjects": suggestion,
+        "dayLog": day_log(start.date(), logs),
+        "knownProjects": [project["name"] for project in known],
+    }
+
+
+def day_log(day, folder=LOG_FOLDER):
+    try:
+        with open(Path(folder) / ("registro-%s.json" % day.isoformat()), encoding="utf-8") as stream:
+            value = json.load(stream)
+        return value if value.get("schema") == "deep-work.log/1" else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def week_bounds(day):
+    monday = day - timedelta(days=day.weekday())
+    start = datetime.combine(monday, dtime()).astimezone()
+    return monday, start, start + timedelta(days=7)
+
+
+def week(deep_work, store, day=None, logs=LOG_FOLDER):
+    """Hours per project, per day and plan vs done for the week (Monday to Sunday) holding ``day``."""
+    monday, start, end = week_bounds(day or date.today())
+    listed = deep_work.sessions(local_iso(start), local_iso(end))
+    if not listed.get("ok"):
+        return {"ok": False, "error": listed.get("error", "unavailable")}
+    sessions = [item for item in listed["sessions"] if item.get("endedAt")]
+    state = store.read()["sessions"]
+    known = projects()
+    by_project, by_day, sources, closes = {}, {}, {}, {"done": 0, "pending": 0, "skipped": 0}
+    rows = []
+    for session in sessions:
+        entry = state.get(session["id"], {})
+        split, source = attribution(session, entry, known)
+        sources[source] = sources.get(source, 0) + 1
+        status = (entry.get("close") or {}).get("status", "pending")
+        closes["done" if status == "done" else "skipped" if status == "skipped" else "pending"] += 1
+        key = parse(session["startedAt"]).date().isoformat()
+        day_entry = by_day.setdefault(key, {"day": key, "minutes": 0, "sessions": 0})
+        day_entry["minutes"] += session_minutes(session)
+        day_entry["sessions"] += 1
+        for item in split:
+            project = by_project.setdefault(item["project"], {"project": item["project"], "minutes": 0, "sessions": 0})
+            project["minutes"] += item["minutes"]
+            project["sessions"] += 1
+        result = entry.get("result") or {}
+        rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
+                     "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": session_minutes(session),
+                     "projects": split, "source": source, "close": status, "plan": result.get("plan"),
+                     "summary": result.get("summary")})
+    plan = {"tasks": 0, "done": 0, "partial": 0, "notDone": 0, "untouched": 0, "estimateMinutes": 0, "realMinutes": 0,
+            "daysWithLog": 0}
+    for offset in range(7):
+        log = day_log(monday + timedelta(days=offset), logs)
+        if not log:
+            continue
+        plan["daysWithLog"] += 1
+        for task in log.get("tasks", []):
+            if not task.get("inToday"):
+                continue
+            plan["tasks"] += 1
+            plan["estimateMinutes"] += task.get("estimateMinutes") or 0
+            plan["realMinutes"] += task.get("realMinutes") or 0
+            outcome = task.get("outcome")
+            key = {"hecha": "done", "parcial": "partial", "no hecha": "notDone"}.get(outcome, "untouched")
+            plan[key] += 1
+    verdicts = {}
+    for row in rows:
+        if row["plan"]:
+            verdicts[row["plan"]] = verdicts.get(row["plan"], 0) + 1
+    return {
+        "ok": True, "week": monday.isoformat(), "from": local_iso(start), "to": local_iso(end),
+        "totalMinutes": sum(session_minutes(item) for item in sessions),
+        "deepMinutes": sum(session_minutes(item) for item in sessions if item["kind"] == "deep"),
+        "byProject": sorted(by_project.values(), key=lambda item: -item["minutes"]),
+        "byDay": [by_day[key] for key in sorted(by_day)],
+        "attributionSources": sources, "closes": closes, "sessionVerdicts": verdicts, "plan": plan, "sessions": rows,
+        "open": listed["sessions"][-1]["id"] if listed["sessions"] and not listed["sessions"][-1].get("endedAt") else None,
+    }
+
+
+def hours(minutes):
+    return "%d h %02d min" % divmod(int(minutes), 60) if minutes >= 60 else "%d min" % minutes
+
+
+def markdown(value):
+    """The weekly report as short Markdown (for the chat or a Notion page)."""
+    plan = value["plan"]
+    lines = ["# Semana del %s" % value["week"], "",
+             "**Foco:** %s en %d sesiones (%s profundo)." % (hours(value["totalMinutes"]), len(value["sessions"]),
+                                                          hours(value["deepMinutes"])), "", "## Por proyecto", ""]
+    for item in value["byProject"]:
+        lines.append("- %s: %s (%d sesiones)" % (item["project"], hours(item["minutes"]), item["sessions"]))
+    if not value["byProject"]:
+        lines.append("- Sin sesiones terminadas.")
+    lines += ["", "## Por día", ""]
+    lines += ["- %s: %s, %d sesiones" % (item["day"], hours(item["minutes"]), item["sessions"]) for item in value["byDay"]]
+    lines += ["", "## Plan frente a hecho", ""]
+    if plan["daysWithLog"]:
+        lines.append("- Tareas planificadas: %d · hechas %d · parciales %d · no hechas %d · sin tocar %d"
+                     % (plan["tasks"], plan["done"], plan["partial"], plan["notDone"], plan["untouched"]))
+        lines.append("- Estimado %s frente a real %s (registro del organizador, %d días)"
+                     % (hours(plan["estimateMinutes"]), hours(plan["realMinutes"]), plan["daysWithLog"]))
+    else:
+        lines.append("- No hay registro del organizador esta semana.")
+    if value["sessionVerdicts"]:
+        lines.append("- Objetivo de las sesiones: " + ", ".join("%s %d" % item for item in sorted(value["sessionVerdicts"].items())))
+    closes = value["closes"]
+    lines += ["", "**Cierres:** %d hechos, %d pendientes, %d omitidos." % (closes["done"], closes["pending"], closes["skipped"])]
+    estimated = {key: count for key, count in value["attributionSources"].items() if key != "cierre"}
+    if estimated:
+        lines.append("Minutos sin cierre atribuidos por: " + ", ".join("%s %d" % item for item in sorted(estimated.items())) + ".")
+    return "\n".join(lines)

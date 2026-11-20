@@ -1,0 +1,420 @@
+"""Deep Work ↔ T3 bridge: control channel, store, T3 API, bridge rules, panel server, report and T3 activity."""
+from datetime import datetime, timedelta, timezone, date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+from dwt3 import activity, control, report, server, store, t3api
+from dwt3.bridge import Bridge, BridgeError, merge_note, NOTE_MARK
+
+NOW = datetime(2026, 11, 20, 18, 0, tzinfo=timezone.utc)
+
+
+def iso(value):
+    return value.isoformat().replace("+00:00", "Z")
+
+
+class FakeDeepWork:
+    """Same answers as the app's focus operations, in memory."""
+
+    def __init__(self):
+        self.active = None
+        self.records = {}
+        self.calls = []
+        self.tasks_list = [{"id": "notion:1", "title": "Práctica 4", "project": "Universidad", "origin": "notion",
+                            "originID": "1", "url": "", "estimateMinutes": 90, "today": True}]
+
+    def finished(self, session_id, minutes, ended, objective="Informe", note=""):
+        started = ended - timedelta(minutes=minutes)
+        self.records[session_id] = {"id": session_id, "objective": objective, "kind": "deep", "startedAt": iso(started),
+                                    "endedAt": iso(ended), "elapsedMs": minutes * 60000, "note": note, "tasks": [],
+                                    "version": "v1"}
+        return self.records[session_id]
+
+    def status(self):
+        last = max((item for item in self.records.values() if item.get("endedAt")), key=lambda item: item["endedAt"], default=None)
+        return {"ok": True, "focus": {"active": self.active, "lastFinished": last, "organizer": True}}
+
+    def tasks(self):
+        return {"ok": True, "tasks": self.tasks_list}
+
+    def start(self, minutes, objective="", kind="deep", task=None):
+        self.calls.append(("start", minutes, objective, kind, task))
+        if self.active:
+            return {"ok": False, "error": "busy"}
+        chosen = next((item for item in self.tasks_list if item["id"] == task), None)
+        if task and not chosen:
+            return {"ok": False, "error": "unknown_task"}
+        self.active = {"id": "S-NEW", "phase": "running", "kind": kind, "mode": "timer", "objective": objective or (chosen or {}).get("title", "Deep work"),
+                       "startedAt": iso(NOW), "targetMs": minutes * 60000, "elapsedMs": 0, "remainingMs": minutes * 60000, "task": chosen}
+        return {"ok": True, "focus": self.status()["focus"]}
+
+    def pause(self):
+        return {"ok": True, "focus": self.status()["focus"]}
+
+    resume = pause
+
+    def finish(self):
+        if not self.active:
+            return {"ok": False, "error": "invalid_state"}
+        self.finished(self.active["id"], 50, NOW, self.active["objective"])
+        self.active = None
+        return {"ok": True, "focus": self.status()["focus"]}
+
+    def sessions(self, start, end):
+        return {"ok": True, "sessions": sorted(self.records.values(), key=lambda item: item["startedAt"])}
+
+    def read(self, session_id):
+        record = self.records.get(session_id)
+        return {"ok": True, "record": record} if record else {"ok": False, "error": "not_found"}
+
+    def call(self, operation, **fields):
+        self.calls.append((operation, fields))
+        record = self.records[fields["id"]]
+        if fields["version"] != record["version"]:
+            return {"ok": False, "error": "conflict"}
+        record.update(note=fields["note"], version="v2")
+        return {"ok": True, "record": record}
+
+
+class FakeClient:
+    opened = []
+    fail = None
+
+    def __init__(self, credential):
+        if FakeClient.fail:
+            raise FakeClient.fail
+
+    def project_for_path(self, path):
+        return {"id": "project-personal"}
+
+    def open_thread(self, project_id, title, prompt, model, runtime_mode):
+        FakeClient.opened.append({"project": project_id, "title": title, "prompt": prompt})
+        return "thread-%d" % len(FakeClient.opened)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.store = store.Store(Path(self.folder.name) / "home")
+        self.app = FakeDeepWork()
+        FakeClient.opened, FakeClient.fail = [], None
+        self.bridge = Bridge(self.app, self.store, "/opt/deep-work-t3", FakeClient, clock=lambda: NOW)
+
+
+class ControlChannel(unittest.TestCase):
+    def test_request_roundtrip_and_withdraw_on_timeout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder) / "control"
+            directory.mkdir(mode=0o700)
+            os.chmod(directory, 0o700)
+            endpoint = directory / "endpoint.json"
+            endpoint.write_text(json.dumps({"pid": os.getpid(), "token": "secret"}))
+            os.chmod(endpoint, 0o600)
+            seen = []
+
+            def app():
+                for _ in range(200):
+                    for request in directory.glob("*.request"):
+                        processing = request.with_suffix(".processing")
+                        os.rename(request, processing)
+                        seen.append(json.loads(processing.read_text()))
+                        response = request.with_suffix(".response")
+                        response.write_text(json.dumps({"ok": True, "focus": {"active": None}}))
+                        os.chmod(response, 0o600)
+                        processing.unlink()
+                        return
+                    threading.Event().wait(0.01)
+            thread = threading.Thread(target=app)
+            thread.start()
+            answer = control.DeepWork(directory, timeout=3).status()
+            thread.join()
+            self.assertEqual(answer["focus"], {"active": None})
+            self.assertEqual(seen[0], {"operation": "focus_status", "token": "secret"})
+            with self.assertRaises(control.ControlError) as caught:
+                control.request({"operation": "focus_status"}, directory, timeout=0.1)
+            self.assertNotIsInstance(caught.exception, control.ControlTimeout)
+            self.assertEqual(list(directory.glob("*.request")), [])
+
+    def test_rejects_missing_or_shared_directory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(control.ControlError):
+                control.request({}, Path(folder) / "missing")
+            os.chmod(folder, 0o755)
+            with self.assertRaises(control.ControlError):
+                control.request({}, folder)
+
+
+class StoreRules(Base):
+    def test_close_claim_is_exclusive_and_files_are_private(self):
+        self.assertIsNotNone(self.store.set_close("S1", "launched", expect=(None, "pending")))
+        self.assertIsNone(self.store.set_close("S1", "launched", expect=(None, "pending")))
+        self.store.save_credential({"accessToken": "t", "url": "http://x"})
+        self.assertEqual(stat.S_IMODE(self.store.auth_path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.store.home.stat().st_mode), 0o700)
+        self.assertEqual(self.store.settings()["minCloseMinutes"], 10)
+
+    def test_damaged_state_is_kept_aside(self):
+        self.store.home.mkdir(parents=True)
+        self.store.path.write_text("{roto")
+        self.assertEqual(self.store.read()["sessions"], {})
+        self.assertTrue(self.store.path.with_suffix(".damaged.json").exists())
+
+
+class FakeT3(BaseHTTPRequestHandler):
+    log = []
+
+    def log_message(self, *args):
+        pass
+
+    def _reply(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.headers.get("authorization") != "Bearer access":
+            return self._reply(401, {"error": "nope"})
+        self._reply(200, {"projects": [{"id": "p1", "workspaceRoot": "/Users/a/personal/"}]})
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        FakeT3.log.append((self.path, body.decode()))
+        if self.path == "/oauth/token":
+            ok = b"subject_token=good" in body
+            return self._reply(200 if ok else 401, {"access_token": "access", "token_type": "Bearer", "expires_in": 3600} if ok else {})
+        self._reply(200, {"sequence": 1})
+
+
+class T3Api(unittest.TestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeT3)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.base = "http://127.0.0.1:%d" % self.server.server_port
+        FakeT3.log = []
+
+    def test_pairing_link_parsing(self):
+        self.assertEqual(t3api.parse_pairing("http://h:1/pair#token=abc"), ("abc", "http://h:1"))
+        self.assertEqual(t3api.parse_pairing(" abc "), ("abc", None))
+        with self.assertRaises(t3api.T3Error):
+            t3api.parse_pairing("http://h/pair")
+
+    def test_pair_then_open_thread_in_project(self):
+        credential = t3api.pair(self.base + "/pair#token=good")
+        self.assertEqual(credential["accessToken"], "access")
+        self.assertFalse(t3api.expired(credential))
+        client = t3api.Client(credential)
+        project = client.project_for_path("/Users/a/personal")
+        thread = client.open_thread(project["id"], "Cierre", "hola", {"instanceId": "claudeAgent", "model": "m"})
+        kinds = [json.loads(body)["type"] for path, body in FakeT3.log if path == "/api/orchestration/dispatch"]
+        self.assertEqual(kinds, ["thread.create", "thread.turn.start"])
+        self.assertIn(thread, FakeT3.log[-1][1])
+        with self.assertRaises(t3api.T3Error) as caught:
+            t3api.pair(self.base + "/pair#token=bad")
+        self.assertTrue(caught.exception.repair)
+        with self.assertRaises(t3api.T3Error) as caught:
+            t3api.Client(dict(credential, expiresAt="2000-01-01T00:00:00Z"))
+        self.assertTrue(caught.exception.repair)
+
+
+class BridgeRules(Base):
+    def test_start_validates_and_records_project_and_origin(self):
+        for bad in ({"minutes": 0}, {"minutes": 60, "kind": "x"}, {"minutes": 60, "objective": "x" * 181}, {"minutes": True}):
+            with self.assertRaises(BridgeError):
+                self.bridge.start(**bad)
+        self.assertEqual(self.app.calls, [])
+        self.bridge.start(60, task="notion:1", origin="t3")
+        self.assertEqual(self.store.session("S-NEW"), {"project": "Universidad", "startedFrom": "t3"})
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.start(30)
+        self.assertEqual((caught.exception.code, caught.exception.status), ("busy", 409))
+
+    def test_outdated_app_is_named(self):
+        self.app.status = lambda: {"ok": False, "error": "invalid_fields"}
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.status()
+        self.assertEqual(caught.exception.code, "outdated_app")
+
+    def test_finishing_opens_one_closing_thread(self):
+        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
+        self.app.start(60, "Informe")
+        self.bridge.control("finish")
+        self.assertEqual(len(FakeClient.opened), 1)
+        opened = FakeClient.opened[0]
+        self.assertEqual(opened["project"], "project-personal")
+        self.assertIn("deep-work-foco", opened["prompt"])
+        self.assertIn("/opt/deep-work-t3 close-info S-NEW", opened["prompt"])
+        self.assertIn("visto bueno", opened["prompt"])
+        self.assertEqual(self.store.session("S-NEW")["close"]["status"], "launched")
+        self.bridge._seen_finished = None
+        self.bridge.tick()
+        self.assertEqual(len(FakeClient.opened), 1)
+
+    def test_watcher_skips_short_old_or_disabled(self):
+        self.app.finished("SHORT", 5, NOW)
+        self.bridge.tick()
+        self.app.finished("OLD", 60, NOW - timedelta(hours=2) + timedelta(seconds=1))
+        self.app.records.pop("SHORT")
+        self.bridge.tick()
+        self.assertEqual(FakeClient.opened, [])
+        self.assertIsNone(self.store.session("OLD").get("close"))
+        rows = {row["id"]: row["close"]["status"] for row in self.bridge.closings()}
+        self.assertEqual(rows["OLD"], "pending")
+
+    def test_unpaired_closing_is_failed_with_repair(self):
+        self.app.finished("S1", 60, NOW)
+        FakeClient.fail = t3api.T3Error("sin vincular", repair=True)
+        self.assertIsNone(self.bridge.tick())
+        close = self.store.session("S1")["close"]
+        self.assertEqual((close["status"], close["repair"]), ("failed", True))
+        FakeClient.fail = None
+        self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
+
+    def test_complete_saves_note_and_result(self):
+        self.app.finished("S1", 60, NOW, note="Me costó arrancar")
+        self.store.set_close("S1", "launched", threadId="th")
+        result = {"summary": "Terminé el informe.", "projects": [{"project": "Universidad", "minutes": 60}], "plan": "cumplido",
+                  "notion": [{"page": "p", "changes": ["Estado: Hecho"]}]}
+        entry = self.bridge.complete("S1", result)
+        self.assertEqual(entry["close"]["status"], "done")
+        self.assertEqual(entry["close"]["threadId"], "th")
+        self.assertEqual(entry["result"]["plan"], "cumplido")
+        self.assertEqual(self.app.records["S1"]["note"], "Me costó arrancar\n\n" + NOTE_MARK + "\nTerminé el informe.")
+        for bad in ({}, dict(result, projects=[]), dict(result, plan="quizá"), dict(result, projects=[{"project": "X", "minutes": "5"}])):
+            with self.assertRaises(BridgeError):
+                self.bridge.complete("S1", bad)
+
+    def test_note_merge_replaces_previous_summary(self):
+        once = merge_note("Mía", "A")
+        self.assertEqual(merge_note(once, "B"), "Mía\n\n" + NOTE_MARK + "\nB")
+        self.assertEqual(merge_note("", "B"), NOTE_MARK + "\nB")
+
+
+class PanelServer(Base):
+    def setUp(self):
+        super().setUp()
+        self.http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.bridge, "tok", 0))
+        port = self.http.server_port
+        self.http.RequestHandlerClass = server.make_handler(self.bridge, "tok", port)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+        self.base = "http://127.0.0.1:%d" % port
+
+    def call(self, path, body=None, headers=None):
+        request = urllib.request.Request(self.base + path, data=None if body is None else json.dumps(body).encode(),
+                                         headers=dict({"Content-Type": "application/json"}, **(headers or {})))
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
+
+    def test_page_carries_token_and_api_needs_it(self):
+        status, page = self.call("/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'content="tok"', page)
+        self.assertEqual(self.call("/api/state")[0], 401)
+        self.assertEqual(self.call("/api/state", headers={"X-Deep-Work-Token": "tok", "Host": "evil.test"})[0], 403)
+        self.assertEqual(self.call("/api/focus/start", {"minutes": 30}, {"X-Deep-Work-Token": "tok", "Origin": "http://evil.test"})[0], 403)
+        status, body = self.call("/api/state", headers={"X-Deep-Work-Token": "tok"})
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["deepWork"]["available"])
+
+    def test_start_and_errors_through_api(self):
+        headers = {"X-Deep-Work-Token": "tok"}
+        status, body = self.call("/api/focus/start", {"minutes": 45, "objective": "Leer", "project": "Personal"}, headers)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.store.session("S-NEW")["project"], "Personal")
+        status, body = self.call("/api/focus/start", {"minutes": 45}, headers)
+        self.assertEqual((status, json.loads(body)["error"]), (409, "busy"))
+        self.assertEqual(self.call("/api/nope", {}, headers)[0], 404)
+        self.assertEqual(server.running(1), False)
+
+
+class Report(Base):
+    def test_week_hours_plan_and_markdown(self):
+        monday = datetime(2026, 11, 16, 9, 0).astimezone()
+        self.app.finished("A", 60, monday + timedelta(hours=1), "Informe")
+        self.app.finished("B", 30, monday + timedelta(days=1, hours=1), "API")
+        self.store.patch_session("A", result={"projects": [{"project": "uni", "minutes": 40}, {"project": "T3 Code · Deep Work", "minutes": 20}], "plan": "cumplido"})
+        self.store.set_close("A", "done")
+        self.store.patch_session("B", project="CutMax")
+        logs = Path(self.folder.name) / "logs"
+        logs.mkdir()
+        (logs / "registro-2026-11-16.json").write_text(json.dumps({"schema": "deep-work.log/1", "tasks": [
+            {"inToday": True, "estimateMinutes": 60, "realMinutes": 70, "outcome": "hecha"},
+            {"inToday": True, "estimateMinutes": 30, "realMinutes": 0, "outcome": "sin tocar"},
+            {"inToday": False, "estimateMinutes": 99}]}))
+        original = report.projects
+        report.projects = lambda config=None: [{"name": "Universidad", "aliases": ["Uni"], "combines": []}, {"name": "T3 Code", "aliases": [], "combines": []}]
+        self.addCleanup(setattr, report, "projects", original)
+        week = report.week(self.app, self.store, date(2026, 11, 18), logs)
+        self.assertEqual(week["week"], "2026-11-16")
+        self.assertEqual(week["totalMinutes"], 90)
+        self.assertEqual({item["project"]: item["minutes"] for item in week["byProject"]}, {"Universidad": 40, "T3 Code": 20, "CutMax": 30})
+        self.assertEqual(week["attributionSources"], {"cierre": 1, "inicio": 1})
+        self.assertEqual(week["closes"], {"done": 1, "pending": 1, "skipped": 0})
+        self.assertEqual((week["plan"]["tasks"], week["plan"]["done"], week["plan"]["untouched"], week["plan"]["estimateMinutes"]), (2, 1, 1, 90))
+        text = report.markdown(week)
+        self.assertIn("Universidad: 40 min", text)
+        self.assertIn("1 h 30 min", text)
+
+
+class Activity(unittest.TestCase):
+    def test_window_groups_children_and_splits_minutes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "state.sqlite"
+            db = sqlite3.connect(path)
+            db.executescript("""
+              CREATE TABLE orchestration_v2_projection_runs (thread_id, requested_at, completed_at);
+              CREATE TABLE orchestration_v2_projection_messages (thread_id, role, created_at, payload_json);
+              CREATE TABLE orchestration_v2_projection_threads (thread_id, title, project_id, payload_json, deleted_at);
+              CREATE TABLE projection_projects (project_id, title, workspace_root);
+              CREATE TABLE projection_thread_pull_requests (thread_id, url, repository, number, linked_at);
+              INSERT INTO projection_projects VALUES ('p1', 'Deep Work', '/dw'), ('p2', 'Personal', '/p');
+              INSERT INTO orchestration_v2_projection_threads VALUES
+                ('t1', 'Integración', 'p1', '{"lineage":{}}', NULL),
+                ('c1', 'Revisión', 'p1', '{"lineage":{"parentThreadId":"t1","relationshipToParent":"subagent"}}', NULL),
+                ('t2', 'Correo', 'p2', '{}', NULL),
+                ('t3', 'Fuera', 'p2', '{}', NULL);
+              INSERT INTO orchestration_v2_projection_runs VALUES
+                ('t1', '2026-11-20T17:10:00.000Z', '2026-11-20T17:20:00.000Z'),
+                ('c1', '2026-11-20T17:12:00.000Z', '2026-11-20T17:15:00.000Z'),
+                ('t2', '2026-11-20T17:30:00.000Z', NULL),
+                ('t3', '2026-11-20T15:00:00.000Z', '2026-11-20T15:10:00.000Z');
+              INSERT INTO orchestration_v2_projection_messages VALUES
+                ('t1', 'user', '2026-11-20T17:09:00.000Z', '{"createdBy":"user"}'),
+                ('t1', 'user', '2026-11-20T17:11:00.000Z', '{"createdBy":"orchestrator"}');
+              INSERT INTO projection_thread_pull_requests VALUES ('t1', 'https://github.com/x/y/pull/1', 'x/y', 1, '2026-11-20T17:19:00.000Z');
+            """)
+            db.commit()
+            db.close()
+            seen = activity.window("2026-11-20T18:00:00+01:00", "2026-11-20T19:00:00+01:00", path)
+            self.assertTrue(seen["available"])
+            self.assertEqual([item["threadId"] for item in seen["threads"]], ["t1", "t2"])
+            first = seen["threads"][0]
+            self.assertEqual((first["runs"], first["ownMessages"], first["children"]), (2, 1, ["c1"]))
+            self.assertEqual(first["pullRequests"][0]["number"], 1)
+            split = activity.split_minutes(60, seen["projects"])
+            self.assertEqual(sum(item["minutes"] for item in split), 60)
+            self.assertEqual(split[0], {"project": "Deep Work", "minutes": 50})
+            self.assertFalse(activity.window("2026-11-20T18:00:00Z", "2026-11-20T19:00:00Z", Path(folder) / "none.sqlite")["available"])
+
+
+if __name__ == "__main__":
+    unittest.main()

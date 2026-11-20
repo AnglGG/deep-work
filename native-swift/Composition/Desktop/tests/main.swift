@@ -23,6 +23,7 @@ do {
         try test_shouldDiagnoseReadFailure_whenMailboxDirectoryIsMissing(root.appendingPathComponent("mailbox-list-failure"), check)
         try test_shouldRejectUnknownOperation_whenMailboxRequestIsAuthenticated(root.appendingPathComponent("mailbox-operation"), check)
         try test_shouldPreserveCommittedEdit_whenMailboxResponseIsLost(root.appendingPathComponent("mailbox-response-failure"), check)
+        try focusControlChecks(root.appendingPathComponent("focus-control"), check)
         try calendarExecutionChecks(root.appendingPathComponent("calendar-execution"), check)
         try calendarContextStartChecks(root.appendingPathComponent("calendar-context"), check)
         try backgroundRefreshChecks(root.appendingPathComponent("background-refresh"), check)

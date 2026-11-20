@@ -4,6 +4,7 @@ import NativeApp
 extension LocalHistoryMailbox {
     func handleHistoryRequest(_ request: Request) -> Response {
         guard request.token == token else { return Response(ok: false, error: "unauthorized", record: nil) }
+        if let response = handleFocusRequest(request) { return response }
         if request.operation == "notch" {
             guard let status = notchDiagnostics() else { return Response(ok: false, error: "unavailable", record: nil) }
             return Response(ok: true, error: nil, record: nil, notch: status)

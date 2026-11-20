@@ -1,0 +1,111 @@
+"""What happened in T3 during a time window, read from T3's local database (read-only, best effort).
+
+The tables are T3's internal projection, not a public API: when they change or the file is missing, this returns
+``available: false`` and the closing skill falls back to T3's own thread tools. Message text is never returned here;
+the skill reads the threads it needs with those tools.
+"""
+from datetime import datetime, timezone
+from pathlib import Path
+import sqlite3
+
+DEFAULT_DATABASE = Path.home() / ".t3/userdata/statev2.sqlite"
+
+QUERY = """
+WITH window_runs AS (
+  SELECT thread_id, COUNT(*) AS runs, MIN(requested_at) AS first_at, MAX(COALESCE(completed_at, requested_at)) AS last_at
+  FROM orchestration_v2_projection_runs
+  WHERE requested_at < :end AND COALESCE(completed_at, :now) > :start
+  GROUP BY thread_id
+), window_messages AS (
+  SELECT thread_id, COUNT(*) AS own
+  FROM orchestration_v2_projection_messages
+  WHERE role = 'user' AND COALESCE(json_extract(payload_json, '$.createdBy'), 'user') = 'user'
+    AND created_at >= :start AND created_at < :end
+  GROUP BY thread_id
+)
+SELECT t.thread_id, t.title, t.project_id, COALESCE(p.title, ''), COALESCE(p.workspace_root, ''),
+       json_extract(t.payload_json, '$.lineage.parentThreadId'),
+       json_extract(t.payload_json, '$.lineage.relationshipToParent'),
+       COALESCE(r.runs, 0), COALESCE(m.own, 0), r.first_at, r.last_at
+FROM orchestration_v2_projection_threads t
+LEFT JOIN window_runs r ON r.thread_id = t.thread_id
+LEFT JOIN window_messages m ON m.thread_id = t.thread_id
+LEFT JOIN projection_projects p ON p.project_id = t.project_id
+WHERE (r.thread_id IS NOT NULL OR m.thread_id IS NOT NULL) AND t.deleted_at IS NULL
+"""
+
+PULLS = """
+SELECT thread_id, url, repository, number, linked_at FROM projection_thread_pull_requests
+WHERE thread_id IN (%s)
+"""
+
+
+def utc(stamp):
+    """ISO 8601 with offset → T3's stored form (UTC, milliseconds, Z), so text order is time order."""
+    value = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if value.tzinfo is None:
+        value = value.astimezone()
+    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def window(start, end, database=DEFAULT_DATABASE):
+    """Threads with runs or Ángel's own messages in [start, end), grouped by project, root threads first."""
+    try:
+        connection = sqlite3.connect("file:%s?mode=ro" % Path(database), uri=True, timeout=2)
+    except sqlite3.Error as error:
+        return {"available": False, "reason": str(error)}
+    try:
+        connection.execute("PRAGMA query_only = ON")
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        rows = connection.execute(QUERY, {"start": utc(start), "end": utc(end), "now": now}).fetchall()
+        threads = {}
+        for (thread_id, title, project_id, project, root, parent, relation, runs, own, first_at, last_at) in rows:
+            threads[thread_id] = {
+                "threadId": thread_id, "title": title, "projectId": project_id, "project": project,
+                "workspaceRoot": root, "parentThreadId": parent, "relationship": relation,
+                "runs": runs, "ownMessages": own, "firstAt": first_at, "lastAt": last_at, "pullRequests": [],
+            }
+        if threads:
+            marks = ",".join("?" * len(threads))
+            for thread_id, url, repository, number, linked_at in connection.execute(PULLS % marks, list(threads)):
+                threads[thread_id]["pullRequests"].append(
+                    {"url": url, "repository": repository, "number": number, "linkedAt": linked_at})
+    except sqlite3.Error as error:
+        return {"available": False, "reason": str(error)}
+    finally:
+        connection.close()
+    # Delegated children count for the thread that launched them (same project, same work).
+    roots = [item for item in threads.values() if item["relationship"] != "subagent" or item["parentThreadId"] not in threads]
+    for child in threads.values():
+        parent = threads.get(child["parentThreadId"] or "")
+        if child["relationship"] == "subagent" and parent is not None:
+            parent.setdefault("children", []).append(child["threadId"])
+            parent["runs"] += child["runs"]
+    projects = {}
+    for item in roots:
+        entry = projects.setdefault(item["project"] or "Sin proyecto", {"project": item["project"] or "Sin proyecto",
+                                                                      "threads": 0, "runs": 0, "ownMessages": 0})
+        entry["threads"] += 1
+        entry["runs"] += item["runs"]
+        entry["ownMessages"] += item["ownMessages"]
+    roots.sort(key=lambda item: (-(item["ownMessages"] * 3 + item["runs"]), item["title"]))
+    return {"available": True, "start": start, "end": end, "threads": roots,
+            "projects": sorted(projects.values(), key=lambda entry: -(entry["ownMessages"] * 3 + entry["runs"]))}
+
+
+def split_minutes(minutes, projects):
+    """An estimate of focus minutes per project, by share of activity (own messages weigh 3, runs 1).
+
+    Rounded to whole minutes that add up to ``minutes``; empty without activity.
+    """
+    weights = [(entry["project"], entry["ownMessages"] * 3 + entry["runs"]) for entry in projects]
+    total = sum(weight for _, weight in weights)
+    if total <= 0 or minutes <= 0:
+        return []
+    raw = [(name, minutes * weight / total) for name, weight in weights]
+    result = [[name, int(share)] for name, share in raw]
+    left = minutes - sum(value for _, value in result)
+    order = sorted(range(len(raw)), key=lambda index: -(raw[index][1] - int(raw[index][1])))
+    for index in order[:left]:
+        result[index][1] += 1
+    return [{"project": name, "minutes": value} for name, value in result if value > 0]

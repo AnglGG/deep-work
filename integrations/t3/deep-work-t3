@@ -1,0 +1,4 @@
+#!/bin/sh
+# Deep Work ↔ T3: panel local, foco desde T3, cierres e informe semanal. Ver integrations/t3/README.md.
+here=$(cd "$(dirname "$0")" && pwd -P)
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 -m dwt3 "$@"

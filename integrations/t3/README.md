@@ -1,0 +1,59 @@
+# Deep Work ↔ T3
+
+Una sola sesión de foco, que se maneja desde Deep Work, desde el panel dentro de T3 o pidiéndoselo a T3 en un hilo. Al
+terminar, T3 abre un hilo de cierre que:
+
+- resume lo hecho en T3 durante esa hora;
+- reparte los minutos por proyecto;
+- compara el plan con lo hecho;
+- con el visto bueno de Ángel, marca en Notion los criterios cumplidos y el estado, y guarda el resumen en la sesión de
+  Deep Work.
+
+La vista «Semana» y la skill `informe-semanal-foco` dan las horas por proyecto, el plan frente a lo hecho y el informe
+semanal.
+
+## Piezas
+
+| Pieza | Qué hace |
+| --- | --- |
+| Canal de control de Deep Work (`docs/LOCAL-CONTROL.md`) | Operaciones `focus_*` y `sessions` en la app, en el hilo principal. Empezar pasa por el organizador (bloque de calendario y tarea) igual que en la app. |
+| `deep-work-t3` (`dwt3/`) | Orden y servidor local sin dependencias (Python 3.9+). Su estado está en `~/Library/Application Support/Deep Work T3/` (0700): cierres, resultados, ajustes y credencial de T3. |
+| `panel/` | Panel provisional para el visor de T3. Solo usa los ids del HTML, `[hidden]`, `aria-pressed` y `data-status`/`data-phase`, para que el rediseño cambie el aspecto sin tocar la lógica. |
+| Skills `deep-work-foco` e `informe-semanal-foco` | Empezar o terminar el foco desde un hilo, cerrar sesiones e informe semanal. |
+| Notion personal: «Sesiones de foco» | Una fila por sesión cerrada (resumen, reparto, objetivo). |
+
+## Uso
+
+- En T3, el script **Deep Work** del proyecto lanza `deep-work-t3 serve` y abre `http://127.0.0.1:4766/` en el visor.
+  Si ya estaba en marcha, reutiliza el existente.
+- Vincular una vez: T3 → Ajustes → Acceso remoto → Crear enlace, y pegarlo en el panel (Ajustes) o en `deep-work-t3 pair`.
+  Solo pide permisos de orquestación (`orchestration:read operate`).
+- Desde cualquier hilo: «empieza una hora de foco en la práctica de Redes», o `deep-work-t3 start --minutes 60 --task ID`.
+- Cada 5 s, el panel comprueba si ha terminado alguna sesión de al menos 10 min (ajustable) y abre su cierre en el
+  proyecto Personal de T3.
+  - Solo abre sesiones terminadas hace menos de 30 min.
+  - Las que se terminen con el panel cerrado aparecen como pendientes, con «Cerrar en T3».
+  - Cada sesión se reclama antes de abrir el hilo, así que dos paneles nunca abren dos cierres.
+
+Órdenes: `status`, `tasks`, `projects`, `start`, `pause`, `resume`, `finish`, `closings`, `close-info`, `close`,
+`complete-close`, `skip-close`, `set-project`, `activity`, `week [--markdown]`, `pair`, `unpair`, `settings`.
+
+## Seguridad y límites
+
+- El servidor solo escucha en 127.0.0.1.
+  - Exige un `Host` local, rechaza `Origin` ajenos y pide un token por proceso (inyectado en la página) en cada llamada
+    a `/api`.
+  - Solo acepta JSON de hasta 32 KB y no registra peticiones.
+  - Eso basta frente a otras webs abiertas en el navegador, pero no frente a procesos de la misma cuenta, igual que el
+    canal de control.
+- La actividad de T3 se lee en solo lectura de su base local (`statev2.sqlite`), que es interna y puede cambiar.
+  - Si falla, `activity.available` es falso y la skill usa las herramientas de hilos de T3.
+  - No se leen textos de mensajes.
+- Los minutos son los de foco de Deep Work, sin pausas. El reparto por proyecto es una estimación que Ángel aprueba en
+  cada cierre. Sin cierre, el informe atribuye la sesión al proyecto elegido al empezar o al de su tarea, y lo indica.
+- La credencial de T3 está en `auth.json` (0600) y caduca según T3. Si caduca, el panel pide vincular de nuevo.
+
+## Pruebas
+
+`python3 -m unittest discover -s integrations/t3/tests -t integrations/t3`. Forman parte del grupo `unit` de
+`scripts/check.sh`. Las operaciones de la app se prueban en `native-swift/Composition/Desktop/tests/FocusControlChecks.swift`.
