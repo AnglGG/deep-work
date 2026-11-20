@@ -239,6 +239,8 @@ class Bridge:
                 status, close["error"] = "failed", "se interrumpió al abrir el hilo"
             elif status == "launched" and self._turn_failed(close):
                 status, close["error"] = "failed", "el agente del cierre se detuvo en T3"
+            if close.get("threadId") and close.get("environmentId") and not close.get("link"):
+                close["link"] = t3api.thread_link(close["environmentId"], close["threadId"])  # Opened before links.
             rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
                          "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": minutes,
                          "project": entry.get("project") or ((session.get("tasks") or [{}])[0].get("project")),

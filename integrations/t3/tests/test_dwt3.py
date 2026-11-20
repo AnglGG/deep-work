@@ -756,6 +756,27 @@ class Report(Base):
         self.assertFalse(info["activity"]["available"])
         self.assertEqual((info["suggestedProjects"], info["recentPullRequests"]), ([], []))
 
+    def test_close_info_brings_the_plan_of_every_day_with_focus(self):
+        record = self.app.finished("S1", 60, NOW)
+        record["segments"].append({"start": iso(NOW + timedelta(days=1)), "end": iso(NOW + timedelta(days=1, minutes=20))})
+        folder = Path(self.folder.name)
+        next_day = (NOW + timedelta(days=1)).astimezone().date()
+        (folder / ("registro-%s.json" % next_day.isoformat())).write_text(json.dumps({"schema": "deep-work.log/1", "tasks": ["x"]}))
+        info = report.close_info(self.app, self.store, "S1", folder / "none.sqlite", folder)
+        self.assertEqual([item["day"] for item in info["dayLogs"]][-1], next_day.isoformat())
+        self.assertEqual(info["dayLogs"][-1]["log"]["tasks"], ["x"])
+
+    def test_an_old_split_a_minute_over_never_inflates_the_week(self):
+        record = self.app.finished("OLD", 60, NOW)
+        cells = report.allocation(record, [{"until": record["endedAt"], "projects": [{"project": "A", "minutes": 41},
+                                                                                    {"project": "B", "minutes": 20}]}])
+        self.assertEqual(sum(cells.values()), 60)
+
+    def test_closings_opened_before_links_still_offer_the_thread(self):
+        self.app.finished("S1", 60, NOW)
+        self.store.set_close("S1", "launched", threadId="th", environmentId="env")
+        self.assertEqual(self.bridge.closings()[0]["close"]["link"], "https://app.t3.codes/threads/env/th")
+
     def test_close_info_leaves_out_the_closing_threads(self):
         self.app.finished("S0", 30, NOW - timedelta(hours=1))
         self.store.set_close("S0", "launched", threadId="closing-0")

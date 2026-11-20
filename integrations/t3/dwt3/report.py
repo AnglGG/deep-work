@@ -163,8 +163,23 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
         "suggestedProjects": suggestion,
         "unmappedProjects": unmapped,
         "dayLog": day_log(start.astimezone().date(), logs),
+        # The organizer's plan of every day with focus (a session resumed the next day has two).
+        "dayLogs": [{"day": day.isoformat(), "log": day_log(day, logs)} for day in focus_days(segments)],
         "knownProjects": [project["name"] for project in known],
     }
+
+
+def focus_days(segments):
+    """The local days the focus stretches touch, in order."""
+    days = set()
+    for segment in segments:
+        if not segment.get("start") or not segment.get("end"):
+            continue
+        day, last = parse(segment["start"]).astimezone().date(), parse(segment["end"]).astimezone().date()
+        while day <= last:
+            days.add(day)
+            day += timedelta(days=1)
+    return sorted(days)
 
 
 def day_log(day, folder=LOG_FOLDER):
@@ -254,6 +269,13 @@ def allocation(session, approved=(), fallback_project=None, known=None):
             name = canonical(entry["project"], known) if known is not None else entry["project"]
             split[name] = split.get(name, 0) + int(entry["minutes"])
     rest = total - sum(sum(split.values()) for split in groups.values())
+    for period in sorted(groups, key=lambda key: -1 if key is None else key, reverse=True):
+        # An older closing approved a minute more than Deep Work counts (the rounding it allowed): the latest split
+        # gives it back, from its largest project, so the week never shows more focus than there was.
+        while rest < 0 and any(groups[period].values()):
+            largest = max(groups[period], key=lambda name: groups[period][name])
+            groups[period][largest] -= 1
+            rest += 1
     if rest > 0:
         split = groups.setdefault(None if cuts else 0, {})
         split[fallback_project] = split.get(fallback_project, 0) + rest
