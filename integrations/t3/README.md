@@ -41,8 +41,11 @@ semanal.
     intento) y mira sus mensajes antes de reenviar: termina el mismo hilo sin abrir otro ni enviar dos veces el turno.
     Si el panel o un «termina» desde T3 abrió el cierre antes, el disparador de Deep Work vigila ese mismo turno. Un cierre interrumpido más de 2 min aparece como fallido, con
     «Reintentar en T3». Si el agente del cierre se detiene en T3 (ejecución fallida, interrumpida o cancelada), también.
-  - Cada turno y cada propuesta quedan ligados al final de sesión que revisaron (`turnFor`, `sessionEndedAt`): si la
-    sesión se reanuda, no se reutilizan y `complete-close` responde `stale_close`.
+  - Cada turno y cada propuesta quedan ligados al final de sesión que revisaron (`turnFor`, `sessionEndedAt`) y la
+    propuesta también a sus tramos (`segmentsKey`): si la sesión se reanuda o se mueve un tramo, no se reutilizan y
+    `complete-close` responde `stale_close`.
+  - Un cierre con cambios de Notion sin aplicar (`"pending": true`) se muestra como «Resumen guardado · Notion
+    pendiente» y conserva «Abrir hilo».
   - Si la sesión se reanuda después de su cierre, al volver a terminar el cierre pasa a pendiente («Actualizar en T3»)
     y se reabre en el mismo hilo para ampliarlo. Mientras tanto, el informe atribuye los minutos nuevos al proyecto
     de inicio o de la tarea (`cierre parcial`).

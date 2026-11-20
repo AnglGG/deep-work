@@ -119,7 +119,7 @@ function statusText(row) {
     case "launching": return "Abriendo el cierre en T3…";
     case "launched": return "Abierto en T3, en el proyecto " + projectName() + (close.threadTitle ? ": «" + close.threadTitle + "»" : "") + ". Revisa la propuesta allí.";
     case "failed": return close.unavailable ? "No se abrió: T3 Code no estaba abierto." : "No se abrió: " + (close.error || "error de T3") + ".";
-    case "done": return "Cerrado" + (row.result && row.result.plan ? " · objetivo " + row.result.plan : "");
+    case "done": return close.notionPending ? "Resumen guardado · Notion pendiente (" + close.notionPending + ")" : "Cerrado" + (row.result && row.result.plan ? " · objetivo " + row.result.plan : "");
     case "skipped": return "Omitido";
     case "short": return "Sesión corta: no se cierra sola";
     default: return close.status;
@@ -144,7 +144,7 @@ function closingItem(row) {
   view.slot("summary").hidden = !summary;
   const open = view.action("open-thread"), close = view.action("close"), skip = view.action("skip");
   // T3's own thread link (from its CLI): opens the thread in the desktop app.
-  open.hidden = !(status === "launched" && row.close.link);
+  open.hidden = !((status === "launched" || (status === "done" && row.close.notionPending)) && row.close.link);
   if (!open.hidden) open.href = row.close.link;
   close.hidden = !["pending", "failed", "short", "skipped"].includes(status);
   close.textContent = status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";

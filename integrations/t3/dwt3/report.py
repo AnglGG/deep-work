@@ -5,6 +5,7 @@ result) and the organizer's day logs (`registro-AAAA-MM-DD.json`, `deep-work.log
 real minutes, outcome). Every figure says where it came from; nothing is invented when a source is missing.
 """
 from datetime import date, datetime, time as dtime, timedelta
+import hashlib
 import json
 from pathlib import Path
 
@@ -67,6 +68,15 @@ def resolve(name, root, known):
 
 def session_minutes(session):
     return round(session.get("elapsedMs", 0) / 60000)
+
+
+def segments_key(segments):
+    """A short fingerprint of the focus stretches a closing reviewed: moving one in Deep Work's calendar changes it,
+    even when the total and the end stay the same."""
+    def stamp(value):
+        return str(int(parse(value).timestamp())) if value else "-"
+    text = ";".join("%s/%s" % (stamp(item.get("start")), stamp(item.get("end"))) for item in segments or [])
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
 
 
 def outdated(session, entry):
@@ -151,6 +161,7 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
         "session": {"id": session_id, "objective": record["objective"], "kind": record["kind"],
                     "startedAt": record["startedAt"], "endedAt": record.get("endedAt"), "focusMinutes": minutes,
                     "note": record.get("note", ""), "tasks": session.get("tasks", []), "segments": segments,
+                    "segmentsKey": segments_key(segments),
                     "calendarConflicts": record.get("calendarConflicts", 0)},
         "projectAtStart": entry.get("project"),
         "close": entry.get("close"),
@@ -389,9 +400,13 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
             project["minutes"] += item["minutes"]
             project["sessions"] += 1
         result = entry.get("result") or {}
+        verdict = result.get("plan")
+        approved_end = (entry.get("close") or {}).get("sessionEndedAt")
+        if verdict and outdated(session, entry) and approved_end and parse(approved_end) <= start:
+            verdict = None  # Only focus added after the approved closing falls in this week: its verdict isn't this week's.
         rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
                      "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": in_week,
-                     "projects": split, "source": source, "close": status, "plan": result.get("plan"),
+                     "projects": split, "source": source, "close": status, "plan": verdict,
                      "summary": result.get("summary")})
     plan = {"tasks": 0, "done": 0, "partial": 0, "notDone": 0, "untouched": 0, "estimateMinutes": 0, "realMinutes": 0,
             "daysWithLog": 0}

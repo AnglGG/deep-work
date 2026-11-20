@@ -433,7 +433,13 @@ class Bridge:
         if not same:
             raise BridgeError("stale_close", "La sesión cambió después de esta propuesta (se reanudó o sigue abierta): no "
                               "escribas nada; vuelve a pedir close-info y actualiza la propuesta.", 409)
-        minutes = report.session_minutes(self._session(session_id))
+        # The same end isn't enough: a stretch moved in Deep Work's calendar changes what the proposal reviewed.
+        session = self._session(session_id)
+        segments = session.get("segments") or [{"start": record.get("startedAt"), "end": record["endedAt"]}]
+        if result.get("segmentsKey") != report.segments_key(segments):
+            raise BridgeError("stale_close", "Los tramos de foco cambiaron después de esta propuesta: no escribas nada; "
+                              "vuelve a pedir close-info y actualiza la propuesta.", 409)
+        minutes = report.session_minutes(session)
         value = validate_result(result, minutes)
         value["sessionEndedAt"] = record["endedAt"]
         note = merge_note(record.get("note", ""), result.get("note") or value["summary"])
@@ -453,6 +459,8 @@ class Bridge:
         close.pop("startedAt", None)
         close.pop("extended", None)
         close["sessionEndedAt"] = record["endedAt"]
+        # Notion changes the closing couldn't apply (no connector): the panel shows them as still to do.
+        close["notionPending"] = sum(1 for item in value["notion"] if item.get("pending"))
         value["periods"] = self._periods(entry.get("result") or {}, value)
         self.store.patch_session(session_id, result=dict(value, savedAt=t3api._iso(self.clock()), focusMinutes=minutes))
         self._recent = (0.0, None)
