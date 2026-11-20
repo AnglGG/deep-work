@@ -2,7 +2,7 @@
 "use strict";
 const token = document.querySelector('meta[name="dw-token"]').content;
 const $ = (id) => document.getElementById(id);
-let state = null, fetchedAt = 0, tasks = [], tasksAt = 0, minutes = 60, kind = "deep", weekDate = null, busy = false;
+let state = null, fetchedAt = 0, tasks = [], tasksAt = 0, minutes = 60, minutesChosen = false, kind = "deep", weekDate = null, busy = false;
 
 async function api(path, body) {
   const options = { headers: { "X-Deep-Work-Token": token } };
@@ -69,7 +69,7 @@ function fillTasks() {
 function renderLinks() {
   const links = $("links");
   const dw = state.deepWork.available, t3 = state.t3;
-  const t3Text = t3.paired ? "T3 vinculado" : t3.expired ? "Vinculación caducada" : "T3 sin vincular";
+  const t3Text = t3.paired ? "T3 vinculado" : t3.expired ? "Vinculación caducada" : t3.rejected ? "T3 rechazó la vinculación" : "T3 sin vincular";
   links.replaceChildren(
     Object.assign(document.createElement("span"), { className: dw ? "" : "off", textContent: dw ? "Deep Work abierto" : "Deep Work no disponible" }),
     Object.assign(document.createElement("span"), { className: t3.paired ? "" : "off", textContent: t3Text }));
@@ -179,7 +179,7 @@ function renderClosings() {
 function renderSettings() {
   const t3 = state.t3, settings = state.settings;
   $("pair-status").textContent = t3.paired ? "Vinculado" + (t3.pairedAt ? " desde el " + day(t3.pairedAt) : "") + (t3.reachable ? "." : ". T3 no responde ahora mismo.") :
-    t3.expired ? "La vinculación caducó: crea un enlace nuevo." : "Necesario una sola vez para que T3 abra los cierres solo.";
+    t3.expired ? "La vinculación caducó: crea un enlace nuevo." : t3.rejected ? "T3 ya no acepta esta vinculación: crea un enlace nuevo." : "Necesario una sola vez para que T3 abra los cierres solo.";
   $("pair-steps").hidden = $("pair-form").hidden = t3.paired;
   $("unpair").hidden = !t3.paired;
   const form = $("settings-form");
@@ -270,15 +270,16 @@ document.querySelectorAll("nav button").forEach((element) => element.addEventLis
 $("durations").addEventListener("click", (event) => {
   const value = event.target.dataset && event.target.dataset.minutes;
   if (!value) return;
-  minutes = Number(value); $("minutes").value = value; choose("#durations", "minutes", value);
+  minutes = Number(value); minutesChosen = true; $("minutes").value = value; choose("#durations", "minutes", value);
 });
-$("minutes").addEventListener("input", () => { minutes = Number($("minutes").value); choose("#durations", "minutes", minutes); });
+$("minutes").addEventListener("input", () => { minutes = Number($("minutes").value); minutesChosen = true; choose("#durations", "minutes", minutes); });
 document.querySelectorAll(".kind button").forEach((element) => element.addEventListener("click", () => { kind = element.dataset.kind; choose(".kind", "kind", kind); }));
 $("task").addEventListener("change", () => {
   const task = tasks.find((item) => item.id === $("task").value);
   if (task && task.project) { fillProjects($("project"), task.project); $("project").dataset.auto = "1"; }
-  else if (!task && $("project").dataset.auto) { $("project").value = ""; delete $("project").dataset.auto; }
-  if (task && task.estimateMinutes) { minutes = Math.min(480, task.estimateMinutes); $("minutes").value = minutes; choose("#durations", "minutes", minutes); }
+  else if ($("project").dataset.auto) { $("project").value = ""; delete $("project").dataset.auto; }
+  // The task's estimate only fills in a duration Ángel has not chosen himself.
+  if (task && task.estimateMinutes && !minutesChosen) { minutes = Math.min(480, task.estimateMinutes); $("minutes").value = minutes; choose("#durations", "minutes", minutes); }
   $("objective").placeholder = task ? task.title : "Opcional: si eliges tarea, se usa su nombre";
 });
 $("project").addEventListener("change", () => { $("project").dataset.touched = "1"; delete $("project").dataset.auto; });
@@ -288,7 +289,7 @@ $("start-form").addEventListener("submit", (event) => {
   act($("start"), () => api("/api/focus/start", { minutes, objective: $("objective").value, kind, task: $("task").value || null, project: $("project").value || null }), (value) => {
     // The next session starts clean: no task, objective or project carried over from this one.
     $("objective").value = ""; $("task").value = ""; $("project").value = "";
-    delete $("project").dataset.touched; delete $("project").dataset.auto;
+    delete $("project").dataset.touched; delete $("project").dataset.auto; minutesChosen = false;
     $("objective").placeholder = "Opcional: si eliges tarea, se usa su nombre";
     if (value.warning === "calendar_block_failed") notice("Foco en marcha. No se pudo crear el bloque en el calendario.", "error");
   });

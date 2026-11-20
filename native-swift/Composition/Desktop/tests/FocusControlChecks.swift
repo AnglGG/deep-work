@@ -81,6 +81,12 @@ import CalendarDomain
     try check("Tasks list today's (and overdue) first, each with its origin",
         tasks.first.map { $0.today } == true && tasks.contains { $0.id == practice && $0.today && $0.origin == "todoist" && $0.originID == "t1" }
             && tasks.contains { $0.id == blog && !$0.today } && tasks.firstIndex { !$0.today }! > tasks.lastIndex { $0.today }!)
+    let day = OrganizerFixture.day(fixture.today)
+    organizer.gestorToday = try GestorDay.decode(gestorDayJSON(day, items: [gestorItem("t5", "Ideas para el blog")]), day: day)
+    let planned = ask(mailbox, "focus_tasks").tasks ?? []
+    try check("Gestor's list for today comes first and counts as today, even without a due date",
+        planned.first.map { $0.id == blog && $0.today } == true && planned.contains { $0.id == practice && $0.today })
+    organizer.gestorToday = nil
     try check("An unknown task is refused before anything starts",
         ask(mailbox, "focus_start", minutes: 60, task: "missing").error == "unknown_task" && organizer.openSession == nil)
 

@@ -64,7 +64,8 @@ semanal.
   cada cierre. Sin cierre, el informe atribuye la sesión al proyecto elegido al empezar o al de su tarea, y lo indica.
 - El resumen de T3 se guarda en la nota de la sesión, pero no sale de Deep Work: el evento de calendario solo lleva la
   nota propia de Ángel (lo anterior a «— Resumen de T3 —», `CalendarController.calendarResult`).
-- La credencial de T3 está en `auth.json` (0600) y caduca según T3. Si caduca, el panel pide vincular de nuevo.
+- La credencial de T3 está en `auth.json` (0600) y caduca según T3. Si caduca o T3 la rechaza (401/403 al abrir un cierre), el panel
+  pide vincular de nuevo.
 
 ## Pruebas
 

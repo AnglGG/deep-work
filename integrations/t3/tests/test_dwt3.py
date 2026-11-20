@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import stat
 import tempfile
+from unittest import mock
 import threading
 import time
 import unittest
@@ -435,6 +436,17 @@ class BridgeRules(Base):
         self.assertEqual((close["status"], close["repair"]), ("failed", True))
         FakeClient.fail = None
         self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
+
+    def test_revoked_credential_asks_to_pair_again(self):
+        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
+        self.app.finished("S1", 60, NOW)
+        FakeClient.fail = t3api.T3Error("T3 respondió 401", repair=True)
+        with mock.patch.object(t3api, "descriptor", return_value=None):
+            self.assertEqual(self.bridge.tick()["status"], "failed")
+            self.assertEqual((self.bridge.t3()["paired"], self.bridge.t3()["rejected"]), (False, True))
+            FakeClient.fail = None
+            self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
+            self.assertEqual((self.bridge.t3()["paired"], self.bridge.t3()["rejected"]), (True, False))
 
     def test_complete_saves_note_and_result(self):
         self.app.finished("S1", 60, NOW, note="Me costó arrancar")

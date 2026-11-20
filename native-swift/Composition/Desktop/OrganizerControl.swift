@@ -30,14 +30,16 @@ extension DesktopOrganizer: FocusControlOrganizer {
         startBlock(event, focus: task?.id, objective: objective)
     }
 
+    /// Gestor's list for today first, in its order; then the rest due today or overdue; then everything else.
     func controlTasks() -> [FocusTask] {
-        let today = RoutineDays.key(now(), calendar)
-        let open = tasks.items.filter { !$0.completed }.map { controlValue($0, today: today) }
-        return Array((open.filter(\.today) + open.filter { !$0.today }).prefix(120))
+        let today = RoutineDays.key(now(), calendar), planned = todayColumn()?.order ?? []
+        let open = tasks.items.filter { !$0.completed }.map { controlValue($0, today: today, planned: planned) }
+        let first = planned.compactMap { id in open.first { $0.id == id } }, rest = open.filter { !planned.contains($0.id) }
+        return Array((first + rest.filter(\.today) + rest.filter { !$0.today }).prefix(120))
     }
 
     func controlTask(id: String) -> FocusTask? {
-        tasks.item(id: id).map { controlValue($0, today: RoutineDays.key(now(), calendar)) }
+        tasks.item(id: id).map { controlValue($0, today: RoutineDays.key(now(), calendar), planned: todayColumn()?.order ?? []) }
     }
 
     func controlSessionTasks(_ sessionID: String) -> [FocusTask] {
@@ -52,11 +54,11 @@ extension DesktopOrganizer: FocusControlOrganizer {
 
     func controlLinkActive(_ taskID: String) { linkActiveSession(taskID) }
 
-    private func controlValue(_ item: TaskItem, today: String) -> FocusTask {
+    private func controlValue(_ item: TaskItem, today: String, planned: [String]) -> FocusTask {
         var origin = "todoist", workspace: String?
         if case .notion(let name, _) = item.origin { origin = "notion"; workspace = name }
         return FocusTask(id: item.id, title: item.title, project: item.project, origin: origin, workspace: workspace,
                          originID: item.originID, url: item.url, estimateMinutes: item.estimateMinutes,
-                         today: item.due.map { $0.date <= today } ?? false)
+                         today: planned.contains(item.id) || item.due.map { $0.date <= today } ?? false)
     }
 }

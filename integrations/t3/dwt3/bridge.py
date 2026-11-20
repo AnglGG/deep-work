@@ -296,10 +296,17 @@ class Bridge:
                 client.start_turn(close["threadId"], self._prompt(session, close.get("extended")), settings["model"],
                                   settings["runtimeMode"], command_id=close["turnCommand"], message_id=close["turnMessage"])
         except t3api.T3Error as error:
+            credential = self.store.credential()
+            if error.repair and credential and not t3api.expired(credential) and not credential.get("rejectedAt"):
+                # T3 refused a credential it had issued (revoked): the panel asks to pair again.
+                self.store.save_credential(dict(credential, rejectedAt=t3api._iso(self.clock())))
             self.store.set_close(session_id, "failed", error=str(error), repair=error.repair or None,
                                  failedAt=t3api._iso(self.clock()), **close)
             raise BridgeError("pair_t3" if error.repair else "t3_failed", str(error), 502)
         credential = self.store.credential()
+        if credential and credential.get("rejectedAt"):
+            credential.pop("rejectedAt")
+            self.store.save_credential(credential)
         close.update(stage="started", launchedAt=t3api._iso(self.clock()),
                      environmentId=(t3api.descriptor(credential.get("url")) or {}).get("environmentId") if credential
                      else close.get("environmentId"))
@@ -420,7 +427,9 @@ class Bridge:
         if stamp is None or time.monotonic() - stamp > 30:
             reachable = t3api.descriptor((credential or {}).get("url") or t3api.DEFAULT_URL) is not None
             self._t3 = (time.monotonic(), reachable)
-        return {"paired": bool(credential) and not t3api.expired(credential), "expired": bool(credential) and t3api.expired(credential),
+        rejected = bool(credential) and bool(credential.get("rejectedAt"))
+        return {"paired": bool(credential) and not t3api.expired(credential) and not rejected,
+                "expired": bool(credential) and t3api.expired(credential), "rejected": rejected,
                 "reachable": reachable, "url": (credential or {}).get("url") or t3api.DEFAULT_URL,
                 "pairedAt": (credential or {}).get("pairedAt"), "expiresAt": (credential or {}).get("expiresAt")}
 
