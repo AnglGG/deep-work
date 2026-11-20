@@ -186,5 +186,5 @@ class Store:
                 if isinstance(entry.get("close"), dict) and entry["close"].get("threadId")}
 
     def clear_credential(self):
-        with contextlib.suppress(FileNotFoundError):
+        with self._locked(), contextlib.suppress(FileNotFoundError):
             self.auth_path.unlink()

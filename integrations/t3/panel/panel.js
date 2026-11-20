@@ -272,9 +272,9 @@ document.querySelectorAll("nav button").forEach((element) => element.addEventLis
 $("durations").addEventListener("click", (event) => {
   const value = event.target.dataset && event.target.dataset.minutes;
   if (!value) return;
-  minutes = Number(value); minutesChosen = true; $("minutes").value = value; choose("#durations", "minutes", value);
+  minutes = Number(value); minutesChosen = true; minutesFromTask = false; $("minutes").value = value; choose("#durations", "minutes", value);
 });
-$("minutes").addEventListener("input", () => { minutes = Number($("minutes").value); minutesChosen = true; choose("#durations", "minutes", minutes); });
+$("minutes").addEventListener("input", () => { minutes = Number($("minutes").value); minutesChosen = true; minutesFromTask = false; choose("#durations", "minutes", minutes); });
 document.querySelectorAll(".kind button").forEach((element) => element.addEventListener("click", () => { kind = element.dataset.kind; choose(".kind", "kind", kind); }));
 $("task").addEventListener("change", () => {
   const task = tasks.find((item) => item.id === $("task").value);

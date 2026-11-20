@@ -21,6 +21,11 @@ AUTO_WINDOW = timedelta(minutes=30)  # Older endings are listed as pending, neve
 PENDING_DAYS = 7
 
 
+# What a closing keeps of its T3 thread across retries, skips and reopenings.
+THREAD_FIELDS = ("threadId", "threadTitle", "stage", "environmentId", "createCommand", "turnCommand", "turnMessage",
+                 "turnFor", "turnSentAt", "extended")
+
+
 class BridgeError(Exception):
     """A refusal with a stable code (for the panel) and a message for Ángel."""
 
@@ -141,13 +146,18 @@ class Bridge:
             answer = guarded(lambda: self.deep_work.start(minutes, objective, kind, task or None))
         except BridgeError as error:
             # A slow calendar write can keep Deep Work busy past the wait. If the session started anyway, carry on.
+            # Only a session that began after this request and is the one asked for (same task or objective).
             if error.code != "timeout":
                 raise
-            focus = self.status()
+            try:
+                focus = self.status()
+            except BridgeError:
+                raise error from None
             active = focus.get("active") or {}
             started = parse(active.get("startedAt"))
-            if not active.get("id") or not started or started < began - timedelta(minutes=1):
-                raise
+            same = ((active.get("task") or {}).get("id") == task) if task else (not objective or active.get("objective") == objective)
+            if not active.get("id") or not started or started < began - timedelta(seconds=5) or not same:
+                raise error from None
             answer = {"focus": focus, "warning": "slow_start"}
         active = answer["focus"].get("active") or {}
         chosen = (project or "").strip() or ((active.get("task") or {}).get("project"))
@@ -275,8 +285,7 @@ class Bridge:
             allowed += ("launched",)
         if previous.get("status") == "launching" and self._stuck(previous):
             allowed += ("launching",)  # Interrupted midway (process killed): its saved ids let it finish.
-        close = {key: previous.get(key) for key in ("threadId", "threadTitle", "stage", "environmentId", "createCommand",
-                                                     "turnCommand", "turnMessage", "turnFor", "turnSentAt", "extended")}
+        close = {key: previous.get(key) for key in THREAD_FIELDS}
         close["threadId"] = close["threadId"] or str(uuid.uuid4())
         close["createCommand"] = close["createCommand"] or str(uuid.uuid4())
         if (extended or moved or previous.get("status") in ("launched", "done", "skipped") or not close["turnCommand"]):
@@ -338,7 +347,10 @@ class Bridge:
             return self.store.session(session_id).get("close")  # Failed, with its reason; the panel offers the fix.
 
     def skip(self, session_id):
-        self.store.set_close(session_id, "skipped", skippedAt=t3api._iso(self.clock()))
+        # The thread and its command ids stay: reopening reuses that thread, and it stays out of later activity.
+        previous = self.store.session(session_id).get("close") or {}
+        self.store.set_close(session_id, "skipped", skippedAt=t3api._iso(self.clock()),
+                             **{key: previous.get(key) for key in THREAD_FIELDS})
         return self.store.session(session_id)
 
     def complete(self, session_id, result, check=False):

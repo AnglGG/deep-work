@@ -696,11 +696,45 @@ class Report(Base):
         answer = self.bridge.start(60, "Informe", project="Universidad")
         self.assertEqual((answer["warning"], answer["focus"]["active"]["id"]), ("slow_start", "S-NEW"))
         self.assertEqual(self.store.session("S-NEW")["project"], "Universidad")
+        # A session open for another task is not this request's.
+        with self.assertRaises(BridgeError):
+            app.start = lambda *args, **kwargs: (_ for _ in ()).throw(control.ControlTimeout("sin respuesta"))
+            self.bridge.start(60, "", task="otra")
         app.active = None
         app.start = lambda *args, **kwargs: (_ for _ in ()).throw(control.ControlTimeout("sin respuesta"))
         with self.assertRaises(BridgeError) as caught:
             self.bridge.start(60, "Informe")
         self.assertEqual(caught.exception.code, "timeout")
+
+    def test_t3_projects_map_to_deep_work_projects(self):
+        known = [{"name": "CutMax", "aliases": [], "combines": []}, {"name": "Budgy", "aliases": ["Budky"], "combines": []},
+                 {"name": "Universidad", "aliases": [], "combines": []}]
+        self.assertEqual(report.resolve("Budky · Vídeos", "/x/creator-kit", known), "Budgy")
+        self.assertEqual(report.resolve("Marketing", "/Users/a/Developer/CutMax/Marketing/marketing-api", known), "CutMax")
+        self.assertEqual(report.resolve("Blockchain", "/Users/a/Desktop/Universidad/4º Curso/Blockchain", known), "Universidad")
+        self.assertIsNone(report.resolve("No project", "/Users/a/.t3/scratch", known))
+        self.app.finished("S1", 60, NOW)
+        self.store.patch_session("S1", project="CutMax")
+        thread = lambda name, project, root: {"threadId": name, "title": name, "project": project, "workspaceRoot": root,
+                                              "runs": 3, "ownMessages": 0, "pullRequests": []}
+        seen = {"available": True, "threads": [thread("a", "No project", "/Users/a/.t3/scratch"),
+                                               thread("b", "Budky · Vídeos", "/x/creator-kit")], "projects": []}
+        with mock.patch.object(report, "projects", return_value=known), \
+                mock.patch.object(activity, "segments_window", return_value=seen), \
+                mock.patch.object(activity, "open_pulls", return_value=[]):
+            info = report.close_info(self.app, self.store, "S1", Path(self.folder.name) / "none.sqlite", Path(self.folder.name))
+        self.assertEqual(sorted((item["project"], item["minutes"]) for item in info["suggestedProjects"]),
+                         [("Budgy", 30), ("CutMax", 30)])
+        self.assertEqual(info["unmappedProjects"], ["No project"])
+
+    def test_skipping_keeps_the_closing_thread(self):
+        self.app.finished("S1", 60, NOW)
+        self.bridge.launch_close("S1")
+        thread = self.store.session("S1")["close"]["threadId"]
+        self.bridge.skip("S1")
+        self.assertEqual(self.store.session("S1")["close"]["threadId"], thread)
+        self.assertIn(thread, self.store.closing_threads())
+        self.assertEqual(self.bridge.launch_close("S1")["close"]["threadId"], thread)
 
     def test_closing_rounding_never_leaves_minutes_out(self):
         session = {"elapsedMs": 61 * 60000, "tasks": []}

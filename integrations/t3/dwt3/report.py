@@ -49,6 +49,21 @@ def canonical(name, known):
     return name.strip()
 
 
+def resolve(name, root, known):
+    """A T3 project → Deep Work's project: by title (``canonical``), else by a folder of its path named like a
+    project or alias (deepest first: «…/CutMax/Marketing/api» → CutMax). None when nothing matches."""
+    names = {project["name"] for project in known}
+    hit = canonical(name, known) if name else None
+    if hit in names:
+        return hit
+    for part in reversed(Path(root or "").parts):
+        lowered = part.lower()
+        for project in known:
+            if lowered == project["name"].lower() or lowered in (alias.lower() for alias in project["aliases"]):
+                return project["name"]
+    return None
+
+
 def session_minutes(session):
     return round(session.get("elapsedMs", 0) / 60000)
 
@@ -118,8 +133,18 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
         seen["threads"] = [item for item in seen["threads"] if item["threadId"] not in closings]
         seen["projects"] = activity.by_project(seen["threads"])
     minutes = session_minutes(session) if session else round((end - start).total_seconds() / 60)
-    suggestion = activity.split_minutes(minutes, [dict(item, project=canonical(item["project"], known))
-                                                  for item in seen.get("projects", [])]) if seen.get("available") else []
+    suggestion, unmapped = [], []
+    if seen.get("available"):
+        # Each thread under a Deep Work project; one that matches none (T3's «No project», a folder outside the
+        # catalogue) goes to the session's own project, and is listed so the closing can place it.
+        default, _ = fallback(session, entry, known)
+        for thread in seen["threads"]:
+            mapped = resolve(thread.get("project"), thread.get("workspaceRoot"), known) if known else None
+            if mapped is None and thread.get("project") and thread["project"] not in unmapped:
+                unmapped.append(thread["project"])
+            thread["deepWorkProject"] = mapped or (default if known else canonical(thread.get("project"), known))
+        suggestion = activity.split_minutes(minutes, activity.by_project(
+            [dict(thread, project=thread["deepWorkProject"]) for thread in seen["threads"]]))
     return {
         "ok": True,
         "session": {"id": session_id, "objective": record["objective"], "kind": record["kind"],
@@ -135,6 +160,7 @@ def close_info(deep_work, store, session_id, database=activity.DEFAULT_DATABASE,
                                if not any(item["url"] == pr["url"] for thread in seen.get("threads", [])
                                           for pr in thread.get("pullRequests", []))],
         "suggestedProjects": suggestion,
+        "unmappedProjects": unmapped,
         "dayLog": day_log(start.astimezone().date(), logs),
         "knownProjects": [project["name"] for project in known],
     }
