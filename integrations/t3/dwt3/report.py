@@ -208,6 +208,31 @@ def _pieces(session, cuts=()):
     return pieces
 
 
+def _fill(rows, columns):
+    """Whole minutes per (row, column) with exactly these row and column totals (both add up to the same), close to
+    proportional: floors first, then the largest remainders where both still lack minutes."""
+    total = sum(rows.values())
+    if not total:
+        return {}
+    raw = {(row, column): rows[row] * columns[column] / total for row in rows for column in columns}
+    cells = {key: int(value) for key, value in raw.items()}
+    need_row = {row: rows[row] - sum(cells[(row, column)] for column in columns) for row in rows}
+    need_column = {column: columns[column] - sum(cells[(row, column)] for row in rows) for column in columns}
+    def give(row, column):
+        cells[(row, column)] += 1
+        need_row[row] -= 1
+        need_column[column] -= 1
+    for row, column in sorted(raw, key=lambda key: -(raw[key] - cells[key])):
+        if need_row[row] > 0 and need_column[column] > 0:
+            give(row, column)
+    # Both totals add up to the same, so while a row lacks minutes some column does too.
+    for row in rows:
+        for column in columns:
+            while need_row[row] > 0 and need_column[column] > 0:
+                give(row, column)
+    return {key: value for key, value in cells.items() if value}
+
+
 def allocation(session, approved=(), fallback_project=None, known=None):
     """The session's focus minutes per (local day, project), whole numbers that keep every total exact.
 
@@ -222,24 +247,24 @@ def allocation(session, approved=(), fallback_project=None, known=None):
     if not pieces:
         pieces = {(parse(session["startedAt"]).astimezone().date(), 0): 1.0}
     total = session_minutes(session)
-    groups = []
+    groups = {}
     for index, item in enumerate(approved):
-        split = {}
+        split = groups.setdefault(index if cuts else 0, {})
         for entry in item["projects"]:
             name = canonical(entry["project"], known) if known is not None else entry["project"]
             split[name] = split.get(name, 0) + int(entry["minutes"])
-        groups.append((index if cuts else 0, split))
-    rest = total - sum(sum(split.values()) for _, split in groups)
+    rest = total - sum(sum(split.values()) for split in groups.values())
     if rest > 0:
-        groups.append((None if cuts else 0, {fallback_project: rest}))
+        split = groups.setdefault(None if cuts else 0, {})
+        split[fallback_project] = split.get(fallback_project, 0) + rest
     result = {}
-    for period, split in groups:
+    for period, split in groups.items():
         days = sorted(day for day, piece in pieces if piece == period) or [min(day for day, _ in pieces)]
-        weights = [pieces.get((day, period), 1.0) for day in days]
-        for project, minutes in split.items():
-            for day, value in zip(days, share(minutes, weights)):
-                if value:
-                    result[(day, project)] = result.get((day, project), 0) + value
+        # Each day's minutes first (by its focus), then the projects inside them: approving a split moves minutes
+        # between projects, never between days or weeks.
+        quotas = share(sum(split.values()), [pieces.get((day, period), 1.0) for day in days])
+        for (day, project), minutes in _fill(dict(zip(days, quotas)), split).items():
+            result[(day, project)] = result.get((day, project), 0) + minutes
     return result
 
 

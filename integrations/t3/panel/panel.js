@@ -69,20 +69,18 @@ function fillTasks() {
 }
 
 function renderLinks() {
-  const links = $("links");
   const dw = state.deepWork.available, t3 = state.t3;
-  const t3Text = t3.ready ? "T3 conectado" : !t3.cli ? "Falta el comando t3" : "T3 no responde";
-  links.replaceChildren(
-    Object.assign(document.createElement("span"), { className: dw ? "" : "off", textContent: dw ? "Deep Work abierto" : "Deep Work no disponible" }),
-    Object.assign(document.createElement("span"), { className: t3.ready ? "" : "off", textContent: t3Text }));
+  $("link-deep-work").textContent = dw ? "Deep Work abierto" : "Deep Work no disponible";
+  $("link-deep-work").dataset.state = dw ? "on" : "off";
+  $("link-t3").textContent = t3.ready ? "T3 conectado" : !t3.cli ? "Falta el comando t3" : "T3 no responde";
+  $("link-t3").dataset.state = t3.ready ? "on" : "off";
 }
 
 function renderFocus() {
   const blocked = $("blocked"), form = $("start-form"), active = $("active");
   if (!state.deepWork.available) {
     blocked.hidden = false;
-    blocked.replaceChildren(Object.assign(document.createElement("p"), { textContent: state.deepWork.message }),
-      Object.assign(document.createElement("p"), { className: "muted", textContent: "El panel se actualiza solo cuando Deep Work vuelva a responder." }));
+    $("blocked-message").textContent = state.deepWork.message;
     form.hidden = active.hidden = true;
     return;
   }
@@ -145,8 +143,9 @@ function closingItem(row) {
   view.slot("summary").textContent = summary || "";
   view.slot("summary").hidden = !summary;
   const open = view.action("open-thread"), close = view.action("close"), skip = view.action("skip");
-  open.hidden = !(status === "launched" && row.close.environmentId);
-  if (!open.hidden) open.href = "t3-thread://v2/" + encodeURIComponent(row.close.environmentId) + "/" + encodeURIComponent(row.close.threadId);
+  // T3's own thread link (from its CLI): opens the thread in the desktop app.
+  open.hidden = !(status === "launched" && row.close.link);
+  if (!open.hidden) open.href = row.close.link;
   close.hidden = !["pending", "failed", "short", "skipped"].includes(status);
   close.textContent = status === "failed" ? "Reintentar en T3" : row.close.extended ? "Actualizar en T3" : "Cerrar en T3";
   close.addEventListener("click", (event) => act(event.currentTarget, () => api("/api/sessions/" + encodeURIComponent(row.id) + "/close", {}),

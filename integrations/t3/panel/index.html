@@ -15,14 +15,17 @@
       <button type="button" data-view="week" aria-pressed="false">Semana</button>
       <button type="button" data-view="settings" aria-pressed="false">Ajustes</button>
     </nav>
-    <p class="links" id="links" aria-live="polite"></p>
+    <p class="links" id="links" aria-live="polite"><span id="link-deep-work" data-state="off"></span><span id="link-t3" data-state="off"></span></p>
   </header>
 
   <p class="notice" id="notice" role="status" hidden></p>
 
   <main>
     <section id="view-focus">
-      <div class="blocked" id="blocked" hidden></div>
+      <div class="blocked" id="blocked" hidden>
+        <p id="blocked-message"></p>
+        <p class="muted">El panel se actualiza solo cuando Deep Work vuelva a responder.</p>
+      </div>
 
       <form id="start-form" class="card" hidden>
         <label class="field">

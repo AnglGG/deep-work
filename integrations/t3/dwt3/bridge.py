@@ -23,7 +23,7 @@ PENDING_DAYS = 7
 
 
 # What a closing keeps of its T3 thread across retries, skips and reopenings.
-THREAD_FIELDS = ("threadId", "threadTitle", "stage", "environmentId", "createdSince", "turnCommand", "turnFor", "turnSentAt",
+THREAD_FIELDS = ("threadId", "threadTitle", "link", "stage", "environmentId", "createdSince", "turnCommand", "turnFor", "turnSentAt",
                  "extended", "noticeFor")
 
 
@@ -333,11 +333,13 @@ class Bridge:
             client = self.client()
             path, sent = settings["closeProjectPath"], False
             if not close["threadId"] and close["stage"] == "creating":  # An interrupted start may have created it.
-                close["threadId"] = client.find_thread(path, close["threadTitle"], close["createdSince"])
+                found = client.find_thread(path, close["threadTitle"], close["createdSince"]) or {}
+                close.update(threadId=found.get("threadId"), link=found.get("link") or close["link"])
             if not close["threadId"]:
                 close["stage"] = "creating"
                 self.store.set_close(session_id, "launching", **close)
-                close["threadId"] = client.start_thread(path, close["threadTitle"], prompt, settings["model"])
+                started = client.start_thread(path, close["threadTitle"], prompt, settings["model"])
+                close.update(threadId=started["threadId"], link=started.get("link"))
                 sent = True
             close["stage"] = "created"
             self.store.set_close(session_id, "launching", **close)
@@ -347,8 +349,9 @@ class Bridge:
             self.store.set_close(session_id, "failed", error=str(error), unavailable=error.unavailable or None,
                                  failedAt=t3api._iso(self.clock()), **close)
             raise BridgeError("t3_unavailable" if error.unavailable else "t3_failed", str(error), 502)
-        close.update(stage="started", launchedAt=t3api._iso(self.clock()),
-                     environmentId=(t3api.descriptor() or {}).get("environmentId") or close.get("environmentId"))
+        environment = (t3api.descriptor() or {}).get("environmentId") or close.get("environmentId")
+        close.update(stage="started", launchedAt=t3api._iso(self.clock()), environmentId=environment,
+                     link=close["link"] or (t3api.thread_link(environment, close["threadId"]) if environment else None))
         return self.store.set_close(session_id, "launched", **close)
 
     def auto_close(self, session_id, watch=0):

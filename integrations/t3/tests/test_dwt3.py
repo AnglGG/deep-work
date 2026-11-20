@@ -112,15 +112,16 @@ class FakeClient:
                                   "command": prompt.rsplit("Ref. del cierre: ", 1)[-1]})
 
     def find_thread(self, path, title, since):
-        return next((key for key, item in FakeClient.threads.items()
-                     if item["title"] == title and item["createdAt"] >= report.parse(since)), None)
+        found = next((key for key, item in FakeClient.threads.items()
+                      if item["title"] == title and item["createdAt"] >= report.parse(since)), None)
+        return {"threadId": found, "link": "https://app.t3.codes/threads/env/" + found} if found else None
 
     def start_thread(self, path, title, prompt, model=None):
         thread_id = "th-%d" % (len(FakeClient.threads) + 1)
         FakeClient.threads[thread_id] = {"title": title, "createdAt": NOW, "messages": []}
         FakeClient.created.append({"thread": thread_id, "path": path, "title": title, "model": model})
         self._turn(thread_id, prompt, path)  # A failure here leaves the thread created without its turn.
-        return thread_id
+        return {"threadId": thread_id, "link": "https://app.t3.codes/threads/env/" + thread_id}
 
     def send(self, thread_id, prompt):
         self._turn(thread_id, prompt, None)
@@ -229,14 +230,15 @@ class T3Cli(unittest.TestCase):
     def test_start_find_send_and_check_a_thread(self):
         listed = [{"threadId": "old", "title": "Cierre", "createdAt": "2026-11-20T17:59:59.900Z"},
                   {"threadId": "new", "title": "Cierre", "createdAt": "2026-11-20T18:00:00.250Z"}]
-        client, calls = self.client([{"threadId": "th-1", "runId": "r"}, listed, None,
+        client, calls = self.client([{"threadId": "th-1", "runId": "r", "link": "https://app.t3.codes/threads/e/th-1"}, listed, None,
                                      {"thread": {}, "messages": [{"role": "user", "text": "hola\nRef. del cierre: c1"}]}])
         model = {"instanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "high"}}
-        self.assertEqual(client.start_thread("/p", "Cierre", "hola", model), "th-1")
+        self.assertEqual(client.start_thread("/p", "Cierre", "hola", model), {"threadId": "th-1", "link": "https://app.t3.codes/threads/e/th-1"})
         self.assertEqual(calls[0], (["/x/t3", "thread", "start", "/p", "-", "--title", "Cierre", "--provider", "claudeAgent",
                                      "--model", "claude-opus-5-5", "--option", "effort=high", "--json"], "hola"))
         # Times compare as times (T3 writes milliseconds): only the thread created since the first attempt.
-        self.assertEqual(client.find_thread("/p", "Cierre", "2026-11-20T18:00:00Z"), "new")
+        self.assertEqual(client.find_thread("/p", "Cierre", "2026-11-20T18:00:00Z")["threadId"], "new")
+        self.assertEqual(t3api.thread_link("env 1", "th/2"), "https://app.t3.codes/threads/env%201/th%2F2")
         client.send("th-1", "otra")
         self.assertEqual(calls[2], (["/x/t3", "thread", "send", "th-1", "-", "--json"], "otra"))
         self.assertTrue(client.has_message("th-1", "c1"))
@@ -693,6 +695,23 @@ class Report(Base):
         split = [{item["project"]: item["minutes"] for item in report.week(self.app, self.store, day)["byProject"]}
                  for day in (date(2026, 11, 22), date(2026, 11, 23))]
         self.assertEqual(split, [{"A": 10}, {"B": 11}])
+
+    def test_approving_a_split_never_moves_minutes_between_days(self):
+        # 23:30 to 00:30 local: 30 minutes on each day, closed as A=31 and B=29.
+        start = datetime.combine(date(2026, 11, 22), datetime.min.time().replace(hour=23, minute=30)).astimezone()
+        record = self.app.finished("MID", 60, start + timedelta(minutes=60))
+        record["segments"] = [{"start": iso(start), "end": iso(start + timedelta(minutes=60))}]
+        cells = report.allocation(record, [{"until": record["endedAt"], "projects": [{"project": "A", "minutes": 31},
+                                                                                    {"project": "B", "minutes": 29}]}])
+        days, projects = {}, {}
+        for (day, project), minutes in cells.items():
+            days[day] = days.get(day, 0) + minutes
+            projects[project] = projects.get(project, 0) + minutes
+        self.assertEqual((sorted(days.values()), projects), ([30, 30], {"A": 31, "B": 29}))
+        for rows, columns in (({1: 7, 2: 0, 3: 5}, {"x": 4, "y": 4, "z": 4}), ({1: 1, 2: 1, 3: 1}, {"x": 2, "y": 1})):
+            filled = report._fill(rows, columns)
+            self.assertEqual({row: sum(v for (r, _), v in filled.items() if r == row) for row in rows}, rows)
+            self.assertEqual({c: sum(v for (_, k), v in filled.items() if k == c) for c in columns}, columns)
 
     def test_week_lists_every_session_of_a_busy_fortnight(self):
         class Busy:

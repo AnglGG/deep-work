@@ -10,8 +10,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import urllib.error
+import urllib.parse
 import urllib.request
 
+HOSTED_APP = "https://app.t3.codes"
 DEFAULT_URL = os.environ.get("T3CODE_URL", "http://127.0.0.1:%s" % os.environ.get("T3CODE_PORT", "3773"))
 TIMEOUT = 90
 
@@ -56,6 +58,12 @@ def descriptor(base_url=DEFAULT_URL):
         return None
 
 
+def thread_link(environment_id, thread_id):
+    """T3's own thread link (what its CLI prints): it opens the thread in the desktop app."""
+    quote = lambda value: urllib.parse.quote(str(value), safe="")
+    return "%s/threads/%s/%s" % (HOSTED_APP, quote(environment_id), quote(thread_id))
+
+
 class Client:
     def __init__(self, cli=None, run=subprocess.run):
         self.cli = cli or cli_path()
@@ -81,17 +89,19 @@ class Client:
             raise T3Error("T3 devolvió una respuesta inesperada") from None
 
     def find_thread(self, project_path, title, since):
-        """A thread with this exact title created at or after ``since``: one an interrupted start left behind."""
+        """A thread with this exact title created at or after ``since`` (one an interrupted start left behind):
+        ``{"threadId", "link"}`` or None."""
         threads = self._call("thread", "list", "--project", project_path) or []
         floor = _parse(since)
         for thread in threads:
             created = _parse(thread.get("createdAt"))
             if thread.get("title") == title and created and floor and created >= floor:
-                return thread.get("threadId")
+                return {"threadId": thread.get("threadId"), "link": thread.get("link")}
         return None
 
     def start_thread(self, project_path, title, prompt, model=None):
-        """Start a thread in the project at ``project_path`` with ``prompt`` as its first message; its id."""
+        """Start a thread in the project at ``project_path`` with ``prompt`` as its first message:
+        ``{"threadId", "link"}``."""
         args = ["thread", "start", project_path, "-", "--title", title]
         if model and model.get("instanceId") and model.get("model"):
             args += ["--provider", model["instanceId"], "--model", model["model"]]
@@ -100,7 +110,7 @@ class Client:
         launched = self._call(*args, stdin=prompt) or {}
         if not launched.get("threadId"):
             raise T3Error("T3 no devolvió el hilo creado")
-        return launched["threadId"]
+        return {"threadId": launched["threadId"], "link": launched.get("link")}
 
     def send(self, thread_id, prompt):
         """Queue ``prompt`` as the thread's next turn (a busy thread gets it when it finishes)."""
