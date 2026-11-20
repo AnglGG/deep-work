@@ -543,6 +543,20 @@ class BridgeRules(Base):
                 self.bridge.complete("S1", missing, check=True)
             self.assertEqual(caught.exception.code, "stale_close")
 
+    def test_a_stretch_moved_after_closing_reopens_it(self):
+        record = self.app.finished("S1", 60, NOW)
+        self.bridge.launch_close("S1")
+        thread = self.store.session("S1")["close"]["threadId"]
+        self.complete("S1", {"summary": "Informe.", "projects": [{"project": "U", "minutes": 60}], "sessionEndedAt": record["endedAt"]})
+        row = lambda: next(item for item in self.bridge.closings() if item["id"] == "S1")
+        self.assertEqual(row()["close"]["status"], "done")
+        record["segments"] = [{"start": iso(NOW - timedelta(minutes=90)), "end": iso(NOW - timedelta(minutes=60))},
+                              {"start": iso(NOW - timedelta(minutes=30)), "end": iso(NOW)}]
+        self.bridge._recent = (0.0, None)
+        self.assertEqual((row()["close"]["status"], row()["close"].get("extended")), ("pending", True))
+        self.bridge.launch_close("S1")
+        self.assertEqual(self.store.session("S1")["close"]["threadId"], thread)  # Updated in the same thread.
+
     def test_pending_notion_changes_stay_visible(self):
         self.app.finished("S1", 60, NOW)
         self.store.set_close("S1", "launched", threadId="th", environmentId="env")
@@ -693,6 +707,10 @@ class Report(Base):
         before, after = (report.week(self.app, self.store, day) for day in (date(2026, 11, 22), date(2026, 11, 23)))
         self.assertEqual(before["sessionVerdicts"], {"cumplido": 1})
         self.assertEqual((after["sessionVerdicts"], after["closes"]["pending"]), ({}, 1))
+        # Opening the extension's closing (or its failure) doesn't bring the earlier verdict back.
+        for status in ("launching", "launched", "failed"):
+            self.store.set_close("V", status, sessionEndedAt=record["endedAt"], threadId="th")
+            self.assertEqual(report.week(self.app, self.store, date(2026, 11, 23))["sessionVerdicts"], {})
 
     def test_reapproving_a_resumed_closing_keeps_the_earlier_week(self):
         sunday = datetime(2026, 11, 22, 18, 0).astimezone()

@@ -163,7 +163,7 @@ function projectName() {
 
 function renderClosings() {
   const rows = state.closings || [];
-  const main = rows.filter((row) => ["pending", "failed", "launching", "launched"].includes(row.close.status) || (row.close.status === "done" && isToday(row.endedAt)));
+  const main = rows.filter((row) => ["pending", "failed", "launching", "launched"].includes(row.close.status) || (row.close.status === "done" && (isToday(row.endedAt) || row.close.notionPending)));
   const others = rows.filter((row) => !main.includes(row));
   $("closings").replaceChildren(...main.map(closingItem));
   $("closings-empty").hidden = main.length > 0;

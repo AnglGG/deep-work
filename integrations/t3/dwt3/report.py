@@ -80,11 +80,15 @@ def segments_key(segments):
 
 
 def outdated(session, entry):
-    """The session was resumed after its closing opened: that closing covers an earlier end, so it needs updating."""
+    """The session changed after its closing: resumed (an earlier end) or its stretches moved, so it needs updating."""
     close = entry.get("close") or {}
     ended = close.get("sessionEndedAt")
-    return (close.get("status") in ("launched", "done") and bool(ended) and bool(session.get("endedAt"))
-            and parse(session["endedAt"]) != parse(ended))
+    if (close.get("status") in ("launched", "done") and bool(ended) and bool(session.get("endedAt"))
+            and parse(session["endedAt"]) != parse(ended)):
+        return True
+    # Or a stretch moved in Deep Work's calendar after the closing was approved (same end, other hours).
+    return (close.get("status") == "done" and bool(close.get("segmentsKey")) and bool(session.get("segments"))
+            and segments_key(session["segments"]) != close["segmentsKey"])
 
 
 def fallback(session, entry, known):
@@ -401,8 +405,9 @@ def week(deep_work, store, day=None, logs=LOG_FOLDER):
             project["sessions"] += 1
         result = entry.get("result") or {}
         verdict = result.get("plan")
-        approved_end = (entry.get("close") or {}).get("sessionEndedAt")
-        if verdict and outdated(session, entry) and approved_end and parse(approved_end) <= start:
+        approved_end = result.get("sessionEndedAt")  # The end the approved result covers (not a closing still open).
+        if (verdict and approved_end and parse(approved_end) < parse(session["endedAt"])
+                and parse(approved_end) <= start):
             verdict = None  # Only focus added after the approved closing falls in this week: its verdict isn't this week's.
         rows.append({"id": session["id"], "objective": session["objective"], "kind": session["kind"],
                      "startedAt": session["startedAt"], "endedAt": session["endedAt"], "minutes": in_week,
