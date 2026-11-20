@@ -95,27 +95,38 @@ class FakeDeepWork:
 
 
 class FakeClient:
-    opened = []
-    created = []
-    fail = None
-    fail_turn = None
+    """T3 through its CLI: threads with their messages (a turn's reference travels in its prompt)."""
+    threads, created, opened, fail, fail_turn = {}, [], [], None, None
 
-    def __init__(self, credential):
+    def __init__(self):
         if FakeClient.fail:
             raise FakeClient.fail
 
-    def project_for_path(self, path):
-        return {"id": "project-personal"}
-
-    def create_thread(self, thread_id, project_id, title, model, runtime_mode, command_id=None):
-        FakeClient.created.append({"thread": thread_id, "project": project_id, "title": title, "command": command_id})
-
-    def start_turn(self, thread_id, prompt, model, runtime_mode, command_id=None, message_id=None):
+    @staticmethod
+    def _turn(thread_id, prompt, path):
         if FakeClient.fail_turn:
             error, FakeClient.fail_turn = FakeClient.fail_turn, None
             raise error
-        FakeClient.opened.append({"thread": thread_id, "project": FakeClient.created[-1]["project"], "prompt": prompt,
-                                  "command": command_id, "message": message_id})
+        FakeClient.threads[thread_id]["messages"].append(prompt)
+        FakeClient.opened.append({"thread": thread_id, "path": path, "prompt": prompt,
+                                  "command": prompt.rsplit("Ref. del cierre: ", 1)[-1]})
+
+    def find_thread(self, path, title, since):
+        return next((key for key, item in FakeClient.threads.items()
+                     if item["title"] == title and item["createdAt"] >= report.parse(since)), None)
+
+    def start_thread(self, path, title, prompt, model=None):
+        thread_id = "th-%d" % (len(FakeClient.threads) + 1)
+        FakeClient.threads[thread_id] = {"title": title, "createdAt": NOW, "messages": []}
+        FakeClient.created.append({"thread": thread_id, "path": path, "title": title, "model": model})
+        self._turn(thread_id, prompt, path)  # A failure here leaves the thread created without its turn.
+        return thread_id
+
+    def send(self, thread_id, prompt):
+        self._turn(thread_id, prompt, None)
+
+    def has_message(self, thread_id, marker):
+        return any(marker in item for item in FakeClient.threads.get(thread_id, {}).get("messages", []))
 
 
 class Base(unittest.TestCase):
@@ -124,7 +135,7 @@ class Base(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.store = store.Store(Path(self.folder.name) / "home")
         self.app = FakeDeepWork()
-        FakeClient.opened, FakeClient.created, FakeClient.fail, FakeClient.fail_turn = [], [], None, None
+        FakeClient.threads, FakeClient.opened, FakeClient.created, FakeClient.fail, FakeClient.fail_turn = {}, [], [], None, None
         self.receipts = Path(self.folder.name) / "t3.sqlite"
         db = sqlite3.connect(self.receipts)
         db.executescript("CREATE TABLE orchestration_v2_command_receipts (command_id, status);"
@@ -132,6 +143,9 @@ class Base(unittest.TestCase):
         db.close()
         self.now = NOW
         self.notified = []
+        patcher = mock.patch.object(t3api, "descriptor", return_value={"environmentId": "env"})  # Never the real T3.
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.bridge = Bridge(self.app, self.store, "/opt/deep-work-t3", FakeClient, clock=lambda: self.now,
                              database=self.receipts, notify=lambda *message: self.notified.append(message))
 
@@ -189,8 +203,7 @@ class StoreRules(Base):
     def test_close_claim_is_exclusive_and_files_are_private(self):
         self.assertIsNotNone(self.store.set_close("S1", "launched", expect=(None, "pending")))
         self.assertIsNone(self.store.set_close("S1", "launched", expect=(None, "pending")))
-        self.store.save_credential({"accessToken": "t", "url": "http://x"})
-        self.assertEqual(stat.S_IMODE(self.store.auth_path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(self.store.path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.store.home.stat().st_mode), 0o700)
         self.assertEqual(self.store.settings()["minCloseMinutes"], 10)
 
@@ -201,66 +214,47 @@ class StoreRules(Base):
         self.assertTrue(self.store.path.with_suffix(".damaged.json").exists())
 
 
-class FakeT3(BaseHTTPRequestHandler):
-    log = []
+class T3Cli(unittest.TestCase):
+    """The client drives T3's `t3` command: arguments, the prompt on stdin, and its JSON answers."""
 
-    def log_message(self, *args):
-        pass
+    def client(self, answers, code=0):
+        calls = []
 
-    def _reply(self, status, body):
-        data = json.dumps(body).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+        def run(args, input=None, **options):
+            calls.append((args, input))
+            out = answers.pop(0) if answers else None
+            return mock.Mock(returncode=code, stdout=json.dumps(out), stderr="Error: project not found")
+        return t3api.Client(cli="/x/t3", run=run), calls
 
-    def do_GET(self):
-        if self.headers.get("authorization") != "Bearer access":
-            return self._reply(401, {"error": "nope"})
-        self._reply(200, {"projects": [{"id": "p1", "workspaceRoot": "/Users/a/personal/"}]})
+    def test_start_find_send_and_check_a_thread(self):
+        listed = [{"threadId": "old", "title": "Cierre", "createdAt": "2026-11-20T17:59:59.900Z"},
+                  {"threadId": "new", "title": "Cierre", "createdAt": "2026-11-20T18:00:00.250Z"}]
+        client, calls = self.client([{"threadId": "th-1", "runId": "r"}, listed, None,
+                                     {"thread": {}, "messages": [{"role": "user", "text": "hola\nRef. del cierre: c1"}]}])
+        model = {"instanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "high"}}
+        self.assertEqual(client.start_thread("/p", "Cierre", "hola", model), "th-1")
+        self.assertEqual(calls[0], (["/x/t3", "thread", "start", "/p", "-", "--title", "Cierre", "--provider", "claudeAgent",
+                                     "--model", "claude-opus-5-5", "--option", "effort=high", "--json"], "hola"))
+        # Times compare as times (T3 writes milliseconds): only the thread created since the first attempt.
+        self.assertEqual(client.find_thread("/p", "Cierre", "2026-11-20T18:00:00Z"), "new")
+        client.send("th-1", "otra")
+        self.assertEqual(calls[2], (["/x/t3", "thread", "send", "th-1", "-", "--json"], "otra"))
+        self.assertTrue(client.has_message("th-1", "c1"))
 
-    def do_POST(self):
-        body = self.rfile.read(int(self.headers["Content-Length"]))
-        FakeT3.log.append((self.path, body.decode()))
-        if self.path == "/oauth/token":
-            ok = b"subject_token=good" in body
-            return self._reply(200 if ok else 401, {"access_token": "access", "token_type": "Bearer", "expires_in": 3600} if ok else {})
-        self._reply(200, {"sequence": 1})
-
-
-class T3Api(unittest.TestCase):
-    def setUp(self):
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeT3)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.addCleanup(self.server.server_close)
-        self.addCleanup(self.server.shutdown)
-        self.base = "http://127.0.0.1:%d" % self.server.server_port
-        FakeT3.log = []
-
-    def test_pairing_link_parsing(self):
-        self.assertEqual(t3api.parse_pairing("http://h:1/pair#token=abc"), ("abc", "http://h:1"))
-        self.assertEqual(t3api.parse_pairing(" abc "), ("abc", None))
-        with self.assertRaises(t3api.T3Error):
-            t3api.parse_pairing("http://h/pair")
-
-    def test_pair_then_open_thread_in_project(self):
-        credential = t3api.pair(self.base + "/pair#token=good")
-        self.assertEqual(credential["accessToken"], "access")
-        self.assertFalse(t3api.expired(credential))
-        client = t3api.Client(credential)
-        project = client.project_for_path("/Users/a/personal")
-        client.create_thread("th-1", project["id"], "Cierre", {"instanceId": "claudeAgent", "model": "m"})
-        client.start_turn("th-1", "hola", {"instanceId": "claudeAgent", "model": "m"})
-        kinds = [json.loads(body)["type"] for path, body in FakeT3.log if path == "/api/orchestration/dispatch"]
-        self.assertEqual(kinds, ["thread.create", "thread.turn.start"])
-        self.assertIn("th-1", FakeT3.log[-1][1])
-        with self.assertRaises(t3api.T3Error) as caught:
-            t3api.pair(self.base + "/pair#token=bad")
-        self.assertTrue(caught.exception.repair)
-        with self.assertRaises(t3api.T3Error) as caught:
-            t3api.Client(dict(credential, expiresAt="2000-01-01T00:00:00Z"))
-        self.assertTrue(caught.exception.repair)
+    def test_failures_say_whether_t3_is_closed(self):
+        client, _ = self.client([], code=1)
+        with mock.patch.object(t3api, "descriptor", return_value=None):
+            with self.assertRaises(t3api.T3Error) as caught:
+                client.send("th", "x")
+        self.assertTrue(caught.exception.unavailable)
+        with mock.patch.object(t3api, "descriptor", return_value={"environmentId": "e"}):
+            with self.assertRaises(t3api.T3Error) as caught:
+                client.send("th", "x")
+        self.assertFalse(caught.exception.unavailable)
+        self.assertIn("project not found", str(caught.exception))
+        with mock.patch.object(t3api, "cli_path", return_value=None), self.assertRaises(t3api.T3Error) as caught:
+            t3api.Client()
+        self.assertTrue(caught.exception.unavailable)
 
 
 class BridgeRules(Base):
@@ -282,12 +276,12 @@ class BridgeRules(Base):
         self.assertEqual(caught.exception.code, "outdated_app")
 
     def test_finishing_opens_one_closing_thread(self):
-        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
         self.app.start(60, "Informe")
         self.bridge.control("finish")
         self.assertEqual(len(FakeClient.opened), 1)
         opened = FakeClient.opened[0]
-        self.assertEqual(opened["project"], "project-personal")
+        self.assertEqual(opened["path"], self.store.settings()["closeProjectPath"])
+        self.assertTrue(FakeClient.created[0]["title"].startswith("Cierre de foco · Informe · "))
         self.assertIn("deep-work-foco", opened["prompt"])
         self.assertIn("/opt/deep-work-t3 close-info S-NEW", opened["prompt"])
         self.assertIn("visto bueno", opened["prompt"])
@@ -301,26 +295,25 @@ class BridgeRules(Base):
         self.assertEqual(caught.exception.code, "already_closed")
         self.assertEqual((len(FakeClient.opened), len(FakeClient.created)), (1, 1))
 
-    def test_retry_after_turn_failure_reuses_the_thread(self):
-        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
+    def test_retry_after_a_failed_start_reuses_the_thread(self):
         self.app.finished("S1", 60, NOW)
-        FakeClient.fail_turn = t3api.T3Error("T3 respondió 500")
+        # T3 created the thread but the command failed before the first turn went through.
+        FakeClient.fail_turn = t3api.T3Error("T3: tiempo agotado")
         with self.assertRaises(BridgeError):
             self.bridge.launch_close("S1")
         close = self.store.session("S1")["close"]
-        self.assertEqual((close["status"], close["stage"]), ("failed", "created"))
+        self.assertEqual((close["status"], close.get("threadId"), close["stage"]), ("failed", None, "creating"))
         self.bridge.launch_close("S1")
-        self.assertEqual(len(FakeClient.created), 1)
-        self.assertEqual(FakeClient.opened[0]["thread"], close["threadId"])
+        self.assertEqual(len(FakeClient.created), 1)  # Found by its title, not started again.
+        self.assertEqual([item["thread"] for item in FakeClient.opened], ["th-1"])
+        self.assertEqual(self.store.session("S1")["close"]["threadId"], "th-1")
 
     def test_interrupted_launch_is_retryable_and_never_repeats_a_turn(self):
-        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
         self.app.finished("S1", 60, NOW)
-        # The process died after T3 accepted the turn but before the bridge saved «launched».
-        self.store.set_close("S1", "launching", threadId="th", stage="created", createCommand="c1", turnCommand="c2",
-                             turnMessage="m2", startedAt=iso(NOW), sessionEndedAt=self.app.records["S1"]["endedAt"])
-        FakeClient.created.append({"project": "project-personal"})
-        self.accept("c2")
+        # The process died after T3 got the turn but before the bridge saved «launched».
+        FakeClient.threads["th"] = {"title": "Cierre", "createdAt": NOW, "messages": ["…\nRef. del cierre: c2"]}
+        self.store.set_close("S1", "launching", threadId="th", stage="created", turnCommand="c2", startedAt=iso(NOW),
+                             sessionEndedAt=self.app.records["S1"]["endedAt"])
         self.assertEqual(self.bridge.closings()[0]["close"]["status"], "launching")
         with self.assertRaises(BridgeError):
             self.bridge.launch_close("S1")
@@ -328,15 +321,13 @@ class BridgeRules(Base):
         row = self.bridge.closings()[0]
         self.assertEqual((row["close"]["status"], row["close"]["error"]), ("failed", "se interrumpió al abrir el hilo"))
         self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
-        self.assertEqual((len(FakeClient.created), FakeClient.opened), (1, []))  # Neither a new thread nor a second turn.
-        # Not accepted: the retry sends the same command ids, so T3 can't run it twice either.
-        self.store.set_close("S1", "launching", threadId="th", stage="created", createCommand="c1", turnCommand="c3",
-                             turnMessage="m3", startedAt=iso(NOW))
+        self.assertEqual((FakeClient.created, FakeClient.opened), ([], []))  # Neither a new thread nor a second turn.
+        # Not delivered: the retry sends it, with the same reference.
+        self.store.set_close("S1", "launching", threadId="th", stage="created", turnCommand="c3", startedAt=iso(NOW))
         self.bridge.launch_close("S1")
-        self.assertEqual((FakeClient.opened[0]["command"], FakeClient.opened[0]["message"]), ("c3", "m3"))
+        self.assertEqual([(item["thread"], item["command"]) for item in FakeClient.opened], [("th", "c3")])
 
     def test_resumed_session_reopens_its_closing_in_the_same_thread(self):
-        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
         self.app.finished("S1", 60, NOW - timedelta(minutes=15))
         self.bridge.launch_close("S1")
         first_end = self.app.records["S1"]["endedAt"]
@@ -374,22 +365,19 @@ class BridgeRules(Base):
         self.assertEqual(report.week(self.app, self.store, NOW.date())["attributionSources"], {"cierre": 1})
 
     def test_turn_is_tied_to_the_end_it_was_written_for(self):
-        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
         self.app.finished("S1", 60, NOW - timedelta(minutes=15))
         old_end = self.app.records["S1"]["endedAt"]
-        # T3 accepted a turn for the first end, the bridge died, and the session was resumed and finished again.
-        self.store.set_close("S1", "launching", threadId="th", stage="created", createCommand="c1", turnCommand="c2",
-                             turnMessage="m2", turnFor=old_end, startedAt=iso(NOW - timedelta(minutes=10)))
-        FakeClient.created.append({"project": "project-personal"})
-        self.accept("c2")
+        # T3 got a turn for the first end, the bridge died, and the session was resumed and finished again.
+        FakeClient.threads["th"] = {"title": "Cierre", "createdAt": NOW, "messages": ["…\nRef. del cierre: c2"]}
+        self.store.set_close("S1", "launching", threadId="th", stage="created", turnCommand="c2", turnFor=old_end,
+                             startedAt=iso(NOW - timedelta(minutes=10)))
         self.app.records["S1"].update(endedAt=iso(NOW), elapsedMs=70 * 60000)
         close = self.bridge.launch_close("S1")["close"]
-        self.assertEqual(len(FakeClient.opened), 1)  # A new turn for the new end, not the accepted old one.
+        self.assertEqual(len(FakeClient.opened), 1)  # A new turn for the new end, not the delivered old one.
         self.assertNotEqual(FakeClient.opened[0]["command"], "c2")
         self.assertEqual(close["turnFor"], iso(NOW))
 
     def test_failed_closing_run_offers_a_retry_in_the_same_thread(self):
-        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
         self.app.finished("S1", 60, NOW)
         thread = self.bridge.launch_close("S1")["close"]["threadId"]
         db = sqlite3.connect(self.receipts)
@@ -404,7 +392,8 @@ class BridgeRules(Base):
                                                        launchedAt=iso(NOW + timedelta(minutes=1))))
         row = self.bridge.closings()[0]
         self.assertEqual((row["close"]["status"], row["close"]["error"]), ("failed", "el agente del cierre se detuvo en T3"))
-        self.assertIsNone(self.bridge.auto_close("S1"))  # Never on its own: Ángel decides.
+        self.bridge.auto_close("S1")  # Never retried on its own: Ángel decides.
+        self.assertEqual(len(FakeClient.opened), 1)
         self.bridge.launch_close("S1")
         self.assertEqual((len(FakeClient.created), len(FakeClient.opened)), (1, 2))
         self.assertEqual(FakeClient.opened[1]["thread"], thread)
@@ -429,42 +418,18 @@ class BridgeRules(Base):
         rows = {row["id"]: row["close"]["status"] for row in self.bridge.closings()}
         self.assertEqual(rows["OLD"], "pending")
 
-    def test_unpaired_closing_is_failed_with_repair(self):
+    def test_closing_with_t3_closed_fails_and_says_how_to_fix_it(self):
         self.app.finished("S1", 60, NOW)
-        FakeClient.fail = t3api.T3Error("sin vincular", repair=True)
+        FakeClient.fail = t3api.T3Error("T3 Code no está abierto.", unavailable=True)
         self.assertEqual(self.bridge.tick()["status"], "failed")
         close = self.store.session("S1")["close"]
-        self.assertEqual((close["status"], close["repair"]), ("failed", True))
+        self.assertEqual((close["status"], close["unavailable"]), ("failed", True))
         # Ángel hears about it without the panel open, with the fix.
         self.assertEqual(len(self.notified), 1)
-        self.assertIn("vincular", self.notified[0][1])
+        self.assertIn("no estaba abierto", self.notified[0][1])
         FakeClient.fail = None
         self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
-
-    def test_revoked_credential_asks_to_pair_again(self):
-        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
-        self.app.finished("S1", 60, NOW)
-        FakeClient.fail = t3api.T3Error("T3 respondió 401", repair=True)
-        with mock.patch.object(t3api, "descriptor", return_value=None):
-            self.assertEqual(self.bridge.tick()["status"], "failed")
-            self.assertEqual((self.bridge.t3()["paired"], self.bridge.t3()["rejected"]), (False, True))
-            FakeClient.fail = None
-            self.assertEqual(self.bridge.launch_close("S1")["close"]["status"], "launched")
-            self.assertEqual((self.bridge.t3()["paired"], self.bridge.t3()["rejected"]), (True, False))
-
-    def test_late_rejection_keeps_a_new_pairing(self):
-        self.store.save_credential({"accessToken": "old", "url": "http://t3"})
-        self.app.finished("S1", 60, NOW)
-        store = self.store
-
-        class Repaired(FakeClient):
-            def __init__(self, credential):
-                store.save_credential({"accessToken": "new", "url": "http://t3"})  # Paired again meanwhile.
-                raise t3api.T3Error("T3 respondió 401", repair=True)
-
-        self.bridge.client = Repaired
-        self.assertEqual(self.bridge.tick()["status"], "failed")
-        self.assertNotIn("rejectedAt", self.store.credential())
+        self.assertNotIn("unavailable", self.store.session("S1")["close"])
 
     def test_failed_closing_is_notified_once(self):
         self.app.finished("S1", 60, NOW)
@@ -483,6 +448,27 @@ class BridgeRules(Base):
         self.assertEqual(entry["close"]["status"], "launched")
         self.assertEqual(len(self.notified), 1)
         self.assertIn("falló", self.notified[0][1])
+
+    def test_closing_opened_from_the_panel_is_watched_too(self):
+        self.app.finished("S1", 60, NOW)
+        self.bridge.launch_close("S1")  # The panel (or a finish from T3) got there before Deep Work's trigger.
+        self.bridge.sleep = lambda seconds: None
+        with mock.patch.object(activity, "latest_run", return_value="failed"):
+            self.assertEqual(self.bridge.auto_close("S1", watch=60)["close"]["status"], "launched")
+            self.assertEqual(len(self.notified), 1)
+
+        def superseded(*args):  # Resumed and reopened meanwhile: that turn is no longer current, so not reported.
+            close = self.store.session("S1")["close"]
+            self.store.set_close("S1", "launched", **dict({k: v for k, v in close.items() if k != "status"},
+                                                           turnCommand="newer"))
+            return None
+        self.notified.clear()
+        self.store.update(lambda state: state["sessions"]["S1"]["close"].pop("noticeFor"))
+        runs = iter([lambda *args: None, superseded, lambda *args: "failed"])  # The claim's own check first.
+        with mock.patch.object(activity, "latest_run", side_effect=lambda *args: next(runs)(*args)):
+            self.bridge.auto_close("S1", watch=60)
+        self.assertEqual(self.notified, [])
+        self.assertEqual(len(FakeClient.opened), 1)
 
     def test_complete_saves_note_and_result(self):
         self.app.finished("S1", 60, NOW, note="Me costó arrancar")
@@ -672,7 +658,6 @@ class Report(Base):
         self.assertEqual(totals, {"A": 35, "B": 35})
 
     def test_long_session_ended_today_is_listed_and_checked_against_its_minutes(self):
-        self.store.save_credential({"accessToken": "a", "url": "http://t3"})
         record = self.app.finished("L", 60, NOW)
         record["startedAt"] = iso(NOW - timedelta(days=8))
         self.assertIn("L", [row["id"] for row in self.bridge.closings()])

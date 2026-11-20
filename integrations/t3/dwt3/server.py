@@ -142,8 +142,6 @@ def make_handler(bridge, token, port):
                 ("api", "focus", "resume"): lambda: bridge.control("resume", body.get("session")),
                 ("api", "focus", "finish"): lambda: bridge.control("finish", body.get("session")),
                 ("api", "settings"): lambda: {"settings": bridge.settings(body)},
-                ("api", "pair"): lambda: {"t3": bridge.pair(body.get("link", ""))},
-                ("api", "unpair"): lambda: {"t3": bridge.unpair()},
             }
             if tuple(parts) in routes:
                 return self._run(routes[tuple(parts)])

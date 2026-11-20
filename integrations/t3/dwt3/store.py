@@ -1,4 +1,4 @@
-"""The bridge's own state: per-session closing status and results, settings and the T3 credential.
+"""The bridge's own state: per-session closing status and results, and settings.
 
 Deep Work stays the owner of sessions; this file only remembers what the bridge and the closing skill did with them.
 Everything lives in a private folder (0700, files 0600) and is written atomically under a lock.
@@ -19,7 +19,6 @@ DEFAULT_SETTINGS = {
     "minCloseMinutes": 10,
     "closeProjectPath": str(Path.home() / "Developer/t3-workspaces/personal"),
     "model": {"instanceId": "claudeAgent", "model": "claude-opus-5-5"},
-    "runtimeMode": "full-access",
 }
 
 
@@ -48,7 +47,6 @@ class Store:
     def __init__(self, home=DEFAULT_HOME):
         self.home = Path(home)
         self.path = self.home / "state.json"
-        self.auth_path = self.home / "auth.json"
 
     @contextlib.contextmanager
     def _locked(self):
@@ -153,33 +151,6 @@ class Store:
         os.chmod(name, 0o600)
         os.replace(name, target)
 
-    # Credential for T3's HTTP API (pairing). Stored apart, 0600, never logged.
-    def credential(self):
-        try:
-            with open(self.auth_path, encoding="utf-8") as stream:
-                value = json.load(stream)
-            return value if isinstance(value, dict) and value.get("accessToken") else None
-        except FileNotFoundError:
-            return None
-
-    def save_credential(self, credential):
-        with self._locked():
-            _private_dir(self.home)
-            _write_json(self.auth_path, credential)
-
-    def mark_credential(self, token, rejected_at):
-        """Set (or clear, with None) ``rejectedAt`` on the stored credential only if it is still ``token``'s."""
-        with self._locked():
-            credential = self.credential()
-            if not credential or credential.get("accessToken") != token or credential.get("rejectedAt") == rejected_at:
-                return False
-            if rejected_at:
-                credential["rejectedAt"] = rejected_at
-            else:
-                credential.pop("rejectedAt", None)
-            _write_json(self.auth_path, credential)
-            return True
-
     def claim_notice(self, session_id, key):
         """True the first time ``key`` (one failed attempt) is claimed for this session's closing: notify once."""
         def change(state):
@@ -195,6 +166,3 @@ class Store:
         return {entry["close"]["threadId"] for entry in self.read()["sessions"].values()
                 if isinstance(entry.get("close"), dict) and entry["close"].get("threadId")}
 
-    def clear_credential(self):
-        with self._locked(), contextlib.suppress(FileNotFoundError):
-            self.auth_path.unlink()

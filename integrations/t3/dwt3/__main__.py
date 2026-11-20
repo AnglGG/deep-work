@@ -73,9 +73,6 @@ def main(argv=None):
     week = commands.add_parser("week", help="Informe semanal (lunes a domingo)")
     week.add_argument("--date", type=date.fromisoformat)
     week.add_argument("--markdown", action="store_true")
-    pair = commands.add_parser("pair", help="Vincular con T3 (enlace de Ajustes → Acceso remoto)")
-    pair.add_argument("link", nargs="?", help="Enlace de vinculación; si falta, se lee de DEEP_WORK_T3_PAIRING o la entrada")
-    commands.add_parser("unpair")
     settings = commands.add_parser("settings", help="Ver o cambiar ajustes")
     settings.add_argument("--auto-close", choices=("on", "off"))
     settings.add_argument("--min-minutes", type=int)
@@ -144,11 +141,6 @@ def run(bridge, args):
             sys.stdout.write(report.markdown(value) + "\n")
             return None
         return {"week": value}
-    if command == "pair":
-        link = args.link or os.environ.get("DEEP_WORK_T3_PAIRING") or sys.stdin.readline()
-        return {"t3": bridge.pair(link)}
-    if command == "unpair":
-        return {"t3": bridge.unpair()}
     if command == "settings":
         values = {}
         if args.auto_close:

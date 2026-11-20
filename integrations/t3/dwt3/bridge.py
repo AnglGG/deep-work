@@ -23,8 +23,8 @@ PENDING_DAYS = 7
 
 
 # What a closing keeps of its T3 thread across retries, skips and reopenings.
-THREAD_FIELDS = ("threadId", "threadTitle", "stage", "environmentId", "createCommand", "turnCommand", "turnMessage",
-                 "turnFor", "turnSentAt", "extended", "noticeFor")
+THREAD_FIELDS = ("threadId", "threadTitle", "stage", "environmentId", "createdSince", "turnCommand", "turnFor", "turnSentAt",
+                 "extended", "noticeFor")
 
 
 def system_notification(title, message):
@@ -278,9 +278,10 @@ class Bridge:
     def launch_close(self, session_id, automatic=False):
         """Open the closing thread in T3, once per session (and once more each time the session is resumed).
 
-        The session is claimed first (two bridges never open two threads). The thread id and the ids of T3's commands
-        are chosen and saved before asking T3, and T3's receipts are checked before repeating a command, so a retry
-        finishes the same thread and never sends the same turn twice.
+        The session is claimed first (two bridges never open two threads). Each turn carries a reference saved before
+        asking T3; a retry finds the thread an interrupted start left (same title, created since the first attempt)
+        and checks the thread's messages for that reference, so it finishes the same thread and never sends the same
+        turn twice.
         """
         session = self._session(session_id)
         if not session.get("endedAt"):
@@ -299,11 +300,9 @@ class Bridge:
         if previous.get("status") == "launching" and self._stuck(previous):
             allowed += ("launching",)  # Interrupted midway (process killed): its saved ids let it finish.
         close = {key: previous.get(key) for key in THREAD_FIELDS}
-        close["threadId"] = close["threadId"] or str(uuid.uuid4())
-        close["createCommand"] = close["createCommand"] or str(uuid.uuid4())
+        close["createdSince"] = close["createdSince"] or t3api._iso(self.clock() - timedelta(seconds=5))
         if (extended or moved or previous.get("status") in ("launched", "done", "skipped") or not close["turnCommand"]):
-            close.update(turnCommand=str(uuid.uuid4()), turnMessage=str(uuid.uuid4()), turnFor=session["endedAt"],
-                         turnSentAt=t3api._iso(self.clock()))
+            close.update(turnCommand=str(uuid.uuid4()), turnFor=session["endedAt"], turnSentAt=t3api._iso(self.clock()))
         if extended:
             close["extended"] = True
         close.update(automatic=automatic, startedAt=t3api._iso(self.clock()), sessionEndedAt=session["endedAt"])
@@ -316,34 +315,30 @@ class Bridge:
             raise BridgeError("already_closed", "Ese cierre ya está abierto en T3." if status in ("launching", "launched")
                               else "Esa sesión ya tiene su cierre hecho.", 409)
         settings = self.store.settings()
-        close["threadTitle"] = close["threadTitle"] or "Cierre de foco · %s" % session["objective"][:60]
-        used = self.store.credential()
+        begun = parse(session["startedAt"]).astimezone()
+        close["threadTitle"] = close["threadTitle"] or "Cierre de foco · %s · %s" % (
+            session["objective"][:60], begun.strftime("%d/%m %H:%M"))
+        prompt = "%s\n\nRef. del cierre: %s" % (self._prompt(session, close.get("extended")), close["turnCommand"])
         try:
-            client = self.client(used)
-            done = activity.accepted([close["createCommand"], close["turnCommand"]], self.database) or set()
-            if close["stage"] not in ("created", "started") and close["createCommand"] not in done:
-                project = client.project_for_path(settings["closeProjectPath"])
-                client.create_thread(close["threadId"], project.get("id") or project.get("projectId"), close["threadTitle"],
-                                     settings["model"], settings["runtimeMode"], command_id=close["createCommand"])
+            client = self.client()
+            path, sent = settings["closeProjectPath"], False
+            if not close["threadId"]:  # An interrupted start may have created it (with this first turn) already.
+                close["threadId"] = client.find_thread(path, close["threadTitle"], close["createdSince"])
+            if not close["threadId"]:
+                close["stage"] = "creating"
+                self.store.set_close(session_id, "launching", **close)
+                close["threadId"] = client.start_thread(path, close["threadTitle"], prompt, settings["model"])
+                sent = True
             close["stage"] = "created"
             self.store.set_close(session_id, "launching", **close)
-            if close["turnCommand"] not in done:
-                client.start_turn(close["threadId"], self._prompt(session, close.get("extended")), settings["model"],
-                                  settings["runtimeMode"], command_id=close["turnCommand"], message_id=close["turnMessage"])
+            if not sent and not client.has_message(close["threadId"], close["turnCommand"]):
+                client.send(close["threadId"], prompt)
         except t3api.T3Error as error:
-            # T3 refused a credential it had issued (revoked): the panel asks to pair again. Only the credential this
-            # call used, checked and written under the store's lock: a pairing made meanwhile stays valid.
-            if error.repair and used and not t3api.expired(used) and not used.get("rejectedAt"):
-                self.store.mark_credential(used.get("accessToken"), t3api._iso(self.clock()))
-            self.store.set_close(session_id, "failed", error=str(error), repair=error.repair or None,
+            self.store.set_close(session_id, "failed", error=str(error), unavailable=error.unavailable or None,
                                  failedAt=t3api._iso(self.clock()), **close)
-            raise BridgeError("pair_t3" if error.repair else "t3_failed", str(error), 502)
-        if used and used.get("rejectedAt"):
-            self.store.mark_credential(used.get("accessToken"), None)
-        credential = self.store.credential()
+            raise BridgeError("t3_unavailable" if error.unavailable else "t3_failed", str(error), 502)
         close.update(stage="started", launchedAt=t3api._iso(self.clock()),
-                     environmentId=(t3api.descriptor(credential.get("url")) or {}).get("environmentId") if credential
-                     else close.get("environmentId"))
+                     environmentId=(t3api.descriptor() or {}).get("environmentId") or close.get("environmentId"))
         return self.store.set_close(session_id, "launched", **close)
 
     def auto_close(self, session_id, watch=0):
@@ -364,16 +359,27 @@ class Bridge:
             # Failed, with its reason. Ángel may not have the panel open: a system notification says so (no window),
             # once per failed attempt even if the panel's watcher and Deep Work's trigger both see it.
             close = self.store.session(session_id).get("close")
-            if (close or {}).get("status") == "failed" and self.store.claim_notice(session_id, "open:%s" % close.get("createCommand")):
-                self.notify(title, "Hay que volver a vincular T3: panel Deep Work → Ajustes." if error.code == "pair_t3"
+            if (close or {}).get("status") == "failed" and self.store.claim_notice(session_id, "open:%s" % close.get("startedAt")):
+                self.notify(title, "T3 Code no estaba abierto: ábrelo y pulsa «Reintentar en T3» en el panel Deep Work."
+                            if error.code == "t3_unavailable"
                             else "Reinténtalo desde el panel Deep Work en T3 («Reintentar en T3»).")
             return close
+        if entry is None:  # Opened by the panel or a finish from T3 first: watch that turn too, if it is this end's.
+            entry = self.store.session(session_id)
         close = (entry or {}).get("close") or {}
+        turn = close.get("turnCommand")
+        if not turn or parse(close.get("turnFor")) != ended:
+            return entry
         deadline = time.monotonic() + watch
-        while close.get("status") == "launched" and time.monotonic() < deadline:
-            status = activity.latest_run(close["threadId"], close.get("turnSentAt") or close.get("startedAt"), self.database)
+        while time.monotonic() < deadline:
+            close = self.store.session(session_id).get("close") or {}
+            if close.get("turnCommand") != turn or close.get("status") not in ("launching", "launched"):
+                break  # Superseded (a newer turn) or already settled.
+            status = None
+            if close.get("status") == "launched":
+                status = activity.latest_run(close["threadId"], close.get("turnSentAt") or close.get("startedAt"), self.database)
             if status in ("failed", "interrupted", "cancelled"):
-                if self.store.claim_notice(session_id, "turn:%s" % close.get("turnCommand")):
+                if self.store.claim_notice(session_id, "turn:%s" % turn):
                     self.notify(title.replace("no se abrió", "se detuvo"),
                                 "El agente del cierre falló. Reinténtalo desde el panel Deep Work en T3 («Reintentar en T3»).")
                 break
@@ -427,7 +433,7 @@ class Bridge:
         close = dict(entry.get("close") or {})
         close.pop("status", None)
         close.pop("error", None)
-        close.pop("repair", None)
+        close.pop("unavailable", None)
         close.pop("doneAt", None)
         close.pop("startedAt", None)
         close.pop("extended", None)
@@ -480,32 +486,15 @@ class Bridge:
             except BridgeError:
                 return None
 
-    # T3 pairing and settings -----------------------------------------------------------------------------------
+    # T3 and settings --------------------------------------------------------------------------------------------
     def t3(self):
-        credential = self.store.credential()
-        stamp, reachable = self._t3
+        """Whether closings can open: the t3 command is installed and T3 Code answers (checked every 30 s)."""
+        stamp, value = self._t3
         if stamp is None or time.monotonic() - stamp > 30:
-            reachable = t3api.descriptor((credential or {}).get("url") or t3api.DEFAULT_URL) is not None
-            self._t3 = (time.monotonic(), reachable)
-        rejected = bool(credential) and bool(credential.get("rejectedAt"))
-        return {"paired": bool(credential) and not t3api.expired(credential) and not rejected,
-                "expired": bool(credential) and t3api.expired(credential), "rejected": rejected,
-                "reachable": reachable, "url": (credential or {}).get("url") or t3api.DEFAULT_URL,
-                "pairedAt": (credential or {}).get("pairedAt"), "expiresAt": (credential or {}).get("expiresAt")}
-
-    def pair(self, text):
-        try:
-            credential = t3api.pair(text)
-            self.client(credential).projects()
-        except t3api.T3Error as error:
-            raise BridgeError("pair_failed", str(error), 400)
-        self.store.save_credential(credential)
-        self._t3 = (None, None)
-        return self.t3()
-
-    def unpair(self):
-        self.store.clear_credential()
-        return self.t3()
+            cli = t3api.cli_path()
+            value = {"cli": bool(cli), "reachable": t3api.descriptor() is not None}
+            self._t3 = (time.monotonic(), value)
+        return dict(value, ready=value["cli"] and value["reachable"])
 
     def settings(self, values=None):
         if not values:

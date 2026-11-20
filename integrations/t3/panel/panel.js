@@ -32,7 +32,7 @@ async function act(button, call, done) {
   busy = true;
   if (button) button.disabled = true;
   try { const value = await call(); if (done) done(value); await refresh(); }
-  catch (error) { notice(error.message, "error"); if (error.code === "pair_t3") show("settings"); }
+  catch (error) { notice(error.message, "error"); }
   finally { busy = false; if (button) button.disabled = false; }
 }
 
@@ -71,10 +71,10 @@ function fillTasks() {
 function renderLinks() {
   const links = $("links");
   const dw = state.deepWork.available, t3 = state.t3;
-  const t3Text = t3.paired ? "T3 vinculado" : t3.expired ? "Vinculación caducada" : t3.rejected ? "T3 rechazó la vinculación" : "T3 sin vincular";
+  const t3Text = t3.ready ? "T3 conectado" : !t3.cli ? "Falta el comando t3" : "T3 no responde";
   links.replaceChildren(
     Object.assign(document.createElement("span"), { className: dw ? "" : "off", textContent: dw ? "Deep Work abierto" : "Deep Work no disponible" }),
-    Object.assign(document.createElement("span"), { className: t3.paired ? "" : "off", textContent: t3Text }));
+    Object.assign(document.createElement("span"), { className: t3.ready ? "" : "off", textContent: t3Text }));
 }
 
 function renderFocus() {
@@ -100,7 +100,7 @@ function renderFocus() {
   $("resume").hidden = session.phase !== "paused";
   const settings = state.settings;
   $("finish-hint").textContent = !settings.autoClose ? "Al terminar, el cierre queda pendiente aquí." :
-    state.t3.paired ? "Al terminar se abrirá el cierre en T3." : "Vincula T3 en Ajustes para que el cierre se abra solo.";
+    state.t3.ready ? "Al terminar se abrirá el cierre en T3." : "T3 no responde ahora: si sigue así al terminar, el cierre quedará pendiente aquí.";
   tick();
 }
 
@@ -120,7 +120,7 @@ function statusText(row) {
     case "pending": return close.extended ? "Se reanudó después del cierre: hay que actualizarlo" : "Pendiente de cerrar";
     case "launching": return "Abriendo el cierre en T3…";
     case "launched": return "Abierto en T3, en el proyecto " + projectName() + (close.threadTitle ? ": «" + close.threadTitle + "»" : "") + ". Revisa la propuesta allí.";
-    case "failed": return close.repair ? "No se abrió: hay que vincular T3." : "No se abrió: " + (close.error || "error de T3") + ".";
+    case "failed": return close.unavailable ? "No se abrió: T3 Code no estaba abierto." : "No se abrió: " + (close.error || "error de T3") + ".";
     case "done": return "Cerrado" + (row.result && row.result.plan ? " · objetivo " + row.result.plan : "");
     case "skipped": return "Omitido";
     case "short": return "Sesión corta: no se cierra sola";
@@ -140,7 +140,6 @@ function closingItem(row) {
   const actions = document.createElement("div");
   actions.className = "actions";
   const status = row.close.status;
-  if (status === "failed" && row.close.repair) actions.append(button("Vincular T3", () => show("settings")));
   if (status === "launched" && row.close.environmentId) {
     const link = Object.assign(document.createElement("a"), { textContent: "Ir al hilo", className: "button",
       href: "t3-thread://v2/" + encodeURIComponent(row.close.environmentId) + "/" + encodeURIComponent(row.close.threadId) });
@@ -182,10 +181,8 @@ function renderClosings() {
 
 function renderSettings() {
   const t3 = state.t3, settings = state.settings;
-  $("pair-status").textContent = t3.paired ? "Vinculado" + (t3.pairedAt ? " desde el " + day(t3.pairedAt) : "") + (t3.reachable ? "." : ". T3 no responde ahora mismo.") :
-    t3.expired ? "La vinculación caducó: crea un enlace nuevo." : t3.rejected ? "T3 ya no acepta esta vinculación: crea un enlace nuevo." : "Necesario una sola vez para que T3 abra los cierres solo.";
-  $("pair-steps").hidden = $("pair-form").hidden = t3.paired;
-  $("unpair").hidden = !t3.paired;
+  $("t3-status").textContent = t3.ready ? "Conectado: los cierres se abren solos, sin vincular nada." :
+    !t3.cli ? "No encuentro el comando t3. Abre T3 Code una vez y se instalará solo." : "T3 Code no responde. Ábrelo y el panel se conectará solo.";
   const form = $("settings-form");
   if (!form.contains(document.activeElement)) {
     $("auto-close").checked = settings.autoClose;
@@ -309,15 +306,10 @@ const shown = () => ({ session: state.focus.active && state.focus.active.id });
 $("pause").addEventListener("click", (event) => act(event.target, () => api("/api/focus/pause", shown())));
 $("resume").addEventListener("click", (event) => act(event.target, () => api("/api/focus/resume", shown())));
 $("finish").addEventListener("click", (event) => act(event.target, () => api("/api/focus/finish", shown()), () => {
-  notice(state.settings.autoClose && state.t3.paired ? "Sesión terminada. Abriendo el cierre en T3…" : "Sesión terminada. Tienes el cierre pendiente abajo.");
+  notice(state.settings.autoClose && state.t3.ready ? "Sesión terminada. Abriendo el cierre en T3…" : "Sesión terminada. Tienes el cierre pendiente abajo.");
   loadTasks();
 }));
 $("active-project").addEventListener("change", (event) => act(null, () => api("/api/sessions/" + encodeURIComponent(state.focus.active.id) + "/project", { project: event.target.value })));
-$("pair-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  act(event.submitter, () => api("/api/pair", { link: $("pair-link").value }), () => { $("pair-link").value = ""; notice("T3 vinculado. Los cierres se abrirán solos."); });
-});
-$("unpair").addEventListener("click", (event) => act(event.target, () => api("/api/unpair", {})));
 $("settings-form").addEventListener("submit", (event) => {
   event.preventDefault();
   act(event.submitter, () => api("/api/settings", { autoClose: $("auto-close").checked, minCloseMinutes: Number($("min-minutes").value), closeProjectPath: $("close-project").value.trim() }), () => notice("Ajustes guardados."));
@@ -329,4 +321,7 @@ refresh();
 $("reload-tasks").addEventListener("click", () => loadTasks());
 setInterval(() => { if (!document.hidden) refresh(); }, 4000);
 setInterval(tick, 1000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); loadTasks(); } });
+// The week view stays current while it is on screen (a closing saved meanwhile changes its numbers).
+const weekVisible = () => !document.hidden && !$("view-week").hidden;
+setInterval(() => { if (weekVisible()) loadWeek(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { refresh(); loadTasks(); if (weekVisible()) loadWeek(); } });

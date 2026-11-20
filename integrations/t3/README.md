@@ -17,7 +17,7 @@ semanal.
 | Pieza | Qué hace |
 | --- | --- |
 | Canal de control de Deep Work (`docs/LOCAL-CONTROL.md`) | Operaciones `focus_*` y `sessions` en la app, en el hilo principal. Empezar pasa por el organizador (bloque de calendario y tarea) igual que en la app. |
-| `deep-work-t3` (`dwt3/`) | Orden y servidor local sin dependencias (Python 3.9+). Su estado está en `~/Library/Application Support/Deep Work T3/` (0700): cierres, resultados, ajustes y credencial de T3. |
+| `deep-work-t3` (`dwt3/`) | Orden y servidor local sin dependencias (Python 3.9+). Su estado está en `~/Library/Application Support/Deep Work T3/` (0700): cierres, resultados y ajustes. |
 | `panel/` | Panel provisional para el visor de T3. Solo usa los ids del HTML, `[hidden]`, `aria-pressed` y `data-status`/`data-phase`, para que el rediseño cambie el aspecto sin tocar la lógica. |
 | Skills `deep-work-foco` e `informe-semanal-foco` | Empezar o terminar el foco desde un hilo, cerrar sesiones e informe semanal. |
 | Notion personal: «Sesiones de foco» | Una fila por sesión cerrada (resumen, reparto, objetivo). |
@@ -26,19 +26,20 @@ semanal.
 
 - En T3, el script **Deep Work** del proyecto lanza `deep-work-t3 serve` y abre `http://127.0.0.1:4766/` en el visor.
   Si ya estaba en marcha, reutiliza el existente.
-- Vincular una vez: T3 → Ajustes → Acceso remoto → Crear enlace, y pegarlo en el panel (Ajustes) o en `deep-work-t3 pair`.
-  Solo pide permisos de orquestación (`orchestration:read operate`).
+- No hay que vincular nada: los hilos se abren con el comando `t3` que instala T3 Code (`~/.t3/bin/t3 thread start|send|show|list`),
+  que usa las credenciales locales de este Mac. Con T3 cerrado, el cierre queda «fallido: T3 Code no estaba abierto».
 - Desde cualquier hilo: «empieza una hora de foco en la práctica de Redes», o `deep-work-t3 start --minutes 60 --task ID`.
 - Al terminar una sesión, desde donde sea (app, notch, panel o T3), Deep Work llama a `deep-work-t3 auto-close ID`
   (`T3CloseTrigger.swift`). Es un proceso breve (vigila el arranque del agente del cierre 90 s y termina), no
   un agente residente. Con el panel abierto, su vigilante hace lo mismo.
-  - Según los ajustes, el cierre se abre en el proyecto Personal de T3: sesiones de 10 min o más, con T3 vinculado y
+  - Según los ajustes, el cierre se abre en el proyecto Personal de T3: sesiones de 10 min o más, con T3 abierto y
     terminadas hace menos de 30 min.
   - Si no se puede abrir, queda pendiente o fallido con su motivo, y se puede abrir con «Cerrar en T3». Si falla el
     cierre automático, una notificación de macOS lo dice y explica cómo arreglarlo (sin abrir ninguna ventana).
-  - Cada sesión se reclama antes de abrir el hilo. El id del hilo y los de las órdenes a T3 se eligen y se guardan
-    antes de llamarlo, y se consultan sus recibos antes de repetir una orden: un reintento termina el mismo hilo sin
-    abrir otro ni enviar dos veces el mismo turno. Un cierre interrumpido más de 2 min aparece como fallido, con
+  - Cada sesión se reclama antes de abrir el hilo. Cada turno lleva una referencia («Ref. del cierre») guardada antes
+    de llamar a T3; un reintento busca el hilo que dejó un arranque interrumpido (mismo título, creado desde el primer
+    intento) y mira sus mensajes antes de reenviar: termina el mismo hilo sin abrir otro ni enviar dos veces el turno.
+    Si el panel o un «termina» desde T3 abrió el cierre antes, el disparador de Deep Work vigila ese mismo turno. Un cierre interrumpido más de 2 min aparece como fallido, con
     «Reintentar en T3». Si el agente del cierre se detiene en T3 (ejecución fallida, interrumpida o cancelada), también.
   - Cada turno y cada propuesta quedan ligados al final de sesión que revisaron (`turnFor`, `sessionEndedAt`): si la
     sesión se reanuda, no se reutilizan y `complete-close` responde `stale_close`.
@@ -49,7 +50,7 @@ semanal.
   Deep Work y las skills.
 
 Órdenes: `status`, `tasks`, `projects`, `start`, `pause`, `resume`, `finish`, `closings`, `close-info`, `close`,
-`auto-close`, `complete-close`, `skip-close`, `set-project`, `activity`, `week [--markdown]`, `pair`, `unpair`, `settings`.
+`auto-close`, `complete-close`, `skip-close`, `set-project`, `activity`, `week [--markdown]`, `settings`.
 
 ## Seguridad y límites
 
@@ -68,8 +69,6 @@ semanal.
   cada cierre. Sin cierre, el informe atribuye la sesión al proyecto elegido al empezar o al de su tarea, y lo indica.
 - El resumen de T3 se guarda en la nota de la sesión, pero no sale de Deep Work: el evento de calendario solo lleva la
   nota propia de Ángel (lo anterior a «— Resumen de T3 —», `CalendarController.calendarResult`).
-- La credencial de T3 está en `auth.json` (0600) y caduca según T3. Si caduca o T3 la rechaza (401/403 al abrir un cierre), el panel
-  pide vincular de nuevo.
 
 ## Pruebas
 
