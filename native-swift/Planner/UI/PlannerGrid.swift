@@ -273,8 +273,8 @@ final class PlannerItemView: NSView {
         drawDraftRow()
         NSGraphicsContext.restoreGraphicsState()
     }
-    /// The text this box drew last, in its own coordinates: the overlay keeps the iPhone stripes and the distraction
-    /// edge off it, so a line never sits on a pattern (the stripes stop where the text starts).
+    /// The text this box drew last, in its own coordinates: the overlay keeps the distraction edge off it, so a line
+    /// never sits on the red mark (the edge stops where the text starts).
     private(set) var textGuards: [NSRect] = []
     private func guardText(x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat) {
         guard width > 0 else { return }
