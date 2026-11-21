@@ -47,8 +47,11 @@ struct PlannerPalette {
     /// Distraction, everywhere it is drawn (a row's lost time, the block's «distraído», app names, the strip): the red
     /// error token, never the warm «Superficial» hue (text ≥ 4.5:1 on the surface in both themes).
     var distraction: NSColor { Theme.error }
-    /// Its faint ground under a block's distracted stretch (text on it keeps 4.5:1).
-    var distractionFill: NSColor { Theme.color(0xA8231A, 0xFF6369, alpha: 0.08, darkAlpha: 0.12) }
+    /// Distraction has three reds and no others: `distraction` for its text, this soft red for its marks (a row's
+    /// distracted share, the strip's edge, the legend) so it reads as red without darkening the block, and
+    /// `distractionGround` for the faint ground under its stretch in the activity strip.
+    var distractionMark: NSColor { Theme.color(0xE5484D, 0xFF6369, alpha: 0.45, darkAlpha: 0.55) }
+    var distractionGround: NSColor { Theme.color(0xE5484D, 0xFF6369, alpha: 0.12, darkAlpha: 0.14) }
     var now: NSColor { Theme.now }
     /// The block's start control: a quiet accent disc (glyph ≥ 4.5:1 on its fill in both themes), never a white pill.
     var startFill: NSColor { Theme.activeBackground }
