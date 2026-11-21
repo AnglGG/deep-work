@@ -13,6 +13,20 @@ extension EventKitCalendarService {
             store.saveInBackground(fields, replacing: current, completion: completion)
         } catch { DispatchQueue.main.async { completion(.failure(error)) } }
     }
+    /// Same validation as `save`; the event reads at once (nil: the store creates only synchronously, use `save`).
+    public func createInBackground(_ fields: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent? {
+        let (store, _) = try validatedSave(fields, replacing: nil)
+        return try store.createInBackground(fields, completion: completion)
+    }
+    /// Same revalidation as `delete`; false: the store deletes only synchronously, use `delete`.
+    public func deleteInBackground(_ expected: CalendarEvent, completion: @escaping (Error?) -> Void) throws -> Bool {
+        let store = try backend()
+        guard store.savesInBackground else { return false }
+        let current = try revalidated(expected, store: store)
+        guard !current.recurrent || store.editsOccurrences else { throw CalendarFailure.invalid("Los eventos recurrentes se eliminan en Calendario de macOS.") }
+        try store.deleteInBackground(current, completion: completion)
+        return true
+    }
     func validatedSave(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> (any CalendarBackend, CalendarEvent?) {
         guard let start = CalendarDates.parse(fields.start), let end = CalendarDates.parse(fields.end), end >= start,
               fields.title.count <= 180, !fields.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

@@ -29,7 +29,7 @@ func paletteChecks(_ checks:Checks)throws{
                 try checks.check(name+" the now line and the active outline stand out 3:1",contrast(p.now,bg)>=3 && contrast(p.active,bg)>=3)
                 try checks.check(name+" text on a foreground fill 4.5:1",contrast(p.onForeground,p.foreground)>=4.5)
                 let hex={(c:NSColor)->Int in let s=c.usingColorSpace(.sRGB)!;return Int((s.redComponent*255).rounded())<<16|Int((s.greenComponent*255).rounded())<<8|Int((s.blueComponent*255).rounded())}
-                let expected=name=="light" ? [0x6F86E3,0xAD8638,0x8C8C88,0xFFFFFF]:[0x7F95F0,0xC9A35A,0x74746F,0x19191B]
+                let expected=name=="light" ? [0x6F86E3,0xAD8638,0x8C8C88,0xFAFAF8]:[0x7F95F0,0xC9A35A,0x74746F,0x19191B]
                 try checks.check(name+" outline hues and surface are the tokens",[hex(PlannerPalette.deep),hex(PlannerPalette.shallow),hex(PlannerPalette.event),hex(bg)]==expected)
             }catch{failure=error}
         }

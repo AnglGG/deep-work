@@ -53,6 +53,8 @@ public final class PlannerBlockEditor: NSView {
     var spansDays = false
     lazy var allDay = BlockButton("Todo el día", style: .check(false)) { [weak self] in self?.toggleAllDay() }
     lazy var repeats = BlockButton("", style: .field, label: "Repetición") { [weak self] in self?.toggleRepeatMenu() }
+    /// Deep work or a normal block: unchecked, the block is not focus and its distraction is not counted.
+    lazy var deepWork = BlockButton("Deep work", style: .check(true)) { [weak self] in self?.draft.deep.toggle(); self?.relayout() }
     lazy var calendarButton = BlockButton("", style: .field, label: "Calendario") { [weak self] in self?.chooseCalendar() }
     var swatches: [BlockButton] = []
     lazy var meet = BlockButton("Añadir Google Meet", style: .bordered) { [weak self] in self?.toggleMeet() }
@@ -76,7 +78,7 @@ public final class PlannerBlockEditor: NSView {
         title.isBordered = false; title.drawsBackground = false; title.focusRingType = .none
         title.font = NSFont.systemFont(ofSize: 20, weight: .semibold); title.textColor = Theme.text
         title.cell?.isScrollable = true; title.cell?.wraps = false; title.setAccessibilityLabel("Título")
-        for view in [title, date, start, end, endDate, allDay, repeats, calendarButton, meet, guestInput, changeTask, removeTask, notesScroll, cancel, save] as [NSView] {
+        for view in [title, date, start, end, endDate, allDay, repeats, deepWork, calendarButton, meet, guestInput, changeTask, removeTask, notesScroll, cancel, save] as [NSView] {
             sheet.addSubview(view)
         }
         date.text = Self.dateText(draft.start, calendar)
@@ -286,6 +288,8 @@ public final class PlannerBlockEditor: NSView {
             button.dot = choice?.color
         }
         allDay.style = .check(draft.allDay)
+        deepWork.style = .check(draft.deep)
+        deepWork.toolTip = draft.deep ? "Bloque de foco: cuenta las distracciones" : "Bloque normal: sin foco ni distracciones"
         for field in [start, end] { field.isHidden = draft.allDay }
         endDate.isHidden = draft.allDay || !spansDays
         if !draft.meetURL.isEmpty { meet.title = "Quitar Google Meet" }
@@ -315,7 +319,8 @@ public final class PlannerBlockEditor: NSView {
             end.frame = NSRect(x: endDate.frame.maxX + 12.5, y: rows.whenEnd, width: 56, height: 28)
         }
         allDay.frame = NSRect(x: right - allDay.fittingWidth, y: rows.when, width: allDay.fittingWidth, height: 28)
-        repeats.frame = NSRect(x: x, y: rows.repeats, width: min(right - x, repeats.fittingWidth + 4), height: 28)
+        deepWork.frame = NSRect(x: right - deepWork.fittingWidth, y: rows.repeats, width: deepWork.fittingWidth, height: 28)
+        repeats.frame = NSRect(x: x, y: rows.repeats, width: min(deepWork.frame.minX - 12 - x, repeats.fittingWidth + 4), height: 28)
         calendarButton.frame = NSRect(x: x, y: rows.calendar, width: calendarButton.fittingWidth + 8, height: 28)
         for (index, button) in swatches.enumerated() {
             let center = index == 0 ? x + 9.5 : x + 48.4 + CGFloat(index - 1) * 27.4

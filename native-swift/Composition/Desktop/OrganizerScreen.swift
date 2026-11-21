@@ -536,8 +536,6 @@ final class OrganizerScreen: NSView {
         next.handler = { [weak planner] in planner?.step(1) }
         segments.onSelect = { [weak planner] mode in planner?.select(mode) }
         today.pill = true
-        // The bar sits on the dark canvas in both themes.
-        for view in [today, previous, next, notice, settings, theme] as [NSView] { view.appearance = NSAppearance(named: .darkAqua) }
         detailBox.isHidden = true
         reconnectBox.isHidden = true
         reconnectBox.later.handler = { [weak self] in self?.reconnectOpen = false }
@@ -585,8 +583,8 @@ final class OrganizerScreen: NSView {
         let gap = Self.cardGap, top = Self.barHeight, height = max(0, bounds.height - top - gap)
         column.isHidden = false
         column.drawsEdge = false; column.heading = "Tareas"
-        // Woday: the task list is the sidebar, dark on the canvas in both themes; the calendar is the card.
-        column.appearance = NSAppearance(named: .darkAqua); column.surface = Theme.canvas
+        // The task list is the sidebar on the canvas (light grey in light, near black in dark); the calendar is the card.
+        column.surface = Theme.canvas
         column.frame = NSRect(x: gap, y: top, width: Self.columnWidth, height: height)
         let rest = column.frame.maxX + gap
         planner.frame = NSRect(x: rest, y: top, width: max(0, bounds.width - gap - rest), height: height)

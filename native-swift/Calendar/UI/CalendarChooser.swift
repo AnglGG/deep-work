@@ -11,6 +11,8 @@ final class CalendarChooser: NSView {
     let note: NSTextField?
     /// How far the note pushed «Destino de escritura» and the list down in one column (set by `layout`).
     var shift: CGFloat = 0
+    /// The visible calendars' rows height in the wide layout (its card hugs them).
+    var listRows: CGFloat?
     let scroll = NSScrollView(), list = ChooserList()
     /// One checkbox per entry of `options`, in the same order (grouped by account).
     var visible: [NSButton] = [], options: [CalendarOption] = []

@@ -19,6 +19,16 @@ import TasksDomain
     try check("Inline title creates a Google block in the destination calendar", find("Repasar redes").map {
         $0.calendarID == "work" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
     } ?? false)
+    // ⌘↵ typed in the draft's title, as the keyboard sends it (a key equivalent the window offers before the field):
+    // the editor opens and nothing is written.
+    let grid = planner.grid
+    grid.beginDraft(fixture.at(19), fixture.at(20)); grid.draftTitle = "Por teclado"
+    let commandReturn = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: grid.window?.windowNumber ?? 0,
+        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+    let handled = grid.window?.performKeyEquivalent(with: commandReturn) == true
+    try check("⌘↵ typed in a draft opens the editor without writing (handled \(handled))", handled
+        && organizer.screen.blockEditor?.draft.title == "Por teclado" && find("Por teclado") == nil)
+    organizer.closeEditor()
     // ⌘↵ opens the full editor with the typed title instead.
     planner.onCreateBlock(fixture.at(17), fixture.at(18), "Leer artículo", true)
     let editor = organizer.screen.blockEditor
@@ -99,7 +109,8 @@ import TasksDomain
     let back = service.events.first { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) }!
     planner.onDelete(back.eventID)
     shell.undoNotice()
-    try check("⌘Z also undoes the delete", service.events.contains { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) })
+    try check("⌘Z also undoes the delete and takes its «eliminado» toast away", service.events.contains { $0.title == "Repasar redes (tema 4)" && CalendarDates.parse($0.start) == fixture.at(16) }
+        && planner.toast == nil)
 
     // Repeating: the scope dialog first.
     var weekly = fixture.event("Reunión CutMax", fixture.at(10), fixture.at(11))
