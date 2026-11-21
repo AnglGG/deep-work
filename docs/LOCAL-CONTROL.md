@@ -40,3 +40,27 @@ directorio en red ni registrar los tokens. Si el proceso cae tras reclamar una
 petición, no se repite automáticamente; pueden quedar archivos temporales con
 datos del pedido, que deben retirarse únicamente cuando se haya aclarado su
 resultado. La app anterior a esta interfaz no responde a estas solicitudes.
+
+## Foco (integración con T3)
+
+Operaciones para `integrations/t3/` (orden `deep-work-t3`). Todas responden `ok` o `error`:
+
+- `focus_status`: devuelve `active` (id, fase, tipo, modo, objetivo, inicio, `targetMs`, `elapsedMs`, `remainingMs` y
+  tarea) y `lastFinished`. En prórroga (pasado el objetivo, el temporizador sigue como cronómetro) `active` trae
+  además `overtimeFromMs`, el objetivo original; `remainingMs` deja de tener sentido.
+- `focus_start {minutes 1…480, objective ≤180, kind deep|shallow, task?}`:
+  - Pasa por el organizador: crea el bloque en Calendar desde el minuto actual, asocia la tarea y empieza el foco.
+  - Sin organizador responde `warning: no_organizer`.
+  - Si Calendar falla, empieza igualmente y responde `warning: calendar_block_failed`.
+  - Errores: `busy` (ya hay sesión) y `unknown_task`.
+- `focus_pause`, `focus_resume`, `focus_finish`: devuelven `invalid_state` si no encajan con la fase actual.
+  - Con `id` opcional, devuelven `stale_session` si la sesión abierta es otra, y no la tocan.
+  - Al terminar una sesión, venga de donde venga, la app ejecuta `deep-work-t3 auto-close ID`. La ruta del lanzador
+    está en `~/Library/Application Support/Deep Work T3/launcher`, que debe ser del usuario y no escribible por otros.
+    No se ejecuta nada si ese archivo no existe.
+- `focus_tasks`: tareas abiertas del organizador, las de hoy primero, hasta 120.
+- `sessions {from, to}`: sesiones en ISO 8601, con un rango de hasta 62 días y 200 sesiones. Incluye la sesión abierta
+  con su tiempo en vivo, las tareas trabajadas y los tramos de foco sin pausas (`segments`).
+
+La versión anterior de la app responde `invalid_fields` a estas operaciones. El cliente lo traduce como «instala la
+versión nueva».

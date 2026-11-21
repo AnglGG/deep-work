@@ -9,10 +9,17 @@ import AppShell
         let id: String?
         let version: String?, objective: String?, kind: String?, note: String?
         let start: String?, end: String?
+        // Focus control (T3): a new session's length and task, and the range of a session listing.
+        var minutes: Int? = nil, task: String? = nil, from: String? = nil, to: String? = nil
     }
-    struct Response: Encodable { let ok: Bool; let error: String?; let record: HistoryBridge.Snapshot?; var notch: NotchDiagnostics? = nil }
-    let directory: URL, bridge: HistoryBridge, token = UUID().uuidString + UUID().uuidString
+    struct Response: Encodable {
+        let ok: Bool; let error: String?; let record: HistoryBridge.Snapshot?; var notch: NotchDiagnostics? = nil
+        var focus: FocusStatus? = nil, sessions: [FocusSession]? = nil, tasks: [FocusTask]? = nil, warning: String? = nil
+    }
+    let directory: URL, bridge: HistoryBridge, runtime: NativeRuntime, token = UUID().uuidString + UUID().uuidString
     public var notchDiagnostics: () -> NotchDiagnostics? = { nil }
+    /// Starts focus as the organizer does (a block from now) and names tasks; nil: plain sessions without tasks.
+    weak var focusOrganizer: (any FocusControlOrganizer)?
     var onDiagnostic: (String, Int) -> Void = { operation, code in
         // Error descriptions can contain paths, tokens or user-entered text.
         NSLog("DeepWork.LocalHistoryMailbox %@ failed (code %ld)", operation, code)
@@ -21,7 +28,7 @@ import AppShell
     private var watchGeneration = 0
     var requestScanCount = 0
     private var lockFD: Int32 = -1
-    public init(directory: URL, runtime: NativeRuntime) { self.directory = directory; bridge = HistoryBridge(runtime: runtime) }
+    public init(directory: URL, runtime: NativeRuntime) { self.directory = directory; self.runtime = runtime; bridge = HistoryBridge(runtime: runtime) }
     public func start() throws {
         guard lockFD < 0 else { return }
         let manager = FileManager.default

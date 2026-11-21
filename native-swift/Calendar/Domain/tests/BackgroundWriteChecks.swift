@@ -156,4 +156,10 @@ func backgroundWriteChecks(_ checks: Checks) throws {
         service.answer()
         try checks.check("…and the pass that ran retried the failed one once", service.held.isEmpty && service.inner.events.count == 1)
     }
+
+    // The T3 closing summary stays in Deep Work: the event carries only Ángel's own note.
+    try checks.check("The calendar result leaves out the T3 summary",
+        CalendarController.calendarResult("Me costó\n\n— Resumen de T3 —\nHice X") == "Me costó"
+        && CalendarController.calendarResult("— Resumen de T3 —\nHice X") == nil
+        && CalendarController.calendarResult("Solo mía") == "Solo mía" && CalendarController.calendarResult(nil) == nil)
 }

@@ -110,6 +110,9 @@ struct OrganizerState: Codable, Equatable {
     var settingsTab: OrganizerSettingsTab = .calendars
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
+    /// Called once when the watched session ends, wherever it was finished (app, notch, T3). Production opens its
+    /// closing in T3 (`T3CloseTrigger`); a no-op otherwise.
+    var onSessionFinished: (String) -> Void = { _ in }
     /// Today's list from Gestor (`propuestas/dia-*.json`), read after each task refresh; nil when there is none.
     var gestorToday: GestorDay?
     /// Why today's file was refused, shown only in the sync detail.
@@ -604,6 +607,7 @@ struct OrganizerState: Codable, Equatable {
         if let watched = watchedSession, active?.id != watched || active?.phase == "finished" {
             let finished = active?.id == watched && active?.phase == "finished"
                 || runtime.sessions.records().contains { $0.id == watched && $0.phase == "finished" }
+            if finished { onSessionFinished(watched) }
             if finished, let taskID = state.sessionTasks[watched], let item = tasks.item(id: taskID), !item.completed {
                 shell?.offer("Sesión de «\(item.title)» terminada.", button: "Marcar hecha") { [weak self] in
                     guard self?.tasks.item(id: taskID)?.completed == false else { return }
@@ -677,7 +681,8 @@ struct OrganizerState: Codable, Equatable {
     }
 
     /// `focus`: the task dropped to start it, made the active one (the block's own task is not linked then).
-    func startBlock(_ event: CalendarEvent, focus: String?) {
+    /// `objective`: what the session is for when it was named apart from its task (T3's start); else the task's title.
+    func startBlock(_ event: CalendarEvent, focus: String?, objective: String? = nil) {
         // The block's own session is already open: nothing to switch (a dropped task just becomes the active one).
         if let open = openSession, sessionBlock(open) == event.eventID {
             if let focus { switchFocus(to: focus) }
@@ -699,7 +704,8 @@ struct OrganizerState: Codable, Equatable {
                 // A block already under way runs until its end, not its whole length again.
                 let now = self.now(), remaining = CalendarDates.parse(event.start).flatMap { start in
                     CalendarDates.parse(event.end).flatMap { end in start < now && end > now ? max(1, Int(ceil(end.timeIntervalSince(now) / 60))) : nil } }
-                try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining, objective: title))
+                try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining,
+                                                                                     objective: objective ?? title))
                 // Without a dropped or linked task, the block's first pending task becomes the active one.
                 let pending = state.blockTasks[event.eventID]?.first { $0.outcome == nil && self.tasks.item(id: $0.taskID)?.completed != true }?.taskID
                 if let focus = focus ?? (taskID == nil ? pending : nil) { switchFocus(to: focus) } else { linkActiveSession(taskID) }

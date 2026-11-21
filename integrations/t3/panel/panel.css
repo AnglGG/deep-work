@@ -1,0 +1,74 @@
+/* Provisional look on Deep Work's own tokens (web/style.css). The redesign thread will replace this file;
+   panel.js only relies on the ids, [hidden], aria-pressed, data-status/data-phase, the [data-view|kind|minutes|stat|state] hooks and the <template>s' [data-slot]/[data-action] parts. */
+:root{color-scheme:light dark;--control-radius:8px;--bg:#fafafa;--fg:#161616;--muted:#616161;--faint:#c9c9c9;--line:#e6e6e6;--soft:#efefef;
+  --button:#161616;--on-button:#fafafa;--warn:#8a5a00;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;font-size:13px;-webkit-font-smoothing:antialiased}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#ededed;--muted:#aaa;--faint:#3a3a3a;--line:#262626;--soft:#1d1d1d;--button:#ededed;--on-button:#111;--warn:#e0b050}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--bg);min-height:32px;border-radius:999px;padding:0 12px}
+button:hover:not(:disabled){background:var(--soft)}
+button:disabled{cursor:default;opacity:.4}
+button[aria-pressed=true]{background:var(--soft);border-color:var(--fg)}
+input,select{min-height:32px;border:1px solid var(--line);border-radius:var(--control-radius);background:var(--bg);padding:0 10px;width:100%}
+:focus-visible{outline:1px solid var(--fg);outline-offset:2px}
+[hidden]{display:none!important}
+.muted{color:var(--muted)}
+.app{max-width:560px;margin:0 auto;padding:0 16px 32px}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;flex-wrap:wrap}
+nav{display:flex;gap:4px}
+nav button{border-color:transparent;font-size:12px}
+.links{margin:0;font-size:11px;color:var(--muted);display:flex;gap:10px}
+.links b{font-weight:500;color:var(--fg)}
+.links [data-state=off]{color:var(--warn)}
+.notice{margin:0 0 12px;padding:8px 12px;border-radius:var(--control-radius);background:var(--soft)}
+.notice[data-tone=error]{color:var(--warn)}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px;display:grid;gap:12px}
+.field{display:grid;gap:4px;border:0;padding:0;margin:0;min-width:0}
+.field>span,.field>legend{font-size:11px;color:var(--muted);padding:0;margin-bottom:4px}
+.field.inline{grid-template-columns:auto 1fr;align-items:center;gap:8px}
+.durations{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.custom{display:flex;align-items:center;gap:4px}.custom input{width:72px}
+.kind{display:flex;gap:6px;align-items:center}.kind legend{float:left;margin-right:6px}
+.primary{background:var(--button);color:var(--on-button);border-color:var(--button);min-height:40px;font-weight:600}
+.primary:hover:not(:disabled){background:var(--button);opacity:.9}
+.hint{margin:0;font-size:11px;color:var(--muted)}
+.active{text-align:center;justify-items:center}
+.active .field{width:100%;max-width:320px}
+.eyebrow{margin:0;font-size:11px;color:var(--muted)}
+.active h1{margin:0;font-size:17px;font-weight:500;text-wrap:balance}
+.clock{margin:0;font-size:44px;font-weight:300;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+.active[data-phase=paused] .clock{color:var(--muted)}
+.controls{display:flex;gap:8px}.controls button{width:112px}
+h2{font-size:13px;font-weight:600;margin:0 0 8px}
+.closings ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.closing{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:6px}
+.closing header{min-height:0;align-items:baseline}
+.closing h3{margin:0;font-size:13px;font-weight:500}
+.closing .meta{font-size:11px;color:var(--muted)}
+.closing .status{font-size:11px}
+.closing[data-status=failed] .status,.closing[data-status=pending] .status{color:var(--warn)}
+.closing .summary{margin:0;font-size:12px;white-space:pre-line;color:var(--muted)}
+.closing .actions{display:flex;gap:6px;flex-wrap:wrap}
+details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:12px 0 8px}
+.week-nav{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:4px 0 12px}
+.week-nav h2{margin:0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat b{display:block;font-size:18px;font-weight:500;font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;color:var(--muted)}
+.bars{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:6px}
+.bars li{display:grid;grid-template-columns:minmax(80px,30%) 1fr auto;gap:8px;align-items:center;font-size:12px}
+.bars .bar{height:8px;border-radius:4px;background:var(--soft);overflow:hidden}
+.bars .bar i{display:block;height:100%;background:var(--fg)}
+.bars .value{font-variant-numeric:tabular-nums;color:var(--muted)}
+.plan{margin:0 0 16px;padding-left:18px;display:grid;gap:4px}
+.row{display:flex;gap:8px}
+.steps{margin:0;padding-left:18px;display:grid;gap:4px}
+.check{display:flex;gap:8px;align-items:center}.check input{width:auto;min-height:0}
+.unit{display:flex;align-items:center;gap:6px}.unit input{width:72px}
+a.button{display:inline-flex;align-items:center;min-height:32px;border:1px solid var(--line);border-radius:999px;padding:0 12px;color:inherit;text-decoration:none}
+.link{border:0;background:none;padding:0;text-decoration:underline;justify-self:start;color:var(--muted)}
+.blocked{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.blocked p{margin:0 0 8px}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .14s ease-out,opacity .14s ease-out}}

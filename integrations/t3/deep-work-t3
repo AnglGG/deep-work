@@ -1,0 +1,5 @@
+#!/bin/sh
+# Deep Work ↔ T3: panel local, foco desde T3, cierres e informe semanal. Ver integrations/t3/README.md.
+# Resolve symlinks (the launcher may be linked from elsewhere) to find dwt3 next to the real file.
+here=$(dirname "$(/usr/bin/python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$0")")
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 -m dwt3 "$@"

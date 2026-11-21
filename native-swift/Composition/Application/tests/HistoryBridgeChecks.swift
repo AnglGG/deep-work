@@ -19,6 +19,17 @@ func historyBridgeChecks(_ root: URL) throws {
     do { _ = try bridge.edit(id: before.id, version: updated.version, objective: "X", kind: "invalid", note: "")
         throw NSError(domain: "invalid kind accepted", code: 1)
     } catch HistoryBridge.Failure.invalidFields { try expect("Bridge rejects invalid type", app.sessions.records()[0].kind == "shallow") }
+    do { _ = try bridge.edit(id: before.id, version: updated.version, objective: "  ", kind: "shallow", note: "")
+        throw NSError(domain: "blank objective accepted", code: 1)
+    } catch HistoryBridge.Failure.invalidFields { try expect("Bridge refuses to blank a session's objective", app.sessions.records()[0].objective == updated.objective) }
+    let plainRoot = root.appendingPathComponent("plain")
+    try FileManager.default.createDirectory(at: plainRoot, withIntermediateDirectories: true)
+    let plainClock = Clock(), plain = try configured(plainRoot, plainClock, Service(plainRoot))
+    try plain.commands.start(objective: "")
+    plainClock.now += 65000; try plain.commands.pause(); try plain.commands.finish()
+    let untitled = HistoryBridge(runtime: plain), first = plain.sessions.records()[0]
+    let noted = try untitled.edit(id: first.id, version: try untitled.read(id: first.id).version, objective: first.objective, kind: first.kind, note: "Resumen")
+    try expect("A session without objective takes a note and keeps its objective", first.objective.isEmpty && noted.note == "Resumen" && plain.sessions.records()[0].objective == first.objective)
     let reloaded = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: service)
     try expect("Bridge mutation survives restart", reloaded.sessions.records()[0].result == "Nota de prueba")
     var external = service.events; external[0].title = "Cambio externo protegido"; service.events = external

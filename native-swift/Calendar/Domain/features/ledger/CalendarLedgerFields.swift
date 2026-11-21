@@ -16,11 +16,18 @@ extension CalendarController {
             if let quality = item.record.quality, let text = [1:"Dispersa",2:"A ratos",3:"Profunda"][quality] { lines.append("Valoración: " + text) }
             if item.record.phase == "finished" && item.index == item.record.segments?.lastIndex(where: { $0.removed != true }) {
                 lines.append("Sesión: " + String(format: "%.1f", locale: Locale(identifier: "es_ES"), item.record.elapsedMs / 60000) + " min efectivos")
-                if let result = item.record.result, !result.isEmpty { lines.append("Resultado: " + result) }
+                if let result = Self.calendarResult(item.record.result) { lines.append("Resultado: " + result) }
             }
             event.notes = lines.joined(separator: "\n")
         }
         return event
+    }
+    /// The session's own note for the event. The T3 closing summary (after its mark) stays in Deep Work only.
+    public static let t3SummaryMark = "— Resumen de T3 —"
+    public static func calendarResult(_ note: String?) -> String? {
+        guard let note else { return nil }
+        let own = note.components(separatedBy: t3SummaryMark)[0].trimmingCharacters(in: .whitespacesAndNewlines)
+        return own.isEmpty ? nil : own
     }
     func reference(_ event: CalendarEvent, separate: Bool) -> CalendarValue {
         .object(["eventID": .string(event.eventID), "externalID": .string(event.externalID), "calendarID": .string(event.calendarID),

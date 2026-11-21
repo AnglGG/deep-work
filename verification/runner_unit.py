@@ -20,8 +20,9 @@ def run_unit(root, log):
     count = int(tests.group(1))
     (root / 'unit.json').write_text(json.dumps({'passed': True, 'checks': count, 'elapsedSeconds': elapsed}, indent=2))
     tooling_count = 0
-    for directory in ['scripts/tests', 'verification/tests']:
-        tooling = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', directory],
+    for directory, top in [('scripts/tests', 'scripts/tests'), ('verification/tests', 'verification/tests'),
+                           ('integrations/t3', 'integrations/t3')]:
+        tooling = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', directory, '-t', top],
                                  cwd=runtime.PROJECT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
         log.write(tooling.stdout)
         tooling.check_returncode()

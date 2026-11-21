@@ -51,6 +51,8 @@ SURFACES = [
     ('scripts/tests/*', 'verification', ['unit'], ['unit'], []),
     ('web/*/tests/*', 'verification', ['unit'], ['unit'], []),
     ("native-entry/*", "composition", ["unit", "swift-desktop"], "all", ["swift-desktop"]),
+    # Deep Work ↔ T3 bridge: a client of the control channel (Composition/Desktop); its tests run in the unit group.
+    ('integrations/t3/*', 'swift-desktopcomposition', ['unit', 'swift-desktop'], ['swift-desktop'], []),
     ('scripts/deep-work-history.py', 'swift-desktopcomposition', ['unit', 'swift-desktop'], 'all', ['swift-desktop']),
     ('web/calendar/schedule*', 'calendar', ['unit', 'calendar-ui'], ['calendar', 'calendar-planning', 'core'], ['calendar-appearance']),
     ('web/session/segment-actions.js', 'session', ['unit', 'calendar-ui', 'session-ui'], ['calendar', 'core', 'calendar-planning'], ['calendar-appearance']),
