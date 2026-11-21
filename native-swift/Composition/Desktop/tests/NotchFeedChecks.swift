@@ -50,4 +50,6 @@ func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
               && listed.tasks[0].tint != nil && listed.tasks[1].tint == nil && OrganizerNotch.tint("Budgy") == OrganizerNotch.tint("Budgy"))
     let few = OrganizerNotch.tasks(items, now: now, calendar: calendar, limit: 1, project: { _ in nil })
     try check("Notch tasks: beyond the limit, the rest is counted as «más»", few.tasks.map(\.id) == ["late", "done"] && few.more == 2)
+    let kept = OrganizerNotch.tasks(items, now: now, calendar: calendar, limit: 1, active: "open", project: { _ in nil })
+    try check("Notch tasks: the task being worked on keeps a place past the limit", kept.tasks.map(\.id) == ["open", "done"] && kept.more == 2)
 }

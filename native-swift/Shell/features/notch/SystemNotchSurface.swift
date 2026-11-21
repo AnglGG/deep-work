@@ -28,7 +28,12 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         view.geometryChanged = { [weak self] in self?.layout() }
         for (name, tracking) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
             tokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.view.state.menuTracking = tracking
+                guard let self else { return }
+                self.view.state.menuTracking = tracking
+                // An exit while the menu tracked was ignored: fold now if the pointer is outside.
+                if !tracking, let window = self.view.window, !NSMouseInRect(NSEvent.mouseLocation, window.frame, false) {
+                    self.view.state.hover(false); self.layout()
+                }
             })
         }
         observeSpaceChanges()

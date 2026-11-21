@@ -6,9 +6,9 @@ func logicChecks(_ checks:Checks)throws{
     try checks.check("durations read as the design writes them",[d(0),d(15),d(60),d(100),d(90),d(84),d(65)]==["0 min","15 min","1 h","1 h 40","1 h 30","1 h 24","1 h 05"])
     func figure(_ item:PlannerItem)->String?{PlannerText.figure(item,now:now)}
     func sub(_ item:PlannerItem)->(text:String,explicit:Bool){PlannerText.sub(item,now:now,calendar:utc)}
-    try checks.check("block with session and iPhone",figure(sem)=="1 h 40 de 2 h · iPhone 15 min")
-    try checks.check("iPhone in a block without session",figure(paper)=="0 min de 1 h 30 · iPhone 1 h 24")
-    try checks.check("overrun keeps its figure",figure(mail)=="1 h de 45 min · iPhone 10 min")
+    try checks.check("block with session and iPhone: the card leaves the iPhone to its lane",figure(sem)=="1 h 40 de 2 h")
+    try checks.check("iPhone alone in a block without session draws no figure on the card",figure(paper)==nil)
+    try checks.check("overrun keeps its figure",figure(mail)=="1 h de 45 min")
     try checks.check("unplanned session label",PlannerText.unplanned(call)=="Llamada con Budgy · 25 min" && PlannerText.unplannedSub(call,utc)=="12:40 – 13:05 · 25 min")
     try checks.check("future block shows its origin and plan",figure(design)==nil && sub(design)==("Deep Work · 1 h 30",true))
     var missed=design;missed.start=at(6);missed.end=at(7);missed.done=true
@@ -16,13 +16,13 @@ func logicChecks(_ checks:Checks)throws{
     var short=design;short.start=at(9);short.end=at(9.5);short.realMinutes=20;short.session=span(9,9+20/60.0)
     try checks.check("under an hour reads «20 de 30 min»",figure(short)=="20 de 30 min")
     var active=sem;active.active=true
-    try checks.check("the active block says «En curso»",sub(active).text=="En curso · 1 h 40 de 2 h · iPhone 15 min")
+    try checks.check("the active block says «En curso»",sub(active).text=="En curso · 1 h 40 de 2 h")
     try checks.check("events read just their hours, without «Google»",figure(tutor)==nil && sub(tutor)==("15:00 – 16:00",true))
     try checks.check("routine streak",sub(gym)==("racha 5",true) && sub(meditate)==("20:00 – 20:10",false))
     var given=design;given.subtitle="Budgy · 2 h"
     try checks.check("an explicit subtitle wins",sub(given)==("Budgy · 2 h",true))
     let voice=PlannerText.accessibility(sem,now:now,calendar:utc)
-    try checks.check("VoiceOver has kind, full title, hours and figure",voice=="Bloque profundo, «Estudiar SEM · ejercicios del tema 4», 9:00 a 11:00, 1 h 40 de 2 h · iPhone 15 min, Todoist · Universidad")
+    try checks.check("VoiceOver has kind, full title, hours and figure",voice=="Bloque profundo, «Estudiar SEM · ejercicios del tema 4», 9:00 a 11:00, 1 h 40 de 2 h, Todoist · Universidad")
     try checks.check("routine VoiceOver says done",PlannerText.accessibility(gym,now:now,calendar:utc).hasPrefix("Rutina hecha, «Gimnasio»"))
     // Text fitting as CSS: titles wrap by words (long words break), short rows end with «…».
     let lines=PlannerText.wrap("Sincronización de cuentas",width:90,font:PlannerText.titleFont)
@@ -59,10 +59,11 @@ func logicChecks(_ checks:Checks)throws{
     let m=placed["mail"]!,h=PlannerGeometry.hourHeight
     try checks.check("boxes sit 1 px under their line, 2 px shorter",m.frame.minY==geometry.y(at(11.25),day:0)+1 && m.frame.height==0.75*h-2)
     try checks.check("overrun fill leaves the outline",m.fills.count==2 && m.fills[1].maxY>m.frame.maxY+15 && abs(m.fills[0].height-((12+5/60.0-11.25)*h-1))<0.5)
-    try checks.check("iPhone after the overrun hatches outside the outline",m.hatches.count==1 && m.hatches[0].minY>=m.frame.maxY)
     let s=placed["sem"]!
-    try checks.check("the iPhone time is hatched, not filled",s.fills.count==2 && s.hatches.count==1 && s.fills.allSatisfy{!$0.intersects(s.hatches[0].insetBy(dx:0,dy:1))})
-    try checks.check("iPhone without session hatches with no fill",placed["paper"]!.fills.isEmpty && placed["paper"]!.hatches.count==1)
+    let phone=geometry.fill(sem.iPhone[0].start,sem.iPhone[0].end,day:0,x:s.frame.minX,width:s.frame.width)!
+    try checks.check("the iPhone time is left out of the fill, with nothing drawn over the box",s.fills.count==2 && s.fills.allSatisfy{!$0.intersects(phone.insetBy(dx:0,dy:1))}
+        && s.reach==(s.fills+s.distractions).reduce(s.frame){$0.union($1)}.insetBy(dx:-12,dy:-12))
+    try checks.check("iPhone without session draws nothing on the box",placed["paper"]!.fills.isEmpty)
     try checks.check("a done routine is filled",placed["gym"]!.fills.count==1 && placed["meditate"]!.fills.isEmpty)
     // Today's column keeps the activity strip's lane (reserved before any use arrives); the rest is the session's.
     let lane=geometry.activityWidth(0)>0 ? geometry.activityWidth(0)+PlannerGeometry.activityGap : 0
@@ -71,10 +72,9 @@ func logicChecks(_ checks:Checks)throws{
     let crowded=Dictionary(uniqueKeysWithValues:geometry.placements([call,standup],mode:.day).map{($0.item.id,$0)})
     try checks.check("an event during unplanned work sits beside it, not over its text",crowded["call"]!.lanes==2 && crowded["standup"]!.lanes==2
         && !crowded["call"]!.frame.intersects(crowded["standup"]!.frame))
-    let bar=NSRect(x:0,y:100,width:112,height:120)
-    let bands=PlannerGrid.bands([(110,111),(114,115),(118,119),(160,180)],within:bar)
-    try checks.check("close distraction glances on the strip read as one band, each tall enough to see",bands.count==2
-        && bands[0].minY==110 && bands[0].maxY==119 && bands[1].height==20 && PlannerGrid.bands([(150,150.5)],within:bar)[0].height==5)
+    let red=PlannerGrid.union([DateInterval(start:at(9),end:at(9.2)),DateInterval(start:at(9.1),end:at(9.3)),DateInterval(start:at(9.4),end:at(9.5)),DateInterval(start:at(10),end:at(10))])
+    try checks.check("the strip's red edge is the exact union of its spans: overlaps once, gaps kept, empty dropped",
+        red==[DateInterval(start:at(9),end:at(9.3)),DateInterval(start:at(9.4),end:at(9.5))])
     try checks.check("the day runs 00:00 to 24:00 whatever it holds",geometry.firstHour==0 && geometry.lastHour==24 && geometry.height==12+24*h+14)
     var early=state(.day);early.now=at(3)
     var past=state(.day);past.anchor=at(0,day:-1)

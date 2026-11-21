@@ -84,6 +84,7 @@ extension DesktopOrganizer {
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
             editable: event.ownedEditable && !event.isSegment && !reading.stale)
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
+        detail.focusUses = done?.distractionUses ?? []
         detail.blockTasks = focusRows(id, blockTaskRows(id)); detail.closable = start <= now()
         detail.doneTasks = Self.doneTasks(event.notes).map { linkedTask($0.id) ?? .init(id: $0.id, title: $0.title, subtitle: "", logo: nil) }
         return detail
@@ -150,11 +151,7 @@ extension DesktopOrganizer {
     }
     func saveDraft(_ draft: PlannerBlockDraft) {
         guard !draft.id.isEmpty else {
-            do {
-                try runtime.calendar.create(fields(draft, over: nil), kind: draft.deep ? "deep" : "shallow")
-                closeEditor(); render()
-                offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
-            } catch { shell?.notify(error.localizedDescription) }
+            if createNow(fields(draft, over: nil), kind: draft.deep ? "deep" : "shallow", notice: "Bloque creado en Google Calendar.") { closeEditor() }
             return
         }
         guard let event = event(draft.id) else { closeEditor(); return }
@@ -163,6 +160,17 @@ extension DesktopOrganizer {
         withScope(event, verb: "Guardar") { [weak self] scope in
             guard let self else { return }
             do {
+                // One occurrence goes to Google in the background: the editor closes at once with the block changed;
+                // «Deshacer» (or the error, with the block back) comes with Google's answer.
+                if scope == .this, try runtime.calendar.updateInBackground(event, to: changed, done: { [weak self] error in
+                    guard let self else { return }
+                    render()
+                    if let error { shell?.notify(error.localizedDescription); return }
+                    if runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
+                }) {
+                    try saveKind(draft, of: event)
+                    closeEditor(); render(); return
+                }
                 try runtime.calendar.update(event, to: changed, scope: scope)
                 try saveKind(draft, of: event)
                 closeEditor(); render()
@@ -198,12 +206,24 @@ extension DesktopOrganizer {
         }
     }
     func createTitled(_ title: String, start: Date, end: Date) {
-        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: title, start: CalendarDates.text(start), end: CalendarDates.text(end))
-        fields.calendarID = runtime.calendar.settings.destination
+        let fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: title, start: CalendarDates.text(start), end: CalendarDates.text(end))
+        createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.")
+    }
+    /// Every new block: on screen at once with its «Deshacer» while Google is written in the background (a refusal takes
+    /// it away and says why); a store that writes only synchronously waits as before. False: nothing was created.
+    @discardableResult func createNow(_ fields: CalendarEvent, kind: String, notice: String) -> Bool {
         do {
-            try runtime.calendar.create(fields, kind: "deep"); render()
-            offerUndo("Bloque creado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
-        } catch { shell?.notify(error.localizedDescription) }
+            let answered: (Error?) -> Void = { [weak self] error in
+                guard let self else { return }
+                render()
+                if let error { shell?.notify(error.localizedDescription) }
+            }
+            if try runtime.calendar.createInBackground(fields, kind: kind, done: answered) == nil {
+                try coalescingRenders { try runtime.calendar.create(fields, kind: kind); render() }
+            } else { render() }
+            offerUndo(notice) { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            return true
+        } catch { shell?.notify(error.localizedDescription); render(); return false }
     }
     /// A copy of `event` at new times, in its calendar, with its colour, notes and task; no guests, no Meet, no rule.
     func copy(_ event: CalendarEvent, start: Date, end: Date, notice: String) {
@@ -213,10 +233,7 @@ extension DesktopOrganizer {
         fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
         if let taskID = OrganizerPlan.taskID(url: event.url) { fields.url = OrganizerPlan.blockURL(taskID: taskID) }
         let kind = runtime.calendar.workKind(event)
-        do {
-            try runtime.calendar.create(fields, kind: ["deep", "shallow", "personal"].contains(kind) ? kind : "deep"); render()
-            offerUndo(notice) { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
-        } catch { shell?.notify(error.localizedDescription) }
+        createNow(fields, kind: ["deep", "shallow", "personal"].contains(kind) ? kind : "deep", notice: notice)
     }
     /// ⌘D: right after the original.
     func duplicateBlock(_ id: String) {
@@ -233,7 +250,13 @@ extension DesktopOrganizer {
         var fields = event; fields.colorID = colorID
         withScope(event, verb: "Guardar") { [weak self] scope in
             guard let self else { return }
-            do { try runtime.calendar.update(event, to: fields, scope: scope); render() } catch { shell?.notify(error.localizedDescription) }
+            do {
+                let answered: (Error?) -> Void = { [weak self] error in
+                    self?.render(); if let error { self?.shell?.notify(error.localizedDescription) }
+                }
+                if scope == .this, try runtime.calendar.updateInBackground(event, to: fields, done: answered) { render(); return }
+                try runtime.calendar.update(event, to: fields, scope: scope); render()
+            } catch { shell?.notify(error.localizedDescription) }
         }
     }
     /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»).
@@ -244,12 +267,19 @@ extension DesktopOrganizer {
             guard let self else { return }
             do {
                 let running = openSession.map { self.sessionBlock($0) == id } == true
-                try runtime.calendar.remove(event, scope: scope)
+                // One occurrence or block leaves at once; Google's refusal puts it back and says why.
+                let answered: (Error?) -> Void = { [weak self] error in
+                    guard let self, let error else { return }
+                    render(); shell?.notify(error.localizedDescription)
+                }
+                let quick = scope == .this ? try runtime.calendar.removeInBackground(event, done: answered) : false
+                if !quick { try runtime.calendar.remove(event, scope: scope) }
                 if running { do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription) } }
                 screen.planner.select(nil); render()
                 let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»", ended = running ? " · sesión terminada" : ""
                 guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar.\(ended)"); return }
-                let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+                // ⌘Z after ⌫ also takes the «eliminado» toast away: the block is back, its notice is done.
+                let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.screen.planner.hideToast(); self?.render() }
                 screen.planner.showToast("\(title) eliminado\(ended)") { [weak self] in
                     do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }
                 }

@@ -60,10 +60,10 @@ public struct ShellNowPlaying: Equatable {
 
 public enum ShellMediaCommand: Equatable { case toggle, next, previous }
 
-/// «Tarea eliminada» over Tareas' list right after its bin, with «Deshacer» (`ShellNotchEvents.undoDelete`).
+/// «title · borrada» in Tareas' footer right after its bin, with «Deshacer» (`ShellNotchEvents.undoDelete`).
 public struct ShellNotchUndoNotice: Equatable {
     public var text: String
-    /// The deleted task's title, dimmed after the text.
+    /// The deleted task's title, shown first and stronger than the text.
     public var detail: String
     public init(text: String, detail: String = "") { self.text = text; self.detail = detail }
 }
@@ -78,6 +78,8 @@ public struct ShellNotchFeed: Equatable {
     public var nowPlaying: ShellNowPlaying?
     /// Bloque: the task being worked on, when it is not already the session's title.
     public var blockTask: String?
+    /// Tareas: the id of the task being worked on; its row says «Ahora».
+    public var activeTaskID: String?
     /// Tareas: the last delete, still undoable; nil hides the notice.
     public var tasksUndo: ShellNotchUndoNotice?
     public init() {}

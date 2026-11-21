@@ -273,8 +273,8 @@ final class PlannerItemView: NSView {
         drawDraftRow()
         NSGraphicsContext.restoreGraphicsState()
     }
-    /// The text this box drew last, in its own coordinates: the overlay keeps the iPhone stripes and the distraction
-    /// edge off it, so a line never sits on a pattern (the stripes stop where the text starts).
+    /// The text this box drew last, in its own coordinates: the overlay keeps the distraction edge off it, so a line
+    /// never sits on the red mark (the edge stops where the text starts).
     private(set) var textGuards: [NSRect] = []
     private func guardText(x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat) {
         guard width > 0 else { return }
@@ -293,10 +293,13 @@ final class PlannerItemView: NSView {
             let top = border + 2, height = bounds.height - 2 * border - 4, middle = top + height / 2
             // The second part only beside a title that keeps some room; never cut at the box's edge. While a task is
             // typed into the box, its draft row takes the second part's place and the title keeps `draftTitleRoom`.
+            // Focus distraction in a one-line box: a red pill with its time at the right, kept before the title's second part.
+            let pill = draft == nil && PlannerText.focus(item) != nil ? focusPill(right: titleX + titleWidth, middle: middle, room: titleWidth - 12) : 0
+            let lineWidth = titleWidth - pill
             let explicit = sub.explicit && draft == nil ? sub.text : nil
-            let subText = explicit.flatMap { PlannerText.width($0, PlannerText.subFont) + 6 + 36 <= titleWidth ? $0 : nil }
+            let subText = explicit.flatMap { PlannerText.width($0, PlannerText.subFont) + 6 + 36 <= lineWidth ? $0 : nil }
             let subWidth = subText.map { PlannerText.width($0, PlannerText.subFont) } ?? 0
-            let room = draft != nil ? draftTitleRoom : max(0, titleWidth - (subText == nil ? 0 : subWidth + 6))
+            let room = draft != nil ? draftTitleRoom : max(0, lineWidth - (subText == nil ? 0 : subWidth + 6))
             let title = PlannerText.ellipsized(item.title, width: room, font: titleFont)
             PlannerText.draw(title, x: titleX, top: middle - PlannerText.titleLine / 2, height: PlannerText.titleLine, font: titleFont, color: titleColor)
             if let subText {
@@ -309,8 +312,13 @@ final class PlannerItemView: NSView {
         let bottom = bounds.height - border - 4
         // Only whole lines: the title takes the rows that fit (at least one) and ends with «…» when it is cut; one line
         // while a task's draft takes the second line's place.
-        let titleRows = draft != nil ? 1 : max(1, Int((bottom - y) / PlannerText.titleLine))
-        let titleLines = PlannerText.wrap(item.title, width: titleWidth, font: titleFont, maxLines: titleRows)
+        // A block with focus distraction keeps one line under its title for it; with no room for that line, the
+        // red pill of a one-line box goes on the title row.
+        let reserve: CGFloat = PlannerText.focus(item) != nil ? PlannerText.subLine + 2 : 0
+        let pill = draft == nil && reserve > 0 && bottom - y - PlannerText.titleLine - 2 < PlannerText.subLine
+            ? focusPill(right: titleX + titleWidth, middle: y + PlannerText.titleLine / 2, room: titleWidth - 12) : 0
+        let titleRows = draft != nil || pill > 0 ? 1 : max(1, Int((bottom - y - reserve) / PlannerText.titleLine))
+        let titleLines = PlannerText.wrap(item.title, width: titleWidth - pill, font: titleFont, maxLines: titleRows)
         // A routine's row is as tall as its check (16 px of margin box) and centres the title.
         let rowHeight = max(routine ? 16 : 0, CGFloat(titleLines.count) * PlannerText.titleLine)
         var lineTop = y + (rowHeight - CGFloat(titleLines.count) * PlannerText.titleLine) / 2
@@ -326,9 +334,35 @@ final class PlannerItemView: NSView {
         // A block keeps one figure line (its tasks are in its bands, or in that line when the box is too short).
         let subLines = subRows < 1 || (range && PlannerText.width(sub.text, PlannerText.subFont) > textWidth) ? []
             : PlannerText.wrap(sub.text, width: textWidth, font: PlannerText.subFont, maxLines: range || item.kind == .block ? 1 : subRows)
-        for line in subLines {
-            guardText(x: x, top: y, width: PlannerText.width(line, PlannerText.subFont), height: PlannerText.subLine)
-            PlannerText.draw(line, x: x, top: y, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted); y += PlannerText.subLine
+        let focus = PlannerText.focus(item)
+        let focusLine = y + CGFloat(subLines.count + 1) * PlannerText.subLine <= bottom
+        for (index, line) in subLines.enumerated() {
+            // No room for the focus line: the last second line ends with it, short («Distracción · 2 min 2 s ›»); the
+            // line is cut with «…» first so the tail is never lost.
+            var line = line, tail: String?
+            if focus != nil, !focusLine, index == subLines.count - 1 {
+                let time = PlannerText.focusTime(item) + " ›", width = { PlannerText.width($0, PlannerText.subFont) }
+                let options = [PlannerText.separator + "Distracción" + PlannerText.separator + time, PlannerText.separator + time]
+                tail = options.first { width(line) + width($0) <= textWidth } ?? options[1]
+                if width(line) + width(tail!) > textWidth { line = PlannerText.ellipsized(line, width: max(0, textWidth - width(tail!)), font: PlannerText.subFont) }
+            }
+            guardText(x: x, top: y, width: PlannerText.width(line + (tail ?? ""), PlannerText.subFont), height: PlannerText.subLine)
+            PlannerText.draw(line, x: x, top: y, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
+            if let tail {
+                let used = PlannerText.width(line, PlannerText.subFont)
+                PlannerText.draw(PlannerText.separator, x: x + used, top: y, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
+                PlannerText.draw(String(tail.dropFirst(PlannerText.separator.count)), x: x + used + PlannerText.width(PlannerText.separator, PlannerText.subFont),
+                                 top: y, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.distraction)
+            }
+            y += PlannerText.subLine
+        }
+        // The focus line takes the apps line's place: the apps are in the block's card.
+        if let focus, focusLine {
+            let shown = PlannerText.ellipsized(focus, width: textWidth, font: PlannerText.focusFont)
+            guardText(x: x, top: y, width: PlannerText.width(shown, PlannerText.focusFont), height: PlannerText.subLine)
+            PlannerText.draw(shown, x: x, top: y, height: PlannerText.subLine,
+                             font: PlannerText.focusFont, color: palette.distraction)
+            return
         }
         // «TikTok 12 min · Xcode 30 min»: what was used, the distraction in its colour, while there is room.
         var cursor = x
@@ -345,6 +379,18 @@ final class PlannerItemView: NSView {
             cursor += PlannerText.width(shown, PlannerText.subFont)
             if shown != text { break }
         }
+    }
+    /// The red pill of a one-line box with focus distraction: «● 1 min 43 s», right-aligned at `right` and centred on
+    /// `middle`. Returns the width it takes with its gap (0 when it does not fit in `room`).
+    private func focusPill(right: CGFloat, middle: CGFloat, room: CGFloat) -> CGFloat {
+        let text = PlannerText.focusTime(item), font = PlannerText.focusFont
+        let width = 6 + 6 + 4 + PlannerText.width(text, font) + 7, height: CGFloat = 16
+        guard width <= room else { return 0 }
+        let rect = NSRect(x: right - width, y: middle - height / 2, width: width, height: height)
+        palette.distraction.withAlphaComponent(0.16).setFill(); NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
+        palette.distraction.setFill(); NSBezierPath(ovalIn: NSRect(x: rect.minX + 6, y: rect.midY - 3, width: 6, height: 6)).fill()
+        PlannerText.draw(text, x: rect.minX + 16, top: rect.minY, height: height, font: font, color: palette.distraction)
+        return width + 6
     }
     /// Where a block with tasks draws: its title row, its summary line when there is room for it, and the rows (with
     /// the draft's row while a task is typed into it). The distraction is told in the rows and the summary, so there
@@ -538,20 +584,24 @@ final class PlannerItemView: NSView {
         palette.fill(item.depth).setFill(); NSBezierPath(continuousRect: bounds, radius: 7).fill()
         guard bounds.height >= 14 else { return }
         // Only the part a later cascaded lane leaves uncovered carries text.
-        let width = max(1, min(bounds.width, placement.uncovered ?? bounds.width) - 16)
-        if bounds.height >= 36 {
-            PlannerText.draw(PlannerText.ellipsized(item.title, width: width, font: PlannerText.titleFont), x: 8, top: 4,
+        let width = max(1, min(bounds.width, placement.uncovered ?? bounds.width) - 16), tall = bounds.height >= 36
+        // Focus distraction in a deep session: the red pill at the title row's right, as in a one-line block.
+        let pill = PlannerText.focus(item) == nil ? 0
+            : focusPill(right: 8 + width, middle: 4 + (tall ? PlannerText.titleLine : 14) / 2, room: width - 12)
+        let titleWidth = max(1, width - pill)
+        if tall {
+            PlannerText.draw(PlannerText.ellipsized(item.title, width: titleWidth, font: PlannerText.titleFont), x: 8, top: 4,
                              height: PlannerText.titleLine, font: PlannerText.titleFont, color: palette.foreground)
             PlannerText.draw(PlannerText.ellipsized(PlannerText.unplannedSub(item, calendar), width: width, font: PlannerText.subFont),
                              x: 8, top: 4 + PlannerText.titleLine, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
         } else {
-            let text = PlannerText.ellipsized(PlannerText.unplanned(item), width: width, font: PlannerText.labelFont)
+            let text = PlannerText.ellipsized(PlannerText.unplanned(item), width: titleWidth, font: PlannerText.labelFont)
             (text as NSString).draw(at: NSPoint(x: 8, y: 4), withAttributes: [.font: PlannerText.labelFont, .foregroundColor: palette.foreground])
         }
     }
 }
 
-/// iPhone hatching and the now line, over the boxes; it never takes the mouse.
+/// Distraction marks, deadlines and the now line, over the boxes; it never takes the mouse.
 final class PlannerOverlay: NSView {
     weak var grid: PlannerGrid?
     override var isFlipped: Bool { true }
@@ -559,7 +609,7 @@ final class PlannerOverlay: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let grid else { return }
         let palette = grid.palette
-        // The patterns stop under the boxes' text (the lines each box drew); only a pattern that meets text is clipped.
+        // The distraction edge stops under the boxes' text (the lines each box drew); only an edge that meets text is clipped.
         func around(_ rect: NSRect, _ guards: [NSRect], draw: () -> Void) {
             let hits = guards.filter { $0.intersects(rect) }
             guard !hits.isEmpty else { draw(); return }
@@ -569,11 +619,10 @@ final class PlannerOverlay: NSView {
             open.addClip(); draw()
             NSGraphicsContext.restoreGraphicsState()
         }
-        for placement in grid.placements where !(placement.hatches.isEmpty && placement.distractions.isEmpty) {
+        // Distraction over the fill: no ground and no stripes, only a bar on the left.
+        for placement in grid.placements where !placement.distractions.isEmpty {
             let view = grid.itemViews[placement.item.id]
             let guards = view.map { view in view.textGuards.map { convert($0, from: view) } } ?? []
-            for rect in placement.hatches where rect.intersects(dirtyRect) { around(rect, guards) { Self.hatch(rect, color: palette.hatch, period: 6) } }
-            // Distraction over the fill: its warm ground is drawn by the grid; here only a bar on the left, no stripes.
             for rect in placement.distractions where rect.intersects(dirtyRect) {
                 let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
                 around(edge, guards) { palette.distractionMark.setFill(); edge.fill() }
@@ -601,23 +650,6 @@ final class PlannerOverlay: NSView {
             let text = PlannerText.ellipsized("Entrega · " + deadline.title, width: width - 8, font: font)
             PlannerText.draw(text, x: x + 4, top: y - 14, height: 13, font: font, color: color)
         }
-    }
-    /// CSS `repeating-linear-gradient(135deg, colour 0 1.5px, transparent 1.5px period)`, clipped to radius 7.
-    static func hatch(_ rect: NSRect, color: NSColor, period: CGFloat, radius: CGFloat = 7) {
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(continuousRect: rect, radius: radius).addClip()
-        let root = sqrt(2.0) / 2, length = rect.width + rect.height
-        let stripes = NSBezierPath(); stripes.lineWidth = 1.5
-        // Along the gradient axis (down-right) from the top-left corner; each stripe runs up-right.
-        var t: CGFloat = 0.75
-        while t < length * root + period {
-            let center = NSPoint(x: rect.minX + t * root, y: rect.minY + t * root)
-            stripes.move(to: NSPoint(x: center.x - length * root, y: center.y + length * root))
-            stripes.line(to: NSPoint(x: center.x + length * root, y: center.y - length * root))
-            t += period
-        }
-        color.setStroke(); stripes.stroke()
-        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
@@ -710,7 +742,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         let previous = placements
         placements = geometry.placements(items, mode: state.mode)
         // While a block moves or resizes, only what changed is laid out and drawn again: the old and new frames of
-        // every placement that differs (its fills, hatches and shadow included) and the ghost.
+        // every placement that differs (its fills, distraction and shadow included) and the ghost.
         var dirty = NSRect.null, added = false
         var reused: [String: PlannerItemView] = [:]
         for placement in placements {
@@ -867,7 +899,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         // A click on the activity strip offers to note that stretch: what was done, or the time lost.
         if let entry = activity(at: point) {
             gesture = nil
-            NSMenu.popUpContextMenu(activityMenu(entry, at: slot.date), with: event, for: self); return
+            NSMenu.popUpContextMenu(activityMenu(entry, at: geometry.instant(day: slot.day, y: point.y)), with: event, for: self); return
         }
         if event.clickCount == 2 {
             gesture = nil
@@ -987,7 +1019,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         pointerTime = geometry.time(at: point)?.date
         let item = placement(at: point)?.item
         if let item, item.kind == .block || item.kind == .event { select(item.id) } else { select(nil) }
-        if item == nil, let entry = activity(at: point), let time = pointerTime { return activityMenu(entry, at: time) }
+        if item == nil, let entry = activity(at: point), let slot = geometry.time(at: point) {
+            return activityMenu(entry, at: geometry.instant(day: slot.day, y: point.y))
+        }
         return contextMenu(for: item.flatMap { $0.kind == .block || $0.kind == .event ? $0 : nil })
     }
     /// Abrir, Editar, Duplicar, Copiar, Pegar · Empezar ahora, Color · Eliminar; on free time only Pegar.
@@ -1092,20 +1126,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         // What really happened, under the boxes.
         for placement in placements {
             let color = placement.item.kind == .routine ? palette.routineDone : palette.fill(placement.item.depth)
-            // A fill meeting an iPhone or distraction band inside the block is square on that side: one block with a
-            // ribbon in it, not two pills.
-            let bands = placement.hatches + placement.distractions
-            for rect in placement.fills where rect.intersects(dirtyRect) {
-                let above = bands.contains { abs($0.maxY - rect.minY) < 1.5 }, below = bands.contains { abs($0.minY - rect.maxY) < 1.5 }
-                color.setFill()
-                guard above || below else { NSBezierPath(continuousRect: rect, radius: 11).fill(); continue }
-                NSGraphicsContext.saveGraphicsState(); rect.clip()
-                let shape = NSRect(x: rect.minX, y: rect.minY - (above ? 12 : 0), width: rect.width, height: rect.height + (above ? 12 : 0) + (below ? 12 : 0))
-                NSBezierPath(continuousRect: shape, radius: 11).fill()
-                NSGraphicsContext.restoreGraphicsState()
-            }
-            // Distraction's warm ground goes under the text; its stripes and bar are drawn by the overlay.
-            for rect in placement.distractions where rect.intersects(dirtyRect) { palette.distractionGround.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
+            for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
+            // Distraction is only its red marks on the box's left edge (the overlay) and the card's red line: no ground.
         }
         // A draft for a task in a block is one of the block's rows (the block draws it).
         if case let .create(day, from, to)? = gesture, case let span = createSpan(day: day, from: from, to: to), span.block == nil {
@@ -1115,37 +1137,56 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         if let draft, draftBlock == nil, let day = geometry.dayIndex(draft.start) { drawTitledDraft(draftRect(day: day, draft.start, draft.end)) }
         if let dropTime, let day = geometry.dayIndex(dropTime) { drawDraft(day: day, start: dropTime, end: dropTime.addingTimeInterval(1800)) }
     }
-    /// The activity strip: each stretch of real use as one quiet bar with its main app and its minutes. The left
-    /// edge shows how much of it went to distractions (warm, from the bottom); the help tag lists every app.
+    /// The activity strip, two lanes on one time axis. The Mac: each stretch as one quiet card with its main app and its
+    /// minutes. The iPhone: a thin rail down its lane with each use as a bead on it: a glance is a 10 pt dot at its
+    /// moment, a longer use a pill drawn to scale (16 pt wide once it is that tall), both ringed in the background so the rail breaks around them.
+    /// Red only where a distraction app (the list, minus the block's allowed apps) met a deep block or session: the Mac
+    /// card's 2 pt edge and the pill's ground at those hours, or the whole dot. Everything else stays neutral; the help
+    /// tag lists every app.
     private func drawActivity(_ dirtyRect: NSRect) {
         let rects = geometry.activityRects(state.activity)
         guard !rects.isEmpty else { return }
+        for day in geometry.days.indices where geometry.activityWidth(day) > 0 {
+            let rail = NSRect(x: geometry.laneX(day, iPhone: true) + PlannerGeometry.phoneLaneWidth / 2 - 0.5, y: bounds.minY, width: 1, height: bounds.height)
+            if rail.intersects(dirtyRect) { palette.separator.setFill(); rail.fill() }
+        }
+        let deep = state.items.filter { $0.depth == .deep }.flatMap(\.distraction)
         let name: [NSAttributedString.Key: Any] = [.font: PlannerText.quietTitleFont, .foregroundColor: palette.foreground]
         let sub: [NSAttributedString.Key: Any] = [.font: PlannerText.subFont, .foregroundColor: palette.muted]
         let warn: [NSAttributedString.Key: Any] = [.font: PlannerText.subFont, .foregroundColor: palette.distraction]
         for (entry, rect) in rects where rect.intersects(dirtyRect) {
+            let column = geometry.days.indices.first { geometry.laneX($0, iPhone: entry.iPhone) == rect.minX } ?? 0
+            // The stretch's distraction that happened inside deep work, at its exact hours (at least 2 pt to be seen).
+            let lost = Self.union(entry.distraction.flatMap { span in deep.compactMap { $0.intersection(with: span) } })
+            let bands = lost.map { span -> NSRect in
+                let top = min(max(rect.minY, geometry.y(max(span.start, entry.start), day: column)), rect.maxY - 2)
+                return NSRect(x: rect.minX, y: top, width: rect.width, height: max(2, min(rect.maxY, geometry.y(min(span.end, entry.end), day: column)) - top))
+            }
+            if entry.iPhone {
+                let glance = rect.height <= PlannerGeometry.phoneMinimum
+                // A pill only once it is taller than wide; a short use stays a 10 pt capsule, never a blob.
+                let width: CGFloat = rect.height >= 16 ? 16 : PlannerGeometry.phoneMinimum
+                let bead = NSRect(x: rect.midX - width / 2, y: rect.minY, width: width, height: rect.height)
+                let path = { (r: NSRect) in NSBezierPath(roundedRect: r, xRadius: min(r.width, r.height) / 2, yRadius: min(r.width, r.height) / 2) }
+                palette.background.setFill(); path(bead.insetBy(dx: -2, dy: -2)).fill()
+                (glance && !lost.isEmpty ? palette.distraction : palette.muted).setFill(); path(bead).fill()
+                if !glance, !bands.isEmpty {
+                    NSGraphicsContext.saveGraphicsState(); path(bead).addClip()
+                    palette.distraction.setFill(); bands.forEach { NSRect(x: bead.minX, y: $0.minY, width: bead.width, height: $0.height).fill() }
+                    NSGraphicsContext.restoreGraphicsState()
+                }
+                continue
+            }
             let radius = min(6, rect.height / 2)
             palette.activityWork.setFill(); NSBezierPath(continuousRect: rect, radius: radius).fill()
-            // The distraction painted at its own hours: a warm band across the bar and on its edge.
-            let column = geometry.days.indices.first { geometry.activityX($0) == rect.minX } ?? 0
-            // A stretch that is all distraction without its own hours (an iPhone app) is warm from end to end.
-            let spans = entry.distraction.isEmpty && entry.apps.first?.distraction == true ? [DateInterval(start: entry.start, end: entry.end)] : entry.distraction
-            let bands = Self.bands(spans.compactMap { span -> (CGFloat, CGFloat)? in
-                let top = max(rect.minY, geometry.y(max(span.start, entry.start), day: column))
-                let bottom = min(rect.maxY, geometry.y(min(span.end, entry.end), day: column))
-                return bottom > top ? (top, bottom) : nil
-            }, within: rect)
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: rect, radius: radius).addClip()
-            palette.distractionGround.setFill(); bands.forEach { $0.fill() }
-            let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
-            palette.foreground.withAlphaComponent(0.55).setFill(); edge.fill()
-            palette.distractionMark.setFill(); bands.forEach { NSRect(x: edge.minX, y: $0.minY, width: 3, height: $0.height).fill() }
+            palette.distraction.setFill(); bands.forEach { NSRect(x: rect.minX, y: $0.minY, width: 2, height: $0.height).fill() }
             NSGraphicsContext.restoreGraphicsState()
             guard rect.height >= 17, let main = entry.apps.first else { continue }
-            let inner = NSRect(x: rect.minX + 9, y: rect.minY + 2, width: rect.width - 13, height: rect.height - 4)
+            let inner = NSRect(x: rect.minX + 8, y: rect.minY + 2, width: rect.width - 12, height: rect.height - 4)
             NSGraphicsContext.saveGraphicsState(); NSBezierPath(rect: inner).addClip()
             // The main app, and its stretch's minutes beside it (below it when the bar is tall enough).
-            let title = NSMutableAttributedString(string: main.name, attributes: main.distraction ? name.merging([.foregroundColor: palette.distraction]) { _, new in new } : name)
+            let title = NSMutableAttributedString(string: main.name, attributes: name)
             let minutes = PlannerText.duration(entry.minutes)
             if rect.height >= 34 {
                 (minutes as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine), withAttributes: sub)
@@ -1158,30 +1199,22 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             let tail = NSMutableParagraphStyle(); tail.lineBreakMode = .byTruncatingTail
             title.addAttribute(.paragraphStyle, value: tail, range: NSRange(location: 0, length: title.length))
             title.draw(with: NSRect(x: inner.minX, y: inner.minY, width: inner.width, height: PlannerText.titleLine), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-            if rect.height >= 51, entry.distractionMinutes > 0 {
-                // One distraction app is named; several are counted (the help tag lists them).
-                let apps = entry.apps.filter(\.distraction)
-                let total = PlannerText.duration(entry.distractionMinutes)
-                let full = apps.count == 1 ? apps[0].name + " " + PlannerText.duration(apps[0].minutes) : total + " · \(apps.count) apps"
-                // The slim strip keeps just the minutes when the name does not fit.
-                (((full as NSString).size(withAttributes: warn).width <= inner.width ? full : total) as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine * 2), withAttributes: warn)
+            if rect.height >= 51, !lost.isEmpty {
+                // Only the distraction that met deep work: its minutes, red like its edge.
+                let total = "⚠ " + PlannerText.duration(Int((lost.reduce(0) { $0 + $1.duration } / 60).rounded()))
+                (total as NSString).draw(at: NSPoint(x: inner.minX, y: inner.minY + PlannerText.titleLine * 2), withAttributes: warn)
             }
             NSGraphicsContext.restoreGraphicsState()
         }
     }
-    /// Distraction bands of a strip bar: pieces closer than `join` px are one band, and each band is at least `minimum`
-    /// px tall, so a stretch with many short glances reads as a few warm bands instead of a stack of thin lines.
-    static func bands(_ spans: [(CGFloat, CGFloat)], within rect: NSRect, join: CGFloat = 6, minimum: CGFloat = 5) -> [NSRect] {
-        var merged: [(CGFloat, CGFloat)] = []
-        for (top, bottom) in spans.sorted(by: { $0.0 < $1.0 }) {
-            if let last = merged.last, top - last.1 <= join { merged[merged.count - 1].1 = max(last.1, bottom) }
-            else { merged.append((top, bottom)) }
+    /// The spans as one sorted set: overlaps and touching pieces merged, empty ones dropped.
+    static func union(_ spans: [DateInterval]) -> [DateInterval] {
+        var merged: [DateInterval] = []
+        for span in spans.sorted(by: { $0.start < $1.start }) where span.duration > 0 {
+            if let last = merged.last, span.start <= last.end { merged[merged.count - 1] = DateInterval(start: last.start, end: max(last.end, span.end)) }
+            else { merged.append(span) }
         }
-        return merged.map { top, bottom in
-            let height = min(rect.height, max(bottom - top, minimum))
-            let start = min(max(rect.minY, (top + bottom - height) / 2), rect.maxY - height)
-            return NSRect(x: rect.minX, y: start, width: rect.width, height: height)
-        }
+        return merged
     }
     private func drawDraft(day: Int, start: Date, end: Date) {
         let rect = geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)

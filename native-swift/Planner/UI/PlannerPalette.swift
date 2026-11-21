@@ -42,12 +42,8 @@ struct PlannerPalette {
     var check: NSColor { Theme.text2 }
     /// A done routine: neutral fill.
     var routineDone: NSColor { Theme.routineFill }
-    /// iPhone hatching over the grid and the legend swatch.
     /// The activity strip: work as a soft ink ground with an ink bar, «otro» fainter; distraction keeps its warm colours.
     var activityWork: NSColor { Theme.color(0x1A1A18, 0xF2F2EE, alpha: 0.11, darkAlpha: 0.13) }
-    var hatch: NSColor { Theme.phoneStripe }
-    var hatchSwatch: NSColor { Theme.color(0x6B6B67, 0xC8C8C3, alpha: 0.45, darkAlpha: 0.35) }
-    var hatchBorder: NSColor { Theme.lineStrong }
     /// Distraction, everywhere it is drawn (a row's lost time, the block's «distraído», app names, the strip): the red
     /// error token, never the warm «Superficial» hue (text ≥ 4.5:1 on the surface in both themes).
     var distraction: NSColor { Theme.error }

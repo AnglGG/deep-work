@@ -288,7 +288,7 @@ Política de consultas: rápida con la ventana abierta o una sesión en marcha; 
 | Apps del Mac: tiempo por app dentro de ±5 % frente a un registro manual de 1 h | Prueba guiada con apps conocidas |
 | Inactividad: tras 5 min sin entrada no cuenta como uso | Prueba con adaptador simulado y una manual |
 | iPhone: intervalos por app con inicio y fin que llegan al Mac en ≤ 1 h | Prueba técnica del bloque 0; si falla, sale de la v1 |
-| Atribución del uso | Regla única: lo real de un bloque es el tiempo de su sesión menos el iPhone. Cada sesión guarda el id del bloque desde el que se inició (o ninguno); lo real se asigna por ese id, nunca por coincidencia de horas, y un exceso sigue perteneciendo a su bloque. El iPhone sin sesión cuenta en el bloque donde empieza; bloques contiguos no comparten tiempo. Sin sesión, un bloque no acumula real (solo se ve el rayado del iPhone). El uso del Mac fuera de una sesión queda como «sin sesión · app · minutos» (o «sin planificar» fuera de bloques), nunca como una tarea inferida; Ángel puede asignarlo a una tarea | Prueba con adaptador simulado |
+| Atribución del uso | Regla única: lo real de un bloque es el tiempo de su sesión menos el iPhone. Cada sesión guarda el id del bloque desde el que se inició (o ninguno); lo real se asigna por ese id, nunca por coincidencia de horas, y un exceso sigue perteneciendo a su bloque. El iPhone sin sesión cuenta en el bloque donde empieza; bloques contiguos no comparten tiempo. Sin sesión, un bloque no acumula real (el iPhone se ve en su carril de la franja). El uso del Mac fuera de una sesión queda como «sin sesión · app · minutos» (o «sin planificar» fuera de bloques), nunca como una tarea inferida; Ángel puede asignarlo a una tarea | Prueba con adaptador simulado |
 | Sin duplicar tiempo Mac + iPhone | Si coinciden, el iPhone se pinta encima y los totales no suman dos veces |
 
 ### UX
@@ -305,7 +305,7 @@ Política de consultas: rápida con la ventana abierta o una sesión en marcha; 
 |---|---|
 | Base común: mismas piezas, fuente y tokens | Tokens en un único archivo Swift; prueba que falla si una vista usa un color literal |
 | Contraste: texto ≥ 4,5:1; bordes e iconos que informan ≥ 3:1 (WCAG 1.4.3 y 1.4.11) | Prueba unitaria sobre la tabla de tokens (pares texto/fondo y borde/fondo), incluidos los del notch oscuro |
-| El relleno real y el rayado del iPhone siempre tienen texto equivalente | Cada bloque hecho dice «1 h 40 de 2 h · iPhone 15 min» en Día, 3 días y Semana; en bloques cortos va en la misma línea y siempre en su etiqueta de VoiceOver |
+| El relleno real siempre tiene texto equivalente | Cada bloque hecho dice «1 h 40 de 2 h» en Día, 3 días y Semana; en bloques cortos va en la misma línea y siempre en su etiqueta de VoiceOver. El iPhone se describe en la ayuda y el menú de su carril («iPhone · 17:40 – 17:52 · 12 min») |
 | Zonas de clic ≥ 24 px | Prueba de layout sobre las vistas renderizadas fuera de pantalla |
 | Sin solapes ni recortes | Renders fuera de pantalla de cada pantalla, como los del notch, comparados con capturas aprobadas |
 | Etiquetas para VoiceOver | Árbol de accesibilidad de cada vista con nombre en todos los controles |

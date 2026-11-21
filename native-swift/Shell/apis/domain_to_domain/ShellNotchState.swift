@@ -43,10 +43,11 @@ public struct ShellNotchState {
     public var shownTab: ShellNotchTab { tabs.contains(tab) ? tab : (sessionActive ? .block : .tasks) }
     /// Each side of the physical notch holds one half of the notice (text left, its fold button right).
     public static let nudgeWing: Double = 150
-    /// A running or paused session: the task on the left wing, «10 / 60 min» (or the break) on the right.
-    public static let sessionWing: Double = 112
-    /// Compact open notch: 400 pt of content between 16 pt margins (wider only when the collapsed session is).
-    public static let tabsWidth: Double = 432
+    /// A running or paused session: the task on the left wing, the clock and its ring (or the break) on the right.
+    public static let sessionWing: Double = 130
+    /// Compact open notch: 420 pt of content between 16 pt margins, room for Bloque's three buttons (wider only when the
+    /// collapsed session is).
+    public static let tabsWidth: Double = 452
     public static let margin: Double = 16
     /// The tab bar over the content: 2 under the physical notch (its height is `notchHeight`), 28 tall, 8 above the content.
     public static let tabBarHeight: Double = 38

@@ -41,6 +41,8 @@ import ActivityDomain
     let card = organizer.blockDetail(block.eventID)
     try check("The block card says «15 de 60 min en TikTok/WhatsApp» and lists the apps, the longest first", card?.doneSummary == "15 de 60 min en TikTok/WhatsApp"
         && card?.done.map(\.name) == ["TikTok", "WhatsApp"] && card?.done.first?.distraction == true && card?.done.first?.iPhone == true)
+    try check("The card lists each focus use with its app, device and hours", card?.focusUses.map(\.name) == ["TikTok", "WhatsApp"]
+        && card?.focusUses.allSatisfy(\.iPhone) == true && card?.focusUses.first?.seconds == 600)
     try check("The calendar item paints both distraction spans", organizer.screen.planner.state.items.first { $0.id == block.eventID }?.distraction.count == 2)
     organizer.screen.planner.onAllowApp(block.eventID, "TikTok")
     let allowed = organizer.blockDetail(block.eventID)
@@ -76,6 +78,25 @@ import ActivityDomain
         start: fixture.at(23, 40), end: fixture.at(23, 40).addingTimeInterval(2400))])
     let split = OrganizerPlan.activity(night, range: DateInterval(start: fixture.at(0), end: fixture.at(0).addingTimeInterval(2 * 86400)), calendar: organizer.calendar)
     try check("A stretch across midnight shows 20 min in each day (\(split.map(\.minutes)))", split.map(\.minutes) == [20, 20] && split.map { $0.apps.first?.minutes } == [20, 20])
+    // Two lanes from the original intervals: the Mac keeps the time the iPhone overlapped; the iPhone is drawn to scale.
+    let both = OrganizerReading(usage: [
+        UsageInterval(device: .mac, bundleID: "com.t3tools.t3code", appName: "T3 Code", start: fixture.at(10), end: fixture.at(11)),
+        UsageInterval(device: .iphone, bundleID: "com.zhiliaoapp.musically", appName: "TikTok", start: fixture.at(10, 20), end: fixture.at(10, 30)),
+        UsageInterval(device: .iphone, bundleID: "com.zhiliaoapp.musically", appName: "TikTok", start: fixture.at(10, 31), end: fixture.at(10, 33)),
+        UsageInterval(device: .iphone, bundleID: "net.whatsapp.WhatsApp", appName: "WhatsApp", start: fixture.at(10, 50), end: fixture.at(10, 51))])
+    let lanes = OrganizerPlan.activity(both, range: DateInterval(start: fixture.at(0), duration: 86400), calendar: organizer.calendar)
+    let macLane = lanes.filter { !$0.iPhone }, phoneLane = lanes.filter(\.iPhone)
+    try check("The Mac's lane keeps the hour the iPhone overlapped (\(macLane.map(\.minutes)))",
+        macLane.map(\.minutes) == [60] && macLane.first?.apps.map(\.name) == ["T3 Code"])
+    try check("The iPhone's lane joins a 1-minute pause, keeps a 1-minute glance and counts only used minutes (\(phoneLane.map(\.usedMinutes)))",
+        phoneLane.map { [$0.start, $0.end] } == [[fixture.at(10, 20), fixture.at(10, 33)], [fixture.at(10, 50), fixture.at(10, 51)]]
+        && phoneLane.map(\.usedMinutes) == [12, 1] && phoneLane.allSatisfy { $0.apps.allSatisfy(\.iPhone) })
+    let glances = OrganizerPlan.activity(OrganizerReading(usage: [
+        UsageInterval(device: .iphone, bundleID: "com.apple.mobilenotes", appName: "Notas", start: fixture.at(12), end: fixture.at(12).addingTimeInterval(35)),
+        UsageInterval(device: .iphone, bundleID: "com.apple.mobilesafari", appName: "Safari", start: fixture.at(12).addingTimeInterval(35), end: fixture.at(12).addingTimeInterval(70))]),
+        range: DateInterval(start: fixture.at(0), duration: 86400), calendar: organizer.calendar)
+    try check("An iPhone stretch rounds its total once from the seconds: two 35 s uses read 1 min (\(glances.map(\.usedMinutes)))",
+        glances.map(\.usedMinutes) == [1])
     organizer.mode = .week; organizer.render()
     try check("The week carries no activity strip", organizer.screen.planner.state.activity.isEmpty)
     organizer.mode = modeBefore; organizer.anchor = anchorBefore; organizer.render()

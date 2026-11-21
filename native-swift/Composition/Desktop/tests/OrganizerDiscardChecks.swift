@@ -82,7 +82,7 @@ import TasksDomain
     try check("«Deshacer» brings it back", organizer.tasks.item(id: gone) != nil)
 
     // The same bin through the notch as production wires it (OrganizerNotch over a hidden SystemNotchSurface): the
-    // notch itself offers «Tarea eliminada · Deshacer» right after the delete, and «Deshacer» puts the row back.
+    // notch itself offers «title · borrada · Deshacer» right after the delete, and «Deshacer» puts the row back.
     let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in },
                                      watchesScreenCapture: false) { _ in }
     let notchTabs = OrganizerNotch(notch: surface, organizer: organizer, nowPlaying: nil, now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
@@ -135,10 +135,10 @@ import TasksDomain
     spin { view.feed.tasksUndo != nil }
     fit()
     try shoot("deleted-undo")
-    try check("Right after the bin the notch says «Tarea eliminada · Revisar presupuesto» with «Deshacer», the row gone",
-        view.feed.tasksUndo == ShellNotchUndoNotice(text: "Tarea eliminada", detail: "Revisar presupuesto") && !list.undoButton.isHidden
-            && list.undoButton.frame.maxY <= NotchTasksView.noticeHeight && row(gone) == nil && organizer.tasks.item(id: gone) == nil
-            && abs(view.state.height - tall - Double(NotchTasksView.noticeHeight - NotchTasksView.rowHeight)) < 0.5)
+    try check("Right after the bin the notch says «Revisar presupuesto · borrada» with «Deshacer», the row gone",
+        view.feed.tasksUndo == ShellNotchUndoNotice(text: "borrada", detail: "Revisar presupuesto") && !list.undoButton.isHidden
+            && list.undoButton.frame.minY >= list.bounds.height - NotchTasksView.fieldHeight && row(gone) == nil && organizer.tasks.item(id: gone) == nil
+            && abs(view.state.height - tall - Double((view.feed.canCreate ? 0 : NotchTasksView.footerHeight) - NotchTasksView.rowHeight)) < 0.5)
     try check("…and the panel stays open on Tareas while it does", view.state.isOpen && view.state.shownTab == .tasks && !view.state.nudging)
     try check("…its «Deshacer» is the notch's undo pill and a click at it hits it",
         list.undoButton.pill && list.undoButton.prominent && list.undoButton.caption == "Deshacer" && hits(list.undoButton))

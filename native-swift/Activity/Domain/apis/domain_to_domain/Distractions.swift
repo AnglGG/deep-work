@@ -120,6 +120,16 @@ public struct DistractionReport: Equatable, Sendable {
     public var apps: [App]
     /// Merged distraction time, sorted (for painting).
     public var spans: [DateInterval]
+    /// One distraction use: an app (per device) at its own merged hours inside the window.
+    public struct Use: Equatable, Sendable {
+        public var name: String
+        public var start: Date
+        public var end: Date
+        public var iPhone: Bool
+        public init(name: String, start: Date, end: Date, iPhone: Bool) { self.name = name; self.start = start; self.end = end; self.iPhone = iPhone }
+    }
+    /// Every distraction use, by start: what «N distracciones en foco» counts and the block's card lists.
+    public var uses: [Use]
     public var distracted: TimeInterval
     /// The spans' own length («de 60 min»).
     public var total: TimeInterval
@@ -138,7 +148,7 @@ public struct DistractionReport: Equatable, Sendable {
         }
         let relevant = intervals.filter { interval in window.contains { $0.start < interval.end && interval.start < $0.end } }
         let iphone = Spans.union(relevant.filter { $0.device == .iphone }.flatMap(clipped))
-        var byApp: [String: App] = [:], order: [String] = [], distraction: [Span] = []
+        var byApp: [String: App] = [:], order: [String] = [], distraction: [Span] = [], used: [String: [Span]] = [:]
         for interval in relevant {
             var pieces = Spans.union(clipped(interval))
             if interval.device == .mac { pieces = Spans.subtract(pieces, iphone) }
@@ -150,6 +160,7 @@ public struct DistractionReport: Equatable, Sendable {
             if distracting { distraction += pieces }
             let name = UsageNames.name(bundleID: interval.bundleID, appName: interval.appName, list: list)
             let key = name + (interval.device == .iphone ? "|iphone" : "|mac")
+            if distracting { used[key, default: []] += pieces }
             if byApp[key] == nil { order.append(key); byApp[key] = App(name: name, seconds: 0, iPhone: interval.device == .iphone, distraction: distracting) }
             byApp[key]!.seconds += seconds
             byApp[key]!.distraction = byApp[key]!.distraction || distracting
@@ -166,6 +177,9 @@ public struct DistractionReport: Equatable, Sendable {
         }
         apps = joined.values.sorted { $0.seconds != $1.seconds ? $0.seconds > $1.seconds : $0.name < $1.name }
         spans = merged.map { DateInterval(start: $0.start, end: $0.end) }
+        uses = used.flatMap { key, pieces in
+            Spans.union(pieces).map { Use(name: String(key.dropLast(key.hasSuffix("|iphone") ? 7 : 4)), start: $0.start, end: $0.end, iPhone: key.hasSuffix("|iphone")) }
+        }.sorted { $0.start != $1.start ? $0.start < $1.start : $0.name < $1.name }
         distracted = Spans.total(merged)
         total = Spans.total(window)
     }

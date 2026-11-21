@@ -194,6 +194,8 @@ public struct PlannerBlockDetail: Equatable {
     /// «Lo hecho»: the apps used in the block, longest first, and «25 de 60 min en TikTok/Instagram».
     public var done: [PlannerApp] = []
     public var doneSummary: String?
+    /// «N distracciones en foco»: each distraction use in the block, with its app, hours and length.
+    public var focusUses: [PlannerUse] = []
     /// «Tareas hechas»: the tasks noted as done in this block («+ Añadir» on own blocks).
     public var doneTasks: [Task] = []
     /// «Tareas del bloque»: the tasks worked on in parallel in it, each with Ángel's attention.

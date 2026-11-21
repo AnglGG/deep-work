@@ -197,6 +197,7 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
     func publish(_ id: String, _ window: Window, _ versions: [String: String]) {
         windows[id]?.events.forEach { etags[$0.eventID] = nil }
+        var window = window; window.events.removeAll { deleting[$0.eventID] != nil }
         windows[id] = window; etags.merge(versions) { $1 }; loadedOnce.insert(id)
         // A block on its way to Google keeps its new fields; what Google sent is what a refusal goes back to.
         for (eventID, var pending) in pendingWrites where pending.shown.calendarID == id {
@@ -329,14 +330,67 @@ final class GoogleCalendarBackend: CalendarBackend {
                     if event.recurrence.isEmpty, let rules = seriesRules[event.seriesID] { event.recurrence = rules }
                     pending.chainTag = tag; pending.settled = event; pending.settledTag = tag
                 }
-                if pending.count > 0 { pendingWrites[id] = pending }
-                else {
-                    pendingWrites[id] = nil
-                    // Google's answer to the last write, or after a refusal the last event Google confirmed.
-                    if let settled = pending.settled { store(settled, etag: pending.settledTag) }
-                    else { windows[expected.calendarID]?.events.removeAll { $0.eventID == id } }
-                }
+                settle(id, pending, calendarID: expected.calendarID)
                 completion(result.map { $0.0 })
+            }
+        }
+    }
+    /// One write of `id` answered: while others are on their way the window keeps the newest fields; after the last,
+    /// Google's answer, or after a refusal the last event Google confirmed (none: the block goes). `store` keeps a block being deleted out.
+    func settle(_ id: String, _ pending: PendingWrite, calendarID: String) {
+        if pending.count > 0 {
+            pendingWrites[id] = pending
+            store(pending.shown, etag: etags[id])
+            return
+        }
+        pendingWrites[id] = nil
+        if let settled = pending.settled { store(settled, etag: pending.settledTag) }
+        else { windows[calendarID]?.events.removeAll { $0.eventID == id } }
+    }
+    /// A new block (BloqueGestos 3) shows in its window at once, with the id its insert sends, so it can be moved, edited,
+    /// deleted or undone before Google answers: those writes queue on `writes` behind the insert. A refusal takes it away.
+    func createShown(_ value: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent {
+        let plan = try planSave(value, replacing: nil)
+        guard let id = plan.body["id"] as? String else { throw CalendarFailure.invalid("Bloque no válido.") }
+        var shown = value
+        shown.eventID = id; shown.seriesID = id; shown.isOwn = true; shown.editable = true; shown.recurrent = !value.recurrence.isEmpty
+        shown.calendarTitle = calendarList?.first { $0.option.id == value.calendarID }?.option.title ?? ""
+        var pending = pendingWrites[id] ?? PendingWrite(chainTag: nil, settled: nil, settledTag: nil, shown: shown)
+        pending.count += 1; pending.shown = shown; pendingWrites[id] = pending
+        store(shown, etag: nil)
+        writes.async { [self] in
+            let answer = send(plan)
+            DispatchQueue.main.async { [self] in
+                let result = Result { try finishSave(plan, answer) }
+                guard var pending = pendingWrites[id] else { completion(result); return }
+                pending.count -= 1
+                if case .success(let event) = result { pending.chainTag = etags[id]; pending.settled = event; pending.settledTag = etags[id] }
+                settle(id, pending, calendarID: value.calendarID)
+                completion(result)
+            }
+        }
+        return shown
+    }
+    /// Events whose DELETE is on its way, out of their window (polls included) until Google answers; a refusal puts them back.
+    var deleting: [String: CalendarEvent] = [:]
+    /// ⌫ without waiting (BloqueGestos): the block leaves its window at once; the DELETE queues on `writes` behind any write
+    /// of the same event and sends the version the last one got back.
+    func deleteShown(_ value: CalendarEvent, completion: @escaping (Error?) -> Void) {
+        let id = value.eventID, path = "/calendars/\(escape(value.calendarID))/events/\(escape(id))"
+        deleting[id] = windows[value.calendarID]?.events.first { $0.eventID == id } ?? value
+        windows[value.calendarID]?.events.removeAll { $0.eventID == id }
+        writes.async { [self] in
+            let etag = DispatchQueue.main.sync { self.pendingWrites[id]?.chainTag ?? self.etags[id] }
+            let result = Result { _ = try self.write("DELETE", path, nil, etag: etag) }
+            DispatchQueue.main.async { [self] in
+                let removed = deleting.removeValue(forKey: id)
+                switch result {
+                case .success: if pendingWrites[id] == nil { etags[id] = nil }; completion(nil)
+                case .failure(let error):
+                    // Back on screen only if Google has it (an insert it refused has nothing to come back to).
+                    if let back = pendingWrites[id]?.shown ?? removed, pendingWrites[id] != nil || etags[id] != nil { store(back, etag: etags[id]) }
+                    completion(error)
+                }
             }
         }
     }
@@ -350,7 +404,10 @@ final class GoogleCalendarBackend: CalendarBackend {
         let query = self.query(value, replacing: expected)
         guard let expected else {
             let key = [value.calendarID, value.url.isEmpty ? value.title + "|" + value.start + "|" + value.end : value.url].joined(separator: "|")
-            let id = pendingInserts[key] ?? makeID(); pendingInserts[key] = id
+            // The id of an insert whose answer was lost is sent again (no duplicates); one still on its way, or already
+            // deleted, belongs to another block (a «Deshacer» of the same title and hours), which gets its own.
+            let retry = pendingInserts[key].flatMap { pendingWrites[$0] == nil && deleting[$0] == nil ? $0 : nil }
+            let id = retry ?? makeID(); pendingInserts[key] = id
             body["id"] = id
             body["reminders"] = Self.reminders(value.reminderMinutes)
             return SavePlan(value: value, expected: nil, startsSeries: startsSeries, moves: moves, body: body, query: query, etag: nil, insertKey: key)
@@ -530,7 +587,8 @@ final class GoogleCalendarBackend: CalendarBackend {
     }
     func store(_ event: CalendarEvent, etag: String?) {
         etags[event.eventID] = etag
-        guard windows[event.calendarID] != nil else { return }
+        // An answer that arrives while its event's DELETE is on its way keeps the version for it, not the block.
+        guard windows[event.calendarID] != nil, deleting[event.eventID] == nil else { return }
         windows[event.calendarID]!.events.removeAll { $0.eventID == event.eventID }
         windows[event.calendarID]!.events.append(event)
     }

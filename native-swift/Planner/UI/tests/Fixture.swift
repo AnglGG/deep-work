@@ -49,7 +49,8 @@ let review=PlannerReview(
     month:.init(deepPlanned:60*60,deepReal:41*60+15,tasksDone:52,iPhone:13*60+40,routinesDone:21,routinesTotal:30,
         projects:[.init(name:"Universidad",source:"Todoist",minutes:20*60),.init(name:"CutMax",source:"Todoist",minutes:12*60)]))
 func state(_ mode:PlannerMode,items:[PlannerItem]=monday+weekItems(),risk:PlannerRisk?=PlannerRisk(tasks:["Entrega práctica 3 de SEM"]))->PlannerState{
-    PlannerState(mode:mode,anchor:at(0),now:now,items:items,risk:risk,review:review,calendar:utc)
+    // The usage strip is a choice (off by default); the fixture shows it, so the strip's checks keep their geometry.
+    var value=PlannerState(mode:mode,anchor:at(0),now:now,items:items,risk:risk,review:review,calendar:utc);value.showsUsageStrip=true;return value
 }
 func host(_ view:NSView,dark:Bool=false)->NSWindow{
     let window=NSWindow(contentRect:view.bounds,styleMask:.borderless,backing:.buffered,defer:false)

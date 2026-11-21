@@ -76,6 +76,13 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
         tasks.rows.compactMap { if case .task(let task) = $0.row { return task.id } else { return nil } } == ["a", "b", "c"]
             && tasks.rows.contains { $0.row == .group(done: 2) } && !tasks.field.isHidden)
     try snapshot(view, root.appendingPathComponent("notch-tab-tasks.png"))
+    let crowded = NotchTasksView()
+    crowded.frame = NSRect(x: 0, y: 0, width: 400, height: 4 * NotchTasksView.rowHeight + NotchTasksView.footerHeight)
+    crowded.update(tasks: (1...5).map { ShellNotchTask(id: "t\($0)", title: "T\($0)", detail: "", done: false) }, more: 0, canCreate: true)
+    crowded.activeID = "t5"; crowded.layout()
+    try checks.expect("Tareas: the task being worked on keeps a visible row when open tasks overflow",
+        crowded.rows.contains { $0.row == NotchTasksView.Row.task(ShellNotchTask(id: "t5", title: "T5", detail: "", done: false)) }
+            && crowded.rows.contains { if case .overflow = $0.row { true } else { false } })
     let first = tasks.subviews.compactMap { $0 as? NotchCheck }.first { $0.taskID == "a" }!
     first.performClick(nil)
     try checks.expect("Tareas: a click on the circle completes it at once and asks the organizer", completed == ["a"] && tasks.pending == ["a"])
@@ -87,8 +94,8 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     try snapshot(view, root.appendingPathComponent("notch-tab-tasks-done.png"))
     view.tabButtons[.rhythm]!.performClick(nil); resize()
     try checks.expect("Ritmo: two cards with tasks and focus", opened.last == .rhythm && view.rhythmView?.isHidden == false
-        && NotchRhythmView.cards(feed.rhythm, focus: "Hoy 2 h 10").map(\.value) == ["5 de 8", "2 h 10"]
-        && NotchRhythmView.cards(feed.rhythm, focus: "").first?.detail == "Quedan 3"
+        && NotchRhythmView.cards(feed.rhythm, focus: "Hoy 2 h 10").map(\.value) == ["5 de 8 hechas", "2 h 10"]
+        && NotchRhythmView.cards(feed.rhythm, focus: "").first?.detail == ""
         && NotchRhythmView.cards(ShellNotchRhythm(), focus: "").map(\.value) == ["—", "—"])
     try snapshot(view, root.appendingPathComponent("notch-tab-rhythm.png"))
     let unchanged = view.feed; view.feed = unchanged

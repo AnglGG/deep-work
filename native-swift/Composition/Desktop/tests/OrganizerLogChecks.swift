@@ -49,7 +49,7 @@ import CalendarDomain
     shell.undoNotice()
     try check("Undo removes the lost-time event", !fixture.service.events.contains { $0.title.hasPrefix("Pérdida de tiempo") })
 
-    // Each distraction app keeps its own hours on the strip (TikTok 10:00–10:10, Instagram 10:20–10:30, one stretch).
+    // Each distraction app keeps its own hours on the strip (TikTok 10:00–10:10, Instagram 10:20–10:30).
     let probe = fixture
     let used = try OrganizerFixture(root.appendingPathComponent("spans"), usage: [
         UsageInterval(device: .iphone, bundleID: "com.zhiliaoapp.musically", appName: "TikTok", start: probe.at(10), end: probe.at(10, 10)),

@@ -91,3 +91,89 @@ func backgroundWriteChecks(_ root:URL,_ checks:Checks)throws{
     settle{!pending()}
     try checks.check("The next pass writes the pending block once",!pending() && google.events.count==2)
 }
+
+/// Blocks (BloqueGestos): create, move, delete and «Deshacer» read at once and reach Google in the background, in order.
+func backgroundBlockChecks(_ root:URL,_ checks:Checks)throws{
+    let directory=root.appendingPathComponent("background-blocks"),document=CompatibleDocument.open(directory:directory)
+    try document.calendarSettings().apply(SettingsPatch(["calendarEnabled":.bool(true),"calendarID":.string("cal")]))
+    let clock=Clock(),sessions=try makeSessions(storage:document.sessions(),clock:clock)
+    let google=FakeGoogle(),slow=SlowTransport(google,delay:0.4)
+    let service=makeGoogleCalendarService(store:MemoryCredentials(),transport:slow,local:{nil},pollInterval:nil,background:true)
+    let calendar=try makeCalendarController(directory:directory,service:service,reading:sessions,metadata:sessions,clock:{Date(timeIntervalSince1970:clock.now/1000)})
+    let around=Date(timeIntervalSince1970:clock.now/1000)
+    calendar.setRange(around,week:false)
+    settle{(try? service.calendars()) != nil}
+    settle{(try? service.read(start:around.addingTimeInterval(-86400),end:around.addingTimeInterval(86400),calendarIDs:["cal"])) != nil}
+    calendar.refreshSchedule()
+    func shown(_ id:String)->CalendarEvent?{calendar.schedule.events.first{$0.eventID==id}}
+    var answers=0,errors=0
+    let done:(Error?)->Void={answers += 1;if $0 != nil{errors += 1}}
+
+    let fields=CalendarEvent(calendarID:"cal",title:"Bloque rápido",start:CalendarDates.text(around),end:CalendarDates.text(around.addingTimeInterval(3600)))
+    var created:CalendarEvent?
+    let createTime=try timed{created=try calendar.createInBackground(fields,kind:"shallow",done:done)}
+    let id=created?.eventID ?? ""
+    try checks.check("A new block reads at once, with its kind and undo, before Google answers (\(Int(createTime*1000)) ms)",
+        createTime<0.2 && shown(id) != nil && google.events.isEmpty && created.map{calendar.workKind($0)}=="shallow" && calendar.canUndo)
+
+    // Moved before the insert answers: the PATCH queues behind it and sends the version the insert got back.
+    var moved=shown(id)!;moved.start=CalendarDates.text(around.addingTimeInterval(1800));moved.end=CalendarDates.text(around.addingTimeInterval(5400))
+    try checks.check("A block still on its way can be moved at once",try calendar.updateInBackground(shown(id)!,to:moved,done:done)
+        && shown(id)?.start==moved.start)
+    settle{answers==2}
+    try checks.check("Both writes reach Google in order and the block keeps its new time",errors==0 && google.events.count==1
+        && shown(id)?.start==moved.start && slow.peak==1)
+
+    // ⌫: gone at once; Google deletes it in the background.
+    let deleteTime=try timed{_=try calendar.removeInBackground(shown(id)!,done:done)}
+    try checks.check("A deleted block leaves at once (\(Int(deleteTime*1000)) ms) and keeps «Deshacer»",
+        deleteTime<0.2 && shown(id)==nil && calendar.canUndo)
+    settle{answers==3}
+    try checks.check("Google deletes it and it stays gone",errors==0 && google.events.isEmpty && shown(id)==nil)
+
+    // «Deshacer» brings it back at once (a new event) and Google gets it in the background.
+    let undoTime=try timed{try calendar.undo()}
+    try checks.check("«Deshacer» of a delete reads at once (\(Int(undoTime*1000)) ms)",undoTime<0.2
+        && calendar.schedule.events.contains{$0.title=="Bloque rápido"})
+    settle{google.events.count==1}
+    try checks.check("…and reaches Google",google.events.count==1)
+
+    // Google refuses an insert: the block goes away again and the caller hears why.
+    slow.failWrites=true
+    let refused=try calendar.createInBackground(CalendarEvent(calendarID:"cal",title:"Sin red",start:fields.start,end:fields.end),done:done)
+    try checks.check("A refused insert shows first",refused.flatMap{shown($0.eventID)} != nil)
+    settle(20){answers==4}
+    slow.failWrites=false
+    try checks.check("…and leaves with the error",errors==1 && refused.flatMap{shown($0.eventID)}==nil)
+}
+
+/// Deleting and undoing in a row, faster than Google answers, leaves one block (here and in Google).
+func backgroundUndoChainChecks(_ root:URL,_ checks:Checks)throws{
+    let directory=root.appendingPathComponent("background-undo-chain"),document=CompatibleDocument.open(directory:directory)
+    try document.calendarSettings().apply(SettingsPatch(["calendarEnabled":.bool(true),"calendarID":.string("cal")]))
+    let clock=Clock(),sessions=try makeSessions(storage:document.sessions(),clock:clock)
+    let google=FakeGoogle(),slow=SlowTransport(google,delay:0.3)
+    let service=makeGoogleCalendarService(store:MemoryCredentials(),transport:slow,local:{nil},pollInterval:nil,background:true)
+    let calendar=try makeCalendarController(directory:directory,service:service,reading:sessions,metadata:sessions,clock:{Date(timeIntervalSince1970:clock.now/1000)})
+    let around=Date(timeIntervalSince1970:clock.now/1000)
+    calendar.setRange(around,week:false)
+    settle{(try? service.calendars()) != nil}
+    settle{(try? service.read(start:around.addingTimeInterval(-86400),end:around.addingTimeInterval(86400),calendarIDs:["cal"])) != nil}
+    calendar.refreshSchedule()
+    func blocks()->[CalendarEvent]{calendar.schedule.events.filter{$0.title=="Cadena"}}
+    var errors:[String]=[]
+    let done:(Error?)->Void={if let e=$0{errors.append(e.localizedDescription)}}
+    calendar.onFailure={errors.append($0.localizedDescription)}
+    let fields=CalendarEvent(calendarID:"cal",title:"Cadena",start:CalendarDates.text(around),end:CalendarDates.text(around.addingTimeInterval(3600)))
+    _=try calendar.createInBackground(fields,done:done)
+    settle{google.events.count==1}
+    // Papelera → Deshacer → ⌫ → ⌘Z, each before Google answered the one before.
+    _=try calendar.removeInBackground(blocks()[0],done:done); try calendar.undo()
+    _=try calendar.removeInBackground(blocks()[0],done:done); try calendar.undo()
+    let quick=blocks().count
+    settle(10){slow.writes>=5 && google.events.count<=1}
+    RunLoop.current.run(until:Date().addingTimeInterval(1.5))
+    calendar.refreshSchedule()
+    try checks.check("Delete, undo, delete, undo in a row: one block at once (\(quick)), one after Google answers (\(blocks().count) here, \(google.events.count) in Google; \(errors))",
+        quick==1 && blocks().count==1 && google.events.count==1 && errors.isEmpty)
+}

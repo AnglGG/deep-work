@@ -13,7 +13,7 @@ public enum PlannerDepth: Equatable { case deep, shallow }
 /// One app used inside a block or session, as «Lo hecho» names it («TikTok · 12 min»).
 public struct PlannerApp: Equatable {
     public var name: String, minutes: Int
-    /// iPhone use (hatched); otherwise the Mac.
+    /// iPhone use; otherwise the Mac.
     public var iPhone: Bool
     /// A distraction app inside a deep block: drawn in the warning colour.
     public var distraction: Bool
@@ -24,20 +24,38 @@ public struct PlannerApp: Equatable {
     }
 }
 
+/// One use of a distraction app inside deep work, at its own hours: «Instagram · 17:42 – 17:44 · 1 min 24 s».
+public struct PlannerUse: Equatable {
+    public var name: String
+    public var start: Date, end: Date
+    public var iPhone: Bool
+    public init(name: String, start: Date, end: Date, iPhone: Bool = false) {
+        self.name = name; self.start = start; self.end = end; self.iPhone = iPhone
+    }
+    public var seconds: Int { max(0, Int(end.timeIntervalSince(start).rounded())) }
+}
+
 /// Past time noted from the planner: work done (a registered session) or time lost on an app.
 public enum PlannerLog: Equatable { case work, waste }
 
-/// One stretch of real use (Mac and iPhone) on the activity strip, with its apps most used first.
+/// One stretch of real use on the activity strip, with its apps most used first. The strip has two lanes on one time
+/// axis: the Mac's and, beside it, the iPhone's; each device keeps all its own time, so where both were used both show.
 public struct PlannerActivity: Equatable {
     public var start: Date
     public var end: Date
     public var apps: [PlannerApp]
     /// When the distraction happened, painted at its hours inside the stretch.
     public var distraction: [DateInterval]
-    public init(start: Date, end: Date, apps: [PlannerApp], distraction: [DateInterval] = []) {
-        self.start = start; self.end = end; self.apps = apps; self.distraction = distraction
+    /// The iPhone's lane; otherwise the Mac's.
+    public var iPhone: Bool
+    /// Minutes really used, rounded once from the apps' seconds (nil: the sum of the apps' minutes).
+    var used: Int?
+    public init(start: Date, end: Date, apps: [PlannerApp], distraction: [DateInterval] = [], iPhone: Bool = false, usedMinutes: Int? = nil) {
+        self.start = start; self.end = end; self.apps = apps; self.distraction = distraction; self.iPhone = iPhone; used = usedMinutes
     }
     public var minutes: Int { Int((end.timeIntervalSince(start) / 60).rounded()) }
+    /// Minutes really used: the apps' own time, without the short pauses a stretch joins.
+    public var usedMinutes: Int { used ?? apps.reduce(0) { $0 + $1.minutes } }
     public var distractionMinutes: Int { apps.filter(\.distraction).reduce(0) { $0 + $1.minutes } }
 }
 
@@ -64,7 +82,7 @@ public struct PlannerItem: Equatable {
     public var editable: Bool
     /// Block only: the session started from this block (its fill may run past the outline).
     public var session: DateInterval?
-    /// iPhone use attributed to this item (hatching).
+    /// iPhone use attributed to this item: left out of its fill (the iPhone's own lane on the strip shows it).
     public var iPhone: [DateInterval]
     public var realMinutes: Int
     public var iPhoneMinutes: Int
@@ -89,10 +107,12 @@ public struct PlannerItem: Equatable {
     public var stale = false
     /// What was used inside it, longest first (Mac and iPhone): the third line, the help tag and the card.
     public var apps: [PlannerApp] = []
-    /// Distraction inside a deep block or session: highlighted over the fill and the hatching.
+    /// Distraction inside a deep block or session: highlighted over the fill.
     public var distraction: [DateInterval] = []
     /// «25 de 60 min en TikTok/Instagram» when there was distraction.
     public var distractionSummary: String?
+    /// Each distraction use behind `distraction`, by start: «N distracciones en foco · X ›» on the card, listed in its popover.
+    public var distractionUses: [PlannerUse] = []
     /// Block only: the tasks done inside it, in order. The block draws one band per task instead of its text lines.
     public var parts: [PlannerBlockPart] = []
     /// Block only: its one session was finished with ■ (un bloque = una sesión). It never offers ▶ again: its control
@@ -208,8 +228,10 @@ public struct PlannerState: Equatable {
     public var calendar: Calendar
     /// Planned minutes shown beside a day's title («Mañana · dom 9  4 h 10»), by start of day.
     public var dayLoads: [Date: Int] = [:]
-    /// What was really used, app by app: the day view draws it as a strip beside the blocks.
+    /// What was really used, app by app: the day's «iPhone · total ▾» detail, and the strip beside the blocks when shown.
     public var activity: [PlannerActivity] = []
+    /// The usage strip (Mac and iPhone lanes) beside the blocks; off by default, switched from the day's usage detail.
+    public var showsUsageStrip = false
     /// «Hoy» instead of «Hoy · sáb 8» (the narrow calendar of «Cerrar el día»).
     public var shortDayTitles = false
     /// Deadlines (entregas) of the visible days: a mark at their hour, never a block.
