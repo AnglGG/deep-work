@@ -58,6 +58,9 @@ import CalendarDomain
     let pause = DateInterval(start: fixture.at(14, 30), end: fixture.at(14, 45))
     try check("The pause is drawn as a gap in its block", item()?.pauses == [pause]
         && organizer.screen.planner.grid.placements.first { $0.item.id == id }?.pauses.map(\.minutes) == [15])
+    fixture.window.window.setContentSize(NSSize(width: 1440, height: 900))
+    organizer.render(); fixture.window.window.layoutIfNeeded(); fixture.window.window.displayIfNeeded()
+    try snapshot(organizer.screen.planner.grid, root.appendingPathComponent("pause-gap.png"))
     try check("Google: the block ends at the pause and the stretch after it is its own event",
               stored()?.end == CalendarDates.text(fixture.at(14, 30)) && service.events.contains { $0.url.hasPrefix("deepwork://session/") })
     let brief = [DateInterval(start: fixture.at(9), end: fixture.at(9, 10)), DateInterval(start: fixture.at(9, 10).addingTimeInterval(30), end: fixture.at(9, 20))]
