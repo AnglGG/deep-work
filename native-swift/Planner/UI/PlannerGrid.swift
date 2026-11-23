@@ -629,6 +629,15 @@ final class PlannerOverlay: NSView {
                 around(edge, guards) { palette.distractionMark.setFill(); edge.fill() }
             }
         }
+        // With task rows the box is theirs: a pause is a grey bar on its left edge (its hours in the help tag).
+        for placement in grid.placements where !placement.item.parts.isEmpty && !placement.pauses.isEmpty {
+            let view = grid.itemViews[placement.item.id]
+            let guards = view.map { view in view.textGuards.map { convert($0, from: view) } } ?? []
+            for pause in placement.pauses where pause.rect.intersects(dirtyRect) {
+                let edge = NSRect(x: pause.rect.minX, y: pause.rect.minY, width: 3, height: pause.rect.height)
+                around(edge, guards) { palette.muted.setFill(); edge.fill() }
+            }
+        }
         let geometry = grid.geometry, state = grid.state
         drawDeadlines(geometry, state, palette)
         if let now = grid.nowLine {
@@ -1130,7 +1139,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
             // Distraction is only its red marks on the box's left edge (the overlay) and the card's red line: no ground.
             // A pause is a gap in the fill, named where it has room below the block's title.
-            for pause in placement.pauses where pause.rect.intersects(dirtyRect) && pause.rect.height >= PlannerText.subLine
+            for pause in placement.pauses where placement.item.parts.isEmpty && pause.rect.intersects(dirtyRect) && pause.rect.height >= PlannerText.subLine
                 && pause.rect.minY >= placement.frame.minY + 36 {
                 PlannerText.draw(PlannerText.ellipsized("Pausa" + PlannerText.separator + PlannerText.duration(pause.minutes), width: pause.rect.width - 16,
                                                         font: PlannerText.subFont),

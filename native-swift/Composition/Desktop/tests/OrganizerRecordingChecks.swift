@@ -79,6 +79,10 @@ import CalendarDomain
     // The pause under way is drawn from where the work stopped until now.
     try fixture.runtime.commands.pause(); set(15, 0); organizer.render()
     try check("A pause under way is drawn up to now", item()?.pauses.last?.end == fixture.at(15, 0))
+    set(15, 30); organizer.render()
+    let placed = organizer.screen.planner.grid.placements.first { $0.item.id == id }
+    try check("A pause past the block's end stays inside its outline, with its whole minutes", placed.map { placement in
+        placement.pauses.last.map { $0.rect.maxY <= placement.frame.maxY && $0.minutes >= 30 } == true } == true)
     organizer.stop()
 }
 

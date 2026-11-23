@@ -402,8 +402,11 @@ struct PlannerGeometry {
                             if gap.start > cursor, let rect = fill(cursor, gap.start, day: day, x: x, width: width) { fills.append(rect) }
                             cursor = max(cursor, gap.end)
                         }
+                        // Drawn inside the block's outline only (a long pause never reaches the next block); its
+                        // minutes stay whole.
                         pauses = item.pauses.compactMap { pause in
-                            fill(pause.start, pause.end, day: day, x: x, width: width).map { ($0, Int((pause.duration / 60).rounded())) }
+                            fill(pause.start, pause.end, day: day, x: x, width: width).map { $0.intersection(frame) }
+                                .flatMap { $0.height >= 1 ? ($0, Int((pause.duration / 60).rounded())) : nil }
                         }
                         if session.end > cursor, let rect = fill(cursor, session.end, day: day, x: x, width: width) { fills.append(rect) }
                     }
@@ -428,7 +431,7 @@ struct PlannerGeometry {
                     fills = outside(fills); distractions = outside(distractions)
                 }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
-                    distractions: distractions, pauses: item.parts.isEmpty ? pauses : []))
+                    distractions: distractions, pauses: pauses))
             }
         }
         for index in result.indices where result[index].cascaded {
