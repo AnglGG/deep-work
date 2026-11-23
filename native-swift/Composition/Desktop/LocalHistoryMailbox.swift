@@ -15,6 +15,7 @@ import AppShell
     struct Response: Encodable {
         let ok: Bool; let error: String?; let record: HistoryBridge.Snapshot?; var notch: NotchDiagnostics? = nil
         var focus: FocusStatus? = nil, sessions: [FocusSession]? = nil, tasks: [FocusTask]? = nil, warning: String? = nil
+        var sync: FocusSync? = nil
     }
     let directory: URL, bridge: HistoryBridge, runtime: NativeRuntime, token = UUID().uuidString + UUID().uuidString
     public var notchDiagnostics: () -> NotchDiagnostics? = { nil }

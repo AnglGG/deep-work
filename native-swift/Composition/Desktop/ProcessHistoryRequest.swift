@@ -25,13 +25,24 @@ extension LocalHistoryMailbox {
             let destination = directory.appendingPathComponent(requestID + ".response")
             // A pre-existing response is never replaced.
             guard !manager.fileExists(atPath: destination.path) else { return }
-            let response = handleHistoryRequest(request)
-            operation = "write_response"
+            if request.operation == "focus_sync" {
+                // Reading the origins takes seconds (network): the answer is written when it ends, off this scan.
+                Task { @MainActor in self.writeResponse(await self.handleSyncRequest(request), to: destination) }
+                return
+            }
+            writeResponse(handleHistoryRequest(request), to: destination)
+        } catch {
+            onDiagnostic(operation, (error as NSError).code)
+        }
+    }
+
+    func writeResponse(_ response: Response, to destination: URL) {
+        do {
             try JSONEncoder().encode(response).write(to: destination, options: .withoutOverwriting)
-            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
         } catch {
             // A lost response may follow a committed edit; report without retrying the mutation.
-            onDiagnostic(operation, (error as NSError).code)
+            onDiagnostic("write_response", (error as NSError).code)
         }
     }
 }

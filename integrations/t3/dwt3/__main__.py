@@ -42,6 +42,7 @@ def main(argv=None):
     serve.add_argument("--port", type=int, default=server.DEFAULT_PORT)
     commands.add_parser("status", help="Sesión en curso y última terminada")
     commands.add_parser("tasks", help="Tareas abiertas de Deep Work (hoy primero)")
+    commands.add_parser("sync", help="Que Deep Work vuelva a leer ya las tareas de Notion y Todoist")
     commands.add_parser("projects", help="Proyectos de Deep Work")
     start = commands.add_parser("start", help="Empezar foco")
     start.add_argument("--minutes", type=int, default=60)
@@ -105,6 +106,8 @@ def run(bridge, args):
         return {"focus": focus, "project": project or ((active or {}).get("task") or {}).get("project")}
     if command == "tasks":
         return {"tasks": bridge.tasks()}
+    if command == "sync":
+        return {"sync": bridge.sync()}
     if command == "projects":
         return {"projects": [item["name"] for item in report.projects()]}
     if command == "start":
