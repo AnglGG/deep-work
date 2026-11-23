@@ -38,6 +38,20 @@ extension DesktopOrganizer: FocusControlOrganizer {
         return Array((first + rest.filter(\.today) + rest.filter { !$0.today }).prefix(120))
     }
 
+    func controlSync() async -> FocusSync {
+        // A read under way may have asked the origins before the change the caller is after: let it end, then read.
+        while refreshing { try? await Task.sleep(nanoseconds: 50_000_000) }
+        await refresh()
+        let errors = tasks.sourceErrors
+        let origins = services.origins.map { origin -> FocusSync.Origin in
+            if let off = origin.off { return FocusSync.Origin(name: origin.name, status: "off", note: off) }
+            if let key = origin.cursorKey, let reason = errors[key] { return FocusSync.Origin(name: origin.name, status: "error", note: reason) }
+            return FocusSync.Origin(name: origin.name, status: "ok", note: nil)
+        }
+        return FocusSync(syncedAt: ISO8601DateFormatter().string(from: now()), tasks: tasks.items.filter { !$0.completed }.count,
+                         origins: origins, localError: tasks.persistError ?? tasks.loadError)
+    }
+
     func controlTask(id: String) -> FocusTask? {
         tasks.item(id: id).map { controlValue($0, today: RoutineDays.key(now(), calendar), planned: todayColumn()?.order ?? []) }
     }

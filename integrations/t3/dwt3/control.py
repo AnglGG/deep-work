@@ -95,6 +95,10 @@ class DeepWork:
     def tasks(self):
         return self.call("focus_tasks")
 
+    def sync(self):
+        """Ask the app to read Notion and Todoist again now; it answers when the read ends (network: give it time)."""
+        return request({"operation": "focus_sync"}, self.directory, max(self.timeout, 60.0))
+
     def start(self, minutes, objective="", kind="deep", task=None):
         # Starting writes the calendar block first, which may wait on Google: give it longer than other calls.
         payload = {"operation": "focus_start", "minutes": int(minutes), "objective": objective, "kind": kind}

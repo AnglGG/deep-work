@@ -48,6 +48,12 @@ class FakeDeepWork:
     def tasks(self):
         return {"ok": True, "tasks": self.tasks_list}
 
+    def sync(self):
+        self.calls.append(("sync",))
+        return {"ok": True, "sync": {"syncedAt": iso(NOW), "tasks": len(self.tasks_list), "localError": None,
+                                     "origins": [{"name": "Notion · CutMax", "status": "error", "note": "HTTP 502"},
+                                                 {"name": "Todoist", "status": "ok"}]}}
+
     def start(self, minutes, objective="", kind="deep", task=None):
         self.calls.append(("start", minutes, objective, kind, task))
         if self.active:
@@ -199,6 +205,12 @@ class ControlChannel(unittest.TestCase):
             self.assertNotIsInstance(caught.exception, control.ControlTimeout)
             self.assertEqual(list(directory.glob("*.request")), [])
 
+    def test_sync_waits_for_the_read_longer_than_other_calls(self):
+        with mock.patch.object(control, "request", return_value={"ok": True}) as sent:
+            control.DeepWork("/x", timeout=10).sync()
+        self.assertEqual(sent.call_args.args[0], {"operation": "focus_sync"})
+        self.assertGreaterEqual(sent.call_args.args[2], 60)
+
     def test_rejects_missing_or_shared_directory(self):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(control.ControlError):
@@ -278,6 +290,20 @@ class BridgeRules(Base):
         with self.assertRaises(BridgeError) as caught:
             self.bridge.start(30)
         self.assertEqual((caught.exception.code, caught.exception.status), ("busy", 409))
+
+    def test_sync_returns_the_apps_read_with_errors_per_origin(self):
+        value = self.bridge.sync()
+        self.assertEqual(self.app.calls, [("sync",)])
+        self.assertEqual((value["tasks"], [item["status"] for item in value["origins"]]), (1, ["error", "ok"]))
+        # An app from before this operation answers it like any unknown history request.
+        self.app.sync = lambda: {"ok": False, "error": "invalid_fields"}
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.sync()
+        self.assertEqual(caught.exception.code, "outdated_app")
+        self.app.sync = lambda: {"ok": False, "error": "no_organizer"}
+        with self.assertRaises(BridgeError) as caught:
+            self.bridge.sync()
+        self.assertEqual((caught.exception.code, caught.exception.status), ("no_organizer", 409))
 
     def test_outdated_app_is_named(self):
         self.app.status = lambda: {"ok": False, "error": "invalid_fields"}

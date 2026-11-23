@@ -54,8 +54,11 @@ semanal.
 - El puente guarda la ruta de su lanzador en `~/Library/Application Support/Deep Work T3/launcher`, de donde la leen
   Deep Work y las skills.
 
-Órdenes: `status`, `tasks`, `projects`, `start`, `pause`, `resume`, `finish`, `closings`, `close-info`, `close`,
+Órdenes: `status`, `tasks`, `sync`, `projects`, `start`, `pause`, `resume`, `finish`, `closings`, `close-info`, `close`,
 `auto-close`, `complete-close`, `skip-close`, `set-project`, `activity`, `week [--markdown]`, `settings`.
+
+`sync` pide a la app abierta que vuelva a leer ya Notion y Todoist (útil tras crear una tarea) y devuelve el número de
+tareas abiertas y el estado de cada origen; después `tasks` ya la incluye.
 
 ## Seguridad y límites
 

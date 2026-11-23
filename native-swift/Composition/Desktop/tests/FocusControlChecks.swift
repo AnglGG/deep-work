@@ -2,6 +2,7 @@ import Foundation
 @testable import DesktopComposition
 import NativeApp
 import CalendarDomain
+import TasksDomain
 
 /// Focus over the local control channel (T3): status, start, pause, resume, finish, tasks and the session listing.
 @MainActor func focusControlChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -67,6 +68,28 @@ import CalendarDomain
         ask(mailbox, "sessions", from: to, to: from).error == "invalid_fields" && ask(mailbox, "sessions", from: from).error == "invalid_fields"
             && ask(mailbox, "sessions", from: ISO8601DateFormatter().string(from: day.addingTimeInterval(-70 * 86400)), to: to).error == "invalid_fields")
     try check("Without the organizer there are no tasks to offer", ask(mailbox, "focus_tasks").tasks?.isEmpty == true)
+    var plain: LocalHistoryMailbox.Response?, wrong: LocalHistoryMailbox.Response?
+    Task { @MainActor in
+        plain = await mailbox.handleSyncRequest(LocalHistoryMailbox.Request(token: mailbox.token, operation: "focus_sync", id: nil,
+            version: nil, objective: nil, kind: nil, note: nil, start: nil, end: nil))
+        wrong = await mailbox.handleSyncRequest(LocalHistoryMailbox.Request(token: "wrong", operation: "focus_sync", id: nil,
+            version: nil, objective: nil, kind: nil, note: nil, start: nil, end: nil))
+    }
+    spin { wrong != nil }
+    try check("A sync without the organizer says so; with a wrong token it is refused",
+        plain?.error == "no_organizer" && wrong?.error == "unauthorized")
+}
+
+/// Sends `focus_sync` as a file, the way `deep-work-t3 sync` does, and waits for the answer written after the read.
+@MainActor private func sync(_ mailbox: LocalHistoryMailbox) throws -> [String: Any]? {
+    let id = UUID().uuidString
+    let response = mailbox.directory.appendingPathComponent(id + ".response")
+    try JSONSerialization.data(withJSONObject: ["token": mailbox.token, "operation": "focus_sync"])
+        .write(to: mailbox.directory.appendingPathComponent(id + ".request"))
+    mailbox.process()
+    guard spin(until: { FileManager.default.fileExists(atPath: response.path) }) else { return nil }
+    defer { try? FileManager.default.removeItem(at: response) }
+    return try JSONSerialization.jsonObject(with: Data(contentsOf: response)) as? [String: Any]
 }
 
 @MainActor private func organizerFocusControlChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -76,6 +99,30 @@ import CalendarDomain
     let mailbox = LocalHistoryMailbox(directory: root.appendingPathComponent("control"), runtime: fixture.runtime)
     mailbox.focusOrganizer = organizer
     let practice = fixture.taskID("t1"), blog = fixture.taskID("t5")
+
+    // An agent creates a task in its origin and asks for it at once instead of waiting for the periodic read.
+    fixture.source.items["t9"] = TaskItem(origin: .todoist, originID: "t9", title: "Marketing Fase 1", version: "v1")
+    try check("A task created in its origin is not listed before the next read",
+        ask(mailbox, "focus_tasks").tasks?.contains { $0.originID == "t9" } == false)
+    try mailbox.start()
+    defer { mailbox.stop() }
+    let pulls = fixture.source.pulls
+    let synced = try sync(mailbox), summary = synced?["sync"] as? [String: Any]
+    let origins = (summary?["origins"] as? [[String: Any]]) ?? []
+    try check("A sync reads the origins again and answers when the read ends, with the open tasks and each origin",
+        synced?["ok"] as? Bool == true && fixture.source.pulls == pulls + 1 && summary?["tasks"] as? Int == 6
+            && summary?["syncedAt"] is String
+            && origins.map { "\($0["name"]!):\($0["status"]!)" } == ["Todoist:ok", "Notion:off"]
+            && origins.last?["note"] as? String == "sin configurar")
+    try check("…and the new task is listed right after", ask(mailbox, "focus_tasks").tasks?.contains { $0.originID == "t9" } == true)
+    fixture.source.failPull = true
+    let failed = (try sync(mailbox))?["sync"] as? [String: Any]
+    try check("An origin that cannot be read is reported with its reason; the rest of the answer still comes",
+        ((failed?["origins"] as? [[String: Any]])?.first).map { $0["status"] as? String == "error" && ($0["note"] as? String)?.isEmpty == false } == true
+            && failed?["tasks"] as? Int == 6)
+    fixture.source.failPull = false
+    fixture.source.items["t9"] = nil
+    _ = try sync(mailbox)
 
     let tasks = ask(mailbox, "focus_tasks").tasks ?? []
     try check("Tasks list today's (and overdue) first, each with its origin",

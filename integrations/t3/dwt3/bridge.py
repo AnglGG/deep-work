@@ -54,6 +54,7 @@ APP_ERRORS = {
     "not_found": ("Deep Work no encuentra esa sesión.", 404),
     "unauthorized": ("Deep Work rechazó el acceso; reinicia el panel.", 503),
     "failed": ("Deep Work no pudo completar la acción.", 500),
+    "no_organizer": ("El Deep Work abierto no tiene el organizador de tareas activo.", 409),
     "stale_session": ("La sesión cambió desde la última vez que la viste; revisa el estado.", 409),
 }
 
@@ -162,6 +163,9 @@ class Bridge:
 
     def tasks(self):
         return guarded(self.deep_work.tasks, probe=True)["tasks"]
+
+    def sync(self):
+        return guarded(self.deep_work.sync, probe=True)["sync"]
 
     def start(self, minutes, objective="", kind="deep", task=None, project=None, origin="panel"):
         if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 480:

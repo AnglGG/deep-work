@@ -28,6 +28,19 @@ struct FocusStatus: Encodable {
     let organizer: Bool
 }
 
+/// The result of reading every task origin again on request (`focus_sync`), as the sync detail shows it.
+struct FocusSync: Encodable {
+    /// One configured origin: `ok`, `error` (with the reason the detail shows) or `off` (with why).
+    struct Origin: Encodable, Equatable { let name: String, status: String; let note: String? }
+    /// When this read finished.
+    let syncedAt: String
+    /// Open tasks after it, from every origin.
+    let tasks: Int
+    let origins: [Origin]
+    /// The local task register could not be read or saved (nil when fine).
+    let localError: String?
+}
+
 /// A closed (or open) session for summaries and reports. `elapsedMs` is focus time without pauses.
 struct FocusSession: Encodable {
     /// A stretch of focus between pauses (end nil while it runs). Activity outside these is not this session's.
@@ -45,6 +58,8 @@ struct FocusSession: Encodable {
     /// A block from this minute for `minutes` and its session, the task (if any) active in it. Throws when nothing started.
     func controlStart(minutes: Int, objective: String, kind: String, taskID: String?) throws
     func controlTasks() -> [FocusTask]
+    /// Reads every origin again now, as «Reintentar» does, after any read already under way.
+    func controlSync() async -> FocusSync
     func controlTask(id: String) -> FocusTask?
     /// The tasks a session worked on: the one it started from and every task it switched to, in order.
     func controlSessionTasks(_ sessionID: String) -> [FocusTask]
@@ -59,6 +74,13 @@ enum FocusControlFailure: Error { case busy, unknownTask }
 extension LocalHistoryMailbox {
     static let focusOperations: Set<String> = ["focus_status", "focus_start", "focus_pause", "focus_resume", "focus_finish",
                                                "focus_tasks", "sessions"]
+
+    /// `focus_sync` answers once the origins have been read again: it runs after the request is claimed.
+    func handleSyncRequest(_ request: Request) async -> Response {
+        guard request.token == token else { return Response(ok: false, error: "unauthorized", record: nil) }
+        guard let organizer = focusOrganizer else { return Response(ok: false, error: "no_organizer", record: nil) }
+        return Response(ok: true, error: nil, record: nil, sync: await organizer.controlSync())
+    }
 
     /// Focus operations; nil for any other operation (history requests keep their own handler).
     func handleFocusRequest(_ request: Request) -> Response? {
