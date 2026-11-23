@@ -240,6 +240,31 @@ struct OrganizerState: Codable, Equatable {
         usage = UsageNames.named(intervals); iPhoneMessage = message
     }
 
+    /// A block its session rewrote in Google (its first stretch, marked as the session's) is shown as it was planned:
+    /// the plan's hours, title and notes on the same event id, so the planner, ↻ and the block's tasks keep it.
+    static func planned(_ events: [CalendarEvent], records: [SessionRecord]) -> ([CalendarEvent], [String: CalendarEvent]) {
+        // Matched as the drawing matches a session to its block: by calendar key, or by event id (the session may keep
+        // the event under another calendar key).
+        var plans: [String: CalendarEvent] = [:], ids: [String: CalendarEvent] = [:], worked: [String: CalendarEvent] = [:]
+        for record in records { if let plan = PlannedEvents.event(record) { plans[plan.planKey] = plan; ids[plan.eventID] = plan } }
+        let shown = events.map { event -> CalendarEvent in
+            guard event.isSegment, !event.url.hasPrefix("deepwork://session/"),
+                  let plan = plans[event.planKey] ?? ids[event.eventID] else { return event }
+            worked[event.eventID] = event
+            var view = event
+            view.start = plan.start; view.end = plan.end; view.title = plan.title; view.notes = plan.notes
+            return view
+        }
+        return (shown, worked)
+    }
+
+    /// A block that holds worked time in Google: it changes only through its session (History brings the plan back).
+    func refusesWorked(_ id: String) -> Bool {
+        guard reading.worked[id] != nil else { return false }
+        shell?.notify("Este bloque ya guarda en Google lo trabajado. Para recuperar el plan, borra su sesión en Historial.")
+        return true
+    }
+
     func saveState() {
         do {
             try FileManager.default.createDirectory(at: services.directory, withIntermediateDirectories: true)
@@ -281,9 +306,10 @@ struct OrganizerState: Codable, Equatable {
             if query.status == "ready", googleNotice == .reconnect { googleNotice = nil }
         }
         var reading = OrganizerReading()
+        reading.records = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
+        (events, reading.worked) = Self.planned(events, records: reading.records)
         reading.events = events; reading.stale = stale
         reading.kinds = Dictionary(events.map { ($0.eventID, controller.workKind($0)) }, uniquingKeysWith: { a, _ in a })
-        reading.records = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
         reading.routines = routines.occurrences(from: range.start, to: range.end)
         reading.streaks = Dictionary(routines.routines.map { ($0.id, routines.streak(id: $0.id, today: now())) }, uniquingKeysWith: { a, _ in a })
         reading.usage = usage.filter { $0.end > range.start && $0.start < range.end }
@@ -705,7 +731,7 @@ struct OrganizerState: Codable, Equatable {
                 let now = self.now(), remaining = CalendarDates.parse(event.start).flatMap { start in
                     CalendarDates.parse(event.end).flatMap { end in start < now && end > now ? max(1, Int(ceil(end.timeIntervalSince(now) / 60))) : nil } }
                 try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining,
-                                                                                     objective: objective ?? title))
+                                                                                     objective: objective ?? title, rewritesPlan: true))
                 // Without a dropped or linked task, the block's first pending task becomes the active one.
                 let pending = state.blockTasks[event.eventID]?.first { $0.outcome == nil && self.tasks.item(id: $0.taskID)?.completed != true }?.taskID
                 if let focus = focus ?? (taskID == nil ? pending : nil) { switchFocus(to: focus) } else { linkActiveSession(taskID) }
@@ -733,6 +759,13 @@ struct OrganizerState: Codable, Equatable {
     func changeBlock(_ id: String, start: Date, end: Date) {
         guard let event = reading.events.first(where: { $0.eventID == id }) else { return }
         var fields = event; fields.start = CalendarDates.text(start); fields.end = CalendarDates.text(end)
+        // Google holds what was worked: moving it changes the plan its session keeps, never the worked hours.
+        if reading.worked[id] != nil {
+            let replanned = replanSessions(from: event, to: fields)
+            render()
+            if let replanned { offerUndo("Bloque movido.") { [weak self] in replanned(); self?.render() } }
+            return
+        }
         withScope(event, verb: "Mover", cancelled: { [weak self] in self?.render() }) { [weak self] scope in
             guard let self else { return }
             do {

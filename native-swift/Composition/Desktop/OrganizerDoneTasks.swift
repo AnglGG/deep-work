@@ -44,7 +44,7 @@ extension DesktopOrganizer {
 
     /// Open tasks not yet in the block, by day (overdue and today first), those without a day last.
     func chooseDoneTasks(_ id: String) {
-        guard let event = event(id), event.ownedEditable, !reading.stale else { return }
+        guard !refusesWorked(id), let event = event(id), event.ownedEditable, !reading.stale else { return }
         let present = Set(Self.doneTasks(event.notes).map(\.id))
         let open = tasks.items.filter { !$0.completed && !present.contains($0.id) }.sorted { a, b in
             (a.due == nil ? 1 : 0, a.due?.date ?? "", a.title) < (b.due == nil ? 1 : 0, b.due?.date ?? "", b.title)

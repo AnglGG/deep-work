@@ -89,6 +89,12 @@ enum PlannerText {
         return shown.map { ($0.name + " " + duration($0.minutes), $0.distraction) }
     }
     /// The help tag's breakdown: «Distracción: 25 de 60 min en TikTok/Instagram» and every app with its device.
+    /// «Pausa 10:30 – 10:45 · 15 min», one line per pause of a block (its help tag).
+    static func pauses(_ item: PlannerItem, _ calendar: Calendar) -> String? {
+        item.pauses.isEmpty ? nil : item.pauses.map {
+            "Pausa " + clock($0.start, calendar) + " – " + clock($0.end, calendar) + separator + duration(Int(($0.duration / 60).rounded()))
+        }.joined(separator: "\n")
+    }
     static func breakdown(_ item: PlannerItem) -> String? {
         let lines = item.apps.filter { $0.minutes > 0 }.map {
             $0.name + separator + duration($0.minutes) + ($0.iPhone ? separator + "iPhone" : "") + ($0.distraction ? separator + "distracción" : "")
@@ -181,6 +187,11 @@ enum PlannerText {
 
 /// Where each visible item sits, in grid coordinates (flipped: y grows with the time of day).
 struct PlannerPlacement: Equatable {
+    static func == (a: Self, b: Self) -> Bool {
+        a.item == b.item && a.day == b.day && a.lane == b.lane && a.lanes == b.lanes && a.cascaded == b.cascaded && a.frame == b.frame
+            && a.fills == b.fills && a.distractions == b.distractions && a.uncovered == b.uncovered
+            && a.pauses.map(\.rect) == b.pauses.map(\.rect) && a.pauses.map(\.minutes) == b.pauses.map(\.minutes)
+    }
     let item: PlannerItem, day: Int, lane: Int, lanes: Int
     /// Narrow column: later lanes are offset and drawn over the earlier ones instead of splitting the width.
     let cascaded: Bool
@@ -190,6 +201,8 @@ struct PlannerPlacement: Equatable {
     let fills: [NSRect]
     /// Distraction in a deep block: highlighted over the fills.
     var distractions: [NSRect] = []
+    /// A block's pauses, each with its length: left unfilled, named «Pausa · N min» when there is room.
+    var pauses: [(rect: NSRect, minutes: Int)] = []
     /// Cascaded and covered by a later lane: width of the strip left uncovered, where its label goes.
     var uncovered: CGFloat? = nil
     /// Less than 36 px: one row, the title cut with «…».
@@ -375,18 +388,25 @@ struct PlannerGeometry {
                 let x = left + CGFloat(lane) * laneWidth
                 let width = cascaded ? max(1, inner - CGFloat(lane) * laneWidth) : max(1, laneWidth - (count > 1 && lane < count - 1 ? 4 : 0))
                 let frame: NSRect
-                var fills: [NSRect] = []
+                var fills: [NSRect] = [], pauses: [(rect: NSRect, minutes: Int)] = []
                 switch item.kind {
                 case .session:
                     frame = fill(item.start, item.end, day: day, x: x, width: width) ?? .zero
                 case .block:
                     frame = box(item.start, item.end, day: day, x: x, width: width, minimum: Self.minimumHeight)
                     if let session = item.session {
-                        // Real work is the session minus the iPhone time, left unfilled (the strip's iPhone lane shows it).
+                        // Real work is the session minus the iPhone time and its pauses, left unfilled (the strip's
+                        // iPhone lane shows the phone; a pause names itself).
                         var cursor = session.start
-                        for phone in item.iPhone.sorted(by: { $0.start < $1.start }) where phone.end > cursor && phone.start < session.end {
-                            if phone.start > cursor, let rect = fill(cursor, phone.start, day: day, x: x, width: width) { fills.append(rect) }
-                            cursor = max(cursor, phone.end)
+                        for gap in (item.iPhone + item.pauses).sorted(by: { $0.start < $1.start }) where gap.end > cursor && gap.start < session.end {
+                            if gap.start > cursor, let rect = fill(cursor, gap.start, day: day, x: x, width: width) { fills.append(rect) }
+                            cursor = max(cursor, gap.end)
+                        }
+                        // Drawn inside the block's outline only (a long pause never reaches the next block); its
+                        // minutes stay whole.
+                        pauses = item.pauses.compactMap { pause in
+                            fill(pause.start, pause.end, day: day, x: x, width: width).map { $0.intersection(frame) }
+                                .flatMap { $0.height >= 1 ? ($0, Int((pause.duration / 60).rounded())) : nil }
                         }
                         if session.end > cursor, let rect = fill(cursor, session.end, day: day, x: x, width: width) { fills.append(rect) }
                     }
@@ -411,7 +431,7 @@ struct PlannerGeometry {
                     fills = outside(fills); distractions = outside(distractions)
                 }
                 result.append(PlannerPlacement(item: item, day: day, lane: lane, lanes: count, cascaded: cascaded, frame: frame, fills: fills,
-                    distractions: distractions))
+                    distractions: distractions, pauses: pauses))
             }
         }
         for index in result.indices where result[index].cascaded {

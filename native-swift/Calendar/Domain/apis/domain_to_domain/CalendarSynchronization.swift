@@ -48,8 +48,12 @@ extension CalendarController: CalendarSessionSync {
         let current = try findLedgerEvent(item, desired: desired)
         if let plan = plannedEvent(item) {
             guard let current else { throw CalendarFailure.conflict("El evento previsto ya no existe; no se creará un duplicado.") }
-            if current.ownedWithoutGuests { desired.title = plan.title; desired.url = current.url
-                desired.notes = (plan.notes.isEmpty ? "" : plan.notes + "\n\n") + "Previsto: " + plan.start + " – " + plan.end + "\n" + desired.notes + "\ndeepwork-session:" + item.record.id }
+            // A repeating block is never rewritten (one occurrence would leave its series): its stretches go apart.
+            // The block keeps everything of its own (colour, Meet, reminder): only its hours and notes become the stretch's.
+            if current.ownedWithoutGuests && !current.recurrent { var block = current; block.start = desired.start; block.end = desired.end
+                block.title = plan.title
+                block.notes = (plan.notes.isEmpty ? "" : plan.notes + "\n\n") + "Previsto: " + plan.start + " – " + plan.end + "\n" + desired.notes + "\ndeepwork-session:" + item.record.id
+                desired = block }
             else {
                 item.fields["calendarEvent"] = .object(["separate": .string("true")])
                 item.fields["calendarTarget"] = .string(settings.destination)

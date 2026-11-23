@@ -31,26 +31,40 @@ import CalendarDomain
     set(14, 25) // five minutes in: the session has time of its own and is drawn on its block
     try check("The block's session runs", session != nil && organizer.openSession.map(organizer.sessionBlock) == id)
 
-    // Google answers each write with a new version; every next drag must send the version Google holds.
+    // Google holds what is being worked (the block became its session's stretch): a move or resize changes the plan
+    // the session keeps, so the planner draws the new hours, and never the worked hours in Google.
     service.versioned = true; service.writeDelay = 0.05
     func item() -> PlannerItem? { planner.state.items.first { $0.id == id } }
     func stored() -> CalendarEvent? { service.events.first { $0.eventID == id } }
+    try check("While it runs, Google holds the block as its session's stretch", stored()?.isSegment == true && organizer.reading.worked[id] != nil)
     func change(_ start: Date, _ end: Date) -> Bool {
         shell.notify("")
         organizer.changeBlock(id, start: start, end: end)
         return spin(timeout: 3) { !shell.view.notice.stringValue.isEmpty } && shell.view.notice.stringValue == "Bloque movido."
     }
     let resized = change(fixture.at(14, 15), fixture.at(15, 15))
-    try check("Resizing the running block to an hour is saved", resized && stored()?.end == CalendarDates.text(fixture.at(15, 15)))
-    // At once after the answer, before any other render (the pulse comes each minute).
+    try check("Resizing the running block to an hour is kept as its plan", resized && item()?.end == fixture.at(15, 15))
     let moved = change(fixture.at(14), fixture.at(15))
-    try check("Moving it right after is no conflict: Google and the planner have the new hours", moved
-        && stored().map { $0.start == CalendarDates.text(fixture.at(14)) && $0.end == CalendarDates.text(fixture.at(15)) } == true
-        && item().map { $0.start == fixture.at(14) && $0.end == fixture.at(15) } == true)
+    try check("Moving it right after: the planner has the new hours", moved && item().map { $0.start == fixture.at(14) && $0.end == fixture.at(15) } == true)
     let shortened = change(fixture.at(14), fixture.at(14, 30))
-    try check("Shortening it while its session runs is saved and drawn", shortened
-        && stored()?.end == CalendarDates.text(fixture.at(14, 30)) && item()?.end == fixture.at(14, 30))
+    try check("Shortening it while its session runs is drawn", shortened && item()?.end == fixture.at(14, 30))
+    _ = change(fixture.at(14), fixture.at(15))
+    try check("Google keeps the worked start, not the plan's", stored()?.start == CalendarDates.text(fixture.at(14, 20)))
     service.versioned = false; service.writeDelay = 0
+    // A pause is a gap in the block, named «Pausa · N min»; the block in Google ends there and the next stretch is its own.
+    set(14, 30); try fixture.runtime.commands.pause()
+    set(14, 45); try fixture.runtime.commands.resume()
+    set(14, 50); organizer.render()
+    let pause = DateInterval(start: fixture.at(14, 30), end: fixture.at(14, 45))
+    try check("The pause is drawn as a gap in its block", item()?.pauses == [pause]
+        && organizer.screen.planner.grid.placements.first { $0.item.id == id }?.pauses.map(\.minutes) == [15])
+    fixture.window.window.setContentSize(NSSize(width: 1440, height: 900))
+    organizer.render(); fixture.window.window.layoutIfNeeded(); fixture.window.window.displayIfNeeded()
+    try snapshot(organizer.screen.planner.grid, root.appendingPathComponent("pause-gap.png"))
+    try check("Google: the block ends at the pause and the stretch after it is its own event",
+              stored()?.end == CalendarDates.text(fixture.at(14, 30)) && service.events.contains { $0.url.hasPrefix("deepwork://session/") })
+    let brief = [DateInterval(start: fixture.at(9), end: fixture.at(9, 10)), DateInterval(start: fixture.at(9, 10).addingTimeInterval(30), end: fixture.at(9, 20))]
+    try check("A gap under a minute is no pause", OrganizerPlan.pauses(brief).isEmpty)
 
     // «Empezar» on its own running block: no «sigue en curso» question, no second session.
     organizer.render()
@@ -60,13 +74,18 @@ import CalendarDomain
     try check("Starting the block already running asks nothing and keeps its session",
         !shell.view.notice.stringValue.contains("sigue en curso") && organizer.openSession?.id == session)
 
-    // Deleting it ends its session (the notch has nothing left running); «Deshacer» brings the block back.
+    // Google holds what is being worked in it: it is not deleted from the planner (it goes with its session, in History).
+    shell.notify("")
     organizer.deleteBlock(id)
-    try check("Deleting the running block ends its session", organizer.openSession == nil && fixture.runtime.sessions.snapshot().active == nil
-        && fixture.runtime.sessions.records().contains { $0.id == session && $0.phase == "finished" })
-    try check("…and says so with its undo", planner.toast?.message == "«Vulnerabilidades hardware» eliminado · sesión terminada" && shell.undoAction != nil)
-    try shell.undoAction?()
-    try check("«Deshacer» brings the block back", service.events.contains { $0.title == "Vulnerabilidades hardware" } && organizer.openSession == nil)
+    try check("Deleting the worked block is refused with where to do it", service.events.contains { $0.eventID == id }
+        && organizer.openSession?.id == session && shell.view.notice.stringValue.contains("Historial"))
+    // The pause under way is drawn from where the work stopped until now.
+    try fixture.runtime.commands.pause(); set(15, 0); organizer.render()
+    try check("A pause under way is drawn up to now", item()?.pauses.last?.end == fixture.at(15, 0))
+    set(15, 30); organizer.render()
+    let placed = organizer.screen.planner.grid.placements.first { $0.item.id == id }
+    try check("A pause past the block's end stays inside its outline, with its whole minutes", placed.map { placement in
+        placement.pauses.last.map { $0.rect.maxY <= placement.frame.maxY && $0.minutes >= 30 } == true } == true)
     organizer.stop()
 }
 

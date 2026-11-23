@@ -10,7 +10,7 @@ do {
         if stage.hasPrefix("lifecycle-") { try lifecycleStage(root, stage) }
         else { try crashStage(root, stage) }
     }
-    else { try historyBridgeChecks(root.appendingPathComponent("history-bridge")); try activeEditingChecks(root.appendingPathComponent("active-edit")); try manualChecks(root.appendingPathComponent("manual")); try integrationChecks(root); try preparedChecks(root.appendingPathComponent("prepared")); try crashChecks(root.appendingPathComponent("crashes")); try lifecycleCrashChecks(root.appendingPathComponent("lifecycle")); try backgroundRuntimeChecks(root.appendingPathComponent("background")) }
+    else { try historyBridgeChecks(root.appendingPathComponent("history-bridge")); try activeEditingChecks(root.appendingPathComponent("active-edit")); try manualChecks(root.appendingPathComponent("manual")); try integrationChecks(root); try preparedChecks(root.appendingPathComponent("prepared")); try rewritePlanChecks(root.appendingPathComponent("rewrite-plan")); try crashChecks(root.appendingPathComponent("crashes")); try lifecycleCrashChecks(root.appendingPathComponent("lifecycle")); try backgroundRuntimeChecks(root.appendingPathComponent("background")) }
 } catch { errorText = String(describing: error) }
 let report: [String: Any] = ["passed": errorText.isEmpty, "error": errorText,
     "checks": observations,

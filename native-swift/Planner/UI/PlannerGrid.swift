@@ -200,7 +200,8 @@ final class PlannerItemView: NSView {
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: PlannerText.separator)
         // Each task with the share of this block it was given («25 de 60 min de atención en este bloque»), which is not
         // the task's whole estimate in the column.
-        toolTip = ([full, origin.isEmpty || item.kind == .session ? nil : origin, PlannerText.breakdown(item)] + item.parts.map(PlannerBands.help))
+        toolTip = ([full, origin.isEmpty || item.kind == .session ? nil : origin, PlannerText.pauses(item, calendar), PlannerText.breakdown(item)]
+                   + item.parts.map(PlannerBands.help))
             .compactMap { $0 }.joined(separator: "\n")
         setAccessibilityLabel(PlannerText.accessibility(item, now: now, calendar: calendar))
         setAccessibilityRole(item.kind == .block || item.kind == .routine ? .button : .group)
@@ -626,6 +627,15 @@ final class PlannerOverlay: NSView {
             for rect in placement.distractions where rect.intersects(dirtyRect) {
                 let edge = NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)
                 around(edge, guards) { palette.distractionMark.setFill(); edge.fill() }
+            }
+        }
+        // With task rows the box is theirs: a pause is a grey bar on its left edge (its hours in the help tag).
+        for placement in grid.placements where !placement.item.parts.isEmpty && !placement.pauses.isEmpty {
+            let view = grid.itemViews[placement.item.id]
+            let guards = view.map { view in view.textGuards.map { convert($0, from: view) } } ?? []
+            for pause in placement.pauses where pause.rect.intersects(dirtyRect) {
+                let edge = NSRect(x: pause.rect.minX, y: pause.rect.minY, width: 3, height: pause.rect.height)
+                around(edge, guards) { palette.muted.setFill(); edge.fill() }
             }
         }
         let geometry = grid.geometry, state = grid.state
@@ -1128,6 +1138,14 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             let color = placement.item.kind == .routine ? palette.routineDone : palette.fill(placement.item.depth)
             for rect in placement.fills where rect.intersects(dirtyRect) { color.setFill(); NSBezierPath(continuousRect: rect, radius: 11).fill() }
             // Distraction is only its red marks on the box's left edge (the overlay) and the card's red line: no ground.
+            // A pause is a gap in the fill, named where it has room below the block's title.
+            for pause in placement.pauses where placement.item.parts.isEmpty && pause.rect.intersects(dirtyRect) && pause.rect.height >= PlannerText.subLine
+                && pause.rect.minY >= placement.frame.minY + 36 {
+                PlannerText.draw(PlannerText.ellipsized("Pausa" + PlannerText.separator + PlannerText.duration(pause.minutes), width: pause.rect.width - 16,
+                                                        font: PlannerText.subFont),
+                                 x: pause.rect.minX + 8, top: pause.rect.midY - PlannerText.subLine / 2, height: PlannerText.subLine,
+                                 font: PlannerText.subFont, color: palette.muted)
+            }
         }
         // A draft for a task in a block is one of the block's rows (the block draws it).
         if case let .create(day, from, to)? = gesture, case let span = createSpan(day: day, from: from, to: to), span.block == nil {
