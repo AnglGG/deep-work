@@ -209,7 +209,7 @@ class ControlChannel(unittest.TestCase):
         with mock.patch.object(control, "request", return_value={"ok": True}) as sent:
             control.DeepWork("/x", timeout=10).sync()
         self.assertEqual(sent.call_args.args[0], {"operation": "focus_sync"})
-        self.assertGreaterEqual(sent.call_args.args[2], 60)
+        self.assertGreaterEqual(sent.call_args.args[2], 180)
 
     def test_rejects_missing_or_shared_directory(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -8,6 +8,25 @@ import TasksDomain
 @MainActor func focusControlChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try plainFocusChecks(root.appendingPathComponent("plain"), check)
     try organizerFocusControlChecks(root.appendingPathComponent("organizer"), check)
+    try syncBeforeStartChecks(root.appendingPathComponent("sync-before-start"), check)
+}
+
+/// The channel opens before the organizer has loaded its origins: a sync then waits for them instead of reading none.
+@MainActor private func syncBeforeStartChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let fixture = try OrganizerFixture(root)
+    let mailbox = LocalHistoryMailbox(directory: root.appendingPathComponent("control"), runtime: fixture.runtime)
+    mailbox.focusOrganizer = fixture.organizer
+    var answer: LocalHistoryMailbox.Response?
+    Task { @MainActor in
+        answer = await mailbox.handleSyncRequest(LocalHistoryMailbox.Request(token: mailbox.token, operation: "focus_sync", id: nil,
+            version: nil, objective: nil, kind: nil, note: nil, start: nil, end: nil))
+    }
+    spin(timeout: 0.3) { answer != nil }
+    try check("A sync sent while the app starts does not answer before the origins are loaded", answer == nil)
+    _ = try fixture.start()
+    spin { answer != nil }
+    try check("…then reads them, after the first read, and answers with every origin",
+        answer?.sync?.tasks == 5 && answer?.sync?.origins.first?.status == "ok" && fixture.source.pulls >= 2)
 }
 
 @MainActor private func ask(_ mailbox: LocalHistoryMailbox, _ operation: String, id: String? = nil, minutes: Int? = nil, objective: String? = nil,

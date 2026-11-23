@@ -59,8 +59,8 @@ Operaciones para `integrations/t3/` (orden `deep-work-t3`). Todas responden `ok`
     está en `~/Library/Application Support/Deep Work T3/launcher`, que debe ser del usuario y no escribible por otros.
     No se ejecuta nada si ese archivo no existe.
 - `focus_tasks`: tareas abiertas del organizador, las de hoy primero, hasta 120.
-- `focus_sync`: vuelve a leer ya Notion y Todoist con la misma recarga que «Reintentar» (si hay una en curso, espera a
-  que acabe y lee otra vez) y responde al terminar, en segundos. `sync` trae `syncedAt`, `tasks` (abiertas),
+- `focus_sync`: vuelve a leer ya Notion y Todoist con la misma recarga que «Reintentar» (si la app aún está arrancando o
+  hay una en curso, espera y lee otra vez) y responde al terminar; el cliente espera hasta 3 min. `sync` trae `syncedAt`, `tasks` (abiertas),
   `origins` (`name`, `status` `ok`/`error`/`off` y `note` con el motivo) y `localError`. Sin organizador responde
   `no_organizer`. Sirve tras crear una tarea en su origen: con la ventana oculta y sin sesión, la app solo relee cada
   5 min.
