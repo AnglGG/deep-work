@@ -1,5 +1,13 @@
 # Verificación de la primera versión — 16/10/2026
 
+## `deep-work-t3 sync` (focus_sync) — 23/11/2026
+
+- Feedback: `check.sh --since build/task-baseline-sync.json --quick` verde (unit 312, swift-desktop 1410), run `20261123-110527-536565-30f07d6d`.
+- Entrega: `check.sh` sin flags, run `20261123-111028-766845-676e4b35` (9365 checks) y reintento `20261123-112417-105766-610a57dc`: todo verde salvo `swift-shell` («Música fits: header, progress and controls with no empty band»), que falla igual en `origin/main` (`verify.sh swift-shell` en worktree limpio). Sin `deliveryReady:true` por ese fallo ajeno; sigue abierto.
+- Instalación: `scripts/build.sh` + `scripts/install.py` (state.json sin cambios, 0 copias registradas). Se cerró la app con `quit` (pausó la sesión en curso), se reabrió con `open -g -j` y se reanudó con `deep-work-t3 resume`.
+- Punta a punta con la app instalada: `deep-work-t3 sync` → `ok`, Todoist y «Notion · cutmax» `ok`, 60 tareas, 0,7 s. Con la versión anterior respondía `outdated_app`. Falta la prueba con una tarea creada en ese momento en Notion.
+- Revisión: sol-loop 2 rondas (gpt-6.2-sol); S1 (plazo 180 s en el peor caso) declinado por ser raro.
+
 ## Integración de main y revisión final — 17/10/2026
 
 Integración local de `main` / `origin/main` `85f6cf3` mediante merge `--no-ff` en `feat/simplify`. Conservadas la nueva lista de YouTube y su migración desde la anterior, el reinicio de la cola al cambiar playlistID, las pruebas de migración y las garantías de simplificación. El conflicto de `tests/unit/state.test.js` se resolvió conservando ambos bloques. Sin instalación, push ni merge a main.
