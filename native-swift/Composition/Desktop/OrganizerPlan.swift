@@ -23,6 +23,10 @@ struct OrganizerReading {
     /// What counts as distraction in a deep block, and the apps allowed per block («Permitir aquí»).
     var distractions = DistractionList.standard
     var allowed: [String: [String]] = [:]
+    /// Blocks whose session rewrote them in Google (the block became what was worked; later stretches are their own
+    /// events): event id → the event as Google has it. `events` shows them as planned, so the block keeps its place,
+    /// tasks, ↻ and attribution; writes to them are refused (`DesktopOrganizer.refusesWorked`).
+    var worked: [String: CalendarEvent] = [:]
 }
 
 /// Builds planner items from calendar events, the session ledger, routines and usage. Plan = Google blocks,
@@ -85,6 +89,16 @@ enum OrganizerPlan {
                 kind: record.kind, title: record.objective, elapsed: running ? worked.reduce(0) { $0 + $1.duration } : record.elapsedMs / 1000,
                 plan: plan, worked: worked, manual: record.source == "manual")
         }
+    }
+
+    /// The gaps between worked stretches: a block's pauses (one under a minute was merged into its stretch on resume).
+    static func pauses(_ worked: [DateInterval]) -> [DateInterval] {
+        var gaps: [DateInterval] = [], end: Date?
+        for span in worked.sorted(by: { $0.start < $1.start }) {
+            if let end, span.start.timeIntervalSince(end) >= 60 { gaps.append(DateInterval(start: end, end: span.start)) }
+            end = max(end ?? span.end, span.end)
+        }
+        return gaps
     }
 
     /// A finished block's session can be reopened (↻) while the block's hours last and its timer has time left.
@@ -161,6 +175,7 @@ enum OrganizerPlan {
             items[index].realMinutes = Int((usage[items[index].id]?.real ?? 0) / 60)
             items[index].iPhoneMinutes = Int((usage[items[index].id]?.iphone ?? 0) / 60)
             items[index].iPhone = iphone.clip(span)
+            items[index].pauses = pauses(own.flatMap(\.worked))
             done(&items[index], spans: own.flatMap(\.worked), used: used, reading: reading)
         }
         for session in sessions where session.blockID.map({ !blockIDs.contains($0) }) ?? true {

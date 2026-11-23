@@ -82,7 +82,7 @@ extension DesktopOrganizer {
             notes: Self.notesWithoutDoneTasks(event.notes).nilIfEmpty,
             task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: source,
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
-            editable: event.ownedEditable && !event.isSegment && !reading.stale)
+            editable: event.ownedEditable && !event.isSegment && reading.worked[id] == nil && !reading.stale)
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
         detail.focusUses = done?.distractionUses ?? []
         detail.blockTasks = focusRows(id, blockTaskRows(id)); detail.closable = start <= now()
@@ -124,7 +124,7 @@ extension DesktopOrganizer {
             deep: runtime.calendar.workKind(event) != "shallow")
     }
     func editBlock(_ id: String) {
-        guard !reading.stale, let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
+        guard !reading.stale, !refusesWorked(id), let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
         openEditor(draft)
     }
     func openEditor(_ draft: PlannerBlockDraft) {
@@ -246,7 +246,7 @@ extension DesktopOrganizer {
         copy(event, start: time, end: time.addingTimeInterval(end.timeIntervalSince(start)), notice: "Bloque pegado.")
     }
     func recolorBlock(_ id: String, _ colorID: String) {
-        guard let event = event(id), event.colorID != colorID else { return }
+        guard !refusesWorked(id), let event = event(id), event.colorID != colorID else { return }
         var fields = event; fields.colorID = colorID
         withScope(event, verb: "Guardar") { [weak self] scope in
             guard let self else { return }
@@ -262,6 +262,7 @@ extension DesktopOrganizer {
     /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»).
     /// A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
     func deleteBlock(_ id: String) {
+        // A worked block can go too (its session's time stays in History; «Deshacer» brings the planned block back).
         guard let event = event(id) else { return }
         withScope(event, verb: "Eliminar") { [weak self] scope in
             guard let self else { return }

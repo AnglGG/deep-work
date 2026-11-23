@@ -121,6 +121,8 @@ public struct PlannerItem: Equatable {
     /// A finished block whose session can still go on (its hours have not ended): hovering its ✓ shows ↻
     /// «Reanudar bloque», which reopens that same session.
     public var resumable = false
+    /// Block only: the pauses between its session's worked stretches, left unfilled and named «Pausa · N min».
+    public var pauses: [DateInterval] = []
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,

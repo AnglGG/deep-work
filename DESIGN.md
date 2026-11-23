@@ -360,6 +360,10 @@ y falta de permiso se muestran sin colores de alarma ni avisos repetidos.
 
 Sustituye las afirmaciones anteriores de reescritura incondicional: solo se
 reescribe el plan propio sin invitados; en otro caso se crea un tramo separado.
+Desde el 23/11/2026 un bloque empezado en el organizador vuelve a reescribirse así
+(antes cada tramo iba siempre aparte y el bloque quedaba entero): la pausa se ve en
+Google como el final del bloque, y el planificador la dibuja como hueco. Un bloque
+recurrente o con invitados sigue con tramos separados.
 La consulta F3 y su revisión pertenecen a Calendario, independientes de la
 preparación. La pestaña día/semana y resolución explícita de conflictos son F4.
 
