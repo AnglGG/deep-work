@@ -37,14 +37,14 @@ func rewritePlanChecks(_ root: URL) throws {
     let clock = Clock(), service = Service(root), app = try configured(root, clock, service)
     func at(_ seconds: Double) -> String { CalendarDates.text(Date(timeIntervalSince1970: clock.now / 1000 + seconds)) }
     let begin = at(0)
-    let plan = CalendarEvent(eventID: "block", calendarID: "work", title: "Bloque", start: begin, end: at(3600))
+    var plan = CalendarEvent(eventID: "block", calendarID: "work", title: "Bloque", start: begin, end: at(3600)); plan.colorID = "5"
     service.events = [plan]
     app.calendar.refreshUpcoming()
     try app.commands.startPrepared(try app.calendar.preparedSession(plan, fromSchedule: true, minutes: 60, rewritesPlan: true))
     clock.now += 10 * 60000; try app.commands.pause()
     let block = service.events.first { $0.eventID == "block" }
     try expect("A pause ends the block in Google where the work stopped", service.events.count == 1
-        && block.map { $0.start == begin && $0.end == at(0) && $0.title == "Bloque" && $0.isSegment && $0.notes.contains("Previsto: ") } == true)
+        && block.map { $0.start == begin && $0.end == at(0) && $0.title == "Bloque" && $0.isSegment && $0.notes.contains("Previsto: ") && $0.colorID == "5" } == true)
     clock.now += 30000; try app.commands.resume()
     clock.now += 60000; try app.commands.pause()
     try expect("A pause under a minute stretches the same block", service.events.count == 1 && service.events.first?.end == at(0))

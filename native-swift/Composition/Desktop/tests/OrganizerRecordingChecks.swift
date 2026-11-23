@@ -71,13 +71,14 @@ import CalendarDomain
     try check("Starting the block already running asks nothing and keeps its session",
         !shell.view.notice.stringValue.contains("sigue en curso") && organizer.openSession?.id == session)
 
-    // Deleting it ends its session (the notch has nothing left running); «Deshacer» brings the block back.
+    // Google holds what is being worked in it: it is not deleted from the planner (it goes with its session, in History).
+    shell.notify("")
     organizer.deleteBlock(id)
-    try check("Deleting the running block ends its session", organizer.openSession == nil && fixture.runtime.sessions.snapshot().active == nil
-        && fixture.runtime.sessions.records().contains { $0.id == session && $0.phase == "finished" })
-    try check("…and says so with its undo", planner.toast?.message == "«Vulnerabilidades hardware» eliminado · sesión terminada" && shell.undoAction != nil)
-    try shell.undoAction?()
-    try check("«Deshacer» brings the block back", service.events.contains { $0.title == "Vulnerabilidades hardware" } && organizer.openSession == nil)
+    try check("Deleting the worked block is refused with where to do it", service.events.contains { $0.eventID == id }
+        && organizer.openSession?.id == session && shell.view.notice.stringValue.contains("Historial"))
+    // The pause under way is drawn from where the work stopped until now.
+    try fixture.runtime.commands.pause(); set(15, 0); organizer.render()
+    try check("A pause under way is drawn up to now", item()?.pauses.last?.end == fixture.at(15, 0))
     organizer.stop()
 }
 

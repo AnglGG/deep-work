@@ -58,7 +58,9 @@ enum OrganizerPlan {
     /// whole span the planner draws.
     struct Session { var id: String; var blockID: String?; var taskID: String?; var start: Date; var end: Date; var kind: String; var title: String; var elapsed: TimeInterval; var plan: DateInterval?; var worked: [DateInterval]
         /// Registered afterwards (manual history), not timed live.
-        var manual = false }
+        var manual = false
+        /// Paused now: its pause runs from its last worked stretch until now.
+        var paused = false }
 
     /// Effective worked intervals of a record: its live segments, the running one up to now. A record without
     /// segments (older ledgers) counts its whole span.
@@ -87,7 +89,7 @@ enum OrganizerPlan {
             }
             return Session(id: record.id, blockID: blockID, taskID: reading.sessionTasks[record.id], start: start, end: end,
                 kind: record.kind, title: record.objective, elapsed: running ? worked.reduce(0) { $0 + $1.duration } : record.elapsedMs / 1000,
-                plan: plan, worked: worked, manual: record.source == "manual")
+                plan: plan, worked: worked, manual: record.source == "manual", paused: record.endedAt == nil && record.phase == "paused")
         }
     }
 
@@ -176,6 +178,10 @@ enum OrganizerPlan {
             items[index].iPhoneMinutes = Int((usage[items[index].id]?.iphone ?? 0) / 60)
             items[index].iPhone = iphone.clip(span)
             items[index].pauses = pauses(own.flatMap(\.worked))
+            // The pause under way, from where the work stopped until now.
+            if own.contains(where: \.paused), let stopped = own.flatMap(\.worked).map(\.end).max(), now.timeIntervalSince(stopped) >= 60 {
+                items[index].pauses.append(DateInterval(start: stopped, end: now))
+            }
             done(&items[index], spans: own.flatMap(\.worked), used: used, reading: reading)
         }
         for session in sessions where session.blockID.map({ !blockIDs.contains($0) }) ?? true {

@@ -262,8 +262,8 @@ extension DesktopOrganizer {
     /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»).
     /// A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
     func deleteBlock(_ id: String) {
-        // A worked block can go too (its session's time stays in History; «Deshacer» brings the planned block back).
-        guard let event = event(id) else { return }
+        // Google holds what was worked in it: it goes with its session, in History.
+        guard !refusesWorked(id), let event = event(id) else { return }
         withScope(event, verb: "Eliminar") { [weak self] scope in
             guard let self else { return }
             do {
