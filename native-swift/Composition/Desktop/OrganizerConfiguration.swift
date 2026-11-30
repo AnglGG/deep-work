@@ -28,15 +28,18 @@ struct OrganizerConfiguration: Decodable, Equatable {
     struct Mapping: Decodable {
         var databaseID: String, titleProperty: String, dateProperty: String?, statusProperty: String
         var statusKind: NotionStatusKind?, doneValue: String, openValue: String, somedayValue: String?, waitingValue: String?
+        var closedValues: [String]?
         var estimateProperty: String?, projectProperty: String?, deepWorkIDProperty: String?
         var assigneeProperty: String?, assignee: String?, priorityProperty: String?
         var name: String?
         var value: NotionDatabaseMapping {
-            NotionDatabaseMapping(databaseID: databaseID, titleProperty: titleProperty, dateProperty: dateProperty,
+            var mapping = NotionDatabaseMapping(databaseID: databaseID, titleProperty: titleProperty, dateProperty: dateProperty,
                 statusProperty: statusProperty, statusKind: statusKind ?? .status, doneValue: doneValue, openValue: openValue,
                 somedayValue: somedayValue, waitingValue: waitingValue, estimateProperty: estimateProperty,
                 projectProperty: projectProperty, deepWorkIDProperty: deepWorkIDProperty ?? "Deep Work id",
                 assigneeProperty: assigneeProperty, assignee: assignee, priorityProperty: priorityProperty)
+            mapping.closedValues = closedValues
+            return mapping
         }
     }
     var notion: [Workspace] = []
