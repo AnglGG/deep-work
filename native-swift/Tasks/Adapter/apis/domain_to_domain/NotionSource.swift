@@ -14,6 +14,9 @@ public struct NotionDatabaseMapping: Codable, Hashable {
     public var openValue: String
     public var somedayValue: String?
     public var waitingValue: String?
+    /// Statuses that close a task without doing it (e.g. «Cancelado»): those pages are not read, like someone
+    /// else's, and a cached one leaves at the next full read.
+    public var closedValues: [String]?
     public var estimateProperty: String?
     /// Select with options «P1»…«P4»; empty reads as priority 4.
     public var priorityProperty: String?
@@ -83,7 +86,7 @@ public final class NotionSource: TaskSource {
             for page in try await query(mapping, filter: filter) {
                 guard let item = await item(page, mapping) else { continue }
                 if item.version > since[mapping.databaseID] ?? "" { since[mapping.databaseID] = item.version }
-                if Self.assigned(page, mapping) { items.append(item) }
+                if Self.assigned(page, mapping), !(mapping.closedValues ?? []).contains(item.status ?? "") { items.append(item) }
             }
         }
         // Archived pages leave query results: the periodic full read drops them (and the read before a write).

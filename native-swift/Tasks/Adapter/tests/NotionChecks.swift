@@ -76,6 +76,18 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
                      mine.items.map(\.originID) == ["m1", "m2", "d1"] && mineByID.items.map(\.originID) == ["m1", "m2", "d1"]
                      && cursor["db-1"] == "2026-11-08T10:05:00.000Z")
 
+    // A board with closed statuses (e.g. «Cancelado»): those pages are not read, the others are, and the cursor still moves.
+    var withClosed = mapping; withClosed.closedValues = ["Cancelado"]
+    let closedBoard = StubTransport()
+    closedBoard.handler = { _ in Reply(json: ["results": [
+        page("k1", title: "Abierta", status: "Pendiente", edited: "2026-11-08T12:00:00.000Z"),
+        page("k2", title: "Cancelada", status: "Cancelado", edited: "2026-11-08T12:01:00.000Z"),
+    ], "has_more": false]) }
+    let closedPull = try await NotionSource(workspace: "budgy", token: "secret", databases: [withClosed], transport: closedBoard).pull(cursor: nil)
+    let closedCursor = try JSONDecoder().decode([String: String].self, from: Data(closedPull.cursor.utf8))
+    try checks.check("A board with closed statuses leaves those tasks out",
+                     closedPull.items.map(\.originID) == ["k1"] && closedCursor["db-1"] == "2026-11-08T12:01:00.000Z")
+
     // A workspace taken out of organizer.json: its cached tasks leave at the next refresh, the others stay,
     // and nothing is sent for it.
     let store = TaskStore(directory: root.appendingPathComponent("retired-\(UUID().uuidString)"))
