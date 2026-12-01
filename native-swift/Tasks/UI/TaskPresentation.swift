@@ -5,6 +5,8 @@ struct TaskSection: Equatable {
     var items: [TaskItem]
     /// «Agrupar por proyecto»: the group's project, drawn as a logo before the title.
     var project: TaskProject? = nil
+    /// «Hoy · P1»: the title is drawn in the priority colour.
+    var urgent = false
 }
 
 /// Sections of each tab, built on `TaskGroups`. A subtask whose parent is also
@@ -49,7 +51,7 @@ struct TaskListing {
                 }
             }
             let now = (groups.overdue + open).filter { $0.id == context.activeID }
-            sections = [section(Self.todayTitle, today, ordered: false),
+            sections = Self.todayByPriority(today) + [
                         section("Atrasadas · \(groups.overdue.count)", groups.overdue.filter { $0.id != context.activeID }),
                         section("En curso", now), section("Después", open.filter { $0.id != context.activeID }),
                         section("Hecho · \(done.count)", done)].compactMap { $0 }
@@ -66,6 +68,23 @@ struct TaskListing {
         }
     }
 
+    /// «Hoy» split by priority, each part in the list's order: «Hoy · P1» (in colour), «Hoy · P2», «Hoy · P3» and
+    /// «Hoy · Sin prioridad». A list whose tasks all share one priority stays a single «Hoy».
+    static func todayByPriority(_ items: [TaskItem]) -> [TaskSection] {
+        func level(_ item: TaskItem) -> Int { (1...3).contains(item.priority) ? item.priority : 4 }
+        let levels = Set(items.map(level))
+        guard levels.count > 1 else { return items.isEmpty ? [] : [TaskSection(title: todayTitle, items: items, urgent: levels == [1])] }
+        return levels.sorted().map { value in
+            TaskSection(title: todayTitle + " · " + (value == 4 ? "Sin prioridad" : "P\(value)"),
+                        items: items.filter { level($0) == value }, urgent: value == 1)
+        }
+    }
+
+    /// Whether a section is one of «Hoy»'s.
+    static func isToday(_ section: TaskSection) -> Bool {
+        section.title == todayTitle || section.title?.hasPrefix(todayTitle + " · ") == true
+    }
+
     /// The day a dated task is listed under on `tab`: today on Ahora, tomorrow under «Mañana»; nil where rows
     /// carry their own day (the rest of Todavía no, Todo, Bandeja).
     func listedDay(_ item: TaskItem, tab: TaskTab) -> String? {
@@ -79,9 +98,9 @@ struct TaskListing {
     /// «Agrupar por proyecto»: the listed tasks regrouped by project in the list's order, then «Sin proyecto».
     /// Gestor's «Hoy» stays on top as it is, in its own order; only the other sections are regrouped.
     func grouped(by projects: TaskProjects) -> [TaskSection] {
-        let today = sections.first.flatMap { $0.title == Self.todayTitle ? $0 : nil }
-        let listed = sections.dropFirst(today == nil ? 0 : 1).flatMap(\.items)
-        var groups: [TaskSection] = today.map { [$0] } ?? []
+        let today = Array(sections.prefix { Self.isToday($0) })
+        let listed = sections.dropFirst(today.count).flatMap(\.items)
+        var groups: [TaskSection] = today
         groups += projects.list.compactMap { project in
             let items = listed.filter { projects.of[$0.id] == project.name }
             return items.isEmpty ? nil : TaskSection(title: "\(project.name) · \(items.count)", items: items, project: project)

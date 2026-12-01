@@ -106,13 +106,14 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
     ]))
     refresh()
     let missing = "gestor:todoist::zz"
-    let hoy = column.listing.sections.first
-    try check("«Hoy» goes first, in the list's order, with a not loaded task as a placeholder",
-        hoy?.title == "Hoy" && hoy?.items.map(\.id) == [t3, t5, t1, missing, t2])
+    func hoy() -> [String] { column.listing.sections.prefix { TaskListing.isToday($0) }.flatMap(\.items).map(\.id) }
+    try check("«Hoy» goes first, split by priority and in the list's order inside each part, with a not loaded task as a placeholder",
+        column.listing.sections.prefix(2).map(\.title) == ["Hoy · P2", "Hoy · Sin prioridad"] && hoy() == [t2, t3, t5, t1, missing])
+    let hoyItems = column.listing.sections.prefix { TaskListing.isToday($0) }.flatMap(\.items)
     let all = column.listing.sections.flatMap(\.items).map(\.id)
     try check("The list's tasks are not repeated in the other sections (overdue nor inbox)", all.count == Set(all).count)
     try check("A Hoy row shows the list's estimate, else the task's",
-        hoy?.items.first { $0.id == t1 }?.estimateMinutes == 90 && hoy?.items.first { $0.id == t3 }?.estimateMinutes == 30)
+        hoyItems.first { $0.id == t1 }?.estimateMinutes == 90 && hoyItems.first { $0.id == t3 }?.estimateMinutes == 30)
     let placeholder = column.rows[missing]
     try check("The task that is not loaded is dimmed: no checkbox, no play, not editable",
         placeholder?.placeholder == true && placeholder?.actions.isEmpty == true && placeholder?.showsPlay == false
@@ -124,9 +125,9 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
 
     organizer.complete(t1)
     spin { fixture.source.items["t1"]?.completed == true }
-    spin { organizer.render(); return organizer.tasks.item(id: t1)?.completed == true && column.listing.sections.first?.items.count == 4 }
+    spin { organizer.render(); return organizer.tasks.item(id: t1)?.completed == true && hoy().count == 4 }
     try check("A done task of the list leaves «Hoy» for «Hecho» and stops counting",
-        column.listing.sections.first?.items.map(\.id) == [t3, t5, missing, t2]
+        hoy() == [t2, t3, t5, missing]
             && column.listing.sections.contains { ($0.title ?? "").hasPrefix("Hecho") && $0.items.contains { $0.id == t1 } }
             && column.context.capacities[.now]?.todayMinutes == pending - 90)
 

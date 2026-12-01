@@ -309,11 +309,11 @@ public final class TaskColumnView: NSView {
             addRow.frame = NSRect(x: Self.rowInset, y: 0, width: width - 2 * Self.rowInset, height: addRow.preferredHeight)
             y = addRow.frame.maxY + Self.rowGap
         }
-        var sections: [(String, CGFloat, TaskProject?)] = []
+        var sections: [(String, CGFloat, TaskProject?, Bool)] = []
         for section in emptyHint == nil ? listing.sections : [] {
             if let title = section.title {
                 if !first { y += 1 }
-                sections.append((title, y, section.project)); y += Self.sectionHeight; first = false; titled = true
+                sections.append((title, y, section.project, section.urgent)); y += Self.sectionHeight; first = false; titled = true
             }
             for item in section.items {
                 guard let row = rows[item.id] else { continue }
@@ -621,7 +621,7 @@ public struct TaskColumnContext: Equatable {
     }
 }
 
-/// «Hoy»: the tasks someone else chose for today, in priority order. Read-only for the column: open tasks are listed
+/// «Hoy»: the tasks someone else chose for today, in priority order (shown split by the tasks' own priority). Read-only for the column: open tasks are listed
 /// in this order (and nowhere else on Ahora), done ones go to «Hecho» as always.
 public struct TaskToday: Equatable {
     /// Task ids in priority order: loaded tasks' ids and the placeholders' ids.
@@ -643,7 +643,8 @@ public struct TaskAlert: Equatable {
 
 final class TaskDocumentView: NSView {
     var style = TaskStyle()
-    var sections: [(String, CGFloat, TaskProject?)] = [] { didSet { needsDisplay = true } }
+    /// Title, top, project logo and whether the title takes the priority colour («Hoy · P1»).
+    var sections: [(String, CGFloat, TaskProject?, Bool)] = [] { didSet { needsDisplay = true } }
     var empty: String?
     /// Where the empty text starts: under «+ Añadir tarea» when it shows.
     var emptyTop: CGFloat = 24
@@ -654,7 +655,7 @@ final class TaskDocumentView: NSView {
     override var isFlipped: Bool { true }
     static func titleRect(_ y: CGFloat, width: CGFloat) -> NSRect { NSRect(x: 16, y: y + 12, width: width - 32, height: 15) }
     override func draw(_ dirtyRect: NSRect) {
-        for (title, y, project) in sections {
+        for (title, y, project, urgent) in sections {
             var rect = Self.titleRect(y, width: bounds.width)
             if let project {
                 // «Agrupar por proyecto»: 14 px logo, gap 6, the title in the text colour.
@@ -662,7 +663,7 @@ final class TaskDocumentView: NSView {
                 rect.origin.x += 20; rect.size.width -= 20
             }
             style.line(title, x: rect.minX, top: rect.minY, width: rect.width, height: rect.height, font: style.font(12, .medium),
-                       color: project == nil ? style.muted : style.foreground)
+                       color: urgent ? style.urgent : project == nil ? style.muted : style.foreground)
         }
         if let (text, rect) = hiddenNote {
             style.track.setFill(); NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: 1).fill()

@@ -40,6 +40,8 @@ final class TaskStyle {
     /// The checkbox's border (a native checkbox's grey).
     var control: NSColor { Theme.color(0x767676, 0x8A8A85) }
     var danger: NSColor { Theme.error }
+    /// Priority 1 («Hoy · P1»): the same red as Todoist's P1.
+    var urgent: NSColor { Theme.error }
     var shadow: NSColor { Theme.color(0x000000, 0x000000, alpha: 0.08, darkAlpha: 0.3) }
 
     func origin(_ origin: TaskOrigin) -> NSColor {
