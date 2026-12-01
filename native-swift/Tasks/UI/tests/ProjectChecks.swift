@@ -67,10 +67,11 @@ func projectChecks(_ checks: Checks) throws {
         && (titles.firstIndex(of: "CutMax · 2") ?? 9) < (titles.firstIndex(of: "Universidad · 2") ?? 0))
     column.update(items: dayItems(), today: today, states: dayStates,
                   context: TaskColumnContext(today: TaskToday(order: ["gym", "essay", "invoice"], missing: [], estimates: [:])))
-    let hoy = column.listing.sections.first
-    try checks.check("Grouped by project, Gestor's «Hoy» stays first in its own order and only the rest is regrouped",
-        hoy?.title == "Hoy" && hoy?.items.map(\.id) == ["gym", "essay", "invoice"] && column.listing.sections.dropFirst().first?.title == "Budgy · 2"
-        && !column.listing.sections.dropFirst().flatMap(\.items).contains { ["gym", "essay", "invoice"].contains($0.id) })
+    let hoy = column.listing.sections.prefix(3)
+    try checks.check("Grouped by project, Gestor's «Hoy» stays first, split by priority, and only the rest is regrouped",
+        hoy.map(\.title) == ["Hoy · P1", "Hoy · P2", "Hoy · Sin prioridad"] && hoy.flatMap(\.items).map(\.id) == ["essay", "invoice", "gym"]
+        && column.listing.sections.dropFirst(3).first?.title == "Budgy · 2"
+        && !column.listing.sections.dropFirst(3).flatMap(\.items).contains { ["gym", "essay", "invoice"].contains($0.id) })
     column.update(items: dayItems(), today: today, states: dayStates)
     column.toggleMenu(); column.choose(.settings, adding: false)
     try checks.check("«Editar proyectos en Ajustes…» asks the composition and closes", edits == 1 && column.projectMenu == nil)

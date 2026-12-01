@@ -290,6 +290,26 @@ private func mainDays() -> [PlannerItem] {
                     && view.column.listing.sections[1].items.map(\.id) == ["p4", "presentacion", "pr", missing.id, "seguro"]
                     && view.column.rows[missing.id]?.placeholder == true)
     }
+
+    // Hoy por prioridad: the same list with P1, P2 and P3 tasks splits into «Hoy · P1» (title in red), «Hoy · P2»,
+    // «Hoy · P3» and «Hoy · Sin prioridad», each part in the list's order.
+    let levels = ["p4": 1, "pr": 1, "presentacion": 2, "seguro": 3]
+    let prioritised = (todayTasks + inboxTasks).map { item -> TaskItem in var item = item; item.priority = levels[item.id] ?? item.priority; return item }
+    for dark in [false, true] {
+        let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar), dark: dark)
+        let missing = TaskItem(id: "gestor:todoist::x", origin: .todoist, originID: "x", title: "Enviar factura a la gestoría", estimateMinutes: 15, version: "")
+        let today = TaskToday(order: ["presentacion", "p4", missing.id, "seguro", "pr", "cuota"], missing: [missing], estimates: ["p4": 90])
+        view.column.update(items: prioritised, today: lookToday,
+                           context: TaskColumnContext(activeID: "p3", capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 240, todayMinutes: 90 + 60 + 30 + 15 + 15 + 5)],
+                                                      today: today))
+        view.screen.syncBar()
+        try view.render(root.appendingPathComponent(dark ? "hoy-prioridad-oscuro.png" : "hoy-prioridad.png"))
+        let sections = view.column.listing.sections
+        try check("look hoy-prioridad\(dark ? "-oscuro" : ""): «Hoy» split P1 (red) · P2 · P3 · Sin prioridad, each in the list's order",
+                  sections.map(\.title).prefix(5) == ["En marcha", "Hoy · P1", "Hoy · P2", "Hoy · P3", "Hoy · Sin prioridad"]
+                    && sections[1].items.map(\.id) == ["p4", "pr"] && sections[2].items.map(\.id) == ["presentacion"]
+                    && sections[4].items.map(\.id) == [missing.id, "cuota"] && sections[1].urgent && !sections[2].urgent)
+    }
 }
 
 // MARK: Proyectos (A–D) and Ajustes · Proyectos

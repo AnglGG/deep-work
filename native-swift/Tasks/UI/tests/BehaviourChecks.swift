@@ -19,6 +19,19 @@ func groupingChecks(_ checks: Checks) throws {
     let working = TaskListing(tab: .now, items: items, today: today, calendar: calendar, context: TaskColumnContext(activeID: "meeting"))
     try checks.check("The task in progress goes to «En curso»", working.sections.map(\.title) == ["Atrasadas · 2", "En curso", "Después", "Hecho · 1"]
                      && ids(working.sections[1]) == ["meeting"] && ids(working.sections[2]) == ["essay", "roadmap", "gestor"])
+    let picked = ["p2a", "none", "p1a", "p3", "p2b", "p1b"]
+    let prioritised = [task("p2a", "A", due: "2026-11-09", priority: 2), task("none", "B", due: "2026-11-09"), task("p1a", "C", due: "2026-11-09", priority: 1),
+                       task("p3", "D", due: "2026-11-09", priority: 3), task("p2b", "E", due: "2026-11-09", priority: 2), task("p1b", "F", due: "2026-11-09", priority: 1)]
+    let split = TaskListing(tab: .now, items: prioritised, today: today, calendar: calendar, context: TaskColumnContext(today: TaskToday(order: picked)))
+    try checks.check("«Hoy» splits by priority, P1 first and in colour, each part in the list's order",
+                     split.sections.map(\.title) == ["Hoy · P1", "Hoy · P2", "Hoy · P3", "Hoy · Sin prioridad"]
+                     && split.sections.map(ids) == [["p1a", "p1b"], ["p2a", "p2b"], ["p3"], ["none"]] && split.sections.map(\.urgent) == [true, false, false, false])
+    let same = TaskListing(tab: .now, items: prioritised.filter { $0.priority == 2 }, today: today, calendar: calendar,
+                           context: TaskColumnContext(today: TaskToday(order: ["p2b", "p2a"])))
+    try checks.check("A list of one priority stays a single «Hoy» in its order",
+                     same.sections.map(\.title) == ["Hoy"] && same.sections.map(ids) == [["p2b", "p2a"]] && !same.sections[0].urgent)
+    let byProject = split.grouped(by: TaskProjects(of: [:], first: []))
+    try checks.check("«Agrupar por proyecto» keeps every part of «Hoy» on top", byProject.prefix(4).map(\.title) == split.sections.map(\.title))
     func meta(_ id: String, _ tab: TaskTab = .now, notes: [String: String] = [:]) -> [String] {
         todayList.meta(items.first { $0.id == id }!, context: TaskColumnContext(notes: notes), tab: tab)
     }
