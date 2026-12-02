@@ -458,6 +458,9 @@ struct OrganizerState: Codable, Equatable {
         lines.append(OrganizerStatusLine(name: "Google Calendar", note: google, tone: calendarQuery.syncing ? .syncing : Self.tone(calendarQuery.status)))
         if let iPhoneMessage { lines.append(OrganizerStatusLine(name: "iPhone", note: iPhoneMessage, tone: .off)) }
         if let gestorProblem { lines.append(OrganizerStatusLine(name: "Gestor", note: "lista de hoy no válida: " + gestorProblem, tone: .off)) }
+        if let list = gestorToday, list.day < RoutineDays.key(now(), calendar) {
+            lines.append(OrganizerStatusLine(name: "Gestor", note: "sin lista de hoy; sigue la del \(list.day)", tone: .off))
+        }
         if let problem = tasks.persistError ?? tasks.loadError {
             lines.append(OrganizerStatusLine(name: "Registro local de tareas", note: problem, tone: .error))
         }
