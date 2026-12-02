@@ -138,6 +138,19 @@ struct GestorFolder: Sendable {
         }
     }
 
+    /// Days back a list still stands in for a day without its own.
+    static let carryDays = 7
+
+    /// The list of `day`; without one, the most recent valid list of the `carryDays` before it, so Gestor's order stays
+    /// until the new one arrives. `days` are the earlier keys, newest first. A refused list of `day` is reported, not skipped.
+    func latest(day: String, before days: [String]) -> Result<GestorDay, GestorDay.Invalid>? {
+        if let own = list(day: day) { return own }
+        for earlier in days.prefix(Self.carryDays) {
+            if case let .success(list)? = list(day: earlier) { return .success(list) }
+        }
+        return nil
+    }
+
     /// `registro/registro-<day>.json`, atomically. Refused while `root` is not a real folder.
     func writeLog(_ data: Data, day: String) throws {
         let manager = FileManager.default
@@ -158,7 +171,9 @@ extension DesktopOrganizer {
     func readToday() async {
         guard let root = services.planFolder else { gestorToday = nil; gestorProblem = nil; return }
         let day = RoutineDays.key(now(), calendar), folder = GestorFolder(root: root)
-        let result = await Task.detached { folder.list(day: day) }.value
+        let start = calendar.startOfDay(for: now())
+        let earlier = (1...GestorFolder.carryDays).compactMap { calendar.date(byAdding: .day, value: -$0, to: start) }.map { RoutineDays.key($0, calendar) }
+        let result = await Task.detached { folder.latest(day: day, before: earlier) }.value
         switch result {
         case nil: gestorToday = nil; gestorProblem = nil
         case let .success(list)?: gestorToday = list; gestorProblem = nil
@@ -183,16 +198,20 @@ extension DesktopOrganizer {
         return matches.first { !$0.completed } ?? matches.first
     }
 
-    /// The list as the column shows it (nil: no list today). A task not loaded is a dimmed placeholder.
+    /// The list as the column shows it (nil: no list). A task not loaded is a dimmed placeholder. An earlier day's list
+    /// (none for today yet) keeps only its tasks still open and not moved to a later day, without placeholders.
     func todayColumn() -> TaskToday? {
-        guard let list = gestorToday, list.day == RoutineDays.key(now(), calendar) else { return nil }
+        let key = RoutineDays.key(now(), calendar)
+        guard let list = gestorToday, list.day <= key else { return nil }
+        let carried = list.day < key
         var today = TaskToday()
         for item in list.items {
             if let task = gestorTask(item.task) {
                 guard !today.order.contains(task.id) else { continue }
+                if carried, task.completed || (task.due?.date).map({ $0 > key }) == true { continue }
                 today.order.append(task.id)
                 if let minutes = item.estimateMinutes { today.estimates[task.id] = minutes }
-            } else {
+            } else if !carried {
                 let id = "gestor:" + item.task.key
                 let origin: TaskOrigin = item.task.origin == "todoist" ? .todoist : .notion(workspace: item.task.workspace ?? "", database: "")
                 today.order.append(id)

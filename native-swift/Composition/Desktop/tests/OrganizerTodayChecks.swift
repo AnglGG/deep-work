@@ -87,6 +87,17 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
     let linked = GestorFolder(root: root.appendingPathComponent("linked"))
     try FileManager.default.createDirectory(at: linked.root, withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: linked.root.appendingPathComponent("propuestas"), withDestinationURL: folder.root.appendingPathComponent("propuestas"))
+    let earlier = GestorFolder(root: root.appendingPathComponent("earlier"))
+    try writeGestorDay(earlier.root, "2026-11-10", gestorDayJSON("2026-11-10", items: [gestorItem("t1", "A")]))
+    try writeGestorDay(earlier.root, "2026-11-12", gestorDayJSON("2026-11-12", items: [gestorItem("t2", "B")]))
+    try writeGestorDay(earlier.root, "2026-11-13", Data("{}".utf8))
+    let back = ["2026-11-13", "2026-11-12", "2026-11-11", "2026-11-10"]
+    try check("Without the day's list the newest valid earlier one is read; an invalid earlier one is skipped",
+        (try? earlier.latest(day: "2026-11-14", before: back)?.get())?.day == "2026-11-12"
+            && earlier.latest(day: "2026-11-14", before: ["2026-11-11"]) == nil)
+    try writeGestorDay(earlier.root, "2026-11-14", Data("{}".utf8))
+    try check("An invalid list of the day is reported, not replaced by an earlier one",
+        { if case .failure? = earlier.latest(day: "2026-11-14", before: back) { return true }; return false }())
     try check("A propuestas/ that is a symbolic link is refused", folder.list(day: day) != nil && { if case .refused = linked.read(day: day) { return true }; return false }())
 }
 
@@ -136,5 +147,21 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
     try check("An invalid file shows no section and is noted only in the sync detail",
         organizer.gestorToday == nil && column.listing.sections.first?.title != "Hoy" && !organizer.screen.notice.title.contains("Gestor")
             && organizer.screen.detail.contains("Gestor: lista de hoy no válida: campo no admitido en lista: extra"))
+
+    // A new day before Gestor's list: the last list stays, without its done tasks nor placeholders.
+    let yesterday = OrganizerFixture.day(fixture.today, -1)
+    try FileManager.default.removeItem(at: plan.appendingPathComponent("propuestas/dia-\(day).json"))
+    try writeGestorDay(plan, yesterday, gestorDayJSON(yesterday, items: [
+        gestorItem("t3", "Llamar al gestor"), gestorItem("t1", "Práctica 4"), gestorItem("zz", "Tarea que no está cargada"), gestorItem("t2", "Revisar presupuesto"),
+    ]))
+    refresh()
+    try check("Without today's list the last one keeps «Hoy» by priority, without done tasks nor placeholders",
+        organizer.gestorToday?.day == yesterday && column.listing.sections.prefix(2).map(\.title) == ["Hoy · P2", "Hoy · Sin prioridad"]
+            && hoy() == [t2, t3] && column.rows[missing] == nil
+            && organizer.screen.detail.contains("Gestor: sin lista de hoy; sigue la del \(yesterday)"))
+    try writeGestorDay(plan, day, gestorDayJSON(day, items: [gestorItem("t5", "Ideas para el blog")]))
+    refresh()
+    try check("Today's list replaces the carried one as soon as it arrives",
+        organizer.gestorToday?.day == day && hoy() == [t5] && !organizer.screen.detail.contains("sigue la del"))
     organizer.stop()
 }

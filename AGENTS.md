@@ -68,7 +68,7 @@ lee fuera del hilo principal `<planFolder>/propuestas/dia-AAAA-MM-DD.json` (esqu
 estricto `deep-work.day/1`, ≤60 tareas, ≤256 KB, sin enlaces simbólicos, día igual al del
 nombre; `plan-*.json` se ignora). En «Ahora» es la sección «Hoy» arriba, en su orden, sin
 repetir en otras secciones; las hechas pasan a «Hecho» y una tarea no cargada sale atenuada.
-La capacidad dice «X en Hoy · Y libres». Sin archivo, columna igual que antes; inválido,
+La capacidad dice «X en Hoy · Y libres». Sin archivo de hoy sigue la última lista válida de los 7 días anteriores (solo sus tareas abiertas y no movidas a otro día, sin marcadores; «Gestor: sin lista de hoy; sigue la del …» en el detalle); sin ninguna, columna igual que antes; inválido,
 solo una línea «Gestor» en el detalle de sincronización. Deep Work no escribe nada al recibirla.
 Tiempo real por tarea (`OrganizerFocus.swift`), sin botón de empezar: soltar una tarea en el
 bloque propio en curso (o en la hora actual sin bloque: bloque desde ahora de estimación +
