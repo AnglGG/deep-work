@@ -45,14 +45,133 @@ externo, incluye el contrato y sus consumidores en el alcance; las pruebas local
 no demuestran por sí solas ausencia de regresiones de integración. Los grupos
 compuestos mantienen casos sobre documentos, journals, crashes y vistas reales.
 
+## Prueba del cambio
+
+Empieza por un resultado que pueda observarse. Si una tarea vence pasado mañana,
+debe aparecer en el grupo de futuras y desaparecer al completarla. Una prueba
+que solo comprueba «Hoy» puede seguir pasando aunque se pierda esa tarea.
+
+Para empezar en una rama con cambios previos, usa una base única antes de editar
+y mantén el mismo `--since` al planificar, comprobar y registrar la revisión.
+Con una rama ya terminada usa `--base origin/main` en esos tres pasos. La selección
+por Git incluye commits, índice, archivos modificados y nuevos. Inspecciona los
+grupos, su motivo y las declaraciones de `tests.harness` en el manifiesto dueño.
+Puedes planificar en Linux con `python3 verification/check.py --base HEAD --dry-run`.
+La ejecución Swift y la entrega requieren macOS, Xcode, Python 3 con soporte
+para el filtro de extracción de tar y Node.
+
+### Comprobar un defecto
+
+Añade una comprobación con nombre estable y único. Guárdala junto al módulo.
+Usa un commit que contenga el defecto y sea compatible con la interfaz probada.
+Desde el árbol corregido ejecuta, por ejemplo, lo siguiente con esa base.
+
+```sh
+python3 verification/compare.py swift-tasks-domain --base "$BASE" \
+  --expect 'Future tasks after tomorrow stay visible until completed'
+```
+
+El control actual debe pasar completo. La misma prueba actual sobre el Swift de
+la base debe fallar exactamente en ese punto, con las comprobaciones anteriores
+de su fase intactas. Las comprobaciones de procesos secundarios llevan el prefijo
+del informe, por ejemplo `native-restore.json::`. Si el padre solo señala la
+salida fallida de ese proceso, cuenta la aserción del hijo. Dos fallos
+independientes impiden atribuir el defecto a una sola comprobación.
+Si la base también pasa, hay que mejorar la reproducción. Si falla al
+compilar, escoge una interfaz común o reproduce el fallo con un cambio aislado.
+
+### Poner a prueba las propias pruebas
+
+```sh
+python3 verification/compare.py swift-tasks-domain --regressions native-swift/Tasks/Domain/tests/regressions.json
+python3 verification/compare.py swift-progress --regressions native-swift/History/Progress/tests/regressions.json
+```
+
+Para otro caso copia el formato de una lista en la carpeta de la prueba. Elige un defecto plausible por
+comportamiento en una fuente que el grupo compile. `source` es la ruta relativa
+o un nombre único, `before` debe aparecer una vez, `after` introduce el defecto y
+`expect` identifica la comprobación que debe detectarlo. Se prueba cada fallo
+por separado en una copia temporal. Si sobrevive, añade un caso por la interfaz
+pública, conserva el control sano y repite. Revisa que la lista desafíe justo
+el comportamiento modificado. No basta con conservar el número de pruebas.
+
+### Medir un objetivo de tiempo
+
+Fija `BASE` antes de optimizar, sobre un commit que ya incluya las pruebas
+y la lista de regresiones del grupo. Si solo tiene pruebas antiguas, prepara
+primero una referencia con los casos actuales y el producto anterior.
+
+```sh
+BASE=$(git rev-parse HEAD)
+# Después de optimizar el código ejercitado, manteniendo las pruebas intactas
+python3 verification/compare.py swift-tasks-domain --base "$BASE" --target 70 \
+  --regressions native-swift/Tasks/Domain/tests/regressions.json
+```
+
+`--target 70` exige que la pasada más lenta del cambio tarde como máximo el
+30 % de la más rápida de la base. Seis pares alternan el orden. Si una serie
+varía más del 35 % sobre su mínimo o las pasadas cruzan el umbral, falta
+evidencia. Si ni la mejor combinación lo alcanza, se incumple el objetivo. Cada versión se compila
+una vez para la medición, se calienta y se ejecuta en carpetas nuevas. Se mide
+la ejecución completa del grupo, incluido arranque, restauración si corresponde
+y lectura del informe. Quedan fuera compilación y otras suites. Compara los
+mismos nombres en el mismo orden y exige que ambas versiones detecten todos
+los fallos de `regressions.json` junto a la prueba. El comparador exige
+esa misma lista, aserciones y datos en la base. Si cambia un archivo del
+directorio de pruebas, un recurso externo del grupo (como la música o la
+referencia web de Escritorio) o se aporta otra lista, devuelve 2.
+La mediana es orientativa. Solo decide el veredicto con los seis pares.
+Una comprobación perdida durante la ejecución, una detección perdida o una
+aserción que falla en el cambio y pasaba en la base dan salida 1.
+
+Si optimizas las propias pruebas, separa primero la preparación costosa del
+caso que debe seguir protegido. Mide las dos copias con `verify.sh` y ejecuta
+`--regressions` con la lista de la base en ambas. Revisa cambios en las
+aserciones, los dobles y los datos. Documenta cada escenario conservado o
+perdido. Sin equivalencia demostrada, informa de los tiempos como diagnóstico.
+El comparador automático solo acredita un grupo con las pruebas intactas.
+
+Tareas incluye dominio, adaptador e interfaz. El ejemplo cubre solo dominio.
+Para una petición sobre toda el área consulta también los consumidores con
+`--contracts` y mide todos los grupos afectados. Para extender la medición
+a otro grupo fija primero su propia lista y comprueba que detecta los fallos.
+
+### Alcance y resultados
+
+El comparador cubre los grupos Swift con `runner: module` enumerados por
+`python3 verification/compare.py --help`. Usa las herramientas actuales y
+reemplaza `native-swift` y `native/State` desde Git. El modo `--expect` superpone
+las pruebas actuales. El modo de tiempo usa las pruebas de cada versión.
+Para otros grupos o una petición sobre tiempo total, ejecuta la cadena real
+con `verify.sh` en dos copias aisladas de las revisiones, fijando máquina, grupos
+y concurrencia. Alterna el orden y conserva todos los intentos, tiempos e informes.
+Para UI revisa los PNG y la interacción. Para servicios simulados especifica
+qué parte sigue sin comprobarse con el proveedor real.
+
+Encontrarás el veredicto, entradas, entorno y tiempos en
+`build/comparison-*/comparison.json`, los informes de control y fallos junto a él
+y el diagnóstico en `run.log`. Salidas 0 (cumplido), 1 (incumplido) y 2
+(sin prueba suficiente, incluidos errores de uso o preparación). Estos
+resultados no generan recibos de entrega.
+
+Lee también `arguments`, `baseSubject` y `baseIsAncestor`. Verifica que la base
+corresponda al código que se quiere comparar. Si usas una base sintética, guarda
+su parche y la orden junto al informe. Solo valida el método. `head` identifica
+el último commit local. `localChanges` enumera las rutas que difieren de él e
+`inputHash` identifica el contenido probado, incluidos los cambios sin commit.
+
 ## Cierre trazable
 
 ```sh
+# Antes de editar
 zsh scripts/check.sh --snapshot build/tarea-base-unica.json
-zsh scripts/check.sh --quick
+# Después de editar
+zsh scripts/check.sh --since build/tarea-base-unica.json --dry-run
+zsh scripts/check.sh --since build/tarea-base-unica.json --quick
 # Cuando cambia interfaz, obtener y revisar renders afectados:
-zsh scripts/check.sh --prepare
-zsh scripts/check.sh --record-review build/reviews/tarea-unica.json --note 'Diff y evidencia revisados' --visual-evidence RUTA_PNG_REAL
+zsh scripts/check.sh --since build/tarea-base-unica.json --prepare
+# Registra qué comprobaste. Añade --visual-evidence RUTA_PNG_REAL si afecta a UI.
+zsh scripts/check.sh --since build/tarea-base-unica.json --record-review build/reviews/tarea-unica.json --note "$REVISION"
 zsh scripts/check.sh
 ```
 
@@ -60,7 +179,12 @@ La última orden es la puerta de entrega por impacto. Solo `deliveryReady:true`
 para entradas actuales acredita cierre. `--quick`, `--prepare`, `--working-tree`,
 `--since`, `--base` y `--group` son feedback. Se conserva evidencia verde por
 contenido/entorno, incluidos grupos independientes de runs parcialmente fallidos;
-no hay completa adicional por rutina. Ediciones invalidan solo evidencia afectada.
+un fallo o intento incompleto posterior para las mismas entradas y entorno
+invalida ese grupo hasta repetirlo con éxito. Una ejecución interrumpida
+queda pendiente antes de capturar los archivos. Si se corta durante la copia,
+solo se conoce la selección y se bloquean esos grupos. Si un resumen está truncado
+se descartan las evidencias anteriores porque se desconoce su alcance. No hay completa adicional por rutina.
+Las ediciones invalidan solo la evidencia afectada.
 El review registrado es atestación del agente, no nueva aprobación del usuario.
 No se edita durante la pasada final. SnapshotUnchanged acredita la copia;
 sourcesUnchanged acredita que sigue coincidiendo con el árbol actual.

@@ -29,8 +29,10 @@ def main() -> None:
         print('Baseline: ' + str(args.snapshot))
         return
     feedback = bool(args.since or args.base or args.working_tree or args.group or args.quick or args.prepare)
-    current = inventory(PROJECT)
-    environment = environment_signature()
+    # Planning a diff needs only Git and the registry, including on a Linux checkout.
+    if not (feedback and args.dry_run):
+        current = inventory(PROJECT)
+        environment = environment_signature()
     if args.record_review:
         if args.since:
             saved = json.loads(args.since.read_text())
@@ -42,7 +44,7 @@ def main() -> None:
         print('Revisión registrada: ' + str(args.record_review))
         return
     if not feedback:
-        plan = coverage_plan(current, green_reports(PROJECT / 'verification/runtime', environment))
+        plan = coverage_plan(current, green_reports(PROJECT / 'verification/runtime', environment, current=current))
     else:
         if args.since:
             saved = json.loads(args.since.read_text())

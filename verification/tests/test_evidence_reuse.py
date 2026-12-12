@@ -51,8 +51,9 @@ class TestEvidenceReuse(unittest.TestCase):
             report('missing-result', attempts=[{}])
             report('failed-attempt', attempts=[{'core': {'passed': True}}, {'core': {'passed': False}}])
             bad = root / 'bad-json'; bad.mkdir(); (bad / 'summary.json').write_text('{')
-            result = list(green_reports(root))
-            self.assertEqual([path.parent.name for path, _, _ in result], ['partially-green', 'good'])
+            current = {'web/main.js': 'same'}
+            result = list(green_reports(root, current=current))
+            self.assertEqual([path.parent.name for path, _, _ in result], ['partially-green'])
             self.assertEqual(result[0][2], {'core'})
-            self.assertEqual(list(green_reports(root, {'node': 'another version'})), [])
+            self.assertEqual(list(green_reports(root, {'node': 'another version'}, current=current)), [])
 

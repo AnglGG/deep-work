@@ -32,6 +32,8 @@ def main(args):
                    'native-audio': 'AVAudioPlayer muted', 'notch-snapshots': 'offscreen snapshots'}.get(group, 'Declared Swift module harness')) +
                   (' [SERIE: ' + SERIAL_GROUPS[group] + ']' if group in SERIAL_GROUPS else ' [paralelo]'))
         return 0
+    if not __debug__:
+        parser.error('La verificación requiere Python sin -O ni PYTHONOPTIMIZE')
     unknown = set(options.groups) - GROUPS.keys()
     if unknown: parser.error('Grupos desconocidos: ' + ', '.join(sorted(unknown)))
     if options.jobs < 1 or options.repeat < 1: parser.error('--jobs y --repeat deben ser positivos')
@@ -50,6 +52,7 @@ def verify(selected, options):
     started = time.perf_counter()
     root = runtime.PROJECT / 'verification/runtime' / (datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%f') + '-' + uuid.uuid4().hex[:8])
     root.mkdir(parents=True)
+    publish_summary(root, dict(pending=True, passed=False, groups=selected))
     print('Evidencias: ' + str(root), flush=True)
     frozen = root / 'inputs'
     captured = capture(runtime.WORKTREE, frozen)
@@ -66,7 +69,17 @@ def verify(selected, options):
         retention.prune_safely(root.parent, current=root)
 
 
+def publish_summary(root, report):
+    draft = root / 'summary.tmp'
+    draft.write_text(json.dumps(report, indent=2) + '\n')
+    draft.replace(root / 'summary.json')
+
+
 def run_groups(selected, options, started, root, frozen, captured, inputs, source):
+    # On a crash (even during the build) this replaces prior proof for these inputs.
+    environment = environment_signature()
+    publish_summary(root, dict(pending=True, passed=False, groups=selected, inputHashes=captured,
+                               environment=environment, repetitions=options.repeat, attempts=[]))
     if any(group != 'unit' and group not in TEST_GROUPS for group in selected):
         # Copy while holding the build lock: concurrent runs get a coherent snapshot.
         ensure_build(snapshot=source, legacy_reference=True)
@@ -94,7 +107,9 @@ def run_groups(selected, options, started, root, frozen, captured, inputs, sourc
                'serialGroups': {group: SERIAL_GROUPS[group] for group in selected if group in SERIAL_GROUPS},
                'checksByGroup': counts, 'totalChecks': sum(counts.values()), 'attempts': attempts,
                'elapsedSeconds': time.perf_counter() - started}
-    (root / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+    if summary['environment'] != environment:
+        raise RuntimeError('El entorno cambió durante la verificación')
+    publish_summary(root, summary)
     if options.result_file:
         options.result_file.write_text(json.dumps({'summary': str(root / 'summary.json')}) + '\n')
     print(f"Comprobaciones funcionales: {summary['totalChecks']}; {summary['elapsedSeconds']:.2f} s; passed={passed}")
