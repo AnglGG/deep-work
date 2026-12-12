@@ -12,7 +12,7 @@ def record_review(project: Path, destination: Path, paths: list[str], note: str,
     if not note.strip():
         raise RuntimeError('Describe qué revisaste; no se genera una revisión automática.')
     current = inventory(project)
-    reports = list(green_reports(project / 'verification/runtime', environment))
+    reports = list(green_reports(project / 'verification/runtime', environment, current=current))
     plan = coverage_plan(current, reports)
     required = feedback_groups(paths)
     missing = sorted(set(required) & set(plan['missingGroups']))

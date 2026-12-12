@@ -17,7 +17,7 @@ class HarnessArgumentsTests(unittest.TestCase):
             root = Path(directory)
             binary = root / 'fixture'
             (root / 'native-module.json').write_text(json.dumps({'passed': True,
-                'checks': [{'passed': True}], 'verification': {'becameActive': False},
+                'checks': [{'name': 'fixture', 'passed': True}], 'verification': {'becameActive': False},
                 'windowCountVisible': 0, 'nativeAudio': {'outputMuted': True}}))
             for group, expected in [('swift-integration', [str(binary), str(root)]),
                                     ('swift-sound-adapter', [str(binary), str(root), '--resources', str(PROJECT)])]:

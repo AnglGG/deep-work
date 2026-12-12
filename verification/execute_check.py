@@ -22,7 +22,7 @@ def execute_check(project: Path, plan: dict, *, jobs: int, current: dict, enviro
         if plan.get('mode') != 'feedback':
             if current != report['inputHashes']:
                 raise RuntimeError('Las entradas cambiaron después de seleccionar las pruebas; ejecuta check de nuevo.')
-            remaining = coverage_plan(current, green_reports(project / 'verification/runtime', environment))
+            remaining = coverage_plan(current, green_reports(project / 'verification/runtime', environment, current=current))
             if remaining['missingGroups']:
                 raise RuntimeError('Falta evidencia para: ' + ', '.join(remaining['missingGroups']))
             receipt = {**remaining, 'deliveryReady': True, 'summary': result['summary'],

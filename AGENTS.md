@@ -5,6 +5,24 @@ App macOS local (macOS 14+) compuesta en Swift por `native-entry/main.swift` →
 vive en SoundAdapter para el IFrame YouTube. `web/` y `native/App` se conservan
 como referencia de caracterización, fuera del paquete de producto.
 
+## Cómo demostrar un cambio
+
+1. Antes de editar, define el resultado observable, qué debe seguir igual y
+   qué fallo invalidaría el cambio. Guarda una base única con
+   `zsh scripts/check.sh --snapshot build/mi-tarea.json`. Para comparar tiempos
+   guarda también el SHA de partida y comprueba que representa el código original.
+2. Mira el impacto con `zsh scripts/check.sh --since build/mi-tarea.json --dry-run`.
+   Cada ruta indica el dueño y los grupos. Si partes de una rama ya editada,
+   usa `--base origin/main`. Busca la prueba junto al módulo y cubre el fallo
+   por su interfaz. Comprueba también un caso que deba seguir funcionando.
+3. En [Prueba del cambio](docs/TESTING.md#prueba-del-cambio) tienes los comandos
+   para reproducir un defecto en la base, introducir fallos en copias aisladas y
+   medir una mejora sin perder casos. Usa `python3 verification/compare.py --help`
+   para ver los grupos compatibles. Declara qué quedó fuera.
+4. Ejecuta el feedback y la revisión con la misma base, luego
+   `zsh scripts/check.sh` sin filtros. Comprueba el recibo y documenta la evidencia.
+   Una comparación aislada nunca autoriza entrega, instalación ni acceso a datos.
+
 ## Mapa Swift vigente
 
 Producto: native-entry/main.swift → Composition/Desktop → Composition/Application.

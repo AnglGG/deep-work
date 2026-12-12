@@ -29,7 +29,7 @@ def valid_review(path, project, current, environment):
         required = feedback_groups(data['paths'])
         if data.get('quickGroups') != required or set(data.get('quickEvidence', {})) != set(required):
             return False
-        reports = list(green_reports(project / 'verification/runtime', environment))
+        reports = list(green_reports(project / 'verification/runtime', environment, current=current))
         plan = coverage_plan(current, reports)
         if set(required) & set(plan['missingGroups']):
             return False

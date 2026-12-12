@@ -46,7 +46,7 @@ class TestRetention(unittest.TestCase):
         return sorted(str(path.relative_to(run)) for path in run.rglob('*') if path.is_file())
 
     def test_shouldKeepSummariesAndRecentRuns_whenPruningOldRuns(self):
-        reused_before = [path for path, _, _ in green_reports(self.runtime)]
+        reused_before = [path for path, _, _ in green_reports(self.runtime, current={'a': 'b'})]
         freed = prune(self.runtime, self.reviews, keep=3)
         for run in self.runs[:3]:
             # Emptied folders go too: only the receipts remain at the run root.
@@ -57,7 +57,7 @@ class TestRetention(unittest.TestCase):
             self.assertIn('swift-desktop/modules/App.swiftmodule', self.files(run))
         self.assertEqual(freed, 3 * (1000 + 1008 + 2))
         # Green evidence reuse sees exactly the same reports after pruning.
-        self.assertEqual([path for path, _, _ in green_reports(self.runtime)], reused_before)
+        self.assertEqual([path for path, _, _ in green_reports(self.runtime, current={'a': 'b'})], reused_before)
         self.assertTrue((self.runtime / 'apps/source.app/binary').is_file())
         self.assertTrue((self.runtime / 'music-library-design/before.png').is_file())
 

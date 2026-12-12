@@ -128,10 +128,14 @@ private func startControlChecks(_ screen: NSView, _ column: TaskColumnView, _ ca
     }
     let rep = screen.bitmapImageRepForCachingDisplay(in: screen.bounds)!
     screen.cacheDisplay(in: screen.bounds, to: rep)
-    let scale = CGFloat(rep.pixelsWide) / screen.bounds.width
+    // colorAt labels the components as generic calibrated RGB, even on a Display P3 bitmap.
+    // Convert the bitmap with its embedded profile, then read the resulting sRGB components.
+    let srgb = rep.converting(to: .sRGB, renderingIntent: .default)!
+    let scale = CGFloat(srgb.pixelsWide) / screen.bounds.width
     func pixel(_ view: NSView, _ point: NSPoint) -> NSColor {
         let p = view.convert(point, to: screen)
-        return rep.colorAt(x: Int(p.x * scale), y: Int((screen.isFlipped ? p.y : screen.bounds.height - p.y) * scale))!.usingColorSpace(.sRGB)!
+        let sample = srgb.colorAt(x: Int(p.x * scale), y: Int((screen.isFlipped ? p.y : screen.bounds.height - p.y) * scale))!
+        return NSColor(srgbRed: sample.redComponent, green: sample.greenComponent, blue: sample.blueComponent, alpha: sample.alphaComponent)
     }
     let style = TaskStyle()
     var expected = NSColor.clear, white = NSColor.clear, foreground = NSColor.clear

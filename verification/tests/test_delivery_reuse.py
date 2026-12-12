@@ -66,5 +66,5 @@ class TestDeliveryReuse(unittest.TestCase):
             self.assertEqual(receipt['reusedGroups']['core'], str(seed / 'summary.json'))
             self.assertEqual((seed / 'summary.json').read_text(), original)
             # Once custom passed on these inputs, only the mandatory unit gate remains.
-            self.assertEqual(coverage_plan(inventory(root), green_reports(runtime, environment))['groups'], ['unit'])
+            self.assertEqual(coverage_plan(inventory(root), green_reports(runtime, environment, current=inventory(root)))['groups'], ['unit'])
 

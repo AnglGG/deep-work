@@ -18,28 +18,46 @@ def environment_signature():
             'swift': subprocess.check_output(['xcrun', 'swiftc', '--version'], text=True, stderr=subprocess.STDOUT).strip()}
 
 
-def green_reports(runtime, environment=None):
+def green_reports(runtime, environment=None, *, current):
+    """Newest first. A failed rerun supersedes older proof for the same group inputs."""
+    blocked = set()
     for path in sorted(runtime.glob('*/summary.json'), reverse=True):
         try:
             report = json.loads(path.read_text())
-            if not (report.get('snapshotUnchanged') is True
-                    and isinstance(report.get('inputHashes'), dict) and report['inputHashes']
-                    and report.get('attempts')):
+            if report.get('pending') is True and 'inputHashes' not in report:
+                # The input capture itself did not finish. Only the selection is known.
+                blocked.update(report['groups'])
                 continue
+            if not isinstance(report.get('inputHashes'), dict) or not report['inputHashes']:
+                return  # Without the inputs we cannot tell which earlier results still apply.
             if environment is not None and report.get('environment') != environment:
                 continue
             if not all(isinstance(key, str) and isinstance(value, str)
                        for key, value in report['inputHashes'].items()):
-                continue
-            # A summary flag alone cannot turn a failed/missing group into evidence.
-            groups = {group for group in report.get('groups', []) if group in GROUPS
-                      and all(attempt.get(group, {}).get('passed') is True
-                              and attempt.get(group, {}).get('checks', 0) > 0
-                              for attempt in report['attempts'])}
-            if groups:
-                yield path, report['inputHashes'], groups
-        except (OSError, ValueError, TypeError, AttributeError):
-            continue
+                return
+            attempts = report.get('attempts')
+            if not isinstance(attempts, list):
+                attempts = []
+            complete = (report.get('snapshotUnchanged') is True and not report.get('pending') and attempts
+                        and report.get('repetitions', len(attempts)) == len(attempts))
+            selected = set(report['groups']).intersection(GROUPS)
+            groups = set()
+            for group in selected:
+                results = [attempt.get(group) for attempt in attempts if isinstance(attempt, dict)]
+                if complete and len(results) == len(attempts) and all(
+                    isinstance(result, dict) and result.get('passed') is True
+                    and type(result.get('checks')) is int and result['checks'] > 0
+                    for result in results
+                ):
+                    groups.add(group)
+            if selected - groups:
+                changes = changed_inputs(report['inputHashes'], current)
+                affected = {g for item in impact_details(changes) for g in item['groups']}
+                blocked.update(selected - groups - affected)
+            if groups - blocked:
+                yield path, report['inputHashes'], groups - blocked
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            return  # A truncated summary must not reveal an older success.
 
 
 def coverage_plan(current, reports):
