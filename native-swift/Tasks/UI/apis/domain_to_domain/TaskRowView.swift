@@ -74,6 +74,11 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         playButton = TaskButton(.play, label: "Empezar «\(item.title)»", style: style) {}
         moreButton = TaskButton(.more, label: "Acciones de «\(item.title)»", style: style) {}
         super.init(frame: NSRect(x: 0, y: 0, width: 304, height: 56))
+        // All content, including the focus ring, fits inside the card. This lets AppKit
+        // skip the entire subtree when scrolling an offscreen card past the viewport.
+        clipsToBounds = true
+        // AppKit follows the visible part of the row as the clip view moves.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
         playButton.handler = { [weak self] in self?.start() }
         playButton.toolTip = "Empezar ahora (inicia el temporizador del notch)"
         moreButton.handler = { [weak self] in self?.showActions() }
@@ -419,8 +424,6 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
 
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
         // A row that moves or resizes under a still pointer (the hovered row grows and pushes the rest) gets no
         // mouseExited: it would keep its hover and ▶. Ask where the pointer is now.
         settleHover()

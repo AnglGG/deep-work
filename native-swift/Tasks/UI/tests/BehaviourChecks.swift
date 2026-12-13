@@ -239,9 +239,13 @@ func interactionChecks(_ checks: Checks) throws {
     TaskRowView.pointer = { _ in NSPoint(x: -500, y: -500) }
     meeting.updateTrackingAreas()
     try checks.check("A row that moved away from the pointer drops its hover and ▶", !meeting.hovered && meeting.playButton.isHidden)
+    let pointerArea = meeting.trackingAreas.first { $0.owner as? TaskRowView === meeting && $0.options.contains(.inVisibleRect) }
     TaskRowView.pointer = { window in meeting.convert(NSPoint(x: meeting.bounds.midX, y: meeting.bounds.midY), to: nil) }
     hover(meeting, true); meeting.updateTrackingAreas()
     try checks.check("A row still under the pointer keeps its hover", meeting.hovered)
+    let rowAreas = meeting.trackingAreas.filter { $0.owner as? TaskRowView === meeting }
+    try checks.check("Scrolling keeps the row's single AppKit-managed visible tracking area",
+                     rowAreas.count == 1 && rowAreas.first === pointerArea)
     hover(meeting, false); TaskRowView.pointer = { _ in nil }
 
     column.rows["roadmap"]!.keepButton!.performClick(nil)
