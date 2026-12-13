@@ -8,6 +8,24 @@ import TasksUI
     private var engine: TaskSyncEngine
     private var tail: Task<Void, Never>?
     private(set) var items: [TaskItem] = []
+    private var byID: [String: Int] = [:]
+    private enum SourceKey: Hashable { case todoist(String), notion(String) }
+    private var bySource: [SourceKey: [Int]]?
+
+    // Build only for day lists. Duplicates retain their order for workspace and completion matching.
+    func candidates(for ref: GestorDay.TaskRef) -> [TaskItem] {
+        if bySource == nil {
+            bySource = Dictionary(grouping: items.indices) { index in
+                let item = items[index]
+                switch item.origin {
+                case .todoist: return SourceKey.todoist(item.originID)
+                case .notion: return SourceKey.notion(GestorDay.plain(item.originID))
+                }
+            }
+        }
+        let key: SourceKey = ref.origin == "todoist" ? .todoist(ref.originID) : .notion(GestorDay.plain(ref.originID))
+        return (bySource?[key] ?? []).map { items[$0] }
+    }
     private(set) var units: [TaskWriteUnit] = []
     private(set) var sourceErrors: [String: String] = [:]
     private(set) var persistError: String?
@@ -49,6 +67,9 @@ import TasksUI
 
     private func publish() {
         items = engine.store.items; units = engine.store.units
+        bySource = nil
+        byID.removeAll(keepingCapacity: true)
+        for i in items.indices where byID[items[i].id] == nil { byID[items[i].id] = i }
         sourceErrors = engine.sourceErrors; persistError = engine.persistError
         onChange()
     }
@@ -65,7 +86,7 @@ import TasksUI
 
     func undo(unitID: String) async -> TaskWriteUnit? { await run { engine in await engine.undo(unitID: unitID) } }
 
-    func item(id: String) -> TaskItem? { items.first { $0.id == id } }
+    func item(id: String) -> TaskItem? { byID[id].map { items[$0] } }
 
     /// Per-task row state from units confirmed since `since` or still pending; applied writes show nothing.
     func rowStates(since: Date) -> [String: TaskRowState] {

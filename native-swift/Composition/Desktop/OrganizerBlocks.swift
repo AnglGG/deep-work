@@ -1,6 +1,8 @@
 import AppKit
 import CalendarDomain
 import TasksDomain
+import TasksUI
+import RoutinesDomain
 import PlannerUI
 import MotionSystem
 
@@ -27,21 +29,35 @@ extension DesktopOrganizer {
             copy(event, start: start, end: end, notice: "Copia creada en Google Calendar.")
         }
         planner.onJoinMeet = { [weak self] url in URL(string: url).map { self?.openURL($0) } }
-        planner.onOpenTask = { [weak self] id in self?.openTask(id) }
+        planner.onFirstBlock = { [weak self] in
+            guard let self, screen.blockEditor == nil else { return }
+            guard calendarQuery.status == "ready" else { calendarSetup(); return }
+            let start = suggestedStart(anchor)
+            openEditor(newDraft(start: start, end: start.addingTimeInterval(3600), title: ""))
+        }
+        planner.onOpenTask = { [weak self] id in
+            guard let self, let item = tasks.item(id: id) else { return }
+            locateTask(item, followDate: false)
+        }
     }
     /// While the editor is open its keys never reach the planner (esc closes it, ⌘↵ saves).
     func connectKeys() {
         // The toast floats above the planner's legend strip, never over its text.
         shell?.view.toastClearance = { [weak self] in
-            guard let self, let host = self.shell?.view, let legend = self.screen.planner.legendFrame,
-                  self.screen.planner.isDescendant(of: host) else { return 0 }
+            guard let self, let host = self.shell?.view, self.screen.planner.isDescendant(of: host) else { return 0 }
+            // The legend can wrap after a resize. Use the same geometry that the host is about to draw.
+            self.screen.layoutSubtreeIfNeeded()
+            guard let legend = self.screen.planner.legendFrame else { return 0 }
             let frame = host.convert(legend, from: self.screen.planner)
             return host.isFlipped ? host.bounds.height - frame.minY : frame.maxY
         }
         shell?.view.keyFirst = { [weak self] event in
             guard let self else { return false }
             if let editor = screen.blockEditor { return editor.handleKey(event) }
-            return screen.planner.handleKey(event)
+            if screen.planner.handleKey(event) { return true }
+            guard event.type == .keyDown, event.keyCode == 53, resultReturn != nil,
+                  !(screen.window?.firstResponder is NSTextView), !(screen.window?.firstResponder is TaskRowView) else { return false }
+            return returnFromSearch()
         }
     }
 
@@ -80,9 +96,10 @@ extension DesktopOrganizer {
             guestsTitle: guests.isEmpty ? nil : "\(guests.count) invitado\(guests.count == 1 ? "" : "s")",
             guestsSummary: summary.isEmpty ? nil : summary.joined(separator: " · "), guests: guests,
             notes: Self.notesWithoutDoneTasks(event.notes).nilIfEmpty,
-            task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: source,
+            task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: done?.syncLabel ?? source,
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
             editable: event.ownedEditable && !event.isSegment && reading.worked[id] == nil && !reading.stale)
+        detail.canRetryMove = detail.editable && done?.writeStatus == .failed && retryMoves[id]?.original == event
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
         detail.focusUses = done?.distractionUses ?? []
         detail.blockTasks = focusRows(id, blockTaskRows(id)); detail.closable = start <= now()
@@ -134,7 +151,51 @@ extension DesktopOrganizer {
         editor.onSave = { [weak self] draft in self?.saveDraft(draft) }
         screen.blockEditor = editor
     }
-    func closeEditor() { screen.blockEditor = nil }
+    /// A later drag may be pending before the previous request returns.
+    func settleWrite(_ id: String, token: UUID, error: Error?) {
+        guard blockWrites[id]?.token == token else { return }
+        blockWrites[id] = (token, error == nil ? .saved : .failed)
+        guard error == nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, blockWrites[id]?.token == token else { return }
+            blockWrites.removeValue(forKey: id); render()
+        }
+    }
+
+    static func firstAction(_ status: String) -> String? {
+        switch status {
+        case "ready": "+ Crear un bloque"
+        case "loading": nil
+        case "signin": "Reconectar Google para crear bloques"
+        default: "Configurar Google Calendar para crear bloques"
+        }
+    }
+
+    private func suggestedStart(_ day: Date) -> Date {
+        let current = now()
+        let base = max(day, current)
+        let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: base) ?? base
+        return max(morning, Date(timeIntervalSince1970: ceil(current.timeIntervalSince1970 / 900) * 900))
+    }
+
+    func calendarSetup() {
+        if calendarQuery.status == "signin" { screen.reconnectOpen = true }
+        else { screen.onSettings() }
+    }
+
+    func planTask(_ id: String) {
+        guard let task = tasks.item(id: id), !task.completed, screen.blockEditor == nil else { return }
+        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
+        let start = suggestedStart(task.due.flatMap { RoutineDays.date($0.date, calendar) } ?? anchor)
+        var draft = newDraft(start: start, end: start.addingTimeInterval(Double(proposedMinutes(task)) * 60), title: task.title)
+        draft.task = linkedTask(id)
+        planReturnID = id
+        openEditor(draft)
+    }
+    func closeEditor() {
+        screen.blockEditor = nil
+        if let id = planReturnID { planReturnID = nil; screen.column.focusRow(id) }
+    }
     /// The draft as Google fields over `base` (the event itself, or a new one in the chosen calendar).
     func fields(_ draft: PlannerBlockDraft, over base: CalendarEvent?) -> CalendarEvent {
         var fields = base ?? CalendarEvent(calendarID: draft.calendarID, title: draft.title, start: "", end: "")
@@ -162,16 +223,21 @@ extension DesktopOrganizer {
             do {
                 // One occurrence goes to Google in the background: the editor closes at once with the block changed;
                 // «Deshacer» (or the error, with the block back) comes with Google's answer.
+                let token = UUID()
                 if scope == .this, try runtime.calendar.updateInBackground(event, to: changed, done: { [weak self] error in
-                    guard let self else { return }
+                    guard let self, blockWrites[event.eventID]?.token == token else { return }
+                    settleWrite(event.eventID, token: token, error: error)
                     render()
                     if let error { shell?.notify(error.localizedDescription); return }
                     if runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
                 }) {
+                    retryMoves[event.eventID] = nil
+                    blockWrites[event.eventID] = (token, .pending)
                     try saveKind(draft, of: event)
                     closeEditor(); render(); return
                 }
                 try runtime.calendar.update(event, to: changed, scope: scope)
+                retryMoves[event.eventID] = nil; blockWrites[event.eventID] = nil
                 try saveKind(draft, of: event)
                 closeEditor(); render()
                 if scope == .this, runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
@@ -213,15 +279,31 @@ extension DesktopOrganizer {
     /// it away and says why); a store that writes only synchronously waits as before. False: nothing was created.
     @discardableResult func createNow(_ fields: CalendarEvent, kind: String, notice: String) -> Bool {
         do {
+            let token = UUID()
+            var shownID: String?, undoToken: UUID?
+            let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
             let answered: (Error?) -> Void = { [weak self] error in
                 guard let self else { return }
+                if let shownID {
+                    if error != nil { blockWrites[shownID] = nil }
+                    else { settleWrite(shownID, token: token, error: nil) }
+                }
                 render()
                 if let error { shell?.notify(error.localizedDescription) }
+                else if let undoToken, let live = liveUndo, live.token == undoToken, now() < live.deadline {
+                    shell?.offerUndo(notice, action: live.action)
+                }
             }
-            if try runtime.calendar.createInBackground(fields, kind: kind, done: answered) == nil {
+            if let shown = try runtime.calendar.createInBackground(fields, kind: kind, done: answered) {
+                shownID = shown.eventID
+                blockWrites[shown.eventID] = (token, .pending)
+                render()
+                offerUndo("Guardando en Google Calendar…", action: undo)
+                undoToken = liveUndo?.token
+            } else {
                 try coalescingRenders { try runtime.calendar.create(fields, kind: kind); render() }
-            } else { render() }
-            offerUndo(notice) { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+                offerUndo(notice, action: undo)
+            }
             return true
         } catch { shell?.notify(error.localizedDescription); render(); return false }
     }

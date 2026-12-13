@@ -80,6 +80,7 @@ public struct ShellNotchFeed: Equatable {
     public var blockTask: String?
     /// Tareas: the id of the task being worked on; its row says «Ahora».
     public var activeTaskID: String?
+    public var switchTitle: String?
     /// Tareas: the last delete, still undoable; nil hides the notice.
     public var tasksUndo: ShellNotchUndoNotice?
     public init() {}
@@ -95,6 +96,7 @@ public struct ShellNotchEvents {
     /// Bloque's «Descartar»: the session goes without recording any time. Nil hides the button.
     public var discard: (() -> Void)?
     /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
+    public var switchTask: ((String) -> Void)?
     public var delete: ((String) -> Void)?
     /// «Deshacer» of `ShellNotchFeed.tasksUndo`: brings the deleted task back.
     public var undoDelete: () -> Void = {}

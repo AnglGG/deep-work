@@ -63,6 +63,13 @@ enum OrganizerDeadlines {
         var need: Int?
         /// Free minutes in the working hours from now to the deadline.
         var free: Int
+        /// Only genuinely empty periods are offered. Shared attention is included in free, without inventing start times.
+        var slots: [DateInterval] = []
+        var distribution: String? {
+            guard let longest = slots.map(\.duration).max() else { return free > 0 ? "Solo queda tiempo en bloques compartidos" : nil }
+            let length = OrganizerText.duration(Int(longest / 60))
+            return slots.count == 1 ? length + " sin interrupciones" : "\(slots.count) huecos · máximo " + length
+        }
         /// What it needs with Ángel's 25 % margin: 4 h → 5 h.
         var needWithMargin: Int? { need.flatMap { $0 > 0 ? OrganizerDrop.minutes(estimate: $0) : nil } }
         /// The free time no longer covers it with margin: 4 h needed and 5 h free warns, 10 h free stays silent.
@@ -72,15 +79,20 @@ enum OrganizerDeadlines {
     /// Free time from now to `due` over the days in between (the capacity rule, day by day) against the estimate
     /// minus the blocks already planned for it before then.
     static func assess(_ item: TaskItem, due: Date, items: [PlannerItem], blockTasks: [String: [BlockTask]], now: Date, calendar: Calendar) -> Assessment {
+        var slots: [DateInterval] = []
         var free = 0, day = calendar.startOfDay(for: now)
         while day <= due {
             let next = calendar.date(byAdding: .day, value: 1, to: day)!
             let own = items.filter { $0.end > day && $0.start < next }
-            free += OrganizerCapacity.freeMinutes(items: own, day: day, now: now, calendar: calendar, until: due, blockTasks: blockTasks)
+            let gaps = OrganizerCapacity.gaps(items: own, day: day, now: now, calendar: calendar, until: due)
+            slots += gaps.filter { $0.duration >= 300 }
+            if own.contains(where: { blockTasks[$0.id]?.isEmpty == false }) {
+                free += OrganizerCapacity.freeMinutes(items: own, day: day, now: now, calendar: calendar, until: due, blockTasks: blockTasks)
+            } else { free += Int(gaps.reduce(0) { $0 + $1.duration } / 60) }
             day = next
         }
         let planned = OrganizerCapacity.planned(item.id, items: items, blockTasks: blockTasks, now: now, until: due)
-        return Assessment(id: item.id, title: item.title, due: due, need: item.estimateMinutes.map { max(0, $0 - planned) }, free: free)
+        return Assessment(id: item.id, title: item.title, due: due, need: item.estimateMinutes.map { max(0, $0 - planned) }, free: free, slots: slots)
     }
 }
 
@@ -88,6 +100,8 @@ extension DesktopOrganizer {
     func connectDayPlan() {
         let planner = screen.planner
         planner.offersDayReview = true
+        planner.onReviewSlot = { [weak self] in self?.showSlot($0) }
+        planner.previewDrop = { [weak self] task, date, block in self?.dropPreview(task, at: date, block: block) }
         planner.onDropTaskInBlock = { [weak self] task, block in self?.dropTask(task, inBlock: block) }
         planner.onCreateTaskInBlock = { [weak self] block, title, minutes in self?.createTaskInBlock(block, title: title, minutes: minutes) }
         planner.onBlockTaskOutcome = { [weak self] block, task, outcome in self?.setOutcome(block: block, task: task, outcome) }
@@ -102,13 +116,45 @@ extension DesktopOrganizer {
 
     // MARK: Drop with a duration
 
+    func proposedMinutes(_ item: TaskItem) -> Int {
+        OrganizerDrop.minutes(estimate: screen.column.context.today?.estimates[item.id] ?? item.estimateMinutes)
+    }
+
+    func dropStart(_ date: Date) -> Date {
+        currentSlot(date) ? (calendar.dateInterval(of: .minute, for: now())?.start ?? now()) : date
+    }
+
+    func alreadyAssigned(_ id: String, to event: CalendarEvent) -> Bool {
+        state.blockTasks[event.eventID]?.contains { $0.taskID == id } ?? (OrganizerPlan.taskID(url: event.url) == id)
+    }
+
+    func dropPreview(_ id: String, at date: Date, block: String?) -> PlannerDropPreview? {
+        guard let item = tasks.item(id: id) else { return nil }
+        let minutes = proposedMinutes(item)
+        if let block, let event = event(block), let length = blockMinutes(event),
+           let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) {
+            let left = length - blockAttention(block, event: event, length: length)
+            let action: String
+            if inProgress(event) { action = "Empezar ahora en el bloque" }
+            else if alreadyAssigned(id, to: event) { action = "Ya está en el bloque" }
+            else if left < 5 { action = "Bloque lleno" }
+            else { action = "Añadir al bloque · " + OrganizerText.duration(min(minutes, left)) + " de " + OrganizerText.duration(left) + " libres" }
+            return PlannerDropPreview(start: start, end: end, action: action)
+        }
+        let start = dropStart(date), end = start.addingTimeInterval(Double(minutes) * 60)
+        let overlaps = screen.planner.state.items.contains { $0.kind != .session && $0.start < end && $0.end > start }
+        let action = currentSlot(date) ? "Empezar ahora" : "Planificar"
+        return PlannerDropPreview(start: start, end: end, action: action + (overlaps ? " · Se solapa" : ""))
+    }
+
     /// A task dropped on a free slot: its block lasts what Ángel answers (the estimate + 25 % proposed).
     func dropTask(_ id: String, at start: Date) {
         guard let item = tasks.item(id: id) else { return }
         // On the hour now: the block starts at once, no question.
         if currentSlot(start) { focusDrop(id, now: start); return }
-        let ask = PlannerDurationAsk(title: "Duración", task: item.title, minutes: OrganizerDrop.minutes(estimate: item.estimateMinutes),
-            note: item.estimateMinutes.map { "Tu estimación (\(OrganizerText.duration($0))) + 25 %." } ?? "Sin estimación: 1 h + 25 %.")
+        let estimate = screen.column.context.today?.estimates[id] ?? item.estimateMinutes
+        let ask = PlannerDurationAsk(title: "Duración", task: item.title, minutes: proposedMinutes(item),
+            note: estimate.map { "Tu estimación (\(OrganizerText.duration($0))) + 25 %." } ?? "Sin estimación: 1 h + 25 %.")
         screen.planner.askDuration(ask, at: start) { [weak self] minutes in
             guard let self, let minutes else { return }
             let free = calendar.isDate(start, inSameDayAs: now())
@@ -126,14 +172,14 @@ extension DesktopOrganizer {
         guard let item = tasks.item(id: id), let event = event(blockID), let length = blockMinutes(event) else { return }
         // The block in progress: the task joins it and starts now, no question.
         if inProgress(event) { focusDrop(id, inBlock: event); return }
-        if (state.blockTasks[blockID] ?? []).contains(where: { $0.taskID == id }) || (OrganizerPlan.taskID(url: event.url) == id && state.blockTasks[blockID] == nil) {
+        if alreadyAssigned(id, to: event) {
             shell?.notify("«\(item.title)» ya está en este bloque."); return
         }
         // Ángel's attention cannot exceed the block: what the tasks already in it take is left out.
         let left = length - blockAttention(blockID, event: event, length: length)
         guard left >= 5 else { shell?.notify("«\(event.title)» ya está lleno: suelta la tarea en otro hueco."); return }
         let ask = PlannerDurationAsk(title: "Atención en «\(event.title)»", task: item.title,
-            minutes: min(OrganizerDrop.minutes(estimate: item.estimateMinutes), left),
+            minutes: min(proposedMinutes(item), left),
             note: "Cuenta tu atención, no el tiempo del agente.", confirm: "Añadir")
         screen.planner.askDuration(ask, blockID: blockID) { [weak self] minutes in
             guard let self, let minutes else { return }
@@ -246,8 +292,11 @@ extension DesktopOrganizer {
     /// «Tareas del bloque» of the card.
     func blockTaskRows(_ id: String) -> [PlannerBlockTask] {
         (state.blockTasks[id] ?? []).map { entry in
-            PlannerBlockTask(id: entry.taskID, title: tasks.item(id: entry.taskID)?.title ?? "Tarea", attention: OrganizerText.duration(entry.minutes) + " de atención",
-                             outcome: entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:)))
+            let task = tasks.item(id: entry.taskID)
+            var row = PlannerBlockTask(id: entry.taskID, title: task?.title ?? "Tarea", attention: OrganizerText.duration(entry.minutes) + " de atención",
+                                       outcome: entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:)))
+            if let task { row.completionTitle = "Completar en " + (task.origin == .todoist ? "Todoist" : "Notion") }
+            return row
         }
     }
 
@@ -305,11 +354,11 @@ extension DesktopOrganizer {
             PlannerDayReview.Deadline(id: value.id, title: value.title, when: Self.deadlineWhen(value.due, calendar: calendar),
                 note: value.need.map { "Necesita \(OrganizerText.duration($0)) (\(OrganizerText.duration(value.needWithMargin ?? $0)) con margen) y quedan \(OrganizerText.duration(value.free)) libres hasta entonces." }
                     ?? "Sin estimación: ¿cuánto necesita?",
-                risk: value.risk, needsEstimate: value.need == nil)
+                risk: value.risk, needsEstimate: value.need == nil, slots: value.slots, distribution: value.distribution)
         }
         let blocks = todayItems(now).filter { $0.kind == .block && $0.end > now }
             .reduce(0) { $0 + Int($1.end.timeIntervalSince(max($1.start, now)) / 60) }
-        let load = OrganizerText.duration(blocks) + " en bloques · " + OrganizerText.duration(capacity.free) + " libres"
+        let load = OrganizerText.duration(blocks) + " en bloques · " + OrganizerText.duration(capacity.free) + (capacity.free == 60 || capacity.free == 1 ? " libre" : " libres")
         let over = capacity.unplaced > capacity.free
             ? "Te pasas " + OrganizerText.duration(capacity.unplaced - capacity.free) + ": lo que queda por colocar hoy no cabe. Mueve o suelta algo." : nil
         return PlannerDayReview(overdue: overdue, deadlines: deadlines, load: load, over: over)

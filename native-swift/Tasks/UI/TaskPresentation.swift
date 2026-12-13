@@ -28,6 +28,7 @@ struct TaskListing {
         var roots: [TaskItem] = [], todayItems: [String: TaskItem] = [:]
         for item in items {
             if inToday.contains(item.id) { todayItems[item.id] = item; continue }
+            if tab == .now, item.id == context.activeID, !item.completed { roots.append(item); continue }
             if let parent = item.parentID, ids.contains(parent) { children[parent, default: []].append(item) } else { roots.append(item) }
         }
         self.children = children
@@ -50,9 +51,10 @@ struct TaskListing {
                     } else if let placeholder = missing[id] { today.append(placeholder) }
                 }
             }
-            let now = (groups.overdue + open).filter { $0.id == context.activeID }
+            let now = roots.filter { $0.id == context.activeID && !$0.completed }
+            let overdue = groups.overdue.filter { $0.id != context.activeID }
             sections = Self.todayByPriority(today) + [
-                        section("Atrasadas · \(groups.overdue.count)", groups.overdue.filter { $0.id != context.activeID }),
+                        section("Atrasadas · \(overdue.count)", overdue),
                         section("En curso", now), section("Después", open.filter { $0.id != context.activeID }),
                         section("Hecho · \(done.count)", done)].compactMap { $0 }
         case .inbox:
@@ -65,6 +67,18 @@ struct TaskListing {
             let later = Self.ordered(groups.tomorrow + groups.later, first: first) + groups.waiting + groups.someday
             sections = [section("Ahora · \(now.count)", now), section("Bandeja · \(groups.inbox.count)", groups.inbox),
                         section("Todavía no · \(later.count)", later, ordered: false)].compactMap { $0 }
+        }
+    }
+
+    /// The window and the notch put the same single running row at the top.
+    mutating func pinActive(_ id: String?) {
+        guard let id else { return }
+        for index in sections.indices {
+            guard let at = sections[index].items.firstIndex(where: { $0.id == id && !$0.completed }) else { continue }
+            let active = sections[index].items.remove(at: at)
+            if sections[index].items.isEmpty { sections.remove(at: index) }
+            sections.insert(TaskSection(title: "En marcha", items: [active]), at: 0)
+            return
         }
     }
 
@@ -128,8 +142,17 @@ struct TaskListing {
         }.map(\.element)
     }
 
+    /// One partition for the four badges. Counting never needs to sort or construct the rows.
+    static func openCounts(items: [TaskItem], today: Date, calendar: Calendar) -> [TaskTab: Int] {
+        let ids = Set(items.map(\.id))
+        let roots = items.filter { !$0.completed && !($0.parentID.map { ids.contains($0) } ?? false) }
+        let groups = TaskGroups.groups(for: today, items: roots, calendar: calendar)
+        let now = groups.overdue.count + groups.today.count
+        return [.now: now, .inbox: groups.inbox.count, .later: roots.count - now - groups.inbox.count, .all: roots.count]
+    }
+
     static func openCount(_ tab: TaskTab, items: [TaskItem], today: Date, calendar: Calendar) -> Int {
-        TaskListing(tab: tab, items: items, today: today, calendar: calendar).sections.flatMap(\.items).filter { !$0.completed }.count
+        openCounts(items: items, today: today, calendar: calendar)[tab] ?? 0
     }
 
     /// «project · origin · time · note» («origin · list · …» without a project): the time when due on the listed day, «del jueves» when overdue, «sin hora»
@@ -276,7 +299,9 @@ enum TaskText {
         let name = self.origin(origin)
         switch state {
         case .pending: return "Pendiente de guardar en \(name)"
-        case let .failed(message): return message.isEmpty ? "No se guardó en \(name)" : "No se guardó en \(name): \(message)"
+        case let .failed(message):
+            if message.hasPrefix("No se guardó en ") || message.hasPrefix("Ya no existe en ") { return message }
+            return message.isEmpty ? "No se guardó en \(name)" : "No se guardó en \(name): \(message)"
         case .conflict: return "Cambió en \(name)"
         case .undoRefused: return "No se puede deshacer: cambió en \(name)"
         }

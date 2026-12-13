@@ -112,7 +112,9 @@ func logicChecks(_ checks:Checks)throws{
     }
     try checks.check("snapping to 15 minutes",geometry.snap(day:0,y:geometry.y(hour:9.5)+5)==at(9.5) && geometry.time(at:NSPoint(x:20,y:100))==nil)
     try checks.check("range titles",PlannerDates.rangeTitle(mode:.day,anchor:at(0),calendar:utc)=="Lunes, 9 de noviembre" &&
-        PlannerDates.rangeTitle(mode:.threeDays,anchor:at(0),calendar:utc)=="Lunes, 9 de noviembre" &&
+        PlannerDates.rangeTitle(mode:.threeDays,anchor:at(0),calendar:utc)=="9 – 11 de noviembre" &&
+        PlannerDates.rangeTitle(mode:.threeDays,anchor:at(0,day:21),calendar:utc)=="30 nov – 2 dic" &&
+        PlannerDates.rangeTitle(mode:.threeDays,anchor:at(0,day:52),calendar:utc)=="31 dic 2026 – 2 ene 2027" &&
         PlannerDates.rangeTitle(mode:.week,anchor:at(0),calendar:utc)=="9 – 15 de noviembre" &&
         PlannerDates.rangeTitle(mode:.week,anchor:at(0,day:21),calendar:utc)=="30 nov – 6 dic")
     let dayTitles=PlannerDates.rangeTitles(mode:.day,anchor:at(0),calendar:utc),weekTitles=PlannerDates.rangeTitles(mode:.week,anchor:at(0),calendar:utc)

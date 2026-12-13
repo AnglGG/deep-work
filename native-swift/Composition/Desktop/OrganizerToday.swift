@@ -187,7 +187,7 @@ extension DesktopOrganizer {
     /// The task a reference names, by origin and origin id only (Notion ids with or without dashes; a Notion reference
     /// without workspace matches any). An open task wins over a done copy.
     func gestorTask(_ ref: GestorDay.TaskRef) -> TaskItem? {
-        let matches = tasks.items.filter { item in
+        let matches = tasks.candidates(for: ref).filter { item in
             switch item.origin {
             case .todoist: return ref.origin == "todoist" && item.originID == ref.originID
             case let .notion(workspace, _):
@@ -205,6 +205,7 @@ extension DesktopOrganizer {
         guard let list = gestorToday, list.day <= key else { return nil }
         let carried = list.day < key
         var today = TaskToday()
+        if carried { today.carriedFrom = list.day }
         for item in list.items {
             if let task = gestorTask(item.task) {
                 guard !today.order.contains(task.id) else { continue }

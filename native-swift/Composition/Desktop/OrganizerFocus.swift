@@ -98,8 +98,8 @@ extension DesktopOrganizer {
     /// A task dropped on the hour now without a block: a block from this minute for its estimate + 25 %, started at once.
     func focusDrop(_ id: String, now start: Date) {
         guard let item = tasks.item(id: id) else { return }
-        let from = calendar.date(bySetting: .second, value: 0, of: now()).map { $0 > now() ? $0.addingTimeInterval(-60) : $0 } ?? now()
-        let minutes = OrganizerDrop.minutes(estimate: item.estimateMinutes)
+        let from = dropStart(start)
+        let minutes = proposedMinutes(item)
         do {
             var created: CalendarEvent?
             try coalescingRenders {

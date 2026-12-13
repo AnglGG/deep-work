@@ -1,8 +1,8 @@
 import AppKit
 
-/// Deadline flags under the day titles, pinned to the top of the grid's viewport: one compact flag per day,
+/// Deadline flags under the day titles, above the grid: one compact flag per day,
 /// «⚑ título · vence · origen» (+N when there are more; the help tag lists them all). Read-only: not a block,
-/// no hours, nothing to drag. Only the flags take the pointer; the grid under the rest stays usable.
+/// no hours, nothing to drag. A click reveals its task in the organizer.
 final class PlannerDeadlineFlags: NSView {
     static let top: CGFloat = 6, height: CGFloat = 22, inset: CGFloat = 6, minimumTitle: CGFloat = 40
     static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold), font = NSFont.systemFont(ofSize: 12)
@@ -31,9 +31,9 @@ final class PlannerDeadlineFlags: NSView {
         let flagWidth = PlannerText.width(flag, font), suffix = Self.suffix(first), suffixWidth = PlannerText.width(suffix, font)
         let withSuffix = room - flagWidth - suffixWidth - moreWidth
         if withSuffix >= min(minimumTitle, PlannerText.width(first.title, titleFont)) {
-            return (PlannerText.ellipsized(first.title, width: withSuffix, font: titleFont), suffix, more)
+            return (PlannerText.compactTitle(first.title, width: withSuffix, font: titleFont), suffix, more)
         }
-        return (PlannerText.ellipsized(first.title, width: max(0, room - flagWidth - moreWidth), font: titleFont), nil, more)
+        return (PlannerText.compactTitle(first.title, width: max(0, room - flagWidth - moreWidth), font: titleFont), nil, more)
     }
 
     private func refresh() {
@@ -53,21 +53,34 @@ final class PlannerDeadlineFlags: NSView {
         for flag in flags { addToolTip(flag.rect, owner: flag.all.map { "Vence: " + Self.describe($0) }.joined(separator: "\n") as NSString, userData: nil) }
         setAccessibilityElement(!flags.isEmpty); setAccessibilityRole(.staticText)
         setAccessibilityLabel(flags.isEmpty ? nil : "Fechas límite: " + flags.flatMap(\.all).map(Self.describe).joined(separator: "; "))
+        setAccessibilityCustomActions(flags.flatMap(\.all).filter { !$0.id.isEmpty }.map { task in
+            NSAccessibilityCustomAction(name: "Mostrar " + Self.describe(task)) { [weak self] in self?.onOpen(task.id); return true }
+        })
+        window?.invalidateCursorRects(for: self)
         needsDisplay = true
     }
 
-    /// The grid under the flags: pointer events on a flag go to it, so a block or event under a flag stays usable.
-    weak var target: NSView?
+    var onOpen: (String) -> Void = { _ in }
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         return flags.contains { $0.rect.contains(local) } ? self : nil
     }
-    // The flag itself is read-only; it only keeps its help tag. Everything else is the grid's.
-    override func mouseDown(with event: NSEvent) { target?.mouseDown(with: event) }
-    override func mouseDragged(with event: NSEvent) { target?.mouseDragged(with: event) }
-    override func mouseUp(with event: NSEvent) { target?.mouseUp(with: event) }
-    override func rightMouseDown(with event: NSEvent) { target?.rightMouseDown(with: event) }
-    override func scrollWheel(with event: NSEvent) { target?.scrollWheel(with: event) }
+    override func resetCursorRects() {
+        for flag in flags where !flag.first.id.isEmpty { addCursorRect(flag.rect, cursor: .pointingHand) }
+    }
+    func menu(for flag: Flag) -> NSMenu {
+        let menu = NSMenu()
+        for task in flag.all {
+            menu.addItem(PlannerMenuItem(task.title + " · " + task.source, key: "", modifiers: []) { [weak self] in self?.onOpen(task.id) })
+        }
+        return menu
+    }
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard let flag = flags.first(where: { $0.rect.contains(point) }) else { return }
+        if flag.all.count == 1 { onOpen(flag.first.id) }
+        else { menu(for: flag).popUp(positioning: nil, at: NSPoint(x: flag.rect.minX, y: flag.rect.maxY), in: self) }
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         for flag in flags {

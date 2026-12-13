@@ -24,6 +24,10 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     /// The open task under the pointer: its row shows the bin.
     private(set) var hoveredID: String? { didSet { if oldValue != hoveredID { needsLayout = true; needsDisplay = true } } }
     let trash = NotchTrash()
+    let swap = NotchTrash()
+    var switchTitle: String? { didSet { if oldValue != switchTitle { needsLayout = true; needsDisplay = true } } }
+    var switchTask: (String) -> Void = { _ in }
+    private var switchHandler: NotchHandler?
     private var trashHandler: NotchHandler?
     private var hoverArea: NSTrackingArea?
     private(set) var tasks: [ShellNotchTask] = []
@@ -72,6 +76,12 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         }
         trashHandler = bin; trash.target = bin; trash.action = #selector(NotchHandler.clicked); trash.isHidden = true
         addSubview(trash)
+        let change = NotchHandler { [weak self] in
+            guard let self, !swap.isHidden, let id = swap.taskID, id != activeID else { return }
+            switchTask(id)
+        }
+        switchHandler = change; swap.target = change; swap.action = #selector(NotchHandler.clicked)
+        swap.isSwitch = true; swap.isHidden = true; addSubview(swap)
         let undoHandler = NotchHandler { [weak self] in self?.undo() }
         self.undoHandler = undoHandler; undoButton.target = undoHandler; undoButton.action = #selector(NotchHandler.clicked)
         undoButton.isHidden = true; addSubview(undoButton)
@@ -87,7 +97,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     override func mouseExited(with event: NSEvent) { hoveredID = nil }
     /// The open task whose row holds `point`, if deleting is possible.
     func hover(at point: NSPoint) {
-        guard canDelete(), bounds.contains(point) else { hoveredID = nil; return }
+        guard canDelete() || switchTitle != nil, bounds.contains(point) else { hoveredID = nil; return }
         hoveredID = rows.first { entry in
             guard case .task(let task) = entry.row, !isDone(task) else { return false }
             return point.y >= entry.y && point.y < entry.y + Self.rowHeight
@@ -155,6 +165,13 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                 check.taskID = task.id; check.tint = task.tint ?? NSColor.white.withAlphaComponent(0.55)
                 check.done = isDone(task); check.isEnabled = !check.done; check.isHidden = false
                 check.setAccessibilityLabel(check.done ? "Hecha: " + task.title : "Completar «" + task.title + "»")
+                check.setAccessibilityCustomActions([])
+                if let switchTitle, !check.done, task.id != activeID {
+                    check.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: switchTitle) { [weak self] in
+                        guard let self, self.switchTitle != nil, activeID != task.id else { return false }
+                        switchTask(task.id); return true
+                    }])
+                }
                 check.needsDisplay = true
             case .group:
                 fold.frame = NSRect(x: 0, y: entry.y, width: 140, height: Self.groupHeight); fold.isHidden = false
@@ -163,8 +180,14 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         }
         for check in checks.dropFirst(used) { check.isHidden = true }
         let hovered = rows.first { if case .task(let task) = $0.row { task.id == hoveredID } else { false } }
-        trash.isHidden = hovered == nil
+        trash.isHidden = hovered == nil || !canDelete()
+        swap.isHidden = true; swap.taskID = nil
         if let hovered, case .task(let task) = hovered.row {
+            if let switchTitle, task.id != activeID, !isDone(task) {
+                swap.isHidden = false; swap.taskID = task.id
+                swap.setAccessibilityLabel(switchTitle + " · " + task.title); swap.toolTip = switchTitle
+                swap.frame = NSRect(x: bounds.width - (trash.isHidden ? 34 : 64), y: hovered.y + 10, width: 26, height: 26)
+            }
             trash.taskID = task.id
             trash.frame = NSRect(x: bounds.width - 34, y: hovered.y + 10, width: 26, height: 26)
             trash.setAccessibilityLabel("Borrar «" + task.title + "»"); trash.toolTip = "Borrar en su origen (se puede deshacer)"
@@ -195,7 +218,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         for entry in rows {
             switch entry.row {
             case .task(let task):
-                let done = isDone(task), room = bounds.width - 40 - (task.id == hoveredID ? 32 : 0)
+                let done = isDone(task), room = bounds.width - 40 - (task.id == hoveredID ? (swap.isHidden ? 32 : 62) : 0)
                 if task.id == hoveredID {
                     Theme.white.withAlphaComponent(0.06).setFill()
                     NSBezierPath(roundedRect: NSRect(x: -6, y: entry.y + 1, width: bounds.width + 6, height: Self.rowHeight - 2), xRadius: 9, yRadius: 9).fill()
@@ -314,15 +337,17 @@ final class NotchCheck: NSButton {
 
 /// The bin of a hovered task row.
 final class NotchTrash: NSButton {
+    var isSwitch = false
     var taskID: String?
     override var isFlipped: Bool { true }
     override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     override func draw(_ dirtyRect: NSRect) {
-        Theme.error.withAlphaComponent(isHighlighted ? 0.28 : 0.16).setFill()
+        let color = isSwitch ? NSColor.white : Theme.error
+        color.withAlphaComponent(isHighlighted ? 0.28 : 0.16).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
-        NSImage(systemSymbolName: "trash", accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [Theme.error])))?
+        NSImage(systemSymbolName: isSwitch ? "arrow.left.arrow.right" : "trash", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [color])))?
             .draw(in: bounds.insetBy(dx: 7, dy: 7), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 }

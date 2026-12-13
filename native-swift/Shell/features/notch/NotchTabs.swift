@@ -53,6 +53,7 @@ extension ShellNotchView {
             view.complete = { [weak self] id in self?.events.complete(id) }
             view.create = { [weak self] title in self?.events.create(title) }
             view.editingChanged = { [weak self] editing in self?.editingChanged(editing) }
+            view.switchTask = { [weak self] id in self?.events.switchTask?(id) }
             view.delete = { [weak self] id in self?.events.delete?(id) }
             view.canDelete = { [weak self] in self?.events.delete != nil }
             view.reshaped = { [weak self] in self?.fitContent() }
@@ -68,6 +69,7 @@ extension ShellNotchView {
             view.isHidden = !(open && shown == tab)
         }
         musicView?.active = open && shown == .music
+        tasksView?.switchTitle = state.sessionActive && events.switchTask != nil ? feed.switchTitle : nil
         tasksView?.activeID = state.sessionActive ? feed.activeTaskID : nil
         rhythmView?.focus = state.presentation.deepMinutes.map { NotchRhythmView.minutesText($0) }
             ?? (state.presentation.today.hasPrefix("Hoy ") ? String(state.presentation.today.dropFirst(4)) : state.presentation.today)

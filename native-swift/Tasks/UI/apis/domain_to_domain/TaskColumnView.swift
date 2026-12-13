@@ -46,6 +46,8 @@ public final class TaskColumnView: NSView {
     private(set) var tabButtons: [TaskTab: TaskButton] = [:]
     let scroll = NSScrollView()
     let document = TaskDocumentView()
+    public var onShowGap: (DateInterval) -> Void = { _ in }
+    let showGap: TaskButton
     let alertIgnore: TaskButton
     let filterButton: TaskFilterButton
     private(set) var projectMenu: TaskProjectMenu?
@@ -64,7 +66,8 @@ public final class TaskColumnView: NSView {
     public init(frame: NSRect, today: Date, calendar: Calendar = .current) {
         self.today = today; self.calendar = calendar
         listing = TaskListing(tab: .now, items: [], today: today, calendar: calendar)
-        alertIgnore = TaskButton(.quiet, title: "Ignorar", label: "Ignorar el aviso", style: style) {}
+        showGap = TaskButton(.quiet, title: "Ver hueco", label: "Ver hueco en la agenda", style: style) {}
+        alertIgnore = TaskButton(.quiet, title: "Ignorar esta", label: "Ignorar solo esta tarea", style: style) {}
         filterButton = TaskFilterButton(style: style)
         showAll = TaskButton(.link, title: "Ver todos", label: "Ver las tareas de todos los proyectos", style: style) {}
         addRow = TaskAddRow(style: style)
@@ -87,6 +90,11 @@ public final class TaskColumnView: NSView {
         }
         alertIgnore.handler = { [weak self] in self?.onAlertIgnore() }
         addSubview(alertIgnore)
+        showGap.handler = { [weak self] in
+            guard let self, let gap = context.alert?.gap else { return }
+            onShowGap(gap)
+        }
+        addSubview(showGap)
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder
         scroll.scrollerStyle = .overlay; scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = document
@@ -115,8 +123,41 @@ public final class TaskColumnView: NSView {
         render()
     }
 
+    public var onPlan: ((String) -> Void)?
+    public var onFocusTask: (String?) -> Void = { _ in }
+    public var onReturnFromResult: () -> Bool = { false }
+    public var position: CGFloat {
+        get { scroll.contentView.bounds.minY }
+        set {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(newValue, document.bounds.height - scroll.contentSize.height))))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+
+    /// Show the exact match, even for a subtask or a project hidden by the current filter.
+    private var resultID: String?
+    @discardableResult public func reveal(_ id: String) -> Bool {
+        guard items.contains(where: { $0.id == id }) else { return false }
+        let replacing = resultID != nil && resultID != id
+        resultID = id
+        if replacing || rows[id] == nil { render() }
+        return focusRow(id)
+    }
+    @discardableResult public func focusRow(_ id: String) -> Bool {
+        guard let row = rows[id] else { return false }
+        layoutSubtreeIfNeeded()
+        window?.makeFirstResponder(row)
+        row.scrollToVisible(row.bounds)
+        onFocusTask(id)
+        return true
+    }
+    public func clearResult() {
+        if resultID != nil { resultID = nil; render() }
+        onFocusTask(nil)
+    }
     public func select(_ tab: TaskTab) {
         guard tab != self.tab else { return }
+        resultID = nil; onFocusTask(nil)
         self.tab = tab; render(); onSelectTab(tab)
     }
 
@@ -175,15 +216,27 @@ public final class TaskColumnView: NSView {
         addRow.isHidden = !showsAdd; addRow.destination = createIn ?? ""
         if !showsAdd { addRow.close() }
         let counted = projects.filter.isEmpty ? items : items.filter { projects.shows($0.id) }
+        let counts = TaskListing.openCounts(items: counted, today: today, calendar: calendar)
         for (tab, button) in tabButtons {
             // Only the Bandeja names its count: «Bandeja · 6» (of the filtered projects).
-            let count = TaskListing.openCount(tab, items: counted, today: today, calendar: calendar)
+            let count = counts[tab] ?? 0
             button.title = tab == .inbox && count > 0 ? "\(tab.title) · \(count)" : tab.title
             button.kind = .tab(selected: tab == self.tab)
             button.setAccessibilityLabel(count == 1 ? "\(tab.title), 1 tarea" : "\(tab.title), \(count) tareas")
         }
         let alert = tab == .now ? context.alert : nil
         alertIgnore.isHidden = alert == nil
+        showGap.isHidden = alert?.gap == nil
+        if let gap = alert?.gap {
+            let start = calendar.dateComponents([.hour, .minute], from: gap.start)
+            showGap.title = String(format: "Ver hueco · %02d:%02d", start.hour ?? 0, start.minute ?? 0)
+            showGap.setAccessibilityLabel(showGap.title + ", " + TaskText.duration(Int(gap.duration / 60)))
+        }
+        if let resultID, !listing.sections.contains(where: { $0.items.contains { $0.id == resultID } }),
+           let match = items.first(where: { $0.id == resultID }) {
+            let note = projects.shows(resultID) ? "Resultado · Esc para volver" : "Fuera del filtro · Esc para volver"
+            listing.sections.insert(TaskSection(title: note, items: [match]), at: 0)
+        }
         var visible: [String: TaskRowView] = [:]
         let listed = emptyHint == nil ? listing.sections.flatMap(\.items) : []
         let missing = Set(tab == .now ? context.today?.missing.map(\.id) ?? [] : [])
@@ -214,7 +267,14 @@ public final class TaskColumnView: NSView {
         row.onMove = { [weak self, weak row] step in if let self, let row { moveFocus(from: row, by: step) } }
         let id = item.id
         row.onShowDetail = { [weak self] in guard let self else { return }; detailID == id ? closeDetail() : showDetail(id) }
-        row.onDismissDetail = { [weak self] in guard let self, detail != nil else { return false }; closeDetail(); return true }
+        row.onFocus = { [weak self] in self?.onFocusTask(id) }
+        if onPlan != nil { row.onPlan = { [weak self] in self?.onPlan?(id) } }
+        row.onDismissDetail = { [weak self] in
+            guard let self else { return false }
+            if detail != nil { closeDetail(); return true }
+            if onReturnFromResult() { return true }
+            onFocusTask(nil); return false
+        }
         document.addSubview(row)
         return row
     }
@@ -282,7 +342,9 @@ public final class TaskColumnView: NSView {
             let textHeight = ceil(text.boundingRect(with: NSSize(width: inner - 26, height: 1000), options: [.usesLineFragmentOrigin]).height)
             let height = 1 + 10 + textHeight + 8 + 24 + 10 + 1
             alertFrame = NSRect(x: p, y: y + Self.gap, width: inner, height: height); y = alertFrame.maxY
-            alertIgnore.frame = NSRect(x: p + 13, y: alertFrame.maxY - 11 - 24, width: style.width("Ignorar", style.font(12)) + 12, height: 24)
+            alertIgnore.frame = NSRect(x: p + 13, y: alertFrame.maxY - 11 - 24, width: style.width(alertIgnore.title, style.font(12)) + 12, height: 24)
+            showGap.frame = NSRect(x: alertIgnore.frame.maxX + 6, y: alertIgnore.frame.minY,
+                width: max(0, alertFrame.maxX - 10 - alertIgnore.frame.maxX - 6), height: 24)
         } else { alertFrame = .zero }
         headerHeight = y + (heading == nil ? 12 : 4)
         scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width - 1, height: max(0, bounds.height - headerHeight))
@@ -311,7 +373,10 @@ public final class TaskColumnView: NSView {
         }
         var sections: [(String, CGFloat, TaskProject?, Bool)] = []
         for section in emptyHint == nil ? listing.sections : [] {
-            if let title = section.title {
+            if var title = section.title {
+                if TaskListing.isToday(section), let date = context.today?.carriedFrom {
+                    title += " · del " + date.split(separator: "-").reversed().joined(separator: "/")
+                }
                 if !first { y += 1 }
                 sections.append((title, y, section.project, section.urgent)); y += Self.sectionHeight; first = false; titled = true
             }
@@ -375,17 +440,7 @@ public final class TaskColumnView: NSView {
     /// «En marcha» over Ahora's groups: the task of the session in progress. Shown only on Ahora and only while there is one.
     private func renderRunning() {
         guard tab == .now, emptyHint == nil else { return }
-        var active: TaskItem?
-        if let id = context.activeID {
-            for index in listing.sections.indices {
-                if let at = listing.sections[index].items.firstIndex(where: { $0.id == id }) {
-                    active = listing.sections[index].items.remove(at: at)
-                }
-            }
-            listing.sections.removeAll { $0.items.isEmpty }
-        }
-        guard let active else { return }
-        listing.sections.insert(TaskSection(title: "En marcha", items: [active]), at: 0)
+        listing.pinActive(context.activeID)
     }
 
     /// Rows in display order, for keyboard moves.
@@ -593,6 +648,7 @@ public final class TaskColumnView: NSView {
         if let text = alertText {
             let element = NSAccessibilityElement.element(withRole: .staticText, frame: alertFrame, label: text.string, parent: self) as! NSAccessibilityElement
             children += [element, alertIgnore]
+            if !showGap.isHidden { children.append(showGap) }
         }
         children.append(scroll)
         return children
@@ -602,6 +658,14 @@ public final class TaskColumnView: NSView {
 /// What the composition knows beyond the tasks: the block being worked on, notes for the meta line, the risk
 /// notice and each day's load.
 public struct TaskColumnContext: Equatable {
+    /// Same order as Ahora before filtering. The notch can only act on loaded tasks.
+    public func agenda(_ items: [TaskItem], today: Date, calendar: Calendar, first: (TaskItem) -> Bool) -> [TaskItem] {
+        var listing = TaskListing(tab: .now, items: items, today: today, calendar: calendar, context: self, first: first)
+        listing.pinActive(activeID)
+        let missing = Set(self.today?.missing.map(\.id) ?? [])
+        return listing.sections.flatMap(\.items).filter { !missing.contains($0.id) }
+    }
+
     /// The task of the block in progress: «Ahora», «EN CURSO».
     public var activeID: String?
     /// Last part of a task's meta line, replacing the computed one («vence hoy · sin hueco»).
@@ -624,6 +688,7 @@ public struct TaskColumnContext: Equatable {
 /// «Hoy»: the tasks someone else chose for today, in priority order (shown split by the tasks' own priority). Read-only for the column: open tasks are listed
 /// in this order (and nowhere else on Ahora), done ones go to «Hecho» as always.
 public struct TaskToday: Equatable {
+    public var carriedFrom: String?
     /// Task ids in priority order: loaded tasks' ids and the placeholders' ids.
     public var order: [String]
     /// Tasks of the list that are not loaded: drawn dimmed with their title, never dragged, completed or edited.
@@ -638,7 +703,11 @@ public struct TaskToday: Equatable {
 /// «Tarea en riesgo:» + text, with «Ignorar».
 public struct TaskAlert: Equatable {
     public var title: String, text: String
-    public init(title: String, text: String) { self.title = title; self.text = text }
+    public var taskID: String?
+    public var gap: DateInterval?
+    public init(title: String, text: String, taskID: String? = nil, gap: DateInterval? = nil) {
+        self.title = title; self.text = text; self.taskID = taskID; self.gap = gap
+    }
 }
 
 final class TaskDocumentView: NSView {

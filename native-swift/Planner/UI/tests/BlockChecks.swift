@@ -70,6 +70,10 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("No se repite clears the rule",editor.draft.recurrence.isEmpty)
     try checks.check("esc closes the editor",editor.handleKey(key(53,window:editorWindow)) && cancelled==1)
     try checks.check("⌘↵ saves",editor.handleKey(key(36,flags:.command,window:editorWindow)) && saved.count==2)
+    editor.end.text="18:00";editor.end.onEnter?()
+    try checks.check("Intro in the end time confirms the edited interval once",saved.count==3 && saved.last?.end==saturday.addingTimeInterval(8*3600))
+    editor.title.sendAction(editor.title.action,to:editor.title.target)
+    try checks.check("Intro in the title saves once",saved.count==4)
     let congress=PlannerBlockDraft(id:"ev2",title:"Congreso",start:saturday,end:saturday.addingTimeInterval(26*3600),calendarID:"personal",calendars:calendars)
     let long=PlannerBlockEditor(congress,calendar:utc);long.frame=NSRect(x:0,y:0,width:1440,height:848)
     var kept:[PlannerBlockDraft]=[];long.onSave={kept.append($0)}

@@ -114,6 +114,13 @@ import TasksDomain
     let stored = try JSONDecoder().decode(OrganizerState.self, from: Data(contentsOf: fixture.directory.appendingPathComponent("organizer-state.json")))
     try check("Choosing CutMax filters the column and is remembered in organizer-state.json", organizer.projectFilter == ["CutMax"]
         && column.projects.filter == ["CutMax"] && stored.projectFilter == ["CutMax"] && organizer.projectScope == "CutMax")
+    let outside = fixture.taskID("t1")
+    let prior = column.tab
+    organizer.screen.planner.onOpenTask(outside)
+    try check("An exact task outside the project filter is visible without changing the saved filter",
+        column.rows[outside] != nil && column.projects.filter == ["CutMax"] && organizer.screen.planner.relatedTask == outside)
+    try check("Returning hides the exception and preserves the original tab and project",
+        column.onReturnFromResult() && column.rows[outside] == nil && column.tab == prior && organizer.projectFilter == ["CutMax"])
     let at = Date()
     let items = [PlannerItem(id: "a", kind: .block, title: "A", start: at, end: at.addingTimeInterval(1800), taskID: fixture.taskID("t2")),
                  PlannerItem(id: "b", kind: .block, title: "B", start: at, end: at.addingTimeInterval(1800), taskID: fixture.taskID("t1")),

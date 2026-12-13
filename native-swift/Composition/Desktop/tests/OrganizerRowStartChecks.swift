@@ -52,6 +52,26 @@ import TasksDomain
     try check("With the block paused, ▶ resumes it on that task", organizer.openSession?.id == session.id
         && organizer.openSession?.phase == "running" && organizer.activeTask == budget)
 
+    // The production notch path keeps the session alive, even across a pause.
+    let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in },
+                                     watchesScreenCapture: false) { _ in }
+    let notch = OrganizerNotch(notch: surface, organizer: organizer, nowPlaying: nil,
+        now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
+    setClock(fixture.at(14, 14))
+    surface.events.switchTask?(practice)
+    try check("Notch changes task within the session", organizer.activeTask == practice && organizer.openSession?.id == session.id)
+    setClock(fixture.at(14, 16))
+    try fixture.runtime.commands.pause()
+    setClock(fixture.at(14, 19))
+    surface.events.switchTask?(budget)
+    try check("Returning through the notch resumes without completing either task", organizer.activeTask == budget
+        && organizer.openSession?.phase == "running" && organizer.openSession?.id == session.id
+        && fixture.runtime.sessions.records().count == records && fixture.source.writes.isEmpty && !fixture.window.window.isVisible)
+    let split = organizer.taskTimes(in: DateInterval(start: fixture.at(14, 10), end: fixture.at(14, 19)))
+    try check("Notch task switches split six minutes of work and exclude the three paused minutes",
+        split.tasks[budget]?.seconds == 240 && split.tasks[practice]?.seconds == 120 && split.focus == 360)
+    notch.stop()
+
     // No session: ▶ starts one, as before.
     try fixture.runtime.commands.finish()
     if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }

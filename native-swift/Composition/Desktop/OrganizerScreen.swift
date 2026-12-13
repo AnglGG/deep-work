@@ -428,6 +428,7 @@ final class OrganizerScreen: NSView {
 
     let column: TaskColumnView
     let planner: PlannerView
+    let search = OrganizerButton("Buscar o apuntar    ⌘K", kind: .plain)
     let today = OrganizerButton("Ir a hoy", kind: .bordered)
     let previous = OrganizerButton("‹", kind: .arrow)
     let next = OrganizerButton("›", kind: .arrow)
@@ -535,11 +536,13 @@ final class OrganizerScreen: NSView {
         previous.handler = { [weak planner] in planner?.step(-1) }
         next.handler = { [weak planner] in planner?.step(1) }
         segments.onSelect = { [weak planner] mode in planner?.select(mode) }
+        search.pill = true
+        search.spoken = "Buscar o apuntar, Comando K"
         today.pill = true
         detailBox.isHidden = true
         reconnectBox.isHidden = true
         reconnectBox.later.handler = { [weak self] in self?.reconnectOpen = false }
-        for view in [column, planner, today, previous, next, title, notice, segments, settings, theme, detailBox, reconnectBox] as [NSView] {
+        for view in [column, planner, search, today, previous, next, title, notice, segments, settings, theme, detailBox, reconnectBox] as [NSView] {
             addSubview(view)
         }
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Organizador")
@@ -610,7 +613,14 @@ final class OrganizerScreen: NSView {
             view.frame = NSRect(x: x - (hit.width - visual.width) / 2, y: ((bar - hit.height) / 2), width: hit.width, height: hit.height)
             return x + visual.width
         }
-        var x: CGFloat = 16 + 12 + gap + 12 + gap + 12 + 14 + gap
+        let start: CGFloat = 16 + 12 + gap + 12 + gap + 12 + 14 + gap
+        let calendarStart = 2 * Self.cardGap + Self.columnWidth + 24
+        let room = bounds.width - 116 - (notice.isHidden ? 0 : notice.visualSize.width + 12)
+        let navigationWidth = today.visualSize.width + 2 * (gap + previous.visualSize.width)
+        var x = min(calendarStart, room - navigationWidth)
+        search.isHidden = x - start < search.visualSize.width + gap
+        if !search.isHidden { _ = place(search, x: start, visual: search.visualSize, hit: search.intrinsicContentSize) }
+        x = max(start, x)
         for button in [today, previous, next] {
             x = place(button, x: x, visual: button.visualSize, hit: button.intrinsicContentSize) + gap
         }
@@ -685,7 +695,7 @@ final class OrganizerScreen: NSView {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        let bar: [NSView] = [today, previous, next, title, notice, segments, settings, theme].filter { !$0.isHidden }
+        let bar: [NSView] = [search, today, previous, next, title, notice, segments, settings, theme].filter { !$0.isHidden }
         let body: [NSView] = [column, planner, detailBox].filter { !$0.isHidden }
         return bar + body
     }

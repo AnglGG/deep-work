@@ -86,6 +86,8 @@ public final class PlannerBlockEditor: NSView {
         spansDays = !draft.allDay && calendar.startOfDay(for: draft.end.addingTimeInterval(-1)) != calendar.startOfDay(for: draft.start)
         endDate.text = Self.dateText(draft.end, calendar)
         for field in [date, start, end, endDate] { field.onChange = { [weak self] _ in self?.readWhen(); self?.sheet.needsDisplay = true } }
+        for input in [date, start, end, endDate] { input.onEnter = { [weak self] in self?.commit() } }
+        title.target = self; title.action = #selector(confirmTitle)
         guestInput.onEnter = { [weak self] in self?.addGuest() }
         repeats.chevron = true; calendarButton.chevron = true
         meet.leading = (.video, Theme.meet); save.trailing = "⌘↵"
@@ -207,6 +209,7 @@ public final class PlannerBlockEditor: NSView {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: changeTask.bounds.height + 4), in: changeTask)
     }
     /// Guardar: the draft with the typed title, times and description, or nothing when a field is wrong.
+    @objc private func confirmTitle() { commit() }
     func commit() {
         guard readWhen() else { return }
         draft.title = title.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)

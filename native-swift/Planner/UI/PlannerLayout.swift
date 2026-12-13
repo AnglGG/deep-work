@@ -126,12 +126,19 @@ enum PlannerText {
         let hours = clock(item.start, calendar) + " a " + clock(item.end, calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: separator)
         return [kindName(item), "«" + item.title + "»", hours, item.subtitle ?? figure(item, now: now),
-                item.distractionSummary.map { "distracción " + $0 }, origin.isEmpty ? nil : origin]
+                pauses(item, calendar), item.distractionSummary.map { "distracción " + $0 }, item.syncLabel, origin.isEmpty ? nil : origin]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
     static func width(_ text: String, _ font: NSFont) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
     /// One line with «…» when it does not fit (CSS `text-overflow: ellipsis`).
+    static func compactTitle(_ title: String, width room: CGFloat, font: NSFont) -> String {
+        let visible = ellipsized(title, width: room, font: font)
+        guard visible.count < 3, visible != title else { return visible }
+        let initials = title.split(whereSeparator: { $0.isWhitespace }).prefix(2).map { String($0.prefix(1)).uppercased() }.joined()
+        return width(initials, font) <= room ? initials : String(initials.prefix(1))
+    }
+
     static func ellipsized(_ text: String, width available: CGFloat, font: NSFont) -> String {
         if width(text, font) <= available { return text }
         let characters = Array(text)

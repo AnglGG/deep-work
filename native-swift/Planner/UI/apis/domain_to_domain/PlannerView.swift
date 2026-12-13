@@ -1,5 +1,13 @@
 import AppKit
 
+/// Placement and user-facing action supplied by the same policy that handles the drop.
+public struct PlannerDropPreview: Equatable {
+    public var start: Date, end: Date, action: String
+    public init(start: Date, end: Date, action: String) {
+        self.start = start; self.end = end; self.action = action
+    }
+}
+
 /// The calendar of the organizer window: Día / 3 días / Semana, the layers of «Plan = borde, real = relleno»,
 /// the risk notice and, in Semana, the docked «Semana · Repaso» panel. Inputs are plain values (`update`);
 /// every user intent leaves through a callback. It never writes anywhere by itself.
@@ -41,6 +49,10 @@ public final class PlannerView: NSView {
     public var onAllowApp: (String, String) -> Void = { _, _ in }
     /// A task dropped from the tasks column (`PlannerPasteboard.task`): task id and snapped start. The caller asks
     /// its duration with `askDuration`.
+    public var previewDrop: ((String, Date, String?) -> PlannerDropPreview?)? {
+        get { grid.previewDrop }
+        set { grid.previewDrop = newValue }
+    }
     public var onDropTask: (String, Date) -> Void = { _, _ in }
     /// A task dropped on an own block: task id and block id (the block holds several tasks at once).
     public var onDropTaskInBlock: (String, String) -> Void = { _, _ in }
@@ -51,6 +63,7 @@ public final class PlannerView: NSView {
     /// «Repaso del día»: an overdue task's answer, a deadline's estimate (minutes), and «Listo» or ✕.
     public var onOverdue: (String, PlannerOverdueAction) -> Void = { _, _ in }
     public var onDeadlineEstimate: (String, Int) -> Void = { _, _ in }
+    public var onReviewSlot: (Date) -> Void = { _ in }
     public var onDayReviewClose: () -> Void = {}
     /// «Repaso» in Día and 3 días while the day review is closed: the caller opens it again.
     public var onDayReviewOpen: () -> Void = {}
@@ -61,6 +74,7 @@ public final class PlannerView: NSView {
     /// «+ Añadir» on a block's «Tareas hechas» (its id): the caller answers with `showTaskPicker`.
     public var onAddTasks: (String) -> Void = { _ in }
     /// An own item moved or resized: id, new start and end.
+    public var onRetryMove: (String) -> Void = { _ in }
     public var onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     /// «Mostrar la franja de uso en la cuadrícula» in a day's «iPhone · total ▾»: the caller keeps it and renders again.
     public var onShowUsageStrip: (Bool) -> Void = { _ in }
@@ -78,11 +92,20 @@ public final class PlannerView: NSView {
     lazy var previous = PlannerButton("‹", label: "Anterior") { [weak self] in self?.step(-1) }
     lazy var next = PlannerButton("›", label: "Siguiente") { [weak self] in self?.step(1) }
     lazy var today = PlannerButton("Ir a hoy") { [weak self] in self?.goToToday() }
+    public var onFirstBlock: () -> Void = {}
+    public var emptyAction: String? {
+        didSet {
+            guard oldValue != emptyAction else { return }
+            firstBlock.title = emptyAction ?? ""; firstBlock.setAccessibilityLabel(emptyAction)
+            needsLayout = true
+        }
+    }
+    lazy var firstBlock = PlannerButton("") { [weak self] in self?.onFirstBlock() }
     lazy var reviewToggle = PlannerButton("Repaso", label: "Mostrar u ocultar el repaso") { [weak self] in self?.toggleReview() }
     let rangeLabel = plannerLabel("", size: 13, weight: .semibold)
     let risk = PlannerRiskBanner()
     let header = PlannerDayHeader()
-    /// Deadline flags pinned under the day titles, over the top of the grid.
+    /// Deadline flags pinned under the day titles, in their own row above the grid.
     let deadlines = PlannerDeadlineFlags()
     let scroll = NSScrollView()
     let grid: PlannerGrid
@@ -102,10 +125,10 @@ public final class PlannerView: NSView {
         grid = PlannerGrid(state: state, palette: palette)
         super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 640))
         modes.onSelect = { [weak self] index in self?.select(PlannerMode.allCases[index]) }
-        for view in [modes, previous, next, today, rangeLabel, reviewToggle, risk, header, scroll, deadlines, legend] as [NSView] { addSubview(view) }
+        for view in [modes, previous, next, today, rangeLabel, reviewToggle, risk, header, scroll, deadlines, legend, firstBlock] as [NSView] { addSubview(view) }
         scroll.documentView = grid; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
-        deadlines.target = grid
+        deadlines.onOpen = { [weak self] id in self?.onOpenTask(id) }
         grid.onStart = { [weak self] in self?.onStart($0) }; grid.onFinish = { [weak self] in self?.onFinish($0) }
         grid.onResume = { [weak self] in self?.onResume($0) }
         // A new drag folds the toast of the last one (and the caller's own, `onGestureBegan`).
@@ -121,6 +144,13 @@ public final class PlannerView: NSView {
         grid.onColor = { [weak self] in self?.onColor($0, $1) }; grid.onCopyMove = { [weak self] in self?.onCopyMove($0, $1, $2) }
         grid.onDeselect = { [weak self] in self?.closeDetail() }
         header.onUsage = { [weak self] index, rect in self?.toggleUsage(index, from: rect) }
+        header.onDay = { [weak self] date in
+            guard let self, self.state.mode != .day else { return }
+            let top = position
+            var next = self.state; next.mode = .day; next.anchor = date
+            apply(next, scrollToNow: false); onRangeChange(.day, date)
+            layoutSubtreeIfNeeded(); position = top
+        }
         header.onOutside = { [weak self] in self?.closeUsage() }
         grid.onDropTask = { [weak self] in self?.onDropTask($0, $1) }
         grid.onCreateTaskInBlock = { [weak self] in self?.onCreateTaskInBlock($0, $1, $2) }
@@ -134,7 +164,7 @@ public final class PlannerView: NSView {
 
     private var pendingOpening = false
     public func update(_ state: PlannerState) { apply(state, scrollToNow: false) }
-    /// «Sábado, 8 de noviembre» (Día, 3 días) or «9 – 15 de noviembre» (Semana), for the window bar.
+    /// «Sábado, 8 de noviembre» (Día) or «9 – 15 de noviembre» (3 días, Semana), for the window bar.
     public var rangeTitle: String { PlannerDates.rangeTitle(mode: state.mode, anchor: state.anchor, calendar: state.calendar) }
     /// The same title from the longest to the shortest form, for a bar that has to fit it («16 de noviembre», «lun 16 nov»).
     public var rangeTitles: [String] { PlannerDates.rangeTitles(mode: state.mode, anchor: state.anchor, calendar: state.calendar) }
@@ -167,6 +197,7 @@ public final class PlannerView: NSView {
             if let dayReview { dayReview.review = data } else {
                 let panel = PlannerDayReviewPanel(review: data)
                 panel.onOverdue = { [weak self] in self?.onOverdue($0, $1) }
+                panel.onSlot = { [weak self] in self?.onReviewSlot($0) }
                 panel.onEstimate = { [weak self] in self?.onDeadlineEstimate($0, $1) }
                 panel.onClose = { [weak self] in self?.onDayReviewClose() }
                 dayReview = panel; addSubview(panel)
@@ -174,6 +205,7 @@ public final class PlannerView: NSView {
             }
         } else { dayReview?.removeFromSuperview(); dayReview = nil }
         grid.update(state)
+        markRelated()
         header.state = state
         // An open day's use follows new data (a late iPhone sync): rebuilt under its button, or closed when it is gone.
         if let card = usageCard {
@@ -204,10 +236,12 @@ public final class PlannerView: NSView {
     /// The calendar's range in the window bar's selector.
     public func select(_ mode: PlannerMode) {
         guard mode != state.mode else { return }
+        let top = position
         var next = state; next.mode = mode
         // Keep looking at the same days: a week opens on the week of the current anchor.
         next.anchor = PlannerGeometry.firstDay(mode: mode, anchor: mode == .week ? state.anchor : focusDay, calendar: state.calendar)
         apply(next, scrollToNow: false); onRangeChange(next.mode, next.anchor)
+        layoutSubtreeIfNeeded(); position = top
     }
     /// Day kept when narrowing the range: today if visible, otherwise the first visible day.
     private var focusDay: Date {
@@ -266,15 +300,22 @@ public final class PlannerView: NSView {
         if isDayReviewShown { dayReview?.frame = NSRect(x: bounds.width - panelWidth, y: y, width: panelWidth, height: bounds.height - y) }
         let calendarWidth = bounds.width - panelWidth
         header.frame = NSRect(x: 0, y: y, width: calendarWidth, height: PlannerDayHeader.height); y += PlannerDayHeader.height
-        let gridHeight = PlannerGeometry(state: state, width: 0).height
+        let geometry = PlannerGeometry(state: state, width: 0), gridHeight = geometry.height
+        let hasFlags = state.deadlineFlags.contains { geometry.days.contains($0.day) }
+        let strip = hasFlags ? PlannerDeadlineFlags.top * 2 + PlannerDeadlineFlags.height : 0
+        y += strip
         let legendHeight = legend.isHidden ? 0 : legend.height(width: calendarWidth)
         let viewport = max(0, min(bounds.height - y - legendHeight, gridHeight))
         scroll.frame = NSRect(x: 0, y: y, width: calendarWidth, height: viewport)
+        firstBlock.isHidden = emptyAction == nil || !state.items.isEmpty || !state.deadlines.isEmpty || !state.deadlineFlags.isEmpty
+        if !firstBlock.isHidden {
+            let width = min(max(0, calendarWidth - 24), firstBlock.fittingWidth)
+            firstBlock.frame = NSRect(x: (calendarWidth - width) / 2, y: scroll.frame.minY + 36, width: width, height: 32)
+        }
         grid.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: gridHeight)
         legend.frame = NSRect(x: 0, y: scroll.frame.maxY, width: calendarWidth, height: legendHeight)
         header.columns = grid.geometry
-        deadlines.frame = NSRect(x: 0, y: scroll.frame.minY, width: scroll.contentSize.width,
-                                 height: min(scroll.frame.height, PlannerDeadlineFlags.top * 2 + PlannerDeadlineFlags.height))
+        deadlines.frame = NSRect(x: 0, y: header.frame.maxY, width: scroll.contentSize.width, height: strip)
         deadlines.columns = grid.geometry
         // Built before it has a size: the opening scroll waits for the first real viewport.
         if pendingOpening && viewport > 0 { pendingOpening = false; scrollToOpening() }
@@ -296,6 +337,21 @@ public final class PlannerView: NSView {
     /// The block or event the shortcuts act on.
     public var selectedID: String? { grid.selectedID }
     public func select(_ id: String?) { grid.select(id) }
+    public var position: CGFloat {
+        get { scroll.contentView.bounds.minY }
+        set {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(newValue, grid.frame.height - scroll.contentSize.height))))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+    }
+
+    /// Independent from the block selected for moving, editing or deleting.
+    public var relatedTask: String? { didSet { if relatedTask != oldValue { markRelated() } } }
+    private func markRelated() {
+        for view in grid.itemViews.values {
+            view.related = relatedTask.map { id in view.item.taskID == id || view.item.parts.contains { $0.id == id } } ?? false
+        }
+    }
     /// Opens BloquePopover beside the item (a click does it); nothing when the caller has no detail for it.
     public func showDetail(_ id: String) {
         closeDetail()
@@ -304,6 +360,7 @@ public final class PlannerView: NSView {
         let card = PlannerBlockCard(detail)
         card.calendar = state.calendar
         card.onClose = { [weak self] in self?.closeDetail() }
+        card.onRetryMove = { [weak self] in self?.closeDetail(); self?.onRetryMove(id) }
         card.onEdit = { [weak self] in self?.closeDetail(); self?.onEdit(id) }
         card.onDuplicate = { [weak self] in self?.closeDetail(); self?.onDuplicate(id) }
         card.onDelete = { [weak self] in self?.closeDetail(); self?.onDelete(id) }
@@ -490,6 +547,7 @@ final class PlannerDayHeader: NSView {
     /// «iPhone · total ▾» pressed: the day's index and the button's frame in this view.
     var onUsage: (Int, NSRect) -> Void = { _, _ in }
     /// A press elsewhere on the header: an open day's use closes.
+    var onDay: (Date) -> Void = { _ in }
     var onOutside: () -> Void = {}
     static let usageFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     private func refreshUsage() {
@@ -511,9 +569,18 @@ final class PlannerDayHeader: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let index = usages.indices.first(where: { usageRect($0)?.contains(point) ?? false }), let rect = usageRect(index) { onUsage(index, rect) }
-        else { onOutside() }
+        else {
+            onOutside()
+            if let columns, columns.days.count > 1, let index = columns.days.indices.first(where: { point.x >= columns.columnX($0) && point.x < columns.columnX($0) + columns.columnWidth }) {
+                onDay(columns.days[index])
+            }
+        }
     }
     override func resetCursorRects() {
+        if let columns, columns.days.count > 1 {
+            let left = columns.columnX(0)
+            addCursorRect(NSRect(x: left, y: 0, width: bounds.width - left, height: bounds.height), cursor: .pointingHand)
+        }
         for index in usages.indices { if let rect = usageRect(index) { addCursorRect(rect, cursor: .pointingHand) } }
     }
     let palette = PlannerPalette()
@@ -542,7 +609,10 @@ final class PlannerDayHeader: NSView {
         let days = columns?.days ?? []
         let lanes = (columns?.activityWidth ?? 0) > 0 ? "; franja de uso: Mac e iPhone (los datos del iPhone pueden llegar con retraso)" : ""
         let usage = { (index: Int) in self.usages.indices.contains(index) ? self.usages[index].map { "iPhone " + PlannerText.duration($0.minutes) } : nil }
-        setAccessibilityCustomActions(usages.indices.compactMap { index in
+        let zoom: [NSAccessibilityCustomAction] = days.count < 2 ? [] : zip(titles(), days).map { title, day in
+            NSAccessibilityCustomAction(name: "Ampliar " + title) { [weak self] in self?.onDay(day); return true }
+        }
+        setAccessibilityCustomActions(zoom + usages.indices.compactMap { index in
             guard usageRect(index) != nil, let rect = usageRect(index) else { return nil }
             return NSAccessibilityCustomAction(name: "Ver el uso del " + (titles().indices.contains(index) ? titles()[index] : "día")) { [weak self] in
                 self?.onUsage(index, rect); return true
@@ -699,9 +769,13 @@ enum PlannerDates {
         let days = PlannerGeometry.days(mode: mode, anchor: anchor, calendar: calendar)
         let first = days[0], last = days[days.count - 1]
         let short = { (format: String, day: Date) in formatter(format, calendar).string(from: day).replacingOccurrences(of: ".", with: "") }
-        if mode != .week {
+        if mode == .day {
             return [formatter("EEEE, d 'de' MMMM", calendar).string(from: first).capitalizedFirst,
                     formatter("d 'de' MMMM", calendar).string(from: first), short("EEE d MMM", first)]
+        }
+        if !calendar.isDate(first, equalTo: last, toGranularity: .year) {
+            return [short("d MMM yyyy", first) + " – " + short("d MMM yyyy", last),
+                    short("d/M/yy", first) + " – " + short("d/M/yy", last)]
         }
         if calendar.component(.month, from: first) == calendar.component(.month, from: last) {
             return [formatter("d", calendar).string(from: first) + " – " + formatter("d 'de' MMMM", calendar).string(from: last),

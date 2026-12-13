@@ -1,5 +1,6 @@
 import AppKit
 import TasksDomain
+import TasksUI
 import ActivityDomain
 import AppShell
 
@@ -31,6 +32,10 @@ import AppShell
             guard let self, let organizer else { return }
             self.completing.insert(id); self.refreshTasks()
             organizer.complete(id) { [weak self] in self?.completing.remove(id); self?.refreshTasks() }
+        }
+        events.switchTask = { [weak organizer] id in
+            guard let organizer, organizer.activeTask != id, organizer.tasks.item(id: id)?.completed == false else { return }
+            _ = organizer.switchToTask(id)
         }
         events.create = { [weak organizer] title in
             guard let organizer else { return }
@@ -81,7 +86,9 @@ import AppShell
     func refreshTasks() {
         guard let organizer else { return }
         let date = now(), calendar = organizer.calendar
-        let listed = Self.tasks(organizer.tasks.items, now: date, calendar: calendar, active: organizer.activeTask,
+        let column = organizer.screen.column
+        let listed = Self.tasks(column.items, now: date, calendar: calendar, active: organizer.activeTask,
+            context: column.context, first: { column.projects.isFirst($0.id) },
             project: { organizer.catalog.project($0) ?? ($0.project.isEmpty ? nil : $0.project) })
         feed.tasks = listed.tasks.filter { !deleting.contains($0.id) }.map { task in
             var task = task; if completing.contains(task.id) { task.done = true }; task.error = refusals[task.id]; return task
@@ -90,6 +97,8 @@ import AppShell
         let focus = organizer.activeTask.flatMap { organizer.tasks.item(id: $0)?.title }
         feed.blockTask = focus == organizer.runtime.sessions.snapshot().active?.objective ? nil : focus
         feed.activeTaskID = organizer.activeTask
+        feed.switchTitle = organizer.runningBlock == nil ? nil
+            : (organizer.openSession?.phase == "paused" ? "Reanudar y cambiar" : "Cambiar a esta tarea")
         feed.moreTasks = listed.more
         feed.canCreate = organizer.services.createIn != nil
         let day = calendar.dateInterval(of: .day, for: date) ?? DateInterval(start: date, duration: 86_400)
@@ -119,24 +128,12 @@ import AppShell
     /// Today's tasks as the column's «Hoy» lists them: overdue and today's open ones (by time, then priority), then
     /// today's done ones. Subtasks whose parent is listed stay out. At most `limit` open and `limit` done rows.
     nonisolated static func tasks(_ items: [TaskItem], now: Date, calendar: Calendar, limit: Int = 12, active: String? = nil,
+                                  context: TaskColumnContext = TaskColumnContext(), first: (TaskItem) -> Bool = { _ in false },
                                   project: (TaskItem) -> String?)
         -> (tasks: [ShellNotchTask], more: Int, done: Int, total: Int) {
-        let ids = Set(items.map(\.id))
-        let roots = items.filter { $0.parentID.map { !ids.contains($0) } ?? true }
-        let groups = TaskGroups.groups(for: now, items: roots, calendar: calendar)
-        func order(_ list: [TaskItem]) -> [TaskItem] {
-            list.enumerated().sorted { a, b in
-                let (x, y) = (a.element, b.element)
-                let (dx, dy) = (x.due?.date ?? "", y.due?.date ?? "")
-                if dx != dy { return dx < dy }
-                let (tx, ty) = (x.due?.time ?? "99", y.due?.time ?? "99")
-                if tx != ty { return tx < ty }
-                if x.priority != y.priority { return x.priority < y.priority }
-                return a.offset < b.offset
-            }.map(\.element)
-        }
-        var open = order(groups.overdue + groups.today.filter { !$0.completed })
-        let done = groups.today.filter(\.completed)
+        let ordered = context.agenda(items, today: now, calendar: calendar, first: first)
+        var open = ordered.filter { !$0.completed }
+        let done = ordered.filter(\.completed)
         // The task being worked on keeps a place: past the limit it takes the last one.
         if limit > 0, let index = open.firstIndex(where: { $0.id == active }), index >= limit { open.insert(open.remove(at: index), at: limit - 1) }
         func row(_ item: TaskItem) -> ShellNotchTask {

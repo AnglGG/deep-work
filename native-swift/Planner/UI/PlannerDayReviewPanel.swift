@@ -7,6 +7,8 @@ final class PlannerDayReviewPanel: NSView {
     var review: PlannerDayReview { didSet { if review != oldValue { rebuild() } } }
     var onOverdue: (String, PlannerOverdueAction) -> Void = { _, _ in }
     var onEstimate: (String, Int) -> Void = { _, _ in }
+    var onSlot: (Date) -> Void = { _ in }
+    private(set) var slotButtons: [String: BlockButton] = [:]
     var onClose: () -> Void = {}
     let scroll = NSScrollView(), content = PlannerFlippedView()
     lazy var close = BlockButton("", style: .icon(.x), label: "Cerrar el repaso") { [weak self] in self?.onClose() }
@@ -38,7 +40,28 @@ final class PlannerDayReviewPanel: NSView {
     func rebuild() {
         overdueButtons.values.flatMap { $0 }.forEach { $0.removeFromSuperview() }
         estimateButtons.values.forEach { $0.removeFromSuperview() }
-        overdueButtons = [:]; estimateButtons = [:]
+        slotButtons.values.forEach { $0.removeFromSuperview() }
+        slotButtons = [:]; overdueButtons = [:]; estimateButtons = [:]
+        for deadline in review.deadlines where !deadline.slots.isEmpty {
+            let slots = deadline.slots, id = deadline.id
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "es_ES"); formatter.dateFormat = "EEE d · HH:mm"
+            func interval(_ gap: DateInterval) -> String {
+                formatter.string(from: gap.start) + " – " + PlannerText.clock(gap.end, .current)
+            }
+            let button = BlockButton(interval(slots[0]), style: .bordered, label: "Ver huecos para " + deadline.title + ", " + interval(slots[0])) { [weak self] in
+                guard let self, let button = slotButtons[id] else { return }
+                if slots.count == 1 { onSlot(slots[0].start); return }
+                let menu = NSMenu()
+                for gap in slots {
+                    menu.addItem(PlannerMenuItem(interval(gap), key: "", modifiers: [], run: { [weak self] in self?.onSlot(gap.start) }))
+                }
+                menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height), in: button)
+            }
+            if slots.count > 1 { button.trailing = "▾" }
+            button.font13 = NSFont.systemFont(ofSize: 12)
+            content.addSubview(button); slotButtons[id] = button
+        }
         for task in review.overdue {
             let id = task.id
             let today = BlockButton("Hoy", style: .bordered, label: "«\(task.title)» para hoy") { [weak self] in self?.onOverdue(id, .today) }
@@ -94,33 +117,37 @@ final class PlannerDayReviewPanel: NSView {
             for line in BlockText.lines(value, width: width, font: font) { texts.append((line, font, color, NSPoint(x: inset, y: y))); y += 16 }
         }
         var y: CGFloat = 4
-        let overdueTitle = review.overdue.isEmpty ? "1 · Vencidas" : "1 · Vencidas · \(review.overdue.count)"
-        text(overdueTitle, Self.headFont, Theme.text, inset, y, width: width); y += 22
-        if review.overdue.isEmpty { text("Nada vencido.", Self.smallFont, Theme.text2, inset, y, width: width); y += 22 }
-        for task in review.overdue {
-            text(task.title, Self.rowFont, Theme.text, inset, y, width: width); y += 18
-            if !task.meta.isEmpty { text(task.meta, Self.smallFont, Theme.text2, inset, y, width: width); y += 16 }
-            var x = inset
-            for button in overdueButtons[task.id] ?? [] {
-                let w = button.fittingWidth - 6
-                button.frame = NSRect(x: x, y: y + 2, width: w, height: 24); x += w + 6
+        func deadlines() {
+            guard !review.deadlines.isEmpty else { return }
+            text("Entregas", Self.headFont, Theme.text, inset, y, width: width); y += 22
+            for deadline in review.deadlines {
+                text(deadline.title, Self.rowFont, Theme.text, inset, y, width: width); y += 18
+                text(deadline.when, Self.smallFont, Theme.text2, inset, y, width: width); y += 16
+                wrapped(deadline.note, Self.smallFont, deadline.risk ? Theme.warnText : Theme.text2, &y)
+                if let distribution = deadline.distribution { wrapped(distribution, Self.headFont, Theme.text, &y) }
+                for button in [slotButtons[deadline.id], estimateButtons[deadline.id]].compactMap({ $0 }) {
+                    button.frame = NSRect(x: inset, y: y + 2, width: min(width, button.fittingWidth), height: 24); y += 28
+                }
+                y += 12
             }
-            y += 26 + 12
         }
-        y += 6
-        text("2 · Entregas", Self.headFont, Theme.text, inset, y, width: width); y += 22
-        if review.deadlines.isEmpty { text("Ninguna entrega en riesgo.", Self.smallFont, Theme.text2, inset, y, width: width); y += 22 }
-        for deadline in review.deadlines {
-            text(deadline.title, Self.rowFont, Theme.text, inset, y, width: width); y += 18
-            text(deadline.when, Self.smallFont, Theme.text2, inset, y, width: width); y += 16
-            wrapped(deadline.note, Self.smallFont, deadline.risk ? Theme.warnText : Theme.text2, &y)
-            if let button = estimateButtons[deadline.id] {
-                button.frame = NSRect(x: inset, y: y + 2, width: button.fittingWidth - 6, height: 24); y += 26
+        let urgent = review.deadlines.contains(where: \.risk)
+        if urgent { deadlines() }
+        if !review.overdue.isEmpty {
+            text("Vencidas · \(review.overdue.count)", Self.headFont, Theme.text, inset, y, width: width); y += 22
+            for task in review.overdue {
+                text(task.title, Self.rowFont, Theme.text, inset, y, width: width); y += 18
+                if !task.meta.isEmpty { text(task.meta, Self.smallFont, Theme.text2, inset, y, width: width); y += 16 }
+                var x = inset
+                for button in overdueButtons[task.id] ?? [] {
+                    let w = button.fittingWidth - 6
+                    button.frame = NSRect(x: x, y: y + 2, width: w, height: 24); x += w + 6
+                }
+                y += 38
             }
-            y += 12
         }
-        y += 6
-        text("3 · Planifica hoy", Self.headFont, Theme.text, inset, y, width: width); y += 22
+        if !urgent { deadlines() }
+        text("Planifica hoy", Self.headFont, Theme.text, inset, y, width: width); y += 22
         if !review.load.isEmpty { text(review.load, Self.smallFont, Theme.text, inset, y, width: width); y += 18 }
         if let over = review.over { wrapped(over, Self.smallFont, Theme.warnText, &y) }
         wrapped("Arrastra tareas al calendario hasta llenar el día. Al soltar eliges la duración, con un 25 % de margen.",

@@ -94,7 +94,17 @@ func interactionChecks(_ checks:Checks)throws{
     // Drop a task from the tasks column.
     let pasteboard=NSPasteboard(name:NSPasteboard.Name("planner-drop-\(ProcessInfo.processInfo.processIdentifier)"))
     pasteboard.clearContents();pasteboard.writeObjects([PlannerPasteboard.item(taskID:"todoist:42")])
-    grid.showDrop(at:point(hour:16.1))
+    var previews = 0
+    view.previewDrop = { id, start, _ in
+        previews += 1
+        return PlannerDropPreview(start: start, end: start.addingTimeInterval(75 * 60), action: id)
+    }
+    grid.showDrop(at: point(hour: 16.1), taskID: "todoist:42")
+    grid.showDrop(at: point(hour: 16.1), taskID: "todoist:42")
+    try checks.check("Motion inside one slot uses one preview", previews == 1 && grid.dropPreview?.end == at(17.25))
+    grid.draggingExited(nil)
+    try checks.check("Cancel clears the proposal without writing", grid.dropPreview == nil && dropped.isEmpty)
+    grid.showDrop(at: point(hour: 16.1), taskID: "todoist:42")
     try checks.check("drop indicator at the snapped time",grid.dropTime==at(16))
     try checks.check("dropped task gives its id and start",grid.acceptDrop(pasteboard,at:point(hour:16.1)) && dropped.count==1 && dropped[0].0=="todoist:42" && dropped[0].1==at(16) && grid.dropTime==nil)
     pasteboard.clearContents();pasteboard.setString("text",forType:.string)
@@ -153,8 +163,27 @@ func interactionChecks(_ checks:Checks)throws{
     try checks.check("today opens scrolled to four hours before now",abs(bare.scroll.contentView.bounds.minY-(bare.grid.geometry.y(hour:9)-PlannerGeometry.topPadding))<1)
     bare.step(1);bare.step(1)
     try checks.check("future days show no legend",bare.legend.isHidden);bare.goToToday()
-    try checks.check("public range controls",bare.state.anchor==at(0) && bare.rangeTitle=="Lunes, 9 de noviembre")
+    try checks.check("public range controls",bare.state.mode == .threeDays && bare.state.anchor==at(0) && bare.rangeTitle=="9 – 11 de noviembre")
     bare.select(.week);try checks.check("public selector",bare.state.mode == .week && bare.rangeTitle=="9 – 15 de noviembre")
+    // A scroll offset inside the reachable range both with and without the legend.
+    bare.scroll(toHour: 7)
+    let topBefore = bare.position
+    try checks.check("Week is actually scrolled to 07:00", abs(topBefore - 420) < 1)
+    bare.header.onDay(at(0, day: 2))
+    try checks.check("Zoom to Wednesday without losing the hour \(bare.state.mode) \(bare.state.anchor) \(topBefore) → \(bare.position)", bare.state.mode == .day && bare.state.anchor == at(0, day: 2) && abs(bare.position - topBefore) < 1)
+    bare.select(.week)
+    try checks.check("Return to the same week and hour", bare.state.anchor == at(0) && abs(bare.position - topBefore) < 1)
+    try checks.check("Narrow event names never collapse into punctuation", PlannerText.compactTitle("Revisar informe", width: 18, font: PlannerText.titleFont) == "RI"
+        || PlannerText.compactTitle("Revisar informe", width: 18, font: PlannerText.titleFont) == "R")
+    var morning = sem, later = mail, other = design
+    morning.title = "Informe"; later.title = "Informe"; other.title = "Informe"
+    later.parts = [PlannerBlockPart(id: "todoist:1", title: "Informe", minutes: 20)]
+    bare.update(state(.day, items: [morning, later, other]))
+    bare.relatedTask = "todoist:1"
+    let marked = Set(bare.grid.itemViews.values.filter(\.related).map { $0.item.id })
+    try checks.check("One task marks all and only its blocks, including shared blocks", marked == ["sem", "mail"])
+    bare.relatedTask = nil
+    try checks.check("Clearing the link leaves no selection", !bare.grid.itemViews.values.contains(where: \.related) && bare.grid.selectedID == nil)
     try checks.check("hidden fixture",!bareWindow.isVisible)
     try checks.check("hidden fixture",!window.isVisible && !NSApp.isActive)
 }

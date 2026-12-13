@@ -105,6 +105,16 @@ public struct PlannerItem: Equatable {
     public var color: NSColor?
     /// A Google event shown from the last read while Google needs reconnecting (Reconectar): dashed grey border.
     public var stale = false
+    public enum WriteStatus: String, Equatable {
+        case pending = "Guardando en Google"
+        case saved = "Guardado en Google"
+        case failed = "No se guardó en Google"
+        public var mark: String {
+            switch self { case .pending: "◷"; case .saved: "✓"; case .failed: "!" }
+        }
+    }
+    public var writeStatus: WriteStatus?
+    public var syncLabel: String? { stale ? "Sin actualizar · Solo lectura" : writeStatus?.rawValue }
     /// What was used inside it, longest first (Mac and iPhone): the third line, the help tag and the card.
     public var apps: [PlannerApp] = []
     /// Distraction inside a deep block or session: highlighted over the fill.

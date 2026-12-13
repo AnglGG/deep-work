@@ -196,6 +196,14 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Tareas: hovering a row shows its bin, on that row only", tasks.hoveredID == "b" && !tasks.trash.isHidden
         && tasks.trash.taskID == "b" && tasks.trash.frame.minY >= NotchTasksView.rowHeight && tasks.trash.frame.maxY <= 2 * NotchTasksView.rowHeight)
     try snapshot(view, root.appendingPathComponent("notch-fit-tasks-hover-delete.png"))
+    var switched: [String] = []
+    tasks.switchTask = { switched.append($0) }
+    tasks.switchTitle = "Reanudar y cambiar"; tasks.layoutSubtreeIfNeeded()
+    try checks.expect("Paused switch names the effect, with separate targets for deleting and completing",
+        !tasks.swap.isHidden && tasks.swap.accessibilityLabel()?.contains("Reanudar") == true && !tasks.trash.frame.intersects(tasks.swap.frame))
+    tasks.swap.performClick(nil)
+    try checks.expect("Switch once without deleting", switched == ["b"] && deleted.isEmpty)
+    tasks.switchTitle = nil; tasks.layoutSubtreeIfNeeded()
     let tall = view.state.height
     tasks.trash.performClick(nil); resize()
     try checks.expect("The bin deletes once, hides the row at once and the notch shrinks by it", deleted == ["b"]

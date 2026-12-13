@@ -40,11 +40,13 @@ import CalendarDomain
     }
     service.writeDelay = 0.3
     let drop = ms { grid.mouseUp(with: mouse(.leftMouseUp, NSPoint(x: origin.x, y: origin.y + 120))); grid.window?.displayIfNeeded() }
+    try check("Pending feedback belongs to the dragged event", grid.itemViews[block.eventID]?.item.writeStatus == .pending
+        && grid.itemViews[block.eventID]?.accessibilityLabel()?.contains("Guardando") == true)
     let placed = grid.placements.first { $0.item.id == block.eventID }?.item.start
     let shell = fixture.app.shell!
     let saved = spin(timeout: 3) { shell.view.notice.stringValue == "Bloque movido." }
     try check("The dropped block stays where it was dropped while Google answers", placed.map { $0 > fixture.at(15, 15) } ?? false)
-    try check("Google's answer brings «Bloque movido.» with its undo", saved && shell.undoAction != nil)
+    try check("Google's answer brings «Bloque movido.» with its undo", saved && shell.undoAction != nil && grid.itemViews[block.eventID]?.item.writeStatus == .saved)
     try shell.undoAction?()
     try check("«Deshacer» puts the block back", service.events.first { $0.eventID == block.eventID }?.start == block.start)
     // Google refuses: the block goes back and the reason is shown.
@@ -56,7 +58,22 @@ import CalendarDomain
     let refused = spin(timeout: 3) { shell.view.notice.stringValue == reason }
     try check("A refused drop puts the block back and says why", refused
         && grid.placements.first { $0.item.id == block.eventID }?.item.start == CalendarDates.parse(moved.start))
-    service.fails = false; service.writeDelay = 0
+    try check("Failure remains on the original event", grid.itemViews[block.eventID]?.item.writeStatus == .failed)
+    service.fails = false
+    let eventsBefore = service.events.count
+    let planner = organizer.screen.planner
+    planner.showDetail(block.eventID)
+    guard let card = planner.card else { try check("Refused event still opens", false); return }
+    try check("Recovery is available on the affected event", card.retry.superview === card && card.detail.canRetryMove)
+    card.retry.invoke()
+    planner.onRetryMove(block.eventID)
+    let recovered = spin(timeout: 3) { grid.itemViews[block.eventID]?.item.writeStatus == .saved }
+    try check("Retry moves the same event once and preserves undo", recovered && service.events.count == eventsBefore
+        && service.events.first { $0.eventID == block.eventID }?.start == CalendarDates.text(fixture.at(17))
+        && organizer.retryMoves.isEmpty && shell.undoAction != nil)
+    try shell.undoAction?()
+    try check("Undo after retry restores the initial time", service.events.first { $0.eventID == block.eventID }?.start == moved.start)
+    service.writeDelay = 0
     let sorted = steps.sorted(), median = sorted[sorted.count / 2], worst = sorted.last!
     let report: [String: Any] = ["dragStepMedianMs": median, "dragStepMaxMs": worst, "dropMs": drop, "steps": steps]
     try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("drag-latency.json"))

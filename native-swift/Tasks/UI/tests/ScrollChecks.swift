@@ -160,6 +160,7 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
         let header: [UInt8]; let image: NSBitmapImageRep; let refreshed: Bool }
     let header = column.convert(NSRect(x: 0, y: 0, width: column.bounds.width, height: column.headerHeight), to: screen)
     var target: CGFloat = 0, refreshed = false, wheels = 0, changed = day, frames: [Frame] = []
+    var captureTimes: [Double] = [], updateTime: Double = 0
     let start = ProcessInfo.processInfo.systemUptime
     func capture(_ time: Double) {
         screen.layoutSubtreeIfNeeded()
@@ -183,10 +184,14 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
             target = min(max(0, column.document.frame.height - clip.bounds.height), target - CGFloat(delta))
             column.scroll.scrollWheel(with: WheelTick(delta: CGFloat(delta), at: column.convert(pointer, to: nil), window: window)); wheels += 1
         case .refresh:
+            let before = ProcessInfo.processInfo.systemUptime
             if let index = changed.firstIndex(where: { $0.id == "invoice-1" }) { changed[index].title += " (revisada)" }
             column.update(items: changed, today: today.addingTimeInterval(60), states: [:]); refreshed = true
+            updateTime = (ProcessInfo.processInfo.systemUptime - before) * 1000
         case .frame:
-            capture(ProcessInfo.processInfo.systemUptime - start)
+            let before = ProcessInfo.processInfo.systemUptime
+            capture(before - start)
+            captureTimes.append((ProcessInfo.processInfo.systemUptime - before) * 1000)
         }
     }
     for (index, frame) in frames.enumerated() {
@@ -195,6 +200,9 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     }
     let deltas = zip(frames, frames.dropFirst()).map { Int($1.offset - $0.offset) }
     let gaps = zip(frames, frames.dropFirst()).map { Int((($1.at - $0.at) * 1000).rounded()) }
+    let timings: [String: Any] = ["frameGapsMs": gaps, "snapshotMs": captureTimes, "refreshMs": updateTime,
+        "refreshFrame": frames.firstIndex { $0.refreshed } ?? -1, "wheelEvents": wheels]
+    try JSONSerialization.data(withJSONObject: timings, options: [.sortedKeys]).write(to: root.appendingPathComponent("momentum-\(look).json"))
     // AppKit defers a burst's first event a few frames (it lands with a later one); every other event lands at once.
     let lagging = frames.enumerated().filter { abs($0.element.offset - $0.element.expected) > 0.5 }
     let off = lagging.map { "\($0.offset): \(Int($0.element.offset)) for \(Int($0.element.expected))" }
