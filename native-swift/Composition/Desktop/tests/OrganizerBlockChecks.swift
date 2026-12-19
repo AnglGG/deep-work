@@ -3,6 +3,7 @@ import AppKit
 import NativeApp
 import CalendarDomain
 import TasksDomain
+import CaptureDomain
 @testable import PlannerUI
 @testable import AppShell
 
@@ -135,4 +136,33 @@ import TasksDomain
     let esc = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
         characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
     try check("esc in the shell closes the open editor", shell.view.keyFirst(esc) && organizer.screen.blockEditor == nil)
+
+    // Global ⌘N opens inline quick-create draft on the next real free slot (skipping occupied hours).
+    let cmdN = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+        windowNumber: organizer.screen.window?.windowNumber ?? 0, context: nil,
+        characters: "n", charactersIgnoringModifiers: "n", isARepeat: false, keyCode: 45)!
+    try check("⌘N opens an inline draft on a free slot without opening the modal editor",
+        shell.view.keyFirst(cmdN) && planner.grid.draft != nil && organizer.screen.blockEditor == nil)
+    planner.grid.draftTitle = "Desde ⌘N"
+    planner.grid.commitDraft(more: false)
+    try check("Confirming the ⌘N inline draft creates the block immediately", find("Desde ⌘N") != nil)
+
+    // ⌘K «bloque ...» creates a Google Calendar block directly.
+    organizer.capture.text = "bloque Demo rápida 18:00-18:45"
+    organizer.capture.onCreateBlock(CaptureBlock(title: "Demo rápida", day: OrganizerFixture.day(fixture.today), time: "18:00", durationMinutes: 45, allDay: false))
+    try check("⌘K bloque creates a Google Calendar block directly",
+        find("Demo rápida").map { CalendarDates.parse($0.start) == fixture.at(18) && CalendarDates.parse($0.end) == fixture.at(18, 45) } ?? false)
+
+    // All-day block created in editor appears in the planner's all-day strip and opens its detail card.
+    var allDayEv = CalendarEvent(calendarID: "work", title: "Congreso", start: CalendarDates.text(fixture.today), end: CalendarDates.text(fixture.today.addingTimeInterval(86400)))
+    allDayEv.allDay = true
+    organizer.createNow(allDayEv, kind: "deep", notice: "Bloque creado en Google Calendar.")
+    organizer.render()
+    let allDayItem = planner.state.allDay.first { $0.title == "Congreso" }
+    try check("All-day blocks remain visible in the planner all-day strip", allDayItem != nil)
+    if let allDayItem {
+        planner.showDetail(allDayItem.id)
+        try check("Clicking an all-day block opens its detail card", planner.card?.detail.title == "Congreso")
+        planner.closeDetail()
+    }
 }

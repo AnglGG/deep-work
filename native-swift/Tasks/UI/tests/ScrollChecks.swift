@@ -8,9 +8,43 @@ import TasksDomain
 /// no row shows its hover (▶, «⋯», the fill, a shortened title); ~150 ms after the last event the row under the
 /// pointer shows it again. Six frames per appearance go to the run directory.
 func scrollChecks(_ root: URL, _ checks: Checks) throws {
+    try visibleRowChecks(checks)
     for dark in [false, true] { try scrollBurst(root, checks, dark: dark) }
     for dark in [false, true] { try momentumBurst(root, checks, dark: dark) }
     TaskRowView.pointer = { _ in nil }
+}
+
+/// A transparent child lets the test observe AppKit drawing a row without instrumenting production.
+private final class DrawProbe: NSView {
+    var drawn = false
+    override func draw(_ dirtyRect: NSRect) { drawn = true }
+}
+
+private func visibleRowChecks(_ checks: Checks) throws {
+    let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 554), today: today, calendar: calendar)
+    let window = host(column)
+    column.update(items: paddedDay(4), today: today)
+    column.layoutSubtreeIfNeeded()
+    let probes = column.orderedRows.map { row in
+        let probe = DrawProbe(frame: row.bounds)
+        row.addSubview(probe)
+        return (row, probe)
+    }
+    let image = column.bitmapImageRepForCachingDisplay(in: column.bounds)!
+    var previous = Set<String>()
+    for offset: CGFloat in [0, 713, 0] {
+        column.position = offset
+        column.layoutSubtreeIfNeeded()
+        for (_, probe) in probes { probe.drawn = false }
+        column.cacheDisplay(in: column.bounds, to: image)
+        let viewport = column.scroll.contentView.bounds
+        let visible = Set(probes.compactMap { row, _ in row.frame.intersects(viewport) ? row.item.id : nil })
+        let drawn = Set(probes.compactMap { row, probe in probe.drawn ? row.item.id : nil })
+        try checks.check("At y=\(offset), draw visible cards only (\(drawn.count) drawn, \(visible.count) in view)",
+                         drawn == visible && !visible.isEmpty && visible.count < probes.count && visible != previous)
+        previous = visible
+    }
+    try checks.check("Visible row check stays offscreen", !window.isVisible && !NSApp.isActive)
 }
 
 private func scrollBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
@@ -160,11 +194,14 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
         let header: [UInt8]; let image: NSBitmapImageRep; let refreshed: Bool }
     let header = column.convert(NSRect(x: 0, y: 0, width: column.bounds.width, height: column.headerHeight), to: screen)
     var target: CGFloat = 0, refreshed = false, wheels = 0, changed = day, frames: [Frame] = []
+    var captureTimes: [Double] = [], drawTimes: [Double] = [], wheelTimes: [Double] = [], updateTime: Double = 0
     let start = ProcessInfo.processInfo.systemUptime
     func capture(_ time: Double) {
         screen.layoutSubtreeIfNeeded()
         let rep = screen.bitmapImageRepForCachingDisplay(in: screen.bounds)!
+        let drawStart = ProcessInfo.processInfo.systemUptime
         screen.cacheDisplay(in: screen.bounds, to: rep)
+        drawTimes.append((ProcessInfo.processInfo.systemUptime - drawStart) * 1000)
         let scale = CGFloat(rep.pixelsWide) / screen.bounds.width, bytes = rep.bitsPerPixel / 8
         var pixels: [UInt8] = []
         for y in Int(header.minY * scale)..<Int(header.maxY * scale) {
@@ -181,12 +218,18 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
         switch entry.step {
         case .wheel(let delta):
             target = min(max(0, column.document.frame.height - clip.bounds.height), target - CGFloat(delta))
+            let before = ProcessInfo.processInfo.systemUptime
             column.scroll.scrollWheel(with: WheelTick(delta: CGFloat(delta), at: column.convert(pointer, to: nil), window: window)); wheels += 1
+            wheelTimes.append((ProcessInfo.processInfo.systemUptime - before) * 1000)
         case .refresh:
+            let before = ProcessInfo.processInfo.systemUptime
             if let index = changed.firstIndex(where: { $0.id == "invoice-1" }) { changed[index].title += " (revisada)" }
             column.update(items: changed, today: today.addingTimeInterval(60), states: [:]); refreshed = true
+            updateTime = (ProcessInfo.processInfo.systemUptime - before) * 1000
         case .frame:
-            capture(ProcessInfo.processInfo.systemUptime - start)
+            let before = ProcessInfo.processInfo.systemUptime
+            capture(before - start)
+            captureTimes.append((ProcessInfo.processInfo.systemUptime - before) * 1000)
         }
     }
     for (index, frame) in frames.enumerated() {
@@ -195,6 +238,10 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     }
     let deltas = zip(frames, frames.dropFirst()).map { Int($1.offset - $0.offset) }
     let gaps = zip(frames, frames.dropFirst()).map { Int((($1.at - $0.at) * 1000).rounded()) }
+    let timings: [String: Any] = ["frameGapsMs": gaps, "snapshotMs": captureTimes, "refreshMs": updateTime,
+        "drawMs": drawTimes, "wheelMs": wheelTimes,
+        "refreshFrame": frames.firstIndex { $0.refreshed } ?? -1, "wheelEvents": wheels]
+    try JSONSerialization.data(withJSONObject: timings, options: [.sortedKeys]).write(to: root.appendingPathComponent("momentum-\(look).json"))
     // AppKit defers a burst's first event a few frames (it lands with a later one); every other event lands at once.
     let lagging = frames.enumerated().filter { abs($0.element.offset - $0.element.expected) > 0.5 }
     let off = lagging.map { "\($0.offset): \(Int($0.element.offset)) for \(Int($0.element.expected))" }

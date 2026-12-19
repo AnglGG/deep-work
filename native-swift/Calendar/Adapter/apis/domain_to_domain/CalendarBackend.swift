@@ -20,6 +20,16 @@ public protocol CalendarBackend: AnyObject {
     func createInBackground(_ value: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent?
     /// A delete shown at once (Google, with `savesInBackground`); `completion` on the main queue.
     func deleteInBackground(_ value: CalendarEvent, completion: @escaping (Error?) -> Void) throws
+    /// Series update off the main thread (`scope` = `.following` or `.all`). False: synchronous only.
+    func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
+                                completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool
+    /// Series delete off the main thread (`scope` = `.following` or `.all`). False: synchronous only.
+    func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
+                                  completion: @escaping (Error?) -> Void) throws -> Bool
+    /// Triggers an immediate incremental sync (debounced unless `force` is true) and drains any pending outbox.
+    func syncNow(force: Bool)
+    /// Informs the backend whether the app window is actively visible (adapts background refresh cadence).
+    func setForeground(_ foreground: Bool)
 }
 extension CalendarBackend {
     public func saveSeries(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope) throws -> CalendarEvent {
@@ -38,4 +48,10 @@ extension CalendarBackend {
     public func deleteInBackground(_ value: CalendarEvent, completion: @escaping (Error?) -> Void) throws {
         do { try delete(value); completion(nil) } catch { completion(error) }
     }
+    public func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
+                                       completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool { false }
+    public func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
+                                         completion: @escaping (Error?) -> Void) throws -> Bool { false }
+    public func syncNow(force: Bool) {}
+    public func setForeground(_ foreground: Bool) {}
 }

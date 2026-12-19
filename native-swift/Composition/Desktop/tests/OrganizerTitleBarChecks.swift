@@ -46,7 +46,7 @@ import AppKit
     press(empty, clicks: 1)
     try check("A single press on the empty bar drags the window", drags == 1 && actions.isEmpty)
     var failed: [String] = []
-    for (name, button) in [("Ir a hoy", screen.today), ("‹", screen.previous), ("›", screen.next), ("ajustes", screen.settings), ("tema", screen.theme)] {
+    for (name, button) in [("Buscar", screen.search), ("Ir a hoy", screen.today), ("‹", screen.previous), ("›", screen.next), ("ajustes", screen.settings), ("tema", screen.theme)] {
         actions = []; drags = 0
         let hit = press(NSPoint(x: button.frame.midX, y: button.frame.midY), clicks: 2)
         if hit !== button || !actions.isEmpty || drags != 0 { failed.append(name) }
@@ -75,10 +75,16 @@ import AppKit
         try check("Zoom again returns it to the frame it had (\(window.frame))", window.frame == before && !window.isZoomed)
         // Through the bar itself: a double click with the system's default runs the same zoom.
         screen.performTitleBar = OrganizerScreen.perform
-        press(empty, clicks: 2)
+        func pressGap() throws {
+            screen.layoutSubtreeIfNeeded()
+            let gap = NSPoint(x: (screen.next.frame.maxX + screen.settings.frame.minX) / 2, y: empty.y)
+            try check("Room to drag remains after resizing", frame.hitTest(screen.convert(gap, to: nil)) === screen)
+            press(gap, clicks: 2)
+        }
+        try pressGap()
         spin(timeout: 1) { window.frame != before }
         try check("A double click on the empty bar zooms the real window (\(window.frame))", window.frame != before && window.isZoomed)
-        press(empty, clicks: 2)
+        try pressGap()
         spin(timeout: 1) { window.frame == before }
         try check("…and a second double click restores it", window.frame == before)
     } else {

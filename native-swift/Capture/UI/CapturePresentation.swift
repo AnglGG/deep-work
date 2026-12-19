@@ -4,6 +4,7 @@ import Foundation
 enum CaptureAction: Equatable {
     case createTask(CaptureTask)
     case createRoutine(RoutineDraft)
+    case createBlock(CaptureBlock)
     case open(CaptureRow)
     /// Explains why nothing can be created yet; not selectable.
     case problem
@@ -34,6 +35,9 @@ enum CapturePresentation {
             resultQuery = task.title
         case let .createRoutine(draft):
             lines.append(CaptureLine(action: .createRoutine(draft), title: "Crear rutina «\(draft.title)»", detail: "Rutina local · no va a Google"))
+        case let .createBlock(block):
+            let detail = block.allDay ? "Google Calendar · Todo el día" : "Google Calendar · \(duration(block.durationMinutes))"
+            lines.append(CaptureLine(action: .createBlock(block), title: "Crear bloque «\(block.title)»", detail: detail))
         case let .search(search):
             resultQuery = search
         case .none:
@@ -59,6 +63,8 @@ enum CapturePresentation {
             case let .project(project): return "#\(project.name) · \(project.destination.label)"
             case let .unknownProject(name): return "#\(name) no es un proyecto"
             case let .recurrence(recurrence): return Self.recurrence(recurrence)
+            case .block: return "Bloque"
+            case .allDay: return "Todo el día"
             case .search: return "Buscar"
             }
         }

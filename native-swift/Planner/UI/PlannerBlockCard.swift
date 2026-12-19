@@ -6,6 +6,8 @@ import AppKit
 final class PlannerBlockCard: NSView {
     static let width: CGFloat = 384
     let detail: PlannerBlockDetail
+    var onRetryMove: () -> Void = {}
+    lazy var retry = BlockButton("Reintentar", style: .link, label: "Reintentar el cambio de hora en Google Calendar") { [weak self] in self?.onRetryMove() }
     var onEdit: () -> Void = {}, onDuplicate: () -> Void = {}, onDelete: () -> Void = {}, onClose: () -> Void = {}
     var onJoin: (String) -> Void = { _ in }, onOpenTask: (String) -> Void = { _ in }
     /// «+ Añadir» on «Tareas hechas».
@@ -19,9 +21,13 @@ final class PlannerBlockCard: NSView {
     /// Per task of the block, its three outcome radios (only once the block has begun).
     lazy var outcomes: [[BlockButton]] = detail.closable ? detail.blockTasks.map { task in
         PlannerBlockTask.Outcome.allCases.map { outcome in
-            BlockButton(outcome.title, style: .radio(task.outcome == outcome), label: "«\(task.title)»: \(outcome.title)") { [weak self] in
+            let title = outcome == .complete ? task.completionTitle : outcome.title
+            let effect = outcome == .complete ? "También se completa en su origen" : "Solo en este bloque. La tarea queda pendiente"
+            let button = BlockButton(title, style: .radio(task.outcome == outcome), label: "«\(task.title)» · \(title). \(effect)") { [weak self] in
                 self?.onOutcome(task.id, outcome)
             }
+            button.toolTip = effect
+            return button
         }
     } : []
     var blockTaskHeight: CGFloat { 20 + (detail.closable ? 24 : 0) + 6 }
@@ -42,7 +48,7 @@ final class PlannerBlockCard: NSView {
     lazy var join = BlockButton("Unirse con Google Meet", style: .primary) { [weak self] in
         guard let self, let url = self.detail.meetURL else { return }; self.onJoin(url)
     }
-    lazy var task = BlockButton("", style: .link, label: "Abrir la tarea enlazada") { [weak self] in
+    lazy var task = BlockButton("", style: .link, label: "Localizar en la lista de tareas") { [weak self] in
         guard let self, let id = self.detail.task?.id else { return }; self.onOpenTask(id)
     }
     override var isFlipped: Bool { true }
@@ -61,6 +67,7 @@ final class PlannerBlockCard: NSView {
         if detail.meetURL != nil { addSubview(join) }
         if detail.task != nil { addSubview(task) }
         if detail.editable { addSubview(addTasks) }
+        if detail.canRetryMove { addSubview(retry) }
         for button in allow { addSubview(button) }
         for button in outcomes.flatMap({ $0 }) { button.font13 = NSFont.systemFont(ofSize: 12); addSubview(button) }
         setAccessibilityElement(true); setAccessibilityRole(.popover); setAccessibilityLabel(detail.title)
@@ -100,6 +107,8 @@ final class PlannerBlockCard: NSView {
         for button in [delete, duplicate, edit] { button.frame = NSRect(x: x, y: 8, width: 28, height: 28); x -= 2 + 28 }
         for row in rows() {
             switch row.row {
+            case .calendar where detail.canRetryMove:
+                retry.frame = NSRect(x: Self.width - 20 - retry.fittingWidth, y: row.y - 2, width: retry.fittingWidth, height: 22)
             case .meet: join.frame = NSRect(x: Self.textX, y: row.y, width: join.fittingWidth, height: 32)
             case .task: task.frame = NSRect(x: Self.textX, y: row.y, width: textWidth, height: row.height)
             case .blockTasks:
@@ -187,14 +196,15 @@ final class PlannerBlockCard: NSView {
                     image.draw(in: logo, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                     NSGraphicsContext.restoreGraphicsState()
                 }
-                let open = "Abrir ↗", openWidth = PlannerText.width(open, Self.smallFont)
+                let open = "Ver en lista", openWidth = PlannerText.width(open, Self.smallFont)
                 let width = box.width - 40 - openWidth - 20
                 BlockText.draw(PlannerText.ellipsized(task.title, width: width, font: Self.taskFont), at: NSPoint(x: box.minX + 40, y: box.minY + 6), font: Self.taskFont, color: Theme.text)
                 BlockText.draw(PlannerText.ellipsized(task.subtitle, width: width, font: Self.tinyFont), at: NSPoint(x: box.minX + 40, y: box.minY + 25), font: Self.tinyFont, color: Theme.text2)
                 BlockText.draw(open, at: NSPoint(x: box.maxX - 10 - openWidth, y: box.midY - 8), font: Self.smallFont, color: Theme.text2)
             case .blockTasks:
                 ThemeIcon.users.draw(in: icon, color: Theme.text2)
-                BlockText.draw("Tareas del bloque · \(detail.blockTasks.count)", at: NSPoint(x: Self.textX, y: row.y), font: Self.guestsFont, color: Theme.text)
+                let heading = detail.blockTasks.contains { $0.real != nil } ? "Tiempo efectivo por tarea" : "Tareas del bloque"
+                BlockText.draw(heading + " · \(detail.blockTasks.count)", at: NSPoint(x: Self.textX, y: row.y), font: Self.guestsFont, color: Theme.text)
                 var y = row.y + 17 + 4
                 for task in detail.blockTasks {
                     let trailing = task.trailing, width = PlannerText.width(trailing, Self.smallFont)
@@ -254,9 +264,13 @@ final class PlannerBlockCard: NSView {
                 }
             case .calendar:
                 ThemeIcon.calendar.draw(in: icon, color: Theme.text2)
-                BlockText.draw(detail.calendar, at: NSPoint(x: Self.textX, y: row.y + 1), font: Self.smallFont, color: Theme.text)
-                if let reminder = detail.reminder {
-                    BlockText.draw(" · " + reminder, at: NSPoint(x: Self.textX + PlannerText.width(detail.calendar, Self.smallFont), y: row.y + 1), font: Self.smallFont, color: Theme.text2)
+                let width = textWidth - (detail.canRetryMove ? retry.fittingWidth + 8 : 0)
+                let label = PlannerText.ellipsized(detail.calendar, width: width, font: Self.smallFont)
+                BlockText.draw(label, at: NSPoint(x: Self.textX, y: row.y + 1), font: Self.smallFont, color: Theme.text)
+                if let reminder = detail.reminder, !detail.canRetryMove {
+                    let offset = PlannerText.width(label, Self.smallFont)
+                    BlockText.draw(PlannerText.ellipsized(" · " + reminder, width: width - offset, font: Self.smallFont),
+                                   at: NSPoint(x: Self.textX + offset, y: row.y + 1), font: Self.smallFont, color: Theme.text2)
                 }
             }
         }

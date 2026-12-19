@@ -1,4 +1,5 @@
 import AppKit
+import CalendarDomain
 import TasksDomain
 import RoutinesDomain
 import CaptureDomain
@@ -8,8 +9,10 @@ import CaptureUI
 /// window (task engine, routines, search).
 extension DesktopOrganizer {
     func connectCapture() {
+        screen.search.handler = { [weak self] in self?.openCapture() }
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
         capture.onCreateRoutine = { [weak self] in self?.createRoutine($0) }
+        capture.onCreateBlock = { [weak self] in self?.createBlockFromCapture($0) }
         capture.onOpenResult = { [weak self] in self?.openResult($0) }
     }
 
@@ -98,6 +101,28 @@ extension DesktopOrganizer {
         render()
     }
 
+    /// ⌘K «Crear bloque»: creates a Google Calendar block directly without opening the editor modal.
+    func createBlockFromCapture(_ block: CaptureBlock) {
+        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
+        let targetDay = block.day.flatMap { RoutineDays.date($0, calendar) } ?? calendar.startOfDay(for: now())
+        let start: Date, end: Date
+        if block.allDay {
+            start = calendar.startOfDay(for: targetDay)
+            end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
+        } else if let time = block.time, let mins = OrganizerDeadlines.minutes(time),
+                  let exact = calendar.date(bySettingHour: mins / 60, minute: mins % 60, second: 0, of: targetDay) {
+            start = exact
+            end = exact.addingTimeInterval(TimeInterval(max(5, block.durationMinutes) * 60))
+        } else {
+            let slot = nextFreeSlot(on: targetDay, durationMinutes: block.durationMinutes)
+            start = slot.start; end = slot.end
+        }
+        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: block.title,
+                                   start: CalendarDates.text(start), end: CalendarDates.text(end))
+        fields.allDay = block.allDay
+        createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.")
+    }
+
     func createRoutine(_ draft: RoutineDraft) {
         do {
             let undo = try routines.add(draft).undo
@@ -111,12 +136,30 @@ extension DesktopOrganizer {
         showWindow()
         shell?.navigate(.calendar)
         guard let item = tasks.item(id: row.id) else { return }
+        locateTask(item, followDate: true)
+    }
+
+    func locateTask(_ item: TaskItem, followDate: Bool) {
+        let column = screen.column, planner = screen.planner
+        if resultReturn == nil { resultReturn = (column.tab, mode, anchor, column.position, planner.position) }
+        planner.closeDetail()
         let today = RoutineDays.key(now(), calendar)
         if let due = item.due?.date, let day = RoutineDays.date(due, calendar) {
-            anchor = day; mode = .day
-            Task { await readUsage(); render() }
-            screen.column.select(due <= today ? .now : .later)
-        } else { screen.column.select(item.labels.contains(TaskLabels.someday) || item.labels.contains(TaskLabels.waiting) ? .later : .inbox) }
+            if followDate { anchor = day; mode = .day; Task { await readUsage(); render() } }
+            column.select(due <= today ? .now : .later)
+        } else { column.select(item.labels.contains(TaskLabels.someday) || item.labels.contains(TaskLabels.waiting) ? .later : .inbox) }
         render()
+        if !column.reveal(item.id), let date = OrganizerDeadlines.due(item, calendar: calendar) { showSlot(date) }
+    }
+
+    func returnFromSearch() -> Bool {
+        guard let saved = resultReturn else { return false }
+        resultReturn = nil
+        screen.column.clearResult()
+        mode = saved.mode; anchor = saved.anchor; screen.column.select(saved.tab)
+        render(); screen.layoutSubtreeIfNeeded()
+        screen.column.position = saved.column; screen.planner.position = saved.planner
+        Task { await readUsage(); render() }
+        return true
     }
 }

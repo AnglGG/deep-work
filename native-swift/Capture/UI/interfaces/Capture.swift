@@ -5,6 +5,7 @@ public typealias CaptureContext = CaptureDomain.CaptureContext
 public typealias CaptureProject = CaptureDomain.CaptureProject
 public typealias CaptureDestination = CaptureDomain.CaptureDestination
 public typealias CaptureTask = CaptureDomain.CaptureTask
+public typealias CaptureBlock = CaptureDomain.CaptureBlock
 public typealias CaptureRow = CaptureDomain.CaptureRow
 public typealias RoutineDraft = RoutinesDomain.RoutineDraft
 typealias RoutineRecurrence = RoutinesDomain.RoutineRecurrence

@@ -12,7 +12,10 @@ public protocol CalendarSourceIdentifying {
 final class CombinedCalendarBackend: CalendarBackend {
     let google: GoogleCalendarBackend, local: (any CalendarBackend)?
     var onChange: () -> Void = {} {
-        didSet { google.onChange = onChange; local?.onChange = onChange }
+        didSet {
+            google.onChange = onChange
+            local?.onChange = { [weak self] in self?.invalidateLocalCache(); self?.onChange() }
+        }
     }
     init(google: GoogleCalendarBackend, local: (any CalendarBackend)?) {
         self.google = google; self.local = local
@@ -20,9 +23,22 @@ final class CombinedCalendarBackend: CalendarBackend {
     /// Google id → previous EventKit id of the same calendar (same account and title).
     var aliases: [String: String] = [:]
     var others: [CalendarOption] = []
+    /// Cached combined calendar options keyed by the remote list + local change revision, so repeated `render()`
+    /// calls do not hit EventKit IPC on every frame.
+    private var cachedRemoteKey: [String] = []
+    private var cachedLocal: [CalendarOption]?
+    private var cachedOptions: [CalendarOption]?
+
+    private func invalidateLocalCache() { cachedLocal = nil; cachedOptions = nil }
+
     func calendars() throws -> [CalendarOption] {
         let remote = try google.calendars(), account = google.session.account
-        let all = (try? local?.calendars()) ?? []
+        let remoteKey = remote.map { "\($0.id)|\($0.title)|\($0.writable)|\($0.isDefault)" } + [account]
+        if let cachedOptions, cachedRemoteKey == remoteKey, cachedLocal != nil {
+            return cachedOptions
+        }
+        let all = cachedLocal ?? ((try? local?.calendars()) ?? [])
+        cachedLocal = all
         // EventKit names the account's source freely ("Google", "Gmail", the address); its primary
         // calendar is titled with the address, which identifies the source that mirrors this account.
         let identity = local as? CalendarSourceIdentifying
@@ -36,7 +52,10 @@ final class CombinedCalendarBackend: CalendarBackend {
         others = all.filter { !mirrored.contains(sourceKey($0)) }.map {
             CalendarOption(id: $0.id, title: $0.title, source: $0.source, writable: false, isDefault: false)
         }
-        return remote.map { CalendarOption(id: aliases[$0.id] ?? $0.id, title: $0.title, source: $0.source, writable: $0.writable, isDefault: $0.isDefault) } + others
+        let combined = remote.map { CalendarOption(id: aliases[$0.id] ?? $0.id, title: $0.title, source: $0.source, writable: $0.writable, isDefault: $0.isDefault) } + others
+        cachedRemoteKey = remoteKey
+        cachedOptions = combined
+        return combined
     }
     func googleID(_ id: String) throws -> String? {
         if aliases.isEmpty && others.isEmpty { _ = try calendars() }
@@ -81,4 +100,17 @@ final class CombinedCalendarBackend: CalendarBackend {
         shown(try google.saveSeries(try remote(fields), occurrence: try remote(occurrence), scope: scope))
     }
     func deleteSeries(_ occurrence: CalendarEvent, scope: CalendarScope) throws { try google.deleteSeries(try remote(occurrence), scope: scope) }
+    func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
+                                completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool {
+        let target = try remote(fields), occ = try remote(occurrence)
+        return try google.saveSeriesInBackground(target, occurrence: occ, scope: scope) { [self] result in
+            completion(result.map(shown))
+        }
+    }
+    func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
+                                  completion: @escaping (Error?) -> Void) throws -> Bool {
+        try google.deleteSeriesInBackground(try remote(occurrence), scope: scope, completion: completion)
+    }
+    func syncNow(force: Bool) { google.syncNow(force: force) }
+    func setForeground(_ foreground: Bool) { google.setForeground(foreground) }
 }

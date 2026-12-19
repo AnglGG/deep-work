@@ -188,6 +188,7 @@ public struct PlannerBlockDetail: Equatable {
     public var notes: String?
     public var task: Task?
     /// «Google · Personal» and «aviso 10 min antes».
+    public var canRetryMove = false
     public var calendar: String, reminder: String?
     /// Own and writable: the pencil, duplicate and trash buttons.
     public var editable: Bool

@@ -9,6 +9,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
 
     public var onCreateTask: (CaptureTask) -> Void = { _ in }
     public var onCreateRoutine: (RoutineDraft) -> Void = { _ in }
+    public var onCreateBlock: (CaptureBlock) -> Void = { _ in }
     public var onOpenResult: (CaptureRow) -> Void = { _ in }
     public var onDismiss: () -> Void = {}
     public var onHeightChange: (CGFloat) -> Void = { _ in }
@@ -76,6 +77,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
         switch line.action {
         case let .createTask(task): onCreateTask(task)
         case let .createRoutine(draft): onCreateRoutine(draft)
+        case let .createBlock(block): onCreateBlock(block)
         case let .open(row): onOpenResult(row)
         case .problem: return
         }

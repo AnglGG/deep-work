@@ -177,6 +177,28 @@ func doubleClick(_ view: NSView) {
 
 func interactionChecks(_ checks: Checks) throws {
     let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 360, height: 900), today: today, calendar: calendar)
+    for width: CGFloat in [280, 320] {
+        let compact = TaskColumnView(frame: NSRect(x: 0, y: 0, width: width, height: 500), today: today, calendar: calendar)
+        var pair = dayItems().filter { ["essay", "meeting"].contains($0.id) }
+        for i in pair.indices { pair[i].title = "Revisar el informe de " + (i == 0 ? "enero" : "marzo") }
+        compact.update(items: pair, today: today)
+        let hostWindow = host(compact, dark: false)
+        compact.layoutSubtreeIfNeeded()
+        let rows = pair.compactMap { compact.rows[$0.id] }
+        let frames = rows.map(\.frame), lines = rows.map(\.titleLines)
+        compact.showHover("essay"); compact.layoutSubtreeIfNeeded()
+        try checks.check("Stable distinct task names and actions at \(width)", rows.count == 2 && rows.map(\.frame) == frames
+            && rows.map(\.titleLines) == lines && lines[0] != lines[1] && lines.allSatisfy { $0.count <= 2 }
+            && compact.rows["essay"]?.playButton.isHidden == false && !hostWindow.isVisible)
+        compact.frame.size.width = 580
+        compact.layoutSubtreeIfNeeded()
+        try checks.check("Width invalidates the title layout at \(width)", rows.allSatisfy { $0.titleLines == [$0.item.title] })
+        pair[0].title = "Título actualizado"; pair[0].estimateMinutes = nil
+        compact.frame.size.width = width
+        compact.update(items: pair, today: today); compact.layoutSubtreeIfNeeded()
+        try checks.check("A refreshed row keeps its identity and uses new measurements at \(width)",
+            compact.rows[pair[0].id] === rows[0] && rows[0].titleLines == ["Título actualizado"] && rows[0].rightWidth == 0)
+    }
     let recorder = Recorder(); recorder.attach(column)
     let alert = TaskAlert(title: "Tarea en riesgo:", text: "el ensayo se entrega hoy y no tiene hueco.")
     var ignored = 0
@@ -185,6 +207,12 @@ func interactionChecks(_ checks: Checks) throws {
                   context: TaskColumnContext(alert: alert, capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
     let window = host(column, dark: false)
     let essay = column.rows["essay"]!
+    var planned = 0
+    essay.onPlan = { planned += 1 }
+    key(essay, 35, "p")
+    try checks.check("Plan works through the keyboard and through accessibility", planned == 1
+        && essay.accessibilityCustomActions()?.contains { $0.name == "Planificar…" } == true)
+    essay.onPlan = nil
     column.alertIgnore.performClick(nil)
     try checks.check("The risk notice's «Ignorar» reports", ignored == 1 && !column.alertIgnore.isHidden
                      && column.alertIgnore.frame.maxY < column.scroll.frame.minY)
@@ -211,9 +239,13 @@ func interactionChecks(_ checks: Checks) throws {
     TaskRowView.pointer = { _ in NSPoint(x: -500, y: -500) }
     meeting.updateTrackingAreas()
     try checks.check("A row that moved away from the pointer drops its hover and ▶", !meeting.hovered && meeting.playButton.isHidden)
+    let pointerArea = meeting.trackingAreas.first { $0.owner as? TaskRowView === meeting && $0.options.contains(.inVisibleRect) }
     TaskRowView.pointer = { window in meeting.convert(NSPoint(x: meeting.bounds.midX, y: meeting.bounds.midY), to: nil) }
     hover(meeting, true); meeting.updateTrackingAreas()
     try checks.check("A row still under the pointer keeps its hover", meeting.hovered)
+    let rowAreas = meeting.trackingAreas.filter { $0.owner as? TaskRowView === meeting }
+    try checks.check("Scrolling keeps the row's single AppKit-managed visible tracking area",
+                     rowAreas.count == 1 && rowAreas.first === pointerArea)
     hover(meeting, false); TaskRowView.pointer = { _ in nil }
 
     column.rows["roadmap"]!.keepButton!.performClick(nil)

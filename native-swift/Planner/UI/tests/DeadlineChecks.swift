@@ -4,9 +4,9 @@ import AppKit
 /// Deadline flags under the day titles: where they sit, what they say, how they fit narrow columns, that they are
 /// read-only and let the grid be used around them, and how they look in both themes.
 func deadlineChecks(_ root:URL,_ checks:Checks)throws{
-    let risky=PlannerDeadlineFlag(day:at(0),title:"Práctica 4 · Bases de datos",source:"Todoist",atRisk:true)
-    let calm=PlannerDeadlineFlag(day:at(0,day:2),title:"Revisión de gastos",source:"Todoist")
-    let second=PlannerDeadlineFlag(day:at(0,day:2),title:"Declaración trimestral",source:"Todoist")
+    let risky=PlannerDeadlineFlag(id:"risk",day:at(0),title:"Práctica 4 · Bases de datos",source:"Todoist",atRisk:true)
+    let calm=PlannerDeadlineFlag(id:"calm",day:at(0,day:2),title:"Revisión de gastos",source:"Todoist")
+    let second=PlannerDeadlineFlag(id:"second",day:at(0,day:2),title:"Declaración trimestral",source:"Todoist")
     for dark in [false,true]{for mode in [PlannerMode.threeDays,.day,.week]{
         var s=state(mode,risk:nil);s.deadlineFlags=[risky,calm,second]
         let view=PlannerView(state:s);view.frame=NSRect(x:0,y:0,width:mode == .week ? 640:960,height:600)
@@ -24,13 +24,19 @@ func deadlineChecks(_ root:URL,_ checks:Checks)throws{
                 && PlannerDeadlineFlags.order(risky,second) && !PlannerDeadlineFlags.order(second,risky))
             let shown=PlannerDeadlineFlags.pieces(busy.first,count:2,room:busy.rect.width-16)
             try checks.check(name+" the flag keeps a title and «+1» \(shown)",!shown.title.isEmpty && shown.more=="  +1")
+            var chosen:[String]=[]
+            view.onOpenTask={chosen.append($0)}
+            let menu=view.deadlines.menu(for:busy)
+            (menu.items.last as? PlannerMenuItem)?.run()
+            try checks.check(name+" every grouped task has its own action",menu.items.count==2 && chosen==[calm.id]
+                && view.deadlines.accessibilityCustomActions()?.count==flags.flatMap(\.all).count)
             if mode != .week{try checks.check(name+" wide columns say «· vence · Todoist»",shown.suffix==" · vence · Todoist")}
         }
         if let first=flags.first{
             let inside=view.deadlines.convert(NSPoint(x:first.rect.midX,y:first.rect.midY),to:view)
             let beside=view.deadlines.convert(NSPoint(x:first.rect.maxX+4,y:first.rect.midY),to:view)
-            try checks.check(name+" only the flags take the pointer; the grid beside them stays usable",
-                view.deadlines.hitTest(inside)===view.deadlines && view.deadlines.hitTest(beside)==nil && view.deadlines.target===view.grid)
+            try checks.check(name+" the strip leaves the full scroll area free",
+                view.deadlines.hitTest(inside)===view.deadlines && view.deadlines.hitTest(beside)==nil && view.deadlines.frame.maxY <= view.scroll.frame.minY)
         }
         let label=view.deadlines.accessibilityLabel() ?? ""
         try checks.check(name+" VoiceOver reads every visible deadline and which is at risk",
@@ -38,18 +44,27 @@ func deadlineChecks(_ root:URL,_ checks:Checks)throws{
             && label.contains("Revisión de gastos, vence, Todoist")==visible.contains(calm.day))
         try checks.check(name+" hidden",!window.isVisible && !NSApp.isActive)
     }}
-    // A block under a flag stays selectable: the click on the flag reaches the grid.
-    do{
+    // Two independent targets, even when the first event starts at the top of the viewport.
+    for dark in [false,true] {
         let top=PlannerItem(id:"top",kind:.block,title:"Bloque arriba",start:at(8),end:at(9),depth:.deep,editable:true)
         var s=state(.day,items:[top],risk:nil);s.deadlineFlags=[risky]
-        let view=PlannerView(state:s);view.frame=NSRect(x:0,y:0,width:960,height:600);let window=host(view);view.scroll(toHour:8)
+        let view=PlannerView(state:s);view.frame=NSRect(x:0,y:0,width:960,height:600)
+        let window=host(view,dark:dark);view.scroll(toHour:8)
         view.layoutSubtreeIfNeeded()
-        let flag=view.deadlines.flags[0].rect,point=view.deadlines.convert(NSPoint(x:flag.midX,y:flag.midY),to:nil)
-        let gridPoint=view.grid.convert(point,from:nil)
-        try checks.check("the block sits under the flag",view.grid.itemViews["top"]!.frame.contains(gridPoint))
-        view.deadlines.mouseDown(with:NSEvent.mouseEvent(with:.leftMouseDown,location:point,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)!)
-        view.deadlines.mouseUp(with:NSEvent.mouseEvent(with:.leftMouseUp,location:point,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:0)!)
-        try checks.check("a click on a flag selects the block under it",view.grid.selectedID=="top")
+        var opened:[String]=[]
+        view.onOpenTask={opened.append($0)}
+        let flag=view.deadlines.flags[0].rect,point=NSPoint(x:flag.midX,y:flag.midY)
+        let block=view.grid.itemViews["top"]!.frame
+        try checks.check("deadline never masks the first event",!block.intersects(view.deadlines.convert(flag,to:view.grid)))
+        view.deadlines.mouseDown(with:mouse(.leftMouseDown,view.deadlines,point))
+        try checks.check("click opens the exact deadline without selecting a block",opened==[risky.id] && view.grid.selectedID==nil)
+        let middle=NSPoint(x:block.midX,y:block.midY)
+        view.grid.mouseDown(with:mouse(.leftMouseDown,view.grid,middle))
+        view.grid.mouseUp(with:mouse(.leftMouseUp,view.grid,middle))
+        try checks.check("the first block is still selectable separately",view.grid.selectedID=="top" && opened==[risky.id] && !window.isVisible)
+        s.deadlineFlags=[]
+        view.update(s);view.layoutSubtreeIfNeeded()
+        try checks.check("space returns to the calendar after the last deadline disappears",view.scroll.frame.minY==view.header.frame.maxY)
     }
     // No deadline in range: no flag, nothing over the grid.
     let empty=PlannerView(state:state(.threeDays,risk:nil));empty.frame=NSRect(x:0,y:0,width:960,height:600);_=host(empty)

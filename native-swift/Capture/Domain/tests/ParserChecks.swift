@@ -15,6 +15,7 @@ func describe(_ parse: CaptureParse) -> String {
     switch parse.intent {
     case .none: return "none|" + (parse.problem ?? "-")
     case let .search(text): return "search|" + text
+    case let .createBlock(block): return ["block", block.title, block.day ?? "-", block.time ?? "-", "\(block.durationMinutes)", block.allDay ? "allDay" : "timed"].joined(separator: "|")
     case let .createTask(task):
         return ["task", task.title, task.destination.id, task.day ?? "-", task.time ?? "-", task.durationMinutes.map(String.init) ?? "-",
                 task.project?.name ?? "-"].joined(separator: "|")
@@ -151,4 +152,21 @@ func searchChecks(_ checks: Checks) throws {
     }
     let median = times.sorted()[2]
     try checks.check("5000 rows: median search \(Int(median * 1000)) ms under 16 ms", median < 0.016)
+
+    // Block creation syntax («bloque ...»): explicit prefix never collides with tasks or routines.
+    let bCal = Calendar(identifier: .gregorian)
+    let bNow = bCal.date(from: DateComponents(year: 2026, month: 11, day: 16, hour: 9, minute: 0))!
+    let bCtx = CaptureContext(now: bNow, calendar: bCal, projects: [], defaultDestination: CaptureDestination(id: "todoist", label: "Todoist"))
+    let b1 = CaptureParser.parse("bloque Revisar PR mañana 10:00 1h30", context: bCtx)
+    try checks.check("bloque parses title, day, time and duration",
+        b1.intent == .createBlock(CaptureBlock(title: "Revisar PR", day: "2026-11-17", time: "10:00", durationMinutes: 90, allDay: false)))
+    let b2 = CaptureParser.parse("bloque Standup 10:00-10:30", context: bCtx)
+    try checks.check("bloque parses explicit start-end range",
+        b2.intent == .createBlock(CaptureBlock(title: "Standup", day: "2026-11-16", time: "10:00", durationMinutes: 30, allDay: false)))
+    let b3 = CaptureParser.parse("bloque Conferencia mañana todo el día", context: bCtx)
+    try checks.check("bloque parses all-day block",
+        b3.intent == .createBlock(CaptureBlock(title: "Conferencia", day: "2026-11-17", time: nil, durationMinutes: 1440, allDay: true)))
+    let b4 = CaptureParser.parse("bloque Deep work", context: bCtx)
+    try checks.check("bloque without time defaults to 60 min",
+        b4.intent == .createBlock(CaptureBlock(title: "Deep work", day: nil, time: nil, durationMinutes: 60, allDay: false)))
 }

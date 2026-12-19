@@ -1,5 +1,102 @@
 # Verificación de la primera versión — 16/10/2026
 
+## Sincronización incremental de Google Calendar y creación rápida de bloques · 19 de diciembre de 2026
+
+Sincronización entrante de Google Calendar por `syncToken` (`singleEvents=false`, proyección `fields`, 0 N+1 de reglas de recurrencia, expansión RFC 5545 local con `events.instances` selectivo para reglas exóticas, `410 Gone` con resync limpio, caché v2 y paralelización por calendario sin `DispatchQueue.main.sync`), outbox atómico en disco (`0600`, `google-calendar-outbox.json`) con coalescing de ráfagas, `Retry-After` en `429`, protección `412` y disparadores por foco/reposo/red (`NWPathMonitor`, 30 s en primer plano / 180 s en segundo plano). En creación de bloques: `⌘N` global y `c` enfocado para borrador inline en el primer hueco libre, `bloque ...` en `⌘K`, `⌥↑`/`⌥↓` (±15 min) en el borrador, `⇧`+arrastre para solapamientos, `⌥`+soltar sin diálogo de duración, franja compacta de todo el día (`PlannerAllDayStrip`, altura 0 vacía) y autocompletado de invitados recientes en el editor. Invalidan el cambio cualquier bloqueo de red en el hilo principal, p95 ≥ 16 ms a 800 ms de RTT, refetch completo/N+1 en sincronización incremental, pérdida o duplicación ante offline/reinicio/`412`/`410`/`429` o regresiones visuales.
+
+### Base, diagnóstico y medidas
+
+- Base `0e36bc8921c596304c79882be21dd73d66edc7d5`, instantánea `zsh scripts/check.sh --snapshot build/task-baseline-gcal-sync-blocks.json` (0).
+- Línea base con `GoogleTransport` instrumentado (simulado a 800 ms RTT, 2 calendarios, 180 eventos, 8 series): refresco con 1 cambio hacía 10 peticiones HTTP (2 `events.list` de 155 días + 8 N+1 de reglas), ~92 KB; navegar fuera de ventana bloqueaba el hilo principal 802 ms; editar/mover una serie bloqueaba 1 605 ms; soltar tarea en curso bloqueaba 803 ms; ráfaga de 5 desplazamientos emitía 5 PATCH con pérdidas ante caída de proceso.
+- Tras el cambio (cubierto de forma determinista en `SyncResilienceChecks.swift`): 0 bloqueos de red en el hilo principal y p95 = **5,09 ms** a 800 ms RTT; navegar +200 días = **0,1 ms** y 0 `events.list`; refresco incremental por `syncToken` = 0 N+1 y solo deltas; ráfaga de 5 nudges = **1 PATCH**; `create+patch+delete` en cola = **0 escrituras**; mutación offline sobrevive al reinicio del proceso y sincroniza al reconectar sin duplicados; `409` adopta sin duplicar; `429` respeta `Retry-After`; `412` conserva el cambio externo; `410 Gone` dispara resync limpio sin perder eventos.
+
+### Comprobación y entrega
+
+- `zsh scripts/check.sh --since build/task-baseline-gcal-sync-blocks.json --dry-run` (0) seleccionó `unit` y los 8 grupos Swift impactados (`swift-calendar-adapter`, `swift-calendar-domain`, `swift-calendar-ui`, `swift-capture-domain`, `swift-capture-ui`, `swift-integration`, `swift-desktop`, `swift-planner-ui`).
+- Grupos impactados verificados en verde sobre el árbol final (macOS 27.3):
+  - `20261219-002848-022585-b5bc9e00`: `swift-calendar-domain` (190), `swift-calendar-ui` (682), `swift-integration` (93), `swift-planner-ui` (576) — retorno 0.
+  - `20261219-003200-619310-57ddf833`: `swift-capture-domain` (31), `swift-capture-ui` (92) — retorno 0.
+  - `20261219-003853-947198-72d63661`: `swift-calendar-adapter` (125 comprobaciones en 62,01 s, incluidas las 13 nuevas de `SyncResilienceChecks.swift`) — retorno 0.
+  - `20261219-004102-666769-262ce2ce`: `unit` (333 comprobaciones en 46,39 s) — retorno 0.
+  - `20261219-004213-848533-e03644ed`: `swift-desktop` (1 454 comprobaciones en 172,87 s) — retorno 0.
+- Revisión visual de 6 PNG en claro y oscuro (`organizer-normal.png`, `organizer-compact.png`, `duracion-al-soltar.png`, `dark-14-movido.png`, `light-1-bloque-vacio.png`, `agenda-light.png`) sin solapes ni regresiones. `zsh scripts/check.sh --since build/task-baseline-gcal-sync-blocks.json --record-review build/reviews/gcal-sync-block-creation.json` (0).
+- Puerta final `zsh scripts/check.sh` sin flags de feedback (0), run `20261219-004525-099936-50a6a714`, 681,33 s (8 101 comprobaciones ejecutadas en 47 grupos por actualización del entorno a macOS 27.3 + 3 243 reutilizadas de los 8 grupos Swift ya verdes = **11 344 comprobaciones cubiertas** en los 55 grupos). Recibo `delivery.json` verificado: `deliveryReady:true`, `missingGroups:[]`, `passed:true`, `sourcesUnchanged:true`, `snapshotUnchanged:true`, 1 100 entradas.
+- Límites: sin llamadas contra cuentas reales de Google/Notion/Todoist, sin EventKit real ni instalación en `~/Applications/Deep Work.app` (app instalada intacta, `state.json` intacto, pruebas ocultas y silenciadas).
+- Limpieza: el runner liberó 232 MB automáticos y `python3 verification/retention.py --keep 1` (0) liberó otros 175 MB (407 MB totales), conservando resúmenes, recibo y los 6 PNG citados por la revisión. `lsregister -dump | grep -c 'verification/runtime'` = `0`, 0 bundles `.app` de prueba.
+
+| Tarea/alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones y causa | Retrabajo posterior |
+|---|---|---|---|---|---|
+| Sincronización Google Calendar + creación de bloques | Diagnóstico + benchmarks aislados en `scratch/` | `swift-calendar-adapter` (62,01 s) y `swift-desktop` (172,87 s) | Revisión + puerta final `check.sh` 681,33 s (11 344 comprobaciones cubiertas) | Corrección de import `AppKit` prohibido en adaptador, DST en fixture de recurrencia y unión de rangos en caché `instances` exótica | Sin datos tras el cierre |
+
+## Desplazamiento de tareas e instalación · 13 de diciembre de 2026
+
+Se acota el dibujo de cada tarjeta a sus límites. AppKit puede omitir las que quedan fuera de la vista. El área de detección del puntero sigue el rectángulo visible y se conserva al desplazar. Invalidan el cambio el dibujo fuera de la vista, una tarjeta visible ausente, pérdida de foco o de acciones al volver, diferencias de imagen o un intervalo de más de 34 ms en el gesto de prueba.
+
+### Reproducción y medida
+
+- Base `f11f019efd1231ac957e30d0090f2135be31df6a`, 1096 entradas. `zsh scripts/check.sh --snapshot build/scroll-1312-f11f.json` (0). `zsh scripts/verify.sh swift-tasks-ui --jobs 1` (0), `20261213-120525-646223-20cea66e`, 237 comprobaciones en 36,66 s. Máximos de 21 ms en claro y 18 ms en oscuro.
+- El intervalo histórico de 45 ms carecía de traza por fase. Se reprodujo una infracción del mismo límite en la base con `bash build/scroll-1312/diagnose.sh original 18` (1, 13,89 s de ejecución). De 36 ms entre fotogramas, la captura ocupó 35,74 ms y el dibujo de AppKit 35,19 ms. Es una causa observada en esa reproducción. No se puede atribuir a posteriori el fotograma histórico concreto.
+- Diagnósticos temporales sobre copias. `try.sh packed 18` (1, 13,84 s) aún alcanzó 38 ms con compresión. `try-panel.sh panel 18` (0, 14,16 s) solo capturaba la columna y se descartó para conservar el área completa. La primera compilación del contador aislado falló por aislamiento del actor principal. Corregido el contador, `try-prof.sh profiling 8` (1, 6,58 s) registró 39 ms y una mediana de 56 llamadas de dibujo por fotograma. Con el recorte de las tarjetas, `doprof.sh` (0, 6,35 s) dio 6 llamadas y un máximo de 18 ms.
+- Los dos controles nuevos compilados con `xcrun swiftc -O -whole-module-optimization -enable-testing` contra las bibliotecas originales fallaron por separado (1 y 1). Se sustituía el área de seguimiento y se dibujaban 28 filas cuando solo eran visibles 5. Con el cambio coinciden los identificadores visibles y dibujados en las tres posiciones, 5 de 5 al inicio, 4 de 4 al bajar y 5 de 5 al volver.
+- `bash build/scroll-1312/paired.sh` (0). Seis pares alternando qué versión se ejecuta primero, mismo ejecutable de prueba con las bibliotecas de cada versión, 24 gestos y 672 fotogramas por versión. Ventana oculta de 900 × 620, eventos sintéticos y captura completa en memoria. Mediana de dibujo de 5,249 a 3,647 ms y percentil 95 de 8,341 a 5,156 ms. Los máximos de intervalo fueron 33 y 24 ms. En ambas series el percentil 95 del intervalo fue 18 ms. El refresco de un título pasó de 0,716 a 0,896 ms de mediana. Se mide el dibujo de esta lista en AppKit, sin extrapolar a todas las interacciones o a la latencia de una pantalla física.
+
+### Comprobación y entrega
+
+- `zsh scripts/check.sh --since build/scroll-1312-f11f.json --dry-run` y `--prepare` con la misma base (0 ambos). `20261213-121209-027703-1a82e13f` pasó 2024 comprobaciones en 232,85 s, 333 en unit, 242 en swift-tasks-ui y 1449 en swift-desktop. Con 28 fotogramas y 27 eventos por tema, intervalo máximo de 17 ms en claro y 18 ms en oscuro. Se registran por separado el dibujo y la rueda en las pruebas.
+- `python3 build/scroll-1312/compare_png.py` (0). Igualdad SHA-256 de los 96 PNG de tareas, incluidos 56 de inercia y 14 de desplazamiento rápido. Revisión personal del diff, acciones tras el gesto, edición, filas compactas, ventana normal y compacta. `--record-review build/reviews/scroll-1312.json` con la misma base y ocho PNG (0).
+- `zsh scripts/check.sh` (0), `20261213-121651-805097-7cd364aa`, 48,17 s. Se ejecutó unit con 333 comprobaciones y se reutilizaron 54 grupos compatibles. Cobertura de 11 316 comprobaciones. Verificados `deliveryReady`, `passed`, `sourcesUnchanged`, `snapshotUnchanged`, las 1096 entradas y los ocho PNG de la revisión.
+- `zsh scripts/build.sh` (0, 96,14 s), firma Apple Development de Ángel Gallego (FYT3CY62ZP). Hubo avisos de Swift en archivos preexistentes de Shell, Calendario y composición. Las huellas de código, recursos, receta y binarios coinciden con el manifiesto.
+- `python3 scripts/install.py --dry-run` y `python3 scripts/install.py` (0 ambos, instalación en 5,29 s), etiqueta `20261213T121928Z`, CDHash `edff29d7c34a06abb6d05b195b7d2768a1be49b8`. Estado sin cambios, icono aprobado y `codesign --verify --deep --strict` correcto. Ante avisos de rutas repetidas de `diff -rq` en el framework MediaRemoteAdapter, se compararon también las 52 entradas por tipo, contenido y destino de enlaces. Los tres enlaces se resuelven dentro del paquete y todo coincide. Se comprobó la integridad del único ZIP y las huellas de los 37 archivos de la instalación anterior. La app instalada quedó cerrada. Sin pruebas con cuentas reales.
+- El runner retiró 19 MiB y `python3 verification/retention.py --keep 1` (0, tras simulación) otros 210 MiB. Se retiraron 39,32 MiB lógicos de binarios de diagnóstico y candidata. La candidata ya estaba fuera de LaunchServices antes de retirarla (`lsregister -u` devolvió 1). Sólo consta la instalación de Aplicaciones. Cero entradas de `verification/runtime` y cero bundles de prueba. Se conservan el recibo, los resúmenes y los ocho PNG de la revisión.
+
+| Tarea/alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones y causa | Retrabajo posterior |
+|---|---|---|---|---|---|
+| Desplazamiento de tareas | Sin medida separada | Gesto de referencia, 36,66 s | Preparación 232,85 s y cierre 48,17 s | Diagnósticos aislados para separar dibujo, entrada y refresco. Seis pares para comparar versiones | Sin datos posteriores a la instalación |
+
+## Agenda de Mac · 13 de diciembre de 2026
+
+[Revisión de los 15 recorridos](../docs/AGENDA-UX.md). Base guardada antes de editar con `zsh scripts/check.sh --snapshot build/agenda-1212-6j94.json` (0). El árbol de `f438d2f0` y el de `main` en `04358ee5` son el mismo, `833d1d0b7f4fe18b44facd5f124f6a025125b63b`. Se mantienen la ventana única, la asignación al origen por ID, la sesión durante un cambio de tarea y la ausencia de escrituras al explorar o cancelar. Invalidan el cambio un duplicado, pérdida de foco o tiempo, texto tapado o una comprobación fuera de sus límites.
+
+### Pruebas durante la implementación
+
+`zsh scripts/verify.sh <grupos>` en macOS, con ventanas ocultas y servicios de prueba. En cada entrada figuran el run, el tiempo del runner y qué se comprobó. Las copias congeladas que dejaron de coincidir con el árbol durante el desarrollo se usaron solo para orientar las correcciones.
+
+- `20261212-214337-694233-88e18675` · `swift-planner-ui swift-desktop` · 139,19 s · retorno 1. Se reprodujeron el título incorrecto del intervalo y la desaparición de un segundo aviso de igual nombre.
+- `20261212-214646-755219-5c2d6676` · `swift-planner-ui swift-tasks-ui swift-desktop` · 165,11 s · retorno 1. Tareas pasó. Hubo que actualizar el rango esperado y el punto de arrastre tras mover la navegación.
+- `20261212-215319-928290-0bba424f` · `swift-desktop swift-planner-ui swift-shell` · 39,57 s · retorno 1. El calendario pasó. Se corrigió la firma de la acción de accesibilidad del notch.
+- `20261212-215527-598467-b640c8b5` · `swift-desktop swift-tasks-ui swift-shell swift-planner-ui` · 105,47 s · retorno 1. Se ajustaron una acción de accesibilidad al configurar la fila y el import del test de escritorio.
+- `20261212-215810-486952-5ae675f1` · `swift-desktop swift-tasks-ui swift-planner-ui` · 142,32 s · retorno 1. Al ampliar un día se usaba el estado inicial. Se corrigió la captura y se fijó una posición alcanzable en ambas vistas. El test de avisos pasó a usar los ID cargados.
+- `20261212-220055-176845-6fae7c71` · `swift-desktop swift-tasks-ui swift-planner-ui` · 83,87 s · retorno 1. Se corrigieron las iniciales en columnas estrechas y la comprobación de un aviso privado.
+- `20261212-220353-079203-faa76602` · `swift-desktop swift-planner-ui` · 145,49 s · retorno 1. Se conservó la confirmación de fin de bloque al añadir la indicación de revisar las tareas.
+- `20261212-220632-087035-f78e1acf` · `swift-desktop swift-tasks-ui swift-planner-ui` · 185,01 s · retorno 0. Primer recorrido conjunto verde con 2232 comprobaciones. La copia dejó de ser actual durante la revisión visual.
+
+### Revisión por impacto
+
+`zsh scripts/check.sh --since build/agenda-1212-6j94.json --dry-run` (0) seleccionó unit, swift-desktop, swift-planner-ui, swift-shell y swift-tasks-ui. Las siguientes ejecuciones usaron la misma base y `--prepare`.
+
+- `20261213-113554-011827-029d9f2a` · 246,29 s · retorno 0. Pasaron 2965 comprobaciones. La revisión de los PNG reveló que las fechas límite tapaban la primera cita y le pasaban el clic. Se separó la fila y se probaron ambos destinos, también en oscuro.
+- `20261213-114226-980738-ff66fcd7` · 255,44 s · retorno 1. Pasaron calendario, shell, escritorio y unit. El desplazamiento claro registró un intervalo máximo de 45 ms para un límite de 34 ms. Se eliminaron mediciones repetidas de las filas y se instrumentaron los intervalos, el refresco y la captura sin cambiar el límite, los eventos ni las comprobaciones. El origen de ese pico aislado sigue sin demostrarse.
+- `20261213-115026-384522-674f206a` quedó interrumpido en unit y sin resultado. Se comprobó que no quedaba un proceso activo antes de continuar. Se añadió una prueba de búsqueda con filtro y se evitó repetir «Entrega» en la marca horaria.
+- `20261213-115224-585701-1bca1eea` · 247,50 s · retorno 0. Pasaron 2985 comprobaciones en unit (333), agenda (570), shell (396), tareas (237) y escritorio (1449). La copia y las fuentes coinciden. El ajuste de Música del notch pasó aquí. Se conserva la incertidumbre del fallo intermitente anterior de esa pestaña.
+- En el HP, `python3 -B -m unittest discover -s verification/tests -t verification/tests -p test_module_contracts.py` dio 0 en las cuatro iteraciones. Última ejecución `ciclo-f9c1d76b2ca05fd7`, cinco pruebas en 0,040 s. Los 41 archivos Swift coinciden por SHA-256 con los del Mac. La cola acumulada fue de 503,2 s y la primera prueba del HP terminó a los 814,877 s del inicio. El tiempo total del ciclo incluye la pausa entre días.
+- `zsh scripts/check.sh --since build/agenda-1212-6j94.json --record-review build/reviews/agenda-1212.json` con 17 PNG de la última pasada en `--visual-evidence` y la nota de revisión en `--note` dio 0. Se revisaron las tareas a 280 y 320 puntos, los intervalos y las entregas, el repaso, las bandas en escala de grises, los errores, el arrastre, la ventana y el notch en claro y oscuro.
+- `zsh scripts/check.sh` · `20261213-115820-521442-3e68dd0d` · 49,94 s · retorno 0. El recibo tiene `deliveryReady:true`, sin grupos pendientes, y el resumen confirma `passed`, `snapshotUnchanged` y `sourcesUnchanged`. Las 11 311 comprobaciones cubiertas corresponden a 55 grupos. Se ejecutó unit y se reutilizaron cuatro grupos de la última revisión, 48 de `20261212-212120-345522-ae05db08` y dos de `20261212-211912-437489-7d3f9bca`.
+
+### Rendimiento observado
+
+Se contrastó la pasada de la base `20261212-212120-345522-ae05db08` con la de revisión `20261213-115224-585701-1bca1eea`. Las 1096 entradas de la base coinciden con la instantánea inicial. El entorno y el número de trabajos simultáneos coinciden. Se conservaron los mismos datos, pasos y puntos de medida de estos escenarios. Cambiaron otras pruebas y los grupos concurrentes. Son dos observaciones de diagnóstico. No se hicieron seis pares alternos que permitan afirmar una ganancia de velocidad.
+
+- Con 126 elementos, la mediana de siete actualizaciones y dibujos de la semana fue de 1,95 ms en la base y 1,90 ms en la candidata. El límite es de 16 ms.
+- Al mover un bloque, la mediana de 40 pasos fue de 0,009 ms en ambas. El máximo fue de 0,296 ms y 0,342 ms, respectivamente. Al soltar, el hilo principal volvió a estar disponible en 11,91 ms y 11,48 ms frente al límite de 100 ms. Google se simuló con una demora de 300 ms.
+- En ambos casos, el buzón hizo cero exploraciones del directorio en dos segundos de reposo y cero en el segundo posterior a la ráfaga de 72 respuestas. Esto solo mide el buzón.
+- En la candidata, el desplazamiento de tareas registró 28 fotogramas y 27 eventos por apariencia. El mayor intervalo fue de 19 ms en claro y 18 ms en oscuro. El refresco de un título durante el gesto llevó 0,788 y 0,773 ms. Las capturas llegaron a 7,82 y 10,28 ms. El pico de 45 ms de la pasada anterior sigue abierto.
+- No se midieron otras aplicaciones, autonomía, lectura hablada de VoiceOver ni cuentas reales. Las pruebas nativas fueron ocultas. La aplicación instalada quedó intacta.
+- El runner retiró unos 2097 MiB de artefactos antiguos. `python3 verification/retention.py --keep 1` dio 0 y retiró otros 231 MiB. Se conservaron los resúmenes, el recibo y los 17 PNG con sus hashes. No quedaron bundles de pruebas ni entradas de `verification/runtime` en `lsregister -dump`. Se retiró la copia temporal del HP.
+
+| Tarea/alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones y causa | Retrabajo posterior |
+|---|---|---|---|---|---|
+| Agenda de Mac · 15 recorridos | No medido por separado | Intervalo y avisos en la base, 139,19 s | Revisión 247,50 s y cierre 49,94 s | Ocho dirigidas y cuatro preparaciones, una interrumpida. Ajustes de geometría, accesibilidad, filtros y latencia | Sin datos tras la entrega |
+
 ## `deep-work-t3 sync` (focus_sync) — 23/11/2026
 
 - Feedback: `check.sh --since build/task-baseline-sync.json --quick` verde (unit 312, swift-desktop 1410), run `20261123-110527-536565-30f07d6d`.

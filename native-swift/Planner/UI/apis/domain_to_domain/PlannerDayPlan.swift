@@ -24,8 +24,11 @@ public struct PlannerDayReview: Equatable {
         public var note: String
         public var risk: Bool
         /// No estimate yet: the row offers «Estimar ▾» (without it there is nothing to compare).
+        public var slots: [DateInterval]
+        public var distribution: String?
         public var needsEstimate: Bool
-        public init(id: String, title: String, when: String, note: String, risk: Bool, needsEstimate: Bool = false) {
+        public init(id: String, title: String, when: String, note: String, risk: Bool, needsEstimate: Bool = false, slots: [DateInterval] = [], distribution: String? = nil) {
+            self.slots = slots; self.distribution = distribution
             self.id = id; self.title = title; self.when = when; self.note = note; self.risk = risk; self.needsEstimate = needsEstimate
         }
     }
@@ -51,6 +54,7 @@ public struct PlannerBlockTask: Equatable {
     public var id: String, title: String
     /// «40 min de atención».
     public var attention: String
+    public var completionTitle = "Completar"
     public var outcome: Outcome?
     /// The task Ángel is on now (the last one dropped on the block in progress).
     public var active: Bool

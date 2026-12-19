@@ -124,26 +124,74 @@ extension CalendarController {
         }
     }
     /// `update` of one occurrence without waiting for the store (a dragged block): on return the event reads with
-    /// its new fields; `done` runs on the main thread when the store answers, with the undo ready or the error
-    /// (the old fields are back). False: the store writes only synchronously, so the caller uses `update`.
+    /// its new fields and undo is already live (even while Google answers); `done` runs on the main thread when the
+    /// store answers, updating undo to Google's confirmed version or reporting the error (with the old fields back).
+    /// False: the store writes only synchronously, so the caller uses `update`.
     public func updateInBackground(_ expected: CalendarEvent, to fields: CalendarEvent,
                                    done: @escaping (Error?) -> Void) throws -> Bool {
         try validateOwned(expected); try validateFields(fields)
         guard service.savesInBackground, !expected.recurrent || service.editsOccurrences else { return false }
         if fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
+        let startsSeries = !expected.recurrent && !fields.recurrence.isEmpty
+        var optimistic = fields
+        optimistic.eventID = expected.eventID; optimistic.seriesID = expected.seriesID; optimistic.originalStart = expected.originalStart
         service.saveInBackground(fields, replacing: expected) { [weak self] result in
             guard let self else { return }
             switch result {
             case .success(let saved):
-                undoReceipt = CalendarUndo(before: expected, after: saved); conflict = nil; refreshSchedule(); done(nil)
+                if !startsSeries && !(saved.recurrent && !expected.recurrent) {
+                    undoReceipt = CalendarUndo(before: expected, after: saved)
+                } else { undoReceipt = nil }
+                conflict = nil; refreshSchedule(); done(nil)
             case .failure(let error):
+                if undoReceipt?.after?.eventID == expected.eventID { undoReceipt = nil }
                 if case CalendarFailure.conflict = error {
                     conflict = CalendarEditConflict(message: error.localizedDescription, expected: expected, fields: fields, deleting: false)
                 }
                 refreshSchedule(); done(error)
             }
         }
+        undoReceipt = startsSeries ? nil : CalendarUndo(before: expected, after: optimistic)
+        refreshSchedule()
+        return true
+    }
+    /// Series update (`.following` or `.all`) without waiting for Google: never blocks the main thread.
+    public func updateSeriesInBackground(_ expected: CalendarEvent, to fields: CalendarEvent, scope: CalendarScope,
+                                         done: @escaping (Error?) -> Void) throws -> Bool {
+        try validateOwned(expected); try validateFields(fields)
+        guard service.savesInBackground else { return false }
+        if scope == .this || !expected.recurrent {
+            return try updateInBackground(expected, to: fields, done: done)
+        }
+        if fields.start != expected.start || fields.end != expected.end { try updatePlan(expected) }
+        guard try service.saveSeriesInBackground(fields, occurrence: expected, scope: scope, completion: { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success:
+                undoReceipt = nil; conflict = nil; refreshSchedule(); done(nil)
+            case .failure(let error):
+                if case CalendarFailure.conflict = error {
+                    conflict = CalendarEditConflict(message: error.localizedDescription, expected: expected, fields: fields, deleting: false)
+                }
+                refreshSchedule(); done(error)
+            }
+        }) else { return false }
         undoReceipt = nil; refreshSchedule()
+        return true
+    }
+    /// Series delete (`.following` or `.all`) without waiting for Google: never blocks the main thread.
+    public func removeSeriesInBackground(_ expected: CalendarEvent, scope: CalendarScope,
+                                         done: @escaping (Error?) -> Void) throws -> Bool {
+        try validateOwned(expected)
+        guard service.savesInBackground else { return false }
+        if scope == .this || !expected.recurrent {
+            return try removeInBackground(expected, done: done)
+        }
+        guard try service.deleteSeriesInBackground(expected, scope: scope, completion: { [weak self] error in
+            guard let self else { return }
+            refreshSchedule(); done(error)
+        }) else { return false }
+        undoReceipt = nil; conflict = nil; refreshSchedule()
         return true
     }
     /// The organizer's delete («Deshacer» recreates one occurrence or block; a series has no undo).

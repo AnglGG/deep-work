@@ -4,13 +4,14 @@ import AppKit
 /// to «Algún día» or «Esperando a alguien», change its priority, edit it or delete it. Each one becomes the origin changes the
 /// composition writes as one unit (one undo).
 enum TaskAction: Equatable {
-    case today, tomorrow, pickDay, inbox, someday, waiting, edit, delete
+    case plan, today, tomorrow, pickDay, inbox, someday, waiting, edit, delete
     /// 1 (most urgent) … 4 (none), keys 1–4.
     case priority(Int)
 
     /// Menu title and the key that runs it on a focused row.
     var title: String {
         switch self {
+        case .plan: "Planificar…"
         case .today: "Para hoy"
         case .tomorrow: "Para mañana"
         case .pickDay: "Elegir día…"
@@ -24,6 +25,7 @@ enum TaskAction: Equatable {
     }
     var key: String {
         switch self {
+        case .plan: "p"
         case .today: "t"
         case .tomorrow: "m"
         case .pickDay: "d"
@@ -80,7 +82,7 @@ enum TaskActions {
         case .waiting: return bucket(TaskLabels.waiting)
         case .delete: return [.delete]
         case let .priority(value): return [.setPriority(value)]
-        case .edit, .pickDay: return nil
+        case .plan, .edit, .pickDay: return nil
         }
     }
 
@@ -88,6 +90,7 @@ enum TaskActions {
     static func action(forKey characters: String, keyCode: UInt16) -> TaskAction? {
         if keyCode == 51 || keyCode == 117 { return .delete }
         switch characters.lowercased() {
+        case "p": return .plan
         case "t": return .today
         case "m": return .tomorrow
         case "d": return .pickDay
@@ -109,7 +112,7 @@ enum TaskActions {
         let priorities = actions.compactMap { if case let .priority(value) = $0 { value } else { nil } }
         for action in actions {
             let group: Int = switch action {
-            case .today, .tomorrow, .pickDay: 0
+            case .plan, .today, .tomorrow, .pickDay: 0
             case .inbox, .someday, .waiting: 1
             case .priority: 2
             case .edit, .delete: 3

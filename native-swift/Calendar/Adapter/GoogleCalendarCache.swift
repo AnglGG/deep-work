@@ -1,18 +1,23 @@
 import Foundation
 
-/// The last Google calendar list and event windows on disk, so a launch paints them at once while the
-/// backend revalidates them in the background (stale-while-revalidate). One file per app, readable only by
-/// its user, tied to the connected account: another account, or none, discards it.
+/// The last Google calendar list, sync tokens, raw recurring masters/overrides and event windows on disk,
+/// so a launch paints them at once while the backend runs an incremental sync in the background
+/// (stale-while-revalidate). One file per app (0600), tied to the connected account.
 final class GoogleCalendarCache {
     struct Snapshot: Codable {
         struct Calendar: Codable { var option: CalendarOption, role: String }
         struct Window: Codable { var start: Date, end: Date, events: [CalendarEvent], checked: Date }
-        var version = 1
+        var version = 2
         var account: String
         var calendars: [Calendar]?
         var windows: [String: Window]
         var etags: [String: String]
         var reminders: [String: Int]
+        /// Incremental sync state (v2): persisted so warm launches run a tiny delta instead of a 155-day refetch + N+1.
+        var syncTokens: [String: String] = [:]
+        var listSyncToken: String? = nil
+        var rawByCalendar: [String: [String: GoogleRawRecord]] = [:]
+        var seriesRules: [String: [String]] = [:]
     }
     let file: URL
     private let queue = DispatchQueue(label: "deep-work.google-calendar-cache", qos: .utility)
@@ -26,7 +31,7 @@ final class GoogleCalendarCache {
     func load(account: String) -> Snapshot? {
         guard let data = try? Data(contentsOf: file) else { return nil }
         guard !account.isEmpty, let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
-              snapshot.version == 1, snapshot.account == account else { clear(); return nil }
+              snapshot.version == 2, snapshot.account == account else { clear(); return nil }
         return snapshot
     }
     /// Writes `snapshot` half a second after the last change, off the main thread.

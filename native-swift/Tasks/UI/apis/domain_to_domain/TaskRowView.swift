@@ -74,6 +74,11 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         playButton = TaskButton(.play, label: "Empezar «\(item.title)»", style: style) {}
         moreButton = TaskButton(.more, label: "Acciones de «\(item.title)»", style: style) {}
         super.init(frame: NSRect(x: 0, y: 0, width: 304, height: 56))
+        // All content, including the focus ring, fits inside the card. This lets AppKit
+        // skip the entire subtree when scrolling an offscreen card past the viewport.
+        clipsToBounds = true
+        // AppKit follows the visible part of the row as the clip view moves.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
         playButton.handler = { [weak self] in self?.start() }
         playButton.toolTip = "Empezar ahora (inicia el temporizador del notch)"
         moreButton.handler = { [weak self] in self?.showActions() }
@@ -133,9 +138,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     func tagWidth(_ tag: (text: String, font: NSFont, color: NSColor, kern: CGFloat)) -> CGFloat {
         ceil((tag.text as NSString).size(withAttributes: [.font: tag.font, .kern: tag.kern]).width)
     }
-    var rightWidth: CGFloat {
-        max(estimate.map { style.width($0, style.digits(12)) } ?? 0, badge.map(tagWidth) ?? 0)
-    }
+    // Intrinsic widths change only with the row content. Layout, hover and drawing share them.
+    private var measuredTitle: CGFloat = 0, measuredRight: CGFloat = 0
+    var rightWidth: CGFloat { measuredRight }
     var rightHeight: CGFloat {
         (estimate == nil ? 0 : 14) + (badge == nil ? 0 : (estimate == nil ? 0 : 3) + (active ? 12 : 13))
     }
@@ -145,7 +150,21 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var buttonsWidth: CGFloat { (showsPlay ? 38 : 0) + (showsMore ? 32 : 0) }
     /// ▶ can show on hover or focus: its 28 px are part of the title line's height at rest too.
     var canPlay: Bool { !compact && !placeholder && editor == nil && !item.completed && !active }
-    var textWidth: CGFloat { width(buttons: buttonsWidth) }
+    var textWidth: CGFloat { width(buttons: compact || placeholder ? 0 : (canPlay ? 70 : 32)) }
+    // Keep at most one wrap per row, invalidated on a content change or resize.
+    private var wrappedTitle: (width: CGFloat, lines: [String])?
+    var titleLines: [String] {
+        guard !compact, measuredTitle > textWidth else { return [item.title] }
+        let room = width(buttons: 0)
+        if let wrappedTitle, wrappedTitle.width == room { return wrappedTitle.lines }
+        let lines = TaskText.wrap(item.title, width: room, font: Self.titleFont)
+        let visible = lines.count > 2 ? [lines[0], lines.dropFirst().joined(separator: " ")]
+            : (lines.isEmpty ? [item.title] : lines)
+        wrappedTitle = (room, visible)
+        return visible
+    }
+    var lowerActions: Bool { !compact && !placeholder && measuredTitle > textWidth }
+    var titleHeight: CGFloat { CGFloat(titleLines.count) * Self.titleLine }
     private func width(buttons: CGFloat) -> CGFloat {
         let right = rightWidth > 0 ? rightWidth + 10 : 0
         return max(20, bounds.width - textX - Self.inset - right - buttons)
@@ -161,7 +180,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     var metaLine: CGFloat { compact ? 13 : 15 }
     var metaGap: CGFloat { compact ? 3 : 5 }
     var metaHeight: CGFloat { meta.isEmpty ? 0 : CGFloat(max(1, metaLines(width: metaWidth - metaIndent).count)) * metaLine }
-    var middleHeight: CGFloat { Self.titleLine + (meta.isEmpty ? 0 : metaGap + metaHeight) }
+    var middleHeight: CGFloat {
+        titleHeight + (lowerActions ? metaGap + max(20, metaHeight) : (meta.isEmpty ? 0 : metaGap + metaHeight))
+    }
     var topHeight: CGFloat { max(middleHeight, compact ? 0 : 21, rightHeight, canPlay ? 28 : 0) }
     var childrenHeight: CGFloat { children.isEmpty ? 0 : 8 + CGFloat(children.count) * Self.childHeight + CGFloat(children.count - 1) * 4 }
     public var preferredHeight: CGFloat {
@@ -177,6 +198,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
 
     func rebuild() {
+        wrappedTitle = nil
+        measuredTitle = compact ? 0 : style.width(item.title, Self.titleFont)
+        measuredRight = max(estimate.map { style.width($0, style.digits(12)) } ?? 0, badge.map(tagWidth) ?? 0)
         for view in [checkbox, keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
         checkbox = nil; keepButton = nil; childBoxes = []
         let title = item.title
@@ -216,9 +240,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         let w = bounds.width, p = padding
         checkbox?.frame = NSRect(x: Self.inset - 5, y: p - 3, width: 24, height: 24)
         let right = rightWidth > 0 ? rightWidth + 10 : 0
-        playButton.frame = NSRect(x: w - Self.inset - right - 28, y: p + (topHeight - 28) / 2, width: 28, height: 28)
+        let actionY = p + (lowerActions ? titleHeight + metaGap + 10 : topHeight / 2)
+        playButton.frame = NSRect(x: w - Self.inset - right - 28, y: actionY - 14, width: 28, height: 28)
         let moreRight = showsPlay ? playButton.frame.minX - 6 : w - Self.inset - right
-        moreButton.frame = NSRect(x: moreRight - 26, y: p + (topHeight - 26) / 2, width: 26, height: 26)
+        moreButton.frame = NSRect(x: moreRight - 26, y: actionY - 13, width: 26, height: 26)
         let childTop = p + topHeight + 8
         for (index, box) in childBoxes.enumerated() {
             box.frame = NSRect(x: Self.inset + 25 - 4, y: childTop + CGFloat(index) * (Self.childHeight + 4), width: 24, height: 24)
@@ -252,13 +277,16 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         // Each row is a filled card; the hover deepens it.
         if active { style.activeBackground.setFill(); shape.fill() }
         else {
-            if !compact { style.card.setFill(); shape.fill() }
+            if !compact { style.card.withAlphaComponent(0.65).setFill(); shape.fill() }
             if editor != nil { style.soft.setFill(); shape.fill() } else { feedback.fill(shape) }
         }
         // Apple-style outline: 1 px in a deeper shade of the card's own fill.
         if !compact || active {
             let line = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Self.radius - 0.5); line.lineWidth = 1
-            Theme.cardBorder(active ? style.activeBackground : style.card).setStroke(); line.stroke()
+            let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            let ink = active ? style.active : Theme.cardBorder(style.card)
+            (active || strong ? ink : ink.withAlphaComponent(ink.alphaComponent * 0.55)).setStroke()
+            line.stroke()
         }
         if focused {
             style.active.setStroke()
@@ -267,9 +295,12 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         if let editor { drawEditor(editor, width: w); return }
 
         let titleColor = item.completed || placeholder ? style.muted : style.foreground
-        style.line(item.title, x: textX, top: p, width: textWidth, height: Self.titleLine, font: Self.titleFont, color: titleColor)
+        for (index, line) in titleLines.enumerated() {
+            style.line(line, x: textX, top: p + CGFloat(index) * Self.titleLine,
+                       width: lowerActions ? width(buttons: 0) : textWidth, height: Self.titleLine, font: Self.titleFont, color: titleColor)
+        }
         if !meta.isEmpty {
-            let top = p + Self.titleLine + metaGap, lines = metaLines(width: metaWidth - metaIndent)
+            let top = p + titleHeight + metaGap, lines = metaLines(width: metaWidth - metaIndent)
             if let project {
                 project.draw(in: NSRect(x: textX, y: top + (metaLine - 14) / 2, width: 14, height: 14), radius: 4)
             } else {
@@ -279,7 +310,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             // ▶ and «⋯» live on the title line and reach into the first meta line: it keeps its resting wrap (the
             // row's height never changes) but ends in «…» before them, never under them.
             for (index, line) in lines.enumerated() {
-                let shown = index == 0 && buttonsWidth > 0 ? min(metaWidth, width(buttons: buttonsWidth) - 4) : metaWidth
+                let shown = (index == 0 || (lowerActions && index == 1)) && buttonsWidth > 0 ? min(metaWidth, width(buttons: buttonsWidth) - 4) : metaWidth
                 style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: shown - metaIndent, height: metaLine, font: metaFont, color: style.muted)
             }
         }
@@ -338,11 +369,18 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         if frame.height != preferredHeight { onResize() }
     }
 
-    var actions: [TaskAction] { compact || placeholder ? [] : TaskActions.available(item, today: today, calendar: calendar) }
+    var onPlan: (() -> Void)? { didSet { setAccessibilityCustomActions(customActions()) } }
+    var onFocus: () -> Void = {}
+    var actions: [TaskAction] {
+        guard !compact, !placeholder else { return [] }
+        let base = TaskActions.available(item, today: today, calendar: calendar)
+        return onPlan != nil && !item.completed ? [.plan] + base : base
+    }
 
     /// Runs a row action: a day or a bucket is written at once; «Editar» and «Elegir día…» open the editor.
     func perform(_ action: TaskAction) {
         switch action {
+        case .plan: onPlan?()
         case .edit: beginEditing()
         case .pickDay: beginEditing(focus: .due)
         default:
@@ -360,7 +398,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         guard editor == nil, !actions.isEmpty else { return nil }
         return TaskActions.menu(actions) { [weak self] in self?.perform($0) }
     }
-    public override func becomeFirstResponder() -> Bool { needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
+    public override func becomeFirstResponder() -> Bool { onFocus(); needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
     public override func resignFirstResponder() -> Bool { needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
 
     private func customActions() -> [NSAccessibilityCustomAction] {
@@ -386,8 +424,6 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
 
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
         // A row that moves or resizes under a still pointer (the hovered row grows and pushes the rest) gets no
         // mouseExited: it would keep its hover and ▶. Ask where the pointer is now.
         settleHover()

@@ -1,5 +1,6 @@
 import AppKit
 import TasksDomain
+import TasksUI
 import AppShell
 @testable import DesktopComposition
 
@@ -48,6 +49,14 @@ func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
     try check("Notch tasks: detail says project, origin, estimate and «atrasada»; a project gets a stable tint",
               listed.tasks[0].detail.hasPrefix("Budgy · ") && listed.tasks[0].detail.hasSuffix("atrasada") && listed.tasks[1].detail.hasSuffix("45 min")
               && listed.tasks[0].tint != nil && listed.tasks[1].tint == nil && OrganizerNotch.tint("Budgy") == OrganizerNotch.tint("Budgy"))
+    let extra = (0..<14).map { TaskItem(id: "p\($0)", origin: .todoist, originID: "p\($0)", title: "Objetivo", priority: 1, version: "v") }
+    let agenda = TaskColumnContext(today: TaskToday(order: extra.map(\.id), estimates: ["p0": 20]))
+    let capped = OrganizerNotch.tasks(items + extra, now: now, calendar: calendar, active: "p13", context: agenda, project: { _ in nil })
+    try check("P1s without dates lead Hoy, Ritmo counts all loaded tasks and the active one fits",
+        capped.tasks.first?.detail.hasSuffix("20 min") == true && capped.tasks[11].id == "p13" && capped.total == 18 && capped.more == 5)
+    let undated = OrganizerNotch.tasks(items + extra, now: now, calendar: calendar, active: "p1",
+        context: TaskColumnContext(activeID: "p1"), project: { _ in nil })
+    try check("An active undated task appears once outside the day list", undated.tasks.map(\.id) == ["p1", "late", "timed", "open", "done"])
     let few = OrganizerNotch.tasks(items, now: now, calendar: calendar, limit: 1, project: { _ in nil })
     try check("Notch tasks: beyond the limit, the rest is counted as «más»", few.tasks.map(\.id) == ["late", "done"] && few.more == 2)
     let kept = OrganizerNotch.tasks(items, now: now, calendar: calendar, limit: 1, active: "open", project: { _ in nil })

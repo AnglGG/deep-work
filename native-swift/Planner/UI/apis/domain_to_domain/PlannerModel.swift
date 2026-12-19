@@ -105,6 +105,16 @@ public struct PlannerItem: Equatable {
     public var color: NSColor?
     /// A Google event shown from the last read while Google needs reconnecting (Reconectar): dashed grey border.
     public var stale = false
+    public enum WriteStatus: String, Equatable {
+        case pending = "Guardando en Google"
+        case saved = "Guardado en Google"
+        case failed = "No se guardó en Google"
+        public var mark: String {
+            switch self { case .pending: "◷"; case .saved: "✓"; case .failed: "!" }
+        }
+    }
+    public var writeStatus: WriteStatus?
+    public var syncLabel: String? { stale ? "Sin actualizar · Solo lectura" : writeStatus?.rawValue }
     /// What was used inside it, longest first (Mac and iPhone): the third line, the help tag and the card.
     public var apps: [PlannerApp] = []
     /// Distraction inside a deep block or session: highlighted over the fill.
@@ -242,6 +252,8 @@ public struct PlannerState: Equatable {
     public var dayReview: PlannerDayReview?
     /// Todoist deadlines (`deadline`) of the visible days, drawn as flags under the day titles.
     public var deadlineFlags: [PlannerDeadlineFlag] = []
+    /// All-day Google events/blocks of the visible days, drawn in a compact strip above the grid when non-empty.
+    public var allDay: [PlannerItem] = []
     public init(mode: PlannerMode, anchor: Date, now: Date, items: [PlannerItem] = [], risk: PlannerRisk? = nil,
                 review: PlannerReview? = nil, calendar: Calendar = .current) {
         self.mode = mode; self.anchor = anchor; self.now = now; self.items = items; self.risk = risk; self.review = review

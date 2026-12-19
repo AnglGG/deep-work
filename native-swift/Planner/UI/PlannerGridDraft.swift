@@ -78,6 +78,19 @@ extension PlannerGrid: NSTextFieldDelegate {
         }
     }
 
+    /// ⌥↑ / ⌥↓ while typing in the inline draft changes its duration in 15-min steps without opening the modal.
+    func adjustDraftDuration(step: Int) {
+        guard var current = draft, let day = geometry.dayIndex(current.start) else { return }
+        let delta = TimeInterval(PlannerGeometry.snapMinutes * 60 * step)
+        let minEnd = current.start.addingTimeInterval(TimeInterval(PlannerGeometry.snapMinutes * 60))
+        let maxEnd = draftBlock.flatMap { id in placements.first { $0.item.id == id }?.item.end } ?? geometry.dayEnd(day)
+        let nextEnd = min(maxEnd, max(minEnd, current.end.addingTimeInterval(delta)))
+        guard nextEnd != current.end else { return }
+        current.end = nextEnd
+        draft = current
+        layoutDraft(); needsDisplay = true; overlay.needsDisplay = true
+    }
+
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
@@ -109,11 +122,15 @@ extension PlannerGrid: NSTextFieldDelegate {
         } else if let previous = blocks.filter({ $0.start < from && $0.end > start }).map(\.end).max() { start = min(end, max(start, previous)) }
         return (start, end)
     }
-    /// What a drag from `from` to `to` drafts: a task kept inside the block it starts in, or a block in free time.
+    /// What a drag from `from` to `to` drafts: a task kept inside the block it starts in, or a block in free time
+    /// (with ⇧ held, allows creating an overlapping block directly).
     func createSpan(day: Int, from: Date, to: Date) -> (start: Date, end: Date, block: PlannerPlacement?) {
-        if let block = taskBlock(day: day, at: from) {
+        if !createAllowsOverlap, let block = taskBlock(day: day, at: from) {
             let start = max(min(from, to), block.item.start), end = min(max(from, to), block.item.end)
             return (start, max(start, end), block)
+        }
+        if createAllowsOverlap {
+            return (min(from, to), max(from, to), nil)
         }
         let span = freeSpan(day: day, from: from, to: to)
         return (span.start, span.end, nil)

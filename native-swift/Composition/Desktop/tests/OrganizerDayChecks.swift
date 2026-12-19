@@ -3,6 +3,7 @@ import AppKit
 import NativeApp
 import CalendarDomain
 import TasksDomain
+@testable import TasksUI
 import RoutinesDomain
 @testable import CaptureUI
 @testable import AppShell
@@ -52,9 +53,25 @@ import RoutinesDomain
     try check("⌘K creates a routine in RoutinesDomain", organizer.routines.routines.contains { $0.title == "Meditar" && $0.startMinutes == 7 * 60 + 30 })
     shell.undoNotice()
     try check("Routine creation has undo", !organizer.routines.routines.contains { $0.title == "Meditar" })
+    let previousTab = screen.column.tab, previousMode = organizer.mode, previousDate = organizer.anchor
     capture.onOpenResult(CaptureRow(id: t4, title: "Preparar demo", detail: ""))
     try check("A search result takes the planner to the task's day", RoutineDays.key(organizer.anchor, calendar) == tomorrowKey && organizer.mode == .day
         && screen.planner.state.anchor == organizer.anchor)
+    try check("Search locates the chosen ID, not just its day", screen.column.rows[t4] != nil && screen.planner.relatedTask == t4)
+    try check("First run guides setup, reconnect and creation separately", DesktopOrganizer.firstAction("off")?.contains("Configurar") == true
+        && DesktopOrganizer.firstAction("signin")?.contains("Reconectar") == true && DesktopOrganizer.firstAction("ready") == "+ Crear un bloque"
+        && DesktopOrganizer.firstAction("loading") == nil)
+    let beforePlan = fixture.service.events
+    screen.planner.onFirstBlock()
+    try check("A first block is a one-hour draft", screen.blockEditor?.draft.title == ""
+        && screen.blockEditor.map { $0.draft.end.timeIntervalSince($0.draft.start) } == 3600)
+    screen.blockEditor?.onCancel()
+    screen.column.onPlan?(t4)
+    try check("Plan offers the same linked task in the editor", screen.blockEditor?.draft.task?.id == t4
+        && screen.blockEditor.map { calendar.isDate($0.draft.start, inSameDayAs: organizer.anchor) } == true)
+    screen.blockEditor?.onCancel()
+    try check("Cancel is inert, then Escape restores the previous context", screen.blockEditor == nil && fixture.service.events == beforePlan
+        && screen.column.onReturnFromResult() && screen.column.tab == previousTab && organizer.mode == previousMode && organizer.anchor == previousDate)
     organizer.anchor = fixture.today; organizer.render()
 
     // Notch timer of a task: the session carries the task title; when it ends Deep Work offers to mark it done.
