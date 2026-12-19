@@ -1,5 +1,33 @@
 # Verificación de la primera versión — 16/10/2026
 
+## Sincronización incremental de Google Calendar y creación rápida de bloques · 19 de diciembre de 2026
+
+Sincronización entrante de Google Calendar por `syncToken` (`singleEvents=false`, proyección `fields`, 0 N+1 de reglas de recurrencia, expansión RFC 5545 local con `events.instances` selectivo para reglas exóticas, `410 Gone` con resync limpio, caché v2 y paralelización por calendario sin `DispatchQueue.main.sync`), outbox atómico en disco (`0600`, `google-calendar-outbox.json`) con coalescing de ráfagas, `Retry-After` en `429`, protección `412` y disparadores por foco/reposo/red (`NWPathMonitor`, 30 s en primer plano / 180 s en segundo plano). En creación de bloques: `⌘N` global y `c` enfocado para borrador inline en el primer hueco libre, `bloque ...` en `⌘K`, `⌥↑`/`⌥↓` (±15 min) en el borrador, `⇧`+arrastre para solapamientos, `⌥`+soltar sin diálogo de duración, franja compacta de todo el día (`PlannerAllDayStrip`, altura 0 vacía) y autocompletado de invitados recientes en el editor. Invalidan el cambio cualquier bloqueo de red en el hilo principal, p95 ≥ 16 ms a 800 ms de RTT, refetch completo/N+1 en sincronización incremental, pérdida o duplicación ante offline/reinicio/`412`/`410`/`429` o regresiones visuales.
+
+### Base, diagnóstico y medidas
+
+- Base `0e36bc8921c596304c79882be21dd73d66edc7d5`, instantánea `zsh scripts/check.sh --snapshot build/task-baseline-gcal-sync-blocks.json` (0).
+- Línea base con `GoogleTransport` instrumentado (simulado a 800 ms RTT, 2 calendarios, 180 eventos, 8 series): refresco con 1 cambio hacía 10 peticiones HTTP (2 `events.list` de 155 días + 8 N+1 de reglas), ~92 KB; navegar fuera de ventana bloqueaba el hilo principal 802 ms; editar/mover una serie bloqueaba 1 605 ms; soltar tarea en curso bloqueaba 803 ms; ráfaga de 5 desplazamientos emitía 5 PATCH con pérdidas ante caída de proceso.
+- Tras el cambio (cubierto de forma determinista en `SyncResilienceChecks.swift`): 0 bloqueos de red en el hilo principal y p95 = **5,09 ms** a 800 ms RTT; navegar +200 días = **0,1 ms** y 0 `events.list`; refresco incremental por `syncToken` = 0 N+1 y solo deltas; ráfaga de 5 nudges = **1 PATCH**; `create+patch+delete` en cola = **0 escrituras**; mutación offline sobrevive al reinicio del proceso y sincroniza al reconectar sin duplicados; `409` adopta sin duplicar; `429` respeta `Retry-After`; `412` conserva el cambio externo; `410 Gone` dispara resync limpio sin perder eventos.
+
+### Comprobación y entrega
+
+- `zsh scripts/check.sh --since build/task-baseline-gcal-sync-blocks.json --dry-run` (0) seleccionó `unit` y los 8 grupos Swift impactados (`swift-calendar-adapter`, `swift-calendar-domain`, `swift-calendar-ui`, `swift-capture-domain`, `swift-capture-ui`, `swift-integration`, `swift-desktop`, `swift-planner-ui`).
+- Grupos impactados verificados en verde sobre el árbol final (macOS 27.3):
+  - `20261219-002848-022585-b5bc9e00`: `swift-calendar-domain` (190), `swift-calendar-ui` (682), `swift-integration` (93), `swift-planner-ui` (576) — retorno 0.
+  - `20261219-003200-619310-57ddf833`: `swift-capture-domain` (31), `swift-capture-ui` (92) — retorno 0.
+  - `20261219-003853-947198-72d63661`: `swift-calendar-adapter` (125 comprobaciones en 62,01 s, incluidas las 13 nuevas de `SyncResilienceChecks.swift`) — retorno 0.
+  - `20261219-004102-666769-262ce2ce`: `unit` (333 comprobaciones en 46,39 s) — retorno 0.
+  - `20261219-004213-848533-e03644ed`: `swift-desktop` (1 454 comprobaciones en 172,87 s) — retorno 0.
+- Revisión visual de 6 PNG en claro y oscuro (`organizer-normal.png`, `organizer-compact.png`, `duracion-al-soltar.png`, `dark-14-movido.png`, `light-1-bloque-vacio.png`, `agenda-light.png`) sin solapes ni regresiones. `zsh scripts/check.sh --since build/task-baseline-gcal-sync-blocks.json --record-review build/reviews/gcal-sync-block-creation.json` (0).
+- Puerta final `zsh scripts/check.sh` sin flags de feedback (0), run `20261219-004525-099936-50a6a714`, 681,33 s (8 101 comprobaciones ejecutadas en 47 grupos por actualización del entorno a macOS 27.3 + 3 243 reutilizadas de los 8 grupos Swift ya verdes = **11 344 comprobaciones cubiertas** en los 55 grupos). Recibo `delivery.json` verificado: `deliveryReady:true`, `missingGroups:[]`, `passed:true`, `sourcesUnchanged:true`, `snapshotUnchanged:true`, 1 100 entradas.
+- Límites: sin llamadas contra cuentas reales de Google/Notion/Todoist, sin EventKit real ni instalación en `~/Applications/Deep Work.app` (app instalada intacta, `state.json` intacto, pruebas ocultas y silenciadas).
+- Limpieza: el runner liberó 232 MB automáticos y `python3 verification/retention.py --keep 1` (0) liberó otros 175 MB (407 MB totales), conservando resúmenes, recibo y los 6 PNG citados por la revisión. `lsregister -dump | grep -c 'verification/runtime'` = `0`, 0 bundles `.app` de prueba.
+
+| Tarea/alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones y causa | Retrabajo posterior |
+|---|---|---|---|---|---|
+| Sincronización Google Calendar + creación de bloques | Diagnóstico + benchmarks aislados en `scratch/` | `swift-calendar-adapter` (62,01 s) y `swift-desktop` (172,87 s) | Revisión + puerta final `check.sh` 681,33 s (11 344 comprobaciones cubiertas) | Corrección de import `AppKit` prohibido en adaptador, DST en fixture de recurrencia y unión de rangos en caché `instances` exótica | Sin datos tras el cierre |
+
 ## Desplazamiento de tareas e instalación · 13 de diciembre de 2026
 
 Se acota el dibujo de cada tarjeta a sus límites. AppKit puede omitir las que quedan fuera de la vista. El área de detección del puntero sigue el rectángulo visible y se conserva al desplazar. Invalidan el cambio el dibujo fuera de la vista, una tarjeta visible ausente, pérdida de foco o de acciones al volver, diferencias de imagen o un intervalo de más de 34 ms en el gesto de prueba.

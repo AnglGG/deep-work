@@ -40,11 +40,26 @@ public struct CaptureTask: Hashable {
     }
 }
 
+/// A calendar block to create directly in Google Calendar from ⌘K («bloque Revisar PR mañana 10:00 1h» or «bloque Standup 10:00-10:30»).
+public struct CaptureBlock: Hashable {
+    public var title: String
+    /// Local day ("yyyy-MM-dd"); nil defaults to today (or next free slot).
+    public var day: String?
+    /// Start time ("HH:mm"); nil lets the organizer place it on the next free slot.
+    public var time: String?
+    public var durationMinutes: Int
+    public var allDay: Bool
+    public init(title: String, day: String? = nil, time: String? = nil, durationMinutes: Int = 60, allDay: Bool = false) {
+        self.title = title; self.day = day; self.time = time; self.durationMinutes = durationMinutes; self.allDay = allDay
+    }
+}
+
 public enum CaptureIntent: Hashable {
     /// Nothing to do yet; `CaptureParse.problem` says what is missing, if anything.
     case none
     case createTask(CaptureTask)
     case createRoutine(RoutineDraft)
+    case createBlock(CaptureBlock)
     case search(String)
 }
 
@@ -56,6 +71,8 @@ public enum CaptureDetail: Hashable {
     case project(CaptureProject)
     case unknownProject(String)
     case recurrence(RoutineRecurrence)
+    case block
+    case allDay
     case search
 }
 

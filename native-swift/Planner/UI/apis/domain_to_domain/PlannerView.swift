@@ -26,6 +26,8 @@ public final class PlannerView: NSView {
     public var onToggleRoutine: (String) -> Void = { _ in }
     /// A new block titled in place (BloqueGestos 3): start, end, title and whether ⌘↵ asked for the full editor.
     public var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }
+    /// `c` pressed with focus on the calendar: caller opens quick inline draft on the next free slot.
+    public var onQuickCreate: () -> Void = {}
     /// What BloquePopover shows for an item; nil: the click only selects it.
     public var detail: (String) -> PlannerBlockDetail? = { _ in nil }
     /// The pencil, ⌘E or «Editar»: the caller opens BloqueEditor.
@@ -107,6 +109,8 @@ public final class PlannerView: NSView {
     let header = PlannerDayHeader()
     /// Deadline flags pinned under the day titles, in their own row above the grid.
     let deadlines = PlannerDeadlineFlags()
+    /// All-day Google events/blocks pinned above the grid (height = 0 when empty).
+    let allDayStrip = PlannerAllDayStrip()
     let scroll = NSScrollView()
     let grid: PlannerGrid
     let legend = PlannerLegend()
@@ -125,10 +129,12 @@ public final class PlannerView: NSView {
         grid = PlannerGrid(state: state, palette: palette)
         super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 640))
         modes.onSelect = { [weak self] index in self?.select(PlannerMode.allCases[index]) }
-        for view in [modes, previous, next, today, rangeLabel, reviewToggle, risk, header, scroll, deadlines, legend, firstBlock] as [NSView] { addSubview(view) }
+        for view in [modes, previous, next, today, rangeLabel, reviewToggle, risk, header, scroll, deadlines, allDayStrip, legend, firstBlock] as [NSView] { addSubview(view) }
         scroll.documentView = grid; scroll.hasVerticalScroller = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false; scroll.automaticallyAdjustsContentInsets = false
         deadlines.onOpen = { [weak self] id in self?.onOpenTask(id) }
+        allDayStrip.onOpen = { [weak self] id in self?.showDetail(id) }
+        grid.onQuickCreate = { [weak self] in self?.onQuickCreate() }
         grid.onStart = { [weak self] in self?.onStart($0) }; grid.onFinish = { [weak self] in self?.onFinish($0) }
         grid.onResume = { [weak self] in self?.onResume($0) }
         // A new drag folds the toast of the last one (and the caller's own, `onGestureBegan`).
@@ -216,6 +222,7 @@ public final class PlannerView: NSView {
             }
         }
         deadlines.deadlines = state.deadlineFlags
+        allDayStrip.items = state.allDay
         legend.isHidden = !Self.showsReal(state)
         legend.swatches = PlannerLegend.Swatch.allCases.filter { $0 != .iPhone || state.showsUsageStrip }
         reviewToggle.emphasized = isReviewShown || isDayReviewShown
@@ -303,11 +310,12 @@ public final class PlannerView: NSView {
         let geometry = PlannerGeometry(state: state, width: 0), gridHeight = geometry.height
         let hasFlags = state.deadlineFlags.contains { geometry.days.contains($0.day) }
         let strip = hasFlags ? PlannerDeadlineFlags.top * 2 + PlannerDeadlineFlags.height : 0
-        y += strip
+        let allDayHeight = allDayStrip.height(for: geometry)
+        y += strip + allDayHeight
         let legendHeight = legend.isHidden ? 0 : legend.height(width: calendarWidth)
         let viewport = max(0, min(bounds.height - y - legendHeight, gridHeight))
         scroll.frame = NSRect(x: 0, y: y, width: calendarWidth, height: viewport)
-        firstBlock.isHidden = emptyAction == nil || !state.items.isEmpty || !state.deadlines.isEmpty || !state.deadlineFlags.isEmpty
+        firstBlock.isHidden = emptyAction == nil || !state.items.isEmpty || !state.allDay.isEmpty || !state.deadlines.isEmpty || !state.deadlineFlags.isEmpty
         if !firstBlock.isHidden {
             let width = min(max(0, calendarWidth - 24), firstBlock.fittingWidth)
             firstBlock.frame = NSRect(x: (calendarWidth - width) / 2, y: scroll.frame.minY + 36, width: width, height: 32)
@@ -317,6 +325,8 @@ public final class PlannerView: NSView {
         header.columns = grid.geometry
         deadlines.frame = NSRect(x: 0, y: header.frame.maxY, width: scroll.contentSize.width, height: strip)
         deadlines.columns = grid.geometry
+        allDayStrip.frame = NSRect(x: 0, y: header.frame.maxY + strip, width: scroll.contentSize.width, height: allDayHeight)
+        allDayStrip.columns = grid.geometry
         // Built before it has a size: the opening scroll waits for the first real viewport.
         if pendingOpening && viewport > 0 { pendingOpening = false; scrollToOpening() }
         layoutOverlays()
@@ -352,11 +362,22 @@ public final class PlannerView: NSView {
             view.related = relatedTask.map { id in view.item.taskID == id || view.item.parts.contains { $0.id == id } } ?? false
         }
     }
+    /// Opens an inline block draft directly on the grid at `[start, end)` and scrolls it into view (used by ⌘N and `c`).
+    public func beginQuickDraft(start: Date, end: Date, title: String = "") {
+        closeDetail(); closeDuration()
+        let hour = Double(state.calendar.component(.hour, from: start)) + Double(state.calendar.component(.minute, from: start)) / 60
+        scroll(toHour: max(0, hour - 1))
+        grid.beginDraft(start, end, title: title)
+    }
     /// Opens BloquePopover beside the item (a click does it); nothing when the caller has no detail for it.
     public func showDetail(_ id: String) {
         closeDetail()
         grid.select(id)
-        guard let detail = detail(id), let view = grid.itemViews[id] else { return }
+        guard let detail = detail(id) else { return }
+        let anchorView: NSView? = grid.itemViews[id]
+        let anchorRect: NSRect? = anchorView.map { convert($0.frame, from: grid) }
+            ?? allDayStrip.rect(for: id).map { convert($0, from: allDayStrip) }
+        guard let anchorRect else { return }
         let card = PlannerBlockCard(detail)
         card.calendar = state.calendar
         card.onClose = { [weak self] in self?.closeDetail() }
@@ -370,16 +391,19 @@ public final class PlannerView: NSView {
         card.onAddTasks = { [weak self] in self?.onAddTasks(id) }
         card.onOutcome = { [weak self] task, outcome in self?.onBlockTaskOutcome(id, task, outcome) }
         self.card = card; addSubview(card)
-        place(card, beside: view)
+        place(card, beside: anchorRect)
     }
     /// Beside the block, on the side with room (right first), kept inside the calendar; the arrow points at the block.
     func place(_ card: PlannerBlockCard, beside item: NSView) {
-        let frame = convert(item.frame, from: grid), width = PlannerBlockCard.width, height = card.frame.height
+        place(card, beside: convert(item.frame, from: grid))
+    }
+    func place(_ card: PlannerBlockCard, beside frame: NSRect) {
+        let width = PlannerBlockCard.width, height = card.frame.height
         let calendarWidth = scroll.frame.width
         let right = frame.maxX + 10 + width <= calendarWidth
         let x = right ? frame.maxX + 10 : max(8, frame.minX - 10 - width)
         let anchor = max(frame.minY, min(frame.maxY, frame.minY + 22))
-        let y = max(scroll.frame.minY + 6, min(anchor - 40, scroll.frame.maxY - height - 6))
+        let y = max(header.frame.maxY + 6, min(anchor - 40, scroll.frame.maxY - height - 6))
         card.frame = NSRect(x: x, y: y, width: width, height: height)
         // The arrow sits on the side facing the block.
         card.arrowRight = !right; card.arrowY = anchor - y

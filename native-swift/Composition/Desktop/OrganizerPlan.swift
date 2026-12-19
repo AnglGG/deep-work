@@ -208,6 +208,19 @@ enum OrganizerPlan {
         return items
     }
 
+    /// All-day events of `reading` for the planner's compact all-day strip above the grid.
+    static func allDayItems(_ reading: OrganizerReading) -> [PlannerItem] {
+        reading.events.compactMap { event in
+            guard event.allDay, !event.isSegment, !event.cancelled, !event.declined else { return nil }
+            let kind = reading.kinds[event.eventID] ?? "deep"
+            guard kind != "hidden", let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > start else { return nil }
+            return PlannerItem(id: event.eventID, kind: isBlock(event, kind: kind) ? .block : .event, title: event.title,
+                               start: start, end: end, depth: kind == "shallow" ? .shallow : .deep,
+                               editable: event.ownedEditable && !reading.stale,
+                               color: reading.stale ? nil : Theme.googleColor(event.colorID), stale: reading.stale)
+        }
+    }
+
     /// «Lo hecho» of a block or session: its apps (Mac and iPhone), and in a deep one the distraction, painted and
     /// summed («25 de 60 min en TikTok/Instagram»). Apps allowed for the block are named but never a distraction.
     static func done(_ item: inout PlannerItem, spans: [DateInterval], used: UsageIndex, reading: OrganizerReading, allowedKey: String? = nil) {

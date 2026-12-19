@@ -184,7 +184,16 @@ struct OrganizerState: Codable, Equatable {
         // The system may group it with other wake-ups: nothing here needs the exact second.
         timer?.tolerance = services.refreshInterval / 10
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.refresh() }
+            Task { @MainActor in
+                self?.runtime.calendar.setForeground(true)
+                await self?.refresh()
+            }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.runtime.calendar.setForeground(false) }
+        })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.runtime.calendar.syncNow(force: true) }
         })
     }
 
@@ -201,7 +210,11 @@ struct OrganizerState: Codable, Equatable {
 
     func stop() {
         timer?.invalidate(); timer = nil
-        observers.forEach(NotificationCenter.default.removeObserver); observers = []
+        observers.forEach {
+            NotificationCenter.default.removeObserver($0)
+            NSWorkspace.shared.notificationCenter.removeObserver($0)
+        }
+        observers = []
     }
 
     /// Scheduled refreshes skipped since the last one that ran.
@@ -366,6 +379,7 @@ struct OrganizerState: Codable, Equatable {
         // One attribution per render: the planner, the week figures and today's capacity share these items.
         let planned = OrganizerPlan.items(reading, now: now)
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)), calendar: calendar)
+        planner.allDay = OrganizerPlan.allDayItems(reading)
         if !blockWrites.isEmpty {
             for index in planner.items.indices {
                 planner.items[index].writeStatus = blockWrites[planner.items[index].id]?.status
@@ -816,10 +830,9 @@ struct OrganizerState: Codable, Equatable {
             guard let self else { return }
             do {
                 var replanned: (() -> Void)?
-                // One occurrence goes to Google in the background: the block stays where it was dropped and the
-                // window keeps answering; the notice (or the error, with the block back) comes with Google's answer.
+                // Both single occurrences and series moves go to Google in the background (0 main-thread network blocks).
                 let token = UUID()
-                if scope == .this, try runtime.calendar.updateInBackground(event, to: fields, done: { [weak self] error in
+                let bgDone: (Error?) -> Void = { [weak self] error in
                     guard let self, blockWrites[id]?.token == token else { return }
                     settleWrite(id, token: token, error: error)
                     if let error {
@@ -827,11 +840,14 @@ struct OrganizerState: Codable, Equatable {
                         if !event.recurrent { retryMoves[id] = (event, start, end) }
                         shell?.notify(error.localizedDescription); render(); return
                     }
-                    // Google's saved event (its new version) must be the one the next drag sends as expected:
-                    // a stale copy reads as «la ocurrencia cambió» on the next move or resize.
                     render()
-                    movedBlock(event, start: start, replanned: replanned)
-                }) {
+                    if scope == .this { movedBlock(event, start: start, replanned: replanned) }
+                    else { shell?.notify("Serie movida en Google Calendar.") }
+                }
+                let queued = scope == .this
+                    ? try runtime.calendar.updateInBackground(event, to: fields, done: bgDone)
+                    : try runtime.calendar.updateSeriesInBackground(event, to: fields, scope: scope, done: bgDone)
+                if queued {
                     retryMoves[id] = nil
                     blockWrites[id] = (token, .pending)
                     replanned = replanSessions(from: event, to: fields)

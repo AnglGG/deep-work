@@ -769,6 +769,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var onFinish: (String) -> Void = { _ in }
     /// ↻ on a finished block (its id): the caller reopens its session.
     var onResume: (String) -> Void = { _ in }
+    /// `c` with focus on the calendar: opens an inline block draft on the next free slot.
+    var onQuickCreate: () -> Void = {}
+    /// ⇧ held while dragging a new block allows overlapping existing own blocks.
+    var createAllowsOverlap = false
     var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }, onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     var onDropTask: (String, Date) -> Void = { _, _ in }
     /// A task dropped on an own block: task id and block id.
@@ -979,10 +983,13 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             // Beside an own block, at its hours (its free margin), the new thing is a task in it too.
             if let block = taskBlock(day: slot.day, at: slot.date) { beginTaskDraft(block, at: geometry.snap(day: slot.day, y: point.y, rule: .down)); return }
             let start = geometry.atNow(geometry.snap(day: slot.day, y: point.y, rule: .down), floor: true)
-            let span = freeSpan(day: slot.day, from: start, to: min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
+            let span = event.modifierFlags.contains(.shift)
+                ? (start: start, end: min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
+                : freeSpan(day: slot.day, from: start, to: min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
             if span.end.timeIntervalSince(span.start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) { beginDraft(span.start, span.end) }
             return
         }
+        createAllowsOverlap = event.modifierFlags.contains(.shift)
         gesture = .create(day: slot.day, from: geometry.atNow(slot.date), to: slot.date)
     }
     override func mouseDragged(with event: NSEvent) {
@@ -1057,13 +1064,19 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
 
     // MARK: shortcuts and context menu (BloqueGestos 2, 4, 5)
     var selectedItem: PlannerItem? { selectedID.flatMap { id in state.items.first { $0.id == id } } }
-    /// ⌫ ↵ esc ⌥↑ ⌥↓ and ⌘E ⌘D ⌘C ⌘V with a block selected. True when handled.
+    /// ⌫ ↵ esc ⌥↑ ⌥↓ c and ⌘E ⌘D ⌘C ⌘V. True when handled.
     func handleKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         if draft != nil, flags == .command, event.keyCode == 36 || event.keyCode == 76 { commitDraft(more: true); return true }
+        if draft != nil, flags == .option, event.keyCode == 126 || event.keyCode == 125 {
+            adjustDraftDuration(step: event.keyCode == 125 ? 1 : -1); return true
+        }
         if draft != nil, event.keyCode != 53 { return false }
         if event.keyCode == 53 { if gesture != nil || draft != nil || selectedID != nil { cancel(); return true }; return false }
+        if flags == [], (event.charactersIgnoringModifiers ?? "").lowercased() == "c" {
+            onQuickCreate(); return true
+        }
         if flags == .command, event.charactersIgnoringModifiers == "v" {
             guard canPaste(), let time = pointerTime ?? selectedItem?.end else { return false }
             onPaste(time); return true

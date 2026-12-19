@@ -252,6 +252,8 @@ public struct PlannerState: Equatable {
     public var dayReview: PlannerDayReview?
     /// Todoist deadlines (`deadline`) of the visible days, drawn as flags under the day titles.
     public var deadlineFlags: [PlannerDeadlineFlag] = []
+    /// All-day Google events/blocks of the visible days, drawn in a compact strip above the grid when non-empty.
+    public var allDay: [PlannerItem] = []
     public init(mode: PlannerMode, anchor: Date, now: Date, items: [PlannerItem] = [], risk: PlannerRisk? = nil,
                 review: PlannerReview? = nil, calendar: Calendar = .current) {
         self.mode = mode; self.anchor = anchor; self.now = now; self.items = items; self.risk = risk; self.review = review

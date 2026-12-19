@@ -21,6 +21,9 @@ public enum CaptureParser {
             let query = String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
             return CaptureParse(intent: query.isEmpty ? .none : .search(query), details: [.search], problem: nil, title: query)
         }
+        if folded == "bloque" || folded.hasPrefix("bloque ") {
+            return parseBlock(String(text.dropFirst(6)).trimmingCharacters(in: .whitespaces), context: context)
+        }
 
         var scan = CaptureScan(text)
         var details: [(Int, CaptureDetail)] = []
@@ -178,6 +181,72 @@ public enum CaptureParser {
         guard let found, (1...1440).contains(found.1) else { return nil }
         return found
     }
+
+    /// Parses «bloque <título> [día] [HH:mm-HH:mm | hora] [duración] [todo el día]».
+    private static func parseBlock(_ body: String, context: CaptureContext) -> CaptureParse {
+        let calendar = context.calendar, today = calendar.startOfDay(for: context.now)
+        if body.isEmpty {
+            return CaptureParse(intent: .none, details: [.block], problem: "Falta el título del bloque", title: "")
+        }
+        var scan = CaptureScan(body)
+        var details: [(Int, CaptureDetail)] = [(-1, .block)]
+
+        var allDay = false
+        if let match = scan.matches(Patterns.allDay).first {
+            allDay = true; scan.consume(match.range); details.append((match.range.location, .allDay))
+        }
+
+        var day: Date?
+        if let (range, value) = Self.date(scan, today: today, calendar: calendar) {
+            day = value; scan.consume(range); details.append((range.location, .day(RoutineDays.key(value, calendar))))
+        }
+
+        var minutes: Int?, duration: Int?, midnight = false
+        if !allDay, let match = scan.matches(Patterns.clockRange).first {
+            let h1 = Int(scan.group(match, 1)!) ?? 0, m1 = Int(scan.group(match, 2)!) ?? 0
+            let h2 = Int(scan.group(match, 3)!) ?? 0, m2 = Int(scan.group(match, 4)!) ?? 0
+            if h1 < 24 && m1 < 60 && h2 <= 24 && m2 < 60 && (h2 < 24 || m2 == 0) {
+                let startMin = h1 * 60 + m1, endMin = h2 * 60 + m2
+                let span = endMin > startMin ? endMin - startMin : (24 * 60 - startMin + endMin)
+                if (5...720).contains(span) {
+                    minutes = startMin; duration = span; scan.consume(match.range)
+                    details.append((match.range.location, .time(String(format: "%02d:%02d", h1, m1))))
+                    details.append((match.range.location + 1, .duration(span, assumed: false)))
+                }
+            }
+        }
+        if !allDay, minutes == nil, let (range, value, isMidnight) = Self.time(scan) {
+            minutes = value; midnight = isMidnight; scan.consume(range)
+            details.append((range.location, .time(String(format: "%02d:%02d", value / 60, value % 60))))
+        }
+        if !allDay, duration == nil, let (range, value) = Self.duration(scan) {
+            duration = value; scan.consume(range); details.append((range.location, .duration(value, assumed: false)))
+        }
+
+        let title = scan.remainder
+        var ordered = details.sorted { $0.0 < $1.0 }.map(\.1)
+        guard !title.isEmpty else {
+            return CaptureParse(intent: .none, details: ordered, problem: "Falta el título del bloque", title: "")
+        }
+        if midnight {
+            day = calendar.date(byAdding: .day, value: 1, to: day ?? today)!
+            ordered.removeAll { if case .day = $0 { return true }; return false }
+            ordered.insert(.day(RoutineDays.key(day!, calendar)), at: 1)
+        } else if let minutes, day == nil {
+            let nowMin = calendar.component(.hour, from: context.now) * 60 + calendar.component(.minute, from: context.now)
+            day = minutes < nowMin ? calendar.date(byAdding: .day, value: 1, to: today)! : today
+            ordered.insert(.day(RoutineDays.key(day!, calendar)), at: 1)
+        }
+        if !allDay && duration == nil { ordered.append(.duration(60, assumed: true)) }
+        let block = CaptureBlock(
+            title: title,
+            day: day.map { RoutineDays.key($0, calendar) },
+            time: allDay ? nil : minutes.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) },
+            durationMinutes: allDay ? 24 * 60 : (duration ?? 60),
+            allDay: allDay
+        )
+        return CaptureParse(intent: .createBlock(block), details: ordered, problem: nil, title: title)
+    }
 }
 
 /// Patterns run on folded text (lowercase, no accents).
@@ -204,6 +273,8 @@ enum Patterns {
     static let numericDate = NSRegularExpression(start + "(?:para |desde )?(?:el )?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?" + end + "(?!/)")
     static let namedDate = NSRegularExpression(start + "(?:para |desde )?(?:el )?(\\d{1,2}) de (\(monthPattern))(?: de (\\d{4}))?" + end)
 
+    static let clockRange = NSRegularExpression(start + "(?:de |a las )?(\\d{1,2}):(\\d{2})\\s*(?:-|–|a)\\s*(\\d{1,2}):(\\d{2})" + end)
+    static let allDay = NSRegularExpression(start + "todo el dia" + end)
     static let clock = NSRegularExpression(start + "(?:a las |a la |sobre las |sobre la )?(\\d{1,2}):(\\d{2})(?!\\d)(?:\\s*h" + end + ")?(?:\\s+de la (manana|tarde|noche))?" + end)
     static let hour = NSRegularExpression(start + "(?:a las|a la|sobre las|sobre la) (\\d{1,2})(?![\\d:/])(?:\\s*y\\s*(media|cuarto))?(?:\\s+de la (manana|tarde|noche)|\\s+en punto)?" + end)
     static let midnight = NSRegularExpression(start + "(?:a )?(?:la )?medianoche" + end)

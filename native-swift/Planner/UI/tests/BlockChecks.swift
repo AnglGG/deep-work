@@ -141,6 +141,41 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     view.showToast("«PR de marketing-hub» eliminado"){undone+=1}
     view.toast!.undo.performClick(nil)
     try checks.check("Deshacer runs once and hides the toast",undone==1 && view.toast==nil)
+
+    // Fast block creation KLM improvements: `c` quick-create, ⌥↑/⌥↓ inline draft resize, ⇧+drag overlap, all-day strip, guest autocomplete.
+    var quickCreates=0;view.onQuickCreate={quickCreates+=1}
+    window.makeFirstResponder(grid)
+    try checks.check("`c` on focused calendar triggers quick create",view.handleKey(key(8,chars:"c",window:window)) && quickCreates==1)
+    view.beginQuickDraft(start:at(20),end:at(21),title:"Rápido")
+    try checks.check("⌥↓ inside inline draft adds 15 min without leaving keyboard",
+        view.handleKey(key(125,flags:.option,window:window)) && grid.draft?.end==at(21.25))
+    try checks.check("⌥↑ inside inline draft subtracts 15 min",
+        view.handleKey(key(126,flags:.option,window:window)) && grid.draft?.end==at(21))
+    grid.endDraft()
+
+    // ⇧ + drag allows creating an overlapping block directly over an existing own block.
+    let overlapFrom=NSPoint(x:grid.geometry.columnX(0)+20,y:grid.geometry.y(hour:17.5))
+    let overlapTo=NSPoint(x:overlapFrom.x,y:grid.geometry.y(hour:19))
+    grid.mouseDown(with:NSEvent.mouseEvent(with:.leftMouseDown,location:grid.convert(overlapFrom,to:nil),modifierFlags:.shift,timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)!)
+    grid.mouseDragged(with:mouse(.leftMouseDragged,grid,overlapTo))
+    grid.mouseUp(with:mouse(.leftMouseUp,grid,overlapTo))
+    try checks.check("⇧+drag creates an overlapping draft without clipping at existing own blocks",grid.draft?.start==at(17.5) && grid.draft?.end==at(19))
+    grid.endDraft()
+
+    // All-day strip shows all-day events and opens their card on click.
+    var withAllDay=view.state
+    withAllDay.allDay=[PlannerItem(id:"allday1",kind:.block,title:"Viaje Madrid",start:at(0),end:at(24),editable:true)]
+    view.update(withAllDay)
+    view.layoutSubtreeIfNeeded()
+    try checks.check("All-day strip displays all-day blocks above the grid",view.allDayStrip.frame.height>0 && view.allDayStrip.pills.count==1)
+
+    // Guest autocomplete in PlannerBlockEditor from recent guests.
+    editor.recentGuests=[.init(email:"marta.ruiz@cutmax.es",name:"Marta Ruiz")]
+    editor.guestInput.text="mar"
+    editor.addGuest()
+    try checks.check("Guest input autocompletes recent guests by name prefix",
+        editor.draft.guests.contains{$0.email=="marta.ruiz@cutmax.es" && $0.name=="Marta Ruiz"})
+
     try checks.check("blocks views hidden",!window.isVisible && !editorWindow.isVisible && !NSApp.isActive)
 
     try blockRenders(root,checks)

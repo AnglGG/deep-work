@@ -1,4 +1,5 @@
 import AppKit
+import CalendarDomain
 import TasksDomain
 import RoutinesDomain
 import CaptureDomain
@@ -11,6 +12,7 @@ extension DesktopOrganizer {
         screen.search.handler = { [weak self] in self?.openCapture() }
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
         capture.onCreateRoutine = { [weak self] in self?.createRoutine($0) }
+        capture.onCreateBlock = { [weak self] in self?.createBlockFromCapture($0) }
         capture.onOpenResult = { [weak self] in self?.openResult($0) }
     }
 
@@ -97,6 +99,28 @@ extension DesktopOrganizer {
     func undoUnits(_ steps: [OrganizerUndoStep]) async {
         for case let .unit(id) in steps.reversed() { _ = await tasks.undo(unitID: id) }
         render()
+    }
+
+    /// ⌘K «Crear bloque»: creates a Google Calendar block directly without opening the editor modal.
+    func createBlockFromCapture(_ block: CaptureBlock) {
+        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
+        let targetDay = block.day.flatMap { RoutineDays.date($0, calendar) } ?? calendar.startOfDay(for: now())
+        let start: Date, end: Date
+        if block.allDay {
+            start = calendar.startOfDay(for: targetDay)
+            end = calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86400)
+        } else if let time = block.time, let mins = OrganizerDeadlines.minutes(time),
+                  let exact = calendar.date(bySettingHour: mins / 60, minute: mins % 60, second: 0, of: targetDay) {
+            start = exact
+            end = exact.addingTimeInterval(TimeInterval(max(5, block.durationMinutes) * 60))
+        } else {
+            let slot = nextFreeSlot(on: targetDay, durationMinutes: block.durationMinutes)
+            start = slot.start; end = slot.end
+        }
+        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: block.title,
+                                   start: CalendarDates.text(start), end: CalendarDates.text(end))
+        fields.allDay = block.allDay
+        createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.")
     }
 
     func createRoutine(_ draft: RoutineDraft) {

@@ -95,17 +95,37 @@ extension DesktopOrganizer {
         startBlock(event, focus: id)
     }
 
-    /// A task dropped on the hour now without a block: a block from this minute for its estimate + 25 %, started at once.
+    /// A task dropped on the hour now without a block: a block from this minute for its estimate + 25 %, started at once
+    /// without blocking the main thread on Google.
     func focusDrop(_ id: String, now start: Date) {
         guard let item = tasks.item(id: id) else { return }
         let from = dropStart(start)
         let minutes = proposedMinutes(item)
+        let end = from.addingTimeInterval(TimeInterval(minutes * 60))
+        var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: item.title,
+                                   start: CalendarDates.text(from), end: CalendarDates.text(end))
+        fields.url = OrganizerPlan.blockURL(taskID: id)
         do {
             var created: CalendarEvent?
-            try coalescingRenders {
-                created = try runtime.calendar.create(title: item.title, start: CalendarDates.text(from), end: CalendarDates.text(from.addingTimeInterval(TimeInterval(minutes * 60))),
-                                                      kind: "deep", url: OrganizerPlan.blockURL(taskID: id))
+            let token = UUID()
+            var shownID: String?
+            if let shown = try runtime.calendar.createInBackground(fields, kind: "deep", done: { [weak self] error in
+                guard let self else { return }
+                if let shownID {
+                    if error != nil { blockWrites[shownID] = nil } else { settleWrite(shownID, token: token, error: nil) }
+                }
                 render()
+                if let error { shell?.notify(error.localizedDescription) }
+            }) {
+                shownID = shown.eventID
+                blockWrites[shown.eventID] = (token, .pending)
+                created = shown
+                render()
+            } else {
+                try coalescingRenders {
+                    created = try runtime.calendar.create(title: item.title, start: fields.start, end: fields.end, kind: "deep", url: fields.url)
+                    render()
+                }
             }
             guard let event = created else { return }
             state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: minutes)]; noteBlockDay(event.eventID, start: from); saveState()

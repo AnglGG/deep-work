@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import CalendarDomain
 import TasksDomain
@@ -148,12 +149,18 @@ extension DesktopOrganizer {
     }
 
     /// A task dropped on a free slot: its block lasts what Ángel answers (the estimate + 25 % proposed).
+    /// Holding ⌥ while dropping skips the prompt and creates immediately with the proposed duration.
     func dropTask(_ id: String, at start: Date) {
         guard let item = tasks.item(id: id) else { return }
         // On the hour now: the block starts at once, no question.
         if currentSlot(start) { focusDrop(id, now: start); return }
+        let proposed = proposedMinutes(item)
+        if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+            createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(proposed * 60)), taskID: id)
+            return
+        }
         let estimate = screen.column.context.today?.estimates[id] ?? item.estimateMinutes
-        let ask = PlannerDurationAsk(title: "Duración", task: item.title, minutes: proposedMinutes(item),
+        let ask = PlannerDurationAsk(title: "Duración", task: item.title, minutes: proposed,
             note: estimate.map { "Tu estimación (\(OrganizerText.duration($0))) + 25 %." } ?? "Sin estimación: 1 h + 25 %.")
         screen.planner.askDuration(ask, at: start) { [weak self] minutes in
             guard let self, let minutes else { return }

@@ -42,6 +42,8 @@ public final class PlannerBlockEditor: NSView {
     public var onCancel: () -> Void = {}
     /// Tasks offered by «Cambiar» (today's open tasks), already worded.
     public var taskChoices: [PlannerBlockDetail.Task] = []
+    /// Recent guests from cached Google Calendar events, used to autocomplete partial names/emails in `guestInput`.
+    public var recentGuests: [PlannerBlockDraft.Guest] = []
     public var sheetX: CGFloat = 228 { didSet { needsLayout = true } }
     let calendar: Calendar
     static let sheetWidth: CGFloat = 610, labelX: CGFloat = 22, fieldX: CGFloat = 138
@@ -184,11 +186,24 @@ public final class PlannerBlockEditor: NSView {
         relayout()
     }
     func addGuest() {
-        let text = guestInput.text.trimmingCharacters(in: .whitespaces)
-        guard text.contains("@"), text.contains("."), !draft.guests.contains(where: { $0.email.lowercased() == text.lowercased() }) else {
-            guestInput.invalid = !text.isEmpty; return
+        let raw = guestInput.text.trimmingCharacters(in: .whitespaces)
+        guard !raw.isEmpty else { return }
+        var email = raw, name = ""
+        if !raw.contains("@") {
+            let needle = raw.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES"))
+            if let match = recentGuests.first(where: { guest in
+                let hayEmail = guest.email.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES"))
+                let hayName = guest.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES"))
+                return (hayName.hasPrefix(needle) || hayEmail.hasPrefix(needle))
+                    && !draft.guests.contains(where: { $0.email.lowercased() == guest.email.lowercased() })
+            }) {
+                email = match.email; name = match.name
+            }
         }
-        draft.guests.append(.init(email: text, note: "se le enviará la invitación al guardar")); guestInput.text = ""; relayout()
+        guard email.contains("@"), email.contains("."), !draft.guests.contains(where: { $0.email.lowercased() == email.lowercased() }) else {
+            guestInput.invalid = true; return
+        }
+        draft.guests.append(.init(email: email, name: name, note: "se le enviará la invitación al guardar")); guestInput.text = ""; relayout()
     }
     func chooseCalendar() {
         let menu = NSMenu()
