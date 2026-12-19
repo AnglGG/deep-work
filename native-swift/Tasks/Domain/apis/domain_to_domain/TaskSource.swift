@@ -78,6 +78,7 @@ extension TaskSourceError {
         case let .retryable(status, _): "el servicio no responde (\(status))"
         case .rejected(401, _): "el token no es válido: pégalo de nuevo en Ajustes"
         case .rejected(403, _), .rejected(404, _): "la conexión no tiene acceso a la base"
+        case let .rejected(0, message): message
         case let .rejected(status, _): "rechazado (\(status))"
         case .uncertain: "respuesta incierta"
         }

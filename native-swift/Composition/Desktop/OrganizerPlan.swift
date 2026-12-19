@@ -370,6 +370,7 @@ enum OrganizerText {
     static func source(origin: TaskOrigin) -> String {
         switch origin {
         case .todoist: "Todoist"
+        case .reminders: "Recordatorios"
         case let .notion(workspace, _):
             ["personal", ""].contains(workspace.lowercased()) ? "Notion"
                 : "Notion " + workspace.prefix(1).uppercased() + workspace.dropFirst()

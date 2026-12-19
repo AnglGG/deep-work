@@ -575,7 +575,7 @@ struct OrganizerState: Codable, Equatable {
         if let own = reading.events.first(where: { OrganizerPlan.taskID(url: $0.url) == id && inProgress($0) }) {
             startBlock(own, focus: id); return
         }
-        if !reading.stale, calendarQuery.status == "ready", openSession == nil { focusDrop(id, now: now()); return }
+        if canPlan, openSession == nil { focusDrop(id, now: now()); return }
         let block = reading.events.first { OrganizerPlan.taskID(url: $0.url) == id && CalendarDates.parse($0.end).map { $0 > now() } == true }
         let kind = block.map { runtime.calendar.workKind($0) == "shallow" ? "shallow" : "deep" } ?? "deep"
         let duration = minutes ?? item.estimateMinutes ?? block.flatMap(blockMinutes) ?? 45

@@ -9,7 +9,7 @@ import TasksUI
     private var tail: Task<Void, Never>?
     private(set) var items: [TaskItem] = []
     private var byID: [String: Int] = [:]
-    private enum SourceKey: Hashable { case todoist(String), notion(String) }
+    private enum SourceKey: Hashable { case todoist(String), notion(String), reminders(String) }
     private var bySource: [SourceKey: [Int]]?
 
     // Build only for day lists. Duplicates retain their order for workspace and completion matching.
@@ -19,11 +19,13 @@ import TasksUI
                 let item = items[index]
                 switch item.origin {
                 case .todoist: return SourceKey.todoist(item.originID)
+                case .reminders: return SourceKey.reminders(item.originID)
                 case .notion: return SourceKey.notion(GestorDay.plain(item.originID))
                 }
             }
         }
-        let key: SourceKey = ref.origin == "todoist" ? .todoist(ref.originID) : .notion(GestorDay.plain(ref.originID))
+        let key: SourceKey = ref.origin == "todoist" ? .todoist(ref.originID)
+            : ref.origin == "reminders" ? .reminders(ref.originID) : .notion(GestorDay.plain(ref.originID))
         return (bySource?[key] ?? []).map { items[$0] }
     }
     private(set) var units: [TaskWriteUnit] = []

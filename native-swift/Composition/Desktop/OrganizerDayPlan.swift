@@ -84,7 +84,7 @@ extension DesktopOrganizer {
     /// adjusts it afterwards; «Deshacer» removes it. Read-only (stale) calendars refuse.
     func dropTask(_ id: String, at start: Date) {
         guard let item = tasks.item(id: id) else { return }
-        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
+        guard canPlan else { calendarSetup(); return }
         // On the hour now: the block starts at once, no question.
         if currentSlot(start) { focusDrop(id, now: start); return }
         createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(OrganizerDrop.blockMinutes * 60)), taskID: id)
@@ -93,7 +93,6 @@ extension DesktopOrganizer {
     /// A task dropped on an own block: it joins the block's checklist (sin diálogo); «Deshacer» takes it out again.
     func dropTask(_ id: String, inBlock blockID: String) {
         guard let item = tasks.item(id: id), let event = event(blockID) else { return }
-        guard !reading.stale else { calendarSetup(); return }
         // The block in progress: the task joins it and starts now, no question.
         if inProgress(event) { focusDrop(id, inBlock: event); return }
         if alreadyAssigned(id, to: event) {
@@ -174,7 +173,7 @@ extension DesktopOrganizer {
             let task = tasks.item(id: entry.taskID)
             var row = PlannerBlockTask(id: entry.taskID, title: task?.title ?? "Tarea",
                                        outcome: entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:)))
-            if let task { row.completionTitle = "Completar en " + (task.origin == .todoist ? "Todoist" : "Notion") }
+            if let task { row.completionTitle = "Completar en " + OrganizerText.source(origin: task.origin) }
             return row
         }
     }

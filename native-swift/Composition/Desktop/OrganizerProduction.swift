@@ -67,6 +67,10 @@ import CaptureUI
             // Only a file that was read says which workspaces left; a missing or invalid one keeps the cache.
             sources.append(RetiredNotionSource(active: settings.notion.map(\.workspace)))
         }
+        // Apple Reminders: the «Deep Work» list (Siri, the Watch, the iPhone's share sheet). Without access its line says why.
+        let reminders = RemindersSource()
+        sources.append(reminders)
+        origins.append(OrganizerOrigin(name: "Recordatorios", cursorKey: reminders.cursorKey))
         var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
         configured.catalog = settings.catalog; configured.projectsFile = file
         // Logos are read here, off the main thread; the column draws them from the cache.
@@ -74,8 +78,14 @@ import CaptureUI
         return configured
     }
 
-    /// At launch: ⌥Space.
+    /// At launch: ⌥Space, and the one question for Reminders (the system's dialog) the first time.
     func start(_ organizer: DesktopOrganizer, showWindow: @escaping () -> Void) {
+        if RemindersSource.undetermined {
+            RemindersSource().requestAccess { [weak organizer] granted in
+                guard granted else { return }
+                Task { @MainActor in await organizer?.refresh() }
+            }
+        }
         organizer.showWindow = showWindow
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in

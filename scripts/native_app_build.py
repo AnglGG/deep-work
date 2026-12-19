@@ -46,7 +46,9 @@ def package(project, app, identity, log=None, modules=None):
         'CFBundlePackageType': 'APPL', 'CFBundleVersion': '1', 'CFBundleShortVersionString': '0.1.0',
         'LSMinimumSystemVersion': '14.0', 'NSHighResolutionCapable': True,
         'NSSupportsAutomaticTermination': False, ICON_SOURCE_KEY: icon_source_hash(project),
-        'NSCalendarsFullAccessUsageDescription': 'Deep Work guarda las sesiones en el calendario que elijas y elimina su evento cuando borras una sesión.'}))
+        'NSCalendarsFullAccessUsageDescription': 'Deep Work guarda las sesiones en el calendario que elijas y elimina su evento cuando borras una sesión.',
+        'NSRemindersFullAccessUsageDescription': 'Deep Work muestra las tareas de tu lista «Deep Work» de Recordatorios y las marca como hechas cuando las completas.',
+        'NSRemindersUsageDescription': 'Deep Work muestra las tareas de tu lista «Deep Work» de Recordatorios y las marca como hechas cuando las completas.'}))
     subprocess.run(['codesign', '--force', '--sign', identity, str(app)], check=True, stdout=log, stderr=log)
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True, stdout=log, stderr=log)
     return app

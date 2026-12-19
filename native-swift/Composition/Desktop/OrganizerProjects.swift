@@ -49,6 +49,7 @@ struct ProjectCatalog: Equatable {
     static func key(_ item: TaskItem) -> String {
         switch item.origin {
         case .todoist: "todoist/" + todoistProject(item.project)
+        case .reminders: "reminders"
         case let .notion(workspace, database): "notion/\(workspace)/\(database)"
         }
     }

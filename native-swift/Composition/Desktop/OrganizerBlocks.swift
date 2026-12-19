@@ -175,7 +175,7 @@ extension DesktopOrganizer {
     /// Opens an inline block draft on the next real free slot of the visible day (⌘N anywhere or `c` on the calendar).
     func quickCreateBlock() {
         guard screen.blockEditor == nil else { return }
-        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
+        guard canPlan else { calendarSetup(); return }
         let slot = nextFreeSlot(on: anchor, durationMinutes: 60)
         screen.planner.beginQuickDraft(start: slot.start, end: slot.end)
     }
@@ -224,6 +224,16 @@ extension DesktopOrganizer {
         return max(morning, Date(timeIntervalSince1970: ceil(current.timeIntervalSince1970 / 900) * 900))
     }
 
+    /// New blocks can be planned with Google ready, or while it asks to sign in again (its last copy on screen): the
+    /// block shows at once and waits on disk until Google takes it. Only a calendar never set up refuses.
+    var canPlan: Bool { calendarQuery.status == "ready" || reading.stale }
+
+    /// A block written while Google asks to sign in: the planner reads the last copy kept, so the block joins it.
+    func keepShown(_ event: CalendarEvent) {
+        guard reading.stale, !googleCache.contains(where: { $0.eventID == event.eventID }) else { return }
+        googleCache.append(event)
+    }
+
     func calendarSetup() {
         if calendarQuery.status == "signin" { screen.reconnectOpen = true }
         else { screen.onSettings() }
@@ -231,7 +241,7 @@ extension DesktopOrganizer {
 
     func planTask(_ id: String) {
         guard let task = tasks.item(id: id), !task.completed, screen.blockEditor == nil else { return }
-        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
+        guard canPlan else { calendarSetup(); return }
         let targetDay = task.due.flatMap { RoutineDays.date($0.date, calendar) } ?? anchor
         let slot = nextFreeSlot(on: targetDay, durationMinutes: OrganizerDrop.blockMinutes)
         var draft = newDraft(start: slot.start, end: slot.end, title: task.title)
@@ -349,7 +359,7 @@ extension DesktopOrganizer {
                 }
             }
             if let shown = try runtime.calendar.createInBackground(fields, kind: kind, done: answered) {
-                shownID = shown.eventID
+                shownID = shown.eventID; keepShown(shown)
                 blockWrites[shown.eventID] = (token, .pending)
                 render()
                 offerUndo("Guardando en Google Calendar…", action: undo)

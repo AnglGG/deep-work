@@ -1,14 +1,17 @@
 import Foundation
 
-/// Where a task lives. Notion origins name the workspace (one integration token each) and the database.
+/// Where a task lives. Notion origins name the workspace (one integration token each) and the database; Reminders is
+/// the «Deep Work» list of Apple Reminders.
 public enum TaskOrigin: Codable, Hashable {
     case todoist
     case notion(workspace: String, database: String)
+    case reminders
 
     var key: String {
         switch self {
         case .todoist: "todoist"
         case let .notion(workspace, database): "notion/\(workspace)/\(database)"
+        case .reminders: "reminders"
         }
     }
 }

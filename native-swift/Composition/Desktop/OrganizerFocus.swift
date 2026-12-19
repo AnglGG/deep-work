@@ -92,7 +92,7 @@ extension DesktopOrganizer {
     /// A task dropped on the hour now without a block: a one-hour block from this minute, started at once without
     /// blocking the main thread on Google.
     func focusDrop(_ id: String, now start: Date) {
-        guard let item = tasks.item(id: id), !reading.stale else { return }
+        guard let item = tasks.item(id: id), canPlan else { return }
         let from = dropStart(start)
         let end = from.addingTimeInterval(TimeInterval(OrganizerDrop.blockMinutes * 60))
         var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: item.title,
@@ -110,7 +110,7 @@ extension DesktopOrganizer {
                 render()
                 if let error { shell?.notify(error.localizedDescription) }
             }) {
-                shownID = shown.eventID
+                shownID = shown.eventID; keepShown(shown)
                 blockWrites[shown.eventID] = (token, .pending)
                 created = shown
                 render()
@@ -279,6 +279,7 @@ extension DesktopOrganizer {
     static func ref(_ item: TaskItem) -> GestorDay.TaskRef {
         switch item.origin {
         case .todoist: GestorDay.TaskRef(origin: "todoist", workspace: nil, originID: item.originID)
+        case .reminders: GestorDay.TaskRef(origin: "reminders", workspace: nil, originID: item.originID)
         case let .notion(workspace, _): GestorDay.TaskRef(origin: "notion", workspace: workspace.isEmpty ? nil : workspace, originID: item.originID)
         }
     }

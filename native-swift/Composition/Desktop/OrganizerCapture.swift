@@ -19,6 +19,7 @@ extension DesktopOrganizer {
     static func destinationID(_ origin: TaskOrigin) -> String {
         switch origin {
         case .todoist: "todoist"
+        case .reminders: "reminders"
         case let .notion(workspace, database): "notion/" + workspace + "/" + database
         }
     }
@@ -102,7 +103,7 @@ extension DesktopOrganizer {
 
     /// ⌘K «Crear bloque»: creates a Google Calendar block directly without opening the editor modal.
     func createBlockFromCapture(_ block: CaptureBlock) {
-        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
+        guard canPlan else { calendarSetup(); return }
         let targetDay = block.day.flatMap { RoutineDays.date($0, calendar) } ?? calendar.startOfDay(for: now())
         let start: Date, end: Date
         if block.allDay {

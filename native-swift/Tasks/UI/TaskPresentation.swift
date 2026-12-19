@@ -249,6 +249,7 @@ enum TaskText {
     static func origin(_ origin: TaskOrigin) -> String {
         switch origin {
         case .todoist: "Todoist"
+        case .reminders: "Recordatorios"
         case let .notion(workspace, _): isPersonal(workspace) ? "Notion" : "Notion " + workspace.prefix(1).uppercased() + workspace.dropFirst()
         }
     }

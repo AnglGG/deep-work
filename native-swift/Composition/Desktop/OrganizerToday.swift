@@ -67,7 +67,9 @@ struct GestorDay: Equatable {
         guard let object = value as? [String: Any] else { throw Invalid("\(place) debe ser un objeto") }
         try only(object, ["origin", "workspace", "originID"], place)
         let origin = object["origin"] as? String
-        guard origin == "todoist" || origin == "notion", let origin else { throw Invalid("\(place).origin debe ser todoist o notion") }
+        guard origin == "todoist" || origin == "notion" || origin == "reminders", let origin else {
+            throw Invalid("\(place).origin debe ser todoist, notion o reminders")
+        }
         let workspace = try object["workspace"].flatMap { $0 is NSNull ? nil : $0 }.map { try text($0, place + ".workspace", 100) }
         guard origin == "notion" || workspace == nil else { throw Invalid("\(place).workspace va solo con notion") }
         return TaskRef(origin: origin, workspace: workspace, originID: try text(object["originID"], place + ".originID", 200))
@@ -190,6 +192,7 @@ extension DesktopOrganizer {
         let matches = tasks.candidates(for: ref).filter { item in
             switch item.origin {
             case .todoist: return ref.origin == "todoist" && item.originID == ref.originID
+            case .reminders: return ref.origin == "reminders" && item.originID == ref.originID
             case let .notion(workspace, _):
                 return ref.origin == "notion" && (ref.workspace.map { $0.lowercased() == workspace.lowercased() } ?? true)
                     && GestorDay.plain(item.originID) == GestorDay.plain(ref.originID)
@@ -214,7 +217,8 @@ extension DesktopOrganizer {
                 if let minutes = item.estimateMinutes { today.estimates[task.id] = minutes }
             } else if !carried {
                 let id = "gestor:" + item.task.key
-                let origin: TaskOrigin = item.task.origin == "todoist" ? .todoist : .notion(workspace: item.task.workspace ?? "", database: "")
+                let origin: TaskOrigin = item.task.origin == "todoist" ? .todoist : item.task.origin == "reminders" ? .reminders
+                    : .notion(workspace: item.task.workspace ?? "", database: "")
                 today.order.append(id)
                 today.missing.append(TaskItem(id: id, origin: origin, originID: item.task.originID, title: item.title,
                                               estimateMinutes: item.estimateMinutes, version: ""))
