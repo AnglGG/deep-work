@@ -10,6 +10,10 @@ extension CalendarController {
         agenda = query(CalendarRange(start: today.start, end: Calendar.current.date(byAdding: .day, value: 2, to: today.start)!))
     }
     public func refreshSchedule() { schedule = query(range) }
+    /// Triggers an immediate incremental delta sync and outbox drain on the underlying service.
+    public func syncNow(force: Bool = false) { service.syncNow(force: force) }
+    /// Informs the service whether the app is in foreground for adaptive refresh intervals.
+    public func setForeground(_ foreground: Bool) { service.setForeground(foreground) }
     /// Visible calendars' events of any range (the organizer's planner and review), without moving `range`.
     public func events(in range: CalendarRange) -> CalendarQuery { query(range) }
     func query(_ range: CalendarRange) -> CalendarQuery {

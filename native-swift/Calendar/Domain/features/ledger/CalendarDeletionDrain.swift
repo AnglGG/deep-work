@@ -20,12 +20,50 @@ extension CalendarController {
                         try validateLedger(current, item: item, desired: desired)
                         if var plan = plannedEvent(item) {
                             plan.eventID = current.eventID; plan.externalID = current.externalID
-                            _ = try service.save(plan, replacing: current)
+                            if service.savesInBackground {
+                                inFlight.insert(item.key)
+                                service.saveInBackground(plan, replacing: current) { [weak self] result in
+                                    guard let self else { return }
+                                    inFlight.remove(item.key)
+                                    switch result {
+                                    case .success:
+                                        try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])
+                                    case .failure(let error):
+                                        if case CalendarFailure.conflict = error {
+                                            try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(error.localizedDescription)])
+                                        }
+                                        syncError = error.localizedDescription; onFailure(error)
+                                    }
+                                    onChange(.synchronized)
+                                    if let requestSynchronization { requestSynchronization() } else { _ = try? synchronize() }
+                                }
+                                blocked = true; continue
+                            } else {
+                                _ = try service.save(plan, replacing: current)
+                            }
                         } else {
                             guard !current.recurrent else {
                                 throw CalendarFailure.conflict("No se eliminará el evento recurrente. Mantén lo del Calendario para continuar sincronizando las sesiones.")
                             }
-                            try service.delete(current)
+                            if service.savesInBackground, try service.deleteInBackground(current, completion: { [weak self] error in
+                                guard let self else { return }
+                                inFlight.remove(item.key)
+                                if let error {
+                                    if case CalendarFailure.conflict = error {
+                                        try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarConflict": .string(error.localizedDescription)])
+                                    }
+                                    syncError = error.localizedDescription; onFailure(error)
+                                } else {
+                                    try? patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])
+                                }
+                                onChange(.synchronized)
+                                if let requestSynchronization { requestSynchronization() } else { _ = try? synchronize() }
+                            }) {
+                                inFlight.insert(item.key)
+                                blocked = true; continue
+                            } else {
+                                try service.delete(current)
+                            }
                         }
                     }
                     try patchDeletion(recordID: record.id, operationID: operationID, index: item.index, values: ["calendarDeleted": .bool(true)])

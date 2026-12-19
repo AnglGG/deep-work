@@ -42,6 +42,16 @@ public protocol CalendarService: AnyObject {
     func createInBackground(_ fields: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent?
     /// A delete that reads at once (Google); `completion` on the main queue, after this call returns. False: use `delete`.
     func deleteInBackground(_ expected: CalendarEvent, completion: @escaping (Error?) -> Void) throws -> Bool
+    /// Series update off the main thread (`.following` or `.all`). False: use synchronous `saveSeries`.
+    func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
+                                completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool
+    /// Series delete off the main thread (`.following` or `.all`). False: use synchronous `deleteSeries`.
+    func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
+                                  completion: @escaping (Error?) -> Void) throws -> Bool
+    /// Requests an immediate incremental delta sync and outbox drain.
+    func syncNow(force: Bool)
+    /// Tells the service whether the app is in foreground (for adaptive polling cadence).
+    func setForeground(_ foreground: Bool)
 }
 /// «Solo este / Este y los siguientes / Todos».
 public enum CalendarScope: String, Sendable, CaseIterable { case this, following, all }
@@ -61,6 +71,12 @@ extension CalendarService {
     }
     public func createInBackground(_ fields: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent? { nil }
     public func deleteInBackground(_ expected: CalendarEvent, completion: @escaping (Error?) -> Void) throws -> Bool { false }
+    public func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
+                                       completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool { false }
+    public func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
+                                         completion: @escaping (Error?) -> Void) throws -> Bool { false }
+    public func syncNow(force: Bool) {}
+    public func setForeground(_ foreground: Bool) {}
 }
 // B3 connects this to Sessions' transactional history commands. No Calendar time owner.
 public protocol CalendarSegmentEditing: AnyObject {

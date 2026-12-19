@@ -65,4 +65,28 @@ extension EventKitCalendarService {
         guard current.recurrent else { return try store.delete(current) }
         try store.deleteSeries(current, scope: scope)
     }
+    public func saveSeriesInBackground(_ fields: CalendarEvent, occurrence: CalendarEvent, scope: CalendarScope,
+                                       completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> Bool {
+        let store = try backend()
+        guard store.savesInBackground else { return false }
+        let current = try revalidated(occurrence, store: store)
+        guard current.recurrent else {
+            store.saveInBackground(fields, replacing: current, completion: completion)
+            return true
+        }
+        return try store.saveSeriesInBackground(fields, occurrence: current, scope: scope, completion: completion)
+    }
+    public func deleteSeriesInBackground(_ occurrence: CalendarEvent, scope: CalendarScope,
+                                         completion: @escaping (Error?) -> Void) throws -> Bool {
+        let store = try backend()
+        guard store.savesInBackground else { return false }
+        let current = try revalidated(occurrence, store: store)
+        guard current.recurrent else {
+            try store.deleteInBackground(current, completion: completion)
+            return true
+        }
+        return try store.deleteSeriesInBackground(current, scope: scope, completion: completion)
+    }
+    public func syncNow(force: Bool) { (try? backend())?.syncNow(force: force) }
+    public func setForeground(_ foreground: Bool) { (try? backend())?.setForeground(foreground) }
 }
