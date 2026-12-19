@@ -26,11 +26,9 @@ import TasksDomain
     try app.route(.sound)
     try check("«Sonido» again pauses", !app.sound.snapshot.playback.playing)
 
-    // Drop a task on the calendar → asks its duration (estimate + 25 %) → a Google block linked to the task, with undo.
+    // Drop a task on the calendar → a Google block linked to the task for the estimate + 25 % at once, with undo.
     planner.onDropTask(practice, fixture.at(15))
-    try check("Dropping a task asks its duration first, proposing the estimate plus 25 %",
-        planner.durationPrompt?.minutes == 150 && !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice })
-    planner.confirmDuration()
+    try check("Dropping a task asks nothing (diseño B: direct manipulation)", planner.durationPrompt == nil)
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
     try check("Accepting creates a Google block linked to it for the estimate plus 25 %", created.map {
         $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(17).addingTimeInterval(1800)

@@ -283,7 +283,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         // Apple-style outline: 1 px in a deeper shade of the card's own fill.
         if !compact || active {
             let line = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Self.radius - 0.5); line.lineWidth = 1
-            let strong = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            let strong = Theme.systemIncreasesContrast
             let ink = active ? style.active : Theme.cardBorder(style.card)
             (active || strong ? ink : ink.withAlphaComponent(ink.alphaComponent * 0.55)).setStroke()
             line.stroke()

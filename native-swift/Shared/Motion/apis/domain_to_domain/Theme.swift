@@ -7,12 +7,43 @@ public enum Theme {
     public static func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
         NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF)/255, green: CGFloat(hex >> 8 & 0xFF)/255, blue: CGFloat(hex & 0xFF)/255, alpha: alpha)
     }
-    /// One token: `light` under aqua, `dark` under darkAqua.
-    public static func color(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1, darkAlpha: CGFloat? = nil) -> NSColor {
+    /// One token: `light` under aqua, `dark` under darkAqua; `high`/`highDark` replace them when the Mac asks for more
+    /// contrast (Accesibilidad › Pantalla › Aumentar contraste, or a high-contrast appearance).
+    public static func color(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1, darkAlpha: CGFloat? = nil,
+                             high: UInt32? = nil, highDark: UInt32? = nil, highAlpha: CGFloat? = nil, highDarkAlpha: CGFloat? = nil) -> NSColor {
         let lightColor = rgb(light, alpha), darkColor = rgb(dark, darkAlpha ?? alpha)
-        return NSColor(name: nil) { appearance in isDark(appearance) ? darkColor : lightColor }
+        let highLight = high == nil && highAlpha == nil ? lightColor : rgb(high ?? light, highAlpha ?? alpha)
+        let highDarkColor = highDark == nil && highDarkAlpha == nil ? darkColor : rgb(highDark ?? dark, highDarkAlpha ?? darkAlpha ?? alpha)
+        return NSColor(name: nil) { appearance in
+            let more = isHighContrast(appearance)
+            return isDark(appearance) ? (more ? highDarkColor : darkColor) : (more ? highLight : lightColor)
+        }
     }
     public static func isDark(_ appearance: NSAppearance) -> Bool { appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+    /// More contrast: a high-contrast appearance (the system's, or one a test sets) or the Mac's «Aumentar contraste»,
+    /// which a window with a fixed theme (aqua/darkAqua set by the app) would otherwise hide.
+    public static func isHighContrast(_ appearance: NSAppearance) -> Bool {
+        let match = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua])
+        return match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua || systemIncreasesContrast
+    }
+    /// The Mac's «Aumentar contraste», read once and refreshed by `refreshContrast()` (the shell calls it on
+    /// `NSWorkspace.accessibilityDisplayOptionsDidChangeNotification`); harnesses set it directly.
+    public static var systemIncreasesContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    public static func refreshContrast() { systemIncreasesContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
+    private static var contrastWatcher: NSObjectProtocol?
+    /// Follows «Aumentar contraste» while the app runs: refreshes the flag and redraws every window (dynamic colours
+    /// resolve again in `draw`; layer colours are re-applied by each view's `updateLayer`/`viewDidChangeEffectiveAppearance`).
+    @MainActor public static func watchContrast() {
+        guard contrastWatcher == nil else { return }
+        contrastWatcher = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                refreshContrast()
+                func redraw(_ view: NSView) { view.needsDisplay = true; view.needsLayout = true; view.subviews.forEach(redraw) }
+                for window in NSApp.windows { if let content = window.contentView { redraw(content) } }
+            }
+        }
+    }
     /// The drawing appearance right now (inside `draw`, the view's).
     public static var drawingDark: Bool { isDark(NSAppearance.currentDrawing()) }
     /// Resolves a dynamic colour for a layer or a CGColor under `appearance`.
@@ -40,16 +71,17 @@ public enum Theme {
     public static let card = color(0xF5F4F1, 0x242426)
     public static let canvas = color(0xE7E6E2, 0x0E0E0F)
     // Lines
-    public static let line = color(0xE6E6E2, 0x333331)
-    public static let lineStrong = color(0xDADAD6, 0x3D3D3A)
-    public static let hair = color(0xEFEFEC, 0x2A2A28)
-    public static let grid = color(0xF1F1EE, 0x29292C)
-    public static let windowBorder = color(0xDADAD6, 0x3A3A38)
+    public static let line = color(0xE6E6E2, 0x333331, high: 0x8C8C88, highDark: 0x8E8E89)
+    public static let lineStrong = color(0xDADAD6, 0x3D3D3A, high: 0x62625E, highDark: 0xA3A39E)
+    public static let hair = color(0xEFEFEC, 0x2A2A28, high: 0xC9C9C4, highDark: 0x4A4A47)
+    public static let grid = color(0xF1F1EE, 0x29292C, high: 0xC9C9C4, highDark: 0x4A4A47)
+    public static let windowBorder = color(0xDADAD6, 0x3A3A38, high: 0x8C8C88, highDark: 0x8E8E89)
     // Text
     public static let text = color(0x18181A, 0xEDEDEA)
-    public static let text2 = color(0x62625E, 0xA3A39E)
+    public static let text2 = color(0x62625E, 0xA3A39E, high: 0x3D3D3A, highDark: 0xCFCFCB)
     public static let text3 = color(0x3D3D3A, 0xCFCFCB)
-    public static let muted = color(0x8C8C88, 0x7A7A75)
+    /// Quiet text and icons: ≥ 4.5:1 on surface and card in both themes (WCAG 2.1 AA).
+    public static let muted = color(0x6B6B67, 0x8E8E89, high: 0x4E4E4A, highDark: 0xB5B5B0)
     public static let primary = color(0x18181A, 0xEDEDEA)
     public static let onPrimary = color(0xFFFFFF, 0x18181A)
     // Meaning
@@ -60,13 +92,14 @@ public enum Theme {
     public static let shallow = color(0xAD8638, 0xC9A35A)
     public static let shallowFill = color(0xFCEBCF, 0x3D3020)
     public static let routineFill = color(0xEDEDEA, 0x2E2E2C)
-    public static let event = color(0x8C8C88, 0x74746F)
+    public static let event = color(0x8C8C88, 0x74746F, high: 0x4E4E4A, highDark: 0xB5B5B0)
     public static let now = color(0xE5484D, 0xFF6369)
     public static let warnBackground = color(0xFFF6E6, 0x2E2618)
     public static let warnLine = color(0xF4E1BF, 0x594524)
     public static let warnText = color(0x9A5F0E, 0xE5AC62)
-    public static let ok = color(0x2E9E6B, 0x3DBE84)
-    public static let error = color(0xA8231A, 0xFF6369)
+    public static let ok = color(0x237A52, 0x3DBE84)
+    /// Error and distraction text: ≥ 4.5:1 on surface and on deepFill in both themes.
+    public static let error = color(0xA8231A, 0xFF7B80)
     /// Highlighted menu row.
     public static let menuHighlight = color(0x2F4FD8, 0x3D5AE0)
     // Translucent
@@ -78,7 +111,7 @@ public enum Theme {
     public static let popShadow = color(0x000000, 0x000000, alpha: 0.14, darkAlpha: 0.55)
     public static let popRing = color(0x000000, 0xFFFFFF, alpha: 0.06, darkAlpha: 0.08)
     /// The 1 px edge of an organizer card over the canvas.
-    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0.08, darkAlpha: 0.12)
+    public static let cardRing = color(0x000000, 0xFFFFFF, alpha: 0.08, darkAlpha: 0.12, highAlpha: 0.45, highDarkAlpha: 0.5)
 
     /// The 11 Google Calendar event colours (same in both themes; in dark they are only borders and dots).
     public static let googleColors: [(id: String, name: String, color: NSColor)] = [

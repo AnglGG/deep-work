@@ -41,6 +41,12 @@ public final class TaskColumnView: NSView {
     public var onLoadNotes: ((String) -> Void)?
     /// Where «+ Añadir tarea» creates («Todoist»); nil hides it (nothing connected to create in).
     public var createIn: String? { didSet { if createIn != oldValue { render() } } }
+    /// Bandeja única (diseño B): no tab tray; one list «Hoy … · Sin fecha · Más adelante ▸». The tab stays «Ahora» for the
+    /// load, the risk notice and the day «+ Añadir tarea» gives.
+    public var unified = false { didSet { if unified != oldValue { if unified { tab = .now }; render() } } }
+    /// «Más adelante» unfolded.
+    public private(set) var laterOpen = false
+    let laterToggle: TaskButton
 
     let style = TaskStyle()
     private(set) var tabButtons: [TaskTab: TaskButton] = [:]
@@ -72,7 +78,10 @@ public final class TaskColumnView: NSView {
         showAll = TaskButton(.link, title: "Ver todos", label: "Ver las tareas de todos los proyectos", style: style) {}
         addRow = TaskAddRow(style: style)
         emptyAction = TaskButton(.text(prominent: true), title: "", label: "", style: style) {}
+        laterToggle = TaskButton(.link, title: "", label: "Mostrar u ocultar las tareas de más adelante", style: style) {}
         super.init(frame: frame)
+        laterToggle.handler = { [weak self] in self?.toggleLater() }
+        document.addSubview(laterToggle)
         addRow.onCreate = { [weak self] title in self?.create(title) }
         addRow.preview = { [weak self] text in self?.createPreview(text) }
         addRow.onResize = { [weak self] in self?.layoutRows() }
@@ -155,6 +164,9 @@ public final class TaskColumnView: NSView {
         if resultID != nil { resultID = nil; render() }
         onFocusTask(nil)
     }
+    /// Folds or unfolds «Más adelante» (Bandeja única).
+    public func toggleLater() { laterOpen.toggle(); render() }
+
     public func select(_ tab: TaskTab) {
         guard tab != self.tab else { return }
         resultID = nil; onFocusTask(nil)
@@ -200,12 +212,17 @@ public final class TaskColumnView: NSView {
     func render() {
         let projects = projects
         let first: (TaskItem) -> Bool = { projects.isFirst($0.id) }
-        let full = TaskListing(tab: tab, items: items, today: today, calendar: calendar, context: context, first: first)
+        let laterOpen = laterOpen, unified = unified, today = today, calendar = calendar, context = context
+        func makeListing(_ items: [TaskItem]) -> TaskListing {
+            unified ? TaskListing.unified(items: items, today: today, calendar: calendar, context: context, laterOpen: laterOpen, first: first)
+                : TaskListing(tab: tab, items: items, today: today, calendar: calendar, context: context, first: first)
+        }
+        let full = makeListing(items)
         let fullItems = full.sections.flatMap(\.items)
         tabTotal = fullItems.count
         projectCounts = Dictionary(grouping: fullItems.compactMap { projects.of[$0.id] }, by: { $0 }).mapValues(\.count)
         listing = projects.filter.isEmpty ? full
-            : TaskListing(tab: tab, items: items.filter { projects.shows($0.id) }, today: today, calendar: calendar, context: context, first: first)
+            : makeListing(items.filter { projects.shows($0.id) })
         if projects.grouped && projectsShown { listing.sections = listing.grouped(by: projects) }
         renderRunning()
         hiddenCount = tabTotal - listing.sections.reduce(0) { $0 + $1.items.count }
@@ -217,6 +234,7 @@ public final class TaskColumnView: NSView {
         if !showsAdd { addRow.close() }
         let counted = projects.filter.isEmpty ? items : items.filter { projects.shows($0.id) }
         let counts = TaskListing.openCounts(items: counted, today: today, calendar: calendar)
+        for button in tabButtons.values { button.isHidden = unified }
         for (tab, button) in tabButtons {
             // Only the Bandeja names its count: «Bandeja · 6» (of the filtered projects).
             let count = counts[tab] ?? 0
@@ -317,6 +335,8 @@ public final class TaskColumnView: NSView {
     /// TareasV2: with projects the header is padding 12 16, the 32 px filter, gap 12, then the tabs.
     static let filterHeight: CGFloat = 32
     var tabsTop: CGFloat { headingHeight + (projectsShown ? 12 + Self.filterHeight + Self.gap : Self.padding) }
+    /// The load line's top: under the tab tray, or first under the header in the Bandeja única (no tray).
+    var loadTop: CGFloat { unified ? tabsTop : tabsTop + Self.tabsHeight + 4 + Self.gap }
     /// The card's title («Tareas», 24 bold) above everything; nil keeps the plain column.
     public var heading: String? { didSet { if heading != oldValue { needsLayout = true; needsDisplay = true } } }
     static let headingFont = NSFont.systemFont(ofSize: 28, weight: .bold)
@@ -336,8 +356,8 @@ public final class TaskColumnView: NSView {
             let tabWidth = (spare < 0 ? width * scale : width + spare).rounded(.down)
             tabButtons[tab]!.frame = NSRect(x: x, y: tabsTop + 2, width: tabWidth, height: Self.tabsHeight); x += tabWidth + 4
         }
-        var y = tabsTop + Self.tabsHeight + 4
-        if load != nil { y += Self.gap + Self.loadHeight }
+        var y = unified ? tabsTop : tabsTop + Self.tabsHeight + 4
+        if load != nil { y = loadTop + Self.loadHeight }
         if let text = alertText {
             let textHeight = ceil(text.boundingRect(with: NSSize(width: inner - 26, height: 1000), options: [.usesLineFragmentOrigin]).height)
             let height = 1 + 10 + textHeight + 8 + 24 + 10 + 1
@@ -378,6 +398,11 @@ public final class TaskColumnView: NSView {
                     title += " · del " + date.split(separator: "-").reversed().joined(separator: "/")
                 }
                 if !first { y += 1 }
+                if TaskListing.isLater(section) {
+                    laterToggle.frame = NSRect(x: Self.rowInset - 4, y: y + 6, width: width - 2 * Self.rowInset + 8, height: Self.sectionHeight - 8)
+                    laterToggle.setAccessibilityLabel(title.replacingOccurrences(of: " ▸", with: "").replacingOccurrences(of: " ▾", with: "")
+                        + (laterOpen ? ", desplegado" : ", plegado"))
+                }
                 sections.append((title, y, section.project, section.urgent)); y += Self.sectionHeight; first = false; titled = true
             }
             for item in section.items {
@@ -388,6 +413,7 @@ public final class TaskColumnView: NSView {
                 row.frame = NSRect(x: Self.rowInset, y: y, width: width - 2 * Self.rowInset, height: height); y += height; first = false
             }
         }
+        laterToggle.isHidden = !(emptyHint == nil && listing.sections.contains(where: TaskListing.isLater))
         document.sections = sections
         document.empty = emptyHint ?? (listing.sections.isEmpty ? emptyText : nil)
         document.emptyTop = showsAdd ? y + 16 : 24
@@ -496,10 +522,12 @@ public final class TaskColumnView: NSView {
         if drawsEdge { style.line.setFill(); NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill() }
         let p = Self.padding, inner = bounds.width - 1 - 2 * p
         if let heading { style.line(heading, x: p + 8, top: 22, width: inner, height: 38, font: Self.headingFont, color: style.foreground) }
-        style.tray.setFill(); NSBezierPath(continuousRect: NSRect(x: p, y: tabsTop, width: inner, height: Self.tabsHeight + 4), radius: 8).fill()
-        if let selected = tabButtons[tab] { style.pill(selected.frame) }
+        if !unified {
+            style.tray.setFill(); NSBezierPath(continuousRect: NSRect(x: p, y: tabsTop, width: inner, height: Self.tabsHeight + 4), radius: 8).fill()
+            if let selected = tabButtons[tab] { style.pill(selected.frame) }
+        }
         if let load {
-            let top = tabsTop + Self.tabsHeight + 4 + Self.gap, font = style.digits(12)
+            let top = loadTop, font = style.digits(12)
             // Over the day: the excess reads in the foreground at medium weight, never in a new colour.
             let rightFont = load.excess > 0 ? NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium) : font
             let rightWidth = min(style.width(load.right, rightFont), inner * 0.6)

@@ -30,7 +30,9 @@ import AppKit
         }
         return target
     }
-    let empty = NSPoint(x: (screen.next.frame.maxX + screen.settings.frame.minX) / 2, y: OrganizerScreen.barHeight / 2)
+    // Diseño B: the bar holds the title and, at times, the notice; the rest of it is empty title bar.
+    func gapPoint() -> NSPoint { NSPoint(x: (screen.title.frame.maxX + screen.bounds.width - 16) / 2, y: OrganizerScreen.barHeight / 2) }
+    let empty = gapPoint()
     try check("The empty bar's middle reaches the organizer through the title bar band", frame.hitTest(screen.convert(empty, to: nil)) === screen)
     press(empty, clicks: 2)
     try check("Double click on the empty bar zooms by default (unset preference); its first press starts a drag", actions == [.zoom] && drags == 1)
@@ -45,13 +47,13 @@ import AppKit
     preference = nil; actions = []; drags = 0
     press(empty, clicks: 1)
     try check("A single press on the empty bar drags the window", drags == 1 && actions.isEmpty)
-    var failed: [String] = []
-    for (name, button) in [("Buscar", screen.search), ("Ir a hoy", screen.today), ("‹", screen.previous), ("›", screen.next), ("ajustes", screen.settings), ("tema", screen.theme)] {
-        actions = []; drags = 0
-        let hit = press(NSPoint(x: button.frame.midX, y: button.frame.midY), clicks: 2)
-        if hit !== button || !actions.isEmpty || drags != 0 { failed.append(name) }
-    }
-    try check("Double click on «Ir a hoy», the arrows, the gear or the theme never zooms nor drags (\(failed))", failed.isEmpty)
+    let barButtons = [screen.search, screen.today, screen.previous, screen.next, screen.settings, screen.theme, screen.segments] as [NSView]
+    try check("Diseño B: no button of the old bar is on screen (search, today, ‹ ›, gear, theme, view switch)",
+        barButtons.allSatisfy { $0.isHidden || $0.superview == nil })
+    // A double click on the title zooms like the rest of a title bar (the title is text, not a control).
+    actions = []; drags = 0
+    press(NSPoint(x: screen.title.frame.midX, y: screen.title.frame.midY), clicks: 2)
+    try check("Double click on the title zooms as the system title bar does", actions == [.zoom])
     actions = []; drags = 0
     screen.mouseDown(with: event(.leftMouseDown, screen.convert(NSPoint(x: empty.x, y: OrganizerScreen.barHeight + 4), to: nil), 2))
     try check("A double click under the bar is not a title bar click", actions.isEmpty && drags == 0)
@@ -77,7 +79,7 @@ import AppKit
         screen.performTitleBar = OrganizerScreen.perform
         func pressGap() throws {
             screen.layoutSubtreeIfNeeded()
-            let gap = NSPoint(x: (screen.next.frame.maxX + screen.settings.frame.minX) / 2, y: empty.y)
+            let gap = gapPoint()
             try check("Room to drag remains after resizing", frame.hitTest(screen.convert(gap, to: nil)) === screen)
             press(gap, clicks: 2)
         }

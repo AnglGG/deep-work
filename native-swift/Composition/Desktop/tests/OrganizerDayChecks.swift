@@ -95,9 +95,8 @@ import RoutinesDomain
     for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
         let url = root.appendingPathComponent("organizer-bar-\(name).png")
         try fixture.render(size, to: url)
-        try check("Bar \(name) keeps the theme button inside the window and the view switch on the calendar card",
-            screen.theme.frame.maxX <= size.width - 16 + 0.5
-            && screen.segments.frame.maxX <= screen.planner.frame.maxX && screen.title.frame.maxX <= screen.segments.frame.minX
+        try check("Bar \(name) keeps only the title inside the window (theme and view in the menu, ⌘1–3)",
+            screen.title.frame.maxX <= size.width - 16 + 0.5 && screen.theme.superview == nil && screen.segments.superview == nil
             && !screen.planner.isHidden && FileManager.default.fileExists(atPath: url.path))
     }
     let stateFile = fixture.directory.appendingPathComponent("organizer-state.json")
@@ -109,8 +108,9 @@ import RoutinesDomain
     try check("The settings menu item reads «Ajustes…» with the organizer", shell.settingsTitle == "Ajustes…")
     try check("«Ajustes» opens from a visible view while the single screen hides «⋯»",
               shell.view.more.isHidden && !shell.settingsAnchor.view.isHidden)
-    try check("The bar's gear opens «Ajustes» and the popover points at it", shell.settingsButton === screen.settings && !screen.settings.isHidden
-              && screen.settings.frame.maxX <= screen.theme.frame.minX && screen.accessibilityChildren()?.contains { ($0 as? NSView) === screen.settings } == true)
+    try check("«Ajustes» (⌘,) has no button in the bar: its popover points at the window's corner", shell.settingsButton === screen.settings
+              && screen.settings.superview == nil && shell.settingsAnchor.view === shell.view
+              && screen.accessibilityChildren()?.contains { ($0 as? NSView) === screen.settings } == false)
     screen.settings.handler()
     let panel = shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel
     shell.calendarPopover?.close(); panel?.layoutSubtreeIfNeeded()

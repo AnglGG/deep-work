@@ -71,7 +71,14 @@ extension ShellHost {
             ("Pegar", "paste:", "v"), ("Seleccionar todo", "selectAll:", "a")] {
             edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key)
         }
-        guard !view.singleScreen else { return bar }
+        if view.singleScreen {
+            if let items = viewMenuItems?(), !items.isEmpty {
+                let viewItem = NSMenuItem(); bar.addItem(viewItem)
+                let menu = NSMenu(title: "Visualización"); viewItem.submenu = menu
+                items.forEach(menu.addItem)
+            }
+            return bar
+        }
         let navItem = NSMenuItem(); bar.addItem(navItem)
         let nav = NSMenu(title: "Vista"); navItem.submenu = nav
         for (index, title) in ["Sesión", "Historial", "Calendario"].enumerated() {

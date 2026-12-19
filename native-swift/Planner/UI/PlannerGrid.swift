@@ -144,7 +144,9 @@ final class PlannerItemView: NSView {
     var hovered = false { didSet { if hovered != oldValue { refreshPlay(); needsDisplay = true } } }
     /// Selected (BloqueGestos 2): 1.5 border in its colour.
     var related = false { didSet { if oldValue != related { needsDisplay = true } } }
-    var selected = false { didSet { if selected != oldValue { needsDisplay = true } } }
+    var selected = false { didSet { if selected != oldValue { refreshPlay(); needsDisplay = true } } }
+    /// The next block of today that can start (diseño B): its ▶ shows at rest; the others only on hover or selection.
+    var next = false { didSet { if next != oldValue { refreshPlay() } } }
     /// The resize grip at the bottom edge: on a block selected by a click and while it is being moved or resized;
     /// gone once the pointer lets go of a drag (the block stays selected).
     var grip = false { didSet { if grip != oldValue { needsDisplay = true } } }
@@ -189,14 +191,14 @@ final class PlannerItemView: NSView {
         play?.resting = !hovered
         play?.mode = finishable ? .finish : finishedBlock ? (resumable && hovered ? .resume : .finished) : .start
     }
-    var restsVisible: Bool { item.kind == .block && calendar.isDate(item.start, inSameDayAs: now) && item.end > now }
+    var restsVisible: Bool { item.kind == .block && calendar.isDate(item.start, inSameDayAs: now) && item.end > now && (next || selected) }
 
     private var highContrast = false
     var border: CGFloat { item.active ? 2 : (selected || highContrast ? 1.5 : 1) }
     var sub: (text: String, explicit: Bool) { PlannerText.sub(item, now: now, calendar: calendar) }
 
     func refresh() {
-        highContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        highContrast = Theme.systemIncreasesContrast
         frame = placement.frame
         alphaValue = item.dimmed ? 0.35 : 1
         let full = PlannerText.full(item, now: now, calendar: calendar)
@@ -840,6 +842,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             }
             view.hovered = placement.item.id == hoveredID
             view.selected = placement.item.id == selectedID
+            view.next = placement.item.id == nextID
             view.grip = placement.item.id == gripID
             reused[placement.item.id] = view
         }
@@ -935,10 +938,14 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
 
     // MARK: select, create, move, resize
     override var acceptsFirstResponder: Bool { true }
+    /// With the keyboard on the calendar, the focus ring hugs the selected box (or the visible grid with none).
+    override var focusRingMaskBounds: NSRect { selectedID.flatMap { itemViews[$0]?.frame } ?? visibleRect.insetBy(dx: 3, dy: 3) }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 6, yRadius: 6).fill() }
     func select(_ id: String?, grip: Bool = true) {
         showGrip(grip ? id : nil)
         guard id != selectedID else { return }
         selectedID = id; for (key, view) in itemViews { view.selected = key == id }
+        noteFocusRingMaskChanged()
         needsDisplay = true
     }
     func showGrip(_ id: String?) {
@@ -1064,6 +1071,12 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
 
     // MARK: shortcuts and context menu (BloqueGestos 2, 4, 5)
     var selectedItem: PlannerItem? { selectedID.flatMap { id in state.items.first { $0.id == id } } }
+    /// The next block of today that can still start (none while one runs).
+    var nextID: String? {
+        guard !state.items.contains(where: { $0.kind == .block && $0.active }) else { return nil }
+        return state.items.filter { $0.kind == .block && !$0.done && !$0.finished && $0.end > state.now
+            && state.calendar.isDate($0.start, inSameDayAs: state.now) }.min { $0.start < $1.start }?.id
+    }
     /// ⌫ ↵ esc ⌥↑ ⌥↓ c and ⌘E ⌘D ⌘C ⌘V. True when handled.
     func handleKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
@@ -1081,10 +1094,29 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             guard canPaste(), let time = pointerTime ?? selectedItem?.end else { return false }
             onPaste(time); return true
         }
+        // ↑ ↓ walk the blocks and routines by time (keyboard reach to every box); the first ↓ picks what comes next.
+        if flags == [], event.keyCode == 125 || event.keyCode == 126 {
+            let boxes: [PlannerItem] = placements.map(\.item).filter { [.block, .routine, .event].contains($0.kind) }
+            let ordered = boxes.sorted { a, b in a.start != b.start ? a.start < b.start : a.id < b.id }
+            guard !ordered.isEmpty else { return false }
+            let step = event.keyCode == 125 ? 1 : -1
+            let target: PlannerItem
+            if let current = ordered.firstIndex(where: { $0.id == selectedID }) {
+                target = ordered[max(0, min(ordered.count - 1, current + step))]
+            } else { target = ordered.first { $0.end > state.now } ?? ordered[ordered.count - 1] }
+            select(target.id, grip: false)
+            if let view = itemViews[target.id] { scrollToVisible(view.frame.insetBy(dx: 0, dy: -24)) }
+            NSAccessibility.post(element: itemViews[target.id] as Any, notification: .focusedUIElementChanged)
+            return true
+        }
         guard let item = selectedItem else { return false }
         switch (flags, event.keyCode, event.charactersIgnoringModifiers ?? "") {
         case ([], 51, _), ([], 117, _): guard item.editable else { return false }; onDelete(item.id)
-        case ([], 36, _), ([], 76, _): onOpen(item.id)
+        // ↵ starts the selected block when it can start today (Empezar ↵); otherwise it opens its card.
+        case ([], 36, _), ([], 76, _):
+            if let view = itemViews[item.id], view.startable, view.restsVisible || state.calendar.isDate(item.start, inSameDayAs: state.now) && item.end > state.now {
+                onStart(item.id)
+            } else { onOpen(item.id) }
         case (.command, _, "e"): guard item.editable else { return false }; onEdit(item.id)
         case (.command, _, "d"): guard item.editable else { return false }; onDuplicate(item.id)
         case (.command, _, "c"): onCopy(item.id)
@@ -1203,7 +1235,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             let x = geometry.columnX(index), width = geometry.columnWidth
             if day == today { palette.today.setFill(); NSRect(x: x + 1, y: top, width: width - 1, height: bottom - top).fill() }
             let line = palette.line
-            (NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? line : line.withAlphaComponent(line.alphaComponent * 0.72)).setFill()
+            (Theme.systemIncreasesContrast ? line : line.withAlphaComponent(line.alphaComponent * 0.72)).setFill()
             for hour in geometry.firstHour...geometry.lastHour { NSRect(x: x + 1, y: geometry.y(hour: Double(hour)), width: width - 1, height: 1).fill() }
             palette.separator.setFill(); NSRect(x: x, y: top, width: 1, height: bottom - top).fill()
         }

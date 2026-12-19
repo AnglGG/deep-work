@@ -53,6 +53,8 @@ public final class ShellHost: NSObject, ShellOutput {
     public var objective: () -> String = { "" }
     /// ⌘K, when a content offers a command panel (the organizer's capture). nil leaves the key unhandled.
     public var onCommandK: (() -> Void)?
+    /// The single screen's «Visualización» menu (navigation, view, legend, appearance), from the content; nil: no menu.
+    public var viewMenuItems: (() -> [NSMenuItem])?
     /// Title of the menu item that opens `slots.calendarSettings`.
     public var settingsTitle = "Calendario…"
     /// A visible button of the content that opens Ajustes (the organizer's gear): the popover points at it.

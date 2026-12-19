@@ -24,7 +24,12 @@ extension DesktopOrganizer {
         let current = shell?.appearance ?? .system
         for (index, entry) in [(ShellAppearance.system, "Seguir al sistema"), (.light, "Claro"), (.dark, "Oscuro")].enumerated() {
             if index == 1 { menu.addItem(.separator()) }
-            let item = OrganizerMenuItem(entry.1) { [weak self] in self?.chooseTheme(entry.0) }
+            let item = OrganizerMenuItem(entry.1) {}
+            item.onRun = { [weak self, weak menu, weak item] in
+                self?.chooseTheme(entry.0)
+                // The menu bar keeps this menu: its tick follows the choice.
+                menu?.items.forEach { $0.state = $0 === item ? .on : .off }
+            }
             item.state = current == entry.0 ? .on : .off
             menu.addItem(item)
         }
@@ -34,12 +39,12 @@ extension DesktopOrganizer {
 
 /// A menu item that runs a closure.
 final class OrganizerMenuItem: NSMenuItem {
-    private let run: () -> Void
+    var onRun: () -> Void
     init(_ title: String, run: @escaping () -> Void) {
-        self.run = run
+        self.onRun = run
         super.init(title: title, action: #selector(fire), keyEquivalent: "")
         target = self
     }
     required init(coder: NSCoder) { fatalError() }
-    @objc private func fire() { run() }
+    @objc private func fire() { onRun() }
 }
