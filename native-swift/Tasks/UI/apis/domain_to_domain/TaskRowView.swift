@@ -80,7 +80,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         // AppKit follows the visible part of the row as the clip view moves.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect], owner: self))
         playButton.handler = { [weak self] in self?.start() }
-        playButton.toolTip = "Empezar ahora (inicia el temporizador del notch)"
+        playButton.toolTip = "Hacer ahora (crea su bloque desde ya)"
         moreButton.handler = { [weak self] in self?.showActions() }
         moreButton.toolTip = "Hoy, mañana, otro día, Algún día, prioridad, eliminar…"
         addSubview(playButton); addSubview(moreButton)
@@ -225,7 +225,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         playButton.kind = switching ? .switchTask : .play
         playButton.setAccessibilityLabel(switching ? "Cambiar a «\(title)» en el bloque en curso" : "Empezar «\(title)»")
         playButton.toolTip = switching ? "Cambiar a esta tarea (el bloque en curso sigue; no empieza otra sesión)"
-            : "Empezar ahora (inicia el temporizador del notch)"
+            : "Hacer ahora (crea su bloque desde ya)"
         moreButton.setAccessibilityLabel("Acciones de «\(title)»")
         toolTip = item.title
         setAccessibilityElement(true); setAccessibilityRole(.group)

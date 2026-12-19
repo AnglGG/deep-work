@@ -74,19 +74,22 @@ import RoutinesDomain
         && screen.column.onReturnFromResult() && screen.column.tab == previousTab && organizer.mode == previousMode && organizer.anchor == previousDate)
     organizer.anchor = fixture.today; organizer.render()
 
-    // Notch timer of a task: the session carries the task title; when it ends Deep Work offers to mark it done.
+    // ▶ «Hacer ahora» (diseño B): the task's block from now; the notch carries its title; when it ends the cabina asks
+    // the outcome (inferred), «Hecha» completes it in its origin with its undo — no «Marcar hecha» offer on top.
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60)
-    try check("A task session shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
-        && shell.presentation.progressMinutes == "0 / 60 min"
+    try check("A task's block shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
+        && shell.presentation.progressMinutes == "0 / 150 min"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
     setClock(fixture.at(20, 5))
     try fixture.runtime.commands.finish()
-    try check("Ending a task session offers to mark the task done", shell.view.undoButton.title == "Marcar hecha" && !shell.view.undoButton.isHidden
-        && shell.view.notice.stringValue.contains("Práctica 4 de Redes") && source.items["t1"]?.completed == false)
+    organizer.sessionChanged(); organizer.render()
+    try check("Ending it asks the outcome in the cabina (parcial: it had time), not with a «Marcar hecha» offer",
+        screen.cockpit.model?.closing?.map(\.outcome) == [.partial] && shell.view.undoButton.title != "Marcar hecha" && source.items["t1"]?.completed == false)
     try check("Ending a session asks nothing else in the notch", shell.notchNotice == nil)
-    shell.undoNotice()
-    try check("«Marcar hecha» completes the task in its origin", spin { source.items["t1"]?.completed == true })
+    screen.cockpit.outcomeViews.first?.control.selectedSegment = 0
+    screen.cockpit.closeBlock()
+    try check("«Hecha» completes the task in its origin", spin { source.items["t1"]?.completed == true })
     try check("…and offers its undo", spin { shell.view.undoButton.title == "Deshacer" && !shell.view.undoButton.isHidden })
     shell.undoNotice()
     try check("Undo reopens the task in its origin", spin { source.items["t1"]?.completed == false })
@@ -186,23 +189,18 @@ import RoutinesDomain
     try check("An old organizer-state.json with «closeDay» and «gestorPlans» keeps its session and block links and the day review",
         oldState?.sessionTasks == ["s1": "todoist:t1"] && oldState?.blockTasks == ["b1": [BlockTask(taskID: "todoist:t2", minutes: 30, outcome: "partial")]]
         && oldState?.dayReview == DayReviewState(day: "2026-11-15", closed: true))
-    // ▶ while another session is open: the notice offers «Terminar y cambiar» instead of a dead end.
+    // ▶ while a block runs: the task joins that block (un bloque = una sesión), no offer, no second session.
     if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
+    organizer.sessionChanged(); organizer.render(); screen.cockpit.onDay()
     organizer.startTask(t1, minutes: 30)
+    let first = fixture.runtime.sessions.snapshot().active?.id
     organizer.startTask(t4, minutes: 20)
-    try check("▶ with a session open names it and offers to switch, without touching it",
-              shell.view.undoButton.title == "Terminar y cambiar" && !shell.view.undoButton.isHidden
-              && shell.view.notice.stringValue.contains("Práctica 4 de Redes") && shell.view.notice.stringValue.contains("Preparar demo")
-              && fixture.runtime.sessions.snapshot().active?.objective == "Práctica 4 de Redes"
-              && fixture.runtime.sessions.snapshot().active?.phase == "running")
-    let switched = fixture.runtime.sessions.snapshot().active?.id
-    shell.undoNotice()
-    try check("«Terminar y cambiar» saves the open session and starts the new one linked to its task", spin {
-        fixture.runtime.sessions.snapshot().active?.objective == "Preparar demo"
-    } && fixture.runtime.sessions.records().contains { $0.id == switched && $0.phase == "finished" }
-      && fixture.runtime.sessions.snapshot().active.flatMap { organizer.state.sessionTasks[$0.id] } == t4)
-    try check("…and the finished task session still offers «Marcar hecha»", spin { shell.view.undoButton.title == "Marcar hecha" }
-        && shell.view.notice.stringValue.contains("Práctica 4 de Redes"))
+    try check("▶ on another task while a block runs switches it in: same session, no «Terminar y cambiar»",
+              first != nil && fixture.runtime.sessions.snapshot().active?.id == first && organizer.activeTask == t4
+              && shell.view.undoButton.title != "Terminar y cambiar")
+    try fixture.runtime.commands.finish(); organizer.sessionChanged(); organizer.render(); screen.cockpit.onDay()
+    // A session not started from a block (the fallback without a calendar) is still named before a block replaces it.
+    organizer.startSession(title: "Repaso libre", minutes: 30, kind: "deep", taskID: nil)
     // The planner's block ▶ takes the same path: the open session is named and switched, never a dead end.
     let block = try fixture.runtime.calendar.create(title: "Bloque de Redes", start: CalendarDates.text(fixture.at(15)), end: CalendarDates.text(fixture.at(16)),
         kind: "deep", url: OrganizerPlan.blockURL(taskID: t1))

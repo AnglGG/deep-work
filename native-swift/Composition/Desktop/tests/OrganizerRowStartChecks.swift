@@ -19,8 +19,8 @@ import TasksDomain
     func setClock(_ date: Date) { fixture.clock.now = date.timeIntervalSince1970 * 1000 }
 
     organizer.render()
-    try check("With no session ▶ is «Empezar»", !column.context.switching
-        && column.rows[call].map { if case .play = $0.playButton.kind { $0.playButton.toolTip?.hasPrefix("Empezar") == true } else { false } } == true)
+    try check("With no session ▶ is «Hacer ahora» (its block from now)", !column.context.switching
+        && column.rows[call].map { if case .play = $0.playButton.kind { $0.playButton.toolTip?.hasPrefix("Hacer ahora") == true } else { false } } == true)
 
     // A block of a task, started by dropping it on the hour: its session runs with that task active.
     setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14, 15))
