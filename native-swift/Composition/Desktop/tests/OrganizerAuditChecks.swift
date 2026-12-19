@@ -311,6 +311,8 @@ private struct Pixels {
         fixture.service.events = [block, meeting, focus]
         try fixture.finishedSession(from: block, fixture.at(9, 5), fixture.at(10, 20))
         fixture.organizer.render()
+        // Rest: the morning block's closing (it just ended in the fixture) is dismissed with esc, as Ángel would.
+        if !fixture.organizer.screen.cockpit.isHidden { fixture.organizer.screen.cockpit.onDay() }
     }
 
     // 1 · Vacío: primeros 60 s (0 tareas, sin eventos, sin uso).
@@ -329,7 +331,11 @@ private struct Pixels {
         for (base, high) in [(light, hcLight), (dark, hcDark)] {
             let shell = fixture.app.shell!
             func pixels(_ a: NSAppearance) -> Pixels { shell.view.appearance = a; fixture.window.window.appearance = a; fixture.organizer.render(); return Pixels(shell.view, appearance: a) }
-            let one = pixels(base), two = pixels(high)
+            // «Aumentar contraste» in production: the system flag (a fixed app theme hides the high-contrast appearance).
+            let one = pixels(base)
+            MotionSystem.Theme.systemIncreasesContrast = true
+            let two = pixels(high)
+            MotionSystem.Theme.systemIncreasesContrast = false
             var changed = 0
             for i in stride(from: 0, to: min(one.data.count, two.data.count), by: 4) where abs(Int(one.data[i]) - Int(two.data[i])) + abs(Int(one.data[i + 1]) - Int(two.data[i + 1])) + abs(Int(one.data[i + 2]) - Int(two.data[i + 2])) > 6 { changed += 1 }
             highContrast[base.name.rawValue] = Double(changed) / Double(one.data.count / 4)
