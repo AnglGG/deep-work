@@ -339,9 +339,9 @@ private struct Pixels {
         // (pill ⌘K, ‹ ›, tema, ajustes → menú, «Repaso» sin vencidas, pestaña «Todo», leyenda) y se vuelve a medir.
         func subtract(_ root: NSView) {
             func visit(_ view: NSView) {
-                let label = view.accessibilityLabel() ?? ""
+                let label = view.accessibilityLabel() ?? "", title = (view as? NSButton)?.title ?? ""
                 let name = NSStringFromClass(type(of: view))
-                if ["Buscar o apuntar, Comando K", "Anterior", "Siguiente", "Ajustes", "Repaso", "Mostrar u ocultar el repaso"].contains(label) || label.hasPrefix("Tema ")
+                if ["Buscar o apuntar, Comando K", "Anterior", "Siguiente", "Ajustes", "Repaso", "Mostrar u ocultar el repaso"].contains(label) || label.hasPrefix("Tema ") || label.hasPrefix("Buscar o apuntar") || title == "Repaso"
                     || (name.hasSuffix("TaskButton") && (view as? NSButton)?.title == "Todo") || name.hasSuffix("PlannerLegend") { view.isHidden = true }
                 view.subviews.forEach(visit)
             }
