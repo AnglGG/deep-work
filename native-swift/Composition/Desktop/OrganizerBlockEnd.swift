@@ -47,31 +47,93 @@ extension DesktopOrganizer {
 
     /// «+15 min»: the session gets a quarter of an hour more and its block in Google ends that much later.
     func extendRunningBlock(_ minutes: Int = DesktopOrganizer.extendMinutes) {
-        guard openSession != nil else { return }
+        guard let open = openSession else { return }
         let block = runningBlock
         do { try runtime.commands.addTime(minutes: minutes) } catch { shell?.notify("No se pudo alargar el bloque."); return }
+        if endNoticeShown == open.id { endNoticeShown = nil }
         if let block, block.ownedEditable, !block.recurrent, let end = CalendarDates.parse(block.end) {
             var fields = block
             fields.end = CalendarDates.text(max(end, now()).addingTimeInterval(TimeInterval(minutes * 60)))
-            _ = try? runtime.calendar.updateInBackground(block, to: fields) { [weak self] _ in self?.render() }
+            // Always update the session's plan; only write Google when the event does not hold worked time already.
+            _ = replanSessions(from: block, to: fields, syncActive: false)
+            if reading.worked[block.eventID] == nil {
+                let queued = (try? runtime.calendar.updateInBackground(block, to: fields) { [weak self] _ in self?.render() }) ?? false
+                if !queued { _ = try? runtime.calendar.update(block, to: fields, scope: .this) }
+            }
         }
-        if shell?.notchNotice?.text == Self.warningText || shell?.notchNotice?.text == Self.doneText { shell?.showNotchNotice(nil) }
+        clearEndNotice()
         scheduleEndWarning()
         render()
     }
 
+    /// Keeps the running session's timer and title in lockstep with its calendar block (resize, move, edit or Google sync).
+    func syncRunningSession(to event: CalendarEvent) {
+        guard let open = openSession else { return }
+        let endMs = CalendarDates.parse(event.end).map { $0.timeIntervalSince1970 * 1000 }
+        let explicit = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let linked = OrganizerPlan.taskID(url: event.url).flatMap { tasks.item(id: $0)?.title }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = explicit.isEmpty ? linked : explicit
+        let objective = title.isEmpty ? nil : title
+        do {
+            try runtime.commands.retarget(endAtMs: endMs, objective: objective)
+            if let end = endMs, end > now().timeIntervalSince1970 * 1000, endNoticeShown == open.id {
+                endNoticeShown = nil
+            }
+            if let open = openSession, secondsLeft(open) > Self.warningSeconds { clearEndNotice() }
+            scheduleEndWarning()
+        } catch {}
+    }
+
+    /// When Google Calendar delivers a resized, moved or renamed version of the running block, adopt its new bounds
+    /// and title into the open session so the notch stays in sync automatically.
+    func syncRunningBlockFromCalendar() {
+        guard let open = openSession, let plan = PlannedEvents.event(open) else {
+            lastRemoteRunning.removeAll(); return
+        }
+        if let raw = reading.worked[plan.eventID] {
+            let current = (end: raw.end, title: raw.title)
+            let previous = lastRemoteRunning[plan.eventID]
+            lastRemoteRunning[plan.eventID] = current
+            // Only react when the remote event actually changed since last seen (never snap back during a local write).
+            if let previous, previous.end == current.end && previous.title == current.title { return }
+            guard open.phase == "running", let segment = open.segments?.last, segment.end == nil else { return }
+            let writtenEnd = segment.provisionalEnd.flatMap(CalendarDates.parse)
+            let remoteEnd = CalendarDates.parse(raw.end), planEnd = CalendarDates.parse(plan.end)
+            let endChanged = remoteEnd.map { r in
+                (writtenEnd.map { abs(r.timeIntervalSince($0)) >= 5 } ?? true)
+                    && (planEnd.map { abs(r.timeIntervalSince($0)) >= 5 } ?? true)
+            } ?? false
+            let titleChanged = !raw.title.isEmpty && raw.title != open.objective && raw.title != plan.title
+            guard endChanged || titleChanged else { return }
+            var adopted = plan
+            if endChanged { adopted.end = raw.end }
+            if titleChanged { adopted.title = raw.title; adopted.url = raw.url }
+            _ = replanSessions(from: plan, to: adopted)
+            return
+        }
+        guard let live = reading.events.first(where: { $0.planKey == plan.planKey || $0.eventID == plan.eventID }) else { return }
+        guard live.start != plan.start || live.end != plan.end || live.title != plan.title else { return }
+        _ = replanSessions(from: plan, to: live)
+    }
+
     static let warningText = "Quedan 5 min", doneText = "Tiempo cumplido"
+
+    func clearEndNotice() {
+        endNoticeHide?.cancel(); endNoticeHide = nil
+        if shell?.notchNotice?.text == Self.warningText || shell?.notchNotice?.text == Self.doneText {
+            shell?.showNotchNotice(nil)
+        }
+    }
 
     /// After every session change: the five-minute notice waits for its moment; the end notice shows once per session
     /// when its timer turns into overtime.
     func scheduleEndWarning() {
         endWarning?.cancel(); endWarning = nil
-        guard let open = openSession, runningBlock != nil else { return }
-        if open.overtimeFromMs != nil, open.phase == "running" {
+        guard let open = openSession, runningBlock != nil, open.phase == "running" else { clearEndNotice(); return }
+        if open.overtimeFromMs != nil {
             if endNoticeShown != open.id { endNoticeShown = open.id; showEndNotice(Self.doneText) }
             return
         }
-        guard open.phase == "running" else { return }
         let left = secondsLeft(open)
         guard left > Self.warningSeconds else { return }
         let work = DispatchWorkItem { [weak self] in
@@ -84,12 +146,15 @@ extension DesktopOrganizer {
 
     private func showEndNotice(_ text: String) {
         guard let shell, shell.notchNotice == nil || shell.notchNotice?.text == Self.warningText else { return }
+        endNoticeHide?.cancel(); endNoticeHide = nil
         shell.showNotchNotice(ShellNotchNotice(text: text, fold: "+\(Self.extendMinutes) min", overSession: true,
             onOpen: { [weak self] in self?.showWindow() },
             onFold: { [weak self] in self?.extendRunningBlock() }))
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.noticeSeconds) { [weak self] in
+        let hide = DispatchWorkItem { [weak self] in
             guard let shell = self?.shell, shell.notchNotice?.text == text else { return }
             shell.showNotchNotice(nil)
         }
+        endNoticeHide = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.noticeSeconds, execute: hide)
     }
 }

@@ -42,6 +42,7 @@ public final class RuntimeCommands: SessionCommands, SessionCompletionCommands, 
     }
     public func undoFinish(recordID: String) throws { try commit { try owner.undoFinish(recordID: recordID) } }
     public func addTime(minutes: Int) throws { try commit { try owner.addTime(minutes: minutes) } }
+    public func retarget(endAtMs: Double?, objective: String?) throws { try commit { try owner.retarget(endAtMs: endAtMs, objective: objective) } }
     public func updateNote(recordID: String, note: String) throws {
         try commit { try owner.updateNote(recordID: recordID, note: note) }
     }

@@ -97,11 +97,57 @@ import TasksDomain
         organizer.openSession?.targetMs == target + 15 * 60_000 && shell.notchNotice == nil)
     try check("Simple: …and the block ends 15 minutes later in Google",
         spin { fixture.service.events.first { $0.eventID == block.eventID }.flatMap { CalendarDates.parse($0.end) } == fixture.at(15, 15) })
+    try check("Simple: …and the session's planned event also moves to 15:15",
+        organizer.openSession.flatMap(PlannedEvents.event).flatMap { CalendarDates.parse($0.end) } == fixture.at(15, 15))
     organizer.render()
     surface.events.extend?()
     try check("Simple: the notch's «+15 min» extends it again", organizer.openSession?.targetMs == target + 30 * 60_000
         && spin { fixture.service.events.first { $0.eventID == block.eventID }.flatMap { CalendarDates.parse($0.end) } == fixture.at(15, 30) })
     fixture.service.writeDelay = 0
+
+    // Resizing the running block on the calendar (wider and narrower) updates the session & notch right away.
+    setClock(fixture.at(14, 55))
+    organizer.render()
+    organizer.changeBlock(block.eventID, start: fixture.at(14), end: fixture.at(16))
+    try check("Simple: widening the running block in the calendar updates the notch timer immediately (clock=\(shell.presentation.clock))",
+        organizer.openSession.map { Int(organizer.secondsLeft($0).rounded()) } == 65 * 60
+            && shell.presentation.clock == "65:00")
+    organizer.changeBlock(block.eventID, start: fixture.at(14), end: fixture.at(15, 15))
+    try check("Simple: narrowing the running block in the calendar shrinks the notch timer immediately (clock=\(shell.presentation.clock))",
+        organizer.openSession.map { Int(organizer.secondsLeft($0).rounded()) } == 20 * 60
+            && shell.presentation.clock == "20:00")
+    // External edit from Google Calendar (resized & renamed) also updates the open session and notch on render.
+    if let index = fixture.service.events.firstIndex(where: { $0.eventID == block.eventID }) {
+        fixture.service.events[index].end = CalendarDates.text(fixture.at(15, 40))
+        fixture.service.events[index].url = ""
+        fixture.service.events[index].title = "Editado en Google"
+    }
+    organizer.render()
+    try check("Simple: an external resize/rename synced from Google updates the notch timer and title (obj=\(shell.presentation.objective), clock=\(shell.presentation.clock))",
+        organizer.openSession?.objective == "Editado en Google"
+            && organizer.openSession.map { Int(organizer.secondsLeft($0).rounded()) } == 45 * 60
+            && shell.presentation.objective == "Editado en Google"
+            && shell.presentation.clock == "45:00")
+
+    // Overtime notice («Tiempo cumplido») resets on «+15 min» and clears immediately when the block pauses or finishes.
+    if let open = organizer.openSession {
+        let rem = organizer.secondsLeft(open)
+        setClock(Date(timeIntervalSince1970: fixture.clock.now / 1000).addingTimeInterval(rem + 5))
+        try? organizer.runtime.sessions.tick()
+        organizer.sessionChanged()
+        try check("Simple: reaching overtime shows «Tiempo cumplido»", shell.notchNotice?.text == DesktopOrganizer.doneText)
+        organizer.extendRunningBlock()
+        try check("Simple: «+15 min» from overtime clears the notice and allows it to show again later",
+            shell.notchNotice == nil && organizer.endNoticeShown == nil)
+        let rem2 = organizer.secondsLeft(organizer.openSession!)
+        setClock(Date(timeIntervalSince1970: fixture.clock.now / 1000).addingTimeInterval(rem2 + 5))
+        try? organizer.runtime.sessions.tick()
+        organizer.sessionChanged()
+        try check("Simple: overtime after «+15 min» shows «Tiempo cumplido» again", shell.notchNotice?.text == DesktopOrganizer.doneText)
+        try? organizer.runtime.commands.pause()
+        organizer.sessionChanged()
+        try check("Simple: pausing clears the stale overtime notice from the notch", shell.notchNotice == nil)
+    }
 }
 
 /// Google asks to sign in again: the last copy stays on screen and a new block can still be planned and is shown.
@@ -114,7 +160,8 @@ import TasksDomain
     service.signsIn = true; service.createsShown = true
     service.events = [fixture.event("Comida", fixture.at(14), fixture.at(15), guests: true, foreign: true)]
     organizer.render()
-    service.readDenied = true
+    // Real revoked-token state: Google's store removes the token so permission drops to .unknown.
+    service.permission = .unknown
     organizer.render()
     try check("Simple: Google asking to sign in leaves the last copy stale and planning allowed",
         organizer.reading.stale && organizer.calendarQuery.status == "signin" && organizer.canPlan)
@@ -126,4 +173,8 @@ import TasksDomain
     organizer.render()
     try check("Simple: it stays visible on the next render", shown())
     try fixture.render(NSSize(width: 1280, height: 820), to: root.appendingPathComponent("offline-block.png"))
+    // Undoing an offline-created block removes it from googleCache and the screen too.
+    try organizer.liveUndo?.action()
+    try check("Simple: undoing an offline block removes it from screen and cache",
+        !shown() && !organizer.googleCache.contains { OrganizerPlan.taskID(url: $0.url) == demo })
 }

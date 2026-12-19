@@ -32,7 +32,7 @@ extension DesktopOrganizer {
         planner.onJoinMeet = { [weak self] url in URL(string: url).map { self?.openURL($0) } }
         planner.onFirstBlock = { [weak self] in
             guard let self, screen.blockEditor == nil else { return }
-            guard calendarQuery.status == "ready" else { calendarSetup(); return }
+            guard canPlan else { calendarSetup(); return }
             let start = suggestedStart(anchor)
             openEditor(newDraft(start: start, end: start.addingTimeInterval(3600), title: ""))
         }
@@ -224,10 +224,9 @@ extension DesktopOrganizer {
         return max(morning, Date(timeIntervalSince1970: ceil(current.timeIntervalSince1970 / 900) * 900))
     }
 
-    /// New blocks can be planned with Google ready, or while it refuses the saved access (its last copy on screen): the
-    /// block shows at once and waits on disk until Google takes it again. With no access saved at all (never set up,
-    /// or revoked) it asks to reconnect instead.
-    var canPlan: Bool { calendarQuery.status == "ready" || (reading.stale && runtime.calendar.permission == .fullAccess) }
+    /// New blocks can be planned with Google ready, or while it asks to sign in again (its last copy on screen and a
+    /// destination already set): the block shows at once and waits on disk until Google takes it again.
+    var canPlan: Bool { calendarQuery.status == "ready" || (reading.stale && !runtime.calendar.settings.destination.isEmpty) }
 
     /// A block written while Google asks to sign in: the planner reads the last copy kept, so the block joins it.
     func keepShown(_ event: CalendarEvent) {
@@ -279,15 +278,16 @@ extension DesktopOrganizer {
         withScope(event, verb: "Guardar") { [weak self] scope in
             guard let self else { return }
             do {
+                var replanned: (() -> Void)?
                 // Both single occurrences and series updates go to Google off the main thread.
                 let token = UUID()
                 let bgDone: (Error?) -> Void = { [weak self] error in
                     guard let self, blockWrites[event.eventID]?.token == token else { return }
                     settleWrite(event.eventID, token: token, error: error)
+                    if let error { replanned?(); render(); shell?.notify(error.localizedDescription); return }
                     render()
-                    if let error { shell?.notify(error.localizedDescription); return }
                     if scope == .this, runtime.calendar.canUndo {
-                        offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+                        offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() }
                     } else if scope != .this {
                         shell?.notify("Serie guardada en Google Calendar.")
                     }
@@ -298,14 +298,16 @@ extension DesktopOrganizer {
                 if queued {
                     retryMoves[event.eventID] = nil
                     blockWrites[event.eventID] = (token, .pending)
+                    replanned = replanSessions(from: event, to: changed)
                     try saveKind(draft, of: event)
                     closeEditor(); render(); return
                 }
                 try runtime.calendar.update(event, to: changed, scope: scope)
                 retryMoves[event.eventID] = nil; blockWrites[event.eventID] = nil
+                replanned = replanSessions(from: event, to: changed)
                 try saveKind(draft, of: event)
                 closeEditor(); render()
-                if scope == .this, runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
+                if scope == .this, runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() } }
                 else { shell?.notify("Serie guardada en Google Calendar.") }
             } catch { shell?.notify(error.localizedDescription) }
         }
@@ -346,11 +348,15 @@ extension DesktopOrganizer {
         do {
             let token = UUID()
             var shownID: String?, undoToken: UUID?
-            let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            let undo: () throws -> Void = { [weak self] in
+                try self?.runtime.calendar.undo()
+                if let shownID { self?.googleCache.removeAll { $0.eventID == shownID }; self?.blockWrites.removeValue(forKey: shownID) }
+                self?.render()
+            }
             let answered: (Error?) -> Void = { [weak self] error in
                 guard let self else { return }
                 if let shownID {
-                    if error != nil { blockWrites[shownID] = nil }
+                    if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } }
                     else { settleWrite(shownID, token: token, error: nil) }
                 }
                 render()
@@ -363,7 +369,7 @@ extension DesktopOrganizer {
                 shownID = shown.eventID; keepShown(shown)
                 blockWrites[shown.eventID] = (token, .pending)
                 render()
-                offerUndo("Guardando en Google Calendar…", action: undo)
+                offerUndo(reading.stale ? "Guardado en local hasta reconectar Google." : "Guardando en Google Calendar…", action: undo)
                 undoToken = liveUndo?.token
             } else {
                 try coalescingRenders { try runtime.calendar.create(fields, kind: kind); render() }

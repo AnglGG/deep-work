@@ -13,9 +13,21 @@ public final class RemindersSource: TaskSource {
     let store: EKEventStore
     public let listName: String
     let now: () -> Date
+    private let accessLock = NSLock()
+    private var syncedAccess: Bool
 
     public init(listName: String = RemindersSource.defaultList, store: EKEventStore = EKEventStore(), now: @escaping () -> Date = Date.init) {
         self.listName = listName; self.store = store; self.now = now
+        self.syncedAccess = Self.authorized
+    }
+
+    /// An `EKEventStore` built before Reminders access was granted caches an empty account list until `reset()`.
+    private func readyStore() throws -> EKEventStore {
+        guard Self.authorized else { throw Self.noAccess }
+        accessLock.withLock {
+            if !syncedAccess { store.reset(); syncedAccess = true }
+        }
+        return store
     }
 
     public var cursorKey: String { "reminders" }
@@ -30,22 +42,27 @@ public final class RemindersSource: TaskSource {
 
     static let noAccess = TaskSourceError.rejected(status: 0, message: "sin acceso: actívalo en Ajustes del Sistema › Privacidad › Recordatorios")
 
-    /// The list, created in the default account the first time a reminder is written to it.
-    func list(create: Bool) throws -> EKCalendar? {
-        guard Self.authorized else { throw Self.noAccess }
+    /// The list, created in the default account once access is granted so Siri («Añade X a Deep Work») finds it.
+    func list(create: Bool, quiet: Bool = false) throws -> EKCalendar? {
+        let store = try readyStore()
         if let found = store.calendars(for: .reminder).first(where: { $0.title == listName }) { return found }
         guard create else { return nil }
         guard let source = store.defaultCalendarForNewReminders()?.source else {
+            if quiet { return nil }
             throw TaskSourceError.rejected(status: 0, message: "no hay ninguna cuenta de Recordatorios")
         }
         let calendar = EKCalendar(for: .reminder, eventStore: store)
         calendar.title = listName; calendar.source = source
-        do { try store.saveCalendar(calendar, commit: true) } catch { throw TaskSourceError.rejected(status: 0, message: "no se pudo crear la lista «\(listName)»") }
+        do { try store.saveCalendar(calendar, commit: true) } catch {
+            if quiet { return nil }
+            throw TaskSourceError.rejected(status: 0, message: "no se pudo crear la lista «\(listName)»")
+        }
         return calendar
     }
 
     public func pull(cursor: String?) async throws -> TaskPull {
-        guard let calendar = try list(create: false) else { return TaskPull(items: [], cursor: "full", replacesAll: true) }
+        guard let calendar = try list(create: true, quiet: true) else { return TaskPull(items: [], cursor: "full", replacesAll: true) }
+        let store = try readyStore()
         let since = now().addingTimeInterval(-Self.doneWindow)
         let items: [TaskItem] = await withCheckedContinuation { continuation in
             store.fetchReminders(matching: store.predicateForReminders(in: [calendar])) { reminders in
@@ -57,14 +74,14 @@ public final class RemindersSource: TaskSource {
     }
 
     public func read(_ origin: TaskOrigin, originID: String) async throws -> TaskItem? {
-        guard Self.authorized else { throw Self.noAccess }
-        return reminder(originID).map(Self.item)
+        let store = try readyStore()
+        return (store.calendarItem(withIdentifier: originID) as? EKReminder).map(Self.item)
     }
 
-    func reminder(_ id: String) -> EKReminder? { store.calendarItem(withIdentifier: id) as? EKReminder }
+    func reminder(_ id: String, in store: EKEventStore) -> EKReminder? { store.calendarItem(withIdentifier: id) as? EKReminder }
 
     public func apply(_ write: TaskSourceWrite) async throws -> String? {
-        guard Self.authorized else { throw Self.noAccess }
+        let store = try readyStore()
         switch write.change {
         case let .create(title, due, _, _):
             return try save(new: title, due: due, priority: 4, notes: nil)
@@ -72,7 +89,7 @@ public final class RemindersSource: TaskSource {
             return try save(new: item.title, due: item.due, priority: item.priority, notes: item.notes)
         default: break
         }
-        guard let id = write.originID, let reminder = reminder(id) else {
+        guard let id = write.originID, let reminder = reminder(id, in: store) else {
             throw TaskSourceError.rejected(status: 404, message: "ya no existe en Recordatorios")
         }
         switch write.change {
@@ -93,6 +110,7 @@ public final class RemindersSource: TaskSource {
     }
 
     private func save(new title: String, due: TaskDue?, priority: Int, notes: String?) throws -> String {
+        let store = try readyStore()
         let reminder = EKReminder(eventStore: store)
         reminder.calendar = try list(create: true)
         reminder.title = title; reminder.dueDateComponents = Self.components(due); reminder.priority = Self.ekPriority(priority)
@@ -102,8 +120,8 @@ public final class RemindersSource: TaskSource {
     }
 
     public func discard(_ origin: TaskOrigin, originID: String, operationID: String) async throws {
-        guard Self.authorized else { throw Self.noAccess }
-        guard let reminder = reminder(originID) else { return }
+        let store = try readyStore()
+        guard let reminder = reminder(originID, in: store) else { return }
         do { try store.remove(reminder, commit: true) } catch { throw TaskSourceError.rejected(status: 0, message: error.localizedDescription) }
     }
 

@@ -70,7 +70,7 @@ extension CalendarController {
         if event.calendarID.isEmpty { event.calendarID = settings.destination }
         event.eventID = ""
         try validateFields(event)
-        guard settings.enabled, permission == .fullAccess else { throw CalendarFailure.permission }
+        guard settings.enabled, permission == .fullAccess || (service.signsIn && !event.calendarID.isEmpty) else { throw CalendarFailure.permission }
         guard ["deep", "shallow", "personal"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
         var shownID = ""
         guard let shown = try service.createInBackground(event, completion: { [weak self] result in

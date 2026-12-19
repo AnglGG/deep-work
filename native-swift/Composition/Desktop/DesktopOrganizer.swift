@@ -97,9 +97,12 @@ struct OrganizerState: Codable, Equatable {
     var settingsTab: OrganizerSettingsTab = .calendars
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
-    /// The five-minute notice waiting for its moment, and the session whose «Tiempo cumplido» was already shown.
+    /// The five-minute notice waiting for its moment, its auto-hide timer, and the session whose «Tiempo cumplido» was already shown.
     var endWarning: DispatchWorkItem?
+    var endNoticeHide: DispatchWorkItem?
     var endNoticeShown: String?
+    private var syncingRunningBlock = false
+    var lastRemoteRunning: [String: (end: String, title: String)] = [:]
     /// Called once when the watched session ends, wherever it was finished (app, notch, T3). Production opens its
     /// closing in T3 (`T3CloseTrigger`); a no-op otherwise.
     var onSessionFinished: (String) -> Void = { _ in }
@@ -195,6 +198,8 @@ struct OrganizerState: Codable, Equatable {
 
     func stop() {
         timer?.invalidate(); timer = nil
+        endWarning?.cancel(); endWarning = nil
+        endNoticeHide?.cancel(); endNoticeHide = nil
         observers.forEach {
             NotificationCenter.default.removeObserver($0)
             NSWorkspace.shared.notificationCenter.removeObserver($0)
@@ -338,6 +343,11 @@ struct OrganizerState: Codable, Equatable {
         let range = visibleRange()
         renderedMinute = Self.minute(now)
         reading = read(range)
+        if !syncingRunningBlock {
+            syncingRunningBlock = true
+            defer { syncingRunningBlock = false }
+            syncRunningBlockFromCalendar()
+        }
         // One attribution per render: the planner, the week figures and today's capacity share these items.
         let planned = OrganizerPlan.items(reading, now: now)
         var planner = PlannerState(mode: mode, anchor: anchor, now: now, items: sharedBlocks(dimOtherProjects(planned)), calendar: calendar)
@@ -817,19 +827,24 @@ struct OrganizerState: Codable, Equatable {
         }
     }
 
-    /// A block with sessions is drawn with the plan they keep (`plannedEvent`), running or finished, so moving or
-    /// resizing it moves their plan too; otherwise the block would snap back to its old hours. Returns the undo.
-    func replanSessions(from event: CalendarEvent, to fields: CalendarEvent) -> (() -> Void)? {
+    /// A block with sessions is drawn with the plan they keep (`plannedEvent`), running or finished, so moving,
+    /// resizing or renaming it moves their plan too — and retargets the running session so the notch updates at once.
+    func replanSessions(from event: CalendarEvent, to fields: CalendarEvent, syncActive: Bool = true) -> (() -> Void)? {
         let records = runtime.sessions.records() + (runtime.sessions.snapshot().active.map { [$0] } ?? [])
         var undo: [() -> Void] = []
         for record in records {
             guard let plan = PlannedEvents.event(record),
                   // Same match as the drawing (OrganizerPlan.sessions): the plan's calendar key may differ from Google's.
                   plan.planKey == event.planKey || plan.eventID == event.eventID else { continue }
-            var moved = plan; moved.start = fields.start; moved.end = fields.end
+            var moved = plan; moved.start = fields.start; moved.end = fields.end; moved.title = fields.title; moved.notes = fields.notes; moved.url = fields.url
             do { try runtime.calendar.associate(sessionID: record.id, with: moved, expectedPlanKey: plan.planKey) }
             catch { shell?.notify(error.localizedDescription); continue }
-            undo.append { [weak self] in try? self?.runtime.calendar.associate(sessionID: record.id, with: plan, expectedPlanKey: moved.planKey) }
+            let isOpen = syncActive && record.id == openSession?.id
+            if isOpen { syncRunningSession(to: moved) }
+            undo.append { [weak self] in
+                try? self?.runtime.calendar.associate(sessionID: record.id, with: plan, expectedPlanKey: moved.planKey)
+                if isOpen { self?.syncRunningSession(to: plan) }
+            }
         }
         return undo.isEmpty ? nil : { undo.forEach { $0() } }
     }

@@ -81,7 +81,8 @@ import CaptureUI
     /// At launch: ⌥Space, and the one question for Reminders (the system's dialog) the first time.
     func start(_ organizer: DesktopOrganizer, showWindow: @escaping () -> Void) {
         if RemindersSource.undetermined {
-            RemindersSource().requestAccess { [weak organizer] granted in
+            let source = organizer.services.sources.compactMap { $0 as? RemindersSource }.first ?? RemindersSource()
+            source.requestAccess { [weak organizer] granted in
                 guard granted else { return }
                 Task { @MainActor in await organizer?.refresh() }
             }

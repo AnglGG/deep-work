@@ -44,7 +44,7 @@ public final class ShellNotchView: NSView {
         }
         if old.tasksUndo != feed.tasksUndo { tasksView?.undoNotice = feed.tasksUndo }
         if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock
-            || old.moreBlockTasks != feed.moreBlockTasks { needsLayout = true; needsDisplay = true }
+            || old.moreBlockTasks != feed.moreBlockTasks || old.activeTaskID != feed.activeTaskID { needsLayout = true; needsDisplay = true }
         fitContent()
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))

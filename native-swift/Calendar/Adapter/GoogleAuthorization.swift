@@ -69,8 +69,8 @@ final class GoogleSession {
     /// Serialized: polling and writes may refresh at the same time.
     func token() throws -> String {
         lock.lock(); defer { lock.unlock() }
+        guard let credentials = store.load() else { access = nil; throw CalendarFailure.permission }
         if let access, access.expires > clock().addingTimeInterval(60) { return access.token }
-        guard let credentials = store.load() else { throw CalendarFailure.permission }
         let response = try transport.send(Self.form("https://oauth2.googleapis.com/token", [
             "client_id": credentials.client.clientID, "client_secret": credentials.client.clientSecret,
             "refresh_token": credentials.refreshToken, "grant_type": "refresh_token"]))

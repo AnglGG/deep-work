@@ -32,6 +32,14 @@ public final class EventKitCalendarService: CalendarService {
     }
     func backend() throws -> any CalendarBackend {
         guard permission == .fullAccess else { throw CalendarFailure.permission }
+        return ensureBackend()
+    }
+    /// Allows queueing local creates/deletes into the durable outbox while Google asks to sign in again.
+    func queueableBackend() throws -> any CalendarBackend {
+        guard permission == .fullAccess || signsIn else { throw CalendarFailure.permission }
+        return ensureBackend()
+    }
+    private func ensureBackend() -> any CalendarBackend {
         if loaded == nil {
             loaded = makeBackend()
             loaded?.onChange = { [weak self] in self?.changed() }

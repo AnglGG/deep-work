@@ -60,7 +60,7 @@ extension ShellNotchView {
         // The checklist: the task in focus semibold, a done one struck through; «y N más» after the last.
         for (index, task) in feed.blockTasks.prefix(ShellNotchFeed.blockTaskLimit).enumerated() {
             let y = top + blockTasksTop + CGFloat(index) * Self.blockTaskRow
-            let focus = !task.done && task.title == feed.blockTask
+            let focus = !task.done && (feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask))
             NotchText.draw(task.title, in: NSRect(x: left + 28, y: y + 4, width: width - 28, height: 18), size: 13,
                            weight: focus ? .semibold : .medium, alpha: task.done ? 0.5 : 1, color: Theme.white, strike: task.done)
         }

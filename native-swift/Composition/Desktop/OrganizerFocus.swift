@@ -105,7 +105,7 @@ extension DesktopOrganizer {
             if let shown = try runtime.calendar.createInBackground(fields, kind: "deep", done: { [weak self] error in
                 guard let self else { return }
                 if let shownID {
-                    if error != nil { blockWrites[shownID] = nil } else { settleWrite(shownID, token: token, error: nil) }
+                    if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } } else { settleWrite(shownID, token: token, error: nil) }
                 }
                 render()
                 if let error { shell?.notify(error.localizedDescription) }
