@@ -97,6 +97,9 @@ struct OrganizerState: Codable, Equatable {
     var settingsTab: OrganizerSettingsTab = .calendars
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
+    /// The five-minute notice waiting for its moment, and the session whose «Tiempo cumplido» was already shown.
+    var endWarning: DispatchWorkItem?
+    var endNoticeShown: String?
     /// Called once when the watched session ends, wherever it was finished (app, notch, T3). Production opens its
     /// closing in T3 (`T3CloseTrigger`); a no-op otherwise.
     var onSessionFinished: (String) -> Void = { _ in }
@@ -387,15 +390,11 @@ struct OrganizerState: Codable, Equatable {
         context.today = todayColumn()
         var known: [String: CalendarEvent] = [:]
         for event in googleCache + reading.events { known[event.eventID] = event }
-        func blockTasks(_ event: CalendarEvent) -> [String] {
-            let list = state.blockTasks[event.eventID]?.map(\.taskID) ?? []
-            return list.isEmpty ? OrganizerPlan.taskID(url: event.url).map { [$0] } ?? [] : list
-        }
         let running = open.flatMap(sessionBlock)
-        if let running, let event = known[running] { context.running = blockTasks(event) }
+        if let running, let event = known[running] { context.running = checklist(event) }
         for event in known.values where event.eventID != running {
             guard let end = CalendarDates.parse(event.end), end > now else { continue }
-            context.planned.formUnion(blockTasks(event))
+            context.planned.formUnion(checklist(event))
         }
         // Blocks of later days not read yet: the day noted with their tasks says they are still ahead.
         let today = RoutineDays.key(now, calendar)
@@ -629,6 +628,7 @@ struct OrganizerState: Codable, Equatable {
             }
         }
         watchedSession = active?.phase == "finished" ? nil : active?.id
+        scheduleEndWarning()
         scheduleLog()
     }
 

@@ -18,6 +18,8 @@ public final class ShellNotchView: NSView {
     // Built on first use: a notch that never opens a tab never creates its views.
     var tabButtons: [ShellNotchTab: NSButton] = [:]
     var tasksView: NotchTasksView?
+    /// Bloque's checklist circles, one per shown task (reused).
+    var blockChecks: [NotchCheck] = []
     public override var isFlipped: Bool { true }
     public init(state: ShellNotchState, action: @escaping (ShellAction) -> Void) {
         self.state = state; self.action = action
@@ -41,7 +43,8 @@ public final class ShellNotchView: NSView {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
         if old.tasksUndo != feed.tasksUndo { tasksView?.undoNotice = feed.tasksUndo }
-        if old.blockTask != feed.blockTask { needsDisplay = true }
+        if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock
+            || old.moreBlockTasks != feed.moreBlockTasks { needsLayout = true; needsDisplay = true }
         fitContent()
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))

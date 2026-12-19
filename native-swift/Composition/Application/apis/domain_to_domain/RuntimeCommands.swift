@@ -41,6 +41,7 @@ public final class RuntimeCommands: SessionCommands, SessionCompletionCommands, 
         if owner.snapshot().active?.audioPaused != true { sound(.play) }
     }
     public func undoFinish(recordID: String) throws { try commit { try owner.undoFinish(recordID: recordID) } }
+    public func addTime(minutes: Int) throws { try commit { try owner.addTime(minutes: minutes) } }
     public func updateNote(recordID: String, note: String) throws {
         try commit { try owner.updateNote(recordID: recordID, note: note) }
     }

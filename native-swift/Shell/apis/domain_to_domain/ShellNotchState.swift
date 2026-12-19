@@ -50,7 +50,7 @@ public struct ShellNotchState {
     /// The tab bar over the content: 2 under the physical notch (its height is `notchHeight`), 28 tall, 8 above the content.
     public static let tabBarHeight: Double = 38
     /// The tallest a tab's content gets; each tab asks for what it needs (`contentHeight`).
-    public static let maxContentHeight: Double = 232
+    public static let maxContentHeight: Double = 340
     public var contentHeight: Double = ShellNotchState.maxContentHeight
     public var clockWidth: Double { Double(presentation.phase == "finished" ? 66 : 56) + Double(max(0, presentation.clock.count - 5)) * 8 }
     public var collapsedWidth: Double {

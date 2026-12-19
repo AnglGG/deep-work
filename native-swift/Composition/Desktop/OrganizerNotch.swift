@@ -37,6 +37,7 @@ import AppShell
             organizer.createFromColumn(title: title, due: TaskDue(date: Self.day(now(), organizer.calendar)))
         }
         events.discard = { [weak organizer] in organizer?.discardSession() }
+        events.extend = { [weak organizer] in organizer?.extendRunningBlock() }
         events.delete = { [weak self, weak organizer] id in
             guard let self, let organizer else { return }
             let title = organizer.tasks.item(id: id)?.title ?? ""
@@ -88,6 +89,16 @@ import AppShell
         refusals = refusals.filter { id, _ in listed.tasks.contains { $0.id == id } }
         let focus = organizer.activeTask.flatMap { organizer.tasks.item(id: $0)?.title }
         feed.blockTask = focus == organizer.runtime.sessions.snapshot().active?.objective ? nil : focus
+        let checklist = organizer.runningBlock.map { organizer.checklist($0) } ?? []
+        let limit = ShellNotchFeed.blockTaskLimit
+        feed.blockTasks = checklist.prefix(limit).compactMap { id in
+            organizer.tasks.item(id: id).map { item in
+                let name = organizer.catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
+                return ShellNotchTask(id: id, title: item.title, detail: "", done: item.completed || completing.contains(id), tint: Self.tint(name))
+            }
+        }
+        feed.moreBlockTasks = max(0, checklist.count - limit)
+        feed.nextBlock = organizer.openSession == nil ? nil : organizer.nextBlockText()
         feed.activeTaskID = organizer.activeTask
         feed.switchTitle = organizer.runningBlock == nil ? nil
             : (organizer.openSession?.phase == "paused" ? "Reanudar y cambiar" : "Cambiar a esta tarea")

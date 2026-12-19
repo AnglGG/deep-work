@@ -1,18 +1,27 @@
 import AppKit
 
 /// «Bloque» in the tabbed notch: a context line (project · planned length), the title, a large clock with «restantes»,
-/// a slim bar of the time worked and one row of controls (Pausar/Reanudar · Iniciar descanso, Terminar bloque on the
-/// right). The session's state («● En curso», «⏸ En pausa», «Descanso») and the ··· menu («Descartar bloque») sit at
-/// the right of the tab bar.
+/// a slim bar of the time worked and one row of controls (Pausar/Reanudar · +15 min, Terminar bloque on the right);
+/// under them the block's checklist (a circle completes a task) and what comes next («Después · 16:00 Escribir
+/// memoria»). The session's state («● En curso», «⏸ En pausa», «Descanso») and the ··· menu («Descartar bloque») sit
+/// at the right of the tab bar.
 extension ShellNotchView {
     static let blockContext: CGFloat = 16, blockTitle: CGFloat = 20, blockTimer: CGFloat = 40, blockBar: CGFloat = 4, blockButtons: CGFloat = 32
     /// Widths of the fixed buttons, so pausing never moves the row.
-    static let toggleWidth: CGFloat = 112, restWidth: CGFloat = 150
+    static let toggleWidth: CGFloat = 112, extendWidth: CGFloat = 104
+    static let blockTaskRow: CGFloat = 26
     /// Offsets inside the content: context 0, title 18, the clock 8 under it, the bar 8 under the clock, the buttons 16 under the bar.
     var blockTimerTop: CGFloat { 18 + Self.blockTitle + 8 }
     var blockBarTop: CGFloat { blockTimerTop + Self.blockTimer + 8 }
     var blockButtonsTop: CGFloat { blockBarTop + Self.blockBar + 16 }
-    var blockHeight: CGFloat { blockButtonsTop + Self.blockButtons }
+    /// The checklist starts 14 pt under the buttons; «Después» 6 pt under it (or where it would start).
+    var blockTasksTop: CGFloat { blockButtonsTop + Self.blockButtons + 14 }
+    var blockTaskRows: Int { feed.blockTasks.count + (feed.moreBlockTasks > 0 ? 1 : 0) }
+    var blockNextTop: CGFloat { blockTasksTop + CGFloat(blockTaskRows) * Self.blockTaskRow + (blockTaskRows > 0 ? 6 : 0) }
+    var blockHeight: CGFloat {
+        if feed.nextBlock != nil { return blockNextTop + 16 }
+        return blockTaskRows > 0 ? blockTasksTop + CGFloat(blockTaskRows) * Self.blockTaskRow : blockButtonsTop + Self.blockButtons
+    }
     /// The title is the task being worked on when there is one; the session's objective then goes to the context line.
     var blockTitleText: String { (feed.blockTask?.isEmpty == false ? feed.blockTask : nil) ?? state.presentation.objective }
     var blockContextText: String {
@@ -47,6 +56,22 @@ extension ShellNotchView {
         if fraction > 0 {
             (p.overtime ? Theme.warnText : Theme.white).withAlphaComponent(p.phase == "paused" ? 0.71 : 1).setFill()
             NSBezierPath(roundedRect: NSRect(x: bar.minX, y: bar.minY, width: max(4, bar.width * fraction), height: bar.height), xRadius: 2, yRadius: 2).fill()
+        }
+        // The checklist: the task in focus semibold, a done one struck through; «y N más» after the last.
+        for (index, task) in feed.blockTasks.enumerated() {
+            let y = top + blockTasksTop + CGFloat(index) * Self.blockTaskRow
+            let focus = !task.done && task.title == feed.blockTask
+            NotchText.draw(task.title, in: NSRect(x: left + 28, y: y + 4, width: width - 28, height: 18), size: 13,
+                           weight: focus ? .semibold : .medium, alpha: task.done ? 0.5 : 1, color: Theme.white, strike: task.done)
+        }
+        if feed.moreBlockTasks > 0 {
+            let y = top + blockTasksTop + CGFloat(feed.blockTasks.count) * Self.blockTaskRow
+            NotchText.draw("y \(feed.moreBlockTasks) más", in: NSRect(x: left + 28, y: y + 5, width: width - 28, height: 16), size: 12,
+                           weight: .regular, alpha: 0.5, color: Theme.white)
+        }
+        if let next = feed.nextBlock {
+            NotchText.draw("Después · " + next, in: NSRect(x: left, y: top + blockNextTop, width: width, height: 16), size: 12,
+                           weight: .regular, alpha: 0.6, color: Theme.white)
         }
     }
 
@@ -111,7 +136,8 @@ extension ShellNotchView {
         Theme.white.setStroke(); arc.stroke()
     }
 
-    /// One row of pills under the bar: Pausar/Reanudar (white), Iniciar descanso, and Terminar bloque on the right.
+    /// One row of pills under the bar: Pausar/Reanudar (white), +15 min, and Terminar bloque on the right; then a circle
+    /// per checklist row.
     func layoutBlockControls(open: Bool) {
         if buttons["more"] == nil { buildMore() }
         let running = state.presentation.phase == "running"
@@ -120,9 +146,30 @@ extension ShellNotchView {
             toggle.pill = true; toggle.filled = true; toggle.fontSize = 13; toggle.caption = running ? "Pausar" : "Reanudar"
             toggle.frame = NSRect(x: contentLeft, y: y, width: Self.toggleWidth, height: Self.blockButtons); toggle.isHidden = !open
         }
-        if let rest = buttons["rest"] as? NotchButton {
-            rest.pill = true; rest.fontSize = 13; rest.caption = "Iniciar descanso"
-            rest.frame = NSRect(x: contentLeft + Self.toggleWidth + 8, y: y, width: Self.restWidth, height: Self.blockButtons); rest.isHidden = !open
+        buttons["rest"]?.isHidden = true
+        if let extend = buttons["extend"] as? NotchButton {
+            extend.pill = true; extend.fontSize = 13; extend.caption = "15 min"
+            extend.toolTip = "Alargar el bloque 15 minutos"
+            extend.frame = NSRect(x: contentLeft + Self.toggleWidth + 8, y: y, width: Self.extendWidth, height: Self.blockButtons)
+            extend.isHidden = !open || events.extend == nil
+        }
+        while blockChecks.count < feed.blockTasks.count {
+            let check = NotchCheck()
+            let handler = NotchHandler { [weak self, weak check] in
+                guard let self, let check, !check.done else { return }
+                check.done = true; check.needsDisplay = true
+                self.events.complete(check.taskID)
+            }
+            handlers.append(handler); check.target = handler; check.action = #selector(NotchHandler.clicked)
+            blockChecks.append(check); addSubview(check)
+        }
+        for (index, check) in blockChecks.enumerated() {
+            guard open, index < feed.blockTasks.count else { check.isHidden = true; continue }
+            let task = feed.blockTasks[index]
+            check.taskID = task.id; check.done = task.done; check.tint = task.tint ?? .white; check.isHidden = false
+            check.setAccessibilityLabel((task.done ? "Hecha: " : "Completar «") + task.title + (task.done ? "" : "»"))
+            check.frame = NSRect(x: contentLeft - 2, y: contentTop + blockTasksTop + CGFloat(index) * Self.blockTaskRow + 1, width: 22, height: 22)
+            check.needsDisplay = true
         }
         if let finish = buttons["finish"] as? NotchButton {
             finish.pill = true; finish.fontSize = 13; finish.caption = "Terminar bloque"

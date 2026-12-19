@@ -35,6 +35,13 @@ public struct ShellNotchFeed: Equatable {
     public var canCreate = false
     /// Bloque: the task being worked on, when it is not already the session's title.
     public var blockTask: String?
+    /// Bloque: the checklist of the block in progress (its circle completes a task), at most `blockTaskLimit` rows;
+    /// `moreBlockTasks` counts the rest.
+    public var blockTasks: [ShellNotchTask] = []
+    public var moreBlockTasks = 0
+    public static let blockTaskLimit = 4
+    /// Bloque: what comes next today, «16:00 · Escribir memoria»; nil when nothing does.
+    public var nextBlock: String?
     /// Tareas: the id of the task being worked on; its row says «Ahora».
     public var activeTaskID: String?
     public var switchTitle: String?
@@ -51,6 +58,8 @@ public struct ShellNotchEvents {
     public var opened: (ShellNotchTab) -> Void = { _ in }
     /// Bloque's «Descartar»: the session goes without recording any time. Nil hides the button.
     public var discard: (() -> Void)?
+    /// Bloque's «+15 min»: the block in progress gets a quarter of an hour more. Nil hides the button.
+    public var extend: (() -> Void)?
     /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
     public var switchTask: ((String) -> Void)?
     public var delete: ((String) -> Void)?

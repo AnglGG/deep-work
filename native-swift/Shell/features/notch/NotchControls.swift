@@ -5,13 +5,17 @@ extension ShellNotchView {
         for (key, symbol, label, action) in [
             ("toggle", "pause.fill", "Pausar", ShellAction.toggle),
             ("rest", "cup.and.saucer.fill", "Descanso", .rest),
+            ("extend", "plus", "Añadir 15 minutos", .toggle),
             ("finish", "checkmark", "Terminar sesión", .finish)] {
             let button = NotchButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: nil, action: nil)
             button.caption = key == "finish" ? "Terminar" : label; button.prominent = key == "toggle"
             if key == "finish" { button.accent = .systemGreen }
             button.isBordered = false; button.contentTintColor = .white
             button.setAccessibilityLabel(label); button.toolTip = label
-            let handler = NotchHandler { [weak self] in self?.action(action) }
+            let handler = NotchHandler { [weak self] in
+                guard let self else { return }
+                if key == "extend" { self.events.extend?() } else { self.action(action) }
+            }
             handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
             buttons[key] = button; addSubview(button)
         }
@@ -39,7 +43,7 @@ extension ShellNotchView {
                 buttons[key]?.frame = NSRect(x: rowLeft + CGFloat(index * 74), y: blockTop + 81, width: 72, height: 50)
                 buttons[key]?.isHidden = !open
             }
-            buttons["more"]?.isHidden = true
+            buttons["more"]?.isHidden = true; buttons["extend"]?.isHidden = true
         }
         // A break starts from a running session; while on it, «Seguir» ends it.
         buttons["rest"]?.isEnabled = state.presentation.phase == "running"
