@@ -2,13 +2,12 @@ import AppKit
 @testable import DesktopComposition
 import TasksDomain
 
-/// Bandeja móvil: files an iPhone Shortcut leaves in `<planFolder>/bandeja/` become tasks in the default origin once,
+/// Bandeja móvil: files an iPhone Shortcut leaves in iCloud Drive › Deep Work › bandeja become tasks in the default origin once,
 /// with the capture's id as the write's operation id; refused files stay and are named; nothing is duplicated.
 @MainActor func organizerInboxChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let fixture = try OrganizerFixture(root.appendingPathComponent("state"))
-    let organizer = fixture.organizer, plan = root.appendingPathComponent("plan")
-    organizer.services.planFolder = plan
-    let inbox = OrganizerInbox.folder(plan)
+    let organizer = fixture.organizer, inbox = root.appendingPathComponent("iCloud/Deep Work/bandeja")
+    organizer.services.inboxFolder = inbox
     try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
     let jsonID = "0B7E7F8C-3D2A-4C55-9A0E-7A2F0E4C1B11"
     try Data("Comprar tóner\nsegunda línea ignorada\n".utf8).write(to: inbox.appendingPathComponent("captura-1.txt"))
@@ -19,10 +18,10 @@ import TasksDomain
     let outside = root.appendingPathComponent("fuera.txt"); try Data("Fuera".utf8).write(to: outside)
     try FileManager.default.createSymbolicLink(at: inbox.appendingPathComponent("enlace.txt"), withDestinationURL: outside)
 
-    let parsed = OrganizerInbox.pending(root: plan)
+    let parsed = OrganizerInbox.pending(folder: inbox)
     try check("Bandeja móvil: two valid captures, three refused (wrong schema, empty, symbolic link)",
         parsed.captures.map(\.title).sorted() == ["Comprar tóner", "Llamar a la gestoría"] && parsed.refused == 3)
-    let again = OrganizerInbox.pending(root: plan)
+    let again = OrganizerInbox.pending(folder: inbox)
     try check("A text capture keeps the same id on every read (idempotent)", again.captures.map(\.id) == parsed.captures.map(\.id)
         && parsed.captures.first { $0.title == "Llamar a la gestoría" }?.id == jsonID && parsed.captures.first { $0.title == "Llamar a la gestoría" }?.day == "2026-10-26")
 
@@ -32,7 +31,7 @@ import TasksDomain
         created.count == 2 && created.contains { $0.title == "Llamar a la gestoría" && $0.due?.date == "2026-10-26" })
     let ops = fixture.source.writes.filter { if case .create = $0.change { return true }; return false }.map(\.operationID)
     try check("The capture's id is the write's operation id (a retry is the same write)", ops.contains(jsonID))
-    try check("Imported files move to bandeja/importadas; refused ones stay",
+    try check("Imported files move to importadas/; refused ones stay",
         !FileManager.default.fileExists(atPath: inbox.appendingPathComponent("captura-2.json").path)
         && FileManager.default.fileExists(atPath: inbox.appendingPathComponent("importadas/captura-2.json").path)
         && FileManager.default.fileExists(atPath: inbox.appendingPathComponent("mala.json").path)

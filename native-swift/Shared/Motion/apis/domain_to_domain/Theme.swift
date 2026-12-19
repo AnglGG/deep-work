@@ -99,7 +99,7 @@ public enum Theme {
     public static let warnText = color(0x9A5F0E, 0xE5AC62)
     public static let ok = color(0x237A52, 0x3DBE84)
     /// Error and distraction text: ≥ 4.5:1 on surface and on deepFill in both themes.
-    public static let error = color(0xA8231A, 0xFF7B80)
+    public static let error = color(0xA8231A, 0xFF7070)
     /// Highlighted menu row.
     public static let menuHighlight = color(0x2F4FD8, 0x3D5AE0)
     // Translucent

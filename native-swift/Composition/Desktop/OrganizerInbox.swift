@@ -2,11 +2,11 @@ import Foundation
 import TasksDomain
 
 /// Bandeja móvil (decisión del 19/12/2026: Atajo → iCloud Drive): an iPhone Shortcut saves what Ángel dictates as a
-/// file in `<planFolder>/bandeja/` — a `.txt` (its first line is the title) or a `.json` `deep-work.capture/1`
+/// file in iCloud Drive › Deep Work › bandeja (`OrganizerServices.inboxFolder`) — a `.txt` (its first line is the title) or a `.json` `deep-work.capture/1`
 /// (`{"schema": "deep-work.capture/1", "id": "<UUID>", "title": "…", "day": "AAAA-MM-DD"}`). After each refresh Deep
 /// Work reads the folder off the main thread and creates each capture in the default origin (Todoist or Notion) with
 /// the capture's UUID as the write's operation id, so a retry is never a second task; the id is remembered in the
-/// organizer state before the file moves to `bandeja/importadas/`. Untrusted input: no symbolic links, ≤ 50 files,
+/// organizer state before the file moves to `importadas/` inside that folder. Untrusted input: no symbolic links, ≤ 50 files,
 /// ≤ 64 KB each, a title of 1–300 characters; anything else stays where it is and is named in the sync detail.
 struct InboxCapture: Equatable, Sendable {
     let id: String, title: String, day: String?, file: URL
@@ -15,11 +15,9 @@ struct InboxCapture: Equatable, Sendable {
 enum OrganizerInbox {
     static let schema = "deep-work.capture/1", maxFiles = 50, maxBytes = 64 * 1024, maxTitle = 300
 
-    static func folder(_ root: URL) -> URL { root.appendingPathComponent("bandeja", isDirectory: true) }
-
     /// The captures waiting in the folder, oldest first, and how many files were refused.
-    static func pending(root: URL) -> (captures: [InboxCapture], refused: Int) {
-        let folder = folder(root), manager = FileManager.default
+    static func pending(folder: URL) -> (captures: [InboxCapture], refused: Int) {
+        let manager = FileManager.default
         guard let names = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey, .fileSizeKey, .isRegularFileKey, .creationDateKey]) else {
             return ([], 0)
         }
@@ -65,9 +63,9 @@ enum OrganizerInbox {
     }
     static func isDay(_ text: String) -> Bool { text.count == 10 && text.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil }
 
-    /// Moves an imported capture out of the way (kept, never deleted: `bandeja/importadas/`).
-    static func archive(_ capture: InboxCapture, root: URL) {
-        let done = folder(root).appendingPathComponent("importadas", isDirectory: true)
+    /// Moves an imported capture out of the way (kept, never deleted: `importadas/`).
+    static func archive(_ capture: InboxCapture, folder: URL) {
+        let done = folder.appendingPathComponent("importadas", isDirectory: true)
         try? FileManager.default.createDirectory(at: done, withIntermediateDirectories: true)
         var target = done.appendingPathComponent(capture.file.lastPathComponent)
         if FileManager.default.fileExists(atPath: target.path) {
@@ -80,12 +78,12 @@ enum OrganizerInbox {
 extension DesktopOrganizer {
     /// Imports the mobile captures (after `readToday`); one at a time, each with its own operation id.
     func importInbox() async {
-        guard let root = services.planFolder else { inboxNote = nil; return }
-        let (captures, refused) = await Task.detached { OrganizerInbox.pending(root: root) }.value
+        guard let root = services.inboxFolder else { inboxNote = nil; return }
+        let (captures, refused) = await Task.detached { OrganizerInbox.pending(folder: root) }.value
         let waiting = captures.filter { !state.importedCaptures.contains($0.id) }
         // Already imported (the move failed last time): only the file is moved now.
         for capture in captures where state.importedCaptures.contains(capture.id) {
-            await Task.detached { OrganizerInbox.archive(capture, root: root) }.value
+            await Task.detached { OrganizerInbox.archive(capture, folder: root) }.value
         }
         guard let destination = services.createIn else {
             inboxNote = waiting.isEmpty ? nil : "Bandeja móvil: \(waiting.count) sin importar · conecta Todoist o Notion"
@@ -100,7 +98,7 @@ extension DesktopOrganizer {
             state.importedCaptures.append(capture.id)
             if state.importedCaptures.count > 500 { state.importedCaptures.removeFirst(state.importedCaptures.count - 500) }
             saveState()
-            await Task.detached { OrganizerInbox.archive(capture, root: root) }.value
+            await Task.detached { OrganizerInbox.archive(capture, folder: root) }.value
         }
         let imported = waiting.count - failed
         if imported > 0 { shell?.notify(imported == 1 ? "1 tarea del móvil en la bandeja." : "\(imported) tareas del móvil en la bandeja.") }
