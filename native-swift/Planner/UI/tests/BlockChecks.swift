@@ -70,7 +70,8 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("No se repite clears the rule",editor.draft.recurrence.isEmpty)
     try checks.check("esc closes the editor",editor.handleKey(key(53,window:editorWindow)) && cancelled==1)
     try checks.check("⌘↵ saves",editor.handleKey(key(36,flags:.command,window:editorWindow)) && saved.count==2)
-    editor.end.text="18:00";editor.end.onEnter?()
+    // «Todo el día» off restarts at the current hour; the interval is set whole so the check holds at any time of day.
+    editor.start.text="10:00";editor.end.text="18:00";editor.end.onEnter?()
     try checks.check("Intro in the end time confirms the edited interval once",saved.count==3 && saved.last?.end==saturday.addingTimeInterval(8*3600))
     editor.title.sendAction(editor.title.action,to:editor.title.target)
     try checks.check("Intro in the title saves once",saved.count==4)

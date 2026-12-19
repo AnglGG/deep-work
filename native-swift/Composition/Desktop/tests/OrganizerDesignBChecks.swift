@@ -10,13 +10,12 @@ import MotionSystem
 
 /// Diseño B (aprobado el 19/12/2026): the bar keeps only the title; the range moves with ⌘T ⌘← ⌘→ ⌘1 ⌘2 ⌘3 and the
 /// «Visualización» menu (legend on demand, appearance); the column is one Bandeja; dropping makes blocks without a
-/// dialog; the running block opens the cabina de foco (1–9 switch tasks, ✓ completes and moves to the next, Pausar,
-/// Terminar) and its end asks the outcomes already inferred; ↓ ↑ walk the blocks and ↵ starts the selected one; tokens
-/// follow «Aumentar contraste». Renders: cabina-{claro,oscuro}.png, cierre-{claro,oscuro}.png, bandeja-unica.png.
-@MainActor func organizerCockpitChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+/// dialog (the running block stays on the day, timer in the notch); ↓ ↑ walk the blocks and ↵ starts the selected one;
+/// tokens follow «Aumentar contraste». Renders: bandeja-unica.png, bloque-en-marcha.png.
+@MainActor func organizerDesignBChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let fixture = try OrganizerFixture(root.appendingPathComponent("state"))
-    try check("Cabina: the organizer starts", try fixture.start())
+    try check("B: the organizer starts", try fixture.start())
     let organizer = fixture.organizer, screen = organizer.screen, planner = screen.planner, column = screen.column, shell = fixture.app.shell!
     func key(_ characters: String, code: UInt16, flags: NSEvent.ModifierFlags = []) -> NSEvent {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
@@ -70,78 +69,20 @@ import MotionSystem
     try render("bandeja-unica.png", dark: false)
     column.toggleLater()
 
-    // 3. The cabina: dropping on the hour now starts the block; a second task joins; 1–9, ✓, pause, end.
-    let practice = fixture.taskID("t1"), budget = fixture.taskID("t2"), call = fixture.taskID("t3")
+    // 3. Dropping on the hour now starts the block, with the day still on screen; a second task joins it.
+    let practice = fixture.taskID("t1"), budget = fixture.taskID("t2")
     planner.onDropTask(practice, fixture.at(14, 15))
     organizer.render()
-    guard let block = organizer.openSession.flatMap({ organizer.sessionBlock($0) }) else { try check("Cabina: a block is running", false); return }
-    try check("Starting a block opens the cabina over the calendar, with its task active", !screen.cockpit.isHidden
-        && screen.cockpit.model?.rows.map(\.id) == [practice] && screen.cockpit.model?.rows.first?.active == true
-        && screen.cockpit.frame == planner.frame && screen.focusReturn.isHidden)
+    guard let block = organizer.openSession.flatMap({ organizer.sessionBlock($0) }) else { try check("B: a block is running", false); return }
+    try check("Dropping on the current hour starts its block with its task active, and the day stays on screen",
+        organizer.activeTask == practice && !planner.isHidden && screen.accessibilityChildren()?.contains { ($0 as? NSView) === planner } == true)
     planner.onDropTaskInBlock(budget, block)
     fixture.clock.now = fixture.at(14, 25).timeIntervalSince1970 * 1000
     organizer.render()
-    try check("A task dropped on the running block joins the cabina's list and becomes the active one",
-        screen.cockpit.model?.rows.map(\.id) == [practice, budget] && organizer.activeTask == budget)
-    screen.cockpit.keyDown(with: key("1", code: 18))
-    try check("Key 1 makes the first task the active one", organizer.activeTask == practice)
-    fixture.clock.now = fixture.at(14, 40).timeIntervalSince1970 * 1000
-    screen.cockpit.tick()
-    let remaining = screen.cockpit.timer.stringValue
-    // The block runs 14:00–16:30 (2 h 30); at 14:40 there are 110 min left.
-    try check("The countdown is the session's real time left (\(remaining)), 104 pt with tabular digits",
-        remaining == "1:50:00" && screen.cockpit.timer.font == OrganizerCockpitView.timerFont)
-    try check("Each row has a real button for the task and for its circle, with the key named for VoiceOver",
-        screen.cockpit.rowViews.count == 2 && screen.cockpit.rowViews[0].title.accessibilityLabel() == "Ahora: Práctica 4 de Redes, tecla 1"
-        && screen.cockpit.rowViews[1].check.accessibilityLabel() == "Completar «Revisar presupuesto»")
-    screen.cockpit.onPause()
-    try check("Pausar pauses the session and the cabina says so", organizer.openSession?.phase == "paused" && screen.cockpit.model?.paused == true
-        && screen.cockpit.pause.title.hasPrefix("Reanudar"))
-    screen.cockpit.onPause()
-    try check("…and Reanudar resumes it", organizer.openSession?.phase == "running")
-    try render("cabina-claro.png", dark: false)
-    try render("cabina-oscuro.png", dark: true)
-    screen.cockpit.onDone(practice)
-    try check("✓ completes the active task in its origin and the next pending task becomes active",
-        spin { fixture.source.items["t1"]?.completed == true } && organizer.activeTask == budget)
-
-    // 4. «Ver el día» and back.
-    screen.cockpit.keyDown(with: key("\u{1b}", code: 53))
-    organizer.render(); screen.layoutSubtreeIfNeeded()
-    try check("esc shows the day and the bar offers «Volver al foco»", screen.cockpit.isHidden && !screen.focusReturn.isHidden
-        && screen.focusReturn.frame.maxY <= OrganizerScreen.barHeight && screen.accessibilityChildren()?.contains { ($0 as? NSView) === screen.focusReturn } == true)
-    screen.focusReturn.handler()
-    try check("«Volver al foco» brings the cabina back", !screen.cockpit.isHidden && screen.focusReturn.isHidden)
-
-    // 5. Terminar: the outcomes come already inferred; «Cerrar bloque» writes them.
-    fixture.clock.now = fixture.at(15).timeIntervalSince1970 * 1000
-    screen.cockpit.onFinish()
-    organizer.render()
-    let closing = screen.cockpit.model?.closing
-    try check("Terminar ends the session and asks each outcome, inferred: done → Hecha, with time → Parcial (\(closing?.map(\.outcome.rawValue) ?? []))",
-        organizer.openSession == nil && closing?.map(\.id) == [practice, budget] && closing?.map(\.outcome) == [.complete, .partial]
-        && !screen.cockpit.close.isHidden && screen.cockpit.pause.isHidden)
-    try render("cierre-claro.png", dark: false)
-    try render("cierre-oscuro.png", dark: true)
-    screen.cockpit.outcomeViews.last?.control.selectedSegment = 2
-    screen.cockpit.keyDown(with: key("\r", code: 36))
-    try check("↵ closes the block: each outcome saved on it, the cabina gone",
-        organizer.state.blockTasks[block]?.map(\.outcome) == ["complete", "missed"] && screen.cockpit.isHidden && organizer.cockpitClosing == nil)
-
-    // 6. Ending from the notch (⌘. / «Terminar bloque») also asks the outcomes.
-    organizer.createBlock(title: "Tarde", start: fixture.at(15, 30), end: fixture.at(16, 30), taskID: nil)
-    let later = fixture.service.events.first { $0.title == "Tarde" }!.eventID
-    organizer.render()
-    fixture.clock.now = fixture.at(15, 31).timeIntervalSince1970 * 1000
-    planner.onDropTaskInBlock(call, later)
-    try check("Dropping on a block in progress starts it and opens the cabina", organizer.openSession != nil && !screen.cockpit.isHidden)
-    fixture.clock.now = fixture.at(15, 41).timeIntervalSince1970 * 1000
-    try fixture.runtime.commands.finish()
-    organizer.sessionChanged(); organizer.render()
-    try check("A block ended from the notch shows its closing too", screen.cockpit.model?.closing?.map(\.id) == [call]
-        && screen.cockpit.model?.closing?.first?.outcome == .partial)
-    screen.cockpit.onDay()
-    try check("esc on the closing leaves the outcomes to the log's inference", screen.cockpit.isHidden && organizer.state.blockTasks[later]?.first?.outcome == nil)
+    try check("A task dropped on the running block joins its list and becomes the active one",
+        organizer.state.blockTasks[block]?.contains { $0.taskID == budget } == true && organizer.activeTask == budget)
+    try render("bloque-en-marcha.png", dark: false)
+    try fixture.runtime.commands.finish(); organizer.sessionChanged(); organizer.render()
 
     // 7. The calendar by keyboard: ↓ picks the next box, ↵ starts a block of today.
     organizer.createBlock(title: "Noche", start: fixture.at(20), end: fixture.at(21), taskID: nil)

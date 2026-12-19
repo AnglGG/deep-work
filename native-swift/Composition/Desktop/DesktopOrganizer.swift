@@ -120,12 +120,6 @@ struct OrganizerState: Codable, Equatable {
     var settingsTab: OrganizerSettingsTab = .calendars
     /// The session being watched to offer «Marcar hecha» when it ends.
     var watchedSession: String?
-    /// Cabina de foco: shown over the calendar while a block runs (esc / «Ver el día» hides it), the block it follows,
-    /// the session it opened for, and the block waiting for its outcomes after it ended.
-    var cockpitShown = false
-    var cockpitBlock: String?
-    var cockpitSession: String?
-    var cockpitClosing: String?
     /// Called once when the watched session ends, wherever it was finished (app, notch, T3). Production opens its
     /// closing in T3 (`T3CloseTrigger`); a no-op otherwise.
     var onSessionFinished: (String) -> Void = { _ in }
@@ -166,7 +160,6 @@ struct OrganizerState: Codable, Equatable {
         connectActions()
         connectProjects()
         connectCapture()
-        connectCockpit()
         screen.onRetry = { [weak self] in Task { await self?.refresh() } }
         screen.onTheme = { [weak self] in self?.toggleTheme() }
         screen.onSettings = { [weak self] in self?.settingsTab = .calendars; self?.shell?.showCalendarSettings() }
@@ -434,7 +427,6 @@ struct OrganizerState: Codable, Equatable {
         screen.column.update(items: workTasks, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             context: columnContext(capacity, now: now, today: today))
         renderStatus()
-        renderCockpit()
         screen.refreshOverlay()
         rendered()
     }
@@ -720,9 +712,7 @@ struct OrganizerState: Codable, Equatable {
             let finished = active?.id == watched && active?.phase == "finished"
                 || runtime.sessions.records().contains { $0.id == watched && $0.phase == "finished" }
             if finished { onSessionFinished(watched) }
-            // A block with its own task list closes in the cockpit (Hecha · Parcial · No), not with this offer.
-            let closesInCockpit = cockpitBlock.map { state.blockTasks[$0]?.isEmpty == false } ?? false
-            if finished, !closesInCockpit, let taskID = state.sessionTasks[watched], let item = tasks.item(id: taskID), !item.completed {
+            if finished, let taskID = state.sessionTasks[watched], let item = tasks.item(id: taskID), !item.completed {
                 shell?.offer("Sesión de «\(item.title)» terminada.", button: "Marcar hecha") { [weak self] in
                     guard self?.tasks.item(id: taskID)?.completed == false else { return }
                     self?.complete(taskID)
@@ -758,7 +748,7 @@ struct OrganizerState: Codable, Equatable {
         do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription); return }
         guard openSession == nil else { shell?.notify("No se pudo terminar el bloque."); return }
         let hasTasks = state.blockTasks[id]?.isEmpty == false
-        offerUndo("Bloque terminado.") { [weak self] in
+        offerUndo(hasTasks ? "Bloque terminado. Revisa las tareas en su ficha." : "Bloque terminado.") { [weak self] in
             guard let self else { return }
             try runtime.commands.undoFinish(recordID: record)
             if running { try runtime.commands.resume() }

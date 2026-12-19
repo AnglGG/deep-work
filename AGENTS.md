@@ -50,14 +50,12 @@ sobre `vendor/mediaremote-adapter`, compilado por native_app_build en Resources)
 sistema; Visualización › Apariencia la fija y `OrganizerTheme` reproduce `ThemeTransition` de
 MotionSystem); colores solo de los tokens `Theme`, con valores de «Aumentar contraste»
 (`Theme.color(high:highDark:)`, `Theme.watchContrast`).
-Diseño B (aprobado por Ángel el 19/12/2026, `OrganizerNavigation`, `OrganizerCockpit*`,
-`OrganizerInbox`): la barra solo lleva fecha y avisos; navegación como Calendario (⌘T,
+Diseño B (aprobado por Ángel el 19/12/2026, `OrganizerNavigation`, `OrganizerInbox`): la barra solo lleva fecha y avisos; navegación como Calendario (⌘T,
 ⌘←/→, ⌘1–3, menú Visualización con la leyenda bajo demanda); el día por defecto; la
 columna es una bandeja única (`TaskColumnView.unified`: Hoy… · Sin fecha · Más adelante
-plegable). Un bloque en marcha abre la cabina de foco (modo acompañado: reloj real,
-tareas del bloque con 1–9, ✓ pasa a la siguiente, esc vuelve al día y «Volver al foco»
-a la cabina); al terminar (cabina, ■, ⌘. o notch) propone Hecha/Parcial/No ya
-inferidos y «Cerrar bloque ↵» los guarda. ▶ de una fila crea su bloque desde ahora (un
+plegable). Sin cabina de foco (Ángel la descartó el 19/12/2026): el bloque en marcha
+sigue en el día con su temporizador en el notch, y al terminar ofrece «Marcar hecha»
+o la revisión de tareas en su ficha. ▶ de una fila crea su bloque desde ahora (un
 bloque = una sesión). Bandeja móvil: el Atajo del iPhone deja `.txt|.json` en iCloud Drive › Deep Work ›
 bandeja (`services.inboxFolder`) y se importan una vez con el id de la captura como operationID. Ledger, motor e historial siguen.
 OrganizerTasks/Plan/Writes/Capture/SettingsView/Theme son sus partes (Writes: escrituras

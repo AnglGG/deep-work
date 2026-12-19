@@ -438,9 +438,6 @@ final class OrganizerScreen: NSView {
     let theme = OrganizerButton("", kind: .theme)
     /// Ajustes (⌘,): calendars, connections, the day and projects.
     let settings = OrganizerButton("", kind: .settings)
-    /// Cabina de foco over the calendar card while a block runs; «Volver al foco» brings it back from the day view.
-    let cockpit = OrganizerCockpitView()
-    let focusReturn = OrganizerButton("Volver al foco", kind: .bordered)
     let detailBox = OrganizerStatusDetail()
     /// Reconectar: the popover under «Reconectar Google» (and «Abriendo Google…», to try again).
     let reconnectBox = OrganizerReconnect()
@@ -549,8 +546,7 @@ final class OrganizerScreen: NSView {
         // the view (⌘1 ⌘2 ⌘3), the theme (Visualización › Apariencia) and Ajustes (⌘,) live in the keyboard and the menu;
         // their buttons stay as actions for those commands and are never on screen.
         for view in [search, today, previous, next, segments, settings, theme] as [NSView] { view.isHidden = true }
-        cockpit.isHidden = true; focusReturn.isHidden = true; focusReturn.pill = true
-        for view in [column, planner, cockpit, title, focusReturn, notice, detailBox, reconnectBox] as [NSView] {
+        for view in [column, planner, title, notice, detailBox, reconnectBox] as [NSView] {
             addSubview(view)
         }
         column.unified = true
@@ -602,8 +598,6 @@ final class OrganizerScreen: NSView {
         planner.frame = NSRect(x: rest, y: top, width: max(0, bounds.width - gap - rest), height: height)
         styleCard()
         layoutTitle()
-        cockpit.frame = planner.frame
-        cockpit.layer?.cornerRadius = Self.cardRadius; cockpit.layer?.cornerCurve = .continuous; cockpit.layer?.masksToBounds = true
         let width: CGFloat = 340, shadow = OrganizerStatusDetail.shadow
         let detailHeight = detailBox.height(width: width)
         detailBox.frame = NSRect(x: min(bounds.width - 16, notice.frame.maxX) - width - shadow, y: Self.barHeight + 6 - shadow,
@@ -623,12 +617,6 @@ final class OrganizerScreen: NSView {
             right -= notice.visualSize.width
             let hit = notice.intrinsicContentSize
             notice.frame = NSRect(x: right - (hit.width - notice.visualSize.width) / 2, y: (bar - hit.height) / 2, width: hit.width, height: hit.height)
-            right -= 12
-        }
-        if !focusReturn.isHidden {
-            right -= focusReturn.visualSize.width
-            let hit = focusReturn.intrinsicContentSize
-            focusReturn.frame = NSRect(x: right - (hit.width - focusReturn.visualSize.width) / 2, y: (bar - hit.height) / 2, width: hit.width, height: hit.height)
             right -= 12
         }
         titleRight = right
@@ -689,8 +677,8 @@ final class OrganizerScreen: NSView {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        let bar: [NSView] = [title, focusReturn, notice].filter { !$0.isHidden }
-        let body: [NSView] = [column, cockpit.isHidden ? planner : cockpit, detailBox].filter { !$0.isHidden }
+        let bar: [NSView] = [title, notice].filter { !$0.isHidden }
+        let body: [NSView] = [column, planner, detailBox].filter { !$0.isHidden }
         return bar + body
     }
 }

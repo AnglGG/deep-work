@@ -14,8 +14,7 @@ final class PlannerBlockCard: NSView {
     var onAddTasks: () -> Void = {}
     lazy var addTasks = BlockButton("+ Añadir", style: .link, label: "Añadir tareas hechas en este bloque") { [weak self] in self?.onAddTasks() }
     /// «Tareas hechas» shows on own blocks (to add) or wherever some were noted; at most eight rows, then «y N más».
-    /// Diseño B: the block closes its tasks in the cabina; this list only shows what older blocks saved.
-    var showsDoneTasks: Bool { !detail.doneTasks.isEmpty }
+    var showsDoneTasks: Bool { detail.editable || !detail.doneTasks.isEmpty }
     var doneTaskRows: Int { min(detail.doneTasks.count, 8) + (detail.doneTasks.count > 8 ? 1 : 0) }
     /// «Tareas del bloque»: a task's outcome when closing the block (task id, outcome).
     var onOutcome: (String, PlannerBlockTask.Outcome) -> Void = { _, _ in }

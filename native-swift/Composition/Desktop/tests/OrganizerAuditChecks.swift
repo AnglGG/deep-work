@@ -312,7 +312,6 @@ private struct Pixels {
         try fixture.finishedSession(from: block, fixture.at(9, 5), fixture.at(10, 20))
         fixture.organizer.render()
         // Rest: the morning block's closing (it just ended in the fixture) is dismissed with esc, as Ángel would.
-        if !fixture.organizer.screen.cockpit.isHidden { fixture.organizer.screen.cockpit.onDay() }
     }
 
     // 1 · Vacío: primeros 60 s (0 tareas, sin eventos, sin uso).
