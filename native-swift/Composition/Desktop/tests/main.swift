@@ -15,6 +15,7 @@ do {
         if !passed { throw NSError(domain: name, code: 1) }
         }
         if CommandLine.arguments.contains("--drag-only") { try organizerDragChecks(root.appendingPathComponent("drag"), check); return }
+        if CommandLine.arguments.contains("--audit-only") { try organizerAuditChecks(root.appendingPathComponent("audit"), check); return }
         if CommandLine.arguments.contains("--energy-only") { try organizerEnergyChecks(root.appendingPathComponent("energy"), check); return }
         try organizerChecks(root.appendingPathComponent("organizer"), check)
         if CommandLine.arguments.contains("--organizer-only") { return }
