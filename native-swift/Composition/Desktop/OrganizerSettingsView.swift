@@ -1,28 +1,22 @@
 import AppKit
-import ActivityDomain
 
-/// Ajustes › General: on the left the connections (Todoist and Notion tokens), on the right the day (distractions). Calendars have their own tab. Tokens are written only when Ángel presses «Guardar»
+/// Ajustes › General: the connections (Todoist and Notion tokens). Calendars have their own tab. Tokens are written only when Ángel presses «Guardar»
 /// next to the field he typed in.
 final class OrganizerSettingsView: NSView {
     struct Values {
         var notionWorkspaces: [String]
-        /// «TikTok, Instagram, …» (Ajustes › Distracciones).
-        var distractions: String = DistractionList.standard.text
     }
     var onSaveTodoist: (String) -> String = { _ in "" }
     var onSaveNotion: (String, String) -> String = { _, _ in "" }
-    var onSaveDistractions: (String) -> String = { _ in "" }
 
     let todoist = NSSecureTextField()
     let todoistSave = NSButton(title: "Guardar", target: nil, action: nil)
     var notion: [(workspace: String, field: NSSecureTextField, save: NSButton)] = []
-    let distractions = NSTextField()
-    let distractionsSave = NSButton(title: "Guardar", target: nil, action: nil)
     let status = NSTextField(wrappingLabelWithString: "")
     private var labels: [NSTextField] = []
     private var handlers: [SettingsHandler] = []
-    /// Each column's rows, top-down: 0 «Conexiones», 1 «Tu día».
-    private var columns: [[(NSView, CGFloat)]] = [[], []]
+    /// The rows, top-down, of the one column («Conexiones»).
+    private var columns: [[(NSView, CGFloat)]] = [[]]
     private var current = 0
     private let values: Values
     static let columnWidth: CGFloat = 400
@@ -50,20 +44,9 @@ final class OrganizerSettingsView: NSView {
             }
             notion.append((workspace, input, save))
         }
-        current = 1
-        title("Tu día")
-        heading("Distracciones en bloques profundos")
-        field(distractions, placeholder: "TikTok, Instagram, com.ejemplo.app", label: "Apps que cuentan como distracción", height: 50)
-        distractions.cell?.wraps = true; distractions.cell?.isScrollable = false
-        distractions.stringValue = values.distractions
-        button(distractionsSave, label: "Guardar la lista de distracciones") { [weak self] in
-            guard let self else { return }
-            show(onSaveDistractions(distractions.stringValue))
-        }
-        note("Lo demás cuenta como trabajo. Solo apps (no las webs del Mac); el iPhone llega con retraso.")
         status.font = .systemFont(ofSize: 11); status.textColor = .secondaryLabelColor
         addSubview(status)
-        frame.size = NSSize(width: 2 * Self.columnWidth + Self.gutter, height: contentHeight + 44)
+        frame.size = NSSize(width: Self.columnWidth, height: contentHeight + 44)
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
@@ -100,7 +83,7 @@ final class OrganizerSettingsView: NSView {
     override func layout() {
         super.layout()
         let height = place(apply: true)
-        // What the last «Guardar» did, under both columns.
+        // What the last «Guardar» did, under the column.
         status.frame = NSRect(x: 24, y: height + 8, width: bounds.width - 48, height: 32)
     }
     /// Lays the two columns out top-down (or only measures them) and returns the taller one's height.
@@ -130,10 +113,6 @@ final class OrganizerSettingsView: NSView {
         return bottom
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.separatorColor.setFill()
-        NSRect(x: Self.columnWidth, y: 20, width: Self.gutter, height: max(0, contentHeight - 20)).fill()
-    }
 }
 
 final class SettingsHandler: NSObject {
@@ -147,10 +126,9 @@ extension DesktopOrganizer {
     static let calendarNote = "Google recibe solo los bloques que creas o confirmas. Si la sincronización de Todoist con Google está activa, "
         + "verás cada tarea dos veces en el móvil: desactívala en Todoist › Ajustes › Calendario."
 
-    /// Ajustes › General: connections and the day.
+    /// Ajustes › General: connections.
     func settingsView() -> OrganizerSettingsView {
-        let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces,
-            distractions: (state.distractions ?? .standard).text))
+        let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces))
         let save = services.saveToken
         view.onSaveTodoist = { token in
             do { try save(.todoist, token); return "Token de Todoist guardado en el llavero. Se conecta al volver a abrir Deep Work." }
@@ -160,7 +138,6 @@ extension DesktopOrganizer {
             do { try save(.notion(workspace: workspace), token); return "Token de Notion (\(workspace)) guardado. Se conecta al volver a abrir Deep Work." }
             catch { return "No se pudo guardar el token de Notion en el llavero." }
         }
-        view.onSaveDistractions = { [weak self] text in self?.setDistractions(text) ?? "" }
         return view
     }
 }

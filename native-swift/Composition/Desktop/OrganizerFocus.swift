@@ -74,18 +74,9 @@ extension DesktopOrganizer {
     /// A task dropped on the own block in progress: it joins the block without asking and becomes the active task;
     /// the block's session starts if it is not running (ending another open one through «Terminar y cambiar»).
     func focusDrop(_ id: String, inBlock event: CalendarEvent) {
-        guard let length = blockMinutes(event) else { return }
         var list = state.blockTasks[event.eventID] ?? []
-        if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url) {
-            list.append(BlockTask(taskID: linked, minutes: Self.seed(linked, tasks: tasks, length: length)))
-        }
-        if !list.contains(where: { $0.taskID == id }) {
-            let proposed = OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes)
-            let left = max(0, length - list.reduce(0) { $0 + $1.minutes })
-            // A full block still gives the task what is left of the block from now (never 0 min of attention).
-            let remaining = CalendarDates.parse(event.end).map { max(5, Int($0.timeIntervalSince(now()) / 60)) } ?? proposed
-            list.append(BlockTask(taskID: id, minutes: min(proposed, left >= 5 ? left : remaining)))
-        }
+        if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url) { list.append(BlockTask(taskID: linked, minutes: 0)) }
+        if !list.contains(where: { $0.taskID == id }) { list.append(BlockTask(taskID: id, minutes: 0)) }
         state.blockTasks[event.eventID] = list; noteBlockDay(event.eventID); saveState()
         if let session = openSession, sessionBlock(session) == event.eventID {
             // Its session paused: dropping a task means working on it now.
@@ -98,13 +89,12 @@ extension DesktopOrganizer {
         startBlock(event, focus: id)
     }
 
-    /// A task dropped on the hour now without a block: a block from this minute for its estimate + 25 %, started at once
-    /// without blocking the main thread on Google.
+    /// A task dropped on the hour now without a block: a one-hour block from this minute, started at once without
+    /// blocking the main thread on Google.
     func focusDrop(_ id: String, now start: Date) {
         guard let item = tasks.item(id: id), !reading.stale else { return }
         let from = dropStart(start)
-        let minutes = proposedMinutes(item)
-        let end = from.addingTimeInterval(TimeInterval(minutes * 60))
+        let end = from.addingTimeInterval(TimeInterval(OrganizerDrop.blockMinutes * 60))
         var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: item.title,
                                    start: CalendarDates.text(from), end: CalendarDates.text(end))
         fields.url = OrganizerPlan.blockURL(taskID: id)
@@ -131,7 +121,7 @@ extension DesktopOrganizer {
                 }
             }
             guard let event = created else { return }
-            state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: minutes)]; noteBlockDay(event.eventID, start: from); saveState()
+            state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: 0)]; noteBlockDay(event.eventID, start: from); saveState()
             startBlock(event, focus: id)
         } catch { shell?.notify(error.localizedDescription) }
     }
@@ -223,19 +213,12 @@ extension DesktopOrganizer {
         return (times, focus)
     }
 
-    /// «Tareas del bloque» with the active task and the real time worked in that block.
+    /// «Tareas del bloque» with the active task marked.
     func focusRows(_ id: String, _ rows: [PlannerBlockTask]) -> [PlannerBlockTask] {
         guard !rows.isEmpty else { return rows }
-        let times = taskTimes(in: DateInterval(start: .distantPast, end: .distantFuture), block: id).tasks
         let open = openSession.flatMap { sessionBlock($0) == id ? $0 : nil }
         let active = open.flatMap { focusTask($0.id) }
-        return rows.map { row in
-            var row = row
-            row.active = row.id == active
-            if let seconds = times[row.id]?.seconds, seconds >= 60 { row.real = OrganizerText.duration(Int(seconds / 60)) }
-            else if row.active { row.real = "0 min" }
-            return row
-        }
+        return rows.map { row in var row = row; row.active = row.id == active; return row }
     }
 
     // MARK: Day log

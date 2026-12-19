@@ -203,8 +203,7 @@ final class PlannerBlockCard: NSView {
                 BlockText.draw(open, at: NSPoint(x: box.maxX - 10 - openWidth, y: box.midY - 8), font: Self.smallFont, color: Theme.text2)
             case .blockTasks:
                 ThemeIcon.users.draw(in: icon, color: Theme.text2)
-                let heading = detail.blockTasks.contains { $0.real != nil } ? "Tiempo efectivo por tarea" : "Tareas del bloque"
-                BlockText.draw(heading + " · \(detail.blockTasks.count)", at: NSPoint(x: Self.textX, y: row.y), font: Self.guestsFont, color: Theme.text)
+                BlockText.draw("Tareas del bloque · \(detail.blockTasks.count)", at: NSPoint(x: Self.textX, y: row.y), font: Self.guestsFont, color: Theme.text)
                 var y = row.y + 17 + 4
                 for task in detail.blockTasks {
                     let trailing = task.trailing, width = PlannerText.width(trailing, Self.smallFont)

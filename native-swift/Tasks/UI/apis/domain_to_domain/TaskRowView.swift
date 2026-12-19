@@ -39,9 +39,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// that arrives meanwhile is never reverted.
     /// «Guardar», «Cancelar» and the bin sit under the fields, so the editor never depends on ↵ and esc alone.
     struct Editor {
-        let title: NSTextField, due: NSTextField, duration: NSTextField; let base: TaskItem; var error: String?
+        let title: NSTextField, due: NSTextField; let base: TaskItem; var error: String?
         let save: TaskButton, cancel: TaskButton, delete: TaskButton
-        var fields: [NSTextField] { [title, due, duration] }
+        var fields: [NSTextField] { [title, due] }
         var buttons: [TaskButton] { [save, cancel, delete] }
     }
     private(set) var editor: Editor?
@@ -129,7 +129,6 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     static let childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 100
     /// The editor's button line, under the fields (and under the error when there is one).
     var editorButtonsY: CGFloat { editor?.error == nil ? 66 : 86 }
-    var estimate: String? { item.estimateMinutes.map(TaskText.duration) }
     var badge: (text: String, font: NSFont, color: NSColor, kern: CGFloat)? {
         if active { return ("EN CURSO", style.font(10, .semibold), style.active, 0.4) }
         if let postponed = TaskText.postponed(item.postponedCount) { return (postponed, style.font(11), style.postponed, 0) }
@@ -141,9 +140,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     // Intrinsic widths change only with the row content. Layout, hover and drawing share them.
     private var measuredTitle: CGFloat = 0, measuredRight: CGFloat = 0
     var rightWidth: CGFloat { measuredRight }
-    var rightHeight: CGFloat {
-        (estimate == nil ? 0 : 14) + (badge == nil ? 0 : (estimate == nil ? 0 : 3) + (active ? 12 : 13))
-    }
+    var rightHeight: CGFloat { badge == nil ? 0 : (active ? 12 : 13) }
     var showsPlay: Bool { !compact && !placeholder && editor == nil && !item.completed && !active && (showsHover || window?.firstResponder === self) }
     var showsMore: Bool { !compact && !placeholder && editor == nil && (showsHover || window?.firstResponder === self) }
     /// Room the hover buttons take on the title line: ▶ 28 and «⋯» 26, each with its gap.
@@ -200,7 +197,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     func rebuild() {
         wrappedTitle = nil
         measuredTitle = compact ? 0 : style.width(item.title, Self.titleFont)
-        measuredRight = max(estimate.map { style.width($0, style.digits(12)) } ?? 0, badge.map(tagWidth) ?? 0)
+        measuredRight = badge.map(tagWidth) ?? 0
         for view in [checkbox, keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
         checkbox = nil; keepButton = nil; childBoxes = []
         let title = item.title
@@ -255,9 +252,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
         if let editor {
             editor.title.frame = NSRect(x: textX + 6, y: 10, width: w - textX - 22, height: 20)
-            let dueWidth = min(180, (w - textX - 24) * 0.58)
-            editor.due.frame = NSRect(x: textX + 6, y: 42, width: dueWidth - 12, height: 18)
-            editor.duration.frame = NSRect(x: textX + dueWidth + 14, y: 42, width: w - textX - dueWidth - 36, height: 18)
+            editor.due.frame = NSRect(x: textX + 6, y: 42, width: w - textX - 22, height: 18)
             let y = editorButtonsY
             let saveWidth = style.width(editor.save.title, style.font(11, .medium)) + 24
             editor.save.frame = NSRect(x: textX, y: y, width: saveWidth, height: 24)
@@ -314,12 +309,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
                 style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: shown - metaIndent, height: metaLine, font: metaFont, color: style.muted)
             }
         }
-        var y = p
-        if let estimate {
-            style.line(estimate, x: w - Self.inset - rightWidth, top: y, width: rightWidth, height: 14, font: style.digits(12),
-                       color: placeholder ? style.muted : style.foreground, alignment: .right)
-            y += 14 + 3
-        }
+        let y = p
         if let tag = badge {
             let height: CGFloat = active ? 12 : 13, width = tagWidth(tag)
             let natural = tag.font.ascender - tag.font.descender + tag.font.leading
@@ -495,7 +485,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
     }
 
-    // MARK: Inline editing (title, date, estimate); Intro saves, Esc cancels
+    // MARK: Inline editing (title, date); Intro saves, Esc cancels
 
     enum EditorField { case title, due }
     public func beginEditing() { beginEditing(focus: .title) }
@@ -521,7 +511,6 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         delete.isHidden = !actions.contains(.delete)
         let editor = Editor(title: field(item.title, "Título", "Título", size: 13),
                             due: field(TaskText.editableDue(item.due, today: today, calendar: calendar), "Fecha", "Fecha: hoy 9:30, 12/11", size: 12),
-                            duration: field(item.estimateMinutes.map(TaskText.duration) ?? "", "Duración", "Duración: 45 min", size: 12),
                             base: item, save: save, cancel: cancel, delete: delete)
         for button in editor.buttons { addSubview(button) }
         // ⇥ runs through the fields and then the buttons, back to the title (⇧⇥ the other way).
@@ -542,7 +531,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         guard var editor else { return }
         do {
             let changes = try TaskText.changes(editor.base, title: editor.title.stringValue, due: editor.due.stringValue,
-                                               duration: editor.duration.stringValue, today: today, calendar: calendar)
+                                               today: today, calendar: calendar)
             endEditing()
             // A day takes the task out of Algún día / Esperando first, like T and M do.
             let dated = changes.contains { if case let .setDue(due) = $0 { due != nil } else { false } }
@@ -551,7 +540,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             let grew = editor.error == nil
             editor.error = TaskText.message(error); self.editor = editor; needsDisplay = true
             if grew { frame.size.height = preferredHeight; needsLayout = true; onResize() }
-            let field = error == .title ? editor.title : error == .due ? editor.due : editor.duration
+            let field = error == .title ? editor.title : editor.due
             if refocus { window?.makeFirstResponder(field) }
         } catch {}
     }

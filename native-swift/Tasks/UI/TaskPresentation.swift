@@ -70,32 +70,67 @@ struct TaskListing {
         }
     }
 
-    /// Bandeja única (diseño B): «Ahora» (Hoy, atrasadas, después, hecho), then «Sin fecha · N» and «Más adelante · N»;
-    /// the last one keeps only its title while folded (`laterOpen` false). No tabs.
-    static let laterTitle = "Más adelante"
+    /// Bandeja única: what there is to do, by priority. «En curso» (the tasks of the block in progress) on top; then the
+    /// open tasks of today, overdue and undated, grouped «P1» «P2» «P3» «Sin prioridad» (dated before undated, overdue
+    /// first); then «Más adelante · N» (later days, waiting, someday), folded while `laterOpen` is false; then today's
+    /// done ones. A task waiting in a block that has not ended (`context.planned`) is in the calendar, not here: it comes
+    /// back by itself when its block ends undone. No tabs.
+    static let laterTitle = "Más adelante", runningTitle = "En curso"
     static func unified(items: [TaskItem], today: Date, calendar: Calendar, context: TaskColumnContext, laterOpen: Bool,
                         first: @escaping (TaskItem) -> Bool) -> TaskListing {
-        var listing = TaskListing(tab: .now, items: items, today: today, calendar: calendar, context: context, first: first)
-        let inbox = TaskListing(tab: .inbox, items: items, today: today, calendar: calendar, context: context, first: first)
-        let later = TaskListing(tab: .later, items: items, today: today, calendar: calendar, context: context, first: first)
-        // A task already listed above (Gestor's «Hoy», the running one) never shows twice.
-        let shown = Set(listing.sections.flatMap(\.items).map(\.id) + (context.today?.order ?? []))
-        let undated = inbox.sections.flatMap(\.items).filter { !shown.contains($0.id) }
-        let coming = later.sections.flatMap(\.items).filter { !shown.contains($0.id) }
-        if !undated.isEmpty { listing.sections.append(TaskSection(title: "Sin fecha · \(undated.count)", items: undated)) }
+        var listing = TaskListing(tab: .all, items: items, today: today, calendar: calendar, first: first)
+        let ids = Set(items.map(\.id))
+        let roots = items.filter { !($0.parentID.map(ids.contains) ?? false) }
+        let groups = TaskGroups.groups(for: today, items: roots, calendar: calendar)
+        let running = context.running + (context.activeID.map { [$0] } ?? [])
+        let byID = Dictionary(roots.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set<String>()
+        let current = running.compactMap { id -> TaskItem? in
+            guard seen.insert(id).inserted, let item = byID[id], !item.completed else { return nil }
+            return item
+        }
+        let away = Set(current.map(\.id)).union(context.planned)
+        let open = (groups.overdue + groups.today.filter { !$0.completed } + groups.inbox).filter { !away.contains($0.id) }
+        var sections: [TaskSection] = []
+        if !current.isEmpty { sections.append(TaskSection(title: runningTitle, items: current)) }
+        sections += byPriority(open, first: first)
+        let coming = (groups.tomorrow + groups.later + groups.waiting + groups.someday).filter { !away.contains($0.id) }
         if !coming.isEmpty {
-            listing.sections.append(TaskSection(title: "\(laterTitle) · \(coming.count)" + (laterOpen ? " ▾" : " ▸"), items: laterOpen ? coming : []))
+            sections.append(TaskSection(title: "\(laterTitle) · \(coming.count)" + (laterOpen ? " ▾" : " ▸"), items: laterOpen ? ordered(coming, first: first) : []))
         }
-        for (parent, children) in inbox.children.merging(later.children, uniquingKeysWith: { a, _ in a }) where listing.children[parent] == nil {
-            listing.children[parent] = children
-        }
+        let done = groups.today.filter(\.completed)
+        if !done.isEmpty { sections.append(TaskSection(title: "Hecho · \(done.count)", items: done)) }
+        listing.sections = sections
         return listing
+    }
+
+    /// «P1 · 2» (in the priority colour), «P2 · 4», «P3 · 1», «Sin prioridad · 9»; a list where every task is without
+    /// priority is one «Por hacer · N». In each: dated before undated (overdue first, then by time), the projects listed
+    /// first, then the origin's order.
+    static func byPriority(_ items: [TaskItem], first: (TaskItem) -> Bool) -> [TaskSection] {
+        func level(_ item: TaskItem) -> Int { (1...3).contains(item.priority) ? item.priority : 4 }
+        let sorted = items.enumerated().sorted { a, b in
+            let (x, y) = (a.element, b.element)
+            if (x.due == nil) != (y.due == nil) { return x.due != nil }
+            let (dx, dy) = (x.due?.date ?? "", y.due?.date ?? ""), (tx, ty) = (x.due?.time ?? "99", y.due?.time ?? "99")
+            if dx != dy { return dx < dy }
+            if tx != ty { return tx < ty }
+            let (fx, fy) = (first(x), first(y))
+            if fx != fy { return fx }
+            return a.offset < b.offset
+        }.map(\.element)
+        let levels = Set(sorted.map(level)).sorted()
+        if levels == [4] { return [TaskSection(title: "Por hacer · \(sorted.count)", items: sorted)] }
+        return levels.map { value in
+            let part = sorted.filter { level($0) == value }
+            return TaskSection(title: (value == 4 ? "Sin prioridad" : "P\(value)") + " · \(part.count)", items: part, urgent: value == 1)
+        }
     }
     static func isLater(_ section: TaskSection) -> Bool { section.title?.hasPrefix(laterTitle + " · ") == true }
 
-    /// The window and the notch put the same single running row at the top.
+    /// The window and the notch put the same single running row at the top (the bandeja única already has «En curso»).
     mutating func pinActive(_ id: String?) {
-        guard let id else { return }
+        guard let id, sections.first?.title != Self.runningTitle else { return }
         for index in sections.indices {
             guard let at = sections[index].items.firstIndex(where: { $0.id == id && !$0.completed }) else { continue }
             let active = sections[index].items.remove(at: at)
@@ -312,9 +347,9 @@ enum TaskText {
         "\(children.filter(\.completed).count)/\(children.count) " + (children.count == 1 ? "subtarea" : "subtareas")
     }
 
-    /// Metadata line after the origin: project, duration, priority, postponements.
+    /// Metadata line after the origin: project, priority, postponements.
     static func details(_ item: TaskItem) -> [String] {
-        [item.project.isEmpty ? nil : item.project, item.estimateMinutes.map(duration), priority(item.priority), postponed(item.postponedCount)]
+        [item.project.isEmpty ? nil : item.project, priority(item.priority), postponed(item.postponedCount)]
             .compactMap { $0 }
     }
 
@@ -334,7 +369,6 @@ enum TaskText {
                               meta: [String] = [], active: Bool = false) -> String {
         var parts = [item.title, (meta.isEmpty ? [origin(item.origin)] + (item.project.isEmpty ? [] : [item.project]) : meta).joined(separator: ", ")]
         if active { parts.append("en curso") }
-        if let minutes = item.estimateMinutes { parts.append(duration(minutes)) }
         if let due = due(item.due, today: today, calendar: calendar) { parts.append("vence " + due) }
         if (1...3).contains(item.priority) { parts.append("prioridad \(item.priority)") }
         if let postponed = postponed(item.postponedCount) { parts.append(postponed) }
@@ -364,12 +398,11 @@ enum TaskText {
         return [day, due.time].compactMap { $0 }.joined(separator: " ")
     }
 
-    enum EditError: Error, Equatable { case title, due, duration }
+    enum EditError: Error, Equatable { case title, due }
     static func message(_ error: EditError) -> String {
         switch error {
         case .title: "El título no puede quedar vacío"
         case .due: "Fecha no válida. Ejemplos: hoy 9:30, mañana, viernes 10:00, 12/11"
-        case .duration: "Duración no válida. Ejemplos: 45, 1 h 30"
         }
     }
 
@@ -461,35 +494,14 @@ enum TaskText {
         return (title, TaskDue(date: day ?? base?.date ?? dayKey(today, calendar), time: time))
     }
 
-    /// «45», «45 min», «1 h», «1h30», «1 h 30», «1:30»; empty clears the estimate. 1–1440 minutes.
-    static func parseDuration(_ text: String) throws -> Int? {
-        let compact = text.lowercased().replacingOccurrences(of: " ", with: "")
-        if compact.isEmpty { return nil }
-        var minutes: Int?
-        if let n = Int(compact.replacingOccurrences(of: "min", with: "").replacingOccurrences(of: "m", with: "")),
-           !compact.contains("h"), !compact.contains(":") { minutes = n }
-        else if compact.contains(":") {
-            let p = compact.split(separator: ":").compactMap { Int($0) }
-            if p.count == 2, (0...59).contains(p[1]) { minutes = p[0] * 60 + p[1] }
-        } else if let range = compact.range(of: "h") {
-            let hours = Int(compact[..<range.lowerBound])
-            let rest = String(compact[range.upperBound...]).replacingOccurrences(of: "min", with: "").replacingOccurrences(of: "m", with: "")
-            if let hours, rest.isEmpty || Int(rest) != nil, (Int(rest) ?? 0) < 60 { minutes = hours * 60 + (Int(rest) ?? 0) }
-        }
-        guard let minutes, (1...1440).contains(minutes) else { throw EditError.duration }
-        return minutes
-    }
-
     /// Only the fields that changed, in a fixed order.
-    static func changes(_ item: TaskItem, title: String, due: String, duration: String, today: Date, calendar: Calendar) throws -> [TaskChange] {
+    static func changes(_ item: TaskItem, title: String, due: String, today: Date, calendar: Calendar) throws -> [TaskChange] {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw EditError.title }
         let newDue = try parseDue(due, current: item.due, today: today, calendar: calendar)
-        let newEstimate = try parseDuration(duration)
         var changes: [TaskChange] = []
         if title != item.title { changes.append(.setTitle(title)) }
         if newDue != item.due { changes.append(.setDue(newDue)) }
-        if newEstimate != item.estimateMinutes { changes.append(.setEstimate(newEstimate)) }
         return changes
     }
 

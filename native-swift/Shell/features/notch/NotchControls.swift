@@ -60,16 +60,7 @@ extension ShellNotchView {
             undo.isHidden = !(state.shown && state.nudging && undoes)
             undo.toolTip = "Deshacer: " + (state.notice ?? "")
         }
-        // The collapsed session's equalizer sits next to the artwork while something plays.
-        let showsEqualizer = state.present && !state.isOpen && state.sessionActive && !state.nudging && collapsedArtwork != nil
-        if showsEqualizer || equalizerBuilt {
-            equalizer.frame = NSRect(x: 40, y: (state.notchHeight - 12) / 2, width: 12, height: 12)
-            equalizer.isHidden = !showsEqualizer
-            equalizer.color = feed.nowPlaying?.tint.map { $0.blended(withFraction: 0.35, of: .white) ?? $0 } ?? .white
-            equalizer.animating = showsEqualizer && state.playing && !state.reduceMotion
-        }
     }
-    var equalizerBuilt: Bool { subviews.contains { $0 is NotchEqualizer } }
 }
 extension ShellNotchView {
     /// The right-wing button folds the host notice with its own answer («Más tarde», «Permitir aquí»).

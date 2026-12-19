@@ -15,12 +15,10 @@ public struct ShellNotchState {
     public var noticeFold = "Más tarde"
     /// The notice also shows over a running or paused session (a distraction alert).
     public var noticeOverSession = false
-    /// The open notch has tabs (Bloque, Música, Tareas, Ritmo) and, on a screen with a physical notch, opens on hover
+    /// The open notch has tabs (Bloque, Tareas) and, on a screen with a physical notch, opens on hover
     /// even with no session. Off, it holds Pausar, Descanso and Terminar only. Set by composition.
     public var tabsEnabled = false
     public var tab: ShellNotchTab = .tasks
-    /// Something is playing: the collapsed session shows its artwork instead of the task.
-    public var playing = false
     /// macOS screen recording is active: its stop button can sit beside the notch, so the panel steps aside.
     public var screenCapture = false
     public var presentation: ShellPresentation
@@ -38,7 +36,7 @@ public struct ShellNotchState {
     /// The panel is on screen, either showing something or resting over the notch.
     public var present: Bool { shown || resting }
     public var isOpen: Bool { present && expanded && !nudging && (sessionActive || resting) }
-    public var tabs: [ShellNotchTab] { sessionActive ? ShellNotchTab.allCases : [.music, .tasks, .rhythm] }
+    public var tabs: [ShellNotchTab] { sessionActive ? ShellNotchTab.allCases : [.tasks] }
     /// The tab the open notch shows: the chosen one when available, else Bloque in a session, else Tareas.
     public var shownTab: ShellNotchTab { tabs.contains(tab) ? tab : (sessionActive ? .block : .tasks) }
     /// Each side of the physical notch holds one half of the notice (text left, its fold button right).

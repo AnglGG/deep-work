@@ -686,16 +686,18 @@ public final class TaskColumnView: NSView {
 /// What the composition knows beyond the tasks: the block being worked on, notes for the meta line, the risk
 /// notice and each day's load.
 public struct TaskColumnContext: Equatable {
-    /// Same order as Ahora before filtering. The notch can only act on loaded tasks.
-    public func agenda(_ items: [TaskItem], today: Date, calendar: Calendar, first: (TaskItem) -> Bool) -> [TaskItem] {
-        var listing = TaskListing(tab: .now, items: items, today: today, calendar: calendar, context: self, first: first)
-        listing.pinActive(activeID)
-        let missing = Set(self.today?.missing.map(\.id) ?? [])
-        return listing.sections.flatMap(\.items).filter { !missing.contains($0.id) }
+    /// The bandeja's order (folded «Más adelante» left out). The notch can only act on loaded tasks.
+    public func agenda(_ items: [TaskItem], today: Date, calendar: Calendar, first: @escaping (TaskItem) -> Bool) -> [TaskItem] {
+        TaskListing.unified(items: items, today: today, calendar: calendar, context: self, laterOpen: false, first: first)
+            .sections.flatMap(\.items)
     }
 
     /// The task of the block in progress: «Ahora», «EN CURSO».
     public var activeID: String?
+    /// The pending tasks of the block in progress, in its order: «En curso» on top of the bandeja.
+    public var running: [String] = []
+    /// Tasks waiting in a block that has not ended: they leave the bandeja until then.
+    public var planned: Set<String> = []
     /// Last part of a task's meta line, replacing the computed one («vence hoy · sin hueco»).
     public var notes: [String: String]
     public var alert: TaskAlert?

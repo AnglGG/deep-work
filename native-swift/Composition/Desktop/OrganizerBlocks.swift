@@ -122,7 +122,7 @@ extension DesktopOrganizer {
         guard let item = tasks.item(id: id) else { return nil }
         let project = catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
         let logo = project.flatMap { name in catalog.settings.list.first { $0.name == name } }.flatMap { ProjectLogos.image($0, in: catalog.settings.list) }
-        let subtitle = [project, OrganizerText.source(item), item.estimateMinutes.map(OrganizerText.duration)].compactMap { $0 }.joined(separator: " · ")
+        let subtitle = [project, OrganizerText.source(item)].compactMap { $0 }.joined(separator: " · ")
         return .init(id: id, title: item.title, subtitle: subtitle, logo: logo)
     }
     func openTask(_ id: String) {
@@ -232,9 +232,8 @@ extension DesktopOrganizer {
     func planTask(_ id: String) {
         guard let task = tasks.item(id: id), !task.completed, screen.blockEditor == nil else { return }
         guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
-        let minutes = proposedMinutes(task)
         let targetDay = task.due.flatMap { RoutineDays.date($0.date, calendar) } ?? anchor
-        let slot = nextFreeSlot(on: targetDay, durationMinutes: minutes)
+        let slot = nextFreeSlot(on: targetDay, durationMinutes: OrganizerDrop.blockMinutes)
         var draft = newDraft(start: slot.start, end: slot.end, title: task.title)
         draft.task = linkedTask(id)
         planReturnID = id

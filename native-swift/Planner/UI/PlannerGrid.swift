@@ -446,8 +446,8 @@ final class PlannerItemView: NSView {
     struct BandLayout {
         var titleTop: CGFloat, subTop: CGFloat?, area: NSRect, bands: PlannerBands
     }
-    /// The block has been worked on (running, finished, done or with real time in a row): its summary says so.
-    var started: Bool { item.active || item.done || item.finished || item.parts.contains { $0.realMinutes > 0 } }
+    /// The block has been worked on (running, finished or done): its summary says so.
+    var started: Bool { item.active || item.done || item.finished }
     /// A block under 90 min keeps its title 3 px from the outline, so its rows get the room.
     var shortBand: Bool { item.kind == .block && PlannerText.minutes(item.start, item.end) < 90 }
     var bandLayout: BandLayout? {
@@ -497,32 +497,27 @@ final class PlannerItemView: NSView {
     }
     /// The title's room in a one-row box while a task is typed beside it: its whole width up to 40 % of the line.
     var draftTitleRoom: CGFloat { min(PlannerText.width(item.title, titleFont), max(40, textWidth * 0.4)) }
-    /// Inside the draft's row: the title field, the minutes and «↵ añadir tarea · esc cancelar» at the right, each only
-    /// while the field keeps at least 64 px.
+    /// Inside the draft's row: the title field and «↵ añadir tarea · esc cancelar» at the right, only while the field
+    /// keeps at least 64 px.
     func draftParts(hint: CGFloat) -> (field: NSRect, minutes: NSRect?, hint: NSRect?)? {
         guard let row = draftRow, let draft else { return nil }
-        let text = PlannerText.duration(draft.minutes), minutesWidth = PlannerText.width(text, PlannerText.subFont)
         var right = row.maxX - 8
-        let fieldLeft = row.minX + 7, room = { (width: CGFloat) in right - width - 8 - fieldLeft >= 64 }
-        var hintRect: NSRect?, minutesRect: NSRect?
-        if draft.editing, room(hint + 8 + minutesWidth) {
+        let fieldLeft = row.minX + 7
+        var hintRect: NSRect?
+        if draft.editing, right - hint - 8 - fieldLeft >= 64 {
             hintRect = NSRect(x: right - hint, y: row.minY, width: hint, height: row.height); right -= hint + 8
         }
-        if room(minutesWidth) { minutesRect = NSRect(x: right - minutesWidth, y: row.minY, width: minutesWidth, height: row.height); right -= minutesWidth + 8 }
         let height = min(row.height, PlannerText.titleLine + 2)
         let field = NSRect(x: fieldLeft, y: row.minY + (row.height - height) / 2, width: max(1, right - fieldLeft), height: height)
-        return (field, minutesRect, hintRect)
+        return (field, nil, hintRect)
     }
-    /// The draft's row: a faint accent ground (no outline of its own inside the block's), its minutes at the right.
+    /// The draft's row: a faint accent ground (no outline of its own inside the block's), «Nueva tarea» until it is typed.
     private func drawDraftRow() {
         guard let row = draftRow, let draft else { return }
         palette.startFill.setFill(); NSBezierPath(continuousRect: row, radius: 5).fill()
-        let text = PlannerText.duration(draft.minutes)
         if !draft.editing {
-            let label = PlannerText.ellipsized(text + " de atención", width: row.width - 14, font: PlannerText.subFont)
+            let label = PlannerText.ellipsized("Nueva tarea", width: row.width - 14, font: PlannerText.subFont)
             PlannerText.draw(label, x: row.minX + 7, top: row.midY - PlannerText.subLine / 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.foreground)
-        } else if let minutes = draftParts(hint: PlannerDraftHint.inlineWidth)?.minutes {
-            PlannerText.draw(text, x: minutes.minX, top: row.midY - PlannerText.subLine / 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
         }
     }
     private func drawParts(_ layout: BandLayout, x: CGFloat, titleWidth: CGFloat) {
@@ -530,10 +525,8 @@ final class PlannerItemView: NSView {
         PlannerText.draw(title, x: x, top: layout.titleTop, height: PlannerText.titleLine, font: titleFont, color: titleColor)
         if let top = layout.subTop { drawSummary(x: x, top: top) }
         let inline = layout.bands.moreRect == nil ? layout.bands.more : 0
-        // A block with one task whose minutes are the block's: the summary already says its time, the row does not repeat it.
-        let echoed = layout.subTop != nil && item.parts.count == 1 && item.parts[0].minutes == PlannerText.minutes(item.start, item.end)
         for (index, band) in layout.bands.bands.enumerated() {
-            drawBand(band.part, in: band.rect, more: index == layout.bands.bands.count - 1 ? inline : 0, bar: started, time: !echoed)
+            drawBand(band.part, in: band.rect, more: index == layout.bands.bands.count - 1 ? inline : 0)
         }
         if let rect = layout.bands.moreRect, layout.bands.more > 0 {
             let text = "+\(layout.bands.more) " + (layout.bands.more == 1 ? "tarea" : "tareas")
@@ -541,88 +534,28 @@ final class PlannerItemView: NSView {
                              height: rect.height, font: PlannerText.subFont, color: palette.muted)
         }
     }
-    /// The block's summary: «En curso · 50 min de 2 h» and, in red, «· 12 min distraído» (the sums of its rows), or
-    /// the plain figure before it starts. The red part goes before the time is cut.
+    /// The block's second line: its plain figure («En curso · 25 min de 1 h», the range before it starts).
     private func drawSummary(x: CGFloat, top: CGFloat) {
-        let font = PlannerText.subFont
-        guard let summary = PlannerText.rowsSummary(item), started else {
-            var plain = item; plain.subtitle = nil
-            let text = PlannerText.ellipsized(PlannerText.sub(plain, now: now, calendar: calendar).text, width: textWidth, font: font)
-            PlannerText.draw(text, x: x, top: top, height: PlannerText.subLine, font: font, color: palette.muted); return
-        }
-        let head = (item.active ? "En curso" + PlannerText.separator : finishedBlock ? "Terminado" + PlannerText.separator : "") + summary.time
-        let red = summary.distracted.map { PlannerText.separator + $0 }
-        let fits = red.map { PlannerText.width(head + $0, font) <= textWidth } ?? false
-        let shown = PlannerText.ellipsized(head, width: textWidth, font: font)
-        PlannerText.draw(shown, x: x, top: top, height: PlannerText.subLine, font: font, color: palette.muted)
-        if fits, let red {
-            let start = x + PlannerText.width(head, font)
-            PlannerText.draw(PlannerText.separator, x: start, top: top, height: PlannerText.subLine, font: font, color: palette.muted)
-            // The block's total stays quiet: the red belongs to the row of the task it fell in.
-            PlannerText.draw(String(red.dropFirst(PlannerText.separator.count)), x: start + PlannerText.width(PlannerText.separator, font), top: top,
-                             height: PlannerText.subLine, font: font, color: palette.muted)
-        }
+        var plain = item; plain.subtitle = nil
+        let text = PlannerText.ellipsized(PlannerText.sub(plain, now: now, calendar: calendar).text, width: textWidth, font: PlannerText.subFont)
+        PlannerText.draw(text, x: x, top: top, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
     }
-    /// The right side of a task's row: the distracted minutes in red with the app they went to («12 min Instagram»)
-    /// and «25 de 30 min»; in a narrow row the compact «12′ Instagram · 25/30′», then «12′ · 25/30′» and «25/30′», so
-    /// the title keeps a readable share of the row. `more` replaces it with «+N» when the hidden tasks have no line.
-    static func rowTail(_ part: PlannerBlockPart, more: Int, room: CGFloat, title: String = "", time showsTime: Bool = true) -> [(text: String, red: Bool)] {
-        let font = PlannerText.subFont
-        // The hidden tasks' «+N» goes after the row's own time, never in its place.
-        if more > 0 {
-            let badge = "  +\(more)"
-            return rowTail(part, more: 0, room: room - PlannerText.width(badge, font), title: title, time: showsTime) + [(badge, false)]
-        }
-        func pieces(_ compact: Bool, app: Bool = true, lost: Bool = true) -> [(text: String, red: Bool)] {
-            let time = PlannerBands.time(part, compact: compact)
-            let red = lost ? PlannerBands.lost(part, compact: compact, app: app) : nil
-            guard showsTime else { return red.map { [($0, true)] } ?? [] }
-            guard let red else { return [(time, false)] }
-            return [(red, true), (PlannerText.separator, false), (time, false)]
-        }
-        func width(_ tail: [(text: String, red: Bool)]) -> CGFloat { tail.reduce(0) { $0 + PlannerText.width($1.text, font) } }
-        // The title keeps its whole width, or at least half the row (64 px minimum); the red «12′» goes last, so the
-        // title shrinks to 40 px before the distraction is dropped.
-        let comfortable = min(PlannerText.width(title, PlannerText.bandActiveFont), max(64, room * 0.5))
-        let options = [(pieces(false), comfortable), (pieces(true), comfortable), (pieces(true, app: false), comfortable),
-                       (pieces(true, app: false), 40), (pieces(true, lost: false), comfortable), (pieces(true, lost: false), 40)]
-        return options.first { width($0.0) + 6 + $0.1 <= room }?.0 ?? []
-    }
-    /// One task: a row of plain ground with its title and its tail on one line, and its 3 px progress bar under them
-    /// (real time in the block's colour, the distracted share at its end in red). The task in focus of the running
-    /// block is semibold with a 3 px accent tick at its left (no outline of its own inside the block's); a done one is
-    /// quiet with «✓».
-    private func drawBand(_ part: PlannerBlockPart, in rect: NSRect, more: Int, bar: Bool, time: Bool = true) {
+    /// One task: a row with its title (and «+N» when the hidden tasks have no line of their own). The task in focus of
+    /// the running block is semibold with a 3 px accent tick at its left; a done one is quiet with «✓».
+    private func drawBand(_ part: PlannerBlockPart, in rect: NSRect, more: Int) {
         let focused = part.active && item.active
-        let track = PlannerBands.track(rect)
         if focused {
             palette.active.setFill()
-            NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.minY + 2, width: 3, height: max(4, (bar ? track.minY - 1 : rect.maxY - 2) - rect.minY - 2)), radius: 1.5).fill()
+            NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.minY + 2, width: 3, height: max(4, rect.height - 4)), radius: 1.5).fill()
         }
-        if bar {
-            palette.rowTrack.setFill(); NSBezierPath(continuousRect: track, radius: 1.5).fill()
-            NSGraphicsContext.saveGraphicsState(); NSBezierPath(continuousRect: track, radius: 1.5).addClip()
-            // The focused time in the block's colour, then the distracted share after a 1 px gap in a soft red (on
-            // the track, never over the colour), so the row keeps the block's colour and the red only says how much.
-            var real = PlannerBands.realRect(part, in: track)
-            let lost = PlannerBands.lostRect(part, in: track)
-            if let lost { real.size.width = max(0, lost.minX - 1 - real.minX) }
-            if real.width > 0 { (item.color ?? palette.outline(item.depth)).setFill(); real.fill() }
-            if let lost { palette.distractionMark.setFill(); lost.fill() }
-            NSGraphicsContext.restoreGraphicsState()
-        }
-        // The text line sits above the bar, never on it.
-        let top = (bar ? track.minY - 1 : rect.midY + PlannerText.subLine / 2) - PlannerText.subLine
+        let top = rect.midY - PlannerText.subLine / 2
         let font = focused ? PlannerText.bandActiveFont : PlannerText.bandFont, inner = rect.width - 12
-        let titleText = (part.done ? "✓ " : "") + part.title
-        let tail = Self.rowTail(part, more: more, room: inner, title: titleText, time: time)
-        let tailWidth = tail.reduce(0) { $0 + PlannerText.width($1.text, PlannerText.subFont) }
-        let title = PlannerText.ellipsized(titleText, width: tail.isEmpty ? inner : inner - tailWidth - 6, font: font)
+        let badge = more > 0 ? "  +\(more)" : nil
+        let badgeWidth = badge.map { PlannerText.width($0, PlannerText.subFont) } ?? 0
+        let title = PlannerText.ellipsized((part.done ? "✓ " : "") + part.title, width: inner - badgeWidth, font: font)
         PlannerText.draw(title, x: rect.minX + 6, top: top, height: PlannerText.subLine, font: font, color: part.done ? palette.muted : palette.foreground)
-        var cursor = rect.maxX - 6 - tailWidth
-        for piece in tail {
-            PlannerText.draw(piece.text, x: cursor, top: top, height: PlannerText.subLine, font: PlannerText.subFont, color: piece.red ? palette.distraction : palette.muted)
-            cursor += PlannerText.width(piece.text, PlannerText.subFont)
+        if let badge {
+            PlannerText.draw(badge, x: rect.maxX - 6 - badgeWidth, top: top, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
         }
     }
     /// The title on the fill, and «13:05 – 13:50 · 45 min» below it when there is room (one line otherwise), cut with «…».

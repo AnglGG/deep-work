@@ -1,17 +1,13 @@
 import AppKit
 import TasksDomain
 import TasksUI
-import ActivityDomain
 import AppShell
 
-/// The notch's tabs fed by the organizer: today's tasks (complete and create write to Todoist/Notion through the
-/// organizer), «Ritmo» (tasks, focus and iPhone) and what plays in any app.
-/// Everything heavy runs off the main thread and only when it is needed: the player stream only while the app runs,
-/// the task feed on the organizer's own renders.
+/// The notch's tabs fed by the organizer: today's tasks (complete writes to Todoist/Notion through the organizer).
+/// The task feed is rebuilt on the organizer's own renders.
 @MainActor final class OrganizerNotch {
     let notch: SystemNotchSurface
     weak var organizer: DesktopOrganizer?
-    let nowPlaying: NowPlayingAdapter?
     let now: () -> Date
     private var feed = ShellNotchFeed()
     /// Completed from the notch and still being written: shown as done until the write ends (a failure reopens it).
@@ -24,9 +20,8 @@ import AppShell
     private var undoCount = 0
     var undoVisible: TimeInterval = 8
 
-    init(notch: SystemNotchSurface, organizer: DesktopOrganizer, nowPlaying: NowPlayingAdapter?,
-         now: @escaping () -> Date = Date.init) {
-        self.notch = notch; self.organizer = organizer; self.nowPlaying = nowPlaying; self.now = now
+    init(notch: SystemNotchSurface, organizer: DesktopOrganizer, now: @escaping () -> Date = Date.init) {
+        self.notch = notch; self.organizer = organizer; self.now = now
         var events = ShellNotchEvents()
         events.complete = { [weak self, weak organizer] id in
             guard let self, let organizer else { return }
@@ -41,7 +36,6 @@ import AppShell
             guard let organizer else { return }
             organizer.createFromColumn(title: title, due: TaskDue(date: Self.day(now(), organizer.calendar)))
         }
-        events.media = { [weak nowPlaying] command in nowPlaying?.send(command) }
         events.discard = { [weak organizer] in organizer?.discardSession() }
         events.delete = { [weak self, weak organizer] id in
             guard let self, let organizer else { return }
@@ -57,12 +51,10 @@ import AppShell
         events.undoDelete = { [weak self] in self?.runUndo() }
         notch.events = events
         notch.tabsEnabled = true
-        nowPlaying?.changed = { [weak self] value in self?.feed.nowPlaying = value; self?.push() }
-        nowPlaying?.start()
         organizer.rendered = { [weak self] in self?.refreshTasks() }
         refreshTasks()
     }
-    func stop() { nowPlaying?.stop() }
+    func stop() {}
 
     /// «title · borrada · Deshacer» in the list's footer, right after the bin. A newer delete replaces it.
     private func offerUndo(title: String, _ undo: @escaping () -> Void) {
@@ -101,12 +93,6 @@ import AppShell
             : (organizer.openSession?.phase == "paused" ? "Reanudar y cambiar" : "Cambiar a esta tarea")
         feed.moreTasks = listed.more
         feed.canCreate = false // Diseño B: capturar es ⌥Espacio o ⌘K; el notch es un vistazo
-        let day = calendar.dateInterval(of: .day, for: date) ?? DateInterval(start: date, duration: 86_400)
-        let phone = organizer.usage.filter { $0.device == .iphone && $0.end > day.start && $0.start < day.end }
-        let usageCovers = organizer.visibleRange().contains(date)
-        feed.rhythm = ShellNotchRhythm(tasksDone: listed.done, tasksTotal: listed.total,
-            phoneMinutes: usageCovers && organizer.iPhoneMessage == nil
-                ? Int((UsageTotals(intervals: phone, range: day).devices[.iphone] ?? 0) / 60) : nil)
         push()
     }
     private func push() { notch.updateFeed(feed) }
@@ -128,7 +114,7 @@ import AppShell
     /// Today's tasks as the column's «Hoy» lists them: overdue and today's open ones (by time, then priority), then
     /// today's done ones. Subtasks whose parent is listed stay out. At most `limit` open and `limit` done rows.
     nonisolated static func tasks(_ items: [TaskItem], now: Date, calendar: Calendar, limit: Int = 12, active: String? = nil,
-                                  context: TaskColumnContext = TaskColumnContext(), first: (TaskItem) -> Bool = { _ in false },
+                                  context: TaskColumnContext = TaskColumnContext(), first: @escaping (TaskItem) -> Bool = { _ in false },
                                   project: (TaskItem) -> String?)
         -> (tasks: [ShellNotchTask], more: Int, done: Int, total: Int) {
         let ordered = context.agenda(items, today: now, calendar: calendar, first: first)
@@ -139,7 +125,6 @@ import AppShell
         func row(_ item: TaskItem) -> ShellNotchTask {
             let name = project(item)
             var parts = [name, OrganizerText.source(item)].compactMap { $0 }
-            if let minutes = item.estimateMinutes, !item.completed { parts.append("\(minutes) min") }
             if !item.completed, let date = item.due?.date, date < day(now, calendar) { parts.append("atrasada") }
             return ShellNotchTask(id: item.id, title: item.title, detail: parts.joined(separator: " · "), done: item.completed, tint: tint(name))
         }

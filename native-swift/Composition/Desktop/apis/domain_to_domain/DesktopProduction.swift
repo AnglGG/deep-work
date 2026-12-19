@@ -51,12 +51,12 @@ public enum DesktopProduction {
             exportHistory: { try runtime.document.sessions().exportSessionRecords(runtime.sessions.records()) },
             musicCredits: { engine.tracks.map { [$0.title, $0.artist, $0.license].joined(separator: " · ") }.joined(separator: "\n") })
         application.systemAction = { _ = try actions.handle($0) }
-        // The notch's tabs (Música, Tareas, Ritmo): fed by the organizer and the vendored now-playing adapter.
+        // The notch's tabs (Bloque, Tareas): fed by the organizer.
         var notchTabs: OrganizerNotch?
         launch.onLaunch = { [weak launch, weak application] in
             guard let window = launch?.window, let owner = application?.organizer else { return }
             organizer.start(owner, showWindow: { [weak window] in window?.reopen() })
-            if let notch { notchTabs = OrganizerNotch(notch: notch, organizer: owner, nowPlaying: NowPlayingAdapter(resources: resources)) }
+            if let notch { notchTabs = OrganizerNotch(notch: notch, organizer: owner) }
         }
         launch.onTerminate = { notchTabs?.stop(); organizer.stop() }
         return launch

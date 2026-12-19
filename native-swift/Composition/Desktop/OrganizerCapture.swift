@@ -11,7 +11,6 @@ extension DesktopOrganizer {
     func connectCapture() {
         screen.search.handler = { [weak self] in self?.openCapture() }
         capture.onCreateTask = { [weak self] in self?.createTask($0) }
-        capture.onCreateRoutine = { [weak self] in self?.createRoutine($0) }
         capture.onCreateBlock = { [weak self] in self?.createBlockFromCapture($0) }
         capture.onOpenResult = { [weak self] in self?.openResult($0) }
     }
@@ -123,14 +122,6 @@ extension DesktopOrganizer {
         createNow(fields, kind: "deep", notice: "Bloque creado en Google Calendar.")
     }
 
-    func createRoutine(_ draft: RoutineDraft) {
-        do {
-            let undo = try routines.add(draft).undo
-            render()
-            offerUndo("Rutina «\(draft.title)» creada.") { [weak self] in try self?.routines.undo(undo); self?.render() }
-        } catch { shell?.notify("No se pudo guardar la rutina.") }
-    }
-
     /// A search result: the window comes forward, the planner goes to the task's day and the column to its tab (a later day, Esperando or Algún día go to Todavía no).
     func openResult(_ row: CaptureRow) {
         showWindow()
@@ -145,7 +136,7 @@ extension DesktopOrganizer {
         planner.closeDetail()
         let today = RoutineDays.key(now(), calendar)
         if let due = item.due?.date, let day = RoutineDays.date(due, calendar) {
-            if followDate { anchor = day; mode = .day; Task { await readUsage(); render() } }
+            if followDate { anchor = day; mode = .day }
             column.select(due <= today ? .now : .later)
         } else { column.select(item.labels.contains(TaskLabels.someday) || item.labels.contains(TaskLabels.waiting) ? .later : .inbox) }
         render()
@@ -159,7 +150,6 @@ extension DesktopOrganizer {
         mode = saved.mode; anchor = saved.anchor; screen.column.select(saved.tab)
         render(); screen.layoutSubtreeIfNeeded()
         screen.column.position = saved.column; screen.planner.position = saved.planner
-        Task { await readUsage(); render() }
         return true
     }
 }

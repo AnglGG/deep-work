@@ -17,10 +17,7 @@ public final class ShellNotchView: NSView {
     var flashEnd: DispatchWorkItem?
     // Built on first use: a notch that never opens a tab never creates its views.
     var tabButtons: [ShellNotchTab: NSButton] = [:]
-    var musicView: NotchMusicView?
     var tasksView: NotchTasksView?
-    var rhythmView: NotchRhythmView?
-    lazy var equalizer: NotchEqualizer = { let view = NotchEqualizer(); addSubview(view); return view }()
     public override var isFlipped: Bool { true }
     public init(state: ShellNotchState, action: @escaping (ShellAction) -> Void) {
         self.state = state; self.action = action
@@ -40,20 +37,15 @@ public final class ShellNotchView: NSView {
         }
     }
     func feedChanged(from old: ShellNotchFeed) {
-        state.playing = feed.nowPlaying?.playing ?? false
-        if old.nowPlaying != feed.nowPlaying { musicView?.nowPlaying = feed.nowPlaying }
         if old.tasks != feed.tasks || old.moreTasks != feed.moreTasks || old.canCreate != feed.canCreate {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
         if old.tasksUndo != feed.tasksUndo { tasksView?.undoNotice = feed.tasksUndo }
-        if old.rhythm != feed.rhythm { rhythmView?.rhythm = feed.rhythm }
         if old.blockTask != feed.blockTask { needsDisplay = true }
         fitContent()
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))
         if feed.tasks.contains(where: { $0.done && wasOpen.contains($0.id) }) { flashDone() }
-        // Only the collapsed artwork and the music tab's tint are drawn here.
-        if old.nowPlaying?.artwork !== feed.nowPlaying?.artwork || old.nowPlaying?.playing != feed.nowPlaying?.playing { needsDisplay = true }
     }
     public override func layout() { super.layout(); layoutControls(); layoutTabs() }
     public override func updateTrackingAreas() {
@@ -82,31 +74,18 @@ public final class ShellNotchView: NSView {
         path.curve(to: NSPoint(x: 0, y: bounds.height - radius), controlPoint1: NSPoint(x: 0, y: bounds.height), controlPoint2: NSPoint(x: 0, y: bounds.height))
         path.close()
         NSColor.black.setFill(); path.fill()
-        // The music tab takes its color from the artwork, fading into black (as ILoveNotch's player).
-        if state.isOpen && state.tabsEnabled && state.shownTab == .music, let tint = feed.nowPlaying?.tint {
-            NSGraphicsContext.saveGraphicsState(); path.addClip()
-            NSGradient(colors: [tint.withAlphaComponent(0.55), tint.withAlphaComponent(0.18), .clear])?
-                .draw(in: bounds, angle: -70)
-            NSGraphicsContext.restoreGraphicsState()
-        }
         guard state.shown || state.isOpen else { return }
         let p = state.presentation
         if state.nudging {
             // Left wing: the notice. Right wing: its fold button (see layoutControls).
             drawText(state.notice ?? "", rect: NSRect(x: 14, y: (bounds.height - 16) / 2, width: ShellNotchState.nudgeWing - 18, height: 18), size: 12)
         } else if !state.isOpen && p.phase != "finished" && p.phase != "ready" {
-            // Left wing: the artwork of what plays, or the task. Right wing: the clock and its ring, or the break's countdown.
+            // Left wing: the task. Right wing: the clock and its ring, or the break's countdown.
             let wing = ShellNotchState.sessionWing, y = (bounds.height - 16) / 2
             if flashing {
                 let check = NSRect(x: 14, y: (bounds.height - 14) / 2, width: 14, height: 14)
                 NSColor(srgbRed: 0.31, green: 0.82, blue: 0.55, alpha: 1).setFill(); NSBezierPath(ovalIn: check).fill()
                 drawText("Hecha", rect: NSRect(x: 34, y: y, width: wing - 40, height: 18), size: 12, secondary: true)
-            } else if let artwork = collapsedArtwork {
-                let side = min(20, bounds.height - 8), frame = NSRect(x: 14, y: (bounds.height - side) / 2, width: side, height: side)
-                NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(roundedRect: frame, xRadius: 5, yRadius: 5).addClip()
-                artwork.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
-                NSGraphicsContext.restoreGraphicsState()
             } else {
                 // The task being worked on when there is one (the same title as Bloque's).
                 NotchText.draw(blockTitleText, in: NSRect(x: 14, y: y, width: wing - 22, height: 18), size: 12, weight: .semibold,
@@ -148,8 +127,6 @@ public final class ShellNotchView: NSView {
                 rect: NSRect(x: 118, y: top + 28, width: bounds.width - 140, height: 17), size: 11, secondary: true, monospaced: p.rest == nil)
         }
     }
-    /// The artwork the collapsed session shows: only while something plays and no «Hecha» flashes.
-    var collapsedArtwork: NSImage? { flashing ? nil : feed.nowPlaying.flatMap { $0.playing ? $0.artwork : nil } }
     func flashDone() {
         flashing = true; needsLayout = true; needsDisplay = true
         flashEnd?.cancel()

@@ -1,35 +1,25 @@
 import AppKit
 import TasksDomain
 import TasksAdapter
-import ActivityDomain
-import ActivityAdapter
 import CaptureUI
 
-/// The organizer's real services and the processes that live with the app (Mac usage recorder, ⌥Space). Built only by
+/// The organizer's real services and the process that lives with the app (⌥Space). Built only by
 /// `DesktopProduction`, which only the installed app entry calls.
 @MainActor final class OrganizerProduction {
     let services: OrganizerServices
-    private var recorder: MacUsageRecorder?
-    private var recording = false
-    private var usage: OrganizerUsageLog?
     private var hotKey: CaptureHotKey?
     private var panel: CapturePanel?
 
     /// `directory` is the app data dir; organizer files go in its `Organizer` folder (never in `state.json`).
-    /// Nothing here reads a file or the keychain: `organizer.json`, the tokens and the usage log load on
-    /// background queues once the organizer starts.
+    /// Nothing here reads a file or the keychain: `organizer.json` and the tokens load on a background queue once the
+    /// organizer starts.
     init(directory: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let folder = directory.appendingPathComponent("Organizer", isDirectory: true)
         let credentials = TaskCredentials()
-        let reader = LockedIPhoneReader()
-        let usage = OrganizerUsageLog(directory: folder.appendingPathComponent("Activity", isDirectory: true))
         var services = OrganizerServices(directory: folder, sources: [],
-            origins: [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")],
-            macUsage: { usage.intervals($0, $1) },
-            iPhoneUsage: { reader.read(since: $0) })
+            origins: [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")])
         let file = home.appendingPathComponent(OrganizerConfiguration.path)
         services.configure = { [credentials = UncheckedCredentials(credentials)] in Self.configuration(file, credentials.value) }
-        services.opensDayReview = true
         services.saveToken = { target, token in
             switch target {
             case .todoist: try credentials.setTodoistToken(token)
@@ -37,15 +27,7 @@ import CaptureUI
             }
         }
         services.planFolder = home.appendingPathComponent("Developer/t3-workspaces/organizador/omb", isDirectory: true)
-        services.inboxFolder = home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Deep Work/bandeja", isDirectory: true)
         self.services = services
-        self.usage = usage
-        usage.onOpen { [weak self] log in
-            guard let self, let usage = self.usage else { return }
-            let recorder = MacUsageRecorder(log: log, queue: usage.queue)
-            self.recorder = recorder
-            if self.recording { recorder.start() }
-        }
     }
 
     /// `organizer.json` and the keychain, read on the organizer's configuration queue.
@@ -92,9 +74,8 @@ import CaptureUI
         return configured
     }
 
-    /// At launch: usage recording and ⌥Space.
+    /// At launch: ⌥Space.
     func start(_ organizer: DesktopOrganizer, showWindow: @escaping () -> Void) {
-        recording = true; recorder?.start()
         organizer.showWindow = showWindow
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in
@@ -118,7 +99,6 @@ import CaptureUI
     }
 
     func stop() {
-        recording = false; recorder?.stop()
         hotKey?.unregister(); hotKey = nil
         panel?.hide()
     }
@@ -128,20 +108,4 @@ import CaptureUI
 private struct UncheckedCredentials: @unchecked Sendable {
     let value: TaskCredentials
     init(_ value: TaskCredentials) { self.value = value }
-}
-
-/// One iPhone read at a time (the reader caches parsed files), with the status text of «Al día».
-private final class LockedIPhoneReader: @unchecked Sendable {
-    private let lock = NSLock()
-    private let reader = IPhoneUsageReader()
-    func read(since: Date) -> Result<[UsageInterval], OrganizerUnavailable> {
-        lock.lock(); defer { lock.unlock() }
-        return reader.read(since: since).mapError { error in
-            switch error {
-            case .noPermission: OrganizerUnavailable("no disponible (falta Acceso total al disco)")
-            case .noDevice: OrganizerUnavailable("no disponible (sin Tiempo de uso compartido)")
-            case .unrecognizedFormat: OrganizerUnavailable("no disponible (formato no reconocido)")
-            }
-        }
-    }
 }
