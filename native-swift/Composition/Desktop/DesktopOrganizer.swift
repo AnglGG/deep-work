@@ -10,6 +10,7 @@ import ActivityDomain
 import AppShell
 import SessionUI
 import CaptureDomain
+import MotionSystem
 import CaptureUI
 
 /// Organizer state that is neither a task, a routine nor a session: lives in `Organizer/organizer-state.json`.
@@ -36,6 +37,8 @@ struct OrganizerState: Codable, Equatable {
     var blockDays: [String: String] = [:]
     /// The usage strip beside the blocks («Mostrar la franja de uso en la cuadrícula»); off by default.
     var usageStrip = false
+    /// Mobile captures already created in their origin (bandeja/ in the plan folder), newest last, at most 500.
+    var importedCaptures: [String] = []
     init() {}
     /// Fields added later decode to their defaults, so an older file keeps its session links.
     init(from decoder: Decoder) throws {
@@ -51,6 +54,7 @@ struct OrganizerState: Codable, Equatable {
         tasksDone = (try? values.decodeIfPresent([String: Date].self, forKey: .tasksDone)) ?? [:]
         blockDays = (try? values.decodeIfPresent([String: String].self, forKey: .blockDays)) ?? [:]
         usageStrip = (try? values.decodeIfPresent(Bool.self, forKey: .usageStrip)) ?? false
+        importedCaptures = (try? values.decodeIfPresent([String].self, forKey: .importedCaptures)) ?? []
     }
 }
 
@@ -67,7 +71,8 @@ struct OrganizerState: Codable, Equatable {
     weak var shell: ShellHost? { didSet { connectKeys() } }
     weak var session: SessionScreen?
     /// «3 días» by default (Main).
-    var mode: PlannerMode = .threeDays
+    /// Diseño B: the day (⌘2 and ⌘3 show three days and the week).
+    var mode: PlannerMode = .day
     /// Tasks whose risk notice was answered with «Ignorar» (until the app restarts).
     var riskIgnored: Set<String> = []
     private var riskDay: Date?
@@ -122,6 +127,8 @@ struct OrganizerState: Codable, Equatable {
     var gestorToday: GestorDay?
     /// Why today's file was refused, shown only in the sync detail.
     var gestorProblem: String?
+    /// What the mobile inbox could not import yet (sync detail only).
+    var inboxNote: String?
     /// The day log (`registro/`): a write is pending, how long events gather before it, writes sent, last bodies.
     var logPending = false
     /// Days touched by the events waiting for that write.
@@ -145,7 +152,7 @@ struct OrganizerState: Codable, Equatable {
         tasks = OrganizerTasks(engine: engine)
         routines = RoutineStore(directory: services.directory, calendar: services.calendar)
         let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: OrganizerScreen.columnWidth, height: 600), today: anchor, calendar: services.calendar)
-        let planner = PlannerView(state: PlannerState(mode: .threeDays, anchor: anchor, now: anchor, calendar: services.calendar))
+        let planner = PlannerView(state: PlannerState(mode: .day, anchor: anchor, now: anchor, calendar: services.calendar))
         screen = OrganizerScreen(column: column, planner: planner)
         capture = CapturePanelView(context: CaptureContext(now: anchor, calendar: services.calendar, projects: [],
             defaultDestination: CaptureDestination(id: "", label: "")))
@@ -157,6 +164,7 @@ struct OrganizerState: Codable, Equatable {
         screen.onTheme = { [weak self] in self?.toggleTheme() }
         screen.onSettings = { [weak self] in self?.settingsTab = .calendars; self?.shell?.showCalendarSettings() }
         screen.themeMenu = { [weak self] in self?.themeMenu() ?? NSMenu() }
+        planner.showsLegend = false
     }
 
     // MARK: Lifecycle
@@ -175,6 +183,7 @@ struct OrganizerState: Codable, Equatable {
         state = loaded.0; stateLoaded = true
         if let error = loaded.1 { shell?.notify("No se pudieron leer las rutinas: " + error) }
         sessionChanged()
+        Theme.watchContrast()
         render()
         await refresh()
         await rewriteYesterday()
@@ -237,6 +246,7 @@ struct OrganizerState: Codable, Equatable {
         refreshing = true; render()
         await tasks.refresh(now: now())
         await readToday()
+        await importInbox()
         followFinished()
         await readUsage()
         deadlineRisk = Set(assessDeadlines(now()).filter(\.risk).map(\.id))
@@ -400,7 +410,10 @@ struct OrganizerState: Codable, Equatable {
         let today = todayItems(now, planned: planned)
         let capacity = OrganizerCapacity(items: today, tasks: workTasks, now: now, calendar: calendar, blockTasks: state.blockTasks)
         if !capacity.risk.isEmpty { planner.risk = PlannerRisk(tasks: capacity.risk.map(\.title)) }
-        if dayReviewOpen, mode != .week { planner.dayReview = dayReview(now, capacity: capacity) }
+        // «Repaso» only when there is something to review (diseño B: no chrome without a reason).
+        let review = dayReview(now, capacity: capacity)
+        screen.planner.offersDayReview = dayReviewOpen || !review.overdue.isEmpty || review.deadlines.contains(where: \.risk)
+        if dayReviewOpen, mode != .week { planner.dayReview = review }
         planner.deadlines = deadlineMarks(range)
         planner.deadlineFlags = OrganizerPlan.deadlines(tasks.items, range: range, atRisk: Set(capacity.risk.map(\.id)), calendar: calendar)
         // A task already flagged by its Todoist deadline is not marked a second time as an «entrega» line.
@@ -491,6 +504,7 @@ struct OrganizerState: Codable, Equatable {
         lines.append(OrganizerStatusLine(name: "Google Calendar", note: google, tone: calendarQuery.syncing ? .syncing : Self.tone(calendarQuery.status)))
         if let iPhoneMessage { lines.append(OrganizerStatusLine(name: "iPhone", note: iPhoneMessage, tone: .off)) }
         if let gestorProblem { lines.append(OrganizerStatusLine(name: "Gestor", note: "lista de hoy no válida: " + gestorProblem, tone: .off)) }
+        if let inboxNote { lines.append(OrganizerStatusLine(name: "", note: inboxNote, tone: .pending)) }
         if let list = gestorToday, list.day < RoutineDays.key(now(), calendar) {
             lines.append(OrganizerStatusLine(name: "Gestor", note: "sin lista de hoy; sigue la del \(list.day)", tone: .off))
         }
@@ -645,10 +659,15 @@ struct OrganizerState: Codable, Equatable {
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }), notice: "Guardada tu versión en \(OrganizerText.source(item)).")
     }
 
-    /// ▶ on a row: with a block's session open, the task switches in (`switchToTask`); otherwise the existing timer with
-    /// the task's minutes and type, and the notch takes it from there.
+    /// ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión): with a block's session open, the task switches in
+    /// (`switchToTask`); its own block under way starts with it; otherwise a block from now for its estimate + 25 % is
+    /// made and started, as dropping it on the hour now. Only without a reachable calendar does a plain timer start.
     func startTask(_ id: String, minutes: Int?) {
         guard let item = tasks.item(id: id), !switchToTask(id) else { return }
+        if let own = reading.events.first(where: { OrganizerPlan.taskID(url: $0.url) == id && inProgress($0) }) {
+            startBlock(own, focus: id); return
+        }
+        if !reading.stale, calendarQuery.status == "ready", openSession == nil { focusDrop(id, now: now()); return }
         let block = reading.events.first { OrganizerPlan.taskID(url: $0.url) == id && CalendarDates.parse($0.end).map { $0 > now() } == true }
         let kind = block.map { runtime.calendar.workKind($0) == "shallow" ? "shallow" : "deep" } ?? "deep"
         let duration = minutes ?? item.estimateMinutes ?? block.flatMap(blockMinutes) ?? 45
@@ -794,7 +813,11 @@ struct OrganizerState: Codable, Equatable {
                                                                                      objective: objective ?? title, rewritesPlan: true))
                 // Without a dropped or linked task, the block's first pending task becomes the active one.
                 let pending = state.blockTasks[event.eventID]?.first { $0.outcome == nil && self.tasks.item(id: $0.taskID)?.completed != true }?.taskID
-                if let focus = focus ?? (taskID == nil ? pending : nil) { switchFocus(to: focus) } else { linkActiveSession(taskID) }
+                if let focus = focus ?? (taskID == nil ? pending : nil) {
+                    // The block's own task started it: the session stays linked to it as well (log and history).
+                    if focus == taskID { linkActiveSession(taskID) }
+                    switchFocus(to: focus)
+                } else { linkActiveSession(taskID) }
             } catch { shell?.notify(error.localizedDescription) }
         }
     }

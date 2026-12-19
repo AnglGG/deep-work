@@ -98,6 +98,7 @@ import Progress
             shell.settingsTitle = "Ajustes…"
             shell.settingsButton = organizer.screen.settings
             shell.onCommandK = { [weak organizer] in organizer?.openCapture() }
+            shell.viewMenuItems = { [weak organizer] in organizer?.viewMenuItems() ?? [] }
         }
         shell.checkpointOnPulse = false // Sessions.tick owns the durable checkpoint policy.
         connect()

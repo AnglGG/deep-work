@@ -36,6 +36,9 @@ public struct OrganizerServices {
     /// Folder shared with Gestor by Syncthing (`organizador/omb`), where Gestor leaves the day's list. Nothing reads it
     /// yet: the day's list will. nil in fixtures.
     public var planFolder: URL?
+    /// Bandeja móvil: the folder an iPhone Shortcut fills with captures (iCloud Drive › Deep Work › bandeja in
+    /// production; read only if it exists, never created). nil in fixtures unless a check sets it.
+    public var inboxFolder: URL?
     /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
     /// «Repaso del día» opens by itself the first time each day is shown (the installed app); fixtures opt in.

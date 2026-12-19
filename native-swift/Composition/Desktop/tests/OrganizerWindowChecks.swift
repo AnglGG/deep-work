@@ -76,19 +76,20 @@ import TasksDomain
             && $0.week.projects.first?.name == "Universidad"
     } ?? false)
     fixture.organizer.mode = .threeDays; fixture.organizer.render()
-    try check("The bar names the visible range and «3 días» is the default view", fixture.organizer.screen.segments.mode == .threeDays
+    try check("The bar names the visible range (3 días chosen with ⌘2)", fixture.organizer.screen.segments.mode == .threeDays
         && fixture.organizer.screen.title.text == fixture.organizer.screen.planner.rangeTitle && !fixture.organizer.screen.planner.showsToolbar)
 
     for (name, size) in [("normal", NSSize(width: 1440, height: 900)), ("compact", NSSize(width: 960, height: 600))] {
         let url = root.appendingPathComponent("organizer-\(name).png")
         try fixture.render(size, to: url)
         let screen = fixture.organizer.screen
-        let bar = [screen.today, screen.previous, screen.next, screen.theme, screen.settings] as [NSView]
-        try check("Organizer \(name) lays out the 52 px bar, the 320 px column card and the planner card (its title and view switch on top) inside the window",
+        let gone = [screen.search, screen.today, screen.previous, screen.next, screen.theme, screen.settings, screen.segments] as [NSView]
+        try check("Organizer \(name) (diseño B) lays out the 52 px bar with only the title, the 320 px Bandeja and the day card inside the window",
             screen.column.frame.width == 320 && screen.column.frame.maxX <= screen.planner.frame.minX && screen.planner.frame.maxX <= screen.bounds.width
-            && bar.allSatisfy { !$0.isHidden && $0.frame.minY >= 0 && $0.frame.maxY <= 52 && $0.frame.maxX <= screen.bounds.width }
-            && [screen.title, screen.segments].allSatisfy { !$0.isHidden && screen.planner.frame.contains($0.frame) && $0.frame.maxY <= screen.planner.frame.minY + OrganizerScreen.cardHeader }
-            && screen.title.frame.maxX <= screen.segments.frame.minX && screen.column.frame.minY == OrganizerScreen.barHeight && screen.planner.layer?.cornerRadius == OrganizerScreen.cardRadius
+            && gone.allSatisfy { $0.isHidden || $0.superview == nil }
+            && !screen.title.isHidden && screen.title.frame.minY >= 0 && screen.title.frame.maxY <= OrganizerScreen.barHeight && screen.title.frame.maxX <= screen.bounds.width
+            && screen.column.unified && screen.column.heading == nil && screen.planner.topInset == 0
+            && screen.column.frame.minY == OrganizerScreen.barHeight && screen.planner.layer?.cornerRadius == OrganizerScreen.cardRadius
             && FileManager.default.fileExists(atPath: url.path))
     }
     // Theme (TemaTransicion): the button switches and fixes the theme; the right-click menu can follow the system again.

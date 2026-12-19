@@ -80,8 +80,11 @@ extension DesktopOrganizer {
             list.append(BlockTask(taskID: linked, minutes: Self.seed(linked, tasks: tasks, length: length)))
         }
         if !list.contains(where: { $0.taskID == id }) {
+            let proposed = OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes)
             let left = max(0, length - list.reduce(0) { $0 + $1.minutes })
-            list.append(BlockTask(taskID: id, minutes: min(OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes), left)))
+            // A full block still gives the task what is left of the block from now (never 0 min of attention).
+            let remaining = CalendarDates.parse(event.end).map { max(5, Int($0.timeIntervalSince(now()) / 60)) } ?? proposed
+            list.append(BlockTask(taskID: id, minutes: min(proposed, left >= 5 ? left : remaining)))
         }
         state.blockTasks[event.eventID] = list; noteBlockDay(event.eventID); saveState()
         if let session = openSession, sessionBlock(session) == event.eventID {
@@ -98,7 +101,7 @@ extension DesktopOrganizer {
     /// A task dropped on the hour now without a block: a block from this minute for its estimate + 25 %, started at once
     /// without blocking the main thread on Google.
     func focusDrop(_ id: String, now start: Date) {
-        guard let item = tasks.item(id: id) else { return }
+        guard let item = tasks.item(id: id), !reading.stale else { return }
         let from = dropStart(start)
         let minutes = proposedMinutes(item)
         let end = from.addingTimeInterval(TimeInterval(minutes * 60))

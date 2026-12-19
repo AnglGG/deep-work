@@ -119,7 +119,7 @@ public final class CapturePanelView: NSView, NSTextFieldDelegate {
     private func applyStyle() {
         let style = self.style
         field.textColor = style.foreground
-        field.placeholderAttributedString = NSAttributedString(string: "Apunta, busca con / o pregunta con ?",
+        field.placeholderAttributedString = NSAttributedString(string: "Apunta una tarea o busca con /",
                                                                attributes: [.font: CaptureStyle.fieldFont, .foregroundColor: style.muted])
         for row in rowViews { row.style = style }
         for label in [resultsLabel, footer, examples] { label.style = style }

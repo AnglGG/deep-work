@@ -127,7 +127,8 @@ import TasksDomain
     try fixture.render(NSSize(width: 1280, height: 820), to: shot)
     try check("The review is drawn beside the day (repaso-del-dia.png)", FileManager.default.fileExists(atPath: shot.path))
     let host = fixture.app.shell.view
-    try check("A pending undo clears the legend when the day review changes width",
+    organizer.setLegend(true)
+    try check("A pending undo clears the legend (shown from Visualización) when the day review changes width",
         !host.toast.isHidden && planner.legendFrame.map { !host.toast.frame.intersects(host.convert($0, from: planner)) } == true)
     try check("The shortfall names one hour in the singular", organizer.screen.column.context.alert?.title == "Falta 1 h")
 
@@ -141,20 +142,19 @@ import TasksDomain
     try check("The review can be reopened from the planner", organizer.dayReviewOpen && planner.state.dayReview != nil)
     planner.onDayReviewClose()
 
-    // Dropping a task proposes its duration; over the day's free time it warns but writes.
+    // Diseño B: dropping a task makes its block at once (estimate + 25 %), no dialog; its edge adjusts it and «Deshacer»
+    // takes it back. Over the day's free time it warns but writes.
     let practice = fixture.taskID("t1")
     planner.onDropTask(practice, fixture.at(19))
-    try check("Dropping asks the duration with the estimate plus 25 % chosen", planner.durationPrompt?.minutes == 150
-        && planner.durationPrompt?.confirm.title == "Crear · 2 h 30")
-    let prompt = root.appendingPathComponent("duracion-al-soltar.png")
-    try snapshot(fixture.app.shell.view, prompt)
-    planner.confirmDuration(90)
-    try check("The answered minutes make the block", fixture.service.events.contains {
-        OrganizerPlan.taskID(url: $0.url) == practice && CalendarDates.parse($0.end) == fixture.at(20, 30)
-    } && planner.durationPrompt == nil)
+    try check("Dropping makes the block at once with the estimate plus 25 %, without asking", planner.durationPrompt == nil
+        && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice && CalendarDates.parse($0.end) == fixture.at(21, 30) })
+    let dropped = root.appendingPathComponent("soltar-sin-dialogo.png")
+    try snapshot(fixture.app.shell.view, dropped)
     planner.onDropTask(practice, fixture.at(9).addingTimeInterval(86400))
-    planner.closeDuration()
-    try check("Closing the prompt writes nothing", fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 1)
+    try check("A second drop makes a second block", fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 2)
+    fixture.app.shell.undoNotice()
+    try check("«Deshacer» removes the block just made",
+        spin { fixture.service.events.filter { OrganizerPlan.taskID(url: $0.url) == practice }.count == 1 })
 }
 
 @MainActor private func sharedBlockChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
@@ -169,22 +169,19 @@ import TasksDomain
     try check("A one-task block takes its whole length off the day", free() == 120)
 
     planner.onDropTaskInBlock(call, block)
-    try check("Dropping a task on a block asks for Ángel's attention, not the agent's time",
-        planner.durationPrompt?.ask.note == "Cuenta tu atención, no el tiempo del agente." && planner.durationPrompt?.minutes == 40)
-    planner.confirmDuration(30)
-    try check("The block now holds its own task and the dropped one, each with its attention",
-        organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 150), BlockTask(taskID: call, minutes: 30)])
-    try check("The day's capacity takes off the attention (3 h), not the block length times its tasks", free() == 180)
+    try check("Dropping a task on a block adds it at once with its estimate plus 25 % of attention (no dialog)",
+        planner.durationPrompt == nil && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 150), BlockTask(taskID: call, minutes: 40)])
+    try check("The day's capacity takes off the attention (3 h 10), not the block length times its tasks", free() == 170)
     try check("The block shows its tasks inside it, by title",
         planner.state.items.first { $0.id == block }?.subtitle == "Práctica 4 de Redes · Llamar al gestor")
     shell.undoNotice()
     try check("Undo takes the task out of the block", organizer.state.blockTasks[block] == nil && free() == 120)
-    planner.onDropTaskInBlock(call, block); planner.confirmDuration(30)
+    planner.onDropTaskInBlock(call, block)
     planner.onDropTaskInBlock(call, block)
     try check("A task already in the block is not added twice", planner.durationPrompt == nil && organizer.state.blockTasks[block]?.count == 2)
 
     try check("The card lists the block's tasks, not closable before it starts", organizer.blockDetail(block).map {
-        $0.blockTasks.map(\.id) == [practice, call] && $0.blockTasks.last?.attention == "30 min de atención" && !$0.closable } ?? false)
+        $0.blockTasks.map(\.id) == [practice, call] && $0.blockTasks.last?.attention == "40 min de atención" && !$0.closable } ?? false)
 
     // After the block: each task is closed as Completado, Parcial or No hecho.
     fixture.clock.now = fixture.at(19, 30).timeIntervalSince1970 * 1000
@@ -199,12 +196,11 @@ import TasksDomain
     try check("«Completado» completes the task in its origin; «Parcial» does not",
         spin { fixture.source.items["t3"]?.completed == true } && fixture.source.items["t1"]?.completed != true)
 
-    // The attention never exceeds the block: 180 of 240 min taken → a 75 min task is proposed 60; a full block takes none.
+    // The attention never exceeds the block: 190 of 240 min taken → a 75 min task gets the 50 left; a full block takes none.
     let demo = fixture.taskID("t4"), budget = fixture.taskID("t2")
     planner.onDropTaskInBlock(demo, block)
-    try check("A task joining a block is proposed at most the attention left in it", planner.durationPrompt?.minutes == 60)
-    planner.confirmDuration(90)
-    try check("Typed attention beyond what is left is capped", organizer.state.blockTasks[block]?.last == BlockTask(taskID: demo, minutes: 60))
+    try check("A task joining a block gets at most the attention left in it", planner.durationPrompt == nil
+        && organizer.state.blockTasks[block]?.last == BlockTask(taskID: demo, minutes: 50))
     planner.onDropTaskInBlock(budget, block)
     try check("A full block asks nothing and adds nothing", planner.durationPrompt == nil && organizer.state.blockTasks[block]?.count == 3)
 }

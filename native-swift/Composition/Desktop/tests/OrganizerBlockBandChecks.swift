@@ -54,7 +54,9 @@ import MotionSystem
 
     // 1. An empty day with one own block, 15:00–17:00.
     setClock(14, 30)
-    organizer.createBlock(title: "Bloque de foco", start: fixture.at(15), end: fixture.at(17), taskID: nil)
+    // 15:00–18:00: room for the first task's estimate + 25 % (2 h 30) and part of the second (diseño B gives each
+    // dropped task its proposal capped at what the block has left, without asking).
+    organizer.createBlock(title: "Bloque de foco", start: fixture.at(15), end: fixture.at(18), taskID: nil)
     guard let block = fixture.service.events.first(where: { $0.title == "Bloque de foco" })?.eventID else { try check("\(name): the block is created", false); return }
     try frame("bloque-vacio")
     try check("\(name): a block without tasks stays clean (no bands)", item(block)?.parts.isEmpty == true && grid.itemViews[block]?.bandLayout == nil)
@@ -72,24 +74,20 @@ import MotionSystem
         toPanel >= 1.2 && toAside >= 1.15)
     try check("\(name): the toast has an edge and a shadow (border \(toast.layer?.borderWidth ?? 0), shadow \(toast.layer?.shadowOpacity ?? 0) · \(toast.layer?.shadowColor?.alpha ?? 0))",
         (toast.layer?.borderWidth ?? 0) >= 1 && (toast.layer?.shadowOpacity ?? 0) > 0 && (toast.layer?.shadowColor?.alpha ?? 0) > 0.1)
-    // P7: the toast floats above the legend strip: its rect never meets the legend's text.
+    // P7: the legend is hidden by default (Visualización › Mostrar leyenda); shown, the toast floats above its strip.
     func legendInShell() -> NSRect? { planner.legendFrame.map { shell.view.convert($0, from: planner) } }
-    try check("\(name): the toast floats above the legend strip, clear of its text (toast \(toast.frame), legend \(legendInShell().map { "\($0)" } ?? "none"))",
+    try check("\(name): the legend is hidden by default (diseño B)", legendInShell() == nil && !planner.showsLegend)
+    organizer.setLegend(true); shell.view.layoutSubtreeIfNeeded(); organizer.screen.layoutSubtreeIfNeeded(); shell.view.layoutSubtreeIfNeeded()
+    try check("\(name): shown on demand, the toast floats above the legend strip, clear of its text (toast \(toast.frame), legend \(legendInShell().map { "\($0)" } ?? "none"))",
         legendInShell().map { !toast.frame.intersects($0) } == true)
+    organizer.setLegend(false)
 
     // 2–3. Tasks dragged from the column onto the block, through the grid's drop.
     let practice = fixture.taskID("t1"), call = fixture.taskID("t3")
     let dropped = drop(practice, on: block)
-    planner.confirmDuration(60)
     try frame("primera-tarea")
-    try check("\(name): a task dropped on the block joins it as its first band", dropped && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 60)]
+    try check("\(name): a task dropped on the block joins it as its first band", dropped && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 150)]
         && item(block)?.parts.map(\.title) == ["Práctica 4 de Redes"] && grid.itemViews[block]?.bandLayout?.bands.bands.count == 1)
-    _ = drop(call, on: block); planner.confirmDuration(30)
-    try frame("segunda-tarea")
-    try check("\(name): the second task is a second band, in order, each with its planned minutes",
-        item(block)?.parts.map(\.id) == [practice, call] && item(block)?.parts.map(\.minutes) == [60, 30]
-        && item(block)?.subtitle == "Práctica 4 de Redes · Llamar al gestor")
-
     // A task typed inside the block (double click on it) is created and joins the block; no Google event is added.
     let events = fixture.service.events.count, box = grid.itemViews[block]!.frame
     let inside = NSPoint(x: box.midX, y: grid.geometry.y(fixture.at(16, 20), day: 0))
@@ -97,13 +95,19 @@ import MotionSystem
     grid.mouseDown(with: event(.leftMouseDown, grid, inside, clicks: 2)); grid.mouseUp(with: event(.leftMouseUp, grid, inside, clicks: 2))
     try check("\(name): a double click inside the block drafts a task in it", grid.draftBlock == block && grid.draft?.start == fixture.at(16, 15))
     grid.draftTitle = "Repasar apuntes"; grid.commitDraft(more: false)
-    let added = spin { organizer.state.blockTasks[block]?.count == 3 }
+    let added = spin { organizer.state.blockTasks[block]?.count == 2 }
     try check("\(name): ↵ creates the task and adds it to the block with its minutes, without a Google event over it",
         added && organizer.state.blockTasks[block]?.last?.minutes == 30 && organizer.tasks.items.contains { $0.title == "Repasar apuntes" }
         && fixture.service.events.count == events)
     shell.undoNotice()
     try check("\(name): one «Deshacer» takes the task out of the block (and back from its origin)",
-        organizer.state.blockTasks[block]?.count == 2 && spin { !organizer.tasks.items.contains { $0.title == "Repasar apuntes" } })
+        organizer.state.blockTasks[block]?.count == 1 && spin { !organizer.tasks.items.contains { $0.title == "Repasar apuntes" } })
+
+    _ = drop(call, on: block)
+    try frame("segunda-tarea")
+    try check("\(name): the second task is a second band, in order, each with its planned minutes",
+        item(block)?.parts.map(\.id) == [practice, call] && item(block)?.parts.map(\.minutes) == [150, 30]
+        && item(block)?.subtitle == "Práctica 4 de Redes · Llamar al gestor")
 
     // 4. Started from its control at 15:05: one control, and the first task active.
     setClock(15, 5)
@@ -146,8 +150,8 @@ import MotionSystem
         && parts[1].distractionMinutes == 12 && parts[1].active)
     // The block's summary is the sum of its rows: 25 + 25 min, of which 12 distracted.
     let summary = item(block).flatMap { PlannerText.rowsSummary($0) }
-    try check("\(name): the block's summary sums its rows («En curso · 50 min de 2 h · 12 min distraído»)",
-        summary?.time == PlannerText.duration(parts.reduce(0) { $0 + $1.realMinutes }) + " de 2 h"
+    try check("\(name): the block's summary sums its rows («En curso · 50 min de 3 h · 12 min distraído»)",
+        summary?.time == PlannerText.duration(parts.reduce(0) { $0 + $1.realMinutes }) + " de 3 h"
         && summary?.distracted == PlannerText.duration(parts.reduce(0) { $0 + $1.distractionMinutes }) + " distraído"
         && grid.itemViews[block]?.bandLayout?.subTop != nil)
     let rows = grid.itemViews[block]!.bandLayout!.bands.bands.map(\.rect), inner = grid.itemViews[block]!.bounds
@@ -175,9 +179,9 @@ import MotionSystem
     try check("\(name): ■ finishes the block and offers «Deshacer» (\(shell.view.notice.stringValue))",
         finished && !shell.view.toast.isHidden && shell.view.notice.stringValue.hasPrefix("Bloque terminado") && item(block)?.active != true)
     let done = grid.itemViews[block]!
-    try check("\(name): after finishing, the block keeps a quiet ✓ where ■ was, never ▶, and says «Terminado · 50 min de 2 h · 12 min distraído» (finished \(item(block)?.finished == true), mode \(String(describing: done.play?.mode)), hidden \(done.play?.isHidden == true), sub \(done.bandLayout?.subTop != nil), \(item(block).flatMap { PlannerText.rowsSummary($0) }.map { $0.time + " " + ($0.distracted ?? "-") } ?? "nil"), records \(organizer.runtime.sessions.records().map { "\($0.id == recordID) \($0.phase) \($0.source ?? "-") \(PlannedEvents.event($0)?.eventID == block)" }))",
+    try check("\(name): after finishing, the block keeps a quiet ✓ where ■ was, never ▶, and says «Terminado · 50 min de 3 h · 12 min distraído» (finished \(item(block)?.finished == true), mode \(String(describing: done.play?.mode)), hidden \(done.play?.isHidden == true), sub \(done.bandLayout?.subTop != nil), \(item(block).flatMap { PlannerText.rowsSummary($0) }.map { $0.time + " " + ($0.distracted ?? "-") } ?? "nil"), records \(organizer.runtime.sessions.records().map { "\($0.id == recordID) \($0.phase) \($0.source ?? "-") \(PlannedEvents.event($0)?.eventID == block)" }))",
         item(block)?.finished == true && done.play?.mode == .finished && done.play?.isHidden == false && !done.startable && done.finishedBlock
-        && done.bandLayout?.subTop != nil && item(block).flatMap { PlannerText.rowsSummary($0) }.map { $0.time == "50 min de 2 h" && $0.distracted == "12 min distraído" } == true)
+        && done.bandLayout?.subTop != nil && item(block).flatMap { PlannerText.rowsSummary($0) }.map { $0.time == "50 min de 3 h" && $0.distracted == "12 min distraído" } == true)
     let firstElapsed = saved()?.elapsedMs ?? 0, count = blockRecords().count
     try check("\(name): the finished session is one record, the block's (\(Int(firstElapsed / 60000)) min)", count == 1 && saved() != nil && abs(firstElapsed - 50 * 60000) < 60000)
     shell.undoNotice()

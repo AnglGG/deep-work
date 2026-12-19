@@ -47,8 +47,17 @@ PlannerView en el resto, a cualquier ancho) llena la ventana con `ShellHost.sing
 sin pestañas Sesión/Historial/Calendario, sin Música ni panel de sesión (⌥+▶);
 el notch lleva el temporizador y pestañas Bloque/Música/Tareas/Ritmo (`OrganizerNotch`, `NowPlayingAdapter`
 sobre `vendor/mediaremote-adapter`, compilado por native_app_build en Resources). Claro u oscuro según la apariencia del shell (sigue al
-sistema; el botón de tema la fija y `OrganizerTheme` reproduce `ThemeTransition` de
-MotionSystem); colores solo de los tokens `Theme`. Ledger, motor e historial siguen.
+sistema; Visualización › Apariencia la fija y `OrganizerTheme` reproduce `ThemeTransition` de
+MotionSystem); colores solo de los tokens `Theme`, con valores de «Aumentar contraste»
+(`Theme.color(high:highDark:)`, `Theme.watchContrast`).
+Diseño B (aprobado por Ángel el 19/12/2026, `OrganizerNavigation`, `OrganizerInbox`): la barra solo lleva fecha y avisos; navegación como Calendario (⌘T,
+⌘←/→, ⌘1–3, menú Visualización con la leyenda bajo demanda); el día por defecto; la
+columna es una bandeja única (`TaskColumnView.unified`: Hoy… · Sin fecha · Más adelante
+plegable). Sin cabina de foco (Ángel la descartó el 19/12/2026): el bloque en marcha
+sigue en el día con su temporizador en el notch, y al terminar ofrece «Marcar hecha»
+o la revisión de tareas en su ficha. ▶ de una fila crea su bloque desde ahora (un
+bloque = una sesión). Bandeja móvil: el Atajo del iPhone deja `.txt|.json` en iCloud Drive › Deep Work ›
+bandeja (`services.inboxFolder`) y se importan una vez con el id de la captura como operationID. Ledger, motor e historial siguen.
 OrganizerTasks/Plan/Writes/Capture/SettingsView/Theme son sus partes (Writes: escrituras
 de tareas por el motor con su resultado y los pasos de «Deshacer»).
 Servicios reales solo en `OrganizerProduction` (desde DesktopProduction):
@@ -72,12 +81,14 @@ leídos quedan «sin actualizar» y de solo lectura, y «Reconectar» ejecuta el
 Repaso del día y entregas (`OrganizerDayPlan`): el repaso se abre una vez al día
 (`OrganizerServices.opensDayReview`, solo producción) junto a Día/3 días: vencidas
 (Hoy / Otro día ▾ / Borrar, escritas en el origen con «Deshacer»), entregas y carga.
-Soltar una tarea pide la duración: estimación (o 1 h) + 25 %. Una entrega no es una
+Soltar una tarea crea su bloque sin diálogo: estimación (o 1 h) + 25 %, con «Deshacer»;
+el borde ajusta la duración. Una entrega no es una
 tarea ni un tipo nuevo: es la tarea de origen con proyecto «Fechas fijas…» o etiqueta
 «entrega»; sale de la columna y la capacidad, se dibuja como marca a su hora (23:59
 sin hora) y solo avisa cuando el libre hasta ella (horizonte 14 días) ≤ lo que
 necesita + 25 % (4 h con 5 h libres avisa; con 10 h, silencio). Bloques con varias
-tareas: soltar sobre un bloque propio pide la atención de Ángel (no la del agente);
+tareas: soltar sobre un bloque propio añade la tarea sin diálogo con su estimación + 25 %
+limitada a la atención que le quede (lleno: se rechaza y la vista previa lo dice);
 se guarda en local, `blockTasks[eventID]` del estado propio, nunca en las notas de
 Google. La capacidad resta la atención, y al cerrar el bloque cada tarea queda
 Completado (completa en el origen) / Parcial / No hecho.

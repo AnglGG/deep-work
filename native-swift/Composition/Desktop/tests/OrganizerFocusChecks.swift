@@ -53,14 +53,14 @@ import TasksDomain
 
     // Later hours and blocks: as before, planning only.
     planner.onDropTask(demo, fixture.at(18))
-    try check("A later hour still asks the duration", planner.durationPrompt != nil && organizer.activeTask == budget)
-    planner.closeDuration()
+    try check("A later hour plans a block without asking and leaves the running task alone", planner.durationPrompt == nil
+        && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == demo } && organizer.activeTask == budget)
     organizer.createBlock(title: "Tarde", start: fixture.at(19), end: fixture.at(20), taskID: nil)
     let later = fixture.service.events.first { $0.title == "Tarde" }!.eventID
     organizer.render()
     planner.onDropTaskInBlock(demo, later)
-    try check("A later block still asks the attention", planner.durationPrompt?.ask.confirm == "Añadir" && organizer.activeTask == budget)
-    planner.closeDuration()
+    try check("A later block takes the task without asking and leaves the running task alone", planner.durationPrompt == nil
+        && organizer.state.blockTasks[later]?.map(\.taskID) == [demo] && organizer.activeTask == budget)
     try runtime(fixture).finish()
     organizer.stop()
 }

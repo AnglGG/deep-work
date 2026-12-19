@@ -148,35 +148,28 @@ extension DesktopOrganizer {
         return PlannerDropPreview(start: start, end: end, action: action + (overlaps ? " · Se solapa" : ""))
     }
 
-    /// A task dropped on a free slot: its block lasts what Ángel answers (the estimate + 25 % proposed).
-    /// Holding ⌥ while dropping skips the prompt and creates immediately with the proposed duration.
+    /// A task dropped on a free slot (manipulación directa, sin diálogo): its block lasts the estimate + 25 % (1 h + 25 %
+    /// without one) and its bottom edge adjusts it afterwards; «Deshacer» removes it. Read-only (stale) calendars refuse.
     func dropTask(_ id: String, at start: Date) {
         guard let item = tasks.item(id: id) else { return }
+        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
         // On the hour now: the block starts at once, no question.
         if currentSlot(start) { focusDrop(id, now: start); return }
-        let proposed = proposedMinutes(item)
-        if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
-            createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(proposed * 60)), taskID: id)
-            return
-        }
-        let estimate = screen.column.context.today?.estimates[id] ?? item.estimateMinutes
-        let ask = PlannerDurationAsk(title: "Duración", task: item.title, minutes: proposed,
-            note: estimate.map { "Tu estimación (\(OrganizerText.duration($0))) + 25 %." } ?? "Sin estimación: 1 h + 25 %.")
-        screen.planner.askDuration(ask, at: start) { [weak self] minutes in
-            guard let self, let minutes else { return }
-            let free = calendar.isDate(start, inSameDayAs: now())
-                ? OrganizerCapacity(items: todayItems(now()), tasks: [], now: now(), calendar: calendar, blockTasks: state.blockTasks).free : nil
-            createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(minutes * 60)), taskID: id)
-            // The day is full: the block is written anyway, with the notice of what was left.
-            if let free, minutes > free {
-                shell?.notify("Te pasas de lo que te queda hoy: quedaban " + OrganizerText.duration(free) + " libres.")
-            }
+        let minutes = proposedMinutes(item)
+        let free = calendar.isDate(start, inSameDayAs: now())
+            ? OrganizerCapacity(items: todayItems(now()), tasks: [], now: now(), calendar: calendar, blockTasks: state.blockTasks).free : nil
+        createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(minutes * 60)), taskID: id)
+        // The day is full: the block is written anyway, with the notice of what was left.
+        if let free, minutes > free {
+            shell?.notify("Te pasas de lo que te queda hoy: quedaban " + OrganizerText.duration(free) + " libres.")
         }
     }
 
-    /// A task dropped on an own block: it joins the block with the attention Ángel answers (capped at the block).
+    /// A task dropped on an own block: it joins the block (sin diálogo) with its estimate + 25 %, capped at what the block
+    /// has left; «Deshacer» takes it out again.
     func dropTask(_ id: String, inBlock blockID: String) {
         guard let item = tasks.item(id: id), let event = event(blockID), let length = blockMinutes(event) else { return }
+        guard !reading.stale else { calendarSetup(); return }
         // The block in progress: the task joins it and starts now, no question.
         if inProgress(event) { focusDrop(id, inBlock: event); return }
         if alreadyAssigned(id, to: event) {
@@ -185,13 +178,7 @@ extension DesktopOrganizer {
         // Ángel's attention cannot exceed the block: what the tasks already in it take is left out.
         let left = length - blockAttention(blockID, event: event, length: length)
         guard left >= 5 else { shell?.notify("«\(event.title)» ya está lleno: suelta la tarea en otro hueco."); return }
-        let ask = PlannerDurationAsk(title: "Atención en «\(event.title)»", task: item.title,
-            minutes: min(proposedMinutes(item), left),
-            note: "Cuenta tu atención, no el tiempo del agente.", confirm: "Añadir")
-        screen.planner.askDuration(ask, blockID: blockID) { [weak self] minutes in
-            guard let self, let minutes else { return }
-            addBlockTask(blockID, task: id, minutes: min(minutes, left))
-        }
+        addBlockTask(blockID, task: id, minutes: min(proposedMinutes(item), left))
     }
 
     /// The attention a block already holds: its list, or the share its linked task will be seeded with.

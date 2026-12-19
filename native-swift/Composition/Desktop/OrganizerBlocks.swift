@@ -61,6 +61,7 @@ extension DesktopOrganizer {
                !(screen.window?.firstResponder is NSTextView) {
                 quickCreateBlock(); return true
             }
+            if let move = navigation(for: event) { move(); return true }
             if screen.planner.handleKey(event) { return true }
             guard event.type == .keyDown, event.keyCode == 53, resultReturn != nil,
                   !(screen.window?.firstResponder is NSTextView), !(screen.window?.firstResponder is TaskRowView) else { return false }

@@ -26,11 +26,9 @@ import TasksDomain
     try app.route(.sound)
     try check("«Sonido» again pauses", !app.sound.snapshot.playback.playing)
 
-    // Drop a task on the calendar → asks its duration (estimate + 25 %) → a Google block linked to the task, with undo.
+    // Drop a task on the calendar → a Google block linked to the task for the estimate + 25 % at once, with undo.
     planner.onDropTask(practice, fixture.at(15))
-    try check("Dropping a task asks its duration first, proposing the estimate plus 25 %",
-        planner.durationPrompt?.minutes == 150 && !fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice })
-    planner.confirmDuration()
+    try check("Dropping a task asks nothing (diseño B: direct manipulation)", planner.durationPrompt == nil)
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
     try check("Accepting creates a Google block linked to it for the estimate plus 25 %", created.map {
         $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(17).addingTimeInterval(1800)
@@ -54,11 +52,15 @@ import TasksDomain
         $0.eventID == block.eventID && CalendarDates.parse($0.start) == tomorrow.addingTimeInterval(1800)
     } && fixture.source.writes.filter { if case .setDue = $0.change { true } else { false } }.count == 1)
 
-    // ▶ on a row → the existing timer with the task's minutes and type, linked to the task.
+    // ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión) → a block from now for the estimate + 25 %, started
+    // with the task active: the same path as dropping it on the hour now.
     column.onStart(call, nil)
     let started = fixture.runtime.sessions.snapshot().active
-    try check("▶ on a task starts the timer with its estimate", started.map { $0.objective == "Llamar al gestor" && $0.targetMs == 30 * 60000 && $0.mode == "timer" && $0.kind == "deep" } ?? false)
-    try check("The started session is linked to its task in the organizer state", started.map { organizer.state.sessionTasks[$0.id] == call } ?? false)
+    try check("▶ on a task makes its block from now (estimate + 25 %) and starts it", started.map {
+        $0.objective == "Llamar al gestor" && $0.targetMs == 40 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
+    } ?? false && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == call })
+    try check("The started block has the task as its active one", organizer.activeTask == call
+        && organizer.runningBlock.map { organizer.state.blockTasks[$0.eventID]?.map(\.taskID) == [call] } == true)
     try check("One screen: starting never leaves the organizer for a session panel", shell.destination == .calendar)
     try fixture.runtime.commands.finish(); if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
 

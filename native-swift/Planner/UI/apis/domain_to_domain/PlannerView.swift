@@ -84,6 +84,8 @@ public final class PlannerView: NSView {
     public private(set) var state: PlannerState
     /// The window bar owns the range controls (mode, ‹ ›, Hoy, title) and the risk notice: the view hides its own.
     public var showsToolbar = true { didSet { needsLayout = true } }
+    /// The legend strip under the grid. Off, the menu shows it on demand (Visualización › Mostrar leyenda).
+    public var showsLegend = true { didSet { if showsLegend != oldValue { legend.isHidden = !showsLegend || !Self.showsReal(state); needsLayout = true } } }
     /// Room left at the top, without the toolbar, for a title its host lays over the calendar.
     public var topInset: CGFloat = 0 { didSet { if topInset != oldValue { needsLayout = true } } }
     /// Width the planner keeps at the right of that top room (the week's «Repaso»), so the host's controls end before it.
@@ -223,7 +225,7 @@ public final class PlannerView: NSView {
         }
         deadlines.deadlines = state.deadlineFlags
         allDayStrip.items = state.allDay
-        legend.isHidden = !Self.showsReal(state)
+        legend.isHidden = !showsLegend || !Self.showsReal(state)
         legend.swatches = PlannerLegend.Swatch.allCases.filter { $0 != .iPhone || state.showsUsageStrip }
         reviewToggle.emphasized = isReviewShown || isDayReviewShown
         needsLayout = true; layoutSubtreeIfNeeded()

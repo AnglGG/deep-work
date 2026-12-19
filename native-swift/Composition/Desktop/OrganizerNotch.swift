@@ -100,7 +100,7 @@ import AppShell
         feed.switchTitle = organizer.runningBlock == nil ? nil
             : (organizer.openSession?.phase == "paused" ? "Reanudar y cambiar" : "Cambiar a esta tarea")
         feed.moreTasks = listed.more
-        feed.canCreate = organizer.services.createIn != nil
+        feed.canCreate = false // Diseño B: capturar es ⌥Espacio o ⌘K; el notch es un vistazo
         let day = calendar.dateInterval(of: .day, for: date) ?? DateInterval(start: date, duration: 86_400)
         let phone = organizer.usage.filter { $0.device == .iphone && $0.end > day.start && $0.start < day.end }
         let usageCovers = organizer.visibleRange().contains(date)

@@ -148,8 +148,9 @@ private func mainDays() -> [PlannerItem] {
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("hoy.png"))
         try check("look hoy: a deadline flag under today's and Monday's titles", view.planner.deadlines.flags.count == 2)
-        try check("look hoy: three days, no notice, the theme button and the planner beside the column", view.screen.segments.mode == .threeDays
-                  && view.screen.notice.isHidden && !view.screen.theme.isHidden && !view.screen.planner.isHidden
+        try check("look hoy: three days, no notice, no theme button in the bar (diseño B: Visualización › Apariencia), the planner beside the column",
+                  view.screen.segments.mode == .threeDays
+                  && view.screen.notice.isHidden && view.screen.theme.superview == nil && !view.screen.planner.isHidden
                   && view.screen.planner.frame.minX == view.screen.column.frame.maxX + OrganizerScreen.cardGap)
         try check("look hoy: hidden window", !view.window.isVisible)
     }
@@ -194,7 +195,11 @@ private func mainDays() -> [PlannerItem] {
         try view.render(root.appendingPathComponent(dark ? "reconectar-oscuro.png" : "reconectar.png"))
         try check("look reconectar\(dark ? "-oscuro" : ""): pill, open popover under it, stale events", !view.screen.notice.isHidden
                   && view.screen.notice.title == "Reconectar Google" && view.screen.reconnectOpen && !view.screen.reconnectBox.isHidden
-                  && abs(view.screen.reconnectBox.box.midX + view.screen.reconnectBox.frame.minX - view.screen.convert(view.screen.notice.visualRect, from: view.screen.notice).midX) < 1
+                  && { // The popover hangs under the pill, kept inside the window when the pill sits at its right edge.
+                      let pill = view.screen.convert(view.screen.notice.visualRect, from: view.screen.notice)
+                      let box = view.screen.reconnectBox.box.offsetBy(dx: view.screen.reconnectBox.frame.minX, dy: view.screen.reconnectBox.frame.minY)
+                      return box.maxX <= view.screen.bounds.width && box.minX < pill.maxX && box.maxX > pill.minX && box.minY >= pill.maxY
+                  }()
                   && view.planner.state.items.filter(\.stale).count == items.filter(\.stale).count && items.contains(where: \.stale))
     }
 
@@ -256,7 +261,7 @@ private func mainDays() -> [PlannerItem] {
         let name = dark ? "titulo-estrecho-oscuro" : "titulo-estrecho"
         try view.render(root.appendingPathComponent(name + ".png"))
         let title = view.screen.title, shown = title.shown
-        try check("look \(name): the title is a shorter form, whole (\(shown))", shown != title.text && title.shorter.contains(shown)
+        try check("look \(name): the title in the bar is whole, never cut (\(shown))", ([title.text] + title.shorter).contains(shown)
                   && ceil(OrganizerStyle.width(shown, OrganizerTitle.font)) <= title.frame.width && title.accessibilityLabel() == title.text)
     }
 

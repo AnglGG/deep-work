@@ -301,9 +301,9 @@ final class OrganizerSegments: NSView {
     override func accessibilityChildren() -> [Any]? { PlannerMode.allCases.map { buttons[$0]! } }
 }
 
-/// The calendar card's title (24 px semibold), read by VoiceOver as a heading.
+/// The window's title: the visible range («sábado, 24 de octubre»), 17 pt semibold in the bar, read by VoiceOver as a heading.
 final class OrganizerTitle: NSView {
-    static let font = OrganizerStyle.font(26, .bold)
+    static let font = OrganizerStyle.font(17, .semibold)
     var text = "" { didSet { setAccessibilityLabel(text); needsDisplay = true } }
     /// Shorter forms of `text` («16 de noviembre», «lun 16 nov»), drawn when the long one does not fit.
     var shorter: [String] = [] { didSet { needsDisplay = true } }
@@ -542,9 +542,14 @@ final class OrganizerScreen: NSView {
         detailBox.isHidden = true
         reconnectBox.isHidden = true
         reconnectBox.later.handler = { [weak self] in self?.reconnectOpen = false }
-        for view in [column, planner, search, today, previous, next, title, notice, segments, settings, theme, detailBox, reconnectBox] as [NSView] {
+        // Diseño B: the bar keeps only the date and the sync notice. Search (⌘K / ⌥Espacio), today and ‹ › (⌘T, ⌘← ⌘→),
+        // the view (⌘1 ⌘2 ⌘3), the theme (Visualización › Apariencia) and Ajustes (⌘,) live in the keyboard and the menu;
+        // their buttons stay as actions for those commands and are never on screen.
+        for view in [search, today, previous, next, segments, settings, theme] as [NSView] { view.isHidden = true }
+        for view in [column, planner, title, notice, detailBox, reconnectBox] as [NSView] {
             addSubview(view)
         }
+        column.unified = true
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Organizador")
         applyNotice(); applyThemeLabel()
     }
@@ -585,14 +590,14 @@ final class OrganizerScreen: NSView {
         layoutBar()
         let gap = Self.cardGap, top = Self.barHeight, height = max(0, bounds.height - top - gap)
         column.isHidden = false
-        column.drawsEdge = false; column.heading = "Tareas"
+        column.drawsEdge = false; column.heading = nil
         // The task list is the sidebar on the canvas (light grey in light, near black in dark); the calendar is the card.
         column.surface = Theme.canvas
         column.frame = NSRect(x: gap, y: top, width: Self.columnWidth, height: height)
         let rest = column.frame.maxX + gap
         planner.frame = NSRect(x: rest, y: top, width: max(0, bounds.width - gap - rest), height: height)
         styleCard()
-        layoutCalendarHeader()
+        layoutTitle()
         let width: CGFloat = 340, shadow = OrganizerStatusDetail.shadow
         let detailHeight = detailBox.height(width: width)
         detailBox.frame = NSRect(x: min(bounds.width - 16, notice.frame.maxX) - width - shadow, y: Self.barHeight + 6 - shadow,
@@ -604,49 +609,26 @@ final class OrganizerScreen: NSView {
         blockEditor?.frame = NSRect(x: 0, y: top, width: bounds.width, height: bounds.height - top)
     }
 
-    /// Flex row (TopBar) on the dark canvas, drawn in the dark appearance: padding 16, gap 10, window buttons
-    /// (3 × 12 + 14), «Ir a hoy», ‹ ›, a spacer, then the notice (margin-right 4), the gear and the theme button. The
-    /// title and the view switch head the calendar card instead.
+    /// The bar (diseño B): window buttons, the range title after them, the notice at the right. Nothing else.
     private func layoutBar() {
-        let bar = Self.barHeight, gap: CGFloat = 8
-        func place(_ view: NSView, x: CGFloat, visual: NSSize, hit: NSSize) -> CGFloat {
-            view.frame = NSRect(x: x - (hit.width - visual.width) / 2, y: ((bar - hit.height) / 2), width: hit.width, height: hit.height)
-            return x + visual.width
-        }
-        let start: CGFloat = 16 + 12 + gap + 12 + gap + 12 + 14 + gap
-        let calendarStart = 2 * Self.cardGap + Self.columnWidth + 24
-        let room = bounds.width - 116 - (notice.isHidden ? 0 : notice.visualSize.width + 12)
-        let navigationWidth = today.visualSize.width + 2 * (gap + previous.visualSize.width)
-        var x = min(calendarStart, room - navigationWidth)
-        search.isHidden = x - start < search.visualSize.width + gap
-        if !search.isHidden { _ = place(search, x: start, visual: search.visualSize, hit: search.intrinsicContentSize) }
-        x = max(start, x)
-        for button in [today, previous, next] {
-            x = place(button, x: x, visual: button.visualSize, hit: button.intrinsicContentSize) + gap
-        }
+        let bar = Self.barHeight
         var right = bounds.width - 16
-        for (view, before) in [(theme, 4), (settings, 0)] as [(OrganizerButton, CGFloat)] {
-            right -= view.visualSize.width
-            _ = place(view, x: right, visual: view.visualSize, hit: view.intrinsicContentSize)
-            right -= gap + before
-        }
         if !notice.isHidden {
-            right -= 4 + notice.visualSize.width
-            _ = place(notice, x: right, visual: notice.visualSize, hit: notice.intrinsicContentSize)
-            right -= gap
+            right -= notice.visualSize.width
+            let hit = notice.intrinsicContentSize
+            notice.frame = NSRect(x: right - (hit.width - notice.visualSize.width) / 2, y: (bar - hit.height) / 2, width: hit.width, height: hit.height)
+            right -= 12
         }
+        titleRight = right
     }
+    private var titleRight: CGFloat = 0
 
-    /// The calendar card's title (left) and view switch (right), in the room the planner leaves at its top.
-    private func layoutCalendarHeader() {
-        planner.topInset = Self.cardHeader
-        let card = planner.frame, inset: CGFloat = 24
-        let visual = segments.visualSize, height = segments.intrinsicContentSize.height
-        let right = card.maxX - inset - planner.topTrailing
-        segments.frame = NSRect(x: right - visual.width, y: card.minY + Self.cardTitleMiddle - height / 2, width: visual.width, height: height)
+    /// The range title in the bar, after the window buttons; the calendar card has no header of its own.
+    private func layoutTitle() {
+        planner.topInset = 0
+        let start: CGFloat = 16 + 3 * 12 + 2 * 8 + 22
         let lineHeight = ceil(OrganizerStyle.lineHeight(OrganizerTitle.font))
-        let left = card.minX + inset
-        title.frame = NSRect(x: left, y: card.minY + Self.cardTitleMiddle - lineHeight / 2, width: max(0, min(title.textWidth + 2, segments.frame.minX - 12 - left)), height: lineHeight)
+        title.frame = NSRect(x: start, y: (Self.barHeight - lineHeight) / 2, width: max(0, min(title.textWidth + 2, titleRight - start)), height: lineHeight)
     }
 
     /// Rounds the calendar card and rings it, resolving the ring for the current theme.
@@ -695,7 +677,7 @@ final class OrganizerScreen: NSView {
     }
 
     override func accessibilityChildren() -> [Any]? {
-        let bar: [NSView] = [search, today, previous, next, title, notice, segments, settings, theme].filter { !$0.isHidden }
+        let bar: [NSView] = [title, notice].filter { !$0.isHidden }
         let body: [NSView] = [column, planner, detailBox].filter { !$0.isHidden }
         return bar + body
     }

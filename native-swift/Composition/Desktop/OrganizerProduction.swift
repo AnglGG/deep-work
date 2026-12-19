@@ -37,6 +37,7 @@ import CaptureUI
             }
         }
         services.planFolder = home.appendingPathComponent("Developer/t3-workspaces/organizador/omb", isDirectory: true)
+        services.inboxFolder = home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Deep Work/bandeja", isDirectory: true)
         self.services = services
         self.usage = usage
         usage.onOpen { [weak self] log in

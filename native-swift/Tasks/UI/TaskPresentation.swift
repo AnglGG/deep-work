@@ -70,6 +70,29 @@ struct TaskListing {
         }
     }
 
+    /// Bandeja única (diseño B): «Ahora» (Hoy, atrasadas, después, hecho), then «Sin fecha · N» and «Más adelante · N»;
+    /// the last one keeps only its title while folded (`laterOpen` false). No tabs.
+    static let laterTitle = "Más adelante"
+    static func unified(items: [TaskItem], today: Date, calendar: Calendar, context: TaskColumnContext, laterOpen: Bool,
+                        first: @escaping (TaskItem) -> Bool) -> TaskListing {
+        var listing = TaskListing(tab: .now, items: items, today: today, calendar: calendar, context: context, first: first)
+        let inbox = TaskListing(tab: .inbox, items: items, today: today, calendar: calendar, context: context, first: first)
+        let later = TaskListing(tab: .later, items: items, today: today, calendar: calendar, context: context, first: first)
+        // A task already listed above (Gestor's «Hoy», the running one) never shows twice.
+        let shown = Set(listing.sections.flatMap(\.items).map(\.id) + (context.today?.order ?? []))
+        let undated = inbox.sections.flatMap(\.items).filter { !shown.contains($0.id) }
+        let coming = later.sections.flatMap(\.items).filter { !shown.contains($0.id) }
+        if !undated.isEmpty { listing.sections.append(TaskSection(title: "Sin fecha · \(undated.count)", items: undated)) }
+        if !coming.isEmpty {
+            listing.sections.append(TaskSection(title: "\(laterTitle) · \(coming.count)" + (laterOpen ? " ▾" : " ▸"), items: laterOpen ? coming : []))
+        }
+        for (parent, children) in inbox.children.merging(later.children, uniquingKeysWith: { a, _ in a }) where listing.children[parent] == nil {
+            listing.children[parent] = children
+        }
+        return listing
+    }
+    static func isLater(_ section: TaskSection) -> Bool { section.title?.hasPrefix(laterTitle + " · ") == true }
+
     /// The window and the notch put the same single running row at the top.
     mutating func pinActive(_ id: String?) {
         guard let id else { return }
