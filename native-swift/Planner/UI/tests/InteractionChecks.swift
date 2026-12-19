@@ -177,7 +177,7 @@ func interactionChecks(_ checks:Checks)throws{
         || PlannerText.compactTitle("Revisar informe", width: 18, font: PlannerText.titleFont) == "R")
     var morning = sem, later = mail, other = design
     morning.title = "Informe"; later.title = "Informe"; other.title = "Informe"
-    later.parts = [PlannerBlockPart(id: "todoist:1", title: "Informe", minutes: 20)]
+    later.parts = [PlannerBlockPart(id: "todoist:1", title: "Informe")]
     bare.update(state(.day, items: [morning, later, other]))
     bare.relatedTask = "todoist:1"
     let marked = Set(bare.grid.itemViews.values.filter(\.related).map { $0.item.id })

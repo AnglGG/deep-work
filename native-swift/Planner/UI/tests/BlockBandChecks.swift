@@ -4,9 +4,9 @@ import AppKit
 /// A block's tasks as bands inside it, the compact start control (click starts, drag moves) and the drafts that add
 /// a task to a block instead of an overlapping event.
 func blockBandChecks(_ root:URL,_ checks:Checks)throws{
-    let parts=[PlannerBlockPart(id:"t1",title:"Práctica 4 de Redes: subredes, VLAN y el informe final de la práctica",minutes:45,realMinutes:30,distractionMinutes:10,active:true),
-               PlannerBlockPart(id:"t2",title:"Revisar presupuesto",minutes:30,realMinutes:28,done:true),
-               PlannerBlockPart(id:"t3",title:"Llamar al gestor",minutes:30)]
+    let parts=[PlannerBlockPart(id:"t1",title:"Práctica 4 de Redes: subredes, VLAN y el informe final de la práctica",active:true),
+               PlannerBlockPart(id:"t2",title:"Revisar presupuesto",done:true),
+               PlannerBlockPart(id:"t3",title:"Llamar al gestor")]
     var focus=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true,subtitle:"Práctica 4 de Redes · Revisar presupuesto · Llamar al gestor")
     focus.parts=parts
     // An hour for three tasks: the bands that fit and «+N».
@@ -34,10 +34,6 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
             let gap=compact ? PlannerBands.compactGap:PlannerBands.gap
             inside=inside && zip(rects,rects.dropFirst()).allSatisfy{abs($1.minY-$0.maxY-gap)<0.01}
                 && rects.allSatisfy{$0.height==layout.bands.rowHeight} && rects.first.map{$0.minY==layout.area.minY} ?? false
-                // Text on plain ground: each row's text line ends above its 3 px bar.
-                && rects.allSatisfy{PlannerBands.track($0).minY-1>=$0.minY+(compact ? -1.5:1.5)+PlannerText.subLine-0.01 && PlannerBands.track($0).height==3}
-                // Each bar stays at least 4 px clear of the next row's letters.
-                && barClearance(layout)>=4-0.01
         }
         try checks.check(name+": inside the block, in order, without overlap",inside)
         let focusLayout=view.grid.itemViews["focus"]!.bandLayout!,tightLayout=view.grid.itemViews["tight"]!.bandLayout!
@@ -62,7 +58,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check(name+" hidden",!window.isVisible && !NSApp.isActive)
     }}
 
-    // One height whatever the minutes (45 and 30 alike); the bar, not the row, tells the time.
+    // One height for every row: a row is its title, nothing else.
     let even=PlannerBands.layout(parts,in:NSRect(x:0,y:0,width:200,height:200),blockMinutes:120)
     try checks.check("rows have one compact height from the top, whatever their minutes",
         even.bands.count==3 && even.bands.allSatisfy{$0.rect.height==PlannerBands.row} && even.bands[0].rect.minY==0 && even.more==0)
@@ -77,7 +73,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("with no room for the «+N» line, the first band stays and carries «+N»",
         cramped.bands.count==1 && cramped.more==2 && cramped.moreRect==nil && cramped.bands[0].rect.maxY<=27)
 
-    // Distraction is the red token, in light and dark: on the row's bar, its words and the block's summary.
+    // Distraction is the red token, in light and dark (the activity strip and the focus line; task rows carry none).
     for (name,appearance) in [("light",NSAppearance(named:.aqua)!),("dark",NSAppearance(named:.darkAqua)!)]{
         var red=false,readable=false,distinct=false
         appearance.performAsCurrentDrawingAppearance{
@@ -96,54 +92,13 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     view.onStart={started.append($0)};view.onChangeBlock={changed.append(($0,$1,$2))}
     view.onCreateBlock={a,b,_,_ in created.append((a,b))};view.onCreateTaskInBlock={tasks.append(($0,$1,$2))}
     let grid=view.grid,block=grid.itemViews["focus"]!
-    let band=block.bandLayout!.bands.bands[0],track=PlannerBands.track(band.rect),lost=PlannerBands.lostRect(band.part,in:track)!
-    let drawn=pixel(render(view),block.convert(NSPoint(x:lost.midX,y:lost.midY),to:view))
-    var expected=NSColor.black
-    // The soft mark red (the now line's red at 55 %) over the row's track: red, never the brick of the text.
-    NSAppearance(named:.aqua)!.performAsCurrentDrawingAppearance{
-        let mark=PlannerPalette().distractionMark.usingColorSpace(.sRGB)!,under=PlannerPalette().rowTrack.usingColorSpace(.sRGB)!,a=mark.alphaComponent
-        func mix(_ x:CGFloat,_ y:CGFloat)->CGFloat{x*a+y*(1-a)}
-        expected=NSColor(srgbRed:mix(mark.redComponent,under.redComponent),green:mix(mark.greenComponent,under.greenComponent),blue:mix(mark.blueComponent,under.blueComponent),alpha:1)}
-    try checks.check("the distracted share of a row's bar is drawn in the soft mark red",same(drawn,expected) && drawn.redComponent>drawn.greenComponent+0.2)
-    try checks.check("its share is the distracted minutes at the end of the real time, on the bar under the text",
-        abs(lost.maxX-PlannerBands.realRect(band.part,in:track).maxX)<0.01 && abs(lost.width-track.width*10/45)<0.01 && lost.minY>=band.rect.minY+1.5+PlannerText.subLine)
-    let tail=PlannerItemView.rowTail(band.part,more:0,room:band.rect.width-12)
-    try checks.check("a row with distraction says «10 min distraído» in red, then «30 de 45 min»",
-        tail.map(\.text)==["10 min distraído"," · ","30 de 45 min"] && tail.map(\.red)==[true,false,false])
-    // P2/P8: the row names the app; a narrow row turns to the compact «10′ Instagram · 30/45′», then drops the app.
-    var named=parts[0];named.distractionApp="Instagram"
-    let wideTail=PlannerItemView.rowTail(named,more:0,room:400,title:"Práctica 4")
-    let narrowTail=PlannerItemView.rowTail(named,more:0,room:190,title:"Práctica 4 de Redes")
-    let tinyTail=PlannerItemView.rowTail(named,more:0,room:120,title:"Práctica 4 de Redes")
-    try checks.check("the distracted row names its app («10 min Instagram · 30 de 45 min»), compact when narrow (\(narrowTail.map(\.text).joined()) / \(tinyTail.map(\.text).joined()))",
-        wideTail.map(\.text)==["10 min Instagram"," · ","30 de 45 min"] && wideTail.map(\.red)==[true,false,false]
-        && narrowTail.first?.text.hasPrefix("10′")==true && narrowTail.first?.red==true && narrowTail.last?.text=="30/45′"
-        && tinyTail.map(\.text)==["10′"," · ","30/45′"] && tinyTail.first?.red==true && PlannerBands.time(parts[2],compact:true)=="30′")
-    // Round 4: hours stay hours in the compact form («10′/2 h 30», never «10/150′»); the long form while it fits.
-    let long=PlannerBlockPart(id:"l",title:"Memoria",minutes:150,realMinutes:10)
-    try checks.check("compact times keep hours as hours («\(PlannerBands.time(long,compact:true))»)",
-        PlannerBands.time(long,compact:true)=="10′/2 h 30" && PlannerBands.time(long)=="10 min de 2 h 30"
-        && PlannerBands.time(PlannerBlockPart(id:"x",title:"x",minutes:150,realMinutes:70),compact:true)=="1 h 10/2 h 30"
-        && PlannerBands.time(PlannerBlockPart(id:"x",title:"x",minutes:90),compact:true)=="1 h 30"
-        && PlannerBands.time(PlannerBlockPart(id:"x",title:"x",minutes:45,realMinutes:18),compact:true)=="18/45′")
-    try checks.check("a row takes the long time while it fits and the compact one only when it does not",
-        PlannerItemView.rowTail(long,more:0,room:400,title:"Memoria").map(\.text)==["10 min de 2 h 30"]
-        && PlannerItemView.rowTail(long,more:0,room:150,title:"Memoria del trabajo final").map(\.text)==["10′/2 h 30"])
-    try checks.check("a block's only task whose time the summary already says keeps just its red distraction",
-        PlannerItemView.rowTail(long,more:0,room:400,title:"Memoria",time:false).isEmpty
-        && PlannerItemView.rowTail(parts[0],more:0,room:400,title:"Práctica",time:false).map(\.text)==["10 min distraído"])
-    try checks.check("each row's help tag tells the block's share, not the task's estimate",
-        PlannerBands.help(named)=="Práctica 4 de Redes: subredes, VLAN y el informe final de la práctica · 30 de 45 min de atención en este bloque · 10 min en Instagram"
-        && (block.toolTip ?? "").contains("de atención en este bloque"))
-    // The block's summary is the sum of its rows.
-    let summary=PlannerText.rowsSummary(focus)!
-    let rowsReal=parts.reduce(0){$0+$1.realMinutes},rowsLost=parts.reduce(0){$0+$1.distractionMinutes}
-    try checks.check("the block's summary sums its rows («\(summary.time) · \(summary.distracted ?? "")»)",
-        summary.time==PlannerText.duration(rowsReal)+" de 2 h" && summary.distracted==PlannerText.duration(rowsLost)+" distraído"
-        && PlannerText.figure(focus,now:now)==nil)
-    var running=focus;running.active=true
-    try checks.check("a running block's line says «En curso · 58 min de 2 h · 10 min distraído»",
-        PlannerText.figure(running,now:now)=="58 min de 2 h · 10 min distraído" && PlannerText.sub({var r=running;r.subtitle=nil;return r}(),now:now,calendar:utc).text=="En curso · 58 min de 2 h · 10 min distraído")
+    try checks.check("each row's help tag is its title, «✓» when done; the block's lists them",
+        PlannerBands.help(parts[1])=="✓ Revisar presupuesto" && PlannerBands.help(parts[0])==parts[0].title
+        && parts.allSatisfy{(block.toolTip ?? "").contains(PlannerBands.help($0))} && !(block.toolTip ?? "").contains("de atención"))
+    try checks.check("a block that has not started has no figure",PlannerText.figure(focus,now:now)==nil)
+    var running=focus;running.active=true;running.realMinutes=58
+    try checks.check("a running block's line is its plain figure «En curso · 58 min de 2 h»",
+        PlannerText.figure(running,now:now)=="58 min de 2 h" && PlannerText.sub({var r=running;r.subtitle=nil;return r}(),now:now,calendar:utc).text=="En curso · 58 min de 2 h")
 
     // One start control for a block with three tasks: round, top-right, clear of the title and the bands.
     func center(_ id:String)->NSPoint{let f=grid.itemViews[id]!.frame;return NSPoint(x:f.midX,y:f.minY+min(40,f.height/2))}
@@ -198,6 +153,7 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     let dragged=grid.itemViews["focus"]!
     try checks.check("while dragged, the new task is a row of the block's list, not a card over its rows",
         dragged.draft==PlannerItemView.Draft(minutes:45,editing:false) && dragged.bandLayout?.bands.draftRect != nil
+        && dragged.draftParts(hint:PlannerDraftHint.inlineWidth)?.minutes==nil
         && dragged.bandLayout!.bands.bands.allSatisfy{!$0.rect.intersects(dragged.bandLayout!.bands.draftRect!)})
     try snapshot(view,root.appendingPathComponent("light-day-task-draft-drag.png"))
     grid.mouseUp(with:mouse(.leftMouseUp,grid,NSPoint(x:margin,y:grid.geometry.y(hour:16.25))))
@@ -256,19 +212,6 @@ func discPinned(_ item:PlannerItemView)->Bool{
     let disc=play.discRect.offsetBy(dx:play.frame.minX,dy:play.frame.minY)
     if item.placement.short{ return abs(disc.midY-item.bounds.midY)<0.51 && disc.maxX<=right-item.border-6+0.01 && disc.maxX>=right-item.border-10 }
     return abs(disc.maxX-(right-item.border-6))<0.01 && abs(disc.minY-((item.bandLayout?.titleTop ?? item.border+6)-2))<0.01
-}
-/// The smallest room, in px, between a row's bar and the cap height of the next row's letters (the draft row's
-/// ground and field when one follows the rows).
-func barClearance(_ layout:PlannerItemView.BandLayout)->CGFloat{
-    let font=PlannerText.bandFont,natural=font.ascender-font.descender+font.leading
-    func capTop(_ row:NSRect)->CGFloat{
-        let top=PlannerBands.track(row).minY-1-PlannerText.subLine
-        return top+(PlannerText.subLine-natural)/2+(font.ascender-font.capHeight)
-    }
-    let rects=layout.bands.bands.map(\.rect)
-    var gaps=zip(rects,rects.dropFirst()).map{capTop($1)-PlannerBands.track($0).maxY}
-    if let draft=layout.bands.draftRect,let last=rects.last{ gaps.append(draft.minY+(font.ascender-font.capHeight)-PlannerBands.track(last).maxY) }
-    return gaps.min() ?? .infinity
 }
 /// Whether row `row` of `item` draws the 3 px accent tick at its left (the active task of the running block).
 func tickDrawn(_ view:PlannerView,_ item:PlannerItemView,row:Int,dark:Bool,_ bitmap:NSBitmapImageRep?=nil)->Bool{
@@ -339,15 +282,15 @@ func nowLineChecks(_ root:URL,_ checks:Checks,items:[PlannerItem])throws{
             tickDrawn(view,moved,row:2,dark:dark,after) && !tickDrawn(view,moved,row:0,dark:dark,after))
         try snapshot(view,root.appendingPathComponent("\(name)-day-1440-switch-after.png"))
         if dark{
-            // The now line level with the first row's red distraction bar: it stops at the block, the bar stays clear.
-            let row=moved.bandLayout!.bands.bands[0].rect,trackY=moved.convert(NSPoint(x:0,y:PlannerBands.track(row).midY),to:grid).y
+            // The now line level with the first row's title: it stops at the block, the row stays clear.
+            let row=moved.bandLayout!.bands.bands[0].rect,trackY=moved.convert(NSPoint(x:0,y:row.midY),to:grid).y
             let geometry=grid.geometry,hour=15+(trackY-geometry.y(hour:15))/(geometry.y(hour:16)-geometry.y(hour:15))
             var level=running;level.now=at(Double(hour));level.items[0].session=span(15,Double(hour))
             view.update(level)
             let line=grid.nowLine!,box=grid.itemViews["focus"]!.frame
-            try checks.check("dark the now line beside a red distraction bar stops at the block's edge",abs(line.dot.y-trackY)<2
+            try checks.check("dark the now line level with a task row stops at the block's edge",abs(line.dot.y-trackY)<2
                 && line.segments.allSatisfy{!box.insetBy(dx:PlannerGrid.nowInset,dy:0).intersects($0)})
-            try snapshot(view,root.appendingPathComponent("dark-day-1440-now-line-red-bar.png"))
+            try snapshot(view,root.appendingPathComponent("dark-day-1440-now-line-row.png"))
         }
         window.close()
     }
@@ -381,9 +324,6 @@ func draftMatrix(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
                 row.minX>=boxView.border+11+min(40,boxView.draftTitleRoom) && row.minY<boxView.border+6+PlannerText.titleLine)
         }
         try checks.check(name+": the field says «Nueva tarea»",grid.draftField.placeholderString=="Nueva tarea")
-        if let layout=boxView.bandLayout{
-            try checks.check(name+": each bar stays ≥4 px clear of the next title (\(String(format:"%.1f",barClearance(layout))) px)",barClearance(layout)>=4-0.01)
-        }
         try snapshot(view,root.appendingPathComponent(name+".png"))
         grid.cancel();window.close()
     }}}
@@ -444,16 +384,16 @@ func shortBlockChecks(_ root:URL,_ checks:Checks)throws{
 }
 
 /// Round 4: a finished block (un bloque = una sesión) keeps a quiet ✓ where its control was, never ▶; its line says
-/// «Terminado · 58 min de 2 h · 10 min distraído». While its hours last, hovering the ✓ offers ↻ «Reanudar bloque».
+/// «Terminado · 58 min de 2 h». While its hours last, hovering the ✓ offers ↻ «Reanudar bloque».
 func finishedChecks(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
     var done=parts;done[0].active=false
     var block=PlannerItem(id:"focus",kind:.block,title:"Bloque de foco de la tarde",start:at(15),end:at(17),depth:.deep,editable:true)
-    block.parts=done;block.finished=true;block.resumable=true;block.session=span(15,15+58/60.0)
+    block.parts=done;block.finished=true;block.resumable=true;block.session=span(15,15+58/60.0);block.realMinutes=58
     var calm=PlannerItem(id:"calm",kind:.block,title:"Correo y avisos",start:at(10),end:at(11.5),depth:.shallow,editable:true)
-    calm.parts=[PlannerBlockPart(id:"c1",title:"Correo",minutes:60,realMinutes:40),PlannerBlockPart(id:"c2",title:"Avisos",minutes:30,realMinutes:10)]
-    calm.finished=true;calm.session=span(10,11)
-    try checks.check("a finished block's line says «Terminado · 58 min de 2 h · 10 min distraído»; with no distraction it leaves that out",
-        PlannerText.sub(block,now:now,calendar:utc).text=="Terminado · 58 min de 2 h · 10 min distraído"
+    calm.parts=[PlannerBlockPart(id:"c1",title:"Correo"),PlannerBlockPart(id:"c2",title:"Avisos")]
+    calm.finished=true;calm.session=span(10,11);calm.realMinutes=50
+    try checks.check("a finished block's line is its plain figure «Terminado · 58 min de 2 h»",
+        PlannerText.sub(block,now:now,calendar:utc).text=="Terminado · 58 min de 2 h"
         && PlannerText.sub(calm,now:now,calendar:utc).text=="Terminado · 50 min de 1 h 30")
     for dark in [false,true]{
         let view=PlannerView(state:state(.day,items:[block,calm]));view.frame=NSRect(x:0,y:0,width:1440,height:900)

@@ -26,12 +26,12 @@ import TasksDomain
     try app.route(.sound)
     try check("«Sonido» again pauses", !app.sound.snapshot.playback.playing)
 
-    // Drop a task on the calendar → a Google block linked to the task for the estimate + 25 % at once, with undo.
+    // Drop a task on the calendar → a one-hour Google block linked to the task at once, with undo.
     planner.onDropTask(practice, fixture.at(15))
     try check("Dropping a task asks nothing (diseño B: direct manipulation)", planner.durationPrompt == nil)
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
-    try check("Accepting creates a Google block linked to it for the estimate plus 25 %", created.map {
-        $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(17).addingTimeInterval(1800)
+    try check("Dropping creates a one-hour Google block linked to it", created.map {
+        $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(16)
     } ?? false)
     try check("The dropped block shows as the task's block in the planner",
         planner.state.items.contains { $0.kind == .block && $0.taskID == practice && $0.start == fixture.at(15) && $0.editable })
@@ -52,12 +52,12 @@ import TasksDomain
         $0.eventID == block.eventID && CalendarDates.parse($0.start) == tomorrow.addingTimeInterval(1800)
     } && fixture.source.writes.filter { if case .setDue = $0.change { true } else { false } }.count == 1)
 
-    // ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión) → a block from now for the estimate + 25 %, started
+    // ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión) → a one-hour block from now, started
     // with the task active: the same path as dropping it on the hour now.
     column.onStart(call, nil)
     let started = fixture.runtime.sessions.snapshot().active
-    try check("▶ on a task makes its block from now (estimate + 25 %) and starts it", started.map {
-        $0.objective == "Llamar al gestor" && $0.targetMs == 40 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
+    try check("▶ on a task makes its one-hour block from now and starts it", started.map {
+        $0.objective == "Llamar al gestor" && $0.targetMs == 60 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
     } ?? false && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == call })
     try check("The started block has the task as its active one", organizer.activeTask == call
         && organizer.runningBlock.map { organizer.state.blockTasks[$0.eventID]?.map(\.taskID) == [call] } == true)
@@ -158,10 +158,10 @@ import TasksDomain
     // Per-item error: a rejected write marks only that row; others keep working.
     fixture.source.rejected = ["t3"]
     column.onEdit(call, [.setTitle("Llamar al gestor hoy")])
-    column.onEdit(budget, [.setEstimate(45)])
-    spin { organizer.tasks.rowStates(since: fixture.today)[call] != nil && fixture.source.items["t2"]?.estimateMinutes == 45 }
+    column.onEdit(budget, [.setTitle("Revisar presupuesto ya")])
+    spin { organizer.tasks.rowStates(since: fixture.today)[call] != nil && fixture.source.items["t2"]?.title == "Revisar presupuesto ya" }
     try check("A rejected write fails only its row", column.states[call] == .failed("No se guardó en Todoist.")
-        && column.states[budget] == nil && fixture.source.items["t2"]?.estimateMinutes == 45)
+        && column.states[budget] == nil && fixture.source.items["t2"]?.title == "Revisar presupuesto ya")
     fixture.source.rejected = []
 
     // Conflict: the origin changed the same field → «Quedarme con esta» sends Deep Work's value again.
@@ -175,12 +175,7 @@ import TasksDomain
     spin { fixture.source.items["t4"]?.title == "Preparar demo final" }
     try check("«Quedarme con esta» writes Deep Work's value through the engine", fixture.source.items["t4"]?.title == "Preparar demo final")
 
-    // Routine toggle with undo.
-    let leer = planner.state.items.first { $0.kind == .routine && $0.title == "Leer" }!
-    planner.onToggleRoutine(leer.id)
-    try check("Toggling a routine marks it done in RoutinesDomain", planner.state.items.first { $0.id == leer.id }?.done == true)
-    shell.undoNotice()
-    try check("Routine toggle has undo", planner.state.items.first { $0.id == leer.id }?.done == false)
+    try check("Routines are not drawn in the day (nothing to toggle)", !planner.state.items.contains { $0.kind == .routine })
 
     // Refresh on window focus (and every interval while running).
     let pulls = fixture.source.pulls

@@ -155,10 +155,13 @@ extension DesktopOrganizer {
         let open = openSession
         return items.map { item in
             guard item.kind == .block, let list = state.blockTasks[item.id], !list.isEmpty else { return item }
+            // The task the block is named after is its title already: only the others get a row.
+            let rows = list.filter { tasks.item(id: $0.taskID)?.title != item.title }
+            guard !rows.isEmpty else { return item }
             var item = item
-            item.subtitle = list.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
+            item.subtitle = rows.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
             let active = open.flatMap { sessionBlock($0) == item.id ? focusTask($0.id) : nil }
-            item.parts = list.map { entry in
+            item.parts = rows.map { entry in
                 let task = tasks.item(id: entry.taskID)
                 return PlannerBlockPart(id: entry.taskID, title: task?.title ?? "Tarea",
                     done: entry.outcome == PlannerBlockTask.Outcome.complete.rawValue || task?.completed == true, active: entry.taskID == active)

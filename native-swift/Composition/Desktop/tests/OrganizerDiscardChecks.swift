@@ -85,7 +85,7 @@ import TasksDomain
     // notch itself offers «title · borrada · Deshacer» right after the delete, and «Deshacer» puts the row back.
     let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in },
                                      watchesScreenCapture: false) { _ in }
-    let notchTabs = OrganizerNotch(notch: surface, organizer: organizer, nowPlaying: nil, now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
+    let notchTabs = OrganizerNotch(notch: surface, organizer: organizer, now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
     let view = surface.view
     view.state.notchWidth = 185; view.state.notchHeight = 32; view.state.tab = .tasks; view.state.hover(true)
     func fit() { view.frame.size = NSSize(width: view.state.width, height: view.state.height); view.layoutSubtreeIfNeeded(); view.layout() }

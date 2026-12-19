@@ -2,11 +2,9 @@ import AppKit
 @testable import DesktopComposition
 @testable import PlannerUI
 import TasksDomain
-import ActivityDomain
 import CalendarDomain
 
-/// Changing the planner's range with a real-sized load: 100 sessions, 150 tasks, 80 blocks and ten days of iPhone use
-/// (≈750 a day, as Ángel's activity file). Before 09/11/2026 «Semana» took 1.9–3.3 s on the main thread.
+/// Changing the planner's range with a real-sized load: 100 sessions, 150 tasks and 80 blocks. Before 09/11/2026 «Semana» took 1.9–3.3 s on the main thread.
 @MainActor func organizerSwitchingChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let directory = root.appendingPathComponent("load")
     try seedLatency(directory.appendingPathComponent("state"), count: 100)
@@ -15,11 +13,7 @@ import CalendarDomain
         TaskItem(origin: .todoist, originID: "t\(i)", title: "Tarea \(i)", project: ["Universidad", "CutMax", "Personal"][i % 3],
                  due: i % 5 == 0 ? nil : TaskDue(date: OrganizerFixture.day(base, i % 9 - 3)), estimateMinutes: [15, 30, 60][i % 3], version: "v1")
     }
-    let usage = (0..<7500).map { i -> UsageInterval in
-        let start = base.addingTimeInterval(Double(-9 + i / 750) * 86400 + 8 * 3600 + Double(i % 750) * 60)
-        return UsageInterval(device: .iphone, bundleID: "app.\(i % 30)", start: start, end: start.addingTimeInterval(Double(20 + i % 70)))
-    }
-    let fixture = try OrganizerFixture(directory, tasks: tasks, usage: usage)
+    let fixture = try OrganizerFixture(directory, tasks: tasks)
     try check("Switching fixture starts", try fixture.start())
     defer { fixture.app.shell.stop() }
     fixture.service.events = (0..<80).map { i in
@@ -33,11 +27,14 @@ import CalendarDomain
     organizer.render()
     _ = spin(timeout: 2) { !organizer.refreshing }
 
-    // The indexed clip gives the same intervals, in the same order, as clipping every interval.
-    let phone = organizer.reading.usage.filter { $0.device == .iphone }.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) }
+    // The indexed clip (still used for a block's intervals) gives the same intervals, in the same order, as clipping every one.
+    let phone = (0..<7500).map { i -> DateInterval in
+        let start = base.addingTimeInterval(Double(-9 + i / 750) * 86400 + 8 * 3600 + Double(i % 750) * 60)
+        return DateInterval(start: start, duration: Double(20 + i % 70))
+    }
     let index = OrganizerPlan.IntervalIndex(phone)
     let ranges = (0..<200).map { i in DateInterval(start: base.addingTimeInterval(Double(i * 997 % 86400) - 3600), duration: Double(i % 7) * 900) }
-    try check("Indexed iPhone clip matches the full clip", ranges.allSatisfy { index.clip($0) == OrganizerPlan.clip(phone, $0) })
+    try check("Indexed interval clip matches the full clip", ranges.allSatisfy { index.clip($0) == OrganizerPlan.clip(phone, $0) })
 
     // Best of three attempts, each from the same starting range: a busy machine can stall one attempt, while the
     // regression this guards against took seconds on every attempt.

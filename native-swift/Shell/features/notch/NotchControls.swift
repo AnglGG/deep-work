@@ -44,6 +44,7 @@ extension ShellNotchView {
                 buttons[key]?.isHidden = !open
             }
             buttons["more"]?.isHidden = true; buttons["extend"]?.isHidden = true
+            blockChecks.forEach { $0.isHidden = true }
         }
         // A break starts from a running session; while on it, «Seguir» ends it.
         buttons["rest"]?.isEnabled = state.presentation.phase == "running"

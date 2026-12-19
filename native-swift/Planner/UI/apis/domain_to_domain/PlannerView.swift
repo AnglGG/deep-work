@@ -226,7 +226,8 @@ public final class PlannerView: NSView {
         deadlines.deadlines = state.deadlineFlags
         allDayStrip.items = state.allDay
         legend.isHidden = !showsLegend || !Self.showsReal(state)
-        legend.swatches = PlannerLegend.Swatch.allCases.filter { $0 != .iPhone || state.showsUsageStrip }
+        // Usage, distraction and routines are not shown any more: the legend explains only blocks and events.
+        legend.swatches = [.deep, .shallow, .event]
         reviewToggle.emphasized = isReviewShown || isDayReviewShown
         needsLayout = true; layoutSubtreeIfNeeded()
         if let review, isReviewShown, modeChanged { Motion.reveal(review, rise: 0) }

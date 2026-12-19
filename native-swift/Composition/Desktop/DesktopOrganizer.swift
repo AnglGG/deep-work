@@ -392,7 +392,9 @@ struct OrganizerState: Codable, Equatable {
         for event in googleCache + reading.events { known[event.eventID] = event }
         let running = open.flatMap(sessionBlock)
         if let running, let event = known[running] { context.running = checklist(event) }
-        for event in known.values where event.eventID != running {
+        // A block already worked and ended (before its hour too) gives its pending tasks back at once.
+        let ended = Set(runtime.sessions.records().filter { $0.phase == "finished" }.compactMap(sessionBlock))
+        for event in known.values where event.eventID != running && !ended.contains(event.eventID) {
             guard let end = CalendarDates.parse(event.end), end > now else { continue }
             context.planned.formUnion(checklist(event))
         }

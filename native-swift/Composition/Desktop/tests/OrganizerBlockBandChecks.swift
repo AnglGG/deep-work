@@ -3,15 +3,14 @@ import AppKit
 import NativeApp
 import CalendarDomain
 import TasksDomain
-import ActivityDomain
 import MotionSystem
 @testable import PlannerUI
 @testable import AppShell
 
 /// A block with tasks, end to end on the real organizer screen (Día, 1440×900, light and dark): an own block, tasks
 /// dropped into it through the grid's drop, a task typed inside it (never a Google event over it), started from its
-/// compact control with the first task active, a switch and an iPhone distraction inside one task's band, and a
-/// short block hovered and moved by its control. Each step leaves a frame of the storyboard. Fixture clock: Saturday.
+/// compact control with the first task active, a switch between its tasks, and a short block hovered and moved by
+/// its control. Tasks carry no minutes: the block is time, its tasks a checklist. Each step leaves a frame of the storyboard. Fixture clock: Saturday.
 @MainActor func organizerBlockBandChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     for dark in [false, true] { try storyboard(root, dark: dark, check) }
@@ -19,15 +18,10 @@ import MotionSystem
 
 @MainActor private func storyboard(_ root: URL, dark: Bool, _ check: (String, Bool) throws -> Void) throws {
     let name = dark ? "dark" : "light"
-    let fixture = try OrganizerFixture(root.appendingPathComponent(name), usage: [])
-    let instagram = UsageInterval(device: .iphone, bundleID: "com.burbn.instagram", appName: "Instagram", start: fixture.at(15, 40), end: fixture.at(15, 52))
-    // The phone reports Instagram once it has happened.
-    let clock = fixture.clock
-    fixture.organizer.services.iPhoneUsage = { _ in .success(clock.now >= instagram.end.timeIntervalSince1970 * 1000 ? [instagram] : []) }
+    let fixture = try OrganizerFixture(root.appendingPathComponent(name))
     try check("\(name) storyboard: the organizer starts", try fixture.start())
     let organizer = fixture.organizer, planner = organizer.screen.planner, shell = fixture.app.shell!, grid = planner.grid
     func setClock(_ hour: Int, _ minute: Int = 0) { fixture.clock.now = fixture.at(hour, minute).timeIntervalSince1970 * 1000 }
-    func readUsage() { var read = false; Task { await organizer.readUsage(); read = true }; spin { read } }
     shell.chooseAppearance(dark ? .dark : .light)
     organizer.mode = .day
     var frames: [URL] = []
@@ -54,8 +48,7 @@ import MotionSystem
 
     // 1. An empty day with one own block, 15:00–17:00.
     setClock(14, 30)
-    // 15:00–18:00: room for the first task's estimate + 25 % (2 h 30) and part of the second (diseño B gives each
-    // dropped task its proposal capped at what the block has left, without asking).
+    // 15:00–18:00; any number of tasks join it without asking.
     organizer.createBlock(title: "Bloque de foco", start: fixture.at(15), end: fixture.at(18), taskID: nil)
     guard let block = fixture.service.events.first(where: { $0.title == "Bloque de foco" })?.eventID else { try check("\(name): the block is created", false); return }
     try frame("bloque-vacio")
@@ -86,7 +79,7 @@ import MotionSystem
     let practice = fixture.taskID("t1"), call = fixture.taskID("t3")
     let dropped = drop(practice, on: block)
     try frame("primera-tarea")
-    try check("\(name): a task dropped on the block joins it as its first band", dropped && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 150)]
+    try check("\(name): a task dropped on the block joins it as its first band", dropped && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 0)]
         && item(block)?.parts.map(\.title) == ["Práctica 4 de Redes"] && grid.itemViews[block]?.bandLayout?.bands.bands.count == 1)
     // A task typed inside the block (double click on it) is created and joins the block; no Google event is added.
     let events = fixture.service.events.count, box = grid.itemViews[block]!.frame
@@ -96,8 +89,8 @@ import MotionSystem
     try check("\(name): a double click inside the block drafts a task in it", grid.draftBlock == block && grid.draft?.start == fixture.at(16, 15))
     grid.draftTitle = "Repasar apuntes"; grid.commitDraft(more: false)
     let added = spin { organizer.state.blockTasks[block]?.count == 2 }
-    try check("\(name): ↵ creates the task and adds it to the block with its minutes, without a Google event over it",
-        added && organizer.state.blockTasks[block]?.last?.minutes == 30 && organizer.tasks.items.contains { $0.title == "Repasar apuntes" }
+    try check("\(name): ↵ creates the task and adds it to the block's checklist, without a Google event over it",
+        added && organizer.state.blockTasks[block]?.last?.minutes == 0 && organizer.tasks.items.contains { $0.title == "Repasar apuntes" }
         && fixture.service.events.count == events)
     shell.undoNotice()
     try check("\(name): one «Deshacer» takes the task out of the block (and back from its origin)",
@@ -105,8 +98,8 @@ import MotionSystem
 
     _ = drop(call, on: block)
     try frame("segunda-tarea")
-    try check("\(name): the second task is a second band, in order, each with its planned minutes",
-        item(block)?.parts.map(\.id) == [practice, call] && item(block)?.parts.map(\.minutes) == [150, 30]
+    try check("\(name): the second task is a second row, in order",
+        item(block)?.parts.map(\.id) == [practice, call]
         && item(block)?.subtitle == "Práctica 4 de Redes · Llamar al gestor")
 
     // 4. Started from its control at 15:05: one control, and the first task active.
@@ -126,41 +119,24 @@ import MotionSystem
     try check("\(name): while it runs the same spot shows ■ «Terminar bloque»", running.running && !running.isHidden && running.toolTip == "Terminar bloque"
         && abs(running.frame.maxX - (grid.itemViews[block]!.bounds.width - grid.itemViews[block]!.border - 4)) < 0.01)
 
-    // 5. A switch at 15:30 (dropping on the running block, no question), before and after, and Instagram 15:40–15:52 inside it.
+    // 5. A switch at 15:30 (dropping on the running block, no question), before and after.
     setClock(15, 30)
     try frame("cambio-antes")
     try check("\(name): before the switch the first task is the active row", item(block)?.parts.map(\.active) == [true, false])
     _ = drop(call, on: block)
     try check("\(name): dropping a task on the running block switches focus without asking", planner.durationPrompt == nil && organizer.activeTask == call)
     try frame("cambio-despues")
-    try check("\(name): after the switch the second row is the active one, the first keeps its time",
-        item(block)?.parts.map(\.active) == [false, true] && (item(block)?.parts.first?.realMinutes ?? 0) == 25)
+    try check("\(name): after the switch the second row is the active one", item(block)?.parts.map(\.active) == [false, true])
     setClock(15, 55)
-    // P1: the activity data arriving moves nothing on the grid.
     organizer.render()
-    let framesBefore = grid.itemViews.mapValues(\.frame)
-    readUsage()
-    organizer.render()
-    try check("\(name): every event keeps its frame when the activity strip fills (\(framesBefore.count) boxes)",
-        !framesBefore.isEmpty && grid.itemViews.mapValues(\.frame) == framesBefore)
-    try frame("distraccion")
+    try frame("segundo-tramo")
     let parts = item(block)?.parts ?? []
-    try check("\(name): real time per band, the distraction in the band of the task it fell in",
-        parts.count == 2 && parts[0].realMinutes == 25 && parts[1].realMinutes == 25 && parts[0].distractionMinutes == 0
-        && parts[1].distractionMinutes == 12 && parts[1].active)
-    // The block's summary is the sum of its rows: 25 + 25 min, of which 12 distracted.
-    let summary = item(block).flatMap { PlannerText.rowsSummary($0) }
-    try check("\(name): the block's summary sums its rows («En curso · 50 min de 3 h · 12 min distraído»)",
-        summary?.time == PlannerText.duration(parts.reduce(0) { $0 + $1.realMinutes }) + " de 3 h"
-        && summary?.distracted == PlannerText.duration(parts.reduce(0) { $0 + $1.distractionMinutes }) + " distraído"
-        && grid.itemViews[block]?.bandLayout?.subTop != nil)
+    try check("\(name): the rows are the block's checklist, the active one marked, under the block's summary line",
+        parts.map(\.id) == [practice, call] && parts[1].active && grid.itemViews[block]?.bandLayout?.subTop != nil)
     let rows = grid.itemViews[block]!.bandLayout!.bands.bands.map(\.rect), inner = grid.itemViews[block]!.bounds
     try check("\(name): the rows sit inside the running block, one height, no overlap",
         rows.count == 2 && rows.allSatisfy { inner.contains($0) && $0.height == PlannerBands.row } && rows[0].maxY < rows[1].minY)
-    // P2: the distracted row names its app; there is no apps line under the rows.
-    let distracted = parts.count == 2 ? PlannerItemView.rowTail(parts[1], more: 0, room: rows[1].width - 12, title: parts[1].title) : []
-    try check("\(name): the distracted row says «12 min Instagram» (\(distracted.map(\.text).joined()))",
-        parts.count == 2 && parts[1].distractionApp == "Instagram" && distracted.first.map { $0.red && $0.text == "12 min Instagram" } == true)
+    try check("\(name): a row's help tag is its title alone", PlannerBands.help(parts[0]) == "Práctica 4 de Redes")
     try check("\(name): the now line stops at the running block", grid.nowLine.map { $0.segments.allSatisfy { !$0.intersects(grid.itemViews[block]!.frame.insetBy(dx: PlannerGrid.nowInset, dy: 0)) } } == true)
 
     // P5 / round 4: ■ finishes the block's one session. The block keeps a quiet ✓ (never ▶) and «Terminado · …»;
@@ -179,9 +155,9 @@ import MotionSystem
     try check("\(name): ■ finishes the block and offers «Deshacer» (\(shell.view.notice.stringValue))",
         finished && !shell.view.toast.isHidden && shell.view.notice.stringValue.hasPrefix("Bloque terminado") && item(block)?.active != true)
     let done = grid.itemViews[block]!
-    try check("\(name): after finishing, the block keeps a quiet ✓ where ■ was, never ▶, and says «Terminado · 50 min de 3 h · 12 min distraído» (finished \(item(block)?.finished == true), mode \(String(describing: done.play?.mode)), hidden \(done.play?.isHidden == true), sub \(done.bandLayout?.subTop != nil), \(item(block).flatMap { PlannerText.rowsSummary($0) }.map { $0.time + " " + ($0.distracted ?? "-") } ?? "nil"), records \(organizer.runtime.sessions.records().map { "\($0.id == recordID) \($0.phase) \($0.source ?? "-") \(PlannedEvents.event($0)?.eventID == block)" }))",
+    try check("\(name): after finishing, the block keeps a quiet ✓ where ■ was, never ▶, with its summary line (finished \(item(block)?.finished == true), mode \(String(describing: done.play?.mode)), hidden \(done.play?.isHidden == true), sub \(done.bandLayout?.subTop != nil), records \(organizer.runtime.sessions.records().map { "\($0.id == recordID) \($0.phase) \($0.source ?? "-") \(PlannedEvents.event($0)?.eventID == block)" }))",
         item(block)?.finished == true && done.play?.mode == .finished && done.play?.isHidden == false && !done.startable && done.finishedBlock
-        && done.bandLayout?.subTop != nil && item(block).flatMap { PlannerText.rowsSummary($0) }.map { $0.time == "50 min de 3 h" && $0.distracted == "12 min distraído" } == true)
+        && done.bandLayout?.subTop != nil)
     let firstElapsed = saved()?.elapsedMs ?? 0, count = blockRecords().count
     try check("\(name): the finished session is one record, the block's (\(Int(firstElapsed / 60000)) min)", count == 1 && saved() != nil && abs(firstElapsed - 50 * 60000) < 60000)
     shell.undoNotice()

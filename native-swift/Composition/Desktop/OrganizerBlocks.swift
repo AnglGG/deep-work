@@ -224,9 +224,10 @@ extension DesktopOrganizer {
         return max(morning, Date(timeIntervalSince1970: ceil(current.timeIntervalSince1970 / 900) * 900))
     }
 
-    /// New blocks can be planned with Google ready, or while it asks to sign in again (its last copy on screen): the
-    /// block shows at once and waits on disk until Google takes it. Only a calendar never set up refuses.
-    var canPlan: Bool { calendarQuery.status == "ready" || reading.stale }
+    /// New blocks can be planned with Google ready, or while it refuses the saved access (its last copy on screen): the
+    /// block shows at once and waits on disk until Google takes it again. With no access saved at all (never set up,
+    /// or revoked) it asks to reconnect instead.
+    var canPlan: Bool { calendarQuery.status == "ready" || (reading.stale && runtime.calendar.permission == .fullAccess) }
 
     /// A block written while Google asks to sign in: the planner reads the last copy kept, so the block joins it.
     func keepShown(_ event: CalendarEvent) {

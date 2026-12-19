@@ -16,7 +16,7 @@ extension ShellNotchView {
     var blockButtonsTop: CGFloat { blockBarTop + Self.blockBar + 16 }
     /// The checklist starts 14 pt under the buttons; «Después» 6 pt under it (or where it would start).
     var blockTasksTop: CGFloat { blockButtonsTop + Self.blockButtons + 14 }
-    var blockTaskRows: Int { feed.blockTasks.count + (feed.moreBlockTasks > 0 ? 1 : 0) }
+    var blockTaskRows: Int { min(feed.blockTasks.count, ShellNotchFeed.blockTaskLimit) + (feed.moreBlockTasks > 0 ? 1 : 0) }
     var blockNextTop: CGFloat { blockTasksTop + CGFloat(blockTaskRows) * Self.blockTaskRow + (blockTaskRows > 0 ? 6 : 0) }
     var blockHeight: CGFloat {
         if feed.nextBlock != nil { return blockNextTop + 16 }
@@ -58,14 +58,14 @@ extension ShellNotchView {
             NSBezierPath(roundedRect: NSRect(x: bar.minX, y: bar.minY, width: max(4, bar.width * fraction), height: bar.height), xRadius: 2, yRadius: 2).fill()
         }
         // The checklist: the task in focus semibold, a done one struck through; «y N más» after the last.
-        for (index, task) in feed.blockTasks.enumerated() {
+        for (index, task) in feed.blockTasks.prefix(ShellNotchFeed.blockTaskLimit).enumerated() {
             let y = top + blockTasksTop + CGFloat(index) * Self.blockTaskRow
             let focus = !task.done && task.title == feed.blockTask
             NotchText.draw(task.title, in: NSRect(x: left + 28, y: y + 4, width: width - 28, height: 18), size: 13,
                            weight: focus ? .semibold : .medium, alpha: task.done ? 0.5 : 1, color: Theme.white, strike: task.done)
         }
         if feed.moreBlockTasks > 0 {
-            let y = top + blockTasksTop + CGFloat(feed.blockTasks.count) * Self.blockTaskRow
+            let y = top + blockTasksTop + CGFloat(min(feed.blockTasks.count, ShellNotchFeed.blockTaskLimit)) * Self.blockTaskRow
             NotchText.draw("y \(feed.moreBlockTasks) más", in: NSRect(x: left + 28, y: y + 5, width: width - 28, height: 16), size: 12,
                            weight: .regular, alpha: 0.5, color: Theme.white)
         }
@@ -153,7 +153,8 @@ extension ShellNotchView {
             extend.frame = NSRect(x: contentLeft + Self.toggleWidth + 8, y: y, width: Self.extendWidth, height: Self.blockButtons)
             extend.isHidden = !open || events.extend == nil
         }
-        while blockChecks.count < feed.blockTasks.count {
+        let shownTasks = Array(feed.blockTasks.prefix(ShellNotchFeed.blockTaskLimit))
+        while blockChecks.count < shownTasks.count {
             let check = NotchCheck()
             let handler = NotchHandler { [weak self, weak check] in
                 guard let self, let check, !check.done else { return }
@@ -164,8 +165,8 @@ extension ShellNotchView {
             blockChecks.append(check); addSubview(check)
         }
         for (index, check) in blockChecks.enumerated() {
-            guard open, index < feed.blockTasks.count else { check.isHidden = true; continue }
-            let task = feed.blockTasks[index]
+            guard open, index < shownTasks.count else { check.isHidden = true; continue }
+            let task = shownTasks[index]
             check.taskID = task.id; check.done = task.done; check.tint = task.tint ?? .white; check.isHidden = false
             check.setAccessibilityLabel((task.done ? "Hecha: " : "Completar «") + task.title + (task.done ? "" : "»"))
             check.frame = NSRect(x: contentLeft - 2, y: contentTop + blockTasksTop + CGFloat(index) * Self.blockTaskRow + 1, width: 22, height: 22)

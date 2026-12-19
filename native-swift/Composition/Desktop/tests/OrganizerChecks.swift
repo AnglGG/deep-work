@@ -12,7 +12,6 @@ import Foundation
     try organizerMidnightChecks(root.appendingPathComponent("midnight"), check)
     try organizerReconnectChecks(root.appendingPathComponent("reconnect"), check)
     try organizerDayChecks(root.appendingPathComponent("day"), check)
-    try organizerDistractionChecks(root.appendingPathComponent("distraction"), check)
     try organizerStartupChecks(root.appendingPathComponent("startup"), check)
     try organizerWorkedChecks(root.appendingPathComponent("worked"), check)
     try organizerLogChecks(root.appendingPathComponent("log"), check)
@@ -26,7 +25,7 @@ import Foundation
     try organizerRecordingChecks(root.appendingPathComponent("recording"), check)
     try organizerBlockBandChecks(root.appendingPathComponent("block-bands"), check)
     try organizerDesignBChecks(root.appendingPathComponent("design-b"), check)
-    try organizerInboxChecks(root.appendingPathComponent("inbox"), check)
+    try organizerSimpleChecks(root.appendingPathComponent("simple"), check)
     try organizerLookChecks(root.appendingPathComponent("look"), check)
     // The hidden fixture windows still hold layout and display work; let it run now so the groups after this one
     // (the mailbox idle count, latencies) do not measure it.

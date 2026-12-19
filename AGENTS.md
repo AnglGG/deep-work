@@ -45,26 +45,32 @@ tareas y registro de tiempo en una pantalla, sin IA dentro (decisión del 16/11/
 organiza Gestor; T3 ejecuta). `OrganizerScreen` (barra de 52 px, columna 320 + 14 y
 PlannerView en el resto, a cualquier ancho) llena la ventana con `ShellHost.singleScreen`:
 sin pestañas Sesión/Historial/Calendario, sin Música ni panel de sesión (⌥+▶);
-el notch lleva el temporizador y pestañas Bloque/Música/Tareas/Ritmo (`OrganizerNotch`, `NowPlayingAdapter`
-sobre `vendor/mediaremote-adapter`, compilado por native_app_build en Resources). Claro u oscuro según la apariencia del shell (sigue al
+el notch lleva el temporizador y pestañas Bloque/Tareas (`OrganizerNotch`): Bloque con Pausar · +15 min ·
+Terminar, la lista del bloque con casilla, «Después · hora · siguiente» y avisos «Quedan 5 min» / «Tiempo
+cumplido» con «+15 min» (`OrganizerBlockEnd`, `addTime` del motor de sesiones). Claro u oscuro según la apariencia del shell (sigue al
 sistema; Visualización › Apariencia la fija y `OrganizerTheme` reproduce `ThemeTransition` de
 MotionSystem); colores solo de los tokens `Theme`, con valores de «Aumentar contraste»
 (`Theme.color(high:highDark:)`, `Theme.watchContrast`).
-Diseño B (aprobado por Ángel el 19/12/2026, `OrganizerNavigation`, `OrganizerInbox`): la barra solo lleva fecha y avisos; navegación como Calendario (⌘T,
-⌘←/→, ⌘1–3, menú Visualización con la leyenda bajo demanda); el día por defecto; la
-columna es una bandeja única (`TaskColumnView.unified`: Hoy… · Sin fecha · Más adelante
-plegable). Sin cabina de foco (Ángel la descartó el 19/12/2026): el bloque en marcha
+Diseño B (aprobado por Ángel el 19/12/2026, `OrganizerNavigation`): la barra solo lleva fecha y avisos; navegación como Calendario (⌘T,
+⌘←/→, ⌘1–3, menú Visualización con la leyenda bajo demanda); el día por defecto.
+Centro simple (Ángel, 19/12/2026): Deep Work es el visor de tareas de todos los orígenes y T3 el que las
+completa. Fuera música, ritmo, uso del iPhone/Mac, distracciones, rutinas en el día, repaso, bandeja de
+iCloud y duraciones de tarea. La columna es una bandeja única por prioridad (`TaskListing.unified`:
+«En curso» = tareas del bloque en marcha · P1 · P2 · P3 · Sin prioridad · Más adelante plegable · Hecho);
+una tarea en un bloque que no ha terminado sale de la bandeja y vuelve si el bloque acaba sin hacerla.
+Soltar una tarea en una hora crea un bloque de 1 h; en un bloque, la añade a su lista (sin minutos).
+Recordatorios de Apple es un origen (`RemindersSource`, lista «Deep Work», permiso pedido una vez al
+arrancar). Con Google pidiendo volver a entrar (token guardado) se pueden crear bloques: esperan en la
+cola de disco. Sin cabina de foco (Ángel la descartó el 19/12/2026): el bloque en marcha
 sigue en el día con su temporizador en el notch, y al terminar ofrece «Marcar hecha»
 o la revisión de tareas en su ficha. ▶ de una fila crea su bloque desde ahora (un
-bloque = una sesión). Bandeja móvil: el Atajo del iPhone deja `.txt|.json` en iCloud Drive › Deep Work ›
-bandeja (`services.inboxFolder`) y se importan una vez con el id de la captura como operationID. Ledger, motor e historial siguen.
+bloque = una sesión). Ledger, motor e historial siguen.
 OrganizerTasks/Plan/Writes/Capture/SettingsView/Theme son sus partes (Writes: escrituras
 de tareas por el motor con su resultado y los pasos de «Deshacer»).
 Servicios reales solo en `OrganizerProduction` (desde DesktopProduction):
 llavero vía TaskCredentials, `~/.config/deep-work/organizer.json`
 (OrganizerConfiguration; si falta, Notion apagado; ambos leídos en una cola de fondo
-al arrancar), registro de uso del Mac (cola serie propia, `OrganizerUsageLog`) y
-⌥Espacio. organizer.json no se reescribe por claves retiradas (`assistant` se ignora).
+al arrancar), Recordatorios y ⌥Espacio. organizer.json no se reescribe por claves retiradas (`assistant` se ignora).
 Proyectos (`OrganizerProjects`): la clave `projects` de organizer.json (lista con logo
 leído en ejecución o icono lucide, y listas asignadas a mano; nunca imágenes en el repo)
 y `ProjectCatalog` (Notion por base/workspace, Todoist por mismo nombre; manda lo
@@ -78,37 +84,29 @@ Reconectar (`OrganizerReconnect`): con el token de Google caducado o revocado la
 `CalendarQuery.status == "signin"`; la barra muestra «Reconectar Google», los últimos eventos
 leídos quedan «sin actualizar» y de solo lectura, y «Reconectar» ejecuta el OAuth existente
 (`CalendarController.reconnect`), que guarda el token en el llavero «Deep Work · Google Calendar»/«oauth».
-Repaso del día y entregas (`OrganizerDayPlan`): el repaso se abre una vez al día
-(`OrganizerServices.opensDayReview`, solo producción) junto a Día/3 días: vencidas
-(Hoy / Otro día ▾ / Borrar, escritas en el origen con «Deshacer»), entregas y carga.
-Soltar una tarea crea su bloque sin diálogo: estimación (o 1 h) + 25 %, con «Deshacer»;
+Entregas (`OrganizerDayPlan`): soltar una tarea crea su bloque de 1 h sin diálogo, con «Deshacer»;
 el borde ajusta la duración. Una entrega no es una
 tarea ni un tipo nuevo: es la tarea de origen con proyecto «Fechas fijas…» o etiqueta
-«entrega»; sale de la columna y la capacidad, se dibuja como marca a su hora (23:59
-sin hora) y solo avisa cuando el libre hasta ella (horizonte 14 días) ≤ lo que
-necesita + 25 % (4 h con 5 h libres avisa; con 10 h, silencio). Bloques con varias
-tareas: soltar sobre un bloque propio añade la tarea sin diálogo con su estimación + 25 %
-limitada a la atención que le quede (lleno: se rechaza y la vista previa lo dice);
-se guarda en local, `blockTasks[eventID]` del estado propio, nunca en las notas de
-Google. La capacidad resta la atención, y al cerrar el bloque cada tarea queda
-Completado (completa en el origen) / Parcial / No hecho.
+«entrega»; sale de la columna y se dibuja como marca a su hora (23:59 sin hora). Bloques con
+varias tareas: soltar sobre un bloque propio añade la tarea a su lista sin diálogo; se guarda
+en local, `blockTasks[eventID]` del estado propio, nunca en las notas de Google, y en la ficha
+cada tarea puede quedar Completado (completa en el origen) / Parcial / No hecho.
 Lista del día de Gestor (solo lectura, `OrganizerToday.swift`): tras cada refresco se
 lee fuera del hilo principal `<planFolder>/propuestas/dia-AAAA-MM-DD.json` (esquema
 estricto `deep-work.day/1`, ≤60 tareas, ≤256 KB, sin enlaces simbólicos, día igual al del
-nombre; `plan-*.json` se ignora). En «Ahora» es la sección «Hoy» arriba, en su orden, sin
-repetir en otras secciones; las hechas pasan a «Hecho» y una tarea no cargada sale atenuada.
-La capacidad dice «X en Hoy · Y libres». Sin archivo de hoy sigue la última lista válida de los 7 días anteriores (solo sus tareas abiertas y no movidas a otro día, sin marcadores; «Gestor: sin lista de hoy; sigue la del …» en el detalle); sin ninguna, columna igual que antes; inválido,
+nombre; `plan-*.json` se ignora). Sus tareas entran en la bandeja por prioridad como las demás (la
+bandeja no muestra su orden ni las no cargadas; el registro y T3 sí lo usan). Sin archivo de hoy sigue la última lista válida de los 7 días anteriores (solo sus tareas abiertas y no movidas a otro día, sin marcadores; «Gestor: sin lista de hoy; sigue la del …» en el detalle); sin ninguna, columna igual que antes; inválido,
 solo una línea «Gestor» en el detalle de sincronización. Deep Work no escribe nada al recibirla.
 Tiempo real por tarea (`OrganizerFocus.swift`), sin botón de empezar: soltar una tarea en el
-bloque propio en curso (o en la hora actual sin bloque: bloque desde ahora de estimación +
-25 %) la añade sin preguntar, arranca la sesión del bloque si no corre y la hace la tarea
+bloque propio en curso (o en la hora actual sin bloque: bloque de 1 h desde ahora) la añade sin preguntar, arranca la sesión del bloque si no corre y la hace la tarea
 activa (una a la vez; `focusSwitches[sesión]` del estado). Se para al marcarla hecha
 (casilla o «Completado») o si el refresco la ve hecha o «En revisión»; la sesión sigue.
 Tiempo = tramos de cada cambio ∩ segmentos efectivos de la sesión (pausas fuera). Registro
 diario `<planFolder>/registro/registro-AAAA-MM-DD.json` (`deep-work.log/1`), atómico en cola
 serie, agrupado (≤1 escritura cada 2 s), nada sin carpeta. Horas y bloques futuros: igual
 que antes. Estado propio en `<datos>/Organizer/organizer-state.json`, nunca en
-state.json; las claves retiradas (`closeDay`, `gestorPlans`) se ignoran al leerlo.
+state.json; las claves retiradas (`closeDay`, `gestorPlans`, distracciones, `dayReview`, `usageStrip`,
+`importedCaptures`) se ignoran al leerlo.
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo
 extraSource explícito de Infrastructure. native/web no se empaquetan; las suites

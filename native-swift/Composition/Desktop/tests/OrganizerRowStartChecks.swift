@@ -55,7 +55,7 @@ import TasksDomain
     // The production notch path keeps the session alive, even across a pause.
     let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in },
                                      watchesScreenCapture: false) { _ in }
-    let notch = OrganizerNotch(notch: surface, organizer: organizer, nowPlaying: nil,
+    let notch = OrganizerNotch(notch: surface, organizer: organizer,
         now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
     setClock(fixture.at(14, 14))
     surface.events.switchTask?(practice)
@@ -77,8 +77,11 @@ import TasksDomain
     if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     organizer.render()
     try check("After the block ▶ is «Empezar» again", !column.context.switching)
-    column.rows[call]!.start()
+    try check("A block ended before its hour gives its pending tasks back to the bandeja at once",
+        column.rows[call] != nil && !column.context.planned.contains(call))
+    let ideas = fixture.taskID("t5")
+    column.rows[ideas]!.start()
     try check("With no session ▶ starts a session for the task (unchanged)",
-        fixture.runtime.sessions.snapshot().active?.objective == "Llamar al gestor" && organizer.activeTask == call)
+        fixture.runtime.sessions.snapshot().active?.objective == "Ideas para el blog" && organizer.activeTask == ideas)
     try check("Row start fixture stays hidden", !fixture.window.window.isVisible)
 }

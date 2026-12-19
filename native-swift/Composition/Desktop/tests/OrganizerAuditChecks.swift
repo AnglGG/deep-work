@@ -314,9 +314,9 @@ private struct Pixels {
         // Rest: the morning block's closing (it just ended in the fixture) is dismissed with esc, as Ángel would.
     }
 
-    // 1 · Vacío: primeros 60 s (0 tareas, sin eventos, sin uso).
+    // 1 · Vacío: primeros 60 s (0 tareas, sin eventos).
     do {
-        let fixture = try OrganizerFixture(root.appendingPathComponent("f-empty"), tasks: [], usage: [])
+        let fixture = try OrganizerFixture(root.appendingPathComponent("f-empty"), tasks: [])
         _ = try fixture.start()
         for (n, a) in [("empty-light", light), ("empty-dark", dark)] { try capture(fixture, n, a) }
         fixture.organizer.stop()
@@ -353,7 +353,7 @@ private struct Pixels {
             visit(root)
         }
         for (n, a) in [("subtracted-light", light), ("subtracted-dark", dark)] { try capture(fixture, n, a, after: subtract) }
-        // Planificación: vista previa de arrastre sobre las 18:00 de hoy, ficha de bloque abierta, aviso de duración.
+        // Planificación: vista previa de arrastre sobre las 18:00 de hoy, el bloque de 1 h recién soltado, ficha de bloque abierta.
         let planner = fixture.organizer.screen.planner, grid = planner.grid
         let point = NSPoint(x: grid.geometry.columnX(0) + 40, y: grid.geometry.y(fixture.at(18), day: 0) + 4)
         grid.showDrop(at: point, taskID: fixture.taskID("t4"))
@@ -362,8 +362,7 @@ private struct Pixels {
             grid.showDrop(at: point, taskID: fixture.taskID("t4"))
         }
         planner.onDropTask(fixture.taskID("t4"), fixture.at(18))
-        for (n, a) in [("duration-prompt-light", light), ("duration-prompt-dark", dark)] { try capture(fixture, n, a, hour: 14) }
-        planner.closeDuration()
+        for (n, a) in [("dropped-light", light), ("dropped-dark", dark)] { try capture(fixture, n, a, hour: 14) }
         if let id = fixture.organizer.screen.planner.state.items.first(where: { $0.kind == .block && $0.title == "Escribir memoria" })?.id {
             planner.showDetail(id)
             for (n, a) in [("block-card-light", light), ("block-card-dark", dark)] { try capture(fixture, n, a, hour: 14); planner.showDetail(id) }
@@ -442,7 +441,7 @@ private struct Pixels {
         states[states.count - 1].timings = ["render": full, "planner-scroll": scrollPlanner, "column-scroll": scrollColumn, "drag-preview": drag]
         fixture.organizer.stop()
     }
-    // 6 · Notch: Bloque (en marcha), Tareas y Ritmo.
+    // 6 · Notch: Bloque (en marcha, con su lista y lo siguiente) y Tareas.
     do {
         var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
         running.progress = "27:50 de 60:00"; running.progressMinutes = "27 / 60 min"; running.fraction = 27.8 / 60; running.planned = "60 min"; running.deepMinutes = 130
@@ -453,12 +452,13 @@ private struct Pixels {
         window.isReleasedWhenClosed = false; window.contentView = view
         var feed = ShellNotchFeed()
         feed.blockTask = "Conectar pagos con Stripe"; feed.activeTaskID = "a"
-        feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist · 45 min", done: false, tint: nil),
-                      ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Budgy · Todoist · 20 min", done: false, tint: nil)]
-        feed.canCreate = true
-        feed.rhythm = ShellNotchRhythm(tasksDone: 5, tasksTotal: 8, phoneMinutes: 12)
+        feed.tasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "Budgy · Todoist", done: false, tint: nil),
+                      ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Budgy · Todoist", done: false, tint: nil)]
+        feed.blockTasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "", done: false, tint: nil),
+                           ShellNotchTask(id: "b", title: "Tests del webhook", detail: "", done: true, tint: nil)]
+        feed.nextBlock = "16:00 · Escribir memoria"
         view.feed = feed
-        for tab in [ShellNotchTab.block, .tasks, .rhythm] {
+        for tab in [ShellNotchTab.block, .tasks] {
             view.state.tab = tab
             view.frame.size = NSSize(width: view.state.width, height: view.state.height); view.layoutSubtreeIfNeeded(); view.layout()
             window.setContentSize(view.frame.size)

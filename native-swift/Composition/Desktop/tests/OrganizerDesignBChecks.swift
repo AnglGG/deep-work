@@ -54,11 +54,12 @@ import MotionSystem
     let mainMenu = shell.makeMenu()
     try check("The single screen's menu bar carries «Visualización»", mainMenu.items.contains { $0.submenu?.title == "Visualización" })
 
-    // 2. One Bandeja: Ahora's sections, then «Sin fecha», then «Más adelante» folded.
+    // 2. One Bandeja by priority (undated tasks inside it), then «Más adelante» folded.
     organizer.render()
     let titles = column.listing.sections.compactMap(\.title)
-    try check("Bandeja única: no tabs on screen, «Sin fecha · 1» and «Más adelante · 1 ▸» folded (\(titles))",
-        column.tabButtons.values.allSatisfy(\.isHidden) && titles.contains("Sin fecha · 1") && titles.contains("Más adelante · 1 ▸")
+    try check("Bandeja única: no tabs on screen, by priority with the undated task inside, «Más adelante · 1 ▸» folded (\(titles))",
+        column.tabButtons.values.allSatisfy(\.isHidden) && titles.first == "P2 · 1" && !titles.contains { $0.hasPrefix("Sin fecha") }
+        && column.listing.sections.contains { $0.items.contains { $0.originID == "t5" } } && titles.contains("Más adelante · 1 ▸")
         && column.listing.sections.first { TaskListing.isLater($0) }?.items.isEmpty == true && !column.laterToggle.isHidden)
     column.laterToggle.handler()
     try check("Its toggle unfolds «Más adelante» with the tasks of later days", column.laterOpen
