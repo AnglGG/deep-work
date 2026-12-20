@@ -95,18 +95,17 @@ import TasksDomain
     try check("The card lists the block's tasks, not closable before it starts", organizer.blockDetail(block).map {
         $0.blockTasks.map(\.id) == [practice, call] && $0.blockTasks.map(\.title) == ["Práctica 4 de Redes", "Llamar al gestor"] && !$0.closable } ?? false)
 
-    // After the block: each task is closed as Completado, Parcial or No hecho.
+    // After the block: each task has one check (done completes it in its origin; pressed again, it reopens).
     fixture.clock.now = fixture.at(19, 30).timeIntervalSince1970 * 1000
     organizer.render()
     try check("Closing shows where completion writes and leaves the other outcomes local",
         organizer.blockDetail(block)?.blockTasks.first?.completionTitle == "Completar en Todoist")
     try check("Once started, the block's tasks can be closed", organizer.blockDetail(block)?.closable == true)
-    planner.onBlockTaskOutcome(block, practice, .partial)
     planner.onBlockTaskOutcome(block, call, .complete)
-    try check("Each outcome is kept on the block", organizer.state.blockTasks[block]?.map(\.outcome) == ["partial", "complete"]
-        && organizer.blockDetail(block)?.blockTasks.map(\.outcome) == [.partial, .complete])
-    try check("«Completado» completes the task in its origin; «Parcial» does not",
-        spin { fixture.source.items["t3"]?.completed == true } && fixture.source.items["t1"]?.completed != true)
+    try check("The check completes the task in its origin and the block keeps it done; the other stays open",
+        spin { fixture.source.items["t3"]?.completed == true } && fixture.source.items["t1"]?.completed != true
+        && organizer.state.blockTasks[block]?.map(\.outcome) == [nil, "complete"]
+        && organizer.blockDetail(block)?.blockTasks.map(\.outcome) == [nil, .complete])
 
     // No capacity limit: any number of tasks join the checklist.
     let demo = fixture.taskID("t4"), budget = fixture.taskID("t2")

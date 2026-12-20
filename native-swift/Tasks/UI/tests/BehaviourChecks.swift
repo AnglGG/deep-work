@@ -35,9 +35,9 @@ func groupingChecks(_ checks: Checks) throws {
     func meta(_ id: String, _ tab: TaskTab = .now, notes: [String: String] = [:]) -> [String] {
         todayList.meta(items.first { $0.id == id }!, context: TaskColumnContext(notes: notes), tab: tab)
     }
-    try checks.check("Meta line: origin · project · time, or why it has none",
+    try checks.check("Meta line: origin · project · time, or why it has none; «aplazada N veces» last, never beside the title",
                      meta("essay") == ["Todoist", "Universidad", "9:30"] && meta("gestor") == ["Todoist", "Personal", "sin hora"]
-                     && meta("invoice") == ["Todoist", "CutMax", "del viernes"] && meta("practice") == ["Notion", "Universidad", "de ayer"]
+                     && meta("invoice") == ["Todoist", "CutMax", "del viernes", "aplazada 3 veces"] && meta("practice") == ["Notion", "Universidad", "de ayer"]
                      && meta("mail") == ["Todoist", "CutMax"] && meta("gym", .later) == ["Todoist", "Personal", "8:00"] && meta("gift", .inbox) == ["Todoist", "Personal"]
                      && meta("later", .later) == ["Todoist", "vuelve el 20 nov"] && meta("gym", .all) == ["Todoist", "Personal", "vuelve mañana a las 8:00"]
                      && meta("essay", .all) == ["Todoist", "Universidad", "hoy 9:30"] && meta("gestor", .all) == ["Todoist", "Personal", "hoy"]
@@ -244,8 +244,8 @@ func interactionChecks(_ checks: Checks) throws {
 
     essay.start()
     column.rows["roadmap"]!.playButton.performClick(nil)
-    try checks.check("▶ starts with the task id and its estimate",
-                     recorder.starts.map(\.0) == ["essay", "roadmap"] && recorder.starts.map(\.1) == [90, 30])
+    try checks.check("▶ starts with the task id and no duration (the block is one hour)",
+                     recorder.starts.map(\.0) == ["essay", "roadmap"] && recorder.starts.map(\.1) == [nil, nil])
     hover(column.rows["essay"]!, true)
     try checks.check("▶ appears on hover only", !essay.playButton.isHidden && column.rows["meeting"]!.playButton.isHidden)
     column.layoutSubtreeIfNeeded()

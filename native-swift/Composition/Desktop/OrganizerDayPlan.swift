@@ -101,9 +101,18 @@ extension DesktopOrganizer {
         addBlockTask(blockID, task: id)
     }
 
+    /// «Añadir a un bloque ▸» from a row: the block may be on a day not on screen, so it is looked up among every
+    /// event known; then it is the same as dropping the task on it.
+    func addToBlock(_ id: String, _ blockID: String) {
+        guard let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), tasks.item(id: id) != nil else { return }
+        if inProgress(event) { focusDrop(id, inBlock: event); return }
+        if alreadyAssigned(id, to: event) { shell?.notify("Ya está en ese bloque."); return }
+        addBlockTask(blockID, task: id, in: event)
+    }
+
     /// `undo` false when the caller offers its own «Deshacer» (a task created for the block).
-    func addBlockTask(_ blockID: String, task id: String, undo: Bool = true) {
-        guard let event = event(blockID) else { return }
+    func addBlockTask(_ blockID: String, task id: String, in known: CalendarEvent? = nil, undo: Bool = true) {
+        guard let event = known ?? event(blockID) else { return }
         let before = state.blockTasks[blockID]
         var list = before ?? []
         // The block's own task is the first of the list.
@@ -120,13 +129,31 @@ extension DesktopOrganizer {
     }
 
     /// Closing a task of a shared block. «Completado» also completes the task in its origin (with its undo).
+    /// The block card's check: done completes the task in its origin (the block records it), pressed again it reopens
+    /// it. Both with the usual «Deshacer», and the task, its block and the notch agree whatever happens to the write.
     func setOutcome(block blockID: String, task id: String, _ outcome: PlannerBlockTask.Outcome) {
-        guard var list = state.blockTasks[blockID], let index = list.firstIndex(where: { $0.taskID == id }) else { return }
-        list[index].outcome = outcome.rawValue
-        state.blockTasks[blockID] = list; noteBlockDay(blockID); saveState(); render()
+        guard state.blockTasks[blockID]?.contains(where: { $0.taskID == id }) == true, let item = tasks.item(id: id) else { return }
+        noteBlockDay(blockID)
+        if outcome == .complete {
+            if item.completed {
+                if var list = state.blockTasks[blockID], let index = list.firstIndex(where: { $0.taskID == id }) {
+                    list[index].outcome = PlannerBlockTask.Outcome.complete.rawValue; state.blockTasks[blockID] = list
+                }
+                stopFocus(id)
+            } else { complete(id, inBlock: blockID) }
+        } else if item.completed { complete(id) }
+        else { clearOutcome(id); render() }
         screen.planner.showDetail(blockID)
-        if outcome == .complete, tasks.item(id: id)?.completed == false { complete(id) }
-        else if outcome == .complete { stopFocus(id) } else { scheduleLog() }
+    }
+
+    /// A task reopened: no block counts it as done any more.
+    func clearOutcome(_ id: String) {
+        var changed = false
+        for (block, list) in state.blockTasks {
+            guard let index = list.firstIndex(where: { $0.taskID == id }), list[index].outcome != nil else { continue }
+            var list = list; list[index].outcome = nil; state.blockTasks[block] = list; changed = true
+        }
+        if changed { saveState(); scheduleLog() }
     }
 
     /// A task typed into an own block (double click or drag inside it): it is created in the usual destination, due

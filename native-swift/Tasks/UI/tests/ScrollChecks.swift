@@ -255,9 +255,12 @@ private func momentumBurst(_ root: URL, _ checks: Checks, dark: Bool) throws {
     for (step, (before, after)) in zip(frames, frames.dropFirst()).enumerated() {
         let shift = after.offset - before.offset
         let old = Dictionary(uniqueKeysWithValues: before.rows.map { ($0.id, $0.frame) })
+        // The refreshed row («(revisada)») may wrap to another line: the rows under it move down by exactly that much.
+        let grown = after.rows.first { $0.id == "invoice-1" }.flatMap { row in old[row.id].map { (row.frame.minY, row.frame.height - $0.height) } }
         let moved = after.rows.filter { row in
             guard let was = old[row.id] else { return true }
-            return abs(row.frame.minY - (was.minY - shift)) > 0.01 || row.frame.minX != was.minX || row.frame.width != was.width
+            let push = grown.map { row.frame.minY > $0.0 ? $0.1 : 0 } ?? 0
+            return abs(row.frame.minY - (was.minY - shift + push)) > 0.01 || row.frame.minX != was.minX || row.frame.width != was.width
                 || (row.frame.height != was.height && row.id != "invoice-1")
         }
         if before.rows.map(\.id) != after.rows.map(\.id) { broken.append("\(step): order") }

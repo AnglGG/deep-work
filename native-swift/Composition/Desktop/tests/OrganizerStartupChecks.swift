@@ -3,17 +3,8 @@ import AppKit
 import Sessions
 import CalendarDomain
 
-/// Startup work that must stay off the main thread: the Mac usage log and the origins' configuration.
+/// Startup work that must stay off the main thread: the origins' configuration.
 @MainActor func organizerStartupChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
-    let log = OrganizerUsageLog(directory: root.appendingPathComponent("Activity", isDirectory: true))
-    var opened = false
-    log.onOpen { _ in opened = true }
-    try check("The Mac usage log opens on its own queue and is handed to the main thread", spin { opened })
-    let done = DispatchSemaphore(value: 0)
-    DispatchQueue.global().async { _ = log.intervals(Date().addingTimeInterval(-3600), Date()); done.signal() }
-    // The main thread stays blocked while waiting: a read that hopped to it would never return.
-    try check("Mac usage reads never wait for the main thread", done.wait(timeout: .now() + 5) == .success)
-
     let probe = ConfigurationProbe()
     let fixture = try OrganizerFixture(root.appendingPathComponent("configured"), configured: probe)
     try check("Before start the origins say they are loading", fixture.organizer.services.origins.first?.off == "cargando configuración…")

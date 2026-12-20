@@ -20,6 +20,8 @@ public final class ShellNotchView: NSView {
     var tasksView: NotchTasksView?
     /// Bloque's checklist circles, one per shown task (reused).
     var blockChecks: [NotchCheck] = []
+    /// VoiceOver's view of the texts drawn by hand (clock, title, context, «Después», a notice), reused between reads.
+    var accessibleTexts: [String: NotchAccessibleText] = [:]
     public override var isFlipped: Bool { true }
     public init(state: ShellNotchState, action: @escaping (ShellAction) -> Void) {
         self.state = state; self.action = action
@@ -50,7 +52,21 @@ public final class ShellNotchView: NSView {
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))
         if feed.tasks.contains(where: { $0.done && wasOpen.contains($0.id) }) { flashDone() }
     }
-    public override func layout() { super.layout(); layoutControls(); layoutTabs() }
+    public override func layout() { super.layout(); layoutControls(); layoutTabs(); NotchKeyboard.chain(keyViews) }
+    // VoiceOver: the collapsed notch is one button («task, 32:10 restantes») that opens it; open, its drawn texts and
+    // its buttons in reading order (NotchAccessibility.swift).
+    public override func isAccessibilityElement() -> Bool { collapsedAccessibilityLabel != nil }
+    public override func accessibilityRole() -> NSAccessibility.Role? { collapsedAccessibilityLabel != nil ? .button : .group }
+    public override func accessibilityLabel() -> String? { collapsedAccessibilityLabel }
+    public override func accessibilityChildren() -> [Any]? { NSAccessibility.unignoredChildren(from: accessibleChildren) }
+    public override func accessibilityPerformPress() -> Bool { collapsedAccessibilityLabel != nil && accessibilityOpen() }
+    public override func accessibilityPerformCancel() -> Bool { accessibilityFold() }
+    /// Esc folds the open notch while it has keyboard focus.
+    public override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 && accessibilityFold() { return }
+        super.keyDown(with: event)
+    }
+    public override func cancelOperation(_ sender: Any?) { _ = accessibilityFold() }
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
@@ -60,7 +76,7 @@ public final class ShellNotchView: NSView {
     public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
     public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
     public override func mouseDown(with event: NSEvent) {
-        if state.shown && state.nudging { openNotice() }
+        if state.shown && state.noticeInWings { openNotice() }
         else if state.presentation.phase == "finished" { action(.show) }
     }
     /// Top of the open notch's content, under the tab bar when there is one.
@@ -79,9 +95,9 @@ public final class ShellNotchView: NSView {
         NSColor.black.setFill(); path.fill()
         guard state.shown || state.isOpen else { return }
         let p = state.presentation
-        if state.nudging {
+        if state.noticeInWings {
             // Left wing: the notice. Right wing: its fold button (see layoutControls).
-            drawText(state.notice ?? "", rect: NSRect(x: 14, y: (bounds.height - 16) / 2, width: ShellNotchState.nudgeWing - 18, height: 18), size: 12)
+            drawText(state.notice ?? "", rect: noticeTextRect, size: 12)
         } else if !state.isOpen && p.phase != "finished" && p.phase != "ready" {
             // Left wing: the task. Right wing: the clock and its ring, or the break's countdown.
             let wing = ShellNotchState.sessionWing, y = (bounds.height - 16) / 2

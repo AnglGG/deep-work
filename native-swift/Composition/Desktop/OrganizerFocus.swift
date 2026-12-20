@@ -33,7 +33,7 @@ extension DesktopOrganizer {
     /// The block (event id) a session was started from, as the calendar knows it now.
     func sessionBlock(_ record: SessionRecord) -> String? {
         guard let event = PlannedEvents.event(record) else { return nil }
-        return reading.events.first { $0.planKey == event.planKey }?.eventID ?? event.eventID
+        return (reading.events + todayEvents).first { $0.planKey == event.planKey }?.eventID ?? event.eventID
     }
 
     /// One active task at a time: the previous one is paused where the new one begins.
@@ -128,7 +128,7 @@ extension DesktopOrganizer {
 
     /// The local day of a block holding tasks, so the day log finds its outcomes whatever the calendar shows.
     func noteBlockDay(_ id: String, start: Date? = nil) {
-        guard let start = start ?? event(id).flatMap({ CalendarDates.parse($0.start) }) else { return }
+        guard let start = start ?? (event(id) ?? knownEvents.first { $0.eventID == id }).flatMap({ CalendarDates.parse($0.start) }) else { return }
         state.blockDays[id] = RoutineDays.key(start, calendar)
     }
 

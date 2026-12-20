@@ -133,6 +133,8 @@ public final class TaskColumnView: NSView {
     }
 
     public var onPlan: ((String) -> Void)?
+    /// «Añadir a un bloque ▸» on a row (task id, block id): the same as dropping the task on that block.
+    public var onAddToBlock: ((String, String) -> Void)?
     public var onFocusTask: (String?) -> Void = { _ in }
     public var onReturnFromResult: () -> Bool = { false }
     public var position: CGFloat {
@@ -287,6 +289,8 @@ public final class TaskColumnView: NSView {
         row.onShowDetail = { [weak self] in guard let self else { return }; detailID == id ? closeDetail() : showDetail(id) }
         row.onFocus = { [weak self] in self?.onFocusTask(id) }
         if onPlan != nil { row.onPlan = { [weak self] in self?.onPlan?(id) } }
+        row.blockOptions = { [weak self] in self?.context.blocks ?? [] }
+        row.onAddToBlock = { [weak self] block in self?.onAddToBlock?(id, block) }
         row.onDismissDetail = { [weak self] in
             guard let self else { return false }
             if detail != nil { closeDetail(); return true }
@@ -696,8 +700,12 @@ public struct TaskColumnContext: Equatable {
     public var activeID: String?
     /// The pending tasks of the block in progress, in its order: «En curso» on top of the bandeja.
     public var running: [String] = []
+    /// The block in progress as «En curso» names it: «bloque de 14:00 a 15:00».
+    public var runningLabel: String?
     /// Tasks waiting in a block that has not ended: they leave the bandeja until then.
     public var planned: Set<String> = []
+    /// Own blocks not ended yet (today and tomorrow), in time order: «Añadir a un bloque ▸» on a row.
+    public var blocks: [TaskBlockOption] = []
     /// Last part of a task's meta line, replacing the computed one («vence hoy · sin hueco»).
     public var notes: [String: String]
     public var alert: TaskAlert?
@@ -809,4 +817,11 @@ final class TaskScrollEdge: NSView {
         line.withAlphaComponent(line.alphaComponent * strength).setFill()
         NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
     }
+}
+
+/// A block a task can join from its row's menu: «Hoy 16:00 · Escribir memoria».
+public struct TaskBlockOption: Equatable {
+    public var id: String
+    public var label: String
+    public init(id: String, label: String) { self.id = id; self.label = label }
 }

@@ -319,6 +319,10 @@ final class NotchCheck: NSButton {
     var tint: NSColor = .white
     var done = false
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
+    override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
+    override var needsPanelToBecomeKey: Bool { false }
+    override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
     override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     override func draw(_ dirtyRect: NSRect) {
@@ -331,6 +335,9 @@ final class NotchCheck: NSButton {
             let ring = NSBezierPath(ovalIn: circle.insetBy(dx: 1, dy: 1)); ring.lineWidth = 2
             tint.setStroke(); ring.stroke()
             if isHighlighted { tint.withAlphaComponent(0.3).setFill(); ring.fill() }
+        }
+        if NotchKeyboard.showsFocus(self) {
+            Theme.white.setStroke(); let focus = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75)); focus.lineWidth = 1.5; focus.stroke()
         }
     }
 }

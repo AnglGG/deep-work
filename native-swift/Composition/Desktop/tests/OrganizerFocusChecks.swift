@@ -79,12 +79,12 @@ import TasksDomain
     _ = try fixture.start()
     func set(_ hour: Int, _ minute: Int) { fixture.clock.now = fixture.at(hour, minute).timeIntervalSince1970 * 1000 }
     let practice = fixture.taskID("t1"), budget = fixture.taskID("t2"), call = fixture.taskID("t3"), demo = fixture.taskID("t4")
-    // A morning block where «Preparar demo» was closed «No hecho».
+    // A morning block where «Preparar demo» was closed «No hecho» (an outcome saved before the one-check card).
     organizer.createBlock(title: "Mañana", start: fixture.at(10), end: fixture.at(11), taskID: demo)
     let morning = fixture.service.events.first { $0.title == "Mañana" }!.eventID
     organizer.render()
-    organizer.state.blockTasks[morning] = [BlockTask(taskID: demo, minutes: 60)]
-    planner.onBlockTaskOutcome(morning, demo, .missed)
+    organizer.state.blockTasks[morning] = [BlockTask(taskID: demo, minutes: 60, outcome: "missed")]
+    organizer.noteBlockDay(morning); organizer.saveState()
     organizer.createBlock(title: "Trabajo con IA", start: fixture.at(13), end: fixture.at(17), taskID: practice)
     let block = fixture.service.events.first { $0.title == "Trabajo con IA" }!.eventID
     organizer.render()

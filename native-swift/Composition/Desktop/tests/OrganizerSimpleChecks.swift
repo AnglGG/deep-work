@@ -16,6 +16,67 @@ import TasksDomain
     try plannedChecks(root.appendingPathComponent("planned"), check)
     try runningChecks(root.appendingPathComponent("running"), check)
     try offlineChecks(root.appendingPathComponent("offline"), check)
+    try continuityChecks(root.appendingPathComponent("continuity"), check)
+}
+
+/// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and
+/// «Deshacer» keep the task and its block in step; the block card's one check; «Añadir a un bloque ▸» from a row.
+@MainActor private func continuityChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let fixture = try OrganizerFixture(root)
+    try check("Continuity: the fixture starts", try fixture.start())
+    let organizer = fixture.organizer, planner = organizer.screen.planner, shell = fixture.app.shell!
+    func setClock(_ date: Date) { fixture.clock.now = date.timeIntervalSince1970 * 1000 }
+    let practice = fixture.taskID("t1"), call = fixture.taskID("t3"), budget = fixture.taskID("t2")
+    let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in },
+                                     watchesScreenCapture: false) { _ in }
+    let notch = OrganizerNotch(notch: surface, organizer: organizer, now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
+    defer { notch.stop(); organizer.endWarning?.cancel(); organizer.stop() }
+    setClock(fixture.at(14))
+    planner.onDropTask(practice, fixture.at(14, 15))
+    guard let block = organizer.runningBlock else { try check("Continuity: a block runs", false); return }
+    planner.onDropTaskInBlock(call, block.eventID)
+    organizer.render()
+
+    // 1. Looking at tomorrow keeps the block in progress, its «En curso» and the notch's checklist.
+    organizer.anchor = organizer.calendar.date(byAdding: .day, value: 1, to: fixture.at(14))!; organizer.render()
+    try check("Continuity: with tomorrow on screen the running block is still known",
+        organizer.runningBlock?.eventID == block.eventID && organizer.screen.column.context.running == [practice, call])
+    try check("Continuity: …and the notch keeps its checklist (\(surface.view.feed.blockTasks.map(\.title)))",
+        surface.view.feed.blockTasks.map(\.id) == [practice, call])
+    organizer.anchor = fixture.at(14); organizer.render()
+
+    // 2. Completing from the bandeja marks it done in its block; «Deshacer» brings both back.
+    organizer.complete(call)
+    try check("Continuity: completing marks the task done in its origin and in its block",
+        spin { fixture.source.items["t3"]?.completed == true } && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == "complete")
+    _ = spin { shell.view.undoButton.title == "Deshacer" && !shell.view.undoButton.isHidden }
+    shell.undoNotice()
+    try check("Continuity: «Deshacer» reopens it in its origin and the block no longer counts it done",
+        spin { fixture.source.items["t3"]?.completed == false } && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == nil
+            && organizer.state.tasksDone[call] == nil)
+
+    // 3. The block card's check: done, then pressed again, open.
+    organizer.setOutcome(block: block.eventID, task: call, .complete)
+    try check("Continuity: the card's check completes the task", spin { fixture.source.items["t3"]?.completed == true })
+    organizer.setOutcome(block: block.eventID, task: call, .missed)
+    try check("Continuity: pressed again it reopens it and the block forgets the outcome",
+        spin { fixture.source.items["t3"]?.completed == false } && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == nil)
+
+    // 4. «Añadir a un bloque ▸»: a block of tomorrow, not on screen, offered by its day and hour; choosing it joins it.
+    // Calendar days, not 86 400 s: the fixture's Saturday is the eve of the October clock change.
+    func tomorrow(_ hour: Int) -> Date { organizer.calendar.date(byAdding: .day, value: 1, to: fixture.at(hour))! }
+    organizer.createBlock(title: "Revisión", start: tomorrow(10), end: tomorrow(11), taskID: nil)
+    organizer.anchor = tomorrow(10); organizer.render()
+    organizer.anchor = fixture.at(14); organizer.render()
+    guard let later = fixture.service.events.first(where: { $0.title == "Revisión" })?.eventID else { try check("Continuity: tomorrow's block exists", false); return }
+    let options = organizer.screen.column.context.blocks
+    try check("Continuity: a row offers the blocks not ended yet by day and hour (\(options.map(\.label)))",
+        options.contains { $0.id == later && $0.label == "Mañana 10:00 · Revisión" } && !options.contains { $0.id == block.eventID && $0.label.hasPrefix("Mañana") })
+    organizer.screen.column.onAddToBlock?(budget, later)
+    organizer.render()
+    try check("Continuity: choosing it puts the task in that block and out of the bandeja",
+        organizer.state.blockTasks[later]?.contains { $0.taskID == budget } == true && organizer.screen.column.context.planned.contains(budget)
+            && !listed(organizer).contains(budget))
 }
 
 @MainActor private func listed(_ organizer: DesktopOrganizer) -> [String] {
@@ -72,7 +133,7 @@ import TasksDomain
     setClock(fixture.at(14, 10)); organizer.render()
     let sections = organizer.screen.column.listing.sections
     try check("Simple: the running block's tasks lead the bandeja under «En curso», once each (\(sections.map { $0.title ?? "" }))",
-        sections.first?.title == "En curso" && sections.first?.items.map(\.id) == [practice, call]
+        sections.first?.title == "En curso · bloque de 14:00 a 15:00" && sections.first?.items.map(\.id) == [practice, call]
             && listed(organizer).filter { $0 == practice || $0 == call }.count == 2)
     try fixture.render(NSSize(width: 1280, height: 820), to: root.appendingPathComponent("en-curso.png"))
 

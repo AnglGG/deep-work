@@ -35,8 +35,9 @@ public struct ShellNotchFeed: Equatable {
     public var canCreate = false
     /// Bloque: the task being worked on, when it is not already the session's title.
     public var blockTask: String?
-    /// Bloque: the checklist of the block in progress (its circle completes a task), at most `blockTaskLimit` rows;
-    /// `moreBlockTasks` counts the rest.
+    /// Bloque: the checklist of the block in progress (its circle completes a task). Best passed whole: the view shows the
+    /// active task first, then the pending ones, then the done ones, at most `blockTaskLimit` rows, and «y N más» counts
+    /// the rest. `moreBlockTasks` counts tasks left out of `blockTasks` (added to that count).
     public var blockTasks: [ShellNotchTask] = []
     public var moreBlockTasks = 0
     public static let blockTaskLimit = 4

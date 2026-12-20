@@ -60,16 +60,21 @@ public final class RemindersSource: TaskSource {
         return calendar
     }
 
+    /// A whole read replaces the cache only when EventKit answered: no list (no account yet) or no answer is an error,
+    /// so the tasks already shown stay as they were.
     public func pull(cursor: String?) async throws -> TaskPull {
-        guard let calendar = try list(create: true, quiet: true) else { return TaskPull(items: [], cursor: "full", replacesAll: true) }
+        guard let calendar = try list(create: true, quiet: true) else {
+            throw TaskSourceError.rejected(status: 0, message: "no hay ninguna cuenta de Recordatorios para la lista «\(listName)»")
+        }
         let store = try readyStore()
         let since = now().addingTimeInterval(-Self.doneWindow)
-        let items: [TaskItem] = await withCheckedContinuation { continuation in
+        let items: [TaskItem]? = await withCheckedContinuation { continuation in
             store.fetchReminders(matching: store.predicateForReminders(in: [calendar])) { reminders in
-                let items = (reminders ?? []).filter { !$0.isCompleted || ($0.completionDate ?? .distantPast) >= since }.map(Self.item)
+                let items = reminders.map { $0.filter { !$0.isCompleted || ($0.completionDate ?? .distantPast) >= since }.map(Self.item) }
                 continuation.resume(returning: items)
             }
         }
+        guard let items else { throw TaskSourceError.network("Recordatorios no respondió") }
         return TaskPull(items: items, cursor: "full", replacesAll: true)
     }
 

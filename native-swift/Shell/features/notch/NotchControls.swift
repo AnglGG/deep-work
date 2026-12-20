@@ -56,13 +56,13 @@ extension ShellNotchView {
         let undoes = state.noticeFold == Self.undoFold
         if let snooze = buttons["snooze"] {
             snooze.frame = NSRect(x: bounds.width - ShellNotchState.nudgeWing + 8, y: (state.notchHeight - 22) / 2, width: ShellNotchState.nudgeWing - 22, height: 22)
-            snooze.isHidden = !(state.shown && state.nudging) || undoes; updateSnoozeTitle(snooze)
+            snooze.isHidden = !(state.shown && state.noticeInWings) || undoes; updateSnoozeTitle(snooze)
         }
         if let undo = buttons["noticeUndo"] as? NotchButton {
             // Right-aligned in the right wing, 14 pt in as the notice is on the left, centred on the notch's height.
             let width = undo.pillWidth, height: CGFloat = 24
             undo.frame = NSRect(x: bounds.width - 14 - width, y: (state.notchHeight - height) / 2, width: width, height: height)
-            undo.isHidden = !(state.shown && state.nudging && undoes)
+            undo.isHidden = !(state.shown && state.noticeInWings && undoes)
             undo.toolTip = "Deshacer: " + (state.notice ?? "")
         }
     }

@@ -130,8 +130,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// The editor's button line, under the fields (and under the error when there is one).
     var editorButtonsY: CGFloat { editor?.error == nil ? 66 : 86 }
     var badge: (text: String, font: NSFont, color: NSColor, kern: CGFloat)? {
-        if active { return ("EN CURSO", style.font(10, .semibold), style.active, 0.4) }
-        if let postponed = TaskText.postponed(item.postponedCount) { return (postponed, style.font(11), style.postponed, 0) }
+        // «aplazada N veces» goes in the meta line (TaskText.details), never beside the title it would cut.
+        if active { return ("AHORA", style.font(10, .semibold), style.active, 0.4) }
         return nil
     }
     func tagWidth(_ tag: (text: String, font: NSFont, color: NSColor, kern: CGFloat)) -> CGFloat {
@@ -350,7 +350,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         guard !compact, !placeholder else { return }
         item.completed ? onEdit(item.id, [.uncomplete]) : onComplete(item.id)
     }
-    func start() { onStart(item.id, item.estimateMinutes) }
+    func start() { onStart(item.id, nil) }
 
     /// ▶ and «⋯» take room from the title line, so the meta can wrap: the row then takes its new height too
     /// (focus alone, without hover, used to leave the subtasks over the meta and the last one cut).
@@ -360,6 +360,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
 
     var onPlan: (() -> Void)? { didSet { setAccessibilityCustomActions(customActions()) } }
+    /// Blocks not ended yet the task can join (the composition's, through the column): the keyboard and VoiceOver
+    /// equivalent of dropping the row on a block. Empty hides «Añadir a un bloque».
+    var blockOptions: () -> [TaskBlockOption] = { [] }
+    var onAddToBlock: (String) -> Void = { _ in }
     var onFocus: () -> Void = {}
     var actions: [TaskAction] {
         guard !compact, !placeholder else { return [] }
@@ -379,14 +383,28 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
     }
 
-    /// The menu under «⋯».
+    /// The menu under «⋯» (also «k» on a focused row).
     func showActions() {
-        let menu = TaskActions.menu(actions) { [weak self] in self?.perform($0) }
-        menu.popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self)
+        rowMenu().popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self)
     }
     public override func menu(for event: NSEvent) -> NSMenu? {
         guard editor == nil, !actions.isEmpty else { return nil }
-        return TaskActions.menu(actions) { [weak self] in self?.perform($0) }
+        return rowMenu()
+    }
+    /// The actions, with «Añadir a un bloque ▸» (each block not ended yet) after the days.
+    func rowMenu() -> NSMenu {
+        let menu = TaskActions.menu(actions) { [weak self] in self?.perform($0) }
+        let blocks = item.completed || placeholder ? [] : blockOptions()
+        guard !blocks.isEmpty else { return menu }
+        let parent = NSMenuItem(title: "Añadir a un bloque", action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: "Añadir a un bloque"); submenu.autoenablesItems = false
+        for block in blocks {
+            submenu.addItem(TaskMenuAction(title: block.label, keyEquivalent: "") { [weak self] in self?.onAddToBlock(block.id) })
+        }
+        parent.submenu = submenu
+        let index = menu.items.firstIndex(where: \.isSeparatorItem) ?? menu.items.count
+        menu.insertItem(parent, at: index)
+        return menu
     }
     public override func becomeFirstResponder() -> Bool { onFocus(); needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
     public override func resignFirstResponder() -> Bool { needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
@@ -404,6 +422,11 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
         for action in self.actions {
             actions.append(NSAccessibilityCustomAction(name: action.title) { [weak self] in self?.perform(action); return true })
+        }
+        if !item.completed {
+            for block in blockOptions() {
+                actions.append(NSAccessibilityCustomAction(name: "Añadir al bloque " + block.label) { [weak self] in self?.onAddToBlock(block.id); return true })
+            }
         }
         if state == .conflict { actions.append(NSAccessibilityCustomAction(name: "Quedarme con esta") { [weak self] in
             guard let self else { return false }; onKeepMine(item.id); return true }) }
@@ -480,6 +503,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         case 126: onMove(-1)
         default:
             let plain = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+            if plain, editor == nil, !actions.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "k" { showActions(); return }
             if plain, let action = TaskActions.action(forKey: event.charactersIgnoringModifiers ?? "", keyCode: event.keyCode),
                actions.contains(action) { perform(action) } else { super.keyDown(with: event) }
         }

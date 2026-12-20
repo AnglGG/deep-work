@@ -16,6 +16,10 @@ final class NotchButton: NSButton {
     /// no fill) set apart from the answers, which read first; a faint error wash only while pressed.
     var destructive = false
     override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
+    override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
+    override var needsPanelToBecomeKey: Bool { false }
+    override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
     /// «↶ Deshacer»: the one undo control of the notch (Tareas' deleted task, the wings' «Bloque descartado»), a muted
     /// pill a step stronger, like «Pausar».
     static func undo(label: String, tip: String) -> NotchButton {
@@ -43,7 +47,7 @@ final class NotchButton: NSButton {
         (caption as NSString).draw(in: NSRect(x: 0, y: 35, width: bounds.width, height: 14), withAttributes: [
             .font: NSFont.systemFont(ofSize: 10, weight: accent == nil ? .regular : .semibold),
             .foregroundColor: NSColor.white.withAlphaComponent(accent == nil ? 0.7 : 1), .paragraphStyle: style])
-        if window?.firstResponder === self { NSColor.white.setStroke(); NSBezierPath(ovalIn: circle.insetBy(dx: -2, dy: -2)).stroke() }
+        if NotchKeyboard.showsFocus(self) { NSColor.white.setStroke(); NSBezierPath(ovalIn: circle.insetBy(dx: -2, dy: -2)).stroke() }
     }
     private func drawPill() {
         if destructive { drawQuiet(); return }
@@ -62,7 +66,7 @@ final class NotchButton: NSButton {
             .draw(in: icon, from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
         (caption as NSString).draw(at: NSPoint(x: icon.maxX + 6, y: (bounds.height - (font.ascender - font.descender)) / 2), withAttributes: [
             .font: font, .foregroundColor: ink.withAlphaComponent(ink.alphaComponent * alpha)])
-        if window?.firstResponder === self {
+        if NotchKeyboard.showsFocus(self) {
             ink.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: bounds.height / 2 - 1, yRadius: bounds.height / 2 - 1)
             ring.lineWidth = 1.5; ring.stroke()
         }
@@ -78,7 +82,7 @@ final class NotchButton: NSButton {
             .draw(in: icon, from: .zero, operation: .sourceOver, fraction: alpha, respectFlipped: true, hints: nil)
         (caption as NSString).draw(at: NSPoint(x: icon.maxX + 5, y: (bounds.height - 15) / 2), withAttributes: [
             .font: Self.quietFont, .foregroundColor: Theme.error.withAlphaComponent(alpha)])
-        if window?.firstResponder === self {
+        if NotchKeyboard.showsFocus(self) {
             Theme.error.setStroke(); let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: bounds.height / 2 - 1, yRadius: bounds.height / 2 - 1)
             ring.lineWidth = 1.5; ring.stroke()
         }

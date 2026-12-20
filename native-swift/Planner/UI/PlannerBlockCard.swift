@@ -16,21 +16,20 @@ final class PlannerBlockCard: NSView {
     /// «Tareas hechas» shows on own blocks (to add) or wherever some were noted; at most eight rows, then «y N más».
     var showsDoneTasks: Bool { detail.editable || !detail.doneTasks.isEmpty }
     var doneTaskRows: Int { min(detail.doneTasks.count, 8) + (detail.doneTasks.count > 8 ? 1 : 0) }
-    /// «Tareas del bloque»: a task's outcome when closing the block (task id, outcome).
+    /// «Tareas del bloque»: the block's checklist. One check per task: done completes it in its origin, pressed again it
+    /// reopens it (task id, `.complete` or `.missed` for «pendiente»).
     var onOutcome: (String, PlannerBlockTask.Outcome) -> Void = { _, _ in }
-    /// Per task of the block, its three outcome radios (only once the block has begun).
-    lazy var outcomes: [[BlockButton]] = detail.closable ? detail.blockTasks.map { task in
-        PlannerBlockTask.Outcome.allCases.map { outcome in
-            let title = outcome == .complete ? task.completionTitle : outcome.title
-            let effect = outcome == .complete ? "También se completa en su origen" : "Solo en este bloque. La tarea queda pendiente"
-            let button = BlockButton(title, style: .radio(task.outcome == outcome), label: "«\(task.title)» · \(title). \(effect)") { [weak self] in
-                self?.onOutcome(task.id, outcome)
-            }
-            button.toolTip = effect
-            return button
+    lazy var outcomes: [[BlockButton]] = detail.blockTasks.map { task in
+        let done = task.outcome == .complete
+        let title = done ? "Hecha" : task.completionTitle
+        let effect = done ? "Pulsa para reabrirla en su origen" : "También se completa en su origen"
+        let button = BlockButton(title, style: .radio(done), label: "«\(task.title)» · \(title). \(effect)") { [weak self] in
+            self?.onOutcome(task.id, done ? .missed : .complete)
         }
-    } : []
-    var blockTaskHeight: CGFloat { 20 + (detail.closable ? 24 : 0) + 6 }
+        button.toolTip = effect
+        return [button]
+    }
+    var blockTaskHeight: CGFloat { 20 + 24 + 6 }
     /// «Permitir aquí» on a distraction of «Lo hecho»: the app's name.
     var onAllow: (String) -> Void = { _ in }
     /// The «Lo hecho» rows shown (at most five) and the «Permitir aquí» link of each distraction among them.

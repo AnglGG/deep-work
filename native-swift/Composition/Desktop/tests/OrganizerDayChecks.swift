@@ -50,7 +50,7 @@ import RoutinesDomain
     try check("One undo removes the task created with its duration", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
     capture.text = "Meditar cada día 7:30"
     capture.confirm()
-    try check("⌘K «Crear rutina» is unhooked: no routine is created", !organizer.routines.routines.contains { $0.title == "Meditar" })
+    try check("⌘K «Crear rutina» is unhooked: nothing is written for it", !source.items.values.contains { $0.title.hasPrefix("Meditar") })
     let previousTab = screen.column.tab, previousMode = organizer.mode, previousDate = organizer.anchor
     capture.onOpenResult(CaptureRow(id: t4, title: "Preparar demo", detail: ""))
     try check("A search result takes the planner to the task's day", RoutineDays.key(organizer.anchor, calendar) == tomorrowKey && organizer.mode == .day

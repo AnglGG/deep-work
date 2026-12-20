@@ -92,7 +92,9 @@ struct TaskListing {
         let away = Set(current.map(\.id)).union(context.planned)
         let open = (groups.overdue + groups.today.filter { !$0.completed } + groups.inbox).filter { !away.contains($0.id) }
         var sections: [TaskSection] = []
-        if !current.isEmpty { sections.append(TaskSection(title: runningTitle, items: current)) }
+        if !current.isEmpty {
+            sections.append(TaskSection(title: runningTitle + (context.runningLabel.map { " · " + $0 } ?? ""), items: current))
+        }
         sections += byPriority(open, first: first)
         let coming = (groups.tomorrow + groups.later + groups.waiting + groups.someday).filter { !away.contains($0.id) }
         if !coming.isEmpty {
@@ -130,7 +132,7 @@ struct TaskListing {
 
     /// The window and the notch put the same single running row at the top (the bandeja única already has «En curso»).
     mutating func pinActive(_ id: String?) {
-        guard let id, sections.first?.title != Self.runningTitle else { return }
+        guard let id, sections.first?.title?.hasPrefix(Self.runningTitle) != true else { return }
         for index in sections.indices {
             guard let at = sections[index].items.firstIndex(where: { $0.id == id && !$0.completed }) else { continue }
             let active = sections[index].items.remove(at: at)
@@ -235,6 +237,7 @@ struct TaskListing {
         }
         if let given = context.notes[item.id] { note = given }
         if let note { parts.append(note) }
+        if let postponed = TaskText.postponed(item.postponedCount) { parts.append(postponed) }
         return parts
     }
 }

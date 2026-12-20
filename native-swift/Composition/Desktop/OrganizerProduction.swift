@@ -90,7 +90,8 @@ import CaptureUI
         organizer.showWindow = showWindow
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in
-            guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
+            // The web, and Reminders' own links («Abrir en Recordatorios»).
+            guard ["https", "http", "x-apple-reminderkit"].contains(url.scheme?.lowercased() ?? "") else { return }
             NSWorkspace.shared.open(url)
         }
         organizer.projectImageChooser = { done in

@@ -90,14 +90,14 @@ import AppShell
         let focus = organizer.activeTask.flatMap { organizer.tasks.item(id: $0)?.title }
         feed.blockTask = focus == organizer.runtime.sessions.snapshot().active?.objective ? nil : focus
         let checklist = organizer.runningBlock.map { organizer.checklist($0) } ?? []
-        let limit = ShellNotchFeed.blockTaskLimit
-        feed.blockTasks = checklist.prefix(limit).compactMap { id in
+        // The whole checklist: the view shows the active task first, then the pending, then the done ones.
+        feed.blockTasks = checklist.compactMap { id in
             organizer.tasks.item(id: id).map { item in
                 let name = organizer.catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
                 return ShellNotchTask(id: id, title: item.title, detail: "", done: item.completed || completing.contains(id), tint: Self.tint(name))
             }
         }
-        feed.moreBlockTasks = max(0, checklist.count - limit)
+        feed.moreBlockTasks = 0
         feed.nextBlock = organizer.openSession == nil ? nil : organizer.nextBlockText()
         feed.activeTaskID = organizer.activeTask
         feed.switchTitle = organizer.runningBlock == nil ? nil

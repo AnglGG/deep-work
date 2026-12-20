@@ -68,7 +68,7 @@ extension ShellNotchView {
         let (symbol, label) = Self.tabSymbols[tab]!
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)!
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .medium))!
-        let button = NSButton(image: image, target: nil, action: nil)
+        let button = NotchTabButton(image: image, target: nil, action: nil)
         button.isBordered = false; button.imagePosition = .imageOnly; button.toolTip = label
         button.setAccessibilityLabel(label); button.setAccessibilityRole(.radioButton)
         let handler = NotchHandler { [weak self] in self?.state.tab = tab }

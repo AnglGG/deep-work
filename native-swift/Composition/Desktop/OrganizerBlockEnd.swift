@@ -18,7 +18,7 @@ extension DesktopOrganizer {
     /// Every event known now (the visible range and what Google gave for other ranges), once each.
     var knownEvents: [CalendarEvent] {
         var seen = Set<String>(), result: [CalendarEvent] = []
-        for event in reading.events + googleCache where seen.insert(event.eventID).inserted { result.append(event) }
+        for event in reading.events + todayEvents + googleCache where seen.insert(event.eventID).inserted { result.append(event) }
         return result
     }
 

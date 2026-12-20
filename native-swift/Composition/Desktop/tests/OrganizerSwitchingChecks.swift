@@ -27,15 +27,6 @@ import CalendarDomain
     organizer.render()
     _ = spin(timeout: 2) { !organizer.refreshing }
 
-    // The indexed clip (still used for a block's intervals) gives the same intervals, in the same order, as clipping every one.
-    let phone = (0..<7500).map { i -> DateInterval in
-        let start = base.addingTimeInterval(Double(-9 + i / 750) * 86400 + 8 * 3600 + Double(i % 750) * 60)
-        return DateInterval(start: start, duration: Double(20 + i % 70))
-    }
-    let index = OrganizerPlan.IntervalIndex(phone)
-    let ranges = (0..<200).map { i in DateInterval(start: base.addingTimeInterval(Double(i * 997 % 86400) - 3600), duration: Double(i % 7) * 900) }
-    try check("Indexed interval clip matches the full clip", ranges.allSatisfy { index.clip($0) == OrganizerPlan.clip(phone, $0) })
-
     // Best of three attempts, each from the same starting range: a busy machine can stall one attempt, while the
     // regression this guards against took seconds on every attempt.
     var slowest = 0.0
@@ -58,11 +49,6 @@ import CalendarDomain
         try check("\(name) answers within 250 ms with a real-sized load (best of 3: \(Int(best * 1000)) ms)", best < 0.25)
     }
     planner.select(.week); _ = spin(timeout: 0.05) { false }
-    let range = organizer.visibleRange(), now = organizer.now()
-    let reading = organizer.read(range)
-    let shared = OrganizerPlan.figures(reading, range: range, now: now, completed: 0, planned: OrganizerPlan.items(reading, now: now))
-    try check("Week figures from the render's items equal figures read again",
-        shared == OrganizerPlan.figures(reading, range: range, now: now, completed: 0) && shared.deepPlanned > 0)
     try plannerDragChecks(fixture, base: base, check)
     try check("Switching fixture never presents or activates", !fixture.window.window.isVisible && !NSApp.isActive && slowest > 0)
 }

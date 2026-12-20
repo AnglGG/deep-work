@@ -5,10 +5,10 @@ import CalendarDomain
 /// dropping it on the block, `focusDrop(_:inBlock:)`): it joins the block, a paused session resumes and no second
 /// session starts. With no session, or one not started from a block, ▶ keeps starting a session (`startTask`).
 extension DesktopOrganizer {
-    /// The block the open session was started from, while the calendar still has it.
+    /// The block the open session was started from, while the calendar still has it — whatever day is on screen.
     var runningBlock: CalendarEvent? {
         guard let session = openSession, let id = sessionBlock(session) else { return nil }
-        return event(id)
+        return event(id) ?? todayEvents.first { $0.eventID == id } ?? googleCache.first { $0.eventID == id }
     }
 
     /// True when ▶ switched the running block's task instead of starting a session.

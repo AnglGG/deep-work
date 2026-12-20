@@ -186,7 +186,7 @@ extension DesktopOrganizer {
         let items = calendar.isDate(targetDay, inSameDayAs: now())
             ? todayItems(now())
             : OrganizerPlan.items(read(visibleRange(mode: .day, anchor: targetDay)), now: now())
-        let gaps = OrganizerCapacity.gaps(items: items, day: targetDay, now: now(), calendar: calendar)
+        let gaps = OrganizerFreeSlots.gaps(items: items, day: targetDay, now: now(), calendar: calendar)
         if let gap = gaps.first(where: { $0.duration >= duration }) {
             let snapped = Date(timeIntervalSince1970: ceil(gap.start.timeIntervalSince1970 / 900) * 900)
             if snapped.addingTimeInterval(duration) <= gap.end {
