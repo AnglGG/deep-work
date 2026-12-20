@@ -84,9 +84,10 @@ import TasksDomain
     planner.onDropTaskInBlock(call, block)
     try check("Dropping a task on a block adds it to the block's checklist at once, after the block's own task (no dialog, no minutes)",
         planner.durationPrompt == nil && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 0), BlockTask(taskID: call, minutes: 0)])
-    try check("The block shows its other tasks inside it, by title (the task it was made for is its link, matched by id)",
-        planner.state.items.first { $0.id == block }?.subtitle == "Llamar al gestor"
-            && planner.state.items.first { $0.id == block }?.parts.map(\.id) == [call])
+    // «Trabajo con IA» does not name the task it was made for, so that task is a row like the others (matched by id).
+    try check("The block shows its tasks inside it, by title, each once",
+        planner.state.items.first { $0.id == block }?.subtitle == "Práctica 4 de Redes · Llamar al gestor"
+            && planner.state.items.first { $0.id == block }?.parts.map(\.id) == [practice, call])
     shell.undoNotice()
     try check("Undo takes the task out of the block", organizer.state.blockTasks[block] == nil)
     planner.onDropTaskInBlock(call, block)

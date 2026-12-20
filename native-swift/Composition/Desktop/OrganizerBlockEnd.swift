@@ -188,7 +188,9 @@ extension DesktopOrganizer {
     }
 
     private func showEndNotice(_ text: String) {
-        guard let shell, shell.notchNotice == nil || shell.notchNotice?.text == Self.warningText else { return }
+        // Over nothing, over the five-minute notice, or over the answer to a «+15 min» (it was only saying the new end).
+        guard let shell, shell.notchNotice == nil || shell.notchNotice?.text == Self.warningText
+            || shell.notchNotice?.text.hasPrefix("Hasta las ") == true || shell.notchNotice?.text.hasPrefix("+") == true else { return }
         endNoticeHide?.cancel(); endNoticeHide = nil
         shell.showNotchNotice(ShellNotchNotice(text: text, fold: "+\(Self.extendMinutes) min", overSession: true,
             onOpen: { [weak self] in self?.showWindow() },

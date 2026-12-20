@@ -131,29 +131,31 @@ import TasksDomain
 
     // 10. A block renamed away from its task shows that task as a row; the card has one list with it.
     try fixture.runtime.commands.finish(); organizer.sessionChanged()
-    organizer.createBlock(title: "Revisar presupuesto", start: fixture.at(17), end: fixture.at(18), taskID: budget)
+    let ideas = fixture.taskID("t5")
+    organizer.createBlock(title: "Ideas para el blog", start: fixture.at(17), end: fixture.at(18), taskID: ideas)
     organizer.render()
-    guard var renamed = fixture.service.events.first(where: { OrganizerPlan.taskID(url: $0.url) == budget && $0.title == "Revisar presupuesto" }) else {
-        try check("Continuity: the budget block exists", false); return
+    guard var renamed = fixture.service.events.first(where: { OrganizerPlan.taskID(url: $0.url) == ideas && $0.title == "Ideas para el blog" }) else {
+        try check("Continuity: the ideas block exists", false); return
     }
     try check("Continuity: a block titled as its task has no row repeating it",
         organizer.screen.planner.state.items.first { $0.id == renamed.eventID }?.parts.isEmpty == true)
     renamed.title = "Finanzas"; fixture.service.events.removeAll { $0.eventID == renamed.eventID }; fixture.service.events.append(renamed)
     organizer.render()
     try check("Continuity: renamed, the block shows its task as a row, and the card lists it once in its one list",
-        organizer.screen.planner.state.items.first { $0.id == renamed.eventID }?.parts.map(\.id) == [budget]
-            && organizer.blockDetail(renamed.eventID).map { $0.blockTasks.map(\.id) == [budget] && $0.task == nil } == true)
+        organizer.screen.planner.state.items.first { $0.id == renamed.eventID }?.parts.map(\.id) == [ideas]
+            && organizer.blockDetail(renamed.eventID).map { $0.blockTasks.map(\.id) == [ideas] && $0.task == nil } == true)
 
     // 10b. «Sacar del bloque»: the task the renamed block was made for goes back to the bandeja and loses the link;
     // «Deshacer» puts it back.
-    organizer.removeFromBlock(renamed.eventID, budget)
+    organizer.removeFromBlock(renamed.eventID, ideas)
     organizer.render()
-    try check("Continuity: «Sacar del bloque» sends the task back to the bandeja and unlinks the block",
-        listed(organizer).contains(budget) && OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "") == nil)
+    let afterURL = fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "nil"
+    try check("Continuity: «Sacar del bloque» sends the task back to the bandeja and unlinks the block (url \(afterURL), listed \(listed(organizer).contains(ideas)), planned \(organizer.screen.column.context.planned.contains(ideas)), list \(organizer.state.blockTasks[renamed.eventID]?.map(\.taskID) ?? []))",
+        listed(organizer).contains(ideas) && OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "") == nil)
     shell.undoNotice(); organizer.render()
     try check("Continuity: «Deshacer» links it again and it leaves the bandeja",
-        spin { OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "") == budget }
-            && !listed(organizer).contains(budget))
+        spin { OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "") == ideas }
+            && !listed(organizer).contains(ideas))
 
     // 11. «Las tareas nuevas van a»: a choice among the destinations, kept.
     organizer.services.destinations = [OrganizerDestination(origin: .todoist, label: "Todoist"), DesktopOrganizer.remindersDestination]
@@ -239,8 +241,8 @@ import TasksDomain
         warned && shell.notchNotice?.fold == "+15 min")
     fixture.service.writeDelay = 0.01   // Google's writes answer later, as `updateInBackground` expects.
     shell.notchNotice?.onFold()
-    try check("Simple: «+15 min» on the notice adds a quarter of an hour to the session and hides the notice",
-        organizer.openSession?.targetMs == target + 15 * 60_000 && shell.notchNotice == nil)
+    try check("Simple: «+15 min» on the notice adds a quarter of an hour to the session and the notch says the new end",
+        organizer.openSession?.targetMs == target + 15 * 60_000 && shell.notchNotice?.text.hasPrefix("Hasta las ") == true)
     try check("Simple: …and the block ends 15 minutes later in Google",
         spin { fixture.service.events.first { $0.eventID == block.eventID }.flatMap { CalendarDates.parse($0.end) } == fixture.at(15, 15) })
     try check("Simple: …and the session's planned event also moves to 15:15",
@@ -283,8 +285,8 @@ import TasksDomain
         organizer.sessionChanged()
         try check("Simple: reaching overtime shows «Tiempo cumplido»", shell.notchNotice?.text == DesktopOrganizer.doneText)
         organizer.extendRunningBlock()
-        try check("Simple: «+15 min» from overtime clears the notice and allows it to show again later",
-            shell.notchNotice == nil && organizer.endNoticeShown == nil)
+        try check("Simple: «+15 min» from overtime replaces «Tiempo cumplido» by the new end and allows it to show again later",
+            shell.notchNotice?.text.hasPrefix("Hasta las ") == true && organizer.endNoticeShown == nil)
         let rem2 = organizer.secondsLeft(organizer.openSession!)
         setClock(Date(timeIntervalSince1970: fixture.clock.now / 1000).addingTimeInterval(rem2 + 5))
         try? organizer.runtime.sessions.tick()
