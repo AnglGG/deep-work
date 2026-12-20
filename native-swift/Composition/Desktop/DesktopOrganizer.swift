@@ -21,6 +21,8 @@ struct OrganizerState: Codable, Equatable {
     /// The column's project filter (empty: every project) and «Agrupar por proyecto», remembered between launches.
     var projectFilter: [String] = []
     var groupByProject = false
+    /// Ajustes › «Las tareas nuevas van a» (a destination id: «todoist», «reminders», «notion/…»); nil: the default.
+    var captureDestination: String?
     /// Tasks worked on in parallel inside a block: Google event id → each task's attention and outcome.
     var blockTasks: [String: [BlockTask]] = [:]
     /// Session id → the task Ángel was on from each moment (nil: none), for real time per task.
@@ -36,6 +38,7 @@ struct OrganizerState: Codable, Equatable {
         sessionTasks = try values.decodeIfPresent([String: String].self, forKey: .sessionTasks) ?? [:]
         projectFilter = try values.decodeIfPresent([String].self, forKey: .projectFilter) ?? []
         groupByProject = try values.decodeIfPresent(Bool.self, forKey: .groupByProject) ?? false
+        captureDestination = try? values.decodeIfPresent(String.self, forKey: .captureDestination)
         blockTasks = try values.decodeIfPresent([String: [BlockTask]].self, forKey: .blockTasks) ?? [:]
         focusSwitches = (try? values.decodeIfPresent([String: [FocusSwitch]].self, forKey: .focusSwitches)) ?? [:]
         tasksDone = (try? values.decodeIfPresent([String: Date].self, forKey: .tasksDone)) ?? [:]
@@ -104,6 +107,8 @@ struct OrganizerState: Codable, Equatable {
     var watchedSession: String?
     /// The five-minute notice waiting for its moment, its auto-hide timer, and the session whose «Tiempo cumplido» was already shown.
     var endWarning: DispatchWorkItem?
+    /// Blocks «+15 min» moved: the end they had and the one asked for, until Google shows another end.
+    var extendedEnds: [String: (from: String, to: String)] = [:]
     var endNoticeHide: DispatchWorkItem?
     var endNoticeShown: String?
     private var syncingRunningBlock = false
@@ -163,6 +168,7 @@ struct OrganizerState: Codable, Equatable {
             return (try? Data(contentsOf: stateURL)).flatMap { try? JSONDecoder().decode(OrganizerState.self, from: $0) } ?? OrganizerState()
         }.value
         stateLoaded = true
+        applyDestinationChoice()
         sessionChanged()
         Theme.watchContrast()
         render()
@@ -193,9 +199,32 @@ struct OrganizerState: Codable, Equatable {
     func configure(_ value: OrganizerConfigured) {
         services.sources = value.sources; services.origins = value.origins
         services.createIn = value.createIn; services.notionWorkspaces = value.notionWorkspaces
+        services.destinations = value.destinations
+        applyDestinationChoice()
         catalog = value.catalog; projectsFile = value.projectsFile
         tasks.replace(TaskSyncEngine(store: tasks.store, sources: value.sources, now: now, calendar: services.calendar))
         renderStatus()
+    }
+
+    static let remindersDestination = OrganizerDestination(origin: .reminders, label: "Recordatorios")
+
+    /// Ajustes › «Las tareas nuevas van a»: the choice is kept (organizer state) and used while it is available.
+    func applyDestinationChoice() {
+        guard let chosen = state.captureDestination,
+              let match = services.destinations.first(where: { Self.destinationID($0.origin) == chosen }) else { return }
+        services.createIn = match
+    }
+    func chooseDestination(_ id: String) {
+        guard let match = services.destinations.first(where: { Self.destinationID($0.origin) == id }) else { return }
+        state.captureDestination = id; saveState(); services.createIn = match; render()
+    }
+    /// The Reminders question answered: it joins or leaves the destinations, and is the default only with nothing else.
+    func remindersAnswered(_ granted: Bool) {
+        services.destinations.removeAll { $0.origin == .reminders }
+        if granted { services.destinations.append(Self.remindersDestination) }
+        if services.createIn?.origin == .reminders, !granted { services.createIn = services.destinations.first }
+        if services.createIn == nil { services.createIn = services.destinations.first }
+        applyDestinationChoice(); render()
     }
 
     func stop() {
@@ -575,26 +604,53 @@ struct OrganizerState: Codable, Equatable {
     /// Confirms one unit through the engine and offers its undo with the shell's notice.
     /// `after` gets the stored unit (nil when it could not be stored) once the write ends; `undone` runs when its
     /// «Deshacer» is used, so local state tied to the write goes back with it.
-    func write(_ unit: TaskWriteUnit, notice: String, after: ((TaskWriteUnit?) -> Void)? = nil, undone: (() -> Void)? = nil) {
+    /// `undo`: the same one-shot «Deshacer» the window offers, for another surface (the notch) to offer too.
+    func write(_ unit: TaskWriteUnit, notice: String, after: ((TaskWriteUnit?) -> Void)? = nil, undone: (() -> Void)? = nil,
+               undo: ((@escaping () -> Void) -> Void)? = nil) {
         Task {
             let stored = await tasks.confirm(unit)
             after?(stored)
             guard let stored, Self.reached(stored) else { return }
-            offerUndo(notice) { [weak self] in
-                // Local state follows the origin: it goes back only once the undo itself got there.
-                Task { @MainActor in
-                    guard let self, let reverted = await self.tasks.undo(unitID: stored.id), Self.reached(reverted) else { return }
-                    undone?()
-                }
+            var used = false
+            let action: () -> Void = { [weak self] in
+                guard !used else { return }
+                used = true
+                self?.undoUnit(stored.id, restore: undone ?? {})
             }
+            offerUndo(notice, action: action)
+            undo?(action)
+        }
+    }
+
+    /// Runs a unit's undo and lets local state follow what the origin says: undone (also a write cancelled before it
+    /// was sent) restores it; still on its way, it waits a little; refused or changed meanwhile, local state keeps what
+    /// the origin has and the reason is said.
+    func undoUnit(_ unitID: String, restore: @escaping () -> Void) {
+        Task { @MainActor in
+            guard var unit = await tasks.undo(unitID: unitID) else { return }
+            var tries = 0
+            while unit.status == .undoing, tries < 20 {
+                try? await Task.sleep(nanoseconds: 250_000_000); tries += 1
+                unit = tasks.units.first { $0.id == unitID } ?? unit
+            }
+            switch unit.status {
+            case .undone: restore()
+            case .undoing: shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
+            default: shell?.notify("No se pudo deshacer: la tarea cambió en su origen.")
+            }
+            render()
         }
     }
     /// The write got to its origin or is on its way there.
     static func reached(_ unit: TaskWriteUnit) -> Bool { unit.writes.contains { $0.state == .applied || $0.state == .pending } }
 
+    /// One reversible operation for completing and reopening, whichever surface starts it (row, block card, picker,
+    /// notch): it changes the local marks (done, the block's outcome, the task in focus), writes the origin, and puts
+    /// those marks back exactly if the origin refuses or «Deshacer» gets there.
     /// `settled` runs once the write ends, whatever its outcome (the notch drops its «hecha» mark then).
     /// `block`: the block card's check, which also records the task done in that block (with no session running).
-    func complete(_ id: String, inBlock block: String? = nil, settled: (() -> Void)? = nil) {
+    /// `undo`: the operation's one «Deshacer», for the notch to offer as well.
+    func complete(_ id: String, inBlock block: String? = nil, settled: (() -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil) {
         guard let item = tasks.item(id: id) else { settled?(); return }
         let change: TaskChange = item.completed ? .uncomplete : .complete
         // What completing changes here (done mark, the block's outcome, the task in focus) comes back if the origin
@@ -603,7 +659,7 @@ struct OrganizerState: Codable, Equatable {
         let outcomes = state.blockTasks.compactMapValues { list in list.first { $0.taskID == id }?.outcome }
         let focusedSession = openSession.flatMap { focusTask($0.id) == id ? $0.id : nil }
         let restore: () -> Void = { [weak self] in
-            guard let self, change == .complete else { return }
+            guard let self else { return }
             state.tasksDone[id] = doneBefore
             for (block, outcome) in outcomes {
                 guard var list = state.blockTasks[block], let index = list.firstIndex(where: { $0.taskID == id }) else { continue }
@@ -614,7 +670,7 @@ struct OrganizerState: Codable, Equatable {
                 var list = list; list[index].outcome = nil; state.blockTasks[block] = list
             }
             // Back in focus only in the same session, and only if nothing else was chosen meanwhile.
-            if let focusedSession, openSession?.id == focusedSession, focusTask(focusedSession) == nil { switchFocus(to: id) }
+            if change == .complete, let focusedSession, openSession?.id == focusedSession, focusTask(focusedSession) == nil { switchFocus(to: id) }
             saveState(); render(); scheduleLog()
         }
         if change == .complete, let block, var list = state.blockTasks[block], let index = list.firstIndex(where: { $0.taskID == id }) {
@@ -629,7 +685,7 @@ struct OrganizerState: Codable, Equatable {
             after: { stored in
                 if stored.map(Self.reached) != true { restore() }
                 settled?()
-            }, undone: restore)
+            }, undone: restore, undo: undo)
     }
 
     func edit(_ id: String, _ changes: [TaskChange], settled: ((TaskWriteUnit?) -> Void)? = nil) {

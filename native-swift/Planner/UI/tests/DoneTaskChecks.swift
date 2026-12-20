@@ -108,7 +108,7 @@ func cardScrollChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check(name+" the card is capped at the calendar's visible height less 6 pt each side and scrolls its rows",
             card.naturalHeight>room.height && abs(card.frame.height-room.height)<0.5 && card.frame.minY>=room.minY-0.01
             && card.frame.maxY<=room.maxY+0.01 && card.scrolls && card.body.frame.height>clip.bounds.height
-            && card.scroll.frame.minY==PlannerBlockCard.headHeight && card.scroll.frame.maxY<=card.frame.height)
+            && card.scroll.frame.minY==card.headerHeight && card.scroll.frame.maxY<=card.frame.height)
         try checks.check(name+" the toolbar stays outside the scrolled rows",[card.edit,card.duplicate,card.delete,card.close].allSatisfy{$0.superview===card && $0.frame.maxY<=PlannerBlockCard.headHeight})
         try snapshot(view,root.appendingPathComponent("\(name)-block-card-12-tasks-top.png"))
         window.makeFirstResponder(card.addTasks)

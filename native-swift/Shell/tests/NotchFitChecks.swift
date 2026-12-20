@@ -155,8 +155,10 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try snapshot(view, root.appendingPathComponent("notch-fit-block-tasks.png"))
     circles[0].performClick(nil)
     try checks.expect("A circle of Bloque completes its task at once and asks the organizer", completed == ["a"] && circles[0].done && actions.isEmpty)
-    circles[0].performClick(nil); circles[2].performClick(nil)
-    try checks.expect("A second click, or one on a done task, writes nothing more", completed == ["a"])
+    circles[0].performClick(nil)
+    try checks.expect("A second click before the organizer answers writes nothing more", completed == ["a"] && circles[0].done)
+    circles[2].performClick(nil)
+    try checks.expect("A done task's circle reopens it (composition's complete), drawn open at once", completed == ["a", "c"] && !circles[2].done)
     var crowded = listed
     crowded.blockTasks = (1...ShellNotchFeed.blockTaskLimit).map { ShellNotchTask(id: "t\($0)", title: "Tarea \($0)", detail: "", done: false, tint: green) }
     crowded.moreBlockTasks = 1

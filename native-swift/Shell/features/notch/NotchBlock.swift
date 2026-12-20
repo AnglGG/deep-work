@@ -40,12 +40,18 @@ extension ShellNotchView {
     var blockListContentHeight: CGFloat { CGFloat(blockListRows) * Self.blockTaskRow }
     /// What follows the list: the undo toast (6 + 28) in place of «Después» (6 + 16) while it lasts.
     var blockFooterHeight: CGFloat { feed.undo != nil ? 6 + NotchUndoToast.height : feed.nextBlock != nil ? 6 + 16 : 0 }
-    /// The list's viewport: all its rows folded; unfolded, as many as fit under the panel's cap with the toggle and the
-    /// footer, the rest scrolled.
+    /// Room for the list under the panel's cap, with the toggle and the footer.
+    var blockListRoom: CGFloat { CGFloat(ShellNotchState.maxContentHeight) - blockTasksTop - Self.blockTaskRow - blockFooterHeight }
+    /// Unfolded with more rows than fit: the list scrolls.
+    var blockListScrolls: Bool { blockExpanded && blockListContentHeight > blockListRoom }
+    /// A scrolling list keeps an inner band at each end for its fade (`NotchBlockList.fade`), so the fade covers only the
+    /// row cut by the edge, never a whole one.
+    var blockListInset: CGFloat { blockListScrolls ? NotchBlockList.fade : 0 }
+    /// The list's viewport: all its rows when they fit; scrolling, whole rows between the two fade bands.
     var blockListHeight: CGFloat {
-        guard blockExpanded else { return blockListContentHeight }
-        let room = CGFloat(ShellNotchState.maxContentHeight) - blockTasksTop - Self.blockTaskRow - blockFooterHeight
-        return min(blockListContentHeight, max(Self.blockTaskRow, room))
+        guard blockListScrolls else { return blockListContentHeight }
+        let rows = max(1, ((blockListRoom - 2 * NotchBlockList.fade) / Self.blockTaskRow).rounded(.down))
+        return 2 * NotchBlockList.fade + rows * Self.blockTaskRow
     }
     var blockTaskRows: Int { blockListRows + (blockToggleShown ? 1 : 0) }
     /// Top of what follows the list and its toggle.
@@ -225,9 +231,11 @@ extension ShellNotchView {
         let shownTasks = shownBlockTasks, shows = open && !shownTasks.isEmpty
         while blockChecks.count < shownTasks.count {
             let check = NotchCheck()
+            // An open task's circle completes it, a done one's reopens it (composition's `complete` toggles).
             let handler = NotchHandler { [weak self, weak check] in
-                guard let self, let check, !check.done else { return }
-                check.done = true; check.needsDisplay = true
+                guard let self, let check, self.blockPending[check.taskID] == nil else { return }
+                check.done.toggle(); check.needsDisplay = true
+                self.blockPending[check.taskID] = check.done
                 self.events.complete(check.taskID)
             }
             handlers.append(handler); check.target = handler; check.action = #selector(NotchHandler.clicked)
@@ -239,16 +247,28 @@ extension ShellNotchView {
             .init(task: task, focus: !task.done && (feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask)))
         }
         list.rows.overflow = blockExpanded ? feed.moreBlockTasks : 0
-        list.update(contentHeight: blockListContentHeight)
+        list.update(contentHeight: blockListContentHeight, inset: blockListInset)
+        // Focus follows its task by id when the list reorders (a done task moves down), not the row it was on.
+        let focused = (window?.firstResponder as? NotchCheck).flatMap { check in blockChecks.contains { $0 === check } ? check : nil }
+        let focusedTask = focused?.taskID
         for (index, check) in blockChecks.enumerated() {
             guard shows, index < shownTasks.count else { check.isHidden = true; continue }
             let task = shownTasks[index]
-            check.taskID = task.id; check.done = task.done; check.tint = task.tint ?? .white; check.isHidden = false
-            let active = !task.done && task.id == feed.activeTaskID
-            check.setAccessibilityLabel((task.done ? "Hecha: " : "Completar «") + task.title + (task.done ? "" : "»") + (active ? ", en curso" : ""))
-            let frame = NSRect(x: 0, y: CGFloat(index) * Self.blockTaskRow + 1, width: 22, height: 22)
+            let done = blockPending[task.id] ?? task.done
+            check.taskID = task.id; check.done = done; check.tint = task.tint ?? .white; check.isHidden = false
+            let active = !done && task.id == feed.activeTaskID
+            check.setAccessibilityLabel((done ? "Reabrir «" : "Completar «") + task.title + "»" + (active ? ", en curso" : ""))
+            let frame = NSRect(x: 0, y: blockListInset + CGFloat(index) * Self.blockTaskRow + 1, width: 22, height: 22)
             if check.frame != frame { check.frame = frame }
             check.needsDisplay = true
+        }
+        if let focused, let focusedTask, let window {
+            let visible = blockChecks.filter { !$0.isHidden }
+            if let same = visible.first(where: { $0.taskID == focusedTask }) {
+                if same !== focused { window.makeFirstResponder(same) }
+            } else if focused.isHidden {
+                window.makeFirstResponder(visible.last ?? buttons["toggle"])
+            }
         }
         // The undo toast's «Deshacer», in place of «Después».
         let undo: NotchButton

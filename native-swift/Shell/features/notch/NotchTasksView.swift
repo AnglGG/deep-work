@@ -1,12 +1,16 @@
 import AppKit
 
 /// «Tareas»: today's tasks, open first, a folded «Hechas N» and a «Nueva tarea» field.
-/// Rows are drawn; only the circles are buttons (one per visible row, reused).
+/// Rows are drawn; only the circles are buttons (one per visible row, reused). Every row answers the same without a pointer
+/// as with it: its circle completes or reopens it (Space/Return, a click, VoiceOver's press); on a focused row ⌫ deletes it
+/// and S switches to it, and VoiceOver offers «Completar»/«Reabrir», the switch and «Borrar» as custom actions. The hovered
+/// or focused row shows its bin and switch.
 final class NotchTasksView: NSView, NSTextFieldDelegate {
     var complete: (String) -> Void = { _ in }
     var create: (String) -> Void = { _ in }
     var editingChanged: (Bool) -> Void = { _ in }
-    /// The bin on the hovered row: the task leaves the list at once and is deleted in its origin.
+    /// The bin on the hovered or focused row (or ⌫, or VoiceOver's «Borrar»): the task leaves the list at once and is deleted
+    /// in its origin.
     var delete: (String) -> Void = { _ in }
     var canDelete: () -> Bool = { false }
     /// The rows changed how much room they need (fold, a delete): the notch refits.
@@ -42,6 +46,8 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     private var canCreate = false
     /// Marked here and not yet confirmed by the organizer: drawn as done at once.
     private(set) var pending: Set<String> = []
+    /// Reopened here (a done task's circle) and not yet confirmed: drawn open at once.
+    private(set) var reopening: Set<String> = []
     var doneFolded = true { didSet { if oldValue != doneFolded { needsLayout = true; needsDisplay = true; reshaped() } } }
     private var checks: [NotchCheck] = []
     private var checkHandlers: [NotchHandler] = []
@@ -77,15 +83,14 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         field.focused = { [weak self] in self?.editingChanged(true) }
         addSubview(field)
         let bin = NotchHandler { [weak self] in
-            guard let self, let id = self.trash.taskID, !self.removing.contains(id) else { return }
-            self.removing.insert(id); self.hoveredID = nil; self.needsLayout = true; self.needsDisplay = true
-            self.delete(id); self.reshaped()
+            guard let self, let id = self.trash.taskID else { return }
+            _ = self.deleteTask(id)
         }
         trashHandler = bin; trash.target = bin; trash.action = #selector(NotchHandler.clicked); trash.isHidden = true
         addSubview(trash)
         let change = NotchHandler { [weak self] in
-            guard let self, !swap.isHidden, let id = swap.taskID, id != activeID else { return }
-            switchTask(id)
+            guard let self, !swap.isHidden, let id = swap.taskID else { return }
+            _ = switchTo(id)
         }
         switchHandler = change; swap.target = change; swap.action = #selector(NotchHandler.clicked)
         swap.isSwitch = true; swap.isHidden = true; addSubview(swap)
@@ -134,13 +139,53 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     func update(tasks: [ShellNotchTask], more: Int, canCreate: Bool) {
         // A confirmed (done or gone) task no longer needs its local mark.
         pending = pending.filter { id in tasks.contains { $0.id == id && !$0.done } }
+        reopening = reopening.filter { id in tasks.contains { $0.id == id && $0.done } }
         // A deleted task stays hidden until the feed drops it, or brings it back with the origin's refusal.
         removing = removing.filter { id in tasks.contains { $0.id == id && $0.error == nil } }
         self.tasks = tasks.filter { !removing.contains($0.id) }; self.more = more; self.canCreate = canCreate
         if let hoveredID, !self.tasks.contains(where: { $0.id == hoveredID }) { self.hoveredID = nil }
         needsLayout = true; needsDisplay = true
     }
-    func isDone(_ task: ShellNotchTask) -> Bool { task.done || pending.contains(task.id) }
+    func isDone(_ task: ShellNotchTask) -> Bool { (task.done && !reopening.contains(task.id)) || pending.contains(task.id) }
+    /// The task whose circle has keyboard focus (only while the panel is key, as the ring).
+    var focusedID: String? {
+        guard let check = window?.firstResponder as? NotchCheck, check.superview === self, !check.isHidden, NotchKeyboard.showsFocus(check) else { return nil }
+        return check.taskID
+    }
+    /// The row that shows its bin and switch and the faint wash: the hovered one, else the one with keyboard focus (open
+    /// tasks only, as hovering).
+    var highlightedID: String? {
+        if let hoveredID { return hoveredID }
+        guard canDelete() || switchTitle != nil, let id = focusedID, tasks.contains(where: { $0.id == id && !isDone($0) }) else { return nil }
+        return id
+    }
+    /// What a circle does: completes an open task, reopens a done one (composition's `complete` toggles). Nothing while the
+    /// last change of that task is still on its way.
+    @discardableResult func toggle(_ id: String) -> Bool {
+        guard !pending.contains(id), !reopening.contains(id), let task = tasks.first(where: { $0.id == id }) else { return false }
+        if isDone(task) { reopening.insert(id) } else { pending.insert(id) }
+        needsLayout = true; needsDisplay = true
+        complete(id); return true
+    }
+    /// The bin, ⌫ or «Borrar»: an open task leaves the list at once and is deleted in its origin (with «Deshacer»).
+    @discardableResult func deleteTask(_ id: String) -> Bool {
+        guard canDelete(), !removing.contains(id), let task = tasks.first(where: { $0.id == id }), !isDone(task) else { return false }
+        removing.insert(id); tasks.removeAll { $0.id == id }; hoveredID = nil; needsLayout = true; needsDisplay = true
+        delete(id); reshaped(); return true
+    }
+    /// The switch, S or VoiceOver's action: the block works on this open task now.
+    @discardableResult func switchTo(_ id: String) -> Bool {
+        guard switchTitle != nil, id != activeID, let task = tasks.first(where: { $0.id == id }), !isDone(task) else { return false }
+        switchTask(id); return true
+    }
+    /// What a focused row answers from the keyboard, for its circle's VoiceOver help.
+    func keyboardHelp(for task: ShellNotchTask) -> String {
+        let done = isDone(task)
+        var keys = ["Espacio o Retorno: " + (done ? "reabrir" : "completar")]
+        if !done, canDelete() { keys.append("⌫: borrar (se puede deshacer)") }
+        if !done, let switchTitle, task.id != activeID { keys.append("S: " + switchTitle.lowercased()) }
+        return keys.joined(separator: " · ")
+    }
     override func layout() {
         super.layout()
         var open = tasks.filter { !isDone($0) }
@@ -162,6 +207,10 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         else if hidden > 0, y + Self.groupHeight <= bottom { result.append((.overflow(hidden), y)); y += Self.groupHeight }
         if !doneFolded { for task in done where y + Self.rowHeight <= bottom { result.append((.task(task), y)); y += Self.rowHeight } }
         rows = result.map { (row: $0.0, y: $0.1) }; hiddenCount = hidden
+        // Focus follows its task by id when the rows move (completing, reopening, a delete); a task that left keeps it on
+        // the row that took its place, else on the last circle.
+        let focused = (window?.firstResponder as? NotchCheck).flatMap { check in checks.contains { $0 === check } ? check : nil }
+        let focusedTask = focused?.taskID
         var used = 0
         for entry in rows {
             switch entry.row {
@@ -170,15 +219,17 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                 let check = checks[used]; used += 1
                 check.frame = NSRect(x: 0, y: entry.y + 12, width: 22, height: 22)
                 check.taskID = task.id; check.tint = task.tint ?? NSColor.white.withAlphaComponent(0.55)
-                check.done = isDone(task); check.isEnabled = !check.done; check.isHidden = false
-                check.setAccessibilityLabel(check.done ? "Hecha: " + task.title : "Completar «" + task.title + "»")
-                check.setAccessibilityCustomActions([])
+                check.done = isDone(task); check.isEnabled = true; check.isHidden = false
+                check.setAccessibilityLabel((check.done ? "Reabrir «" : "Completar «") + task.title + "»")
+                var actions = [NSAccessibilityCustomAction(name: check.done ? "Reabrir" : "Completar") { [weak self] in self?.toggle(task.id) ?? false }]
                 if let switchTitle, !check.done, task.id != activeID {
-                    check.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: switchTitle) { [weak self] in
-                        guard let self, self.switchTitle != nil, activeID != task.id else { return false }
-                        switchTask(task.id); return true
-                    }])
+                    actions.append(NSAccessibilityCustomAction(name: switchTitle) { [weak self] in self?.switchTo(task.id) ?? false })
                 }
+                if !check.done, canDelete() {
+                    actions.append(NSAccessibilityCustomAction(name: "Borrar") { [weak self] in self?.deleteTask(task.id) ?? false })
+                }
+                check.setAccessibilityCustomActions(actions)
+                check.setAccessibilityHelp(keyboardHelp(for: task))
                 check.needsDisplay = true
             case .group:
                 fold.frame = NSRect(x: 0, y: entry.y, width: 140, height: Self.groupHeight); fold.isHidden = false
@@ -186,20 +237,27 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             }
         }
         for check in checks.dropFirst(used) { check.isHidden = true }
-        let hovered = rows.first { if case .task(let task) = $0.row { task.id == hoveredID } else { false } }
+        if !rows.contains(where: { if case .group = $0.row { return true } else { return false } }) { fold.isHidden = true }
+        if let focused, let focusedTask, let window {
+            if let same = checks.prefix(used).first(where: { $0.taskID == focusedTask }) {
+                if same !== focused { window.makeFirstResponder(same) }
+            } else if focused.isHidden {
+                window.makeFirstResponder(checks.prefix(used).last ?? (fold.isHidden ? nil : fold))
+            }
+        }
+        let hovered = rows.first { if case .task(let task) = $0.row { task.id == highlightedID } else { false } }
         trash.isHidden = hovered == nil || !canDelete()
         swap.isHidden = true; swap.taskID = nil
         if let hovered, case .task(let task) = hovered.row {
             if let switchTitle, task.id != activeID, !isDone(task) {
                 swap.isHidden = false; swap.taskID = task.id
-                swap.setAccessibilityLabel(switchTitle + " · " + task.title); swap.toolTip = switchTitle
+                swap.setAccessibilityLabel(switchTitle + " · " + task.title); swap.toolTip = switchTitle + " (S)"
                 swap.frame = NSRect(x: bounds.width - (trash.isHidden ? 34 : 64), y: hovered.y + 10, width: 26, height: 26)
             }
             trash.taskID = task.id
             trash.frame = NSRect(x: bounds.width - 34, y: hovered.y + 10, width: 26, height: 26)
-            trash.setAccessibilityLabel("Borrar «" + task.title + "»"); trash.toolTip = "Borrar en su origen (se puede deshacer)"
+            trash.setAccessibilityLabel("Borrar «" + task.title + "»"); trash.toolTip = "Borrar en su origen (⌫; se puede deshacer)"
         }
-        if !rows.contains(where: { if case .group = $0.row { return true } else { return false } }) { fold.isHidden = true }
         undoButton.frame = NotchUndoToast.pillFrame(in: NSRect(x: 0, y: bounds.height - Self.fieldHeight, width: bounds.width, height: NotchUndoToast.height),
                                                     width: undoButton.pillWidth)
         let fieldRight = undoNotice == nil ? bounds.width - 8 : noticeRect.minX - 8
@@ -209,11 +267,18 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     private func makeCheck() {
         let check = NotchCheck()
         let handler = NotchHandler { [weak self, weak check] in
-            guard let self, let id = check?.taskID, !self.pending.contains(id) else { return }
-            self.pending.insert(id); self.needsLayout = true; self.needsDisplay = true
-            self.complete(id)
+            guard let self, let id = check?.taskID else { return }
+            self.toggle(id)
         }
         check.target = handler; check.action = #selector(NotchHandler.clicked)
+        // ⌫ (or ⌦) deletes the focused row's task and S switches to it; Space and Return stay the circle's press.
+        check.keyAction = { [weak self, weak check] event in
+            guard let self, let check, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+            if event.keyCode == 51 || event.keyCode == 117 { return self.deleteTask(check.taskID) }
+            if event.charactersIgnoringModifiers?.lowercased() == "s" { return self.switchTo(check.taskID) }
+            return false
+        }
+        check.focusChanged = { [weak self] in self?.needsLayout = true; self?.needsDisplay = true }
         checks.append(check); checkHandlers.append(handler); addSubview(check)
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -225,8 +290,9 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         for entry in rows {
             switch entry.row {
             case .task(let task):
-                let done = isDone(task), room = bounds.width - 40 - (task.id == hoveredID ? (swap.isHidden ? 32 : 62) : 0)
-                if task.id == hoveredID {
+                let highlighted = task.id == highlightedID
+                let done = isDone(task), room = bounds.width - 40 - (highlighted ? (trash.isHidden ? 0 : 32) + (swap.isHidden ? 0 : 30) : 0)
+                if highlighted {
                     Theme.white.withAlphaComponent(0.06).setFill()
                     NSBezierPath(roundedRect: NSRect(x: -6, y: entry.y + 1, width: bounds.width + 6, height: Self.rowHeight - 2), xRadius: 9, yRadius: 9).fill()
                 }
@@ -301,21 +367,36 @@ final class NotchField: NSTextField {
     }
 }
 
-/// A task's circle, in its project's color; filled once done.
+/// A task's circle, in its project's color; filled once done. Pressing it completes an open task and reopens a done one.
 final class NotchCheck: NSButton {
     var taskID = ""
     var tint: NSColor = .white
     var done = false
+    /// Keys a focused circle answers besides Space and Return (Tareas: ⌫ deletes, S switches); true when it acted.
+    var keyAction: ((NSEvent) -> Bool)?
+    /// The circle took or lost keyboard focus: its row redraws its highlight.
+    var focusChanged: () -> Void = {}
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
     override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
     override var needsPanelToBecomeKey: Bool { false }
-    override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
-    /// Tab into a row of Bloque's scrolled checklist brings it into view (a no-op outside a scroll view).
+    override func keyDown(with event: NSEvent) {
+        if keyAction?(event) == true { return }
+        if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) }
+    }
+    /// Tab into a row of Bloque's scrolled checklist brings the whole row into view, clear of the edge fades.
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
-        if accepted { _ = scrollToVisible(bounds.insetBy(dx: 0, dy: -3)) }
+        if accepted {
+            if let list = enclosingScrollView as? NotchBlockList { list.reveal(frame) } else { _ = scrollToVisible(bounds.insetBy(dx: 0, dy: -3)) }
+            needsDisplay = true; focusChanged()
+        }
         return accepted
+    }
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { needsDisplay = true; focusChanged() }
+        return resigned
     }
     override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage; setAccessibilityRole(.button) }
     required init?(coder: NSCoder) { fatalError("Unavailable") }

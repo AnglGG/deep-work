@@ -7,7 +7,13 @@ final class BlockButton: NSButton {
         /// «Todo el día», the Termina radios, the L–D week days and the colour discs of BloqueEditor.
         case check(Bool), radio(Bool), day(Bool), swatch(NSColor?, Bool)
     }
-    var style: Style { didSet { needsDisplay = true } }
+    var style: Style {
+        didSet {
+            needsDisplay = true
+            // A check that flips tells VoiceOver its new value.
+            if case .check = style, case .check = oldValue { NSAccessibility.post(element: self, notification: .valueChanged) }
+        }
+    }
     var handler: () -> Void
     var font13 = NSFont.systemFont(ofSize: 13, weight: .regular)
     /// `field` only: a coloured dot before the text and «▾» after it.
@@ -18,7 +24,32 @@ final class BlockButton: NSButton {
     /// A leading icon (the Meet camera) in its own colour.
     var leading: (icon: ThemeIcon, color: NSColor)?
     private(set) var feedback: ControlFeedback!
-    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    /// A control shown only on hover or focus (a row's «×») still takes the focus it is handed while hidden; ⇥ skips it
+    /// while it is hidden (the key loop skips hidden views).
+    var keepsFocusWhenHidden = false
+    override var acceptsFirstResponder: Bool { isEnabled && (!isHidden || keepsFocusWhenHidden) }
+    /// The focus arrived or left (the block card outlines the focused row and shows its «×»).
+    var onFocusChange: ((Bool) -> Void)?
+    /// ⌫ (or ⌦) while this control has the focus: «Sacar del bloque» on a task row; nil leaves the key to others.
+    var onDeleteKey: (() -> Void)?
+    override func keyDown(with event: NSEvent) {
+        if let onDeleteKey, event.keyCode == 51 || event.keyCode == 117 { onDeleteKey(); return }
+        super.keyDown(with: event)
+    }
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { onFocusChange?(false) }
+        return resigned
+    }
+    /// A check is a checkbox for VoiceOver, its value on (1) or off (0); its label is the task and its help the effect.
+    override func accessibilityRole() -> NSAccessibility.Role? {
+        if case .check = style { return .checkBox }
+        return super.accessibilityRole()
+    }
+    override func accessibilityValue() -> Any? {
+        if case let .check(on) = style { return NSNumber(value: on ? 1 : 0) }
+        return super.accessibilityValue()
+    }
 
     init(_ title: String, style: Style, label: String? = nil, action: @escaping () -> Void = {}) {
         self.style = style; handler = action
@@ -35,6 +66,7 @@ final class BlockButton: NSButton {
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
         if became, enclosingScrollView != nil { scrollToVisible(bounds.insetBy(dx: 0, dy: -8)) }
+        if became { onFocusChange?(true) }
         return became
     }
 

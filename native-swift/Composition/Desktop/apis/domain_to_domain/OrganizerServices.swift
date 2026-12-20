@@ -24,6 +24,8 @@ public struct OrganizerServices {
     public var refreshInterval: TimeInterval
     /// Where ⌘K creates tasks; nil when no origin is connected.
     public var createIn: OrganizerDestination?
+    /// Every place new tasks can go (Ajustes › «Las tareas nuevas van a»); `createIn` is one of them.
+    public var destinations: [OrganizerDestination] = []
     /// Notion workspaces of `organizer.json` (one token field each in Ajustes); empty when Notion is not configured.
     public var notionWorkspaces: [String] = []
     /// Reads `organizer.json` and the keychain. The organizer calls it once at start on a background queue and then
@@ -49,6 +51,8 @@ public struct OrganizerConfigured: @unchecked Sendable {
     public var origins: [OrganizerOrigin]
     public var createIn: OrganizerDestination?
     public var notionWorkspaces: [String]
+    /// Every place new tasks can go, `createIn` first.
+    public var destinations: [OrganizerDestination] = []
     /// Projects of `organizer.json` and the file Ajustes writes them back to.
     var catalog = ProjectCatalog()
     var projectsFile: URL?

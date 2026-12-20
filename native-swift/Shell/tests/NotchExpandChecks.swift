@@ -26,10 +26,10 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
                   "Escribir el changelog", "Responder a Lucía", "Subir la build a TestFlight", "Revisar logs de Sentry", "Cerrar la factura de noviembre",
                   "Ordenar el tablero de Notion", "Preparar la demo del viernes", "Probar la app en el iPhone", "Actualizar el README",
                   "Renombrar el esquema de la base", "Copia de seguridad del portátil"]
-    func feed(_ count: Int, undo: ShellNotchUndoNotice? = nil) -> ShellNotchFeed {
+    func feed(_ count: Int, undo: ShellNotchUndoNotice? = nil, done: Set<String> = []) -> ShellNotchFeed {
         var feed = ShellNotchFeed()
         feed.blockTask = titles[0]; feed.activeTaskID = "t1"; feed.nextBlock = "16:00 · Escribir memoria"
-        feed.blockTasks = (1...count).map { ShellNotchTask(id: "t\($0)", title: titles[$0 - 1], detail: "", done: false, tint: green) }
+        feed.blockTasks = (1...count).map { ShellNotchTask(id: "t\($0)", title: titles[$0 - 1], detail: "", done: done.contains("t\($0)"), tint: green) }
         feed.tasks = Array(feed.blockTasks.prefix(3)); feed.canCreate = true; feed.undo = undo
         return feed
     }
@@ -53,7 +53,9 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
         try checks.expect("\(count) tasks unfolded: the panel stays within its cap (\(view.state.height) ≤ \(cap)), ends 16 pt under the content and the list scrolls inside it",
             CGFloat(view.state.height) <= cap && view.state.contentHeight <= ShellNotchState.maxContentHeight && view.state.height > foldedHeight
                 && CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && list.frame.height == view.blockListHeight
-                && list.rows.frame.height == CGFloat(count) * ShellNotchView.blockTaskRow && list.frame.height < list.rows.frame.height
+                && list.rows.frame.height == CGFloat(count) * ShellNotchView.blockTaskRow + 2 * NotchBlockList.fade && list.inset == NotchBlockList.fade
+                && (list.frame.height - 2 * NotchBlockList.fade).truncatingRemainder(dividingBy: ShellNotchView.blockTaskRow) == 0
+                && list.frame.height < list.rows.frame.height
                 && list.scrollable == (false, true) && more().frame.minY >= list.frame.maxY)
         let keys = view.keyViews, circles = shown()
         let at = keys.firstIndex { $0 === circles[0] } ?? -1
@@ -98,12 +100,16 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
     view.state.hover(false); resize(); view.state.hover(true); resize()
     try checks.expect("Closing the notch folds the list again", !view.blockExpanded && shown().count == 4)
 
-    // The undo notice: «title · hecha · Deshacer» in place of «Después» in Bloque, the same notice in Tareas.
+    // The undo notice: «title · hecha · Deshacer» in place of «Después» in Bloque, the same notice in Tareas. A real moment:
+    // «Tests del webhook» (t2) was just completed, so its circle is filled and it sits with the done ones, at the end.
     let done = ShellNotchUndoNotice(text: "hecha", detail: "Tests del webhook")
-    view.feed = feed(6); resize()
+    view.feed = feed(4, done: ["t2"]); resize()
     let withNext = view.blockHeight
-    view.feed = feed(6, undo: done); resize()
+    view.feed = feed(4, undo: done, done: ["t2"]); resize()
     let pill = view.buttons["blockUndo"] as! NotchButton
+    try checks.expect("Bloque under «Tests del webhook · hecha»: that task's circle is filled, last, labelled «Reabrir»",
+        shown().map(\.taskID) == ["t1", "t3", "t4", "t2"] && shown().last?.done == true && shown().dropLast().allSatisfy { !$0.done }
+            && shown().last?.accessibilityLabel() == "Reabrir «Tests del webhook»")
     var drawn: [String] = []
     NotchText.drawn = { drawn.append($0) }
     try snapshot(view, root.appendingPathComponent("notch-expand-block-undo.png"))
@@ -134,7 +140,7 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
     tasks.undoButton.performClick(nil)
     try checks.expect("Tareas: its «Deshacer» answers composition too", undos == 2)
     view.tabButtons[.block]!.performClick(nil)
-    view.feed = feed(6); resize()
+    view.feed = feed(4, done: ["t2"]); resize()
     try checks.expect("Without the notice «Después» is back", pill.isHidden && view.blockHeight == withNext)
     try checks.expect("Notch unfold and undo stay hidden and inactive", !window.isVisible && !NSApp.isActive)
 

@@ -314,6 +314,19 @@ struct PlannerGeometry {
         let day = min(days.count - 1, max(0, Int((point.x - Self.gutter) / columnWidth)))
         return (day, snap(day: day, y: point.y))
     }
+    /// Points either side of the now line where a dropped task means «now» rather than the nearest quarter.
+    static let nowDropTolerance: CGFloat = 3
+    /// Where a task dropped at `point` lands. On today's column within `nowDropTolerance` of the now line it is this
+    /// minute (seconds dropped), so dropping on the red line at 14:10 starts now instead of rounding to 14:15; anywhere
+    /// else it is the snapped quarter `time(at:)` gives. The preview and the drop both use it.
+    func dropTime(at point: NSPoint) -> (day: Int, date: Date)? {
+        guard let slot = time(at: point) else { return nil }
+        guard let today = dayIndex(now), today == slot.day else { return slot }
+        let line = y(now, day: today)
+        guard line >= y(hour: Double(firstHour)), line <= y(hour: Double(lastHour)), abs(point.y - line) <= Self.nowDropTolerance else { return slot }
+        let minute = calendar.dateInterval(of: .minute, for: now)?.start ?? now
+        return (today, minute)
+    }
     /// The minute under `y` in `day`, unsnapped: what a click on the activity strip points at.
     func instant(day: Int, y: CGFloat) -> Date {
         let hours = Double(min(max(Self.topPadding, y), height - Self.bottomPadding) - Self.topPadding) / Double(Self.hourHeight) + Double(firstHour)

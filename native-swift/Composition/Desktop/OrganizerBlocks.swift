@@ -111,6 +111,8 @@ extension DesktopOrganizer {
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
         detail.focusUses = done?.distractionUses ?? []
         detail.blockTasks = focusRows(id, blockTaskRows(id)); detail.closable = start <= now()
+        // One list: the linked task is a row of it, not a card of its own as well.
+        if detail.blockTasks.contains(where: { $0.id == detail.task?.id }) { detail.task = nil }
         detail.doneTasks = Self.doneTasks(event.notes).map { linkedTask($0.id) ?? .init(id: $0.id, title: $0.title, subtitle: "", logo: nil) }
         return detail
     }
@@ -415,14 +417,6 @@ extension DesktopOrganizer {
             } catch { shell?.notify(error.localizedDescription) }
         }
     }
-    /// The event «Deshacer» created again for a deleted one: same calendar, title and hours.
-    func recreated(like event: CalendarEvent) -> String? {
-        guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
-        let found = read(DateInterval(start: start, end: end)).events.first {
-            $0.calendarID == event.calendarID && $0.title == event.title && $0.start == event.start && $0.end == event.end
-        }
-        return found?.eventID
-    }
     /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»)
     /// and the block's tasks go back to the bandeja at once; «Deshacer», or Google refusing the delete, puts them in it
     /// again. A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
@@ -446,10 +440,13 @@ extension DesktopOrganizer {
                     guard let self, let error else { return }
                     restore(id); render(); shell?.notify(error.localizedDescription)
                 }
-                let quick = scope == .this
-                    ? try runtime.calendar.removeInBackground(event, done: answered)
-                    : try runtime.calendar.removeSeriesInBackground(event, scope: scope, done: answered)
-                if !quick { try runtime.calendar.remove(event, scope: scope) }
+                // Refused at once (validation, no access): the tasks never leave the block.
+                do {
+                    let quick = scope == .this
+                        ? try runtime.calendar.removeInBackground(event, done: answered)
+                        : try runtime.calendar.removeSeriesInBackground(event, scope: scope, done: answered)
+                    if !quick { try runtime.calendar.remove(event, scope: scope) }
+                } catch { restore(id); throw error }
                 if running { do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription) } }
                 screen.planner.select(nil); render()
                 let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»", ended = running ? " · sesión terminada" : ""
@@ -459,7 +456,7 @@ extension DesktopOrganizer {
                     guard let self else { return }
                     defer { screen.planner.hideToast(); render() }
                     try runtime.calendar.undo()
-                    restore(recreated(like: event) ?? id)
+                    restore(runtime.calendar.restoredEventID ?? id)
                 }
                 screen.planner.showToast("\(title) eliminado\(ended)") { [weak self] in
                     do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }

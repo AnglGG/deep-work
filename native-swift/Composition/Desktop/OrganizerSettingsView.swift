@@ -6,7 +6,12 @@ import AppKit
 final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
     struct Values {
         var notionWorkspaces: [String]
+        /// «Las tareas nuevas van a»: (destination id, label) and the one in use.
+        var destinations: [(id: String, label: String)] = []
+        var destination: String?
     }
+    var onChooseDestination: (String) -> Void = { _ in }
+    let destination = NSPopUpButton(frame: .zero, pullsDown: false)
     var onSaveTodoist: (String) -> String = { _ in "" }
     var onSaveNotion: (String, String) -> String = { _, _ in "" }
 
@@ -36,6 +41,20 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         self.values = values
         super.init(frame: .zero)
         title("Conexiones")
+        if values.destinations.count > 1 {
+            heading("Las tareas nuevas van a")
+            destination.addItems(withTitles: values.destinations.map(\.label))
+            if let index = values.destinations.firstIndex(where: { $0.id == values.destination }) { destination.selectItem(at: index) }
+            destination.controlSize = .small; destination.font = .systemFont(ofSize: 12)
+            destination.setAccessibilityLabel("Las tareas nuevas van a")
+            let handler = SettingsHandler { [weak self] in
+                guard let self, values.destinations.indices.contains(destination.indexOfSelectedItem) else { return }
+                onChooseDestination(values.destinations[destination.indexOfSelectedItem].id)
+                show("Las tareas nuevas van a " + values.destinations[destination.indexOfSelectedItem].label + ".")
+            }
+            handlers.append(handler); destination.target = handler; destination.action = #selector(SettingsHandler.clicked)
+            add(destination, height: 24)
+        }
         heading("Todoist")
         field(todoist, placeholder: "Token de la API de Todoist", label: "Token de Todoist")
         button(todoistSave, label: "Guardar el token de Todoist") { [weak self] in
@@ -222,7 +241,10 @@ extension DesktopOrganizer {
 
     /// Ajustes › General: connections.
     func settingsView() -> OrganizerSettingsView {
-        let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces))
+        let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces,
+            destinations: services.destinations.map { (Self.destinationID($0.origin), $0.label) },
+            destination: services.createIn.map { Self.destinationID($0.origin) }))
+        view.onChooseDestination = { [weak self] in self?.chooseDestination($0) }
         view.setup = notionSetup()
         let save = services.saveToken
         view.onSaveTodoist = { token in

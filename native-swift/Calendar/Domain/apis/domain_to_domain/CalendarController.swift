@@ -31,6 +31,8 @@ public final class CalendarController {
     public var permission: CalendarPermission { service.permission }
     @inline(never) public var isSessionActive: Bool { reading.snapshot().active != nil }
     public var canUndo: Bool { undoReceipt != nil }
+    /// The event the last «Deshacer» of a delete created again (a deleted event comes back under a new id).
+    public internal(set) var restoredEventID: String?
     public init(storage: any CalendarSettingsStorage, deletions: any CalendarDeletionStorage,
                 service: any CalendarService, reading: any SessionsReading, metadata: any SessionCalendarMetadata,
                 segmentEditing: (any CalendarSegmentEditing)? = nil, recording: (any CalendarWorkRecording)? = nil, clock: @escaping () -> Date = Date.init) throws {

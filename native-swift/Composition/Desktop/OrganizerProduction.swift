@@ -75,11 +75,18 @@ import CaptureUI
         let reminders = RemindersSource()
         sources.append(reminders)
         origins.append(OrganizerOrigin(name: "Recordatorios", cursorKey: reminders.cursorKey))
-        // With neither Todoist nor Notion, ⌥Space and «+ Añadir tarea» write to the Reminders list.
-        if createIn == nil, RemindersSource.authorized || RemindersSource.undetermined {
-            createIn = OrganizerDestination(origin: .reminders, label: "Recordatorios")
+        // Where new tasks can go: Todoist, each Notion workspace's first database, and the Reminders list when it may be
+        // used. With neither Todoist nor Notion, ⌥Space and «+ Añadir tarea» write to Reminders.
+        var destinations: [OrganizerDestination] = []
+        if sources.contains(where: { $0.handles(.todoist) }) { destinations.append(OrganizerDestination(origin: .todoist, label: "Todoist")) }
+        for workspace in settings.notion {
+            guard let first = workspace.databases.first, sources.contains(where: { $0.handles(.notion(workspace: workspace.workspace, database: first.databaseID)) }) else { continue }
+            destinations.append(OrganizerDestination(origin: .notion(workspace: workspace.workspace, database: first.databaseID), label: "Notion · \(workspace.workspace)"))
         }
+        if RemindersSource.authorized || RemindersSource.undetermined { destinations.append(DesktopOrganizer.remindersDestination) }
+        if createIn == nil { createIn = destinations.first }
         var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
+        configured.destinations = destinations
         configured.catalog = settings.catalog; configured.projectsFile = file
         // Logos are read here, off the main thread; the column draws them from the cache.
         _ = ProjectLogos.projects(settings.projects)
@@ -91,8 +98,10 @@ import CaptureUI
         if RemindersSource.undetermined {
             let source = organizer.services.sources.compactMap { $0 as? RemindersSource }.first ?? RemindersSource()
             source.requestAccess { [weak organizer] granted in
-                guard granted else { return }
-                Task { @MainActor in await organizer?.refresh() }
+                Task { @MainActor in
+                    organizer?.remindersAnswered(granted)
+                    if granted { await organizer?.refresh() }
+                }
             }
         }
         organizer.showWindow = showWindow

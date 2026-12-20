@@ -31,22 +31,13 @@ import TasksDomain
     try check("The card lists them in its one list and keeps the description clean", detail.map {
         $0.blockTasks.map(\.id) == [t1, t2] && $0.notes == "Capítulo 3"
     } ?? false)
+    // Each «Hecha» is the one reversible completion: its «Deshacer» reopens that task and only its own mark goes back.
+    _ = spin { shell.view.undoButton.title == "Deshacer" && shell.view.notice.stringValue.hasPrefix("Hecha") }
     shell.undoNotice()
-    try check("«Deshacer» takes them out of the block and reopens the task", organizer.state.blockTasks[block.eventID] == nil
-        && spin { !completed("t1") && organizer.tasks.item(id: t1)?.completed == false })
-
-    // «Deshacer» before the origin answers: the description goes back at once and the completion is reverted when it lands.
-    // Not yet sent when undone, the completion is cancelled; already sent, it is reopened. Either way t1 ends open.
-    let earlier = organizer.tasks.units.filter { $0.title == "Tareas hechas" }.count
-    func settled() -> Bool {
-        let units = organizer.tasks.units.filter { $0.title == "Tareas hechas" }
-        return units.count == earlier + 1 && units.last!.writes.allSatisfy { $0.state == .cancelled || $0.undo == .undone }
-    }
-    planner.onAddTasks(block.eventID)
-    planner.taskPicker?.onAdd([PlannerTaskPick(id: t1, complete: true)])
-    shell.undoNotice()
-    try check("«Deshacer» before the origin answers still leaves the task open once the origin answers",
-        organizer.state.blockTasks[block.eventID] == nil && spin { settled() } && !completed("t1"))
+    try check("«Deshacer» of a «Hecha» reopens that task; the block keeps both tasks, the reopened one open",
+        spin { !completed("t1") && organizer.state.blockTasks[block.eventID]?.map(\.outcome) == [nil, nil] }
+            && organizer.state.blockTasks[block.eventID]?.map(\.taskID) == [t1, t2])
+    organizer.state.blockTasks[block.eventID] = nil; organizer.saveState(); organizer.render()
 
     planner.onAddTasks(block.eventID)
     planner.taskPicker?.onAdd([PlannerTaskPick(id: t3, complete: false)])

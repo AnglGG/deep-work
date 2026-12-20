@@ -26,18 +26,16 @@ import AppShell
         events.complete = { [weak self, weak organizer] id in
             guard let self, let organizer else { return }
             let title = organizer.tasks.item(id: id)?.title ?? ""
-            self.completing.insert(id); self.refreshTasks()
-            organizer.complete(id) { [weak self, weak organizer] in
-                guard let self else { return }
-                self.completing.remove(id)
-                // Done in its origin: «título · hecha · Deshacer» in the notch itself; it reopens the task.
-                if organizer?.tasks.item(id: id)?.completed == true {
-                    self.offerUndo(text: "hecha", title: title) { [weak organizer] in
-                        if organizer?.tasks.item(id: id)?.completed == true { organizer?.complete(id) }
-                    }
-                }
-                self.refreshTasks()
-            }
+            // A done task's circle reopens it: the same operation, the other way.
+            let reopening = organizer.tasks.item(id: id)?.completed == true
+            if !reopening { self.completing.insert(id); self.refreshTasks() }
+            organizer.complete(id, settled: { [weak self] in
+                self?.completing.remove(id); self?.refreshTasks()
+            }, undo: { [weak self] undo in
+                // «título · hecha|reabierta · Deshacer» in the notch: the window's own undo, used once from either place.
+                self?.offerUndo(text: reopening ? "reabierta" : "hecha", title: title, undo)
+                self?.push()
+            })
         }
         events.switchTask = { [weak organizer] id in
             guard let organizer, organizer.activeTask != id, organizer.tasks.item(id: id)?.completed == false else { return }
@@ -139,7 +137,9 @@ import AppShell
                                   context: TaskColumnContext = TaskColumnContext(), first: @escaping (TaskItem) -> Bool = { _ in false },
                                   project: (TaskItem) -> String?)
         -> (tasks: [ShellNotchTask], more: Int, done: Int, total: Int) {
-        let ordered = context.agenda(items, today: now, calendar: calendar, first: first)
+        // Gestor's tasks not loaded yet are placeholders in the window; the notch has nothing to act on for them.
+        let placeholders = Set(context.today?.missing.map(\.id) ?? [])
+        let ordered = context.agenda(items, today: now, calendar: calendar, first: first).filter { !placeholders.contains($0.id) }
         var open = ordered.filter { !$0.completed }
         let done = ordered.filter(\.completed)
         // The task being worked on keeps a place: past the limit it takes the last one.

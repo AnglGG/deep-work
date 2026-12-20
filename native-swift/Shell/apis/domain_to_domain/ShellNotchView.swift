@@ -21,6 +21,9 @@ public final class ShellNotchView: NSView {
     /// Bloque's checklist circles, one per shown task (reused), inside `blockList`.
     var blockChecks: [NotchCheck] = []
     var blockList: NotchBlockList?
+    /// Bloque's circles pressed and not yet answered by a new checklist: task id → the done state asked for. A circle
+    /// shows it at once and ignores further presses until the feed answers.
+    var blockPending: [String: Bool] = [:]
     /// «y N más» unfolded the whole checklist in place; folds again with «Mostrar menos», when the notch closes or when
     /// the list no longer has rows to unfold.
     var blockExpanded = false {
@@ -58,6 +61,7 @@ public final class ShellNotchView: NSView {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
         if old.undo != feed.undo { tasksView?.undoNotice = feed.undo }
+        if old.blockTasks != feed.blockTasks { blockPending = [:] }
         if feed.blockTasks.count <= ShellNotchFeed.blockTaskLimit { blockExpanded = false }
         if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock || old.undo != feed.undo
             || old.moreBlockTasks != feed.moreBlockTasks || old.activeTaskID != feed.activeTaskID { needsLayout = true; needsDisplay = true }
@@ -75,6 +79,8 @@ public final class ShellNotchView: NSView {
     public override func accessibilityChildren() -> [Any]? { NSAccessibility.unignoredChildren(from: accessibleChildren) }
     public override func accessibilityPerformPress() -> Bool { collapsedAccessibilityLabel != nil && accessibilityOpen() }
     public override func accessibilityPerformCancel() -> Bool { accessibilityFold() }
+    /// The panel's keys, read by VoiceOver as its help (`ShellNotchView.keyboardHelp`).
+    public override func accessibilityHelp() -> String? { state.isOpen || collapsedAccessibilityLabel != nil ? Self.keyboardHelp : nil }
     /// Esc folds the open notch while it has keyboard focus and gives the keyboard back (`SystemNotchSurface.focusControls`).
     public override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 && accessibilityFold() { keyboardFolded(); return }

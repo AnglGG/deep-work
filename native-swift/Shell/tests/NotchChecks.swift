@@ -65,4 +65,5 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
     try notchTabChecks(root, checks)
     try notchFitChecks(root, checks)
     try notchExpandChecks(root, checks)
+    try notchRowActionChecks(root, checks)
 }

@@ -56,22 +56,28 @@ extension DesktopOrganizer {
             fields.end = CalendarDates.text(max(end, now()).addingTimeInterval(TimeInterval(minutes * 60)))
             // Always update the session's plan; only write Google when the event does not hold worked time already.
             _ = replanSessions(from: block, to: fields, syncActive: false)
+            // Until Google has the new end, its old one is not taken back into the timer (syncRunningBlockFromCalendar).
+            extendedEnds[block.eventID] = (from: block.end, to: fields.end)
+            let until = "Hasta las " + Self.clock(fields.end, calendar)
+            clearEndNotice()
             if reading.worked[block.eventID] == nil && todayReading.worked[block.eventID] == nil {
+                showExtendNotice(until + " · guardando")
                 let queued = (try? runtime.calendar.updateInBackground(block, to: fields) { [weak self] error in
+                    // The timer already has its minutes; the notch says whether the calendar's copy moved too.
+                    self?.showExtendNotice(error == nil ? until : until + " · Google sin actualizar", replacing: true)
                     self?.render()
-                    // The timer already has its minutes; only the calendar's copy did not move.
-                    if error != nil { self?.shell?.notify("El bloque sigue hasta \(Self.clock(fields.end, self?.calendar)), pero Google Calendar no aceptó el cambio.") }
                 }) ?? false
                 if !queued {
-                    do { try runtime.calendar.update(block, to: fields, scope: .this) }
-                    catch { shell?.notify("El bloque sigue hasta \(Self.clock(fields.end, calendar)), pero Google Calendar no aceptó el cambio.") }
+                    do { try runtime.calendar.update(block, to: fields, scope: .this); showExtendNotice(until, replacing: true) }
+                    catch { showExtendNotice(until + " · Google sin actualizar", replacing: true) }
                 }
+            } else {
+                showExtendNotice(until)
             }
-            shell?.notify("Bloque alargado hasta las \(Self.clock(fields.end, calendar)).")
         } else {
-            shell?.notify("Bloque alargado \(minutes) min.")
+            clearEndNotice()
+            showExtendNotice("+\(minutes) min")
         }
-        clearEndNotice()
         scheduleEndWarning()
         render()
     }
@@ -122,11 +128,31 @@ extension DesktopOrganizer {
             return
         }
         guard let live = (reading.events + todayReading.events).first(where: { $0.planKey == plan.planKey || $0.eventID == plan.eventID }) else { return }
+        // «+15 min» still on its way to Google (or refused): the copy with the old end is not the block's end any more.
+        if let extended = extendedEnds[live.eventID] {
+            if live.end == extended.from { return }
+            extendedEnds[live.eventID] = nil
+        }
         guard live.start != plan.start || live.end != plan.end || live.title != plan.title else { return }
         _ = replanSessions(from: plan, to: live)
     }
 
     static let warningText = "Quedan 5 min", doneText = "Tiempo cumplido"
+
+    /// The answer to «+15 min» in the notch itself (never the window's toast, which keeps its «Deshacer»): «Hasta las
+    /// 15:15 · guardando», then «Hasta las 15:15» or «… · Google sin actualizar». It leaves on its own.
+    func showExtendNotice(_ text: String, replacing: Bool = false) {
+        guard let shell else { return }
+        if replacing, let current = shell.notchNotice?.text, !current.hasPrefix("Hasta las ") && !current.hasPrefix("+") { return }
+        if !replacing, shell.notchNotice != nil, shell.notchNotice?.text != Self.warningText, shell.notchNotice?.text != Self.doneText { return }
+        shell.showNotchNotice(ShellNotchNotice(text: text, fold: "Vale", overSession: true,
+            onOpen: { [weak self] in self?.showWindow() },
+            onFold: { [weak self] in self?.shell?.showNotchNotice(nil) }))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let shell = self?.shell, shell.notchNotice?.text == text else { return }
+            shell.showNotchNotice(nil)
+        }
+    }
 
     /// «15:15» of a calendar time.
     static func clock(_ text: String, _ calendar: Calendar?) -> String {

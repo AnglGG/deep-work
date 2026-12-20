@@ -29,8 +29,12 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     view.feed = feed
     resize()
 
-    // 1. A notice over a running session: hover still opens the tabbed notch; the notice waits in the wings.
+    // 1. A notice over a running session: hover still opens the tabbed notch; the notice waits in the wings. «Quedan 5 min»
+    // comes with the clock it announces (4:30 left), so its renders show one real moment.
     let plainWidth = max(185 + 2 * ShellNotchState.sessionWing + 60, ShellNotchState.tabsWidth)
+    var nearEnd = ShellPresentation(phase: "running", clock: "4:30", objective: running.objective, worked: "55 min", mode: "timer", today: "Hoy 2 h 38")
+    nearEnd.progress = "55:30 de 60:00"; nearEnd.fraction = 55.5 / 60; nearEnd.planned = "60 min"
+    view.state.update(nearEnd)
     view.state.notice = "Quedan 5 min"; view.state.noticeFold = "+15 min"; view.state.noticeOverSession = true
     resize()
     try checks.expect("A notice over the session shows in the wings with its «+15 min» fold",
@@ -47,14 +51,14 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
         return String(describing: type(of: item))
     }
     try checks.expect("VoiceOver reads the notice over its drawn rect, a button for the session and the fold (\(wingsDump), \(view.noticeTextRect))",
-        noticeText?.rect == view.noticeTextRect && sessionButton?.text == "Tarea 6, 32:10 restantes"
+        noticeText?.rect == view.noticeTextRect && sessionButton?.text == "Tarea 6, 4:30 restantes"
             && wingsChildren.contains { holds($0, view.buttons["snooze"]) } && !view.isAccessibilityElement())
     view.state.hover(true); resize()
     try checks.expect("Hovering the notice opens Bloque (hover wins during a session), as wide as without the notice",
         view.state.isOpen && view.state.shownTab == .block && view.state.width == plainWidth && view.frame.width == CGFloat(plainWidth) && view.buttons["toggle"]?.isHidden == false
             && view.buttons["finish"]?.isHidden == false && view.buttons["snooze"]?.isHidden == true && view.buttons["noticeUndo"]?.isHidden == true)
-    try checks.expect("…and Bloque's status says the notice instead of «En curso», in the warning colour",
-        view.blockStatus.text == "Quedan 5 min" && view.blockStatus.color == Theme.warnText)
+    try checks.expect("…and Bloque's status says the notice instead of «En curso», in the warning colour, over the clock it announces",
+        view.blockStatus.text == "Quedan 5 min" && view.blockStatus.color == Theme.warnText && view.accessibleClock == "4:30 restantes")
     try snapshot(view, root.appendingPathComponent("notch-a11y-notice-open.png"))
     let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
@@ -69,7 +73,7 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     ready.update(ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: ""))
     ready.hover(true)
     try checks.expect("Without a session a notice still keeps the notch collapsed", ready.nudging && !ready.isOpen)
-    view.state.notice = nil; view.state.noticeOverSession = false; resize()
+    view.state.notice = nil; view.state.noticeOverSession = false; view.state.update(running); resize()
 
     // 2. The checklist: active first, then pending, then done; «y N más» counts the rest and opens Tareas.
     view.state.hover(true); resize()

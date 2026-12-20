@@ -62,6 +62,10 @@ public final class PlannerView: NSView {
     public var onCreateTaskInBlock: (String, String, Int) -> Void = { _, _, _ in }
     /// «Tareas del bloque»: block id, task id and the outcome chosen when closing it.
     public var onBlockTaskOutcome: (String, String, PlannerBlockTask.Outcome) -> Void = { _, _, _ in }
+    /// «Sacar del bloque» on a task of «Tareas del bloque» or on the block's linked task (own blocks only): block id and
+    /// task id. The row's «×», its VoiceOver action or ⌫ on the focused row. The caller takes the task out of the block
+    /// (back to the tray, with «Deshacer») and calls `showDetail(blockID)` again: the card updates in place.
+    public var onBlockTaskRemove: (String, String) -> Void = { _, _ in }
     /// «Repaso del día»: an overdue task's answer, a deadline's estimate (minutes), and «Listo» or ✕.
     public var onOverdue: (String, PlannerOverdueAction) -> Void = { _, _ in }
     public var onDeadlineEstimate: (String, Int) -> Void = { _, _ in }
@@ -373,14 +377,18 @@ public final class PlannerView: NSView {
         grid.beginDraft(start, end, title: title)
     }
     /// Opens BloquePopover beside the item (a click does it); nothing when the caller has no detail for it.
+    /// Called again for the card already open (after a check, a task added or taken out), it updates that card in place:
+    /// same view, same scroll offset, the focused row kept by task id.
     public func showDetail(_ id: String) {
+        if let card, card.detail.id == id, grid.selectedID == id || allDayStrip.rect(for: id) != nil {
+            guard let detail = detail(id) else { closeDetail(); return }
+            card.update(detail)
+            if let anchor = anchorRect(id) { place(card, beside: anchor) }
+            return
+        }
         closeDetail()
         grid.select(id)
-        guard let detail = detail(id) else { return }
-        let anchorView: NSView? = grid.itemViews[id]
-        let anchorRect: NSRect? = anchorView.map { convert($0.frame, from: grid) }
-            ?? allDayStrip.rect(for: id).map { convert($0, from: allDayStrip) }
-        guard let anchorRect else { return }
+        guard let detail = detail(id), let anchorRect = anchorRect(id) else { return }
         let card = PlannerBlockCard(detail)
         card.calendar = state.calendar
         card.onClose = { [weak self] in self?.closeDetail() }
@@ -393,8 +401,13 @@ public final class PlannerView: NSView {
         card.onAllow = { [weak self] in self?.closeDetail(); self?.onAllowApp(id, $0) }
         card.onAddTasks = { [weak self] in self?.onAddTasks(id) }
         card.onOutcome = { [weak self] task, outcome in self?.onBlockTaskOutcome(id, task, outcome) }
+        card.onRemove = { [weak self] task in self?.onBlockTaskRemove(id, task) }
         self.card = card; addSubview(card)
         place(card, beside: anchorRect)
+    }
+    /// The item's box (or its all-day chip) in this view's coordinates.
+    private func anchorRect(_ id: String) -> NSRect? {
+        grid.itemViews[id].map { convert($0.frame, from: grid) } ?? allDayStrip.rect(for: id).map { convert($0, from: allDayStrip) }
     }
     /// Beside the block, on the side with room (right first), kept inside the calendar; the arrow points at the block.
     /// Never taller than the calendar's visible height less 6 pt above and below: a longer card scrolls its rows.
@@ -532,6 +545,11 @@ public final class PlannerView: NSView {
         if let text = window?.firstResponder as? NSTextView, !(grid.draft != nil && text.isDescendant(of: grid)) { return false }
         if taskPicker != nil, event.keyCode == 53 { closeTaskPicker(); return true }
         if card != nil || usageCard != nil, event.keyCode == 53 { closeDetail(); return true }
+        // ⌫ on a focused task row of the card takes it out of the block, never the block itself.
+        if let card, let control = window?.firstResponder as? BlockButton, control.isDescendant(of: card), event.keyCode == 51 || event.keyCode == 117 {
+            if let remove = control.onDeleteKey { remove(); return true }
+            return false
+        }
         // Block shortcuts (⌘D, ⌘C, ⌫…) only while the calendar has the focus: the shell keeps its own elsewhere.
         if let window, window.firstResponder !== grid, grid.draft == nil { return false }
         return grid.handleKey(event)

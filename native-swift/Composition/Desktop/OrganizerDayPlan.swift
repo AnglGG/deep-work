@@ -53,6 +53,7 @@ extension DesktopOrganizer {
         planner.onDropTaskInBlock = { [weak self] task, block in self?.dropTask(task, inBlock: block) }
         planner.onCreateTaskInBlock = { [weak self] block, title, minutes in self?.createTaskInBlock(block, title: title, minutes: minutes) }
         planner.onBlockTaskOutcome = { [weak self] block, task, outcome in self?.setOutcome(block: block, task: task, outcome) }
+        planner.onBlockTaskRemove = { [weak self] block, task in self?.removeFromBlock(block, task) }
     }
 
     /// The tasks Ángel works on: every task but the deadlines, which are marks on the calendar.
@@ -99,6 +100,44 @@ extension DesktopOrganizer {
             shell?.notify("«\(item.title)» ya está en este bloque."); return
         }
         addBlockTask(blockID, task: id)
+    }
+
+    /// «Sacar del bloque» (×, ⌫ or VoiceOver on a row of the card): the task goes back to the bandeja, still open in its
+    /// origin; the block keeps the others. The task the block was made for also loses the block's link in Google (its
+    /// url). One «Deshacer» puts both back.
+    func removeFromBlock(_ blockID: String, _ id: String) {
+        guard let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), event.ownedEditable else { return }
+        let before = state.blockTasks[blockID]
+        let linked = OrganizerPlan.taskID(url: event.url)
+        var list = before.flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+        list.removeAll { $0.taskID == id }
+        state.blockTasks[blockID] = list.isEmpty ? nil : list; saveState()
+        var unlinked: CalendarEvent?
+        if linked == id {
+            var fields = event; fields.url = ""
+            if (try? runtime.calendar.updateInBackground(event, to: fields) { [weak self] _ in self?.render() }) != true {
+                _ = try? runtime.calendar.update(event, to: fields, scope: .this)
+            }
+            unlinked = fields
+        }
+        // An old «Tareas hechas» line of the event: it leaves too.
+        if Self.doneTasks(event.notes).contains(where: { $0.id == id }), unlinked == nil {
+            var fields = event; fields.notes = Self.notes(event.notes, removing: id)
+            _ = try? runtime.calendar.update(event, to: fields, scope: .this)
+        }
+        render(); screen.planner.showDetail(blockID)
+        let title = tasks.item(id: id)?.title ?? "Tarea"
+        offerUndo("«\(title)» fuera del bloque.") { [weak self] in
+            guard let self else { return }
+            state.blockTasks[blockID] = before; saveState()
+            if unlinked != nil, let current = self.event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }) {
+                var back = current; back.url = event.url
+                if (try? runtime.calendar.updateInBackground(current, to: back) { [weak self] _ in self?.render() }) != true {
+                    _ = try? runtime.calendar.update(current, to: back, scope: .this)
+                }
+            }
+            render(); screen.planner.showDetail(blockID)
+        }
     }
 
     /// «Añadir a un bloque ▸» from a row: the block may be on a day not on screen, so it is looked up among every
@@ -187,9 +226,12 @@ extension DesktopOrganizer {
     func sharedBlocks(_ items: [PlannerItem]) -> [PlannerItem] {
         let open = openSession
         return items.map { item in
-            guard item.kind == .block, let list = state.blockTasks[item.id], !list.isEmpty else { return item }
-            // The task the block was made for is its title already (matched by id, never by name): only the others get a row.
-            let rows = list.filter { $0.taskID != item.taskID }
+            guard item.kind == .block else { return item }
+            let list = state.blockTasks[item.id].flatMap { $0.isEmpty ? nil : $0 } ?? item.taskID.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+            // The task the block was made for is its title only while the title says so (matched by id; a block renamed
+            // to something else shows that task as a row like the others).
+            let titled = item.taskID.flatMap { tasks.item(id: $0)?.title } == item.title
+            let rows = list.filter { !(titled && $0.taskID == item.taskID) }
             guard !rows.isEmpty else { return item }
             var item = item
             item.subtitle = rows.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
@@ -205,7 +247,10 @@ extension DesktopOrganizer {
 
     /// «Tareas del bloque» of the card.
     func blockTaskRows(_ id: String) -> [PlannerBlockTask] {
-        (state.blockTasks[id] ?? []).map { entry in
+        // The block's one list: its checklist, or the task it was made for when nothing else joined it yet.
+        let linked = (event(id) ?? knownEvents.first { $0.eventID == id }).flatMap { OrganizerPlan.taskID(url: $0.url) }
+        let list = state.blockTasks[id].flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+        return list.map { entry in
             let task = tasks.item(id: entry.taskID)
             var row = PlannerBlockTask(id: entry.taskID, title: task?.title ?? "Tarea",
                                        outcome: entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:)))

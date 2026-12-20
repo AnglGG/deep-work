@@ -106,6 +106,62 @@ import TasksDomain
     setClock(fixture.at(14, 2)); organizer.render()
     try check("Continuity: only the quarter holding this minute counts as «ahora»",
         organizer.currentSlot(fixture.at(14)) && !organizer.currentSlot(fixture.at(14, 45)) && !organizer.currentSlot(fixture.at(14, 15)))
+
+    // 8. Completing from the notch offers the window's own «Deshacer» there too: used once, from either place.
+    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14)); organizer.render()
+    guard let running = organizer.runningBlock else { try check("Continuity: a second block runs", false); return }
+    planner.onDropTaskInBlock(call, running.eventID); organizer.render()
+    surface.view.events.complete(call)
+    _ = spin { surface.view.feed.undo?.text == "hecha" }
+    try check("Continuity: the notch says «… · hecha» with its «Deshacer»", surface.view.feed.undo == ShellNotchUndoNotice(text: "hecha", detail: "Llamar al gestor"))
+    surface.view.events.undo()
+    try check("Continuity: the notch's «Deshacer» reopens the task, its block mark and the notch agree",
+        spin { fixture.source.items["t3"]?.completed == false && organizer.state.blockTasks[running.eventID]?.first { $0.taskID == call }?.outcome == nil }
+            && surface.view.feed.undo == nil)
+    let unitsBefore = organizer.tasks.units.count
+    shell.undoNotice()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    try check("Continuity: the window's copy of that «Deshacer» does nothing a second time", organizer.tasks.units.count == unitsBefore
+        && fixture.source.items["t3"]?.completed == false)
+
+    // 9. «+15 min» answers in the notch, not in the window's toast.
+    organizer.extendRunningBlock()
+    try check("Continuity: «+15 min» says the new end in the notch (\(shell.notchNotice?.text ?? "nil"))",
+        shell.notchNotice?.text.hasPrefix("Hasta las 15:15") == true)
+
+    // 10. A block renamed away from its task shows that task as a row; the card has one list with it.
+    try fixture.runtime.commands.finish(); organizer.sessionChanged()
+    organizer.createBlock(title: "Revisar presupuesto", start: fixture.at(17), end: fixture.at(18), taskID: budget)
+    organizer.render()
+    guard var renamed = fixture.service.events.first(where: { OrganizerPlan.taskID(url: $0.url) == budget && $0.title == "Revisar presupuesto" }) else {
+        try check("Continuity: the budget block exists", false); return
+    }
+    try check("Continuity: a block titled as its task has no row repeating it",
+        organizer.screen.planner.state.items.first { $0.id == renamed.eventID }?.parts.isEmpty == true)
+    renamed.title = "Finanzas"; fixture.service.events.removeAll { $0.eventID == renamed.eventID }; fixture.service.events.append(renamed)
+    organizer.render()
+    try check("Continuity: renamed, the block shows its task as a row, and the card lists it once in its one list",
+        organizer.screen.planner.state.items.first { $0.id == renamed.eventID }?.parts.map(\.id) == [budget]
+            && organizer.blockDetail(renamed.eventID).map { $0.blockTasks.map(\.id) == [budget] && $0.task == nil } == true)
+
+    // 10b. «Sacar del bloque»: the task the renamed block was made for goes back to the bandeja and loses the link;
+    // «Deshacer» puts it back.
+    organizer.removeFromBlock(renamed.eventID, budget)
+    organizer.render()
+    try check("Continuity: «Sacar del bloque» sends the task back to the bandeja and unlinks the block",
+        listed(organizer).contains(budget) && OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "") == nil)
+    shell.undoNotice(); organizer.render()
+    try check("Continuity: «Deshacer» links it again and it leaves the bandeja",
+        spin { OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == renamed.eventID }?.url ?? "") == budget }
+            && !listed(organizer).contains(budget))
+
+    // 11. «Las tareas nuevas van a»: a choice among the destinations, kept.
+    organizer.services.destinations = [OrganizerDestination(origin: .todoist, label: "Todoist"), DesktopOrganizer.remindersDestination]
+    organizer.chooseDestination("reminders")
+    try check("Continuity: choosing Recordatorios makes it where new tasks go, and it is kept",
+        organizer.services.createIn?.origin == .reminders && organizer.state.captureDestination == "reminders")
+    organizer.remindersAnswered(false)
+    try check("Continuity: Reminders refused, new tasks go to the next destination", organizer.services.createIn?.origin == .todoist)
 }
 
 @MainActor private func listed(_ organizer: DesktopOrganizer) -> [String] {

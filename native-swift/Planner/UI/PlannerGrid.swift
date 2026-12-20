@@ -1205,7 +1205,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         dropTime = nil; dropKey = nil; dropPreview = nil; overlay.needsDisplay = true
     }
     func showDrop(at point: NSPoint, taskID: String = "") {
-        guard let date = geometry.time(at: point)?.date else { clearDrop(); return }
+        guard let date = geometry.dropTime(at: point)?.date else { clearDrop(); return }
         let block = targetBlock(point)
         if let key = dropKey, key.id == taskID, key.date == date, key.block == block { return }
         dropKey = (taskID, date, block)
@@ -1215,7 +1215,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     }
     @discardableResult func acceptDrop(_ pasteboard: NSPasteboard, at point: NSPoint) -> Bool {
         clearDrop()
-        guard let id = PlannerPasteboard.taskID(from: pasteboard), let slot = geometry.time(at: point) else { return false }
+        guard let id = PlannerPasteboard.taskID(from: pasteboard), let slot = geometry.dropTime(at: point) else { return false }
         // On an own block the task joins it (several tasks in one block); elsewhere it gets a block of its own.
         if let block = targetBlock(point) {
             onDropTaskInBlock(id, block); return true

@@ -78,30 +78,16 @@ extension DesktopOrganizer {
         var list = before ?? []
         if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url) { list.append(BlockTask(taskID: linked, minutes: 0)) }
         for pick in picks where tasks.item(id: pick.id) != nil && !list.contains(where: { $0.taskID == pick.id }) {
-            list.append(BlockTask(taskID: pick.id, minutes: 0, outcome: pick.complete ? PlannerBlockTask.Outcome.complete.rawValue : nil))
+            list.append(BlockTask(taskID: pick.id, minutes: 0))
         }
         state.blockTasks[id] = list; noteBlockDay(id); saveState(); render()
         let notice = picks.count == 1 ? "Tarea añadida al bloque." : "\(picks.count) tareas añadidas al bloque."
-        let writes = picks.filter { $0.complete && tasks.item(id: $0.id)?.completed == false }.map { TaskWrite(.complete, taskID: $0.id) }
-        // «Deshacer» is offered at once; the
-        // completions join it when the origin answers (undone before that: they are reverted as soon as they land).
-        let unit = TaskWriteUnit(title: "Tareas hechas", writes: writes), undoState = DoneUndo()
         offerUndo(notice) { [weak self] in
             guard let self else { return }
-            self.state.blockTasks[id] = before; self.saveState(); self.render()
-            undoState.undone = true
-            if let stored = undoState.stored { Task { _ = await self.tasks.undo(unitID: stored) } }
+            state.blockTasks[id] = before; saveState(); render()
         }
-        guard !writes.isEmpty else { return }
-        Task {
-            let stored = await tasks.confirm(unit)
-            render()
-            guard let stored, stored.writes.contains(where: { $0.state == .applied || $0.state == .pending }) else { return }
-            undoState.stored = stored.id
-            if undoState.undone { _ = await tasks.undo(unitID: stored.id) }
-        }
+        // «Hecha» in the picker: each task through the one reversible completion, so a refusal puts back only its own mark.
+        for pick in picks where pick.complete && tasks.item(id: pick.id)?.completed == false { complete(pick.id, inBlock: id) }
     }
 }
 
-/// What the shared «Deshacer» of «Tareas hechas» knows while the origin answers.
-private final class DoneUndo { var undone = false; var stored: String? }

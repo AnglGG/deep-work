@@ -3,11 +3,16 @@ import AppKit
 /// Bloque's checklist: one 26 pt row per task, its circle (a `NotchCheck`, the button) and its title (drawn). It lives in a
 /// scroll view so the unfolded list («y N más») stays inside the panel's cap: folded it shows at most
 /// `ShellNotchFeed.blockTaskLimit` rows and never scrolls; unfolded it scrolls, a faint fade marks the edge with more rows
-/// past it, and a circle that takes keyboard focus scrolls itself into view.
+/// past it, and a circle that takes keyboard focus scrolls its row into view. A scrolling list keeps a `fade`-tall band
+/// inside each end and a viewport of whole rows between them, and rests on whole rows after a scroll: the fade then covers
+/// only the sliver of the row past the edge, never a row that is meant to be read.
 final class NotchBlockList: NSScrollView {
+    static let fade: CGFloat = 10
     let rows = NotchBlockRows()
     private let topFade = NotchListFade(top: true), bottomFade = NotchListFade(top: false)
-    private var boundsToken: NSObjectProtocol?
+    private var boundsToken: NSObjectProtocol?, scrollEndToken: NSObjectProtocol?
+    /// The band reserved at each end: `fade` while the list scrolls, 0 when it fits.
+    private(set) var inset: CGFloat = 0
     override init(frame: NSRect) {
         super.init(frame: frame)
         drawsBackground = false; borderType = .noBorder
@@ -20,18 +25,53 @@ final class NotchBlockList: NSScrollView {
         boundsToken = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: contentView, queue: .main) { [weak self] _ in
             self?.updateFades()
         }
+        scrollEndToken = NotificationCenter.default.addObserver(forName: NSScrollView.didEndLiveScrollNotification, object: self, queue: .main) { [weak self] _ in
+            self?.restOnRow()
+        }
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
-    deinit { if let boundsToken { NotificationCenter.default.removeObserver(boundsToken) } }
-    /// The rows' height and the viewport; a list that fits scrolls back to its top.
-    func update(contentHeight: CGFloat) {
-        let size = NSSize(width: contentSize.width, height: contentHeight)
+    deinit { [boundsToken, scrollEndToken].compactMap { $0 }.forEach { NotificationCenter.default.removeObserver($0) } }
+    /// The rows' height (and the bands at each end) and the viewport; a list that fits scrolls back to its top.
+    func update(contentHeight: CGFloat, inset: CGFloat = 0) {
+        self.inset = inset; rows.inset = inset
+        let size = NSSize(width: contentSize.width, height: contentHeight + 2 * inset)
         if rows.frame.size != size { rows.frame.size = size }
         if contentHeight <= contentSize.height + 0.5, contentView.bounds.origin.y != 0 { scrollToTop() }
         rows.needsDisplay = true; updateFades()
     }
     func scrollToTop() { contentView.scroll(to: .zero); reflectScrolledClipView(contentView); updateFades() }
-    /// Rows above or below the viewport: a 10 pt fade to black on that edge.
+    private var row: CGFloat { ShellNotchView.blockTaskRow }
+    private var maxOffset: CGFloat { max(0, rows.frame.height - contentView.bounds.height) }
+    /// Whole rows between the bands.
+    var visibleRows: Int { max(1, Int(((contentView.bounds.height - 2 * inset) / row).rounded(.down))) }
+    /// Brings the row holding `rect` (rows' coordinates) fully between the fades, moving by whole rows.
+    func reveal(_ rect: NSRect) {
+        guard maxOffset > 0 else { return }
+        let index = max(0, Int(((rect.midY - inset) / row).rounded(.down)))
+        // Fully between the bands now: from the first row whose top is under the top band to the last whose bottom is above
+        // the bottom one.
+        let first = Int((contentView.bounds.minY / row).rounded(.up)), last = Int((contentView.bounds.minY / row).rounded(.down)) + visibleRows - 1
+        var top = Int((contentView.bounds.minY / row).rounded())
+        if index < first { top = index } else if index > last { top = index - visibleRows + 1 } else { return }
+        scroll(toOffset: min(maxOffset, CGFloat(top) * row), animated: false)
+    }
+    /// After a trackpad or wheel scroll the list settles on the nearest whole row.
+    func restOnRow(animated: Bool = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
+        guard maxOffset > 0 else { return }
+        scroll(toOffset: min(maxOffset, max(0, (contentView.bounds.minY / row).rounded() * row)), animated: animated)
+    }
+    private func scroll(toOffset y: CGFloat, animated: Bool) {
+        guard abs(contentView.bounds.minY - y) > 0.5 else { return }
+        guard animated else { contentView.scroll(to: NSPoint(x: 0, y: y)); reflectScrolledClipView(contentView); updateFades(); return }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.18
+            contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: y))
+        }, completionHandler: { [weak self] in
+            guard let self else { return }
+            reflectScrolledClipView(contentView); updateFades()
+        })
+    }
+    /// Rows above or below the viewport: a `fade`-tall fade to black on that edge, over the band kept for it.
     var scrollable: (up: Bool, down: Bool) {
         let visible = contentView.bounds
         return (visible.minY > 0.5, visible.maxY < rows.frame.height - 0.5)
@@ -39,8 +79,8 @@ final class NotchBlockList: NSScrollView {
     override func tile() {
         super.tile()
         // The scroll view is not flipped: its top edge is at maxY.
-        topFade.frame = NSRect(x: 0, y: bounds.height - 10, width: bounds.width, height: 10)
-        bottomFade.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 10)
+        topFade.frame = NSRect(x: 0, y: bounds.height - Self.fade, width: bounds.width, height: Self.fade)
+        bottomFade.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.fade)
         updateFades()
     }
     private func updateFades() {
@@ -56,10 +96,12 @@ final class NotchBlockRows: NSView {
     var entries: [Entry] = [] { didSet { if oldValue != entries { needsDisplay = true } } }
     /// Tasks the feed left out, counted on a last line «+N más en Deep Work» of the unfolded list (0: no line).
     var overflow = 0 { didSet { if oldValue != overflow { needsDisplay = true } } }
+    /// The band above the first row kept for the scrolling list's fade (`NotchBlockList.inset`).
+    var inset: CGFloat = 0 { didSet { if oldValue != inset { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     static let titleLeft: CGFloat = 30
     func titleRect(_ index: Int) -> NSRect {
-        NSRect(x: Self.titleLeft, y: CGFloat(index) * ShellNotchView.blockTaskRow + 4, width: bounds.width - Self.titleLeft - 8, height: 18)
+        NSRect(x: Self.titleLeft, y: inset + CGFloat(index) * ShellNotchView.blockTaskRow + 4, width: bounds.width - Self.titleLeft - 8, height: 18)
     }
     var overflowRect: NSRect { titleRect(entries.count) }
     override func draw(_ dirtyRect: NSRect) {
