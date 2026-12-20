@@ -77,8 +77,9 @@ import CalendarDomain
     // Google holds what is being worked in it: it is not deleted from the planner (it goes with its session, in History).
     shell.notify("")
     organizer.deleteBlock(id)
-    try check("Deleting the worked block is refused with where to do it", service.events.contains { $0.eventID == id }
-        && organizer.openSession?.id == session && shell.view.notice.stringValue.contains("Historial"))
+    try check("Deleting the worked block is refused and says why (no retired screen named)", service.events.contains { $0.eventID == id }
+        && organizer.openSession?.id == session && shell.view.notice.stringValue.contains("ya guarda en Google lo trabajado")
+        && !shell.view.notice.stringValue.contains("Historial"))
     // The pause under way is drawn from where the work stopped until now.
     try fixture.runtime.commands.pause(); set(15, 0); organizer.render()
     try check("A pause under way is drawn up to now", item()?.pauses.last?.end == fixture.at(15, 0))

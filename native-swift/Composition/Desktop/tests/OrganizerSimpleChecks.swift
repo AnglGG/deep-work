@@ -158,11 +158,12 @@ import TasksDomain
     // Round 8. Finished early, its leftover time is free: not «in progress», a task dropped on it makes its own block.
     let finishedEvent = fixture.service.events.first { $0.eventID == running.eventID }!
     try check("Round 8: a block finished early is no longer in progress", !organizer.inProgress(finishedEvent))
-    let blocksBefore = fixture.service.events.count
-    organizer.dropTask(fixture.taskID("t1"), inBlock: running.eventID)
+    let blocksBefore = fixture.service.events.count, loose = fixture.taskID("t4")
+    let hadIt = organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == loose } == true
+    organizer.dropTask(loose, inBlock: running.eventID)
     try check("Round 8: a task dropped on a block finished early makes a block of its own in the freed time",
-        spin { fixture.service.events.count == blocksBefore + 1 }
-            && organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == fixture.taskID("t1") } != true)
+        !hadIt && spin { fixture.service.events.count == blocksBefore + 1 }
+            && organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == loose } != true)
 }
 
 /// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and
