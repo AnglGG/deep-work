@@ -110,6 +110,8 @@ extension DesktopOrganizer {
         // Its list is Deep Work's own: tasks can still join or leave the block under way (or worked), even when the
         // event's fields are read-only because Google holds the worked stretch.
         detail.listEditable = event.ownedEditable && !event.isSegment && !reading.stale
+        // The block under way: its rows offer «Cambiar a esta tarea».
+        detail.running = runningBlock?.eventID == id
         detail.canRetryMove = detail.editable && done?.writeStatus == .failed && retryMoves[id]?.original == event
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
         detail.focusUses = done?.distractionUses ?? []

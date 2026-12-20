@@ -61,9 +61,11 @@ extension DesktopOrganizer {
     // MARK: Drop = start
 
     /// The block is under way now.
+    /// Under way now: within its hours and not finished early (a block whose session ended is history, its leftover
+    /// time free; resuming it is only the explicit ↻).
     func inProgress(_ event: CalendarEvent) -> Bool {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return false }
-        return start <= now() && now() < end
+        return start <= now() && now() < end && !endedBlocks().contains(event.eventID)
     }
 
     /// A slot of the hour now (or the quarter about to begin, where the grid snaps a late drop).

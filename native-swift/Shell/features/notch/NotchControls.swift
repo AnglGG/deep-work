@@ -14,7 +14,9 @@ extension ShellNotchView {
             button.setAccessibilityLabel(label); button.toolTip = label
             let handler = NotchHandler { [weak self] in
                 guard let self else { return }
-                if key == "extend" { self.events.extend?() } else { self.action(action) }
+                if key == "extend" { self.events.extend?() }
+                else if key == "finish", let finish = self.finishOverride { finish() }
+                else { self.action(action) }
             }
             handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
             buttons[key] = button; addSubview(button)

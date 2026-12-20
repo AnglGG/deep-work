@@ -41,6 +41,20 @@ final class BlockButton: NSButton {
     var onDeleteKey: (() -> Void)?
     /// ⌘O or ⌘↩ while this control has the focus: «Abrir tarea» on a task row; nil leaves the keys to others.
     var onOpenKey: (() -> Void)?
+    /// S while this control has the focus: «Cambiar a esta tarea» on a row of the running block; nil leaves the key.
+    var onSwitchKey: (() -> Void)?
+    /// `check` only: a press that starts on the title (right of the box, `titleX`) runs this instead of the check's
+    /// action (the running block's row switches to its task there; the box still completes it). nil: the whole control
+    /// is the check.
+    var onTitlePress: (() -> Void)?
+    /// Where a check's title begins: the 15 pt box and the gap after it.
+    static let titleX: CGFloat = 18
+    private var titlePress = false
+    /// S with no modifier.
+    static func isSwitchKey(_ event: NSEvent) -> Bool {
+        event.type == .keyDown && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+            && event.charactersIgnoringModifiers?.lowercased() == "s"
+    }
     /// ⌘O, ⌘↩ or ⌘ + Intro (no other modifier).
     static func isOpenKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return false }
@@ -49,6 +63,7 @@ final class BlockButton: NSButton {
     override func keyDown(with event: NSEvent) {
         if let onDeleteKey, event.keyCode == 51 || event.keyCode == 117 { onDeleteKey(); return }
         if let onOpenKey, Self.isOpenKey(event) { onOpenKey(); return }
+        if let onSwitchKey, Self.isSwitchKey(event) { onSwitchKey(); return }
         super.keyDown(with: event)
     }
     /// ⌘O and ⌘↩ arrive as key equivalents: the focused row takes them before any menu.
@@ -80,8 +95,18 @@ final class BlockButton: NSButton {
         feedback = ControlFeedback(self)
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc func invoke() { handler() }
-    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
+    @objc func invoke() { if titlePress, let onTitlePress { onTitlePress() } else { handler() } }
+    /// Whether a press at `point` (in this control) is the title's, not the box's.
+    func pressesTitle(at point: NSPoint) -> Bool { onTitlePress != nil && point.x >= Self.titleX }
+    /// A press on the title part (`onTitlePress`): the same as releasing the pointer there.
+    func pressTitle() { titlePress = true; invoke(); titlePress = false }
+    override func mouseDown(with event: NSEvent) {
+        titlePress = pressesTitle(at: convert(event.locationInWindow, from: nil))
+        defer { titlePress = false }
+        // The box shows the press only when the press is the box's.
+        let box = !titlePress
+        if box { feedback.press(true) }; super.mouseDown(with: event); if box { feedback.press(false) }
+    }
     /// Reached with the keyboard (⇥) inside a scrolled list (the block card's rows): scrolled into view with a little room.
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()

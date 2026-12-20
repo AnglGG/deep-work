@@ -216,6 +216,9 @@ public struct PlannerBlockDetail: Equatable {
     public var blockTasks: [PlannerBlockTask] = []
     /// The block has begun: each task of the block can be closed (Completado, Parcial, No hecho).
     public var closable = false
+    /// The block's session runs now (the composition sets it): each open row that is not the active task offers
+    /// «Cambiar a esta tarea» (a click on its title, S on the focused row, its menu item and its VoiceOver action).
+    public var running = false
     public init(id: String, title: String, when: String, repeats: String? = nil, color: NSColor, meetURL: String? = nil,
                 guestsTitle: String? = nil, guestsSummary: String? = nil, guests: [Guest] = [], notes: String? = nil, task: Task? = nil,
                 calendar: String, reminder: String? = nil, editable: Bool = true) {

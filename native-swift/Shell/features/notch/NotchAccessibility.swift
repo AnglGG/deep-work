@@ -86,7 +86,7 @@ extension ShellNotchView {
     /// Every key the notch answers, as its accessibility help: how to get in, walk, press, act on a task and leave.
     static let keyboardHelp = "Teclado: ⌘⇧B, o ⌃⌥B desde cualquier app, abre el notch con el foco en sus controles. "
         + "Tab y ⇧Tab recorren los controles; Espacio o Retorno pulsa el elegido. En el círculo de una tarea, Espacio la "
-        + "completa o la reabre; en Tareas, ⌫ la borra (se puede deshacer) y S cambia el bloque a ella. Esc pliega el notch."
+        + "completa o la reabre y S cambia el bloque a ella; en Tareas, ⌫ la borra (se puede deshacer). Esc pliega el notch."
     /// What the clock says, read aloud: «32:10 restantes», «32:10 restantes, en pausa», «5:00 de más», or the break.
     var accessibleClock: String {
         let p = state.presentation

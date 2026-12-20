@@ -111,13 +111,20 @@ enum PlannerText {
         case .routine: return item.done ? "Rutina hecha" : "Rutina pendiente"
         }
     }
-    /// Full VoiceOver label: kind, whole title, hours and the same figure the block draws.
+    /// A finished block's state for VoiceOver: «Terminado» and, while ↻ is offered, «Se puede reanudar» (with or
+    /// without task rows, whatever its second line says).
+    static func finishedState(_ item: PlannerItem) -> [String] {
+        guard item.kind == .block, item.finished, !item.active else { return [] }
+        return ["Terminado"] + (item.resumable ? ["Se puede reanudar"] : [])
+    }
+    /// Full VoiceOver label: kind, whole title, hours, a finished block's state and the same figure the block draws.
     static func accessibility(_ item: PlannerItem, now: Date, calendar: Calendar) -> String {
         let hours = clock(item.start, calendar) + " a " + clock(item.end, calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: separator)
-        return [kindName(item), "«" + item.title + "»", hours, item.subtitle ?? figure(item, now: now),
-                pauses(item, calendar), item.distractionSummary.map { "distracción " + $0 }, item.syncLabel, origin.isEmpty ? nil : origin]
-            .compactMap { $0 }.joined(separator: ", ")
+        let head: [String?] = [kindName(item), "«" + item.title + "»", hours] + finishedState(item)
+        let tail: [String?] = [item.subtitle ?? figure(item, now: now), pauses(item, calendar),
+                               item.distractionSummary.map { "distracción " + $0 }, item.syncLabel, origin.isEmpty ? nil : origin]
+        return (head + tail).compactMap { $0 }.joined(separator: ", ")
     }
 
     static func width(_ text: String, _ font: NSFont) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }

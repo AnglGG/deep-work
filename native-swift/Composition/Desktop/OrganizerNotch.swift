@@ -12,6 +12,10 @@ import AppShell
     private var feed = ShellNotchFeed()
     /// Completed from the notch and still being written: shown as done until the write ends (a failure reopens it).
     private var completing: Set<String> = []
+    /// Rows answered «pendiente de sincronizar»: the state asked for, until the write reaches the origin.
+    private(set) var queuedSync: [String: Bool] = [:]
+    /// The «Bloque terminado · Deshacer» notice on screen (a newer one, or its «Deshacer», retires the timer).
+    private var finishNotices = 0
     /// Deleted from the notch and still being written: left out of the list; a refusal brings it back with its reason.
     private var deleting: Set<String> = []
     private var refusals: [String: String] = [:]
@@ -40,7 +44,9 @@ import AppShell
                 self.completing.remove(id); self.refreshTasks()
                 // The notch's own answer for this row, from the write itself: released whatever happened; done as asked
                 // when it got there (or is queued), as it was with the engine's reason when refused.
-                self.notch.settleTask(id, done: refusal == nil ? !reopening : reopening, refusal: refusal, queued: queued)
+                let done = refusal == nil ? !reopening : reopening
+                self.queuedSync[id] = queued ? done : nil
+                self.notch.settleTask(id, done: done, refusal: refusal, queued: queued)
             }, undo: { [weak self] undo in
                 // «título · hecha|reabierta · Deshacer» in the notch: the window's own undo, used once from either place.
                 self?.offerUndo(text: reopening ? "reabierta" : "hecha", title: title, undo)
@@ -72,6 +78,20 @@ import AppShell
         notch.events = events
         notch.tabsEnabled = true
         organizer.rendered = { [weak self] in self?.refreshTasks() }
+        // «Terminar» in the notch: the organizer's own finish (same «Deshacer»), answered in the notch itself; the
+        // window stays where it is.
+        notch.finishOverride = { [weak self, weak organizer] in
+            guard let self, let organizer, let undo = organizer.finishOpen() else { return }
+            self.finishNotices += 1
+            let token = self.finishNotices
+            self.notch.showNotice(ShellNotchNotice(text: "Bloque terminado", fold: "Deshacer", overSession: true,
+                onOpen: { [weak organizer] in organizer?.showWindow() },
+                onFold: { [weak self] in undo(); self?.finishNotices += 1; self?.notch.showNotice(nil) }))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                guard let self, self.finishNotices == token else { return }
+                self.notch.showNotice(nil)
+            }
+        }
         refreshTasks()
     }
     func stop() {}
@@ -97,6 +117,7 @@ import AppShell
     /// After each organizer render: cheap (a filter over the cached tasks); the view ignores an equal feed.
     func refreshTasks() {
         guard let organizer else { return }
+        confirmSynced(organizer)
         let date = now(), calendar = organizer.calendar
         let column = organizer.screen.column
         let listed = Self.tasks(column.items, now: date, calendar: calendar, active: organizer.activeTask,
@@ -131,6 +152,18 @@ import AppShell
         push()
     }
     private func push() { notch.updateFeed(feed) }
+
+    /// A queued row whose write has now reached its origin (no write of it still pending, the origin agreeing): the
+    /// notch hears it, so «pendiente de sincronizar» goes.
+    private func confirmSynced(_ organizer: DesktopOrganizer) {
+        guard !queuedSync.isEmpty else { return }
+        let waiting = Set(organizer.tasks.units.flatMap { $0.writes.filter { $0.state == .pending }.map(\.taskID) })
+        for (id, done) in queuedSync where !waiting.contains(id) {
+            queuedSync[id] = nil
+            guard let item = organizer.tasks.item(id: id), item.completed == done else { continue }
+            notch.settleTask(id, done: done)
+        }
+    }
 
     nonisolated static let palette: [NSColor] = [0x5ED6A0, 0x9B8CFF, 0xFFB340, 0x6AA8FF, 0xF3A6C6, 0x4FD1C5].map {
         NSColor(srgbRed: CGFloat($0 >> 16 & 0xFF) / 255, green: CGFloat($0 >> 8 & 0xFF) / 255, blue: CGFloat($0 & 0xFF) / 255, alpha: 1)

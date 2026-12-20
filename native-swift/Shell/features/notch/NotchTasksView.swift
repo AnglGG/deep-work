@@ -112,7 +112,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             let band = scroll.band
             return rows.map { $0.y - band }
         }
-        fold.isBordered = false; fold.title = ""; fold.setAccessibilityLabel("Mostrar u ocultar las hechas")
+        fold.isBordered = false; fold.title = ""; fold.setAccessibilityLabel("Hechas"); fold.setAccessibilityHelp("Mostrar u ocultar las hechas")
         fold.revealed = { [weak self] frame in self?.scroll.reveal(frame) }
         let handler = NotchHandler { [weak self] in self?.doneFolded.toggle() }
         foldHandler = handler; fold.target = handler; fold.action = #selector(NotchHandler.clicked)
@@ -191,6 +191,25 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         needsLayout = true; needsDisplay = true
     }
     func isDone(_ task: ShellNotchTask) -> Bool { marks.shown(task.id, feed: task.done) }
+    /// The row sits under «Hechas»: done and answered. A completion still waiting for its answer stays with the open rows,
+    /// drawn done with its saving cue, and moves under «Hechas» once `settle` answers (`NotchTaskMarks.listedDone`).
+    func isListedDone(_ task: ShellNotchTask) -> Bool { marks.listedDone(task.id, feed: task.done) }
+    /// Rows under «Hechas» whose change waits to reach its origin («pendiente de sincronizar»): counted in its header while
+    /// it is folded.
+    private(set) var queuedDone = 0
+    /// «1 pendiente de sincronizar», «3 pendientes de sincronizar».
+    static func queuedSummary(_ count: Int) -> String { "\(count) " + (count == 1 ? "pendiente" : "pendientes") + " de sincronizar" }
+    /// The folded «Hechas» header's summary of its queued rows («· 1 pendiente de sincronizar»); nil unfolded or with none.
+    var foldedQueuedSummary: String? { doneFolded && queuedDone > 0 ? "· " + Self.queuedSummary(queuedDone) : nil }
+    /// Where the header draws «Hechas», its count and the folded summary (rows' coordinates, from the group row's top).
+    func groupLayout(count: Int, y: CGFloat) -> (count: NSRect, summary: NSRect?) {
+        let countWidth = NotchText.width("\(count)", size: 12.5)
+        let countRect = NSRect(x: 72, y: y + 6, width: max(40, countWidth + 2), height: 16)
+        guard foldedQueuedSummary != nil else { return (countRect, nil) }
+        let left = countRect.minX + countWidth + 6
+        let right = bounds.width - (hiddenCount > 0 ? NotchText.width("+\(hiddenCount) más en Deep Work", size: 12, weight: .regular) + 12 : 0)
+        return (countRect, NSRect(x: left, y: y + 6.5, width: max(0, right - left), height: 16))
+    }
     /// The task whose circle has keyboard focus (only while the panel is key, as the ring).
     var focusedID: String? {
         guard let check = window?.firstResponder as? NotchCheck, checks.contains(where: { $0 === check }), !check.isHidden,
@@ -243,10 +262,13 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     }
     /// The muted word after a row's details while its press waits for the answer.
     static let savingText = "guardando…"
+    /// A done row's details (and Bloque's suffix of a done row): muted, still legible (white at 0.5 on black, about 5:1).
+    static let doneDetailAlpha: CGFloat = 0.5
     override func layout() {
         super.layout()
-        var open = tasks.filter { !isDone($0) }
-        let done = tasks.filter { isDone($0) }
+        var open = tasks.filter { !isListedDone($0) }
+        let done = tasks.filter { isListedDone($0) }
+        queuedDone = done.filter { isQueued($0) }.count
         let bottom = bounds.height - (canCreate || undoNotice != nil ? Self.footerHeight : 0)
         let room = max(0, bottom - listTop)
         // Every loaded task has a row: the open ones, the «Hechas» line (or «+N más» for tasks left out) and, unfolded, the
@@ -307,9 +329,14 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                 check.setAccessibilityCustomActions(actions)
                 check.setAccessibilityHelp(keyboardHelp(for: task))
                 check.needsDisplay = true
-            case .group:
-                fold.frame = NSRect(x: 0, y: entry.y, width: 140, height: Self.groupHeight); fold.isHidden = false
+            case .group(let count):
+                // The fold answers over the whole header, its queued summary included.
+                let summary = groupLayout(count: count, y: entry.y).summary
+                let summaryEnd = summary.map { $0.minX + min($0.width, NotchText.width(foldedQueuedSummary ?? "", size: 12, weight: .regular) + 4) } ?? 0
+                fold.frame = NSRect(x: 0, y: entry.y, width: max(140, summaryEnd), height: Self.groupHeight); fold.isHidden = false
                 fold.setAccessibilityExpanded(!doneFolded)
+                fold.setAccessibilityLabel("Hechas, \(count)" + (doneFolded && queuedDone > 0 ? ", " + Self.queuedSummary(queuedDone) : ""))
+                fold.setAccessibilityHelp("Mostrar u ocultar las hechas")
             case .overflow: break
             }
         }
@@ -424,7 +451,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                     NotchText.draw(" · " + detail, in: NSRect(x: meta.minX + width, y: meta.minY, width: meta.width - width, height: meta.height),
                         size: 12, weight: .regular, alpha: 0.6)
                 } else {
-                    NotchText.draw(detail, in: meta, size: 12, weight: .regular, alpha: done && !saving ? 0.4 : 0.6)
+                    NotchText.draw(detail, in: meta, size: 12, weight: .regular, alpha: done && !saving ? Self.doneDetailAlpha : 0.6)
                 }
             case .group(let count):
                 let chevron = NSImage(systemSymbolName: doneFolded ? "chevron.right" : "chevron.down", accessibilityDescription: nil)?
@@ -432,7 +459,12 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                         .applying(.init(paletteColors: [NSColor.white.withAlphaComponent(0.62)])))
                 chevron?.draw(in: NSRect(x: 4, y: entry.y + 9, width: 10, height: 10), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                 NotchText.draw("Hechas", in: NSRect(x: 20, y: entry.y + 6, width: 60, height: 16), size: 12.5, weight: .semibold, alpha: 0.67)
-                NotchText.draw("\(count)", in: NSRect(x: 72, y: entry.y + 6, width: 40, height: 16), size: 12.5, weight: .medium, alpha: 0.55)
+                let group = groupLayout(count: count, y: entry.y)
+                NotchText.draw("\(count)", in: group.count, size: 12.5, weight: .medium, alpha: 0.55)
+                // Folded over rows still on their way to the origin: say so, muted, so nothing pending hides.
+                if let summary = foldedQueuedSummary, let rect = group.summary, rect.width > 20 {
+                    NotchText.draw(NotchText.fitted(summary, width: rect.width - 2, size: 12, weight: .regular), in: rect, size: 12, weight: .regular, alpha: 0.6)
+                }
                 if hiddenCount > 0 { drawOverflow(hiddenCount, y: entry.y) }
             case .overflow(let count): drawOverflow(count, y: entry.y)
             }

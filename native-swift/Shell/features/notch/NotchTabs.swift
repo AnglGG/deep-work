@@ -20,7 +20,7 @@ extension ShellNotchView {
             let view = tasksView
             return NotchTasksView.height(tasks: feed.tasks.filter { !(view?.removing.contains($0.id) ?? false) }, more: feed.moreTasks,
                                          canCreate: feed.canCreate, folded: view?.doneFolded ?? true, notice: feed.undo != nil,
-                                         isDone: { [marks] task in marks.shown(task.id, feed: task.done) },
+                                         isDone: { [marks] task in marks.listedDone(task.id, feed: task.done) },
                                          refused: { [marks] task in task.error != nil || marks.hasLine(task.id) })
         }
     }

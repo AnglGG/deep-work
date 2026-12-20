@@ -174,7 +174,7 @@ func notchRound5Checks(_ root: URL, _ checks: Checks) throws {
     window.makeFirstResponder(target); resize()
     target.performClick(nil); resize()
     view.settle(taskID: "p2", done: false, refusal: reason); resize()
-    // While pending it sat under the folded «Hechas»; back open, the keyboard returns to its row (bin and switch shown).
+    // While pending it stayed among the open rows (round 8); back open, the keyboard returns to its row (bin and switch shown).
     window.makeFirstResponder(tasks.circles.first { $0.taskID == "p2" }); resize()
     let texts2 = drawnTexts(view)
     let drawn = texts2.first { $0.hasPrefix("⚠︎ ") } ?? ""

@@ -79,20 +79,23 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     try snapshot(view, root.appendingPathComponent("notch-rows-tasks-deleted.png"))
     feed.undo = nil; view.feed = feed; resize()
 
-    // 3. Completing moves a row to «Hechas»: focus follows it there by id; Space on it reopens it and focus comes back.
+    // 3. Completing moves a row to «Hechas» once answered: focus follows it there by id; Space on it reopens it and focus
+    // comes back.
     window.makeFirstResponder(circle("a")); resize()
     let firstCircle = circle("a")
     press(" ", code: 49)
-    try checks.expect("Space on «a» completes it; it moves under «Hechas» and the focus moves with it, to another circle",
+    try checks.expect("Space on «a» completes it; while its answer is on its way the row stays first, drawn done, with the focus (round 8)",
         completed == ["a"] && tasks.pending == ["a"] && (window.firstResponder as? NotchCheck)?.taskID == "a"
-            && window.firstResponder !== firstCircle && (window.firstResponder as? NotchCheck)?.done == true)
+            && window.firstResponder === firstCircle && (window.firstResponder as? NotchCheck)?.done == true
+            && tasks.rows.first.map { if case .task(let task) = $0.row { task.id == "a" } else { false } } == true)
     press(" ", code: 49)
     try checks.expect("Space again while that change is on its way writes nothing", completed == ["a"])
     feed.tasks[0].done = true; view.feed = feed; resize()
     try checks.expect("The feed showing it done does not release the press (round 6): only the answer does", tasks.pending == ["a"])
     view.settle(taskID: "a", done: true); resize()
-    try checks.expect("Confirmed done: its checkbox reads «Conectar pagos con Stripe, Budgy · Todoist», value 1, and keeps the focus",
-        (window.firstResponder as? NotchCheck)?.taskID == "a" && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist"
+    try checks.expect("Confirmed done: it moves under «Hechas», the focus with it (another circle); its checkbox reads «Conectar pagos con Stripe, Budgy · Todoist», value 1",
+        (window.firstResponder as? NotchCheck)?.taskID == "a" && window.firstResponder !== firstCircle
+            && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist"
             && circle("a")?.accessibilityValue() as? NSNumber == 1
             && actions("a") == ["Reabrir"])
     press("\r", code: 36)

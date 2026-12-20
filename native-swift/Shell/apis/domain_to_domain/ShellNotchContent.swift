@@ -65,8 +65,11 @@ public struct ShellNotchEvents {
     public var discard: (() -> Void)?
     /// Bloque's «+15 min»: the block in progress gets a quarter of an hour more. Nil hides the button.
     public var extend: (() -> Void)?
-    /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
+    /// «Cambiar a esta tarea» (`ShellNotchFeed.switchTitle`) on an open task that is not the active one: Tareas' switch on
+    /// a hovered or focused row, Bloque's click on a pending row's title, S on a focused row and VoiceOver's custom action
+    /// in both tabs. The block works on that task now. Nil (or no `switchTitle`) offers none.
     public var switchTask: ((String) -> Void)?
+    /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
     public var delete: ((String) -> Void)?
     /// «Deshacer» of `ShellNotchFeed.undo` (either tab): reverts the change it names.
     public var undo: () -> Void = {}

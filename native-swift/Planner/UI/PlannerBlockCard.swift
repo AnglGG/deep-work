@@ -60,6 +60,15 @@ final class PlannerBlockCard: NSView {
     var taskOffsets: [CGFloat] { listTasks.reduce(into: [0]) { $0.append($0.last! + Self.rowHeight($1)) } }
     /// «Abrir tarea» (task id): a row's context menu, ⌘O or ⌘↩ on the focused row and its VoiceOver action.
     var onOpenRow: (String) -> Void = { _ in }
+    /// «Cambiar a esta tarea» (task id): on the running block (`detail.running`), a click on a row's title (the box still
+    /// completes it), S on the focused row, its menu item and its VoiceOver action.
+    var onSwitch: (String) -> Void = { _ in }
+    static let switchTitle = "Cambiar a esta tarea"
+    /// Only on the running block, and never on a done row or the task already active.
+    func switchable(_ task: ListTask) -> Bool { detail.running && !task.done && !task.active }
+    /// «Cambiar a esta tarea · S» at the right of a switchable row while it is hovered or focused.
+    static let switchHint = switchTitle + PlannerText.separator + "S"
+    func showsSwitchHint(_ task: ListTask) -> Bool { switchable(task) && (task.id == hoveredTask || task.id == focusedTask) }
     /// The list shows where it can be edited (to add) or wherever the block has tasks.
     var showsTasks: Bool { detail.listEditable || !listTasks.isEmpty }
     /// One check per task (its whole row): an open one completes it in its origin, a done one reopens it (task id,
@@ -98,7 +107,8 @@ final class PlannerBlockCard: NSView {
     var arrowRight = true { didSet { needsDisplay = true } }
     lazy var edit = BlockButton("", style: .icon(.pencil), label: "Editar (⌘E)") { [weak self] in self?.onEdit() }
     lazy var duplicate = BlockButton("", style: .icon(.copy), label: "Duplicar (⌘D)") { [weak self] in self?.onDuplicate() }
-    lazy var delete = BlockButton("", style: .icon(.trash), label: "Eliminar (⌫)") { [weak self] in self?.onDelete() }
+    // No ⌫ on it: while the card is open ⌫ belongs to its rows («Sacar del bloque»), never to the block.
+    lazy var delete = BlockButton("", style: .icon(.trash), label: "Eliminar") { [weak self] in self?.onDelete() }
     lazy var close = BlockButton("", style: .icon(.x), label: "Cerrar (esc)") { [weak self] in self?.onClose() }
     lazy var join = BlockButton("Unirse con Google Meet", style: .primary) { [weak self] in
         guard let self, let url = self.detail.meetURL else { return }; self.onJoin(url)
@@ -287,10 +297,16 @@ final class PlannerBlockCard: NSView {
             pair.check.boxTop = task.subtitle == nil ? nil : 4.5
             pair.check.setAccessibilityLabel("«\(task.title)»" + (task.subtitle.map { ", " + $0 } ?? ""))
             pair.check.setAccessibilityHelp(state + ". " + effect)
-            pair.check.toolTip = effect + ". ⌘O: Abrir tarea"
+            let switching = switchable(task)
+            pair.check.toolTip = switching ? "Pulsa el título para cambiar a esta tarea (S). La casilla la completa también en su origen. ⌘O: Abrir tarea"
+                : effect + ". ⌘O: Abrir tarea"
+            if switching { pair.check.setAccessibilityHelp(state + ". " + effect + ". S: " + Self.switchTitle) }
             pair.check.onDeleteKey = removable ? { [weak self] in self?.onRemove(task.id) } : nil
+            pair.check.onTitlePress = switching ? { [weak self] in self?.onSwitch(task.id) } : nil
+            pair.check.onSwitchKey = switching ? { [weak self] in self?.onSwitch(task.id) } : nil
             let open = NSAccessibilityCustomAction(name: "Abrir tarea") { [weak self] in self?.onOpenRow(task.id); return true }
-            pair.check.setAccessibilityCustomActions([open] + (removable ? [NSAccessibilityCustomAction(name: "Sacar del bloque") { [weak self] in
+            let change = switching ? [NSAccessibilityCustomAction(name: Self.switchTitle) { [weak self] in self?.onSwitch(task.id); return true }] : []
+            pair.check.setAccessibilityCustomActions(change + [open] + (removable ? [NSAccessibilityCustomAction(name: "Sacar del bloque") { [weak self] in
                 self?.onRemove(task.id); return true
             }] : []))
             let menu = rowMenu(task.id)
@@ -336,9 +352,13 @@ final class PlannerBlockCard: NSView {
         for button in [check, remove] { button.onFocusChange = { [weak self] focused in self?.focus(id, focused) } }
         return (check, remove)
     }
-    /// A row's context menu: «Abrir tarea» (⌘O) and, on own blocks, «Sacar del bloque» (⌫).
+    /// A row's context menu: «Cambiar a esta tarea» (S) on the running block's open rows, «Abrir tarea» (⌘O) and, on own
+    /// blocks, «Sacar del bloque» (⌫).
     func rowMenu(_ id: String) -> NSMenu {
         let menu = NSMenu()
+        if let task = listTasks.first(where: { $0.id == id }), switchable(task) {
+            menu.addItem(PlannerMenuItem(Self.switchTitle, key: "s", modifiers: []) { [weak self] in self?.onSwitch(id) })
+        }
         menu.addItem(PlannerMenuItem("Abrir tarea", key: "o", modifiers: .command) { [weak self] in self?.onOpenRow(id) })
         if removable {
             menu.addItem(PlannerMenuItem("Sacar del bloque", key: "\u{8}", modifiers: []) { [weak self] in self?.onRemove(id) })
@@ -364,7 +384,7 @@ final class PlannerBlockCard: NSView {
     }
     /// A row's «×» shows while the row is hovered or has the focus (its check or the «×» itself).
     func focusChanged() { updateRemoves(); body.needsDisplay = true }
-    func hover(_ id: String?) { guard id != hoveredTask else { return }; hoveredTask = id; updateRemoves() }
+    func hover(_ id: String?) { guard id != hoveredTask else { return }; hoveredTask = id; updateRemoves(); body.needsDisplay = true }
     private func updateRemoves() {
         for (task, remove) in zip(listTasks, removes) { remove.isHidden = !(task.id == hoveredTask || task.id == focusedTask) }
         let linkedFocus = [task, removeTask].contains { window?.firstResponder === $0 }
@@ -601,7 +621,13 @@ final class PlannerBlockCard: NSView {
                         Theme.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: Self.textX - 13, y: middle - 3.5, width: 7, height: 7)).fill()
                         BlockText.draw(now, at: NSPoint(x: Self.width - 20 - removeRoom - width, y: middle - 7.5), font: Self.smallFont, color: Theme.accent)
                     }
-                    let room = textWidth - 22 - trailing(task)
+                    var room = textWidth - 22 - trailing(task)
+                    // The running block's row under the pointer or the focus says what its title does.
+                    if showsSwitchHint(task) {
+                        let hint = Self.switchHint, hintWidth = PlannerText.width(hint, Self.smallFont)
+                        BlockText.draw(hint, at: NSPoint(x: Self.width - 20 - removeRoom - hintWidth, y: middle - 7.5), font: Self.smallFont, color: Theme.text2)
+                        room -= hintWidth + 10
+                    }
                     BlockText.draw(PlannerText.ellipsized(task.title, width: room, font: Self.taskFont), at: NSPoint(x: Self.textX + 22, y: middle - 8.5),
                                    font: Self.taskFont, color: task.done ? Theme.text2 : Theme.text)
                     // Two rows with the same title: each one's origin and project, muted, under it.

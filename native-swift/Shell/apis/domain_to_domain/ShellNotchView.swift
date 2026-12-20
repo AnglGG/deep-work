@@ -9,6 +9,10 @@ public final class ShellNotchView: NSView {
     /// The host notice's two answers: open it (click on the wings) and fold it (right-wing button).
     public var openNotice: () -> Void = {}
     public var foldNotice: () -> Void = {}
+    /// «Terminar bloque» / «Terminar» (and VoiceOver's press on it): when set, the notch calls this instead of sending
+    /// `.finish` to its action, so the host never runs `commands.finish()` nor shows or raises its window
+    /// (`SystemNotchSurface.finishOverride`). Nil keeps `.finish`.
+    public var finishOverride: (() -> Void)?
     let action: (ShellAction) -> Void
     var buttons: [String: NSButton] = [:]
     var handlers: [NotchHandler] = []
@@ -94,13 +98,18 @@ public final class ShellNotchView: NSView {
     /// or leaves. `queued`: the change is accepted locally and reaches the origin later (offline): the press is released, the
     /// row shows `done` with a muted «pendiente de sincronizar» in the refusal's slot, read in its name and announced once,
     /// until the task changes away from that state, is pressed again, leaves, or a later answer arrives without `queued`.
+    /// Composition confirms a queued write once it reaches the origin with `settle(…, done: <that state>, refusal: nil,
+    /// queued: false)`: the note goes, unannounced; if the task was pressed again meanwhile (for the other state), that
+    /// press keeps waiting for an answer of its own (`NotchTaskMarks`, «Confirmations»).
     /// After a timeout, a late answer updates the row only if no new press of that task happened since; while a newer press
     /// waits it is taken as the old press's answer and ignored (`NotchTaskMarks`, «Late answers»). Keyboard focus stays on the
     /// task's row. Unknown ids are ignored. Main thread.
     public func settle(taskID: String, done: Bool, refusal: String? = nil, queued: Bool = false) {
         let feeds = (feed.tasks.filter { $0.id == taskID } + feed.blockTasks.filter { $0.id == taskID }).map(\.done)
         let wasQueued = marks.queued[taskID]
-        guard case .answered(let wanted) = marks.settle(taskID, done: done, refusal: refusal, queued: queued, feeds: feeds) else { return }
+        let outcome = marks.settle(taskID, done: done, refusal: refusal, queued: queued, feeds: feeds)
+        if outcome == .confirmed { marksChanged(); return }
+        guard case .answered(let wanted) = outcome else { return }
         marksChanged()
         if let refusal, !feeds.isEmpty { announceRefusal(taskID, asked: wanted ?? !done, reason: refusal) }
         else if let state = marks.queued[taskID], wasQueued != state { announceQueued(taskID, done: state) }

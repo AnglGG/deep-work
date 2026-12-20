@@ -56,6 +56,11 @@ extension DesktopOrganizer {
         planner.onBlockTaskRemove = { [weak self] block, task in self?.removeFromBlock(block, task) }
         // «Abrir tarea» on a row: the task in its origin (Todoist, Notion, Recordatorios), as the old linked card's «Abrir».
         planner.onBlockTaskOpen = { [weak self] _, task in self?.openTask(task) }
+        // «Cambiar a esta tarea» on a row of the running block's card: the same switch as the bandeja's and the notch's.
+        planner.onBlockTaskSwitch = { [weak self] _, task in
+            guard let self else { return }
+            _ = switchToTask(task); render()
+        }
     }
 
     /// The tasks Ángel works on: every task but the deadlines, which are marks on the calendar.
@@ -96,6 +101,10 @@ extension DesktopOrganizer {
     /// A task dropped on an own block: it joins the block's checklist (sin diálogo); «Deshacer» takes it out again.
     func dropTask(_ id: String, inBlock blockID: String) {
         guard let item = tasks.item(id: id), let event = event(blockID) else { return }
+        // Finished early: its leftover time is free, so the task makes a block of its own there (from now).
+        if endedBlocks().contains(blockID), let end = CalendarDates.parse(event.end), end > now() {
+            dropTask(id, at: now()); return
+        }
         // The block in progress: the task joins it and starts now, no question.
         if inProgress(event) { focusDrop(id, inBlock: event); return }
         if alreadyAssigned(id, to: event) {

@@ -73,6 +73,15 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
     public func settleTask(_ id: String, done: Bool, refusal: String? = nil, queued: Bool = false) {
         view.settle(taskID: id, done: done, refusal: refusal, queued: queued)
     }
+    /// The notch's «Terminar bloque» («Terminar» without tabs, and VoiceOver's press on it). Nil (the default): it sends
+    /// `.finish` to `action`, so `ShellHost.perform(.finish)` runs `commands.finish()` and shows the window. Set by
+    /// composition: the notch calls it instead and does nothing else (no `.finish`, no window shown or raised), so the
+    /// composition can finish the block its own way (its review, its «Deshacer») and answer in the notch with
+    /// `showNotice(_:)`. Main thread.
+    public var finishOverride: (() -> Void)? {
+        get { view.finishOverride }
+        set { view.finishOverride = newValue }
+    }
     public var events: ShellNotchEvents {
         get { view.events }
         set { view.events = newValue; view.needsLayout = true }

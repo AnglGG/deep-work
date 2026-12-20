@@ -757,6 +757,14 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var onDeselect: () -> Void = {}
     /// Whether ⌘V has a block to paste (the caller's clipboard).
     var canPaste: () -> Bool = { false }
+    /// Whether an own item's event fields can change (its card's `editable`): a worked block keeps its list, ↻ and ■,
+    /// but its menu offers no Editar, Duplicar, Color or Eliminar.
+    var fieldsEditable: (String) -> Bool = { _ in true }
+    /// ↵ or VoiceOver's press on a block: opens its card with the keyboard focus inside it (a click opens it too, but
+    /// leaves the focus on the calendar).
+    var onOpenFocused: (String) -> Void = { _ in }
+    /// A block's card is open over the calendar: ⌫ does not delete the selected block then.
+    var detailOpen: () -> Bool = { false }
     override var isFlipped: Bool { true }
 
     init(state: PlannerState, palette: PlannerPalette) {
@@ -806,7 +814,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 view.onStart = { [weak self] in self?.onStart($0) }
                 view.onFinish = { [weak self] in self?.onFinish($0) }
                 view.onResume = { [weak self] in self?.onResume($0) }
-                view.onOpen = { [weak self] id in self?.select(id); self?.onOpen(id) }
+                view.onOpen = { [weak self] id in self?.select(id); self?.onOpenFocused(id) }
                 view.onToggle = { [weak self] in self?.onToggleRoutine($0) }
                 dirty = dirty.union(placement.reach); added = true
             }
@@ -961,7 +969,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         window?.makeFirstResponder(self)
         guard let slot = geometry.time(at: point) else { return }
         pointerTime = slot.date
-        if let hit = placement(at: point) {
+        // A double click on a finished block's freed hours is a double click on free time (a new block there).
+        if let hit = placement(at: point), !(event.clickCount == 2 && hit.item.freedFrom.map { geometry.instant(day: hit.day, y: point.y) >= $0 } == true) {
             let item = hit.item
             // A double click inside an own block adds a task to it: never a new event over it.
             if event.clickCount == 2, let block = taskBlock(day: hit.day, at: slot.date), block.item.id == item.id {
@@ -990,7 +999,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             gesture = nil
             // Beside an own block, at its hours (its free margin), the new thing is a task in it too.
             if let block = taskBlock(day: slot.day, at: slot.date) { beginTaskDraft(block, at: geometry.snap(day: slot.day, y: point.y, rule: .down)); return }
-            let start = geometry.atNow(geometry.snap(day: slot.day, y: point.y, rule: .down), floor: true)
+            let start = freeStart(day: slot.day, geometry.atNow(geometry.snap(day: slot.day, y: point.y, rule: .down), floor: true))
             let span = event.modifierFlags.contains(.shift)
                 ? (start: start, end: min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
                 : freeSpan(day: slot.day, from: start, to: min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
@@ -1112,9 +1121,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         }
         guard let item = selectedItem else { return false }
         switch (flags, event.keyCode, event.charactersIgnoringModifiers ?? "") {
-        case ([], 51, _), ([], 117, _): guard item.editable else { return false }; onDelete(item.id)
+        // Never while the block's card is open (`detailOpen`): there ⌫ belongs to the card's rows.
+        case ([], 51, _), ([], 117, _): guard item.editable, !detailOpen() else { return false }; onDelete(item.id)
         // ↵ opens the selected block's card, as a click (Abrir ↵); starting it is ▶, its action or «Empezar ahora».
-        case ([], 36, _), ([], 76, _): onOpen(item.id)
+        case ([], 36, _), ([], 76, _): onOpenFocused(item.id)
         case (.command, _, "e"): guard item.editable else { return false }; onEdit(item.id)
         case (.command, _, "d"): guard item.editable else { return false }; onDuplicate(item.id)
         case (.command, _, "c"): onCopy(item.id)
@@ -1157,10 +1167,14 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             }
             return menu
         }
-        let id = item.id, editable = item.editable
+        // The event's own fields (Editar, Duplicar, Color, Eliminar) only where the caller lets them change: a foreign
+        // event, a stale one or a worked block (its card is read-only, `fieldsEditable`) leaves them out of the menu.
+        let id = item.id, editable = item.editable && fieldsEditable(id)
         add("Abrir", "\r", []) { [weak self] in self?.onOpen(id) }
-        add("Editar", "e", enabled: editable) { [weak self] in self?.onEdit(id) }
-        add("Duplicar", "d", enabled: editable) { [weak self] in self?.onDuplicate(id) }
+        if editable {
+            add("Editar", "e") { [weak self] in self?.onEdit(id) }
+            add("Duplicar", "d") { [weak self] in self?.onDuplicate(id) }
+        }
         add("Copiar", "c") { [weak self] in self?.onCopy(id) }
         add("Pegar", "v", enabled: canPaste() && time != nil) { [weak self] in if let time { self?.onPaste(time) } }
         menu.addItem(.separator())
@@ -1169,16 +1183,20 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             else if item.finished { add(PlannerStartButton.resumeLabel, enabled: item.resumable) { [weak self] in self?.onResume(id) } }
             else { add("Empezar ahora", enabled: !item.done) { [weak self] in self?.onStart(id) } }
         }
+        guard editable else {
+            if menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.numberOfItems - 1) }
+            return menu
+        }
         let colors = NSMenu()
         for (colorID, name, color) in [("", "Color del calendario", palette.event)] + Theme.googleColors.map({ ($0.id, $0.name, $0.color) }) {
             let entry = PlannerMenuItem(name, key: "", modifiers: [], run: { [weak self] in self?.onColor(id, colorID) })
-            entry.image = PlannerMenuItem.swatch(color, dashed: colorID.isEmpty); entry.isEnabled = editable
+            entry.image = PlannerMenuItem.swatch(color, dashed: colorID.isEmpty)
             colors.addItem(entry)
         }
-        let color = NSMenuItem(title: "Color", action: nil, keyEquivalent: ""); color.submenu = colors; color.isEnabled = editable
+        let color = NSMenuItem(title: "Color", action: nil, keyEquivalent: ""); color.submenu = colors
         menu.addItem(color)
         menu.addItem(.separator())
-        add("Eliminar", String(UnicodeScalar(NSBackspaceCharacter)!), [], enabled: editable) { [weak self] in self?.onDelete(id) }
+        add("Eliminar", String(UnicodeScalar(NSBackspaceCharacter)!), []) { [weak self] in self?.onDelete(id) }
         return menu
     }
 
@@ -1194,16 +1212,23 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         acceptDrop(sender.draggingPasteboard, at: convert(sender.draggingLocation, from: nil))
     }
-    private func targetBlock(_ point: NSPoint) -> String? {
-        placements.last { $0.item.kind == .block && $0.item.editable && $0.frame.contains(point) }?.item.id
+    /// Where a task dropped at `point` goes, for the preview and the drop alike: into an own block under it, or a new
+    /// block at the slot's time. A finished block's freed hours (after its session, `PlannerItem.freedFrom`) are free
+    /// time: the drop there is a new block, starting no earlier than the session's end.
+    func dropTarget(at point: NSPoint) -> (date: Date, block: String?)? {
+        guard let slot = geometry.dropTime(at: point) else { return nil }
+        let instant = geometry.instant(day: slot.day, y: point.y)
+        let hit = placements.last { $0.item.kind == .block && $0.item.editable && $0.frame.contains(point) }
+        if let hit, let freed = hit.item.freedFrom, instant >= freed { return (freeStart(day: slot.day, slot.date), nil) }
+        return (slot.date, hit?.item.id)
     }
     private func clearDrop() {
         guard dropTime != nil else { return }
         dropTime = nil; dropKey = nil; dropPreview = nil; overlay.needsDisplay = true
     }
     func showDrop(at point: NSPoint, taskID: String = "") {
-        guard let date = geometry.dropTime(at: point)?.date else { clearDrop(); return }
-        let block = targetBlock(point)
+        guard let target = dropTarget(at: point) else { clearDrop(); return }
+        let date = target.date, block = target.block
         if let key = dropKey, key.id == taskID, key.date == date, key.block == block { return }
         dropKey = (taskID, date, block)
         dropTime = date
@@ -1212,12 +1237,12 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     }
     @discardableResult func acceptDrop(_ pasteboard: NSPasteboard, at point: NSPoint) -> Bool {
         clearDrop()
-        guard let id = PlannerPasteboard.taskID(from: pasteboard), let slot = geometry.dropTime(at: point) else { return false }
+        guard let id = PlannerPasteboard.taskID(from: pasteboard), let target = dropTarget(at: point) else { return false }
         // On an own block the task joins it (several tasks in one block); elsewhere it gets a block of its own.
-        if let block = targetBlock(point) {
+        if let block = target.block {
             onDropTaskInBlock(id, block); return true
         }
-        onDropTask(id, slot.date); return true
+        onDropTask(id, target.date); return true
     }
 
     // MARK: drawing

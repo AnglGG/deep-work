@@ -154,6 +154,15 @@ import TasksDomain
         !organizer.screen.column.context.blocks.contains { $0.id == running.eventID })
     try check("Round 7: …and the picker does not count its tasks as planned elsewhere",
         organizer.plannedElsewhere(except: single)[call] == nil)
+
+    // Round 8. Finished early, its leftover time is free: not «in progress», a task dropped on it makes its own block.
+    let finishedEvent = fixture.service.events.first { $0.eventID == running.eventID }!
+    try check("Round 8: a block finished early is no longer in progress", !organizer.inProgress(finishedEvent))
+    let blocksBefore = fixture.service.events.count
+    organizer.dropTask(fixture.taskID("t1"), inBlock: running.eventID)
+    try check("Round 8: a task dropped on a block finished early makes a block of its own in the freed time",
+        spin { fixture.service.events.count == blocksBefore + 1 }
+            && organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == fixture.taskID("t1") } != true)
 }
 
 /// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and
@@ -181,6 +190,14 @@ import TasksDomain
     try check("Continuity: …and the notch keeps its checklist (\(surface.view.feed.blockTasks.map(\.title)))",
         surface.view.feed.blockTasks.map(\.id) == [practice, call])
     organizer.anchor = fixture.at(14); organizer.render()
+
+    // Round 8. «Terminar» in the notch is the organizer's own finish: same «Deshacer», answered in the notch.
+    surface.finishOverride?()
+    try check("Round 8: the notch's «Terminar» finishes the block and says «Bloque terminado · Deshacer» in the notch",
+        organizer.openSession == nil && surface.view.state.notice == "Bloque terminado" && surface.view.state.noticeFold == "Deshacer")
+    surface.view.foldNotice()
+    try check("Round 8: …its «Deshacer» brings the block's session back", organizer.openSession.flatMap(organizer.sessionBlock) == block.eventID)
+    organizer.render()
 
     // 2. Completing from the bandeja marks it done in its block; «Deshacer» brings both back.
     organizer.complete(call)

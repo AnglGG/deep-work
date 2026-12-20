@@ -71,6 +71,11 @@ public final class PlannerView: NSView {
     /// menu, ⌘O or ⌘↩ on the focused row, and its VoiceOver action. The caller opens the task (its full card, with
     /// project and origin); the block card stays open.
     public var onBlockTaskOpen: (String, String) -> Void = { _, _ in }
+    /// «Cambiar a esta tarea» on a row of the running block's card (`PlannerBlockDetail.running`): block id and task id.
+    /// A click on the row's title (its box still completes it), S on the focused row, its menu item and its VoiceOver
+    /// action; never on a done row or the task already active. The caller makes it the active task and shows the card
+    /// again (`showDetail`), which updates in place.
+    public var onBlockTaskSwitch: (String, String) -> Void = { _, _ in }
     /// «Repaso del día»: an overdue task's answer, a deadline's estimate (minutes), and «Listo» or ✕.
     public var onOverdue: (String, PlannerOverdueAction) -> Void = { _, _ in }
     public var onDeadlineEstimate: (String, Int) -> Void = { _, _ in }
@@ -153,6 +158,9 @@ public final class PlannerView: NSView {
         grid.onToggleRoutine = { [weak self] in self?.onToggleRoutine($0) }; grid.onCreateBlock = { [weak self] in self?.onCreateBlock($0, $1, $2, $3) }
         grid.onLog = { [weak self] in self?.onLog($0, $1, $2, $3) }
         grid.onOpen = { [weak self] in self?.showDetail($0) }
+        grid.onOpenFocused = { [weak self] in self?.showDetail($0, focusing: true) }
+        grid.fieldsEditable = { [weak self] id in self?.detail(id)?.editable ?? true }
+        grid.detailOpen = { [weak self] in self?.card != nil }
         grid.onEdit = { [weak self] in self?.closeDetail(); self?.onEdit($0) }
         grid.onDuplicate = { [weak self] in self?.closeDetail(); self?.onDuplicate($0) }
         grid.onCopy = { [weak self] in self?.onCopy($0) }; grid.onPaste = { [weak self] in self?.onPaste($0) }
@@ -384,12 +392,15 @@ public final class PlannerView: NSView {
     }
     /// Opens BloquePopover beside the item (a click does it); nothing when the caller has no detail for it.
     /// Called again for the card already open (after a check, a task added or taken out), it updates that card in place:
-    /// same view, same scroll offset, the focused row kept by task id.
-    public func showDetail(_ id: String) {
+    /// same view, same scroll offset, the focused row kept by task id. `focusing` (↵ or VoiceOver's press on the block)
+    /// also moves the keyboard focus into the card, on its first useful control (`focusCard`); closing it gives the focus
+    /// back to the block in the calendar.
+    public func showDetail(_ id: String, focusing: Bool = false) {
         if let card, card.detail.id == id, grid.selectedID == id || allDayStrip.rect(for: id) != nil {
             guard let detail = detail(id) else { closeDetail(); return }
             card.update(detail)
             if let anchor = anchorRect(id) { place(card, beside: anchor) }
+            if focusing { focusCard() }
             return
         }
         closeDetail()
@@ -409,8 +420,24 @@ public final class PlannerView: NSView {
         card.onOutcome = { [weak self] task, outcome in self?.onBlockTaskOutcome(id, task, outcome) }
         card.onRemove = { [weak self] task in self?.onBlockTaskRemove(id, task) }
         card.onOpenRow = { [weak self] task in self?.onBlockTaskOpen(id, task) }
+        card.onSwitch = { [weak self] task in self?.onBlockTaskSwitch(id, task) }
         self.card = card; addSubview(card)
         place(card, beside: anchorRect)
+        if focusing { focusCard() }
+    }
+    /// The keyboard focus on the open card's first useful control: its first task row, else «+ Añadir tarea», the linked
+    /// task, «Unirse con Google Meet», and ✕ last. VoiceOver follows it.
+    func focusCard() {
+        guard let card, let window else { return }
+        let target: NSView = card.checks.first ?? [card.addTasks, card.task, card.join].first { $0.superview != nil } ?? card.close
+        window.makeFirstResponder(target)
+        NSAccessibility.post(element: target, notification: .focusedUIElementChanged)
+    }
+    /// The focus was inside the card that closes: back to its block in the calendar (still selected), for VoiceOver too.
+    private func returnFocusToGrid() {
+        guard let window else { return }
+        window.makeFirstResponder(grid)
+        if let id = grid.selectedID, let view = grid.itemViews[id] { NSAccessibility.post(element: view, notification: .focusedUIElementChanged) }
     }
     /// The open card and picker follow each new state (the caller sends one on every render): a card whose block is gone
     /// from the visible items closes, and one whose detail (`detail(id)`) changed updates in place — same view, controls,
@@ -447,7 +474,11 @@ public final class PlannerView: NSView {
         // The arrow sits on the side facing the block.
         card.arrowRight = !right; card.arrowY = anchor - y
     }
-    public func closeDetail() { card?.removeFromSuperview(); card = nil; pendingRowFocus = nil; closeTaskPicker(); closeUsage() }
+    public func closeDetail() {
+        let focused = card.map { card in (window?.firstResponder as? NSView)?.isDescendant(of: card) ?? false } ?? false
+        card?.removeFromSuperview(); card = nil; pendingRowFocus = nil; closeTaskPicker(); closeUsage()
+        if focused { returnFocusToGrid() }
+    }
     /// Where the card may sit: from 6 pt under the day titles to 6 pt above the calendar's bottom edge.
     var cardRoom: NSRect {
         let top = header.frame.maxY + 6
@@ -591,9 +622,15 @@ public final class PlannerView: NSView {
         if let text = window?.firstResponder as? NSTextView, !(grid.draft != nil && text.isDescendant(of: grid)) { return false }
         if taskPicker != nil, event.keyCode == 53 { cancelTaskPicker(); return true }
         if card != nil || usageCard != nil, event.keyCode == 53 { closeDetail(); return true }
-        // ⌫ on a focused task row of the card takes it out of the block, never the block itself.
-        if let card, let control = window?.firstResponder as? BlockButton, control.isDescendant(of: card), event.keyCode == 51 || event.keyCode == 117 {
-            if let remove = control.onDeleteKey { remove(); return true }
+        // While the card is open ⌫ never reaches the calendar: on a focused task row of an editable list it takes the task
+        // out of the block (never the block itself); anywhere else it does nothing.
+        if let card, event.keyCode == 51 || event.keyCode == 117 {
+            if let control = window?.firstResponder as? BlockButton, control.isDescendant(of: card), let remove = control.onDeleteKey { remove(); return true }
+            return false
+        }
+        // S on a focused row of the running block's card: «Cambiar a esta tarea».
+        if let card, let control = window?.firstResponder as? BlockButton, control.isDescendant(of: card), BlockButton.isSwitchKey(event) {
+            if let change = control.onSwitchKey { change(); return true }
             return false
         }
         // ⌘O or ⌘↩ on a focused task row of the card opens that task.

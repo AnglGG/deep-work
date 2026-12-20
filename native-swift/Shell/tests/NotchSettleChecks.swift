@@ -168,7 +168,7 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
         view.blockChecks.filter { !$0.isHidden }.allSatisfy { $0.accessibilityRole() == .checkBox }
             && blockCircle("t1")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist, en curso"
             && blockCircle("t2")?.accessibilityLabel() == "Revisar el copy, Budgy · Todoist" && blockCircle("t3")?.accessibilityLabel() == "Revisar el copy, CutMax · Notion"
-            && value(blockCircle("t4")) == 1 && value(blockCircle("t2")) == 0 && blockCircle("t2")?.accessibilityHelp() == "Espacio o Retorno: completar")
+            && value(blockCircle("t4")) == 1 && value(blockCircle("t2")) == 0 && blockCircle("t2")?.accessibilityHelp() == "Espacio o Retorno: completar · S: cambiar a esta tarea")
     window.makeFirstResponder(blockCircle("t3")); resize()
     try snapshot(view, root.appendingPathComponent("notch-settle-block-checkbox-focused.png"))
     try checks.expect("A focused Bloque checkbox shows its ring", NotchKeyboard.showsFocus(blockCircle("t3")!))

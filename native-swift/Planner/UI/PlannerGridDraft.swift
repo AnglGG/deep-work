@@ -109,17 +109,27 @@ extension PlannerGrid: NSTextFieldDelegate {
     }
     // MARK: a task inside an own block (never a Google event over it)
 
-    /// The own, not yet done block whose hours hold `date` on `day`: a slot there becomes a task in it.
+    /// The own, not yet done block whose hours hold `date` on `day`: a slot there becomes a task in it. A finished
+    /// block's hours after its session (`PlannerItem.occupiedEnd`) are free time: never a task in it.
     func taskBlock(day: Int, at date: Date) -> PlannerPlacement? {
-        placements.first { $0.day == day && $0.item.kind == .block && $0.item.editable && !$0.item.done && $0.item.start <= date && date < $0.item.end }
+        placements.first { $0.day == day && $0.item.kind == .block && $0.item.editable && !$0.item.done && $0.item.start <= date && date < $0.item.occupiedEnd }
     }
-    /// The part of `from…to` a new block may take: it stops at the first own block it would run into.
+    /// `date`, or later when it falls in a finished block's worked time just before its freed hours: the session's end
+    /// rounded up to the minute, so a new block in the freed hours never starts inside what was worked.
+    func freeStart(day: Int, _ date: Date) -> Date {
+        let finished = placements.filter { $0.day == day && $0.item.editable && $0.item.freedFrom != nil }.map(\.item)
+        guard let freed = finished.first(where: { $0.start <= date && date < $0.occupiedEnd })?.occupiedEnd else { return date }
+        let minute = state.calendar.dateInterval(of: .minute, for: freed)
+        return minute.map { $0.start == freed ? freed : $0.end } ?? freed
+    }
+    /// The part of `from…to` a new block may take: it stops at the first own block it would run into (a finished
+    /// block only up to its session's end).
     func freeSpan(day: Int, from: Date, to: Date) -> (start: Date, end: Date) {
         var start = min(from, to), end = max(from, to)
         let blocks = placements.filter { $0.day == day && $0.item.kind == .block && $0.item.editable }.map(\.item)
         if to >= from {
-            if let next = blocks.filter({ $0.end > from && $0.start < end }).map(\.start).min() { end = max(start, min(end, next)) }
-        } else if let previous = blocks.filter({ $0.start < from && $0.end > start }).map(\.end).max() { start = min(end, max(start, previous)) }
+            if let next = blocks.filter({ $0.occupiedEnd > from && $0.start < end }).map(\.start).min() { end = max(start, min(end, next)) }
+        } else if let previous = blocks.filter({ $0.start < from && $0.occupiedEnd > start }).map(\.occupiedEnd).max() { start = min(end, max(start, previous)) }
         return (start, end)
     }
     /// What a drag from `from` to `to` drafts: a task kept inside the block it starts in, or a block in free time
@@ -202,4 +212,17 @@ final class PlannerMenuItem: NSMenuItem {
             return true
         }
     }
+}
+
+extension PlannerItem {
+    /// A block finished early keeps its planned outline, but only its worked time is taken: from its session's end
+    /// (its last worked minute) to the outline's end, the hours are free (a drop or a double click there makes a new
+    /// block, never a task of the finished one; ↻ is the only way back into it). nil: nothing freed.
+    var freedFrom: Date? {
+        guard kind == .block, finished, !active, let session else { return nil }
+        let from = max(start, session.end)
+        return from < end ? from : nil
+    }
+    /// Where the block stops taking its time: `freedFrom` for a finished one, its end otherwise.
+    var occupiedEnd: Date { freedFrom ?? end }
 }

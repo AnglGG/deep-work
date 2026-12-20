@@ -48,13 +48,13 @@ func groupedBandejaChecks(_ root: URL, _ checks: Checks) throws {
         let headedMeta = headedIDs.map { id in "\(id): \(column.rows[id]?.meta ?? []) \(column.rows[id]?.project?.name ?? "-")" }
         try checks.check("\(look): under a project header the rows drop its name and logo, keeping origin and day (\(headedMeta))",
             headedIDs.allSatisfy { id in column.rows[id].map { $0.project == nil && !$0.meta.contains(of[id]!) && $0.metaIndent == 13 } ?? false }
-            && column.rows["roadmap"]!.meta == ["Notion Budgy", "sin hora"] && column.rows["gestor"]!.meta.first == "Todoist"
+            && column.rows["roadmap"]!.meta == ["Notion", "sin hora"] && column.rows["gestor"]!.meta.first == "Todoist"
             && column.rows["essay"]!.meta.first == "Todoist" && column.rows["practice"]!.meta.first == "Notion")
         try checks.check("\(look): VoiceOver, which does not read the header on a row, still says its project (\(column.rows["roadmap"]!.accessibilityLabel() ?? ""))",
-            column.rows["roadmap"]!.accessibilityLabel()?.hasPrefix("Actualizar roadmap del trimestre. Budgy, Notion Budgy, sin hora") == true
-            && column.rows["meeting"]!.accessibilityLabel()?.hasPrefix("Preparar reunión de producto. Budgy, Notion Budgy") == true)
-        try checks.check("\(look): a row without its project's header keeps the logo and the name («En curso»: Budgy · Notion Budgy)",
-            column.rows["meeting"]!.project?.name == "Budgy" && column.rows["meeting"]!.meta.prefix(2) == ["Budgy", "Notion Budgy"])
+            column.rows["roadmap"]!.accessibilityLabel()?.hasPrefix("Actualizar roadmap del trimestre. Budgy, Notion, sin hora") == true
+            && column.rows["meeting"]!.accessibilityLabel()?.hasPrefix("Preparar reunión de producto. Budgy, Notion") == true)
+        try checks.check("\(look): a row without its project's header keeps the logo and the name («En curso»: Budgy · Notion)",
+            column.rows["meeting"]!.project?.name == "Budgy" && column.rows["meeting"]!.meta.prefix(2) == ["Budgy", "Notion"])
         if !dark { try snapshot(column, root.appendingPathComponent("tasks-grouped-light.png")) }
         else { try snapshot(column, root.appendingPathComponent("tasks-grouped-dark.png")) }
 
@@ -111,7 +111,7 @@ func groupedBandejaChecks(_ root: URL, _ checks: Checks) throws {
         column.projects.grouped = false
         try checks.check("\(look): ungrouping returns the plain bandeja", column.listing.sections == plain(open: true))
         try checks.check("\(look): ungrouped, each row names its project again with its logo",
-            column.rows["roadmap"]!.project?.name == "Budgy" && column.rows["roadmap"]!.meta.prefix(2) == ["Budgy", "Notion Budgy"]
+            column.rows["roadmap"]!.project?.name == "Budgy" && column.rows["roadmap"]!.meta.prefix(2) == ["Budgy", "Notion"]
             && column.rows["gestor"]!.project?.name == "Personal" && column.rows["gestor"]!.meta.first == "Personal")
         try checks.check("\(look): grouped fixture stays hidden", !window.isVisible && !NSApp.isActive)
         window.close()

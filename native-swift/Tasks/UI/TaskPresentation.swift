@@ -235,7 +235,9 @@ struct TaskListing {
         // A task of the day's list that is not loaded: where it lives and that it is not here yet.
         if context.today?.missing.contains(where: { $0.id == item.id }) == true { return [TaskText.origin(item.origin), "sin cargar"] }
         // With a project: «Budgy · Notion Budgy · …»; without one, the origin and its list.
-        var parts = project.map { underHeader ? [TaskText.origin(item.origin)] : [$0.name, TaskText.origin(item.origin)] }
+        // The origin drops a Notion workspace named like the project («Budgy · Notion», never «Budgy · Notion Budgy»).
+        let origin = project.map { TaskText.origin(item.origin, besides: $0.name) } ?? TaskText.origin(item.origin)
+        var parts = project.map { underHeader ? [origin] : [$0.name, origin] }
             ?? [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty }
         guard !item.completed else { return parts }
         let todayKey = TaskText.dayKey(today, calendar)
@@ -270,6 +272,15 @@ enum TaskText {
         case .reminders: "Recordatorios"
         case let .notion(workspace, _): isPersonal(workspace) ? "Notion" : "Notion " + workspace.prefix(1).uppercased() + workspace.dropFirst()
         }
+    }
+
+    /// The origin next to a project name: «Notion» when the Notion workspace has that same name, else `origin(_:)`.
+    static func origin(_ origin: TaskOrigin, besides project: String) -> String {
+        if case let .notion(workspace, _) = origin,
+           workspace.trimmingCharacters(in: .whitespaces).lowercased() == project.trimmingCharacters(in: .whitespaces).lowercased() {
+            return "Notion"
+        }
+        return self.origin(origin)
     }
 
     /// «15 min», «1 h», «1 h 30», «1 h 05».

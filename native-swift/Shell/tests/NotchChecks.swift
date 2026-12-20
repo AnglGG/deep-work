@@ -70,4 +70,5 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
     try notchRound5Checks(root, checks)
     try notchRound6Checks(root, checks)
     try notchRound7Checks(root, checks)
+    try notchRound8Checks(root, checks)
 }

@@ -239,20 +239,32 @@ extension ShellNotchView {
             // An open task's circle completes it, a done one's reopens it (composition's `complete` toggles).
             // One pending operation per task, shared with Tareas: a press while the last one waits does nothing.
             let handler = NotchHandler { [weak self, weak check] in
-                guard let self, let check, self.marks.press(check.taskID, wanted: !check.done) else { return }
-                check.done = !check.done; check.needsDisplay = true
-                self.marksChanged()
-                self.events.complete(check.taskID)
+                guard let self, let check else { return }
+                self.pressBlockTask(check.taskID)
             }
             handlers.append(handler); check.target = handler; check.action = #selector(NotchHandler.clicked)
+            // S on a focused pending row switches the block to it, as in Tareas; Space and Return stay the circle's press.
+            check.keyAction = { [weak self, weak check] event in
+                guard let self, let check, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+                      event.charactersIgnoringModifiers?.lowercased() == "s" else { return false }
+                return self.switchBlockTask(check.taskID)
+            }
+            check.focusChanged = { [weak self] in self?.needsLayout = true }
             blockChecks.append(check); list.rows.addSubview(check)
         }
         if list.frame != blockListFrame { list.frame = blockListFrame }
         list.isHidden = !shows
+        list.rows.switchTo = { [weak self] id in self?.switchBlockTask(id) ?? false }
+        list.rows.switchTitle = feed.switchTitle
+        // The row whose circle has keyboard focus (only while the panel is key, as its ring) shows its switch, as on hover.
+        let keyFocus = (window?.firstResponder as? NotchCheck).flatMap { check in
+            blockChecks.contains { $0 === check } && NotchKeyboard.showsFocus(check) ? check.taskID : nil
+        }
         list.rows.entries = shownTasks.map { task in
             var shown = task; shown.done = blockDone(task)
-            return .init(task: shown, focus: !shown.done && (feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask)),
-                         error: blockRefusals[task.id], saving: marks.isPending(task.id), queued: marks.isQueued(task.id))
+            return .init(task: shown, focus: !shown.done && blockIsActive(task),
+                         error: blockRefusals[task.id], saving: marks.isPending(task.id), queued: marks.isQueued(task.id),
+                         switchable: blockSwitchable(task), keyFocus: task.id == keyFocus)
         }
         list.rows.overflow = blockExpanded ? feed.moreBlockTasks : 0
         list.update(contentHeight: blockListContentHeight, inset: blockListInset)
@@ -268,7 +280,17 @@ extension ShellNotchView {
             // A checkbox, as the block card's: the task (with its project and origin), its value done or not.
             check.setAccessibilityLabel(NotchTasksView.accessibleName(task, done: done, active: task.id == feed.activeTaskID, refusal: blockRefusals[task.id],
                                                                       saving: check.saving, queued: marks.isQueued(task.id)))
-            check.setAccessibilityHelp("Espacio o Retorno: " + (done ? "reabrir" : "completar"))
+            // VoiceOver offers what a pointer and the keyboard get: «Completar»/«Reabrir» and, on a pending row other than
+            // the active one, the switch («Cambiar a esta tarea»).
+            let id = task.id
+            var actions = [NSAccessibilityCustomAction(name: done ? "Reabrir" : "Completar") { [weak self] in self?.pressBlockTask(id) ?? false }]
+            var keys = "Espacio o Retorno: " + (done ? "reabrir" : "completar")
+            if blockSwitchable(task), let title = feed.switchTitle {
+                actions.append(NSAccessibilityCustomAction(name: title) { [weak self] in self?.switchBlockTask(id) ?? false })
+                keys += " · S: " + title.lowercased()
+            }
+            check.setAccessibilityCustomActions(actions)
+            check.setAccessibilityHelp(keys)
             let frame = NSRect(x: 0, y: list.rows.rowTop(index) + 1, width: 22, height: 22)
             if check.frame != frame { check.frame = frame }
             check.needsDisplay = true
@@ -302,6 +324,27 @@ extension ShellNotchView {
             undo.frame = NotchUndoToast.pillFrame(in: blockUndoRect, width: undo.pillWidth)
         }
         undo.isHidden = !open || feed.undo == nil
+    }
+
+    /// The task Bloque shows as the one being worked on (semibold): composition's active task, else the one titled as the block.
+    func blockIsActive(_ task: ShellNotchTask) -> Bool { feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask) }
+    /// Bloque offers «Cambiar a esta tarea» (`ShellNotchFeed.switchTitle`) on a pending row: open, not waiting for an answer,
+    /// not the active task, with composition's `switchTask`. Never on a done row.
+    func blockSwitchable(_ task: ShellNotchTask) -> Bool {
+        events.switchTask != nil && feed.switchTitle != nil && !blockDone(task) && !marks.isPending(task.id) && !blockIsActive(task)
+    }
+    /// A click on a pending row's title, S on its focused circle or VoiceOver's action: the block works on that task now.
+    @discardableResult func switchBlockTask(_ id: String) -> Bool {
+        guard let task = feed.blockTasks.first(where: { $0.id == id }), blockSwitchable(task) else { return false }
+        events.switchTask?(id); return true
+    }
+    /// A checklist circle's press (a click, Space/Return or VoiceOver's «Completar»/«Reabrir»): asks composition to toggle
+    /// the task and draws the state asked for at once; nothing while that task's last press (here or in Tareas) waits.
+    @discardableResult func pressBlockTask(_ id: String) -> Bool {
+        guard let task = feed.blockTasks.first(where: { $0.id == id }), marks.press(id, wanted: !blockDone(task)) else { return false }
+        if let check = blockChecks.first(where: { !$0.isHidden && $0.taskID == id }) { check.done = blockDone(task); check.needsDisplay = true }
+        marksChanged()
+        events.complete(id); return true
     }
 
     /// «y N más» under the last row, a quiet text button that unfolds the whole checklist in place; unfolded it reads

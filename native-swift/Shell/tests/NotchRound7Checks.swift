@@ -91,10 +91,11 @@ func notchRound7Checks(_ root: URL, _ checks: Checks) throws {
     try snapshot(view, root.appendingPathComponent("notch-ronda7-block-pending-saving.png"))
     view.state.tab = .tasks; resize()
     let tasks = view.tasksView!
-    tasks.doneFolded = false; resize()
     let tasksTexts = drawnTexts(view)
-    try checks.expect("Tareas: the same pending row (in «Hechas») is saving, «guardando…» after its details, its name says so",
-        circle("t2")?.saving == true && circle("t2")?.done == true && circle("t2")?.spin != nil
+    // «Hechas» stays folded (the default): the pending row stays among the open ones until its answer (round 8).
+    try checks.expect("Tareas: the same pending row stays among the open rows with «Hechas» folded, saving, «guardando…» after its details, its name says so",
+        tasks.doneFolded && tasks.rows.contains { $0.row == .task(feed.tasks[1]) }
+            && circle("t2")?.saving == true && circle("t2")?.done == true && circle("t2")?.spin != nil
             && tasksTexts.contains("Budgy · Todoist · " + NotchTasksView.savingText)
             && circle("t2")?.accessibilityLabel() == "Revisar el copy de precios, Budgy · Todoist. " + NotchTasksView.savingText
             && circle("t4")?.saving == false)
@@ -116,23 +117,30 @@ func notchRound7Checks(_ root: URL, _ checks: Checks) throws {
     view = makeView(); resize()
     view.state.tab = .tasks; resize()
     var queuedTasks = view.tasksView!
-    queuedTasks.doneFolded = false; resize()
     announced = []
     circle("t3")!.performClick(nil); resize()
     let pendingHeight = view.state.contentHeight
     view.settle(taskID: "t3", done: true, queued: true); resize()
     let queuedTexts = drawnTexts(view)
-    try checks.expect("settle(queued:) releases the press, shows the state asked for and «pendiente de sincronizar» on the row's second line (\(pendingHeight) → \(view.state.contentHeight))",
-        queuedTasks.pending.isEmpty && circle("t3")?.done == true && circle("t3")?.saving == false && view.marks.queued["t3"] == true
-            && queuedTexts.contains(NotchQueuedLine.text) && !queuedTexts.contains { $0.hasPrefix("⚠︎") }
-            && view.state.contentHeight == pendingHeight + Double(NotchRefusalLine.height))
-    try checks.expect("VoiceOver hears it once, and reads it in the circle's name (\(announced))",
-        announced == ["«Maquetar la landing» hecha, pendiente de sincronizar"]
+    // «Hechas» folded (the default): the answered row goes under it, and its header says what still waits.
+    try checks.expect("settle(queued:) releases the press; the row goes under the folded «Hechas», whose header says «· 1 pendiente de sincronizar» (\(pendingHeight) → \(view.state.contentHeight))",
+        queuedTasks.doneFolded && queuedTasks.pending.isEmpty && circle("t3") == nil && view.marks.queued["t3"] == true
+            && queuedTexts.contains("· 1 pendiente de sincronizar") && !queuedTexts.contains { $0.hasPrefix("⚠︎") }
+            && view.state.contentHeight == pendingHeight - Double(NotchTasksView.rowHeight) + Double(NotchTasksView.groupHeight))
+    let fold = queuedTasks.keyViews.first { $0 is NotchFoldButton }
+    try checks.expect("VoiceOver hears it once, and the folded «Hechas» reads «Hechas, 1, 1 pendiente de sincronizar» (\(announced), \(fold?.accessibilityLabel() ?? "-"))",
+        announced == ["«Maquetar la landing» hecha, pendiente de sincronizar"] && fold?.accessibilityLabel() == "Hechas, 1, 1 pendiente de sincronizar")
+    queuedTasks.doneFolded = false; resize()
+    let unfoldedTexts = drawnTexts(view)
+    try checks.expect("Unfolded, the row itself shows the state asked for and «pendiente de sincronizar» on its second line, in its name; the header summary goes",
+        circle("t3")?.done == true && circle("t3")?.saving == false && unfoldedTexts.contains(NotchQueuedLine.text)
+            && !unfoldedTexts.contains("· 1 pendiente de sincronizar")
             && circle("t3")?.accessibilityLabel() == "Maquetar la landing, CutMax · Notion. " + NotchQueuedLine.text)
+    queuedTasks.doneFolded = true; resize()
     var agreed = feed
     agreed.tasks[2].done = true; agreed.blockTasks[2].done = true
     view.feed = agreed; resize()
-    try checks.expect("The list agreeing with the queued state keeps the note", view.marks.queued["t3"] == true && drawnTexts(view).contains(NotchQueuedLine.text))
+    try checks.expect("The list agreeing with the queued state keeps the note", view.marks.queued["t3"] == true && drawnTexts(view).contains("· 1 pendiente de sincronizar"))
     view.settle(taskID: "t3", done: true, queued: true); resize()
     try checks.expect("A second queued answer for the same state is not announced again", announced.count == 1)
     try snapshot(view, root.appendingPathComponent("notch-ronda7-tasks-queued.png"))
@@ -158,7 +166,8 @@ func notchRound7Checks(_ root: URL, _ checks: Checks) throws {
     circle("t5")!.performClick(nil); resize()
     view.settle(taskID: "t5", done: true, queued: true); resize()
     try checks.expect("Queued for another task: a note of its own", view.marks.queued["t5"] == true)
-    circle("t5")!.performClick(nil); resize()
+    // Under the folded «Hechas» now: pressed again through the list (as its circle does).
+    queuedTasks.toggle("t5"); resize()
     try checks.expect("Pressing the row again takes the note away while the new press waits", view.marks.queued["t5"] == nil && view.marks.isPending("t5"))
     view.settle(taskID: "t5", done: false, refusal: "Notion: sin conexión", queued: true); resize()
     try checks.expect("A refusal never reads as queued", view.marks.queued["t5"] == nil && queuedTasks.refusals["t5"] == "Notion: sin conexión")

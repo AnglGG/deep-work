@@ -110,8 +110,34 @@ final class NotchBlockRows: NSView {
     /// `error`: the origin refused the last change of the task (or never answered); drawn on its own line under the title.
     /// `saving`: its press waits for the answer («guardando…» after the title, muted). `queued`: its last answer was queued
     /// («pendiente de sincronizar» on the refusal's line, muted).
-    struct Entry: Equatable { var task: ShellNotchTask; var focus: Bool; var error: String? = nil; var saving = false; var queued = false }
-    var entries: [Entry] = [] { didSet { if oldValue != entries { suffixes = Self.suffixes(entries); needsDisplay = true } } }
+    /// `switchable`: a pending row other than the active one, which a click on its title switches the block to
+    /// (`switchTo`); `keyFocus`: its circle has keyboard focus. A switchable row under the pointer or with keyboard focus is
+    /// highlighted: a faint wash and the switch symbol at its right end (the title gives way to it).
+    struct Entry: Equatable {
+        var task: ShellNotchTask; var focus: Bool; var error: String? = nil; var saving = false; var queued = false
+        var switchable = false; var keyFocus = false
+    }
+    var entries: [Entry] = [] {
+        didSet {
+            guard oldValue != entries else { return }
+            suffixes = Self.suffixes(entries); needsDisplay = true
+            if let hoveredID, !entries.contains(where: { $0.task.id == hoveredID && $0.switchable }) { self.hoveredID = nil }
+            window?.invalidateCursorRects(for: self)
+        }
+    }
+    /// A click on a switchable row's title: the block works on that task (`ShellNotchView.switchBlockTask`); true when it did.
+    var switchTo: ((String) -> Bool)?
+    /// «Cambiar a esta tarea» (or «Reanudar y cambiar»): the highlighted row's tooltip.
+    var switchTitle: String?
+    /// The switchable row under the pointer.
+    private(set) var hoveredID: String? {
+        didSet {
+            guard oldValue != hoveredID else { return }
+            needsDisplay = true
+            toolTip = hoveredID == nil ? nil : switchTitle
+        }
+    }
+    private var hoverArea: NSTrackingArea?
     /// Tasks the feed left out, counted on a last line «+N más en Deep Work» of the unfolded list (0: no line).
     var overflow = 0 { didSet { if oldValue != overflow { needsDisplay = true } } }
     /// The band above the first row kept for the scrolling list's fade (`NotchBlockList.inset`).
@@ -133,6 +159,48 @@ final class NotchBlockRows: NSView {
     }
     func titleRect(_ index: Int) -> NSRect {
         NSRect(x: Self.titleLeft, y: rowTop(index) + 4, width: bounds.width - Self.titleLeft - 8, height: 18)
+    }
+    /// The row is highlighted: switchable and under the pointer or with keyboard focus.
+    func highlighted(_ index: Int) -> Bool {
+        guard index < entries.count, entries[index].switchable else { return false }
+        return entries[index].keyFocus || entries[index].task.id == hoveredID
+    }
+    /// Room the switch symbol takes at a highlighted row's right end.
+    static let switchRoom: CGFloat = 24
+    /// The switch symbol of a highlighted row, at its right end on the title's line.
+    func switchRect(_ index: Int) -> NSRect { NSRect(x: bounds.width - 8 - 14, y: rowTop(index) + 6, width: 14, height: 14) }
+    /// The task row holding `point` (rows' coordinates), nil over the «+N más» line or past the rows.
+    func entryIndex(at point: NSPoint) -> Int? {
+        (0..<entries.count).first { point.y >= rowTop($0) && point.y < rowTop($0) + rowHeight($0) }
+    }
+    /// The switchable task whose title area (right of the circle) holds `point`.
+    func switchableID(at point: NSPoint) -> String? {
+        guard point.x >= Self.titleLeft - 4, point.x <= bounds.width, let index = entryIndex(at: point), entries[index].switchable else { return nil }
+        return entries[index].task.id
+    }
+    // A click on a pending row's title switches the block to it; elsewhere the click goes on as before. The notch's panel
+    // never becomes key from a click, so the first click acts.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let id = switchableID(at: point), switchTo?(id) == true { return }
+        super.mouseDown(with: event)
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area); hoverArea = area
+    }
+    override func mouseMoved(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseEntered(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { hoveredID = nil }
+    /// The switchable row under `point` (rows' coordinates) is highlighted.
+    func hover(at point: NSPoint) { hoveredID = switchableID(at: point) }
+    override func resetCursorRects() {
+        for index in entries.indices where entries[index].switchable {
+            addCursorRect(NSRect(x: Self.titleLeft - 4, y: rowTop(index), width: bounds.width - Self.titleLeft + 4, height: rowHeight(index)), cursor: .pointingHand)
+        }
     }
     var overflowRect: NSRect { titleRect(entries.count) }
     /// The key two titles share when they read the same: case and spacing aside.
@@ -163,6 +231,8 @@ final class NotchBlockRows: NSView {
     func layout(_ index: Int) -> Layout {
         let entry = entries[index]
         var title = titleRect(index)
+        // A highlighted row keeps its right end for the switch symbol.
+        if highlighted(index) { title.size.width -= Self.switchRoom }
         var error: String?, errorRect = NSRect.zero
         if entry.hasLine {
             // Its own line under the title, as wide as the row: the title keeps its line whole.
@@ -192,12 +262,21 @@ final class NotchBlockRows: NSView {
         // The task in focus semibold, a done one struck through; a shared title followed by its details, muted.
         for (index, entry) in entries.enumerated() {
             let row = layout(index)
+            if highlighted(index) {
+                // The faint wash of Tareas' highlighted row, and the switch symbol at the right end.
+                Theme.white.withAlphaComponent(0.06).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 0, y: rowTop(index) + 1, width: bounds.width, height: rowHeight(index) - 2), xRadius: 7, yRadius: 7).fill()
+                NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [Theme.white.withAlphaComponent(0.7)])))?
+                    .draw(in: switchRect(index), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
             if let reason = entry.error { NotchRefusalLine.draw(reason, in: row.errorRect) }
             else if row.queued { NotchQueuedLine.draw(in: row.errorRect) }
             NotchText.draw(row.title, in: row.titleRect, size: 13, weight: entry.focus ? .semibold : .medium,
                            alpha: entry.task.done ? 0.5 : 1, color: Theme.white, strike: entry.task.done)
             if let suffix = row.suffix {
-                NotchText.draw(suffix, in: row.suffixRect, size: Self.suffixSize, weight: .regular, alpha: entry.task.done && !entry.saving ? 0.45 : 0.6, color: Theme.white)
+                NotchText.draw(suffix, in: row.suffixRect, size: Self.suffixSize, weight: .regular,
+                               alpha: entry.task.done && !entry.saving ? NotchTasksView.doneDetailAlpha : 0.6, color: Theme.white)
             }
         }
         if overflow > 0 {

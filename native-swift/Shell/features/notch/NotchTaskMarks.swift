@@ -16,6 +16,12 @@ import AppKit
 /// that answer belongs to the old press and is ignored, so the newer press stays pending until an answer of its own. An
 /// owed answer that has not arrived within `lateWindow` of its timeout is forgotten (composition never sent it), so it
 /// never swallows the answers of later presses.
+///
+/// Confirmations. Once a queued write reaches its origin, composition sends `settle(id, done: <the queued state>,
+/// refusal: nil, queued: false)`. With no press waiting, that clears «pendiente de sincronizar» (no announcement) and keeps
+/// the state until the lists agree. With a newer press waiting for the other state (the task pressed again after it was
+/// queued), it is the old write's confirmation, not the new press's answer: the press stays pending. It never pays an owed
+/// answer of «Late answers».
 final class NotchTaskMarks {
     /// The refusal left when a press waits longer than `timeout` for its answer.
     static let noAnswer = "Sin respuesta"
@@ -35,6 +41,9 @@ final class NotchTaskMarks {
     private(set) var refusals: [String: String] = [:]
     /// Accepted locally and waiting to reach its origin: task id → the state queued, «pendiente de sincronizar» on its line.
     private(set) var queued: [String: Bool] = [:]
+    /// The state each queued write carries until composition confirms it reached the origin (see «Confirmations»): kept when
+    /// a new press takes the note away, so that write's confirmation is never taken for the new press's answer.
+    private(set) var unconfirmed: [String: Bool] = [:]
     /// Presses that ran out of time and whose answer has not come: task id → when each timed out (oldest first).
     private(set) var owed: [String: [Date]] = [:]
     /// Each task's press count: the generation of its last press (`press` returns it; checks read it).
@@ -44,6 +53,9 @@ final class NotchTaskMarks {
     deinit { deadlines.values.forEach { $0.cancel() } }
     /// A task's state as drawn: the press waiting for its answer, else the answer, else the feed's.
     func shown(_ id: String, feed done: Bool) -> Bool { pending[id] ?? settled[id] ?? done }
+    /// Where a task's row goes in Tareas: a completion waiting for its answer stays with the open tasks, drawn done with its
+    /// saving cue, so it never disappears under a folded «Hechas» before the origin answers; otherwise as drawn.
+    func listedDone(_ id: String, feed done: Bool) -> Bool { pending[id] == true ? false : shown(id, feed: done) }
     func isPending(_ id: String) -> Bool { pending[id] != nil }
     func isQueued(_ id: String) -> Bool { queued[id] != nil }
     /// The row has its second line: a refusal (warning) or «pendiente de sincronizar» (muted).
@@ -65,11 +77,18 @@ final class NotchTaskMarks {
         case answered(asked: Bool?)
         /// It was the late answer of a press that timed out, and a newer press is waiting: ignored.
         case stale
+        /// It confirmed a queued write (see «Confirmations»): the note went; a waiting press, if any, still waits.
+        case confirmed
     }
     /// The answer to the last press of `id`: releases it and keeps `done` until the feeds agree. `feeds` holds the task's
     /// done state in each list that shows it (empty: the task is in neither, so nothing is kept). `queued`: accepted locally,
     /// reaching the origin later (shown as asked with «pendiente de sincronizar»). See «Late answers» for `.stale`.
     @discardableResult func settle(_ id: String, done: Bool, refusal: String?, queued isQueued: Bool = false, feeds: [Bool]) -> Outcome {
+        if refusal == nil, !isQueued, unconfirmed[id] == done, pending[id] != done {
+            unconfirmed[id] = nil; queued[id] = nil
+            if pending[id] == nil { settled[id] = feeds.isEmpty || feeds.allSatisfy { $0 == done } ? nil : done }
+            return .confirmed
+        }
         let cutoff = now().addingTimeInterval(-lateWindow)
         var late = (owed[id] ?? []).filter { $0 >= cutoff }
         if !late.isEmpty {
@@ -80,10 +99,12 @@ final class NotchTaskMarks {
         } else { owed[id] = nil }
         deadlines.removeValue(forKey: id)?.cancel()
         let wanted = pending.removeValue(forKey: id)
-        guard !feeds.isEmpty else { settled[id] = nil; refusals[id] = nil; queued[id] = nil; return .answered(asked: wanted) }
+        guard !feeds.isEmpty else { settled[id] = nil; refusals[id] = nil; queued[id] = nil; unconfirmed[id] = nil; return .answered(asked: wanted) }
         settled[id] = feeds.allSatisfy { $0 == done } ? nil : done
         refusals[id] = refusal
         queued[id] = refusal == nil && isQueued ? done : nil
+        // A newer answer supersedes what an earlier queued write carried.
+        unconfirmed[id] = queued[id]
         return .answered(asked: wanted)
     }
     /// New lists: an answer goes once no list disagrees with it; a refusal once its task changes state in a list or leaves
@@ -100,10 +121,11 @@ final class NotchTaskMarks {
         }
         refusals = refusals.filter { id, _ in current.contains { $0.id == id } && !changed(id) { _ in true } }
         queued = queued.filter { id, done in current.contains { $0.id == id } && !changed(id) { $0 != done } }
+        unconfirmed = unconfirmed.filter { id, _ in current.contains { $0.id == id } }
         owed = owed.filter { id, _ in current.contains { $0.id == id } }
     }
     /// A delete started on the task: its last refusal (or queued note) goes with the row.
-    func clearRefusal(_ id: String) { refusals[id] = nil; queued[id] = nil }
+    func clearRefusal(_ id: String) { refusals[id] = nil; queued[id] = nil; unconfirmed[id] = nil }
     private func expire(_ id: String) {
         deadlines[id] = nil
         guard let wanted = pending.removeValue(forKey: id) else { return }

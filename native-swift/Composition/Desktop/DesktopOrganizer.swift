@@ -285,7 +285,7 @@ struct OrganizerState: Codable, Equatable {
     /// A block that holds worked time in Google: it changes only through its session (History brings the plan back).
     func refusesWorked(_ id: String) -> Bool {
         guard reading.worked[id] != nil else { return false }
-        shell?.notify("Este bloque ya guarda en Google lo trabajado. Para recuperar el plan, borra su sesión en Historial.")
+        shell?.notify("Este bloque ya guarda en Google lo trabajado: su hora y su título se quedan así.")
         return true
     }
 
@@ -401,7 +401,8 @@ struct OrganizerState: Codable, Equatable {
         // A task already flagged by its Todoist deadline is not marked a second time as an «entrega» line.
         let flagged = Set(planner.deadlineFlags.map(\.id))
         planner.deadlines.removeAll { flagged.contains($0.id) }
-        screen.planner.emptyAction = Self.firstAction(calendarQuery.status)
+        // Planning while Google asks to sign in again works (the block waits on disk): the empty day says so.
+        screen.planner.emptyAction = canPlan ? Self.firstAction("ready") : Self.firstAction(calendarQuery.status)
         screen.planner.update(planner)
         screen.syncBar()
         screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
@@ -877,17 +878,30 @@ struct OrganizerState: Codable, Equatable {
     /// (time kept, record saved) and «Deshacer» reopens it with `undoFinish`, running again if it was running.
     func finishBlock(_ id: String) {
         guard let open = openSession, sessionBlock(open) == id else { return }
-        let record = open.id, running = open.phase == "running"
-        do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription); return }
-        guard openSession == nil else { shell?.notify("No se pudo terminar el bloque."); return }
-        let hasTasks = state.blockTasks[id]?.isEmpty == false
-        offerUndo(hasTasks ? "Bloque terminado. Revisa las tareas en su ficha." : "Bloque terminado.") { [weak self] in
-            guard let self else { return }
+        finishOpen()
+    }
+
+    /// Ends the open session the one way, from the grid or the notch's «Terminar»: its time and log kept, its pending
+    /// tasks back in the bandeja, one «Deshacer» (the window's and the returned one are the same, used once).
+    @discardableResult func finishOpen() -> (() -> Void)? {
+        guard let open = openSession else { return nil }
+        let record = open.id, running = open.phase == "running", block = sessionBlock(open)
+        do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription); return nil }
+        guard openSession == nil else { shell?.notify("No se pudo terminar el bloque."); return nil }
+        let hasTasks = block.map { state.blockTasks[$0]?.isEmpty == false } ?? false
+        var used = false
+        let undo: () throws -> Void = { [weak self] in
+            guard let self, !used else { return }
+            used = true
             try runtime.commands.undoFinish(recordID: record)
             if running { try runtime.commands.resume() }
             render()
         }
+        offerUndo(hasTasks ? "Bloque terminado. Revisa las tareas en su ficha." : "Bloque terminado.", action: undo)
         render()
+        return { [weak self] in
+            do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }
+        }
     }
 
     /// ↻ «Reanudar bloque» on a finished block: its one session opens again, the same record (same id, its time
@@ -1068,8 +1082,10 @@ enum OrganizerFreeSlots {
         let busy = items.filter { $0.kind != .session }
             // Clipped to the working hours on both ends: an event after the close (21:00) ends the last gap at the close.
             .map { item -> DateInterval in
+                // A block finished early keeps its outline, but only its worked stretch is busy: the rest is free again.
+                let end = item.kind == .block && item.done ? min(item.end, item.session?.end ?? item.end) : item.end
                 let start = min(max(item.start, open), close)
-                return DateInterval(start: start, end: max(start, min(item.end, close)))
+                return DateInterval(start: start, end: max(start, min(end, close)))
             }
             .sorted { $0.start < $1.start }
         var cursor = max(now, open), gaps: [DateInterval] = []
