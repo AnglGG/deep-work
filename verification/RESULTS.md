@@ -7414,19 +7414,22 @@ sistema lo domina el uso de Ángel (2,2–3,3 s CPU/s), así que las cifras son 
 | Deep Work en reposo (por proceso) | 6,9 ms CPU/s · 1,29 intr + 0,15 idle desp./s · 205–210 MB (+perl 0,26 ms/s, 7,7 MB) | sin cambio: la función no añade nada con el modo apagado (solo una lectura del flag al arrancar) |
 | Amphetamine con sesión | 3,0 ms/s · 2,25 + 0,49 desp./s · 32–35 MB | desinstalable: cerrado |
 | Sonda con el controlador real, cada modo (off/awake/displayOff/lidClosed), 10,5 min | — | 0 desp. (ausente en 120/120 muestras) · CPU total 0,00–0,01 s · 1,9–2,6 MB |
-| Vigilante sosteniendo el bloqueo | — | 0 desp. · 0,00 s · 1,06 MB plano (Swift equivalente 1,14 MB); sin bloqueo no existe |
-| Detección (pmset de prueba, 30 rep.) | — | EOF+NOTE_EXIT 1,6 ms; solo EOF falla 30/30 con socket heredado por un hijo; solo NOTE_EXIT 30/30 |
-| kill -9 de Deep Work → SleepDisabled=0 (launchd+sudo, 20 rep.) | — | 33 ms mediana (máx. 40) |
-| Apagar el modo / bloqueo en frío | — | 31 ms / 40 ms (≈1,06 s si se repite antes de 1 s: ThrottleInterval) |
+| Vigilante sosteniendo el bloqueo | — | 0 desp. · 0,00 s · 1,07 MB plano (Swift equivalente 1,14 MB); sin bloqueo no existe |
+| Detección (pmset de prueba, 30 rep.) | — | EOF+NOTE_EXIT 1,6–2,9 ms; solo EOF falla 30/30 con socket heredado por un hijo; solo NOTE_EXIT 30/30 |
+| kill -9 de Deep Work → SleepDisabled=0 (launchd+sudo, 20 rep.) | — | 33–37 ms mediana (máx. 41) |
+| Apagar el modo / bloqueo en frío | — | 31–36 ms / 40 ms (≈1,07 s si se repite antes de 1 s: ThrottleInterval) |
 | kill -9 del vigilante con Deep Work vivo | — | reconecta y sigue con dueño 20/20; luego kill -9 Deep Work → 0 |
 | kill -9 del vigilante sin cliente que reconecte | — | launchd lo relanza y vuelve a 0 en ≈1,06 s (10/10) |
-| SIGTERM (cierre de sesión) con bloqueo | — | 0 en 27 ms; si Deep Work sigue vivo, vuelve a 1 en 1,06 s |
+| SIGTERM (cierre de sesión) con bloqueo | — | 0 en 27–36 ms; si Deep Work sigue vivo, vuelve a 1 en ≈1,1 s |
 | Desenchufar / batería <20 % / temperatura serious / critical (simulados, 10 rep.) | — | 0 en 30–35 ms; aserto se queda (desenchufar, serious) o se suelta (batería, critical) |
 | 5000 ciclos (pmset de prueba) / 300 reales | — | 0 fallos · 0 leaks · 3,0→3,18 MB y estable |
+| Prueba larga 72 min: bloqueo real sostenido + 3600 ciclos | — | titular 2096 KB, vigilante 1072 KB, estrés 2,9–3,1 MB, planos; 0 leaks en los tres; powermetrics 10 min: titular y vigilante 0 desp. (ausentes 120/120); al acabar SleepDisabled=0 y sin vigilante |
 | Root directo (variante SMAppService, no elegida) | — | bloquea 8 ms, libera 9,3 ms |
 
-Revisión independiente de Neon (Gemini Neon): 11 hallazgos; corregidos en 6954d2fc. H2 (dos conexiones del mismo
+Revisión independiente de Neon (Gemini Neon): 11 hallazgos, corregidos en 6954d2fc; segunda pasada (otra cuenta de Antigravity, la
+primera agotó la cuota): «no queda nada grave», 4 menores corregidos en 3b39caa5 (id por conexión en kevent, sin bucle de
+launchd si sudo falla siempre, respaldo de batería baja, porcentaje conservado). Mediciones afectadas repetidas tras cada ronda. H2 (dos conexiones del mismo
 proceso borraban NOTE_EXIT) reproducido en 062d7600 (se quedaba en 1) y corregido (1→0). Pruebas: swift-power-domain 18,
-swift-power-ui 6, swift-power-adapter 29 (vigilante real con pmset de prueba: kill -9, fd heredado, SIGTERM, recover,
-login sin cliente, cliente ocioso, inundación de "lock").
+swift-power-ui 6, swift-power-adapter 31 (vigilante real con pmset de prueba: kill -9, fd heredado, SIGTERM, recover,
+login sin cliente, cliente ocioso, inundación de "lock", pmset rechazado sin bucle).
 Fuera: prueba física de tapa cerrada (pendiente con Ángel), reinicio con bloqueo activo (no autorizado), pantalla externa.
