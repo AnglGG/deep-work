@@ -263,3 +263,20 @@ public enum PlannerPasteboard {
         pasteboard.string(forType: task).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
+
+extension PlannerItem {
+    /// The one rule for a block finished early (public so the composition shares it for gap search, drops and their
+    /// previews): it keeps its planned outline, but only its worked time is taken. From its session's end (its last
+    /// worked minute) to the outline's end the hours are free: a press, drag, drop or double click there makes a new
+    /// block, never a task of the finished one, and never moves or resizes it (the worked part still opens its card;
+    /// ↻ is the only way back into it). nil: nothing freed (not a block, not finished, running, no session, or the
+    /// session reached the outline's end).
+    public var freedFrom: Date? {
+        guard kind == .block, finished, !active, let session else { return nil }
+        let from = max(start, session.end)
+        return from < end ? from : nil
+    }
+    /// Where the block stops taking its time: `freedFrom` for a block finished early, its `end` otherwise. Anything
+    /// looking for free time (a gap, a drop's new block, a drag's span) should stop at `start` and resume at this.
+    public var occupiedEnd: Date { freedFrom ?? end }
+}

@@ -128,8 +128,9 @@ private func switchTaskChecks(_ folder:URL,_ checks:Checks)throws{
             b.menu?.items.map(\.title)==["Cambiar a esta tarea","Abrir tarea","Sacar del bloque"] && b.menu?.items.first?.keyEquivalent=="s"
             && a.menu?.items.map(\.title)==["Abrir tarea","Sacar del bloque"] && c.menu?.items.map(\.title)==["Abrir tarea","Sacar del bloque"])
         // The title switches; the box completes.
+        // Round 9: the active row's title is the title's too, and does nothing (only the box completes).
         try checks.check(name+" r8 switch: a press on the title is the title's, on the box the check's",
-            b.pressesTitle(at:NSPoint(x:30,y:b.bounds.midY)) && !b.pressesTitle(at:NSPoint(x:7,y:b.bounds.midY)) && !a.pressesTitle(at:NSPoint(x:30,y:a.bounds.midY)))
+            b.pressesTitle(at:NSPoint(x:30,y:b.bounds.midY)) && !b.pressesTitle(at:NSPoint(x:7,y:b.bounds.midY)) && a.pressesTitle(at:NSPoint(x:30,y:a.bounds.midY)) && a.onTitlePress==nil)
         b.pressTitle()
         try checks.check(name+" r8 switch: clicking b's title switches to it and completes nothing",switched==["run:b"] && outcomes.isEmpty)
         b.performClick(nil)

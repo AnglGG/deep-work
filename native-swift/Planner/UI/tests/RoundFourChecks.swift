@@ -165,7 +165,7 @@ private func openTaskChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check(name+" open: the pointer over a subtitle is that row",
             card.taskID(at:NSPoint(x:PlannerBlockCard.textX+30,y:card.checks[1].frame.maxY-3))=="b"
             && card.taskID(at:NSPoint(x:PlannerBlockCard.textX+30,y:card.checks[2].frame.midY))=="c")
-        try checks.check(name+" open: VoiceOver hears the subtitle with the title",card.checks[1].accessibilityLabel()=="«Preparar la demo», Notion · Budgy"
+        try checks.check(name+" open: VoiceOver hears the subtitle with the title",card.checks[1].accessibilityLabel()=="«Preparar la demo», Notion · Budgy, Tarea activa"
             && card.checks[2].accessibilityLabel()=="«Llamar al seguro»")
         // The context menu: on the row, over «ahora» (no control there) and on the «×».
         let menu=card.checks[1].menu(for:mouse(.rightMouseDown,card.checks[1],NSPoint(x:40,y:10)))

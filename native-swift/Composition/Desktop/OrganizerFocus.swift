@@ -99,7 +99,7 @@ extension DesktopOrganizer {
     func focusDrop(_ id: String, now start: Date) {
         guard let item = tasks.item(id: id), canPlan else { return }
         let from = dropStart(start)
-        let end = from.addingTimeInterval(TimeInterval(OrganizerDrop.blockMinutes * 60))
+        let end = dropEnd(from)
         var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: item.title,
                                    start: CalendarDates.text(from), end: CalendarDates.text(end))
         fields.url = OrganizerPlan.blockURL(taskID: id)

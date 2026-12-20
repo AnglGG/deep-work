@@ -115,9 +115,9 @@ import RoutinesDomain
     let panel = shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel
     shell.calendarPopover?.close(); panel?.layoutSubtreeIfNeeded()
     try check("«Ajustes» opens on «Calendarios» with the chooser filling the tab", panel?.tab == .calendars
-              && panel?.calendars.isHidden == false && panel?.general.isHidden == true && (panel?.calendars.frame.width ?? 0) >= 560)
+              && panel?.calendars.isHidden == false && panel?.generalScroll.isHidden == true && (panel?.calendars.frame.width ?? 0) >= 560)
     panel?.generalTab.performClick(nil)
-    try check("«General» keeps the tokens and the day", panel?.tab == .general && panel?.general.isHidden == false && panel?.calendars.isHidden == true)
+    try check("«General» keeps the tokens and the day", panel?.tab == .general && panel?.generalScroll.isHidden == false && panel?.calendars.isHidden == true)
     if let chooser = panel?.calendars {
         chooser.layoutSubtreeIfNeeded()
         let note = chooser.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == DesktopOrganizer.calendarNote }

@@ -129,7 +129,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         fitNotionResult()
         // Tab goes down the column as it reads; hidden or disabled controls are skipped by AppKit.
         let order: [NSView] = (values.destinations.count > 1 ? [destination] : []) + [todoist, todoistSave] + notion.flatMap { [$0.field, $0.save] as [NSView] }
-            + [notionName, notionToken, notionLink, notionCheck, notionCreate, notionSave]
+            + [notionName, notionToken, notionLink, notionCheck, notionMore, notionCreate, notionSave]
         for (index, view) in order.enumerated() { view.nextKeyView = order[(index + 1) % order.count] }
     }
     required init?(coder: NSCoder) { fatalError() }

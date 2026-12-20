@@ -219,6 +219,9 @@ public struct PlannerBlockDetail: Equatable {
     /// The block's session runs now (the composition sets it): each open row that is not the active task offers
     /// «Cambiar a esta tarea» (a click on its title, S on the focused row, its menu item and its VoiceOver action).
     public var running = false
+    /// What switching to a row is called, in its menu item, help, VoiceOver action and hint: «Cambiar a esta tarea» by
+    /// default; the composition passes «Reanudar y cambiar» while the session is paused (switching resumes it).
+    public var switchTitle: String = "Cambiar a esta tarea"
     public init(id: String, title: String, when: String, repeats: String? = nil, color: NSColor, meetURL: String? = nil,
                 guestsTitle: String? = nil, guestsSummary: String? = nil, guests: [Guest] = [], notes: String? = nil, task: Task? = nil,
                 calendar: String, reminder: String? = nil, editable: Bool = true) {

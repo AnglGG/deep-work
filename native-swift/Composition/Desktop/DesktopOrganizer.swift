@@ -1083,7 +1083,7 @@ enum OrganizerFreeSlots {
             // Clipped to the working hours on both ends: an event after the close (21:00) ends the last gap at the close.
             .map { item -> DateInterval in
                 // A block finished early keeps its outline, but only its worked stretch is busy: the rest is free again.
-                let end = item.kind == .block && item.done ? min(item.end, item.session?.end ?? item.end) : item.end
+                let end = item.occupiedEnd
                 let start = min(max(item.start, open), close)
                 return DateInterval(start: start, end: max(start, min(end, close)))
             }

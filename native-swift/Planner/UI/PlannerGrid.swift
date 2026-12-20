@@ -939,11 +939,19 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     func edge(at point: NSPoint) -> Bool? {
         guard let hit = placement(at: point) ?? placement(at: NSPoint(x: point.x, y: point.y - 2)),
               hit.item.editable, [.block, .event, .routine].contains(hit.item.kind) else { return nil }
+        // A finished block's freed hours are free time: its bottom edge there resizes nothing.
+        if inFreedTime(hit, point) { return nil }
         if point.y >= hit.frame.maxY - 6 && point.y <= hit.frame.maxY + 2 { return false }
         if hit.frame.height >= 24, point.y >= hit.frame.minY - 2 && point.y <= hit.frame.minY + 6 { return true }
         return nil
     }
     override func mouseExited(with event: NSEvent) { hover(at: nil); Pointer.update(event) }
+    /// Whether `point` falls in `hit`'s freed hours (`PlannerItem.freedFrom`): after a finished block's session, where
+    /// the planner treats the time as free for every gesture (press and drag, double click, drop).
+    func inFreedTime(_ hit: PlannerPlacement, _ point: NSPoint) -> Bool {
+        guard let freed = hit.item.freedFrom else { return false }
+        return geometry.instant(day: hit.day, y: point.y) >= freed
+    }
 
     // MARK: select, create, move, resize
     override var acceptsFirstResponder: Bool { true }
@@ -969,8 +977,19 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         window?.makeFirstResponder(self)
         guard let slot = geometry.time(at: point) else { return }
         pointerTime = slot.date
-        // A double click on a finished block's freed hours is a double click on free time (a new block there).
-        if let hit = placement(at: point), !(event.clickCount == 2 && hit.item.freedFrom.map { geometry.instant(day: hit.day, y: point.y) >= $0 } == true) {
+        // A finished block's freed hours are free time, resolved before anything else: a drag there draws a new block
+        // (never moves or resizes the finished one) and a double click drafts one. A plain click still opens its card,
+        // as on its worked part; ↻ (the start control) keeps its own press.
+        let fromControl = superview.map { hitTest(convert(point, to: $0)) is PlannerStartButton } ?? false
+        if let hit = placement(at: point), !fromControl, inFreedTime(hit, point) {
+            if event.clickCount == 2 { gesture = nil; pressedID = nil; select(nil); onDeselect(); beginFreeDraft(day: slot.day, point: point, shift: event.modifierFlags.contains(.shift)); return }
+            pressedID = hit.item.id
+            createAllowsOverlap = event.modifierFlags.contains(.shift)
+            let from = freeStart(day: slot.day, geometry.atNow(slot.date))
+            gesture = .create(day: slot.day, from: from, to: from)
+            return
+        }
+        if let hit = placement(at: point) {
             let item = hit.item
             // A double click inside an own block adds a task to it: never a new event over it.
             if event.clickCount == 2, let block = taskBlock(day: hit.day, at: slot.date), block.item.id == item.id {
@@ -980,7 +999,6 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             if item.kind == .block || item.kind == .event { pressedID = item.id }
             guard item.editable, [.block, .event, .routine].contains(item.kind) else { gesture = nil; return }
             // A press handed over by the start control always moves the block, wherever on the box it began.
-            let fromControl = superview.map { hitTest(convert(point, to: $0)) is PlannerStartButton } ?? false
             if !fromControl, let top = edge(at: point) { gesture = .resize(id: item.id, start: item.start, end: item.end, top: top) }
             else {
                 gesture = .move(id: item.id, grab: geometry.snap(day: hit.day, y: point.y).timeIntervalSince(item.start), start: item.start, end: item.end)
@@ -999,21 +1017,26 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             gesture = nil
             // Beside an own block, at its hours (its free margin), the new thing is a task in it too.
             if let block = taskBlock(day: slot.day, at: slot.date) { beginTaskDraft(block, at: geometry.snap(day: slot.day, y: point.y, rule: .down)); return }
-            let start = freeStart(day: slot.day, geometry.atNow(geometry.snap(day: slot.day, y: point.y, rule: .down), floor: true))
-            let span = event.modifierFlags.contains(.shift)
-                ? (start: start, end: min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
-                : freeSpan(day: slot.day, from: start, to: min(geometry.dayEnd(slot.day), start.addingTimeInterval(3600)))
-            if span.end.timeIntervalSince(span.start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) { beginDraft(span.start, span.end) }
-            return
+            beginFreeDraft(day: slot.day, point: point, shift: event.modifierFlags.contains(.shift)); return
         }
         createAllowsOverlap = event.modifierFlags.contains(.shift)
         gesture = .create(day: slot.day, from: geometry.atNow(slot.date), to: slot.date)
+    }
+    /// A double click on free time (or a finished block's freed hours): an hour's draft from the clicked slot, cut at
+    /// the next own block unless ⇧ is held; nothing shorter than a step.
+    private func beginFreeDraft(day: Int, point: NSPoint, shift: Bool) {
+        let start = freeStart(day: day, geometry.atNow(geometry.snap(day: day, y: point.y, rule: .down), floor: true))
+        let end = min(geometry.dayEnd(day), start.addingTimeInterval(3600))
+        let span = shift ? (start: start, end: end) : freeSpan(day: day, from: start, to: end)
+        if span.end.timeIntervalSince(span.start) >= TimeInterval(PlannerGeometry.snapMinutes * 60) { beginDraft(span.start, span.end) }
     }
     override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil); moved = true
         if !began, let gesture {
             began = true; onGestureBegan()
             if case let .move(id, _, _, _) = gesture { showGrip(id) } else if case let .resize(id, _, _, _) = gesture { showGrip(id) }
+            // A press on a finished block's freed hours that turns into a drag draws a new block: the block lets go.
+            if case .create = gesture, pressedID != nil { pressedID = nil; select(nil); onDeselect() }
         }
         switch gesture {
         case let .create(day, from, _)?:
@@ -1120,16 +1143,19 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             return true
         }
         guard let item = selectedItem else { return false }
+        // The event's own fields change by key only where the menu offers them (`fieldsEditable`, the card's
+        // `editable`): a worked or running block, a stale or foreign event take no ⌫, ⌘E, ⌘D or ⌥↑/⌥↓.
+        let editable = fieldsChange(item)
         switch (flags, event.keyCode, event.charactersIgnoringModifiers ?? "") {
         // Never while the block's card is open (`detailOpen`): there ⌫ belongs to the card's rows.
-        case ([], 51, _), ([], 117, _): guard item.editable, !detailOpen() else { return false }; onDelete(item.id)
+        case ([], 51, _), ([], 117, _): guard editable, !detailOpen() else { return false }; onDelete(item.id)
         // ↵ opens the selected block's card, as a click (Abrir ↵); starting it is ▶, its action or «Empezar ahora».
         case ([], 36, _), ([], 76, _): onOpenFocused(item.id)
-        case (.command, _, "e"): guard item.editable else { return false }; onEdit(item.id)
-        case (.command, _, "d"): guard item.editable else { return false }; onDuplicate(item.id)
+        case (.command, _, "e"): guard editable else { return false }; onEdit(item.id)
+        case (.command, _, "d"): guard editable else { return false }; onDuplicate(item.id)
         case (.command, _, "c"): onCopy(item.id)
         case (.option, 126, _), (.option, 125, _):
-            guard item.editable, item.kind != .routine else { return false }
+            guard editable, item.kind != .routine else { return false }
             let step = TimeInterval(PlannerGeometry.snapMinutes * 60) * (event.keyCode == 125 ? 1 : -1)
             let end = max(item.start.addingTimeInterval(TimeInterval(PlannerGeometry.snapMinutes * 60)), item.end.addingTimeInterval(step))
             guard end != item.end, let index = state.items.firstIndex(where: { $0.id == item.id }) else { return true }
@@ -1139,6 +1165,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         return true
     }
     override func keyDown(with event: NSEvent) { if !handleKey(event) { super.keyDown(with: event) } }
+    /// The one rule for Editar, Duplicar, Color, Eliminar and resizing by key, in the menu and the shortcuts alike: an
+    /// own item whose card lets its event fields change (`fieldsEditable`, i.e. `detail(id)?.editable ?? item.editable`).
+    func fieldsChange(_ item: PlannerItem) -> Bool { item.editable && fieldsEditable(item.id) }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
@@ -1169,7 +1198,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         }
         // The event's own fields (Editar, Duplicar, Color, Eliminar) only where the caller lets them change: a foreign
         // event, a stale one or a worked block (its card is read-only, `fieldsEditable`) leaves them out of the menu.
-        let id = item.id, editable = item.editable && fieldsEditable(id)
+        let id = item.id, editable = fieldsChange(item)
         add("Abrir", "\r", []) { [weak self] in self?.onOpen(id) }
         if editable {
             add("Editar", "e") { [weak self] in self?.onEdit(id) }

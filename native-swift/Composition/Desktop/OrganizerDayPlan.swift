@@ -78,15 +78,36 @@ extension DesktopOrganizer {
 
     func dropPreview(_ id: String, at date: Date, block: String?) -> PlannerDropPreview? {
         guard tasks.item(id: id) != nil else { return nil }
+        // A block finished early takes nothing more: the drop makes a block of its own from now (as `dropTask` does).
+        if let block, endedBlocks().contains(block), let event = event(block), let end = CalendarDates.parse(event.end), end > now() {
+            return newBlockPreview(at: now())
+        }
         if let block, let event = event(block), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) {
             let action = inProgress(event) ? "Empezar ahora en el bloque" : alreadyAssigned(id, to: event) ? "Ya está en el bloque" : "Añadir al bloque"
             return PlannerDropPreview(start: start, end: end, action: action)
         }
-        let start = dropStart(date), end = start.addingTimeInterval(Double(OrganizerDrop.blockMinutes) * 60)
-        let overlaps = screen.planner.state.items.contains { $0.kind != .session && $0.start < end && $0.end > start }
+        return newBlockPreview(at: date)
+    }
+
+    /// The block a drop on free time makes: from the drop's quarter (or now), one hour, shortened to end where the next
+    /// busy stretch begins (never under 15 minutes); «Se solapa» only when even that cannot avoid it.
+    func newBlockPreview(at date: Date) -> PlannerDropPreview {
+        let start = dropStart(date), end = dropEnd(start)
+        let overlaps = screen.planner.state.items.contains { $0.kind != .session && $0.start < end && Self.busyEnd($0) > start }
         let action = currentSlot(date) ? "Empezar ahora" : "Planificar"
         return PlannerDropPreview(start: start, end: end, action: action + (overlaps ? " · Se solapa" : ""))
     }
+
+    /// One hour from `start`, or up to the next busy stretch when that leaves at least 15 minutes.
+    func dropEnd(_ start: Date) -> Date {
+        let hour = start.addingTimeInterval(TimeInterval(OrganizerDrop.blockMinutes * 60))
+        let next = screen.planner.state.items.filter { $0.kind != .session && $0.start >= start && $0.start < hour }.map(\.start).min()
+        guard let next, next.timeIntervalSince(start) >= 15 * 60 else { return hour }
+        return next
+    }
+
+    /// Where an item stops taking time: its end, or — a block finished early — the end of what was worked.
+    static func busyEnd(_ item: PlannerItem) -> Date { item.occupiedEnd } // the planner's own rule, shared
 
     /// A task dropped on a free slot (manipulación directa, sin diálogo): its block lasts one hour and its bottom edge
     /// adjusts it afterwards; «Deshacer» removes it. Read-only (stale) calendars refuse.
@@ -95,7 +116,7 @@ extension DesktopOrganizer {
         guard canPlan else { calendarSetup(); return }
         // On the hour now: the block starts at once, no question.
         if currentSlot(start) { focusDrop(id, now: start); return }
-        createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(OrganizerDrop.blockMinutes * 60)), taskID: id)
+        createBlock(title: item.title, start: start, end: dropEnd(start), taskID: id)
     }
 
     /// A task dropped on an own block: it joins the block's checklist (sin diálogo); «Deshacer» takes it out again.
@@ -207,7 +228,8 @@ extension DesktopOrganizer {
             var current = state.blockTasks[blockID] ?? []
             current.removeAll { $0.taskID == id }
             if let addedLinked, current.count == 1, current.first?.taskID == addedLinked { current = [] }
-            state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState(); render()
+            state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState()
+            leaveFocus(of: [id], in: blockID); render()
         }
     }
 
@@ -238,6 +260,13 @@ extension DesktopOrganizer {
         } else if item.completed { complete(id) }
         else { clearOutcome(id); render() }
         screen.planner.showDetail(blockID)
+    }
+
+    /// Tasks taken out of a block by an undo: if one was the running block's task in focus, it stops counting time
+    /// there (the session goes on with no task in focus, as «Sacar del bloque» leaves it).
+    func leaveFocus(of ids: Set<String>, in blockID: String) {
+        guard let open = openSession, sessionBlock(open) == blockID, let focused = focusTask(open.id), ids.contains(focused) else { return }
+        switchFocus(to: nil)
     }
 
     /// What a block's row shows, the same in the grid, the card and the notch: done when its origin says so (or the block
@@ -277,7 +306,8 @@ extension DesktopOrganizer {
                 var current = state.blockTasks[blockID] ?? []
                 current.removeAll { $0.taskID == id }
                 if let linked, linked != id, current.count == 1, current.first?.taskID == linked { current = [] }
-                state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState(); render()
+                state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState()
+                leaveFocus(of: [id], in: blockID); render()
                 Task { await self.undoUnits(steps) }
             }
         }

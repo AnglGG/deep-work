@@ -61,14 +61,37 @@ final class PlannerBlockCard: NSView {
     /// «Abrir tarea» (task id): a row's context menu, ⌘O or ⌘↩ on the focused row and its VoiceOver action.
     var onOpenRow: (String) -> Void = { _ in }
     /// «Cambiar a esta tarea» (task id): on the running block (`detail.running`), a click on a row's title (the box still
-    /// completes it), S on the focused row, its menu item and its VoiceOver action.
+    /// completes it), S on the focused row, its menu item and its VoiceOver action. Its name is `detail.switchTitle`
+    /// («Reanudar y cambiar» while paused).
     var onSwitch: (String) -> Void = { _ in }
-    static let switchTitle = "Cambiar a esta tarea"
+    /// The default name (`PlannerBlockDetail.switchTitle`).
+    static let switchTitle = PlannerBlockDetail(id: "", title: "", when: "", color: .clear, calendar: "").switchTitle
     /// Only on the running block, and never on a done row or the task already active.
     func switchable(_ task: ListTask) -> Bool { detail.running && !task.done && !task.active }
-    /// «Cambiar a esta tarea · S» at the right of a switchable row while it is hovered or focused.
-    static let switchHint = switchTitle + PlannerText.separator + "S"
+    /// «Cambiar · S», compact, at the right of a switchable row while it is hovered or focused, so the title keeps its
+    /// distinguishing part; the whole name (`detail.switchTitle`) is in the row's help, menu and VoiceOver action.
+    static let switchHint = "Cambiar" + PlannerText.separator + "S"
+    /// The width a row's title may take: short of «ahora», the «×» and, while shown, the compact switch hint.
+    func titleRoom(_ task: ListTask) -> CGFloat {
+        textWidth - 22 - trailing(task) - (showsSwitchHint(task) ? PlannerText.width(Self.switchHint, Self.smallFont) + 10 : 0)
+    }
     func showsSwitchHint(_ task: ListTask) -> Bool { switchable(task) && (task.id == hoveredTask || task.id == focusedTask) }
+    /// VoiceOver hears «Ahora: «título»» once after a switch asked from this card (S, its action, a title click, the
+    /// menu), when the caller's next detail shows that task active (`pendingSwitch`).
+    private(set) var pendingSwitch: String?
+    /// Every announcement made (checks), last one last.
+    private(set) var announcements: [String] = []
+    func requestSwitch(_ id: String) { pendingSwitch = id; onSwitch(id) }
+    private func announceSwitch() {
+        guard let id = pendingSwitch, let task = listTasks.first(where: { $0.id == id }) else { return }
+        if task.done { pendingSwitch = nil; return }
+        guard task.active else { return }
+        pendingSwitch = nil
+        let text = "Ahora: «\(task.title)»"
+        announcements.append(text)
+        NSAccessibility.post(element: window ?? self, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
     /// The list shows where it can be edited (to add) or wherever the block has tasks.
     var showsTasks: Bool { detail.listEditable || !listTasks.isEmpty }
     /// One check per task (its whole row): an open one completes it in its origin, a done one reopens it (task id,
@@ -269,6 +292,7 @@ final class PlannerBlockCard: NSView {
         let focused = (window?.firstResponder as? NSView).flatMap { $0.isDescendant(of: self) ? $0 : nil }
         self.detail = detail
         apply(detail)
+        announceSwitch()
         scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(offset, body.frame.height - scroll.contentView.bounds.height))))
         scroll.reflectScrolledClipView(scroll.contentView)
         // The offset the person left stays (a check pressed on a row scrolled to by hand does not pull the list back to
@@ -295,17 +319,22 @@ final class PlannerBlockCard: NSView {
             let effect = task.done ? "Pulsa para reabrirla en su origen" : "Pulsa para completarla también en su origen"
             pair.check.style = .check(task.done)
             pair.check.boxTop = task.subtitle == nil ? nil : 4.5
-            pair.check.setAccessibilityLabel("«\(task.title)»" + (task.subtitle.map { ", " + $0 } ?? ""))
+            // The active task is said, not only drawn (the dot and «ahora»).
+            pair.check.setAccessibilityLabel("«\(task.title)»" + (task.subtitle.map { ", " + $0 } ?? "") + (task.active ? ", Tarea activa" : ""))
             pair.check.setAccessibilityHelp(state + ". " + effect)
-            let switching = switchable(task)
-            pair.check.toolTip = switching ? "Pulsa el título para cambiar a esta tarea (S). La casilla la completa también en su origen. ⌘O: Abrir tarea"
-                : effect + ". ⌘O: Abrir tarea"
-            if switching { pair.check.setAccessibilityHelp(state + ". " + effect + ". S: " + Self.switchTitle) }
+            let switching = switchable(task), name = detail.switchTitle
+            // Only the box completes or reopens (and Space, VoiceOver's press): a title never does, so a second click on
+            // a title just switched to cannot write «hecha» to the origin. A switchable row's title switches; any other
+            // title does nothing.
+            pair.check.boxOnly = true
+            pair.check.toolTip = switching ? "Pulsa el título: \(name) (S). La casilla la completa también en su origen. ⌘O: Abrir tarea"
+                : "La casilla " + (task.done ? "la reabre en su origen" : "la completa también en su origen") + ". ⌘O: Abrir tarea"
+            if switching { pair.check.setAccessibilityHelp(state + ". " + effect + ". S: " + name) }
             pair.check.onDeleteKey = removable ? { [weak self] in self?.onRemove(task.id) } : nil
-            pair.check.onTitlePress = switching ? { [weak self] in self?.onSwitch(task.id) } : nil
-            pair.check.onSwitchKey = switching ? { [weak self] in self?.onSwitch(task.id) } : nil
+            pair.check.onTitlePress = switching ? { [weak self] in self?.requestSwitch(task.id) } : nil
+            pair.check.onSwitchKey = switching ? { [weak self] in self?.requestSwitch(task.id) } : nil
             let open = NSAccessibilityCustomAction(name: "Abrir tarea") { [weak self] in self?.onOpenRow(task.id); return true }
-            let change = switching ? [NSAccessibilityCustomAction(name: Self.switchTitle) { [weak self] in self?.onSwitch(task.id); return true }] : []
+            let change = switching ? [NSAccessibilityCustomAction(name: name) { [weak self] in self?.requestSwitch(task.id); return true }] : []
             pair.check.setAccessibilityCustomActions(change + [open] + (removable ? [NSAccessibilityCustomAction(name: "Sacar del bloque") { [weak self] in
                 self?.onRemove(task.id); return true
             }] : []))
@@ -357,7 +386,7 @@ final class PlannerBlockCard: NSView {
     func rowMenu(_ id: String) -> NSMenu {
         let menu = NSMenu()
         if let task = listTasks.first(where: { $0.id == id }), switchable(task) {
-            menu.addItem(PlannerMenuItem(Self.switchTitle, key: "s", modifiers: []) { [weak self] in self?.onSwitch(id) })
+            menu.addItem(PlannerMenuItem(detail.switchTitle, key: "s", modifiers: []) { [weak self] in self?.requestSwitch(id) })
         }
         menu.addItem(PlannerMenuItem("Abrir tarea", key: "o", modifiers: .command) { [weak self] in self?.onOpenRow(id) })
         if removable {
@@ -621,12 +650,11 @@ final class PlannerBlockCard: NSView {
                         Theme.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: Self.textX - 13, y: middle - 3.5, width: 7, height: 7)).fill()
                         BlockText.draw(now, at: NSPoint(x: Self.width - 20 - removeRoom - width, y: middle - 7.5), font: Self.smallFont, color: Theme.accent)
                     }
-                    var room = textWidth - 22 - trailing(task)
+                    let room = titleRoom(task)
                     // The running block's row under the pointer or the focus says what its title does.
                     if showsSwitchHint(task) {
                         let hint = Self.switchHint, hintWidth = PlannerText.width(hint, Self.smallFont)
                         BlockText.draw(hint, at: NSPoint(x: Self.width - 20 - removeRoom - hintWidth, y: middle - 7.5), font: Self.smallFont, color: Theme.text2)
-                        room -= hintWidth + 10
                     }
                     BlockText.draw(PlannerText.ellipsized(task.title, width: room, font: Self.taskFont), at: NSPoint(x: Self.textX + 22, y: middle - 8.5),
                                    font: Self.taskFont, color: task.done ? Theme.text2 : Theme.text)

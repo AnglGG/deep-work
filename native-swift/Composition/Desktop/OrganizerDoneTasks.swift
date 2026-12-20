@@ -121,7 +121,8 @@ extension DesktopOrganizer {
             var current = state.blockTasks[id] ?? []
             current.removeAll { added.contains($0.taskID) }
             if before?.isEmpty ?? true, current.count == 1, current.first.map({ OrganizerPlan.taskID(url: event.url) == $0.taskID }) == true { current = [] }
-            state.blockTasks[id] = current.isEmpty ? nil : current; saveState(); render()
+            state.blockTasks[id] = current.isEmpty ? nil : current; saveState()
+            leaveFocus(of: added, in: id); render()
             group.undone = true
             group.actions.forEach { $0() }
         }

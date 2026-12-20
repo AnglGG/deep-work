@@ -138,7 +138,7 @@ import AppShell
                 let entry = entries.first { $0.taskID == id } ?? BlockTask(taskID: id, minutes: 0)
                 let done = DesktopOrganizer.effectiveOutcome(entry, item) == .complete || completing.contains(id)
                 let name = organizer.catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
-                let detail = [name, OrganizerText.source(item)].compactMap { $0 }.joined(separator: " · ")
+                let detail = OrganizerText.place(item, project: name)
                 return ShellNotchTask(id: id, title: item.title, detail: detail, done: done, tint: Self.tint(name))
             }
         }
@@ -160,8 +160,12 @@ import AppShell
         let waiting = Set(organizer.tasks.units.flatMap { $0.writes.filter { $0.state == .pending }.map(\.taskID) })
         for (id, done) in queuedSync where !waiting.contains(id) {
             queuedSync[id] = nil
-            guard let item = organizer.tasks.item(id: id), item.completed == done else { continue }
-            notch.settleTask(id, done: done)
+            guard let item = organizer.tasks.item(id: id) else { continue }
+            if item.completed == done { notch.settleTask(id, done: done); continue }
+            // It left the queue refused: the row says why, from the write itself, and shows what the origin has.
+            let unit = organizer.tasks.units.last { $0.writes.contains { $0.taskID == id } }
+            let reason = DesktopOrganizer.refusal(unit, source: OrganizerText.source(item)) ?? "\(OrganizerText.source(item)) no aceptó el cambio"
+            notch.settleTask(id, done: item.completed, refusal: reason)
         }
     }
 
@@ -194,7 +198,7 @@ import AppShell
         if limit > 0, let index = open.firstIndex(where: { $0.id == active }), index >= limit { open.insert(open.remove(at: index), at: limit - 1) }
         func row(_ item: TaskItem) -> ShellNotchTask {
             let name = project(item)
-            var parts = [name, OrganizerText.source(item)].compactMap { $0 }
+            var parts = [OrganizerText.place(item, project: name)]
             if !item.completed, let date = item.due?.date, date < day(now, calendar) { parts.append("atrasada") }
             return ShellNotchTask(id: item.id, title: item.title, detail: parts.joined(separator: " · "), done: item.completed, tint: tint(name))
         }

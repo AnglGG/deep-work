@@ -164,6 +164,19 @@ import TasksDomain
     try check("Round 8: a task dropped on a block finished early makes a block of its own in the freed time",
         !hadIt && spin { fixture.service.events.count == blocksBefore + 1 }
             && organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == loose } != true)
+
+    // Round 9. A block finished early is busy only up to what was worked; a drop's block stops where the next begins.
+    organizer.render()
+    if let item = planner.state.items.first(where: { $0.id == running.eventID }), item.finished, let worked = item.session?.end {
+        try check("Round 9: a block finished early is busy only up to its worked end",
+            DesktopOrganizer.busyEnd(item) == min(item.end, max(item.start, worked)) && DesktopOrganizer.busyEnd(item) <= item.end)
+    } else { try check("Round 9: the finished block is drawn finished", false) }
+    let next = fixture.at(20), probe = fixture.at(19, 30)
+    _ = try fixture.runtime.calendar.create(title: "Siguiente", start: CalendarDates.text(next), end: CalendarDates.text(fixture.at(21)), kind: "deep", url: "")
+    organizer.render()
+    let preview = organizer.newBlockPreview(at: probe)
+    try check("Round 9: a drop at 19:30 before a block at 20:00 makes a block until 20:00, no «Se solapa» (\(preview.action))",
+        preview.end == next && !preview.action.contains("Se solapa"))
 }
 
 /// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and

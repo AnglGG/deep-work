@@ -44,9 +44,12 @@ final class BlockButton: NSButton {
     /// S while this control has the focus: «Cambiar a esta tarea» on a row of the running block; nil leaves the key.
     var onSwitchKey: (() -> Void)?
     /// `check` only: a press that starts on the title (right of the box, `titleX`) runs this instead of the check's
-    /// action (the running block's row switches to its task there; the box still completes it). nil: the whole control
-    /// is the check.
+    /// action (the running block's row switches to its task there; the box still completes it). nil: the title does
+    /// nothing when `boxOnly`, or the whole control is the check otherwise.
     var onTitlePress: (() -> Void)?
+    /// `check` only: only the box (and Space, VoiceOver's press) runs the check's action; a press on the title runs
+    /// `onTitlePress` or nothing. The block card's task rows: a second click on a title never completes a task.
+    var boxOnly = false
     /// Where a check's title begins: the 15 pt box and the gap after it.
     static let titleX: CGFloat = 18
     private var titlePress = false
@@ -95,9 +98,9 @@ final class BlockButton: NSButton {
         feedback = ControlFeedback(self)
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc func invoke() { if titlePress, let onTitlePress { onTitlePress() } else { handler() } }
+    @objc func invoke() { if titlePress { onTitlePress?() } else { handler() } }
     /// Whether a press at `point` (in this control) is the title's, not the box's.
-    func pressesTitle(at point: NSPoint) -> Bool { onTitlePress != nil && point.x >= Self.titleX }
+    func pressesTitle(at point: NSPoint) -> Bool { (boxOnly || onTitlePress != nil) && point.x >= Self.titleX }
     /// A press on the title part (`onTitlePress`): the same as releasing the pointer there.
     func pressTitle() { titlePress = true; invoke(); titlePress = false }
     override func mouseDown(with event: NSEvent) {

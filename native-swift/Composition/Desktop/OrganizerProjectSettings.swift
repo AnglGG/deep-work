@@ -370,6 +370,8 @@ final class SettingsLinkButton: NSButton {
 final class OrganizerSettingsPanel: NSView {
     let calendars: NSView
     let general: OrganizerSettingsView
+    /// General scrolls when its content (Notion's result unfolded) is taller than the room the popover gives it.
+    let generalScroll = NSScrollView()
     let projects: ProjectSettingsView
     let calendarsTab = SettingsLinkButton(title: "Calendarios", label: "Calendarios", size: 13)
     let generalTab = SettingsLinkButton(title: "General", label: "General", size: 13)
@@ -377,14 +379,16 @@ final class OrganizerSettingsPanel: NSView {
     static let barHeight: CGFloat = 44
     private(set) var tab: OrganizerSettingsTab
     private var tabs: [(OrganizerSettingsTab, SettingsLinkButton, NSView)] {
-        [(.calendars, calendarsTab, calendars), (.general, generalTab, general), (.projects, projectsTab, projects)]
+        [(.calendars, calendarsTab, calendars), (.general, generalTab, generalScroll), (.projects, projectsTab, projects)]
     }
 
     init(calendars: NSView, general: OrganizerSettingsView, projects: ProjectSettingsView, tab: OrganizerSettingsTab) {
         self.calendars = calendars; self.general = general; self.projects = projects; self.tab = tab
         super.init(frame: NSRect(x: 0, y: 0, width: max(general.frame.width, projects.frame.width),
                                  height: Self.barHeight + max(general.frame.height, projects.frame.height)))
-        for view in [calendars, general, projects, calendarsTab, generalTab, projectsTab] as [NSView] { addSubview(view) }
+        generalScroll.drawsBackground = false; generalScroll.hasVerticalScroller = true; generalScroll.autohidesScrollers = true
+        generalScroll.borderType = .noBorder; generalScroll.documentView = general
+        for view in [calendars, generalScroll, projects, calendarsTab, generalTab, projectsTab] as [NSView] { addSubview(view) }
         for (kind, button, _) in tabs {
             button.tab = true; button.setAccessibilityRole(.radioButton)
             button.handler = { [weak self] in self?.show(kind) }
@@ -413,7 +417,9 @@ final class OrganizerSettingsPanel: NSView {
         }
         let body = NSRect(x: 0, y: Self.barHeight, width: bounds.width, height: bounds.height - Self.barHeight)
         calendars.frame = body; projects.frame = body
-        general.frame = NSRect(x: (bounds.width - general.frame.width) / 2, y: Self.barHeight, width: general.frame.width, height: body.height)
+        generalScroll.frame = NSRect(x: (bounds.width - general.frame.width) / 2, y: Self.barHeight, width: general.frame.width, height: body.height)
+        // The document keeps its own height (it grows with Notion's result); never shorter than the room.
+        general.frame = NSRect(x: 0, y: 0, width: general.frame.width, height: max(general.frame.height, body.height))
     }
 
     override func draw(_ dirtyRect: NSRect) {

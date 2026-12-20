@@ -213,16 +213,3 @@ final class PlannerMenuItem: NSMenuItem {
         }
     }
 }
-
-extension PlannerItem {
-    /// A block finished early keeps its planned outline, but only its worked time is taken: from its session's end
-    /// (its last worked minute) to the outline's end, the hours are free (a drop or a double click there makes a new
-    /// block, never a task of the finished one; ↻ is the only way back into it). nil: nothing freed.
-    var freedFrom: Date? {
-        guard kind == .block, finished, !active, let session else { return nil }
-        let from = max(start, session.end)
-        return from < end ? from : nil
-    }
-    /// Where the block stops taking its time: `freedFrom` for a finished one, its end otherwise.
-    var occupiedEnd: Date { freedFrom ?? end }
-}

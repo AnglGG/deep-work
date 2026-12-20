@@ -112,6 +112,8 @@ extension DesktopOrganizer {
         detail.listEditable = event.ownedEditable && !event.isSegment && !reading.stale
         // The block under way: its rows offer «Cambiar a esta tarea».
         detail.running = runningBlock?.eventID == id
+        // Switching while paused resumes the session: the action says so, as the notch's does.
+        if openSession?.phase == "paused" { detail.switchTitle = "Reanudar y cambiar" }
         detail.canRetryMove = detail.editable && done?.writeStatus == .failed && retryMoves[id]?.original == event
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
         detail.focusUses = done?.distractionUses ?? []
@@ -129,8 +131,7 @@ extension DesktopOrganizer {
         guard let item = tasks.item(id: id) else { return nil }
         let project = catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
         let logo = project.flatMap { name in catalog.settings.list.first { $0.name == name } }.flatMap { ProjectLogos.image($0, in: catalog.settings.list) }
-        let subtitle = [project, OrganizerText.source(item)].compactMap { $0 }.joined(separator: " · ")
-        return .init(id: id, title: item.title, subtitle: subtitle, logo: logo)
+        return .init(id: id, title: item.title, subtitle: OrganizerText.place(item, project: project), logo: logo)
     }
     func openTask(_ id: String) {
         guard let item = tasks.item(id: id) else { return }
