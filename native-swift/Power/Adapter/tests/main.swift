@@ -150,6 +150,24 @@ if cc.terminationStatus == 0{
     for _ in 0..<5{RunLoop.current.run(until:Date().addingTimeInterval(1))}
     check("idle client dropped after the handshake timeout, watcher gone",!w7.isRunning)
     kill(idle.processIdentifier,SIGKILL);kill(flood.processIdentifier,SIGKILL)
+
+    // Second review, item 1: pmset/sudo refusing (no sudoers rule) answers "err" and exits 0 when the
+    // flag reads clear, so launchd never restarts it in a loop.
+    let failing=work.appendingPathComponent("failing").path
+    try "#!/bin/sh\nexit 1\n".write(toFile:failing,atomically:true,encoding:.utf8);chmod(failing,0o755)
+    let w8=Process();w8.executableURL=URL(fileURLWithPath:watcher);w8.arguments=["--listen-fd","0"];w8.environment=["DEEPWORK_POWER_PMSET":failing]
+    w8.standardInput=FileHandle(fileDescriptor:lfd)
+    var refused=false,refusedDone=false
+    DispatchQueue.global().async{
+        let fd=socket(AF_UNIX,SOCK_STREAM,0);var addr=sockaddr_un();addr.sun_family=sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of:&addr.sun_path){$0.copyBytes(from:Array(sock.utf8))};addr.sun_len=UInt8(MemoryLayout<sockaddr_un>.size)
+        _=withUnsafePointer(to:&addr){$0.withMemoryRebound(to:sockaddr.self,capacity:1){connect(fd,$0,socklen_t(MemoryLayout<sockaddr_un>.size))}}
+        _=write(fd,"lock\n",5);var b=[UInt8](repeating:0,count:8);let n=read(fd,&b,8);close(fd)
+        DispatchQueue.main.async{refused=n>0 && String(decoding:b[0..<n],as:UTF8.self) == "err\n";refusedDone=true}
+    }
+    _=pending(lfd);try w8.run()
+    check("refused pmset answers err",waitFor{refusedDone} && refused)
+    check("refused pmset exits 0 (no launchd restart loop)",waitFor{!w8.isRunning} && w8.terminationStatus == (KeepAwakeController.sleepDisabled() == true ? 1 : 0))
     close(lfd)
 }
 try? FileManager.default.removeItem(at:work)

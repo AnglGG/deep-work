@@ -16,7 +16,7 @@ final class LidLockClient:LidLocking{
     private var fd:Int32 = -1
     private var source:DispatchSourceRead?
     private var wanted=false
-    private var confirmedAt:Date?
+    private var confirmedAt:TimeInterval?
     private var quickLosses=0
     private var reply=[UInt8]()
     private var onState:((LidLockState)->Void)?
@@ -51,6 +51,7 @@ final class LidLockClient:LidLocking{
         report(.acquiring)
         guard let next=Self.open(socketPath) else{return fail("sin vigilante instalado")}
         guard Self.send(next,LidLockProtocol.lock) else{Darwin.close(next);return fail("el vigilante no responde")}
+        _=fcntl(next,F_SETFL,fcntl(next,F_GETFL)|O_NONBLOCK)
         fd=next;confirmedAt=nil;reply=[]
         let source=DispatchSource.makeReadSource(fileDescriptor:next,queue:queue)
         source.setEventHandler{[weak self] in self?.readable()}
@@ -72,13 +73,13 @@ final class LidLockClient:LidLocking{
                 return
             }
             let line=String(decoding:reply[...end],as:UTF8.self);reply=[]
-            if line == LidLockProtocol.ok{confirmedAt=Date();report(.held)}else{fail("sudo/pmset rechazó el cambio")}
+            if line == LidLockProtocol.ok{confirmedAt=ProcessInfo.processInfo.systemUptime;report(.held)}else{fail("sudo/pmset rechazó el cambio")}
             return
         }
         // The watcher went away while we still want the lock: launchd starts a fresh one on connect,
         // which sets SleepDisabled=1 again. Only after a confirmed hold, and with a cap on quick losses.
         guard wanted,let confirmedAt else{return wanted ? fail("el vigilante se cerró") : close()}
-        if Date().timeIntervalSince(confirmedAt) >= Self.stableHold{quickLosses=0}else{quickLosses+=1}
+        if ProcessInfo.processInfo.systemUptime-confirmedAt >= Self.stableHold{quickLosses=0}else{quickLosses+=1}
         if quickLosses>Self.maximumQuickLosses{return fail("el vigilante se cierra una y otra vez")}
         connect()
     }

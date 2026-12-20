@@ -30,6 +30,7 @@ final class SystemPowerConditions:PowerConditionsSource{
         tokens=[]
         if let percentToken{notify_cancel(percentToken)};percentToken=nil
         for token in batteryTokens{notify_cancel(token)};batteryTokens=[]
+        watchingBattery=false
         last=nil
         if let attachToken{notify_cancel(attachToken)};attachToken=nil
         if let thermalObserver{NotificationCenter.default.removeObserver(thermalObserver)};thermalObserver=nil
@@ -51,17 +52,20 @@ final class SystemPowerConditions:PowerConditionsSource{
     /// visible yet (early login), the attach key says when it appears.
     private func follow(_ now:PowerConditions){
         let wantPercent = !now.onCharger && now.batteryPercent != nil
-        if wantPercent,percentToken == nil{
+        if wantPercent,!watchingBattery{
+            watchingBattery=true
             percentToken=register(Self.percentChange)
             if let low=register(kIOPSNotifyLowBattery){batteryTokens.append(low)}
-        }else if !wantPercent,let token=percentToken{
-            notify_cancel(token);percentToken=nil
+        }else if !wantPercent,watchingBattery{
+            watchingBattery=false
+            if let token=percentToken{notify_cancel(token)};percentToken=nil
             for token in batteryTokens{notify_cancel(token)};batteryTokens=[]
         }
         if now.batteryPercent == nil,attachToken == nil{attachToken=register(kIOPSNotifyAttach)}
         else if now.batteryPercent != nil,let token=attachToken{notify_cancel(token);attachToken=nil}
     }
     private var attachToken:Int32?
+    private var watchingBattery=false
 
     private func register(_ name:String)->Int32?{
         var token:Int32=0
@@ -77,9 +81,9 @@ final class SystemPowerConditions:PowerConditionsSource{
         var onCharger=previous?.onCharger ?? false,percent=previous?.batteryPercent
         if let info=IOPSCopyPowerSourcesInfo()?.takeRetainedValue(){
             if let type=IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue(){onCharger=(type as String) == kIOPSACPowerValue}
-            percent=nil
-            let list=(IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]) ?? []
-            for source in list{
+            let list=(IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef])
+            if list != nil{percent=nil} // an unreadable list keeps the previous level
+            for source in list ?? []{
                 guard let description=IOPSGetPowerSourceDescription(info,source)?.takeUnretainedValue() as? [String:Any],
                       (description[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType,
                       let current=description[kIOPSCurrentCapacityKey] as? Int,let maximum=description[kIOPSMaxCapacityKey] as? Int,maximum>0 else{continue}

@@ -16,8 +16,9 @@
  *
  * Protocol (one line per command): "lock\n" | "recover\n" -> reply "ok\n" | "err\n".
  * "recover" asks to force SleepDisabled=0 if nobody holds the lock.
- * Exit status: 0 when the flag is known to be restored (or was never set); 1 when
- * restoring it failed, so launchd (KeepAlive.SuccessfulExit=false) runs it again.
+ * Exit status: 1 only when restoring 0 after a holder failed while the flag is known set, so launchd
+ * (KeepAlive.SuccessfulExit=false) runs it again; that run has no client, makes three spaced attempts
+ * and exits 0, so a permanent failure never loops.
  * Test hooks exist only when built with -DDEEPWORK_POWER_TEST:
  * --listen-fd N (socket created by a harness instead of launchd) and
  * DEEPWORK_POWER_PMSET=<path> (replaces /usr/bin/pmset, never via sudo).
@@ -31,7 +32,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/event.h>
-#include <sys/select.h>
+#include <poll.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -41,7 +43,8 @@
 #define HANDSHAKE_SECONDS 3
 extern char **environ;
 
-struct client { int fd; pid_t pid; int holds; size_t used; char line[16]; };
+struct client { int fd; pid_t pid; int holds; uintptr_t id; size_t used; char line[16]; };
+static uintptr_t next_id = 1; /* udata of a connection: never 0 (pid events) nor -1 (listener) */
 static struct client clients[MAX_CLIENTS];
 static int applied = -1; /* -1 unknown, else last value written successfully */
 static int kq = -1, listener = -1;
@@ -144,8 +147,10 @@ static void accept_one(void) {
     for (int i = 0; i < MAX_CLIENTS; i++) if (clients[i].fd < 0) { slot = i; break; }
     if (slot < 0) { close(fd); return; }
     clients[slot].fd = fd; clients[slot].pid = pid; clients[slot].holds = 0; clients[slot].used = 0;
+    clients[slot].id = ++next_id;
     struct kevent ev[2], out[2];
-    EV_SET(&ev[0], fd, EVFILT_READ, EV_ADD | EV_RECEIPT, 0, 0, (void *)(intptr_t)fd);
+    /* A reused fd number in the same kevent batch is told apart by this id. */
+    EV_SET(&ev[0], fd, EVFILT_READ, EV_ADD | EV_RECEIPT, 0, 0, (void *)clients[slot].id);
     /* udata 0: a NOTE_EXIT drops every connection of that pid (see drop_pid). */
     EV_SET(&ev[1], pid, EVFILT_PROC, EV_ADD | EV_RECEIPT, NOTE_EXIT, 0, NULL);
     /* EV_RECEIPT: kevent returns only the two receipts, never drains pending events. */
@@ -217,14 +222,19 @@ static int sleep_disabled_now(void) {
 }
 
 static int listener_pending(void) {
-    fd_set set; FD_ZERO(&set); FD_SET(listener, &set);
-    struct timeval zero = {0, 0};
-    return select(listener + 1, &set, NULL, NULL, &zero) == 1;
+    struct pollfd p = {listener, POLLIN, 0};
+    int r;
+    do { r = poll(&p, 1, 0); } while (r < 0 && errno == EINTR);
+    return r == 1;
 }
 
 /* No holders and no clients: restore 0 and leave, unless a connection arrived meanwhile. */
 static int finish_or_continue(void) {
-    if (holders() == 0 && applied != 0) { applied = -1; if (restore() != 0) _exit(1); }
+    if (holders() == 0 && applied != 0) {
+        int now = applied == 1 ? 1 : sleep_disabled_now();
+        if (now == 0) applied = 0;
+        else { applied = -1; if (restore() != 0 && now == 1) _exit(1); }
+    }
     if (listener_pending()) return 1;
     _exit(0);
 }
@@ -264,8 +274,13 @@ int main(int argc, char **argv) {
      * holds the lock, so a SleepDisabled=1 left behind is restored to 0, and the watcher exits.
      * Exit 1 if that fails while the flag is known set, so launchd tries again. */
     if (!listener_pending()) {
-        int now = sleep_disabled_now();
-        if (now != 0 && restore() != 0 && now == 1) return 1;
+        /* A few spaced attempts, then exit 0 either way: a permanent failure (no sudoers rule) must never
+         * become a launchd restart loop. Deep Work's own launch recovery tries again later. */
+        for (int attempt = 0; attempt < 3 && sleep_disabled_now() != 0; attempt++) {
+            applied = -1;
+            if (apply(0) == 0) break;
+            nanosleep(&(struct timespec){0, 300000000}, NULL);
+        }
         return 0;
     }
     for (;;) {
@@ -280,7 +295,7 @@ int main(int argc, char **argv) {
             else if (got[k].filter == EVFILT_PROC) drop_pid((pid_t)got[k].ident);
             else if ((intptr_t)got[k].udata == -1) accept_one();
             else for (int i = 0; i < MAX_CLIENTS; i++)
-                if (clients[i].fd == (int)got[k].ident) { read_one(i, (got[k].flags & EV_EOF) != 0); break; }
+                if (clients[i].fd == (int)got[k].ident && clients[i].id == (uintptr_t)got[k].udata) { read_one(i, (got[k].flags & EV_EOF) != 0); break; }
         }
         if (holders() == 0 && applied == 1) { applied = -1; if (restore() != 0) _exit(1); }
         if (connected() == 0) finish_or_continue();
