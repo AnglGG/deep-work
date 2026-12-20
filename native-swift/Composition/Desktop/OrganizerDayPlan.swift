@@ -122,12 +122,22 @@ extension DesktopOrganizer {
         if linked == id { fields.url = "" }
         if Self.doneTasks(event.notes).contains(where: { $0.id == id }) { fields.notes = Self.notes(event.notes, removing: id) }
         let writes = fields != event
+        // Back goes only what this removal took (the row at its place, the url, the old line, the focus): edits made
+        // to the block since then stay.
+        let removed = before?.firstIndex(where: { $0.taskID == id }).map { (index: $0, entry: before![$0]) }
         let restore: () -> Void = { [weak self] in
             guard let self else { return }
-            state.blockTasks[blockID] = before; state.blockDays[blockID] = day; saveState()
+            var current = state.blockTasks[blockID] ?? []
+            if let removed, !current.contains(where: { $0.taskID == id }) {
+                current.insert(removed.entry, at: min(removed.index, current.count))
+            }
+            state.blockTasks[blockID] = current.isEmpty ? nil : current
+            if state.blockDays[blockID] == nil { state.blockDays[blockID] = day }
+            saveState()
             if let focusedSession, openSession?.id == focusedSession, focusTask(focusedSession) == nil { switchFocus(to: id) }
         }
-        func refused() { restore(); render(); screen.planner.showDetail(blockID); shell?.notify("Google Calendar no aceptó el cambio: la tarea sigue en el bloque.") }
+        // A late answer redraws (the open card follows the model) but never reopens a card the user has left.
+        func refused() { restore(); render(); shell?.notify("Google Calendar no aceptó el cambio: la tarea sigue en el bloque.") }
         if writes {
             do {
                 let queued = try runtime.calendar.updateInBackground(event, to: fields) { [weak self] error in
@@ -142,12 +152,20 @@ extension DesktopOrganizer {
             guard let self else { return }
             restore()
             if writes, let current = self.event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }) {
-                var back = current; back.url = event.url; back.notes = event.notes
-                if (try? runtime.calendar.updateInBackground(current, to: back) { [weak self] _ in self?.render() }) != true {
-                    _ = try? runtime.calendar.update(current, to: back, scope: .this)
+                var back = current
+                if linked == id { back.url = event.url }
+                if fields.notes != event.notes { back.notes = event.notes }
+                let failed: () -> Void = { [weak self] in
+                    self?.shell?.notify("Google Calendar no aceptó deshacer: el bloque se ve como lo tiene Google."); self?.render()
                 }
+                do {
+                    let queued = try runtime.calendar.updateInBackground(current, to: back) { [weak self] error in
+                        if error != nil { failed() } else { self?.render() }
+                    }
+                    if !queued { try runtime.calendar.update(current, to: back, scope: .this) }
+                } catch { failed() }
             }
-            render(); screen.planner.showDetail(blockID)
+            render()
         }
     }
 

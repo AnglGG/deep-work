@@ -225,4 +225,20 @@ enum NotchText {
         (text as NSString).draw(in: rect, withAttributes: attributes)
         drawn?(text)
     }
+    static func width(_ text: String, size: CGFloat, weight: NSFont.Weight = .medium) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width)
+    }
+    /// `text` as drawn in `width`: whole when it fits, else cut at a character and ended with «…» (an origin's refusal can
+    /// run to 60 characters; its full text stays in the row's accessible name).
+    static func fitted(_ text: String, width: CGFloat, size: CGFloat, weight: NSFont.Weight = .medium) -> String {
+        guard Self.width(text, size: size, weight: weight) > width else { return text }
+        let characters = Array(text)
+        var low = 0, high = characters.count
+        while low < high {
+            let mid = (low + high + 1) / 2
+            let candidate = String(characters.prefix(mid)).trimmingCharacters(in: .whitespaces) + "…"
+            if Self.width(candidate, size: size, weight: weight) <= width { low = mid } else { high = mid - 1 }
+        }
+        return String(characters.prefix(low)).trimmingCharacters(in: .whitespaces) + "…"
+    }
 }

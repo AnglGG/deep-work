@@ -53,7 +53,9 @@ extension DesktopOrganizer {
         if endNoticeShown == open.id { endNoticeShown = nil }
         if let block, block.ownedEditable, !block.recurrent, let end = CalendarDates.parse(block.end) {
             var fields = block
-            fields.end = CalendarDates.text(max(end, now()).addingTimeInterval(TimeInterval(minutes * 60)))
+            // From the last end asked for (a refused or pending «+15» still counts): two presses always add 30 minutes.
+            let effective = extendedEnds[block.eventID].flatMap { CalendarDates.parse($0.to) }.map { max($0, end) } ?? end
+            fields.end = CalendarDates.text(max(effective, now()).addingTimeInterval(TimeInterval(minutes * 60)))
             // Until Google has the new end, its old one is not taken back into the timer (syncRunningBlockFromCalendar).
             // Noted before the plan changes: saving the plan redraws, and that redraw must already know.
             extendedEnds[block.eventID] = (from: extendedEnds[block.eventID]?.from ?? block.end, to: fields.end, pending: true)

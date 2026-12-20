@@ -4,7 +4,7 @@ import TasksDomain
 import PlannerUI
 
 /// The block card's one list. «+ Añadir tarea» puts the tasks picked in the block's checklist (`blockTasks`, as a drop
-/// does), and «Hecha» in the picker also completes them in their origin, all under one «Deshacer». Older blocks may
+/// does); they start pending, and only a «Hecha» turned on by hand also completes one in its origin, all under one «Deshacer». Older blocks may
 /// still carry «Tareas hechas» lines in their Google description («• Título — deepwork-task:id»): the card lists them
 /// as done rows, and unchecking one reopens the task and takes its line out.
 extension DesktopOrganizer {
@@ -65,11 +65,15 @@ extension DesktopOrganizer {
     func chooseDoneTasks(_ id: String) {
         guard let event = event(id), event.ownedEditable else { return }
         let present = Set(Self.doneTasks(event.notes).map(\.id) + checklist(event))
-        // The bandeja's order: priority first (P1…, none last), then dated before undated, by day, by title.
+        // Exactly the bandeja's order for the tasks it shows; the rest (in other blocks, folded away) after, by priority.
+        var rank: [String: Int] = [:]
+        for (index, id) in screen.column.orderedIDs.enumerated() where rank[id] == nil { rank[id] = index }
         func level(_ item: TaskItem) -> Int { (1...3).contains(item.priority) ? item.priority : 4 }
-        let open = tasks.items.filter { !$0.completed && !present.contains($0.id) && !OrganizerDeadlines.isDeadline($0) }.sorted { a, b in
-            (level(a), a.due == nil ? 1 : 0, a.due?.date ?? "", a.title) < (level(b), b.due == nil ? 1 : 0, b.due?.date ?? "", b.title)
+        func key(_ item: TaskItem) -> (Int, Int, Int, String, String) {
+            (rank[item.id] ?? Int.max, level(item), item.due == nil ? 1 : 0, item.due?.date ?? "", item.title)
         }
+        let open = tasks.items.filter { !$0.completed && !present.contains($0.id) && !OrganizerDeadlines.isDeadline($0) }
+            .sorted { key($0) < key($1) }
         screen.planner.showTaskPicker(id, choices: open.compactMap { linkedTask($0.id) }) { [weak self] picks in self?.addDoneTasks(id, picks) }
     }
 

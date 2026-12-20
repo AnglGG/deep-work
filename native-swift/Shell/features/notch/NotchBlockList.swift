@@ -2,10 +2,11 @@ import AppKit
 
 /// Bloque's checklist: one 26 pt row per task, its circle (a `NotchCheck`, the button) and its title (drawn). It lives in a
 /// scroll view so the unfolded list («y N más») stays inside the panel's cap: folded it shows at most
-/// `ShellNotchFeed.blockTaskLimit` rows and never scrolls; unfolded it scrolls, a faint fade marks the edge with more rows
-/// past it, and a circle that takes keyboard focus scrolls its row into view. A scrolling list keeps a `fade`-tall band
-/// inside each end and a viewport of whole rows between them, and rests on whole rows after a scroll: the fade then covers
-/// only the sliver of the row past the edge, never a row that is meant to be read.
+/// `ShellNotchFeed.blockTaskLimit` rows and never scrolls; unfolded it scrolls, an opaque band with a hairline marks the
+/// edge with more rows past it (`NotchListFade`), and a circle that takes keyboard focus scrolls its row into view. A
+/// scrolling list keeps a `fade`-tall band inside each end and a viewport of whole rows between them, and rests on whole
+/// rows after a scroll: the band then hides the sliver of the row past the edge, never a row that is meant to be read.
+/// Two rows with the same title show their details after it, muted (`NotchBlockRows.suffixes`).
 final class NotchBlockList: NSScrollView {
     static let fade: CGFloat = 10
     let rows = NotchBlockRows()
@@ -78,9 +79,11 @@ final class NotchBlockList: NSScrollView {
     }
     override func tile() {
         super.tile()
-        // The scroll view is not flipped: its top edge is at maxY.
-        topFade.frame = NSRect(x: 0, y: bounds.height - Self.fade, width: bounds.width, height: Self.fade)
-        bottomFade.frame = NSRect(x: 0, y: 0, width: bounds.width, height: Self.fade)
+        // NSScrollView reports itself flipped: its top edge is at minY then (placing the top band at maxY put it at the
+        // bottom and left the real top edge bare, round 5).
+        let top = isFlipped ? 0 : bounds.height - Self.fade, bottom = isFlipped ? bounds.height - Self.fade : 0
+        topFade.frame = NSRect(x: 0, y: top, width: bounds.width, height: Self.fade)
+        bottomFade.frame = NSRect(x: 0, y: bottom, width: bounds.width, height: Self.fade)
         updateFades()
     }
     private func updateFades() {
@@ -94,7 +97,7 @@ final class NotchBlockList: NSScrollView {
 final class NotchBlockRows: NSView {
     /// `error`: the origin refused the last change made here; drawn right of the title in the error colour.
     struct Entry: Equatable { var task: ShellNotchTask; var focus: Bool; var error: String? = nil }
-    var entries: [Entry] = [] { didSet { if oldValue != entries { needsDisplay = true } } }
+    var entries: [Entry] = [] { didSet { if oldValue != entries { suffixes = Self.suffixes(entries); needsDisplay = true } } }
     /// Tasks the feed left out, counted on a last line «+N más en Deep Work» of the unfolded list (0: no line).
     var overflow = 0 { didSet { if oldValue != overflow { needsDisplay = true } } }
     /// The band above the first row kept for the scrolling list's fade (`NotchBlockList.inset`).
@@ -105,20 +108,68 @@ final class NotchBlockRows: NSView {
         NSRect(x: Self.titleLeft, y: inset + CGFloat(index) * ShellNotchView.blockTaskRow + 4, width: bounds.width - Self.titleLeft - 8, height: 18)
     }
     var overflowRect: NSRect { titleRect(entries.count) }
+    /// The key two titles share when they read the same: case and spacing aside.
+    static func sameTitleKey(_ title: String) -> String {
+        title.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    }
+    /// The muted suffix of each row whose title another row of the list shares («Budgy · Todoist»): what tells two «Revisar
+    /// el copy» apart besides their circles' colour. Nil for a title of its own or a task without details.
+    private(set) var suffixes: [String?] = []
+    static func suffixes(_ entries: [Entry]) -> [String?] {
+        var counts: [String: Int] = [:]
+        for entry in entries { counts[Self.sameTitleKey(entry.task.title), default: 0] += 1 }
+        return entries.map { entry in
+            let detail = entry.task.detail.trimmingCharacters(in: .whitespaces)
+            return (counts[Self.sameTitleKey(entry.task.title)] ?? 0) > 1 && !detail.isEmpty ? detail : nil
+        }
+    }
+    /// What a row draws, in the rows' coordinates: the title, the suffix after it and the refusal at the right, each fitted
+    /// (with «…») to the room it gets.
+    struct Layout: Equatable {
+        var title: String, titleRect: NSRect
+        var suffix: String?, suffixRect: NSRect
+        var error: String?, errorRect: NSRect
+    }
+    static let suffixSize: CGFloat = 12, errorSize: CGFloat = 12
+    func layout(_ index: Int) -> Layout {
+        let entry = entries[index]
+        var title = titleRect(index)
+        var error: String?, errorRect = NSRect.zero
+        if let reason = entry.error {
+            // The refusal takes at most 60% of the row, the title keeps the rest.
+            let room = title.width * 0.6
+            let text = NotchText.fitted("⚠︎ " + reason, width: room - 2, size: Self.errorSize)
+            let width = min(room, NotchText.width(text, size: Self.errorSize) + 2)
+            error = text; errorRect = NSRect(x: title.maxX - width, y: title.minY + 1, width: width, height: 16)
+            title.size.width -= width + 8
+        }
+        var suffix: String?, suffixRect = NSRect.zero
+        if index < suffixes.count, let detail = suffixes[index] {
+            let weight: NSFont.Weight = entry.focus ? .semibold : .medium
+            let titleWidth = NotchText.width(entry.task.title, size: 13, weight: weight) + 2
+            let detailWidth = NotchText.width(detail, size: Self.suffixSize, weight: .regular) + 2
+            // The suffix keeps its width up to half the room; the title takes what is left and is cut first.
+            let room = max(0, title.width - 8)
+            let suffixWidth = min(detailWidth, room - min(titleWidth, room / 2))
+            let titleRoom = min(titleWidth, room - suffixWidth)
+            suffix = NotchText.fitted(detail, width: suffixWidth - 2, size: Self.suffixSize, weight: .regular)
+            suffixRect = NSRect(x: title.minX + titleRoom + 8, y: title.minY + 1, width: suffixWidth, height: 16)
+            title.size.width = titleRoom
+        }
+        return Layout(title: entry.task.title, titleRect: title, suffix: suffix, suffixRect: suffixRect, error: error, errorRect: errorRect)
+    }
     override func draw(_ dirtyRect: NSRect) {
-        // The task in focus semibold, a done one struck through.
+        // The task in focus semibold, a done one struck through; a shared title followed by its details, muted.
         for (index, entry) in entries.enumerated() {
-            var title = titleRect(index)
-            if let error = entry.error {
-                let text = "⚠︎ " + error
-                let width = min(ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width) + 2,
-                                title.width * 0.6)
-                NotchText.draw(text, in: NSRect(x: title.maxX - width, y: title.minY + 1, width: width, height: 16), size: 12, weight: .medium,
-                               alignment: .right, color: Theme.error)
-                title.size.width -= width + 8
+            let row = layout(index)
+            if let error = row.error {
+                NotchText.draw(error, in: row.errorRect, size: Self.errorSize, weight: .medium, alignment: .right, color: Theme.error)
             }
-            NotchText.draw(entry.task.title, in: title, size: 13, weight: entry.focus ? .semibold : .medium,
+            NotchText.draw(row.title, in: row.titleRect, size: 13, weight: entry.focus ? .semibold : .medium,
                            alpha: entry.task.done ? 0.5 : 1, color: Theme.white, strike: entry.task.done)
+            if let suffix = row.suffix {
+                NotchText.draw(suffix, in: row.suffixRect, size: Self.suffixSize, weight: .regular, alpha: entry.task.done ? 0.45 : 0.6, color: Theme.white)
+            }
         }
         if overflow > 0 {
             NotchText.draw("+\(overflow) más en Deep Work", in: overflowRect.offsetBy(dx: 0, dy: 1), size: 12, weight: .regular, alpha: 0.6, color: Theme.white)
@@ -126,14 +177,19 @@ final class NotchBlockRows: NSView {
     }
 }
 
-/// The fade on an edge of the scrolled checklist: black to clear, so a row cut by the edge reads as «more this way».
+/// The end of a scrolled list with rows past it: an opaque band in the notch's black, so nothing of a row cut by the edge
+/// shows (nor reads as drawn under the tabs), and a hairline on its inner edge that says «more this way».
 final class NotchListFade: NSView {
     let top: Bool
+    static let hairline: CGFloat = 1, hairlineAlpha: CGFloat = 0.16
     init(top: Bool) { self.top = top; super.init(frame: .zero); isHidden = true }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
+    override var isOpaque: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func draw(_ dirtyRect: NSRect) {
-        // Not flipped: angle 90 runs bottom to top.
-        NSGradient(starting: .black.withAlphaComponent(top ? 0 : 0.9), ending: .black.withAlphaComponent(top ? 0.9 : 0))?.draw(in: bounds, angle: 90)
+        NSColor.black.setFill(); bounds.fill()
+        // Not flipped: the top band's inner edge is its bottom.
+        Theme.white.withAlphaComponent(Self.hairlineAlpha).setFill()
+        NSRect(x: 0, y: top ? 0 : bounds.height - Self.hairline, width: bounds.width, height: Self.hairline).fill()
     }
 }

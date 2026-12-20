@@ -26,6 +26,10 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
     let notionCheck = NSButton(title: "Comprobar", target: nil, action: nil)
     let notionResult = NSTextField(wrappingLabelWithString: OrganizerNotionSetup.hint)
     let notionCreate = NSButton(title: "Crear la propiedad «Deep Work id»", target: nil, action: nil)
+    /// «Ver propiedades»: the mapping of the checked database, folded away until asked for.
+    let notionMore = NSButton(title: "Ver propiedades", target: nil, action: nil)
+    private(set) var notionDetails: String?
+    private var notionSummary = ""
     let notionSave = NSButton(title: "Guardar", target: nil, action: nil)
     /// The step in flight («Comprobar», «Crear…», «Guardar»); nil when idle.
     private(set) var working: Task<Void, Never>?
@@ -96,6 +100,10 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         notionResult.maximumNumberOfLines = 5; notionResult.cell?.truncatesLastVisibleLine = true
         notionResult.setAccessibilityLabel(OrganizerNotionSetup.hint)
         labels.append(notionResult); add(notionResult, height: 70)
+        notionMore.bezelStyle = .inline; notionMore.controlSize = .small; notionMore.setButtonType(.pushOnPushOff)
+        notionMore.setAccessibilityLabel("Ver cómo se lee cada propiedad de la base"); notionMore.isHidden = true
+        notionActions.addSubview(notionMore)
+        connect(notionMore) { [weak self] in self?.toggleDetails() }
         for (control, label) in [(notionCreate, "Crear la propiedad «Deep Work id» en la base de Notion"), (notionSave, "Guardar la conexión con Notion")] {
             control.bezelStyle = .rounded; control.controlSize = .small; control.setAccessibilityLabel(label)
             notionActions.addSubview(control)
@@ -128,6 +136,8 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
     /// Shows what a «Conectar Notion» step found and which buttons it leaves usable.
     func show(_ report: OrganizerNotionSetup.Report) {
         notionResult.stringValue = report.text; notionResult.setAccessibilityLabel(report.text)
+        notionSummary = report.text; notionDetails = report.details
+        notionMore.isHidden = report.details == nil; notionMore.state = .off; notionMore.title = "Ver propiedades"
         notionSave.isEnabled = report.canSave
         notionCreate.isHidden = !report.canCreate
         if report.saved { notionToken.stringValue = ""; notionLink.stringValue = "" }
@@ -190,6 +200,15 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         button.bezelStyle = .rounded; button.controlSize = .small; button.setAccessibilityLabel(label)
         add(button, height: 22)
     }
+    func toggleDetails() {
+        guard let details = notionDetails else { return }
+        let open = notionMore.state == .on
+        notionMore.title = open ? "Ocultar propiedades" : "Ver propiedades"
+        let text = open ? notionSummary + "\n" + details : notionSummary
+        notionResult.stringValue = text; notionResult.setAccessibilityLabel(text)
+        notionActions.needsLayout = true
+    }
+
     private func connect(_ button: NSButton, _ action: @escaping () -> Void) {
         let handler = SettingsHandler(action); handlers.append(handler)
         button.target = handler; button.action = #selector(SettingsHandler.clicked)

@@ -28,7 +28,8 @@ public final class PlannerView: NSView {
     public var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }
     /// `c` pressed with focus on the calendar: caller opens quick inline draft on the next free slot.
     public var onQuickCreate: () -> Void = {}
-    /// What BloquePopover shows for an item; nil: the click only selects it.
+    /// What BloquePopover shows for an item; nil: the click only selects it. Asked again on every `update`: the open card
+    /// follows it in place, and closes when it answers nil or the block leaves the visible items.
     public var detail: (String) -> PlannerBlockDetail? = { _ in nil }
     /// The pencil, ⌘E or «Editar»: the caller opens BloqueEditor.
     public var onEdit: (String) -> Void = { _ in }
@@ -81,7 +82,7 @@ public final class PlannerView: NSView {
     public var offersDayReview = false { didSet { needsLayout = true } }
     /// Past time noted from the activity strip or a free slot: start, end, what (the title or the app) and its kind.
     public var onLog: (Date, Date, String, PlannerLog) -> Void = { _, _, _, _ in }
-    /// «+ Añadir» on a block's «Tareas hechas» (its id): the caller answers with `showTaskPicker`.
+    /// «+ Añadir tarea» on a block's «Tareas del bloque» (its id): the caller answers with `showTaskPicker`.
     public var onAddTasks: (String) -> Void = { _ in }
     /// An own item moved or resized: id, new start and end.
     public var onRetryMove: (String) -> Void = { _ in }
@@ -238,6 +239,7 @@ public final class PlannerView: NSView {
         legend.swatches = [.deep, .shallow, .event]
         reviewToggle.emphasized = isReviewShown || isDayReviewShown
         needsLayout = true; layoutSubtreeIfNeeded()
+        followModel()
         if let review, isReviewShown, modeChanged { Motion.reveal(review, rise: 0) }
         if scrollToNow || rangeChanged { pendingOpening = scroll.contentSize.height == 0; scrollToOpening() }
     }
@@ -410,6 +412,17 @@ public final class PlannerView: NSView {
         self.card = card; addSubview(card)
         place(card, beside: anchorRect)
     }
+    /// The open card and picker follow each new state (the caller sends one on every render): a card whose block is gone
+    /// from the visible items closes, and one whose detail (`detail(id)`) changed updates in place — same view, controls,
+    /// focus and scroll offset — and moves with its block. The picker closes with its block.
+    private func followModel() {
+        if let picker = taskPickerBlock, grid.itemViews[picker] == nil { closeTaskPicker() }
+        guard let card else { return }
+        let id = card.detail.id
+        guard let anchor = anchorRect(id), let detail = detail(id) else { closeDetail(); return }
+        if detail != card.detail { card.update(detail) }
+        place(card, beside: anchor)
+    }
     /// The item's box (or its all-day chip) in this view's coordinates.
     private func anchorRect(_ id: String) -> NSRect? {
         grid.itemViews[id].map { convert($0.frame, from: grid) } ?? allDayStrip.rect(for: id).map { convert($0, from: allDayStrip) }
@@ -487,14 +500,15 @@ public final class PlannerView: NSView {
         if let minutes { durationPrompt.choose(minutes) }
         durationPrompt.commit()
     }
-    /// The open tasks to pick the ones done in block `id`, where its card was; `onAdd` gets the picks.
+    /// «Añadir tareas al bloque» for block `id`, where its card was: the open tasks to add to it; `onAdd` gets the picks,
+    /// each with `complete` false unless its «Hecha» was pressed.
     public func showTaskPicker(_ id: String, choices: [PlannerBlockDetail.Task], onAdd: @escaping ([PlannerTaskPick]) -> Void) {
         card?.removeFromSuperview(); card = nil; closeTaskPicker()
         guard let item = grid.itemViews[id] else { return }
         let picker = PlannerTaskPicker(choices)
         picker.onCancel = { [weak self] in self?.closeTaskPicker() }
         picker.onAdd = { [weak self] picks in self?.closeTaskPicker(); onAdd(picks) }
-        taskPicker = picker; addSubview(picker)
+        taskPicker = picker; taskPickerBlock = id; addSubview(picker)
         let frame = convert(item.frame, from: grid), width = PlannerTaskPicker.width, height = picker.frame.height
         let right = frame.maxX + 10 + width <= scroll.frame.width
         let x = right ? frame.maxX + 10 : max(8, frame.minX - 10 - width)
@@ -504,8 +518,9 @@ public final class PlannerView: NSView {
         picker.arrowRight = !right; picker.arrowY = anchor - y
         window?.makeFirstResponder(picker.search.field)
     }
-    public func closeTaskPicker() { taskPicker?.removeFromSuperview(); taskPicker = nil }
+    public func closeTaskPicker() { taskPicker?.removeFromSuperview(); taskPicker = nil; taskPickerBlock = nil }
     private(set) var taskPicker: PlannerTaskPicker?
+    private var taskPickerBlock: String?
     public var detailShown: Bool { card != nil }
 
     /// BloqueGestos 6 over the calendar: «Mover «X»» with Solo este / Este y los siguientes / Todos; nil on Cancelar.

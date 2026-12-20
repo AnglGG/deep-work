@@ -1,9 +1,10 @@
 import AppKit
 
-/// Tareas' rows inside a scroll view, so an unfolded «Hechas» never hides its done tasks under the open ones: while the
-/// rows fit (or «Hechas» is folded) it never scrolls; unfolded with more rows than room it scrolls as Bloque's checklist
-/// does (`NotchBlockList`): a `fade`-tall band inside each end, a fade over the edge with more rows past it, a row that
-/// takes keyboard focus brought wholly between the bands, and a rest on a row's top after a trackpad or wheel scroll.
+/// Tareas' rows inside a scroll view, so no loaded task hides behind the room: while the rows fit it never scrolls; with
+/// more rows than room (many open tasks, or an unfolded «Hechas») it scrolls as Bloque's checklist does (`NotchBlockList`):
+/// a `fade`-tall band inside each end, opaque with a hairline over the edge with more rows past it (`NotchListFade`, so no
+/// sliver of a row shows under the tabs), a row that takes keyboard focus brought wholly between the bands, and a rest on
+/// a row's top after a trackpad or wheel scroll.
 /// The document's x matches the list's (its bounds start `pad` left of 0, for the focused row's wash).
 final class NotchTaskScroll: NSScrollView {
     let rows = NotchTaskRows()
@@ -82,9 +83,11 @@ final class NotchTaskScroll: NSScrollView {
     }
     override func tile() {
         super.tile()
-        // The scroll view is not flipped: its top edge is at maxY.
-        topFade.frame = NSRect(x: 0, y: bounds.height - NotchBlockList.fade, width: bounds.width, height: NotchBlockList.fade)
-        bottomFade.frame = NSRect(x: 0, y: 0, width: bounds.width, height: NotchBlockList.fade)
+        // NSScrollView reports itself flipped: its top edge is at minY then (placing the top band at maxY put it at the
+        // bottom and left the real top edge bare, round 5).
+        let top = isFlipped ? 0 : bounds.height - NotchBlockList.fade, bottom = isFlipped ? bounds.height - NotchBlockList.fade : 0
+        topFade.frame = NSRect(x: 0, y: top, width: bounds.width, height: NotchBlockList.fade)
+        bottomFade.frame = NSRect(x: 0, y: bottom, width: bounds.width, height: NotchBlockList.fade)
         updateFades()
     }
     private func updateFades() {

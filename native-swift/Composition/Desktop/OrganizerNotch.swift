@@ -29,13 +29,12 @@ import AppShell
             // A done task's circle reopens it: the same operation, the other way.
             let reopening = organizer.tasks.item(id: id)?.completed == true
             if !reopening { self.completing.insert(id); self.refreshTasks() }
-            organizer.complete(id, settled: { [weak self, weak organizer] in
+            organizer.complete(id, settled: { [weak self] refusal in
                 guard let self else { return }
                 self.completing.remove(id); self.refreshTasks()
-                // The notch's own answer for this row: released whatever happened, with the reason when refused.
-                let done = organizer?.tasks.item(id: id)?.completed ?? reopening
-                let source = organizer?.tasks.item(id: id).map { OrganizerText.source($0) } ?? "su origen"
-                self.notch.settleTask(id, done: done, refusal: done == reopening ? "\(source) no aceptó el cambio" : nil)
+                // The notch's own answer for this row, from the write itself: released whatever happened; done as asked
+                // when it got there (or is queued), as it was with the engine's reason when refused.
+                self.notch.settleTask(id, done: refusal == nil ? !reopening : reopening, refusal: refusal)
             }, undo: { [weak self] undo in
                 // «título · hecha|reabierta · Deshacer» in the notch: the window's own undo, used once from either place.
                 self?.offerUndo(text: reopening ? "reabierta" : "hecha", title: title, undo)
@@ -105,11 +104,15 @@ import AppShell
         feed.blockTask = focus == organizer.runtime.sessions.snapshot().active?.objective ? nil : focus
         let checklist = organizer.runningBlock.map { organizer.checklist($0) } ?? []
         // The whole checklist: the view shows the active task first, then the pending, then the done ones.
+        let entries = organizer.runningBlock.flatMap { organizer.state.blockTasks[$0.eventID] } ?? []
         feed.blockTasks = checklist.compactMap { id in
             organizer.tasks.item(id: id).map { item in
+                // The same effective state as the grid and the card (DesktopOrganizer.effectiveOutcome).
+                let entry = entries.first { $0.taskID == id } ?? BlockTask(taskID: id, minutes: 0)
+                let done = DesktopOrganizer.effectiveOutcome(entry, item) == .complete || completing.contains(id)
                 let name = organizer.catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
                 let detail = [name, OrganizerText.source(item)].compactMap { $0 }.joined(separator: " · ")
-                return ShellNotchTask(id: id, title: item.title, detail: detail, done: item.completed || completing.contains(id), tint: Self.tint(name))
+                return ShellNotchTask(id: id, title: item.title, detail: detail, done: done, tint: Self.tint(name))
             }
         }
         feed.moreBlockTasks = 0

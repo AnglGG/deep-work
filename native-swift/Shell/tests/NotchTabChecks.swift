@@ -57,9 +57,10 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     crowded.frame = NSRect(x: 0, y: 0, width: 400, height: 4 * NotchTasksView.rowHeight + NotchTasksView.footerHeight)
     crowded.update(tasks: (1...5).map { ShellNotchTask(id: "t\($0)", title: "T\($0)", detail: "", done: false) }, more: 0, canCreate: true)
     crowded.activeID = "t5"; crowded.layout()
-    try checks.expect("Tareas: the task being worked on keeps a visible row when open tasks overflow",
-        crowded.rows.contains { $0.row == NotchTasksView.Row.task(ShellNotchTask(id: "t5", title: "T5", detail: "", done: false)) }
-            && crowded.rows.contains { if case .overflow = $0.row { true } else { false } })
+    let activeRow = crowded.rows.first { $0.row == NotchTasksView.Row.task(ShellNotchTask(id: "t5", title: "T5", detail: "", done: false)) }
+    try checks.expect("Tareas: open tasks past the room scroll (every row loaded, no «+N más»); the task being worked on is seen without scrolling",
+        crowded.scrolls && crowded.circles.count == 5 && !crowded.rows.contains { if case .overflow = $0.row { true } else { false } }
+            && activeRow.map { $0.y + NotchTasksView.rowHeight <= crowded.scroll.contentView.bounds.maxY - NotchBlockList.fade } == true)
     let first = tasks.circles.first { $0.taskID == "a" }!
     first.performClick(nil)
     try checks.expect("Tareas: a click on the circle completes it at once and asks the organizer", completed == ["a"] && tasks.pending == ["a"])

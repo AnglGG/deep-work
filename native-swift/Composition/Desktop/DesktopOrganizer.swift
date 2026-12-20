@@ -670,15 +670,31 @@ struct OrganizerState: Codable, Equatable {
     /// The write got to its origin or is on its way there.
     static func reached(_ unit: TaskWriteUnit) -> Bool { unit.writes.contains { $0.state == .applied || $0.state == .pending } }
 
+    /// Why a write did not get to its origin, in words for the row that asked (nil when it got there or is queued).
+    static func refusal(_ unit: TaskWriteUnit?, source: String) -> String? {
+        guard let unit else { return "\(source) no respondió" }
+        if reached(unit) { return nil }
+        for write in unit.writes {
+            switch write.state {
+            case .failed(let reason): return reason.isEmpty ? "\(source) no aceptó el cambio" : reason
+            case .conflict: return "La tarea cambió en \(source)"
+            case .expired: return "Venció antes de enviarse"
+            default: continue
+            }
+        }
+        return unit.writes.first?.lastError ?? "\(source) no aceptó el cambio"
+    }
+
     /// One reversible operation for completing and reopening, whichever surface starts it (row, block card, picker,
     /// notch): it changes the local marks (done, the block's outcome, the task in focus), writes the origin, and puts
     /// those marks back exactly if the origin refuses or «Deshacer» gets there.
     /// `settled` runs once the write ends, whatever its outcome (the notch drops its «hecha» mark then).
     /// `block`: the block card's check, which also records the task done in that block (with no session running).
     /// `undo`: the operation's one «Deshacer», for the notch to offer as well.
-    func complete(_ id: String, inBlock block: String? = nil, settled: (() -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
+    /// `settled` gets the refusal's reason, or nil when the write got to its origin or is queued for it.
+    func complete(_ id: String, inBlock block: String? = nil, settled: ((String?) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
                   offer: Bool = true) {
-        guard let item = tasks.item(id: id) else { settled?(); return }
+        guard let item = tasks.item(id: id) else { settled?("La tarea ya no está"); return }
         let change: TaskChange = item.completed ? .uncomplete : .complete
         // What completing changes here (done mark, the block's outcome, the task in focus) comes back if the origin
         // refuses the write or «Deshacer» runs: the task, its block and the notch always agree.
@@ -711,14 +727,14 @@ struct OrganizerState: Codable, Equatable {
             notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).",
             after: { stored in
                 if stored.map(Self.reached) != true { restore() }
-                settled?()
+                settled?(Self.refusal(stored, source: OrganizerText.source(item)))
             }, undone: restore, undo: undo, offer: offer)
     }
 
     func edit(_ id: String, _ changes: [TaskChange], settled: ((TaskWriteUnit?) -> Void)? = nil) {
         guard let item = tasks.item(id: id), !changes.isEmpty else { return }
         // Reopening (the row's checkbox on a done task) is the same operation as from a block or the notch.
-        if changes == [.uncomplete], item.completed { complete(id, settled: { settled?(nil) }); return }
+        if changes == [.uncomplete], item.completed { complete(id, settled: { _ in settled?(nil) }); return }
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }),
               notice: OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar), after: settled)
     }

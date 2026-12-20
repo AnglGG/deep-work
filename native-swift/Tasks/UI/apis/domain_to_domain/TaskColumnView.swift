@@ -68,6 +68,8 @@ public final class TaskColumnView: NSView {
     private var projectCounts: [String: Int] = [:]
     private(set) var rows: [String: TaskRowView] = [:]
     private(set) var listing: TaskListing
+    /// The bandeja's tasks in the order it shows them (other lists of tasks, like a block's picker, follow it).
+    public var orderedIDs: [String] { listing.sections.flatMap(\.items).map(\.id) }
 
     public init(frame: NSRect, today: Date, calendar: Calendar = .current) {
         self.today = today; self.calendar = calendar

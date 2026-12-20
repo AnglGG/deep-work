@@ -6,7 +6,7 @@ import AppKit
 /// The toolbar and, under it, the block's title and time stay fixed at the top (`headerHeight`, a hairline under them
 /// while the rows scroll); the rows sit in `body`, inside a scroll view that starts under that header, so a card taller
 /// than the planner's visible height (`maxHeight`, set by the planner) scrolls its rows and nothing is drawn under the
-/// header. `update(_:)` changes the detail in place: rows keep their controls by task id, the scroll offset and the focus.
+/// header. A room too short for one whole row takes the title to one line, then lets title and time scroll with the rows. `update(_:)` changes the detail in place: rows keep their controls by task id, the scroll offset and the focus.
 final class PlannerBlockCard: NSView {
     static let width: CGFloat = 384
     /// The toolbar band: 8 pt padding and the 28 pt buttons. The title and time sit under it.
@@ -230,7 +230,6 @@ final class PlannerBlockCard: NSView {
     /// Builds the rows' controls for `detail`, reusing each task's check and «×» by id.
     private func apply(_ detail: PlannerBlockDetail) {
         setAccessibilityLabel(detail.title)
-        toolTip = titleTruncated ? detail.title : nil
         for button in [edit, duplicate, delete] { button.isHidden = !detail.editable }
         listTasks = Self.listTasks(detail)
         var kept: [String: (check: BlockButton, remove: BlockButton)] = [:]
@@ -344,26 +343,46 @@ final class PlannerBlockCard: NSView {
         return (checks + removes + [task, removeTask]).contains { $0 === responder } ? responder : nil
     }
 
-    /// The fixed header: 12 pt under the toolbar, the title (at most two lines, the second ending in «…» when more is
-    /// left; the whole title in the card's tooltip and VoiceOver label) and the time, and half the rows' gap.
+    /// The header: 12 pt under the toolbar, the title (at most two lines, the second ending in «…» when more is left;
+    /// the whole title in the card's tooltip and VoiceOver label) and the time, and half the rows' gap.
     static let titleMaxLines = 2
-    var titleLines: [String] { PlannerText.wrap(oneLineTitle, width: textWidth, font: Self.titleFont, maxLines: Self.titleMaxLines, breaksLongWords: true) }
+    /// The rows' room must show «Tareas del bloque» and at least its first whole row (with its focus outline). A short
+    /// window first takes the title down to one line (`titleLimit`); if that is still not enough, the title and time
+    /// scroll with the rows (`headerScrolls`) and only the toolbar stays fixed.
+    static let minimumRowRoom: CGFloat = 7 + 17 + taskHeadGap + taskRow + 2
+    private(set) var titleLimit = PlannerBlockCard.titleMaxLines
+    private(set) var headerScrolls = false
+    var titleLines: [String] { PlannerText.wrap(oneLineTitle, width: textWidth, font: Self.titleFont, maxLines: titleLimit, breaksLongWords: true) }
     private var oneLineTitle: String { detail.title.components(separatedBy: .newlines).joined(separator: " ") }
     /// The title needs more than the lines shown.
-    var titleTruncated: Bool { PlannerText.wrap(oneLineTitle, width: textWidth, font: Self.titleFont, breaksLongWords: true).count > Self.titleMaxLines }
+    var titleTruncated: Bool { PlannerText.wrap(oneLineTitle, width: textWidth, font: Self.titleFont, breaksLongWords: true).count > titleLimit }
     var headRowHeight: CGFloat { CGFloat(titleLines.count) * 22.5 + 3 + 16 + (detail.repeats == nil ? 0 : 3 + 15) }
+    /// The toolbar, title and time with the gap under them, wherever the title sits.
     var headerHeight: CGFloat { Self.headHeight + 12 + headRowHeight + 7 }
+    /// What stays fixed at the top while the rows scroll: the whole header, or only the toolbar when it scrolls too.
+    var stickyHeight: CGFloat { headerScrolls ? Self.headHeight : headerHeight }
+    /// The title and time inside `body`, above the rows, when the header scrolls.
+    var bodyInset: CGFloat { headerScrolls ? headerHeight - Self.headHeight : 0 }
     /// The rows' whole height (16 pt under the last) and the card's height with nothing capped.
     var contentHeight: CGFloat { (rows().last.map { $0.y + $0.height } ?? 0) + 16 }
-    var naturalHeight: CGFloat { headerHeight + contentHeight }
+    var naturalHeight: CGFloat { stickyHeight + contentHeight }
+    /// The rows' visible height in a card `height` tall.
+    func rowRoom(_ height: CGFloat) -> CGFloat { height - stickyHeight - 6 }
     /// Whether the rows scroll because the card is capped.
     var scrolls: Bool { naturalHeight > frame.height + 0.5 }
     /// Sizes the card (never taller than `maxHeight`, the room the planner has for it), the scroll view under the header
     /// (kept 6 pt off the rounded bottom edge) and the rows.
     func fit() {
-        let height = max(0, min(naturalHeight, maxHeight))
+        titleLimit = Self.titleMaxLines; headerScrolls = false
+        var height = max(0, min(naturalHeight, maxHeight))
+        // Less than a whole row would show: one line of title, then (still too short) the header scrolls with the rows.
+        if naturalHeight > height + 0.5, rowRoom(height) < Self.minimumRowRoom {
+            if titleLines.count > 1 { titleLimit = 1; height = max(0, min(naturalHeight, maxHeight)) }
+            if naturalHeight > height + 0.5, rowRoom(height) < Self.minimumRowRoom { headerScrolls = true; height = max(0, min(naturalHeight, maxHeight)) }
+        }
+        toolTip = titleTruncated ? detail.title : nil
         setFrameSize(NSSize(width: Self.width, height: height))
-        scroll.frame = NSRect(x: 0, y: headerHeight, width: Self.width, height: max(0, height - headerHeight - 6))
+        scroll.frame = NSRect(x: 0, y: stickyHeight, width: Self.width, height: max(0, rowRoom(height)))
         // Scrolled to the end, the list also rests on a whole row: the body reaches down to the first resting offset
         // past its content (at most a row of empty room under «Google · …»).
         let clipHeight = scroll.contentSize.height, needed = contentHeight - 6
@@ -385,7 +404,7 @@ final class PlannerBlockCard: NSView {
     /// Each row's top and height in `body` (under the fixed header), laid out like the mockup (rows 14 apart; the first
     /// 7 pt under the header, which keeps the other 7 of that gap).
     func rows() -> [(row: Row, y: CGFloat, height: CGFloat)] {
-        var result: [(Row, CGFloat, CGFloat)] = [], y: CGFloat = 7
+        var result: [(Row, CGFloat, CGFloat)] = [], y: CGFloat = 7 + bodyInset
         func add(_ row: Row, _ height: CGFloat) { result.append((row, y, height)); y += height + 14 }
         if detail.meetURL != nil { add(.meet, 32 + 4 + 15) }
         if detail.guestsTitle != nil { add(.guests, 17 + CGFloat(detail.guests.count) * (22 + 6)) }
@@ -449,25 +468,26 @@ final class PlannerBlockCard: NSView {
         }
         // Separator between the three actions and ✕.
         if detail.editable { Theme.line.setFill(); NSRect(x: close.frame.minX - 5, y: 8 + 5, width: 1, height: 18).fill() }
-        drawHeader()
+        if !headerScrolls { drawHeader(top: Self.headHeight + 12) }
+        if showsSeparator { Theme.line.setFill(); separatorRect.fill() }
     }
-    /// The fixed header under the toolbar: the block's colour, title and time (and its repetition); a hairline under it
-    /// once the rows have scrolled under it.
-    func drawHeader() {
-        let iconX: CGFloat = 8 + 12, top = Self.headHeight + 12
+    /// The header under the toolbar: the block's colour, title and time (and its repetition). Drawn by the card where it
+    /// stays fixed (a hairline under it once the rows have scrolled under it), or by `body` above the rows when it scrolls.
+    func drawHeader(top: CGFloat) {
+        let iconX: CGFloat = 8 + 12
         detail.color.setFill(); NSBezierPath(continuousRect: NSRect(x: iconX + 2, y: top + 4, width: 14, height: 14), radius: 4).fill()
         var y = top
         for line in titleLines { BlockText.draw(line, at: NSPoint(x: Self.textX, y: y), font: Self.titleFont, color: Theme.text); y += 22.5 }
         y += 3; BlockText.draw(detail.when, at: NSPoint(x: Self.textX, y: y), font: Self.bodyFont, color: Theme.text)
         if let repeats = detail.repeats { BlockText.draw(repeats, at: NSPoint(x: Self.textX, y: y + 19), font: Self.smallFont, color: Theme.text2) }
-        if showsSeparator { Theme.line.setFill(); separatorRect.fill() }
     }
     /// The header's hairline: shown while rows sit under it (the list scrolled down).
     var showsSeparator: Bool { scrolls && scroll.contentView.bounds.minY > 0.5 }
-    var separatorRect: NSRect { NSRect(x: 1, y: headerHeight - 1, width: Self.width - 2, height: 1) }
+    var separatorRect: NSRect { NSRect(x: 1, y: stickyHeight - 1, width: Self.width - 2, height: 1) }
     /// The rows, drawn by `body` in its coordinates.
     func drawRows(_ dirtyRect: NSRect) {
         let iconX: CGFloat = 8 + 12
+        if headerScrolls { drawHeader(top: 12) }
         for row in rows() {
             let icon = NSRect(x: iconX, y: row.y + 1, width: 18, height: 18)
             switch row.row {

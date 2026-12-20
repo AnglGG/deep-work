@@ -6,7 +6,7 @@ import AppKit
 /// the row and keeps the focus there, in Tareas and in Bloque. P1: the circles are checkboxes (value 0/1) named by their
 /// task with its project and origin, and VoiceOver hears a value change only when a task's state really changes. P2: an
 /// unfolded «Hechas» under more open tasks than room scrolls, so every done task it counts can be reached by pointer,
-/// keyboard and VoiceOver. Frames go to the run directory as notch-settle-*.png.
+/// keyboard and VoiceOver (round 5: open tasks past the room scroll too, folded or not). Frames go to the run directory as notch-settle-*.png.
 func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
@@ -107,8 +107,8 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
         + (1...5).map { ShellNotchTask(id: "h\($0)", title: "Hecha \($0)", detail: "CutMax · Notion", done: true, tint: violet) }
     tasks.doneFolded = true
     view.feed = crowded; resize()
-    try checks.expect("Folded, seven open tasks fill the room: six rows, «Hechas 5 · +1 más en Deep Work», no scrolling",
-        !tasks.scrolls && tasks.circles.count == 6 && tasks.rows.contains { $0.row == .group(done: 5) } && tasks.hiddenCount == 1
+    try checks.expect("Folded, seven open tasks past the room scroll: seven rows, then «Hechas 5», nothing counted as hidden",
+        tasks.scrolls && tasks.circles.count == 7 && tasks.rows.last?.row == .group(done: 5) && tasks.hiddenCount == 0
             && CGFloat(view.state.contentHeight) == CGFloat(ShellNotchState.maxContentHeight))
     let fold = tasks.scroll.rows.subviews.first { $0 is NotchFoldButton } as! NSButton
     fold.performClick(nil); resize()
@@ -149,8 +149,10 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     scroll.scroll(to: NotchTasksView.rowHeight); tasks.hover(at: point)
     try checks.expect("The pointer finds the row under it as the rows scroll (\(atTop ?? "-") then \(tasks.hoveredID ?? "-"))", atTop == "o1" && tasks.hoveredID == "o2")
     tasks.hover(at: NSPoint(x: 120, y: -40))
-    fold.performClick(nil); resize()
-    try checks.expect("Folded again: no scrolling, rows from the top", !tasks.scrolls && scroll.offset == 0 && tasks.rows.first?.y == 0)
+    scroll.scroll(to: scroll.maxOffset); fold.performClick(nil); resize()
+    try checks.expect("Folded again: the seven open rows still scroll, the end comes back within the shorter rows and rests on a row (\(scroll.offset))",
+        tasks.scrolls && tasks.circles.count == 7 && scroll.offset <= scroll.maxOffset && tasks.rows.map { $0.y - band }.contains(scroll.offset))
+    scroll.scroll(to: 0)
 
     // P0 Bloque. The same refused reopen in the block's checklist; P1 checkbox focused.
     view.state.tab = .block

@@ -4,8 +4,9 @@ import AppKit
 /// Rows are drawn; only the circles are buttons (one per visible row, reused). Every row answers the same without a pointer
 /// as with it: its circle completes or reopens it (Space/Return, a click, VoiceOver's press); on a focused row ⌫ deletes it
 /// and S switches to it, and VoiceOver offers «Completar»/«Reabrir», the switch and «Borrar» as custom actions. The hovered
-/// or focused row shows its bin and switch. The rows live in a scroll view (`NotchTaskScroll`): an unfolded «Hechas» with
-/// more rows than room scrolls, so every done task it counts can be reached.
+/// or focused row shows its bin and switch. The rows live in a scroll view (`NotchTaskScroll`): more rows than room (open
+/// tasks, an unfolded «Hechas») scroll, so every loaded task can be reached by pointer, keyboard and VoiceOver; «+N más en
+/// Deep Work» counts only the tasks the feed left out.
 final class NotchTasksView: NSView, NSTextFieldDelegate {
     var complete: (String) -> Void = { _ in }
     var create: (String) -> Void = { _ in }
@@ -90,9 +91,9 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     /// Rows as laid out (y in the rows' document): a task, the «Hechas» group, or the overflow line.
     enum Row: Equatable { case task(ShellNotchTask), group(done: Int), overflow(Int) }
     private(set) var rows: [(row: Row, y: CGFloat)] = []
-    /// Open tasks that did not fit, plus those the organizer left out.
+    /// Tasks the organizer left out (every loaded one has a row).
     private(set) var hiddenCount = 0
-    /// «Hechas» is unfolded with more rows than room: the rows scroll.
+    /// More rows than room: the rows scroll.
     private(set) var scrolls = false
     /// The circles of the shown rows, in order.
     var circles: [NotchCheck] { checks.filter { !$0.isHidden } }
@@ -252,39 +253,34 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         let done = tasks.filter { isDone($0) }
         let bottom = bounds.height - (canCreate || undoNotice != nil ? Self.footerHeight : 0)
         let room = max(0, bottom - listTop)
-        let total = CGFloat(open.count + done.count) * Self.rowHeight + (done.isEmpty && more == 0 ? 0 : Self.groupHeight)
-        // Unfolded with more rows than room: every row, scrolling, with a band at each end for the fades.
-        let scrolls = !doneFolded && !done.isEmpty && total > room + 0.5
+        // Every loaded task has a row: the open ones, the «Hechas» line (or «+N más» for tasks left out) and, unfolded, the
+        // done ones. More than the room holds: they scroll, with a band at each end for its mask.
+        let line = !done.isEmpty || more > 0
+        let total = CGFloat(open.count + (doneFolded ? 0 : done.count)) * Self.rowHeight + (line ? Self.groupHeight : 0)
+        let scrolls = total > room + 0.5
         let band = scrolls ? NotchBlockList.fade : 0
+        // Scrolling, the viewport holds whole task rows between its bands (as Bloque's), so a mask never cuts a title.
+        let fit = max(1, Int((room - 2 * band) / Self.rowHeight))
+        let viewport = scrolls ? 2 * band + CGFloat(fit) * Self.rowHeight : room
         var result: [(Row, CGFloat)] = [], y = band
-        var hidden = more
+        let hidden = more
         if scrolls {
-            for task in open { result.append((.task(task), y)); y += Self.rowHeight }
-            result.append((.group(done: done.count), y)); y += Self.groupHeight
-            for task in done { result.append((.task(task), y)); y += Self.rowHeight }
-        } else {
-            // The «Hechas» / «+N más» line: needed for done tasks, tasks left out, or open ones that will not fit.
-            let overflows = CGFloat(open.count) * Self.rowHeight > room
-            let footer = done.isEmpty && more == 0 && !overflows ? 0 : Self.groupHeight
-            // The task being worked on keeps its row: it takes the last visible slot when it would fall below.
-            let fit = max(0, Int((room - footer) / Self.rowHeight))
-            if fit > 0, let index = open.firstIndex(where: { $0.id == activeID }), index >= fit { open.insert(open.remove(at: index), at: fit - 1) }
-            for (index, task) in open.enumerated() {
-                guard y + Self.rowHeight <= room - footer else { hidden += open.count - index; break }
-                result.append((.task(task), y)); y += Self.rowHeight
-            }
-            if !done.isEmpty, y + Self.groupHeight <= room { result.append((.group(done: done.count), y)); y += Self.groupHeight }
-            else if hidden > 0, y + Self.groupHeight <= room { result.append((.overflow(hidden), y)); y += Self.groupHeight }
-            if !doneFolded { for task in done where y + Self.rowHeight <= room { result.append((.task(task), y)); y += Self.rowHeight } }
+            // The task being worked on is seen without scrolling: it takes the last whole row of the first view when it
+            // would fall below.
+            if let index = open.firstIndex(where: { $0.id == activeID }), index >= fit { open.insert(open.remove(at: index), at: fit - 1) }
         }
+        for task in open { result.append((.task(task), y)); y += Self.rowHeight }
+        if !done.isEmpty { result.append((.group(done: done.count), y)); y += Self.groupHeight }
+        else if hidden > 0 { result.append((.overflow(hidden), y)); y += Self.groupHeight }
+        if !doneFolded { for task in done { result.append((.task(task), y)); y += Self.rowHeight } }
         rows = result.map { (row: $0.0, y: $0.1) }; hiddenCount = hidden; self.scrolls = scrolls
-        let scrollFrame = NSRect(x: -Self.pad, y: listTop, width: bounds.width + Self.pad + Self.trail, height: room)
+        let scrollFrame = NSRect(x: -Self.pad, y: listTop, width: bounds.width + Self.pad + Self.trail, height: viewport)
         if scroll.frame != scrollFrame { scroll.frame = scrollFrame }
         // Scrolling, the end too rests on a row's top under the top band (as every rest does), so the top edge never cuts a
         // row through its title; the room left under the last row stays empty.
         let end = y + band
-        let lastRest = rows.map { $0.y - band }.first { $0 >= end - room - 0.5 } ?? max(0, end - room)
-        scroll.update(contentHeight: scrolls ? max(end, lastRest + room) : room, band: band, pad: Self.pad)
+        let lastRest = rows.map { $0.y - band }.first { $0 >= end - viewport - 0.5 } ?? max(0, end - viewport)
+        scroll.update(contentHeight: scrolls ? max(end, lastRest + viewport) : room, band: band, pad: Self.pad)
         // Just unfolded: «Hechas» goes up to the top band so its done tasks fill the room (as far as the end allows).
         if unfolding {
             unfolding = false
@@ -411,8 +407,9 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                     alpha: done ? 0.5 : 1, strike: done)
                 let meta = NSRect(x: 34, y: entry.y + 25, width: room, height: 16)
                 if let error = task.error ?? refusals[task.id] {
-                    // The refusal takes the place of the details, so the row keeps its height.
-                    NotchText.draw("⚠︎ " + error, in: meta, size: 12, weight: .medium, color: Theme.error)
+                    // The refusal takes the place of the details, so the row keeps its height; a long one ends in «…» (its
+                    // full text is in the circle's accessible name).
+                    NotchText.draw(NotchText.fitted("⚠︎ " + error, width: meta.width - 2, size: 12), in: meta, size: 12, weight: .medium, color: Theme.error)
                 } else if !done, task.id == activeID {
                     let now = "Ahora", font = NSFont.systemFont(ofSize: 12, weight: .semibold)
                     let width = ceil((now as NSString).size(withAttributes: [.font: font]).width)

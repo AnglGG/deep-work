@@ -69,6 +69,8 @@ extension OrganizerConfiguration {
         var canCreate = false
         /// The connection was saved: the token field empties.
         var saved = false
+        /// How each Notion property is read, behind «Ver propiedades» (nil when there is nothing to show).
+        var details: String?
     }
     struct Checked {
         var workspace: String, token: String, databaseID: String
@@ -154,11 +156,14 @@ extension OrganizerConfiguration {
     func invalidate() { checked = nil }
 
     func report(_ schema: NotionSchemaInference, created: Bool = false) -> Report {
-        let title = schema.name.isEmpty ? "Base" : "Base «\(schema.name)»"
+        // First what was found and the one next step; the property mapping waits behind «Ver propiedades».
+        let title = schema.name.isEmpty ? "Base encontrada." : "Base «\(schema.name)» encontrada."
         let blockers = schema.blockers
-        var lines = ["\(title) · \(schema.summary)"]
-        if blockers.isEmpty { lines.append(created ? "«Deep Work id» creada. Lista para guardar." : "Lista para guardar.") } else { lines += blockers }
-        return Report(text: lines.joined(separator: "\n"), canSave: schema.mapping != nil, canCreate: schema.needsDeepWorkID)
+        let next: String
+        if blockers.isEmpty { next = created ? "«Deep Work id» creada. Lista para guardar." : "Lista para guardar." }
+        else if schema.needsDeepWorkID && blockers.count == 1 { next = "Falta la propiedad «Deep Work id» para añadir tareas: créala con el botón." }
+        else { next = blockers[0] }
+        return Report(text: title + " " + next, canSave: schema.mapping != nil, canCreate: schema.needsDeepWorkID, details: schema.summary)
     }
 }
 

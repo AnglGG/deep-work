@@ -77,6 +77,38 @@ import TasksDomain
             && spin { shell.notchNotice?.text == "Temporizador ampliado · Google sin actualizar" })
     organizer.render()
     try check("Round 4: …and the old end does not take the minutes back on the next render", organizer.openSession?.targetMs == target + 15 * 60_000)
+
+    // Round 5. A second «+15 min» after the refusal counts from the end asked for: 30 minutes in all, in the timer and
+    // in what is asked of Google.
+    fixture.service.fails = true
+    organizer.extendRunningBlock()
+    fixture.service.fails = false
+    let asked = organizer.extendedEnds[running.eventID].flatMap { CalendarDates.parse($0.to) }
+    let from = organizer.extendedEnds[running.eventID].flatMap { CalendarDates.parse($0.from) }
+    try check("Round 5: two «+15 min» add 30 minutes even when Google refused the first (asked \(asked.map { "\($0)" } ?? "nil"))",
+        organizer.openSession?.targetMs == target + 30 * 60_000 && asked != nil && from != nil && asked!.timeIntervalSince(from!) == 30 * 60)
+
+    // Round 5. A refused «Sacar del bloque» puts back only that task: one added meanwhile stays.
+    organizer.state.blockTasks[running.eventID] = [BlockTask(taskID: call, minutes: 0), BlockTask(taskID: ideas, minutes: 0)]
+    organizer.saveState(); organizer.render()
+    fixture.service.writeDelay = 0.3
+    fixture.service.fails = true
+    organizer.removeFromBlock(running.eventID, call)
+    let budget = fixture.taskID("t2")
+    organizer.state.blockTasks[running.eventID]?.append(BlockTask(taskID: budget, minutes: 0))
+    let back = spin { organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == call } == true }
+    fixture.service.fails = false; fixture.service.writeDelay = 0
+    try check("Round 5: a late refusal of «Sacar del bloque» puts the task back at its place and keeps the one added meanwhile (\(organizer.state.blockTasks[running.eventID]?.map(\.taskID) ?? []))",
+        back && organizer.state.blockTasks[running.eventID]?.map(\.taskID) == [call, ideas, budget])
+
+    // Round 5. The notch's row hears the write's own reason when its origin refuses.
+    fixture.source.rejected.insert("t2")
+    var heard: String?? = nil
+    organizer.complete(budget, settled: { heard = .some($0) })
+    _ = spin { heard != nil }
+    fixture.source.rejected.remove("t2")
+    try check("Round 5: a refused completion reports its reason to the surface that asked (\(String(describing: heard)))",
+        (heard ?? nil)?.isEmpty == false)
 }
 
 /// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and

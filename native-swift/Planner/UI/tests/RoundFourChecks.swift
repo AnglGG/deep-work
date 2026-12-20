@@ -84,7 +84,8 @@ private func titleCapChecks(_ root:URL,_ checks:Checks)throws{
     let long="Preparar la entrega final del trabajo de fin de grado con todos los anexos, la bibliografía revisada, las figuras en alta resolución y la presentación para el tribunal"
     for (name,dark) in [("light",false),("dark",true)]{
         let detail=blockDetail(title:long)
-        let (view,window)=open({detail},height:330,dark:dark)
+        // Short, yet tall enough for two lines and a whole row under them (round 5 takes a shorter one to one line).
+        let (view,window)=open({detail},height:420,dark:dark)
         let card=view.card!,room=view.cardRoom
         try checks.check(name+" title cap: two lines, the second ends in «…»",card.titleLines.count==2 && card.titleLines[1].hasSuffix("…")
             && card.titleTruncated && card.titleLines.allSatisfy{PlannerText.width($0,PlannerBlockCard.titleFont)<=card.textWidth+0.5})
@@ -94,8 +95,9 @@ private func titleCapChecks(_ root:URL,_ checks:Checks)throws{
         try checks.check(name+" title cap: the card fits the room of a short window \(card.frame) in \(room)",card.frame.height<=room.height+0.5
             && card.frame.minY>=room.minY-0.5 && card.frame.maxY<=room.maxY+0.5 && card.scroll.frame.height>0 && card.scrolls)
         try snapshot(view,root.appendingPathComponent("r4-title-two-lines-short-window-\(name).png"))
-        card.maxHeight=card.headerHeight+40
-        try checks.check(name+" title cap: a room smaller than header + a row is still respected",abs(card.frame.height-(card.headerHeight+40))<0.5
+        let tight=card.headerHeight+40
+        card.maxHeight=tight
+        try checks.check(name+" title cap: a room smaller than header + a row is still respected",abs(card.frame.height-tight)<0.5
             && card.scroll.frame.height>=0 && card.scroll.frame.maxY<=card.frame.height)
         window.close()
     }

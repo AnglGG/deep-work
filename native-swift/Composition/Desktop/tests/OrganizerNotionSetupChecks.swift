@@ -162,7 +162,12 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
               press(view.notionCheck) && fake.requests.count == 1 && fake.requests[0].httpMethod == "GET"
               && fake.requests[0].url?.path == "/v1/databases/\(id)"
               && fake.requests[0].value(forHTTPHeaderField: "Authorization") == "Bearer ntn_prueba"
-              && view.notionResult.stringValue.contains("Título: Nombre · Fecha: Fecha · Estado: Estado (Hecho / Por hacer) · Prioridad: Prioridad · Proyecto: —"))
+              && view.notionResult.stringValue.hasPrefix("Base «Tareas» encontrada.") && !view.notionMore.isHidden
+              && !view.notionResult.stringValue.contains("Título: Nombre"))
+    view.notionMore.state = .on; view.toggleDetails()
+    try check("«Ver propiedades» unfolds the mapping in plain Spanish (and folds it again)",
+              view.notionResult.stringValue.contains("Título: Nombre · Fecha: Fecha · Estado: Estado (Hecho / Por hacer) · Prioridad: Prioridad · Proyecto: —"))
+    view.notionMore.state = .off; view.toggleDetails()
     try check("A database without «Deep Work id» names it and offers to create it; nothing is changed in Notion yet",
               view.notionResult.stringValue.contains("Falta la propiedad «Deep Work id»") && !view.notionCreate.isHidden
               && !view.notionSave.isEnabled && !fake.requests.contains { $0.httpMethod == "PATCH" } && fixture.tokens.saved.isEmpty)

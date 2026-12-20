@@ -42,12 +42,12 @@ func doneTaskChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("Search ignores case and accents",picker.shown.map(\.id)==["d"])
     picker.filter("")
     picker.rows[1].check.performClick(nil);picker.rows[0].check.performClick(nil)
-    try checks.check("«Hecha» shows only on picked tasks, checked by default",picker.picked==["c","b"]
-        && !picker.rows[0].done.isHidden && !picker.rows[1].done.isHidden && picker.rows[2].done.isHidden)
-    picker.rows[1].done.performClick(nil)
+    try checks.check("«Hecha» shows only on picked tasks, off by default",picker.picked==["c","b"]
+        && !picker.rows[0].done.isHidden && !picker.rows[1].done.isHidden && picker.rows[2].done.isHidden && picker.complete.values.allSatisfy{ !$0 })
+    picker.rows[0].done.performClick(nil)
     try snapshot(picker,root.appendingPathComponent("done-tasks-picker.png"))
     picker.add.performClick(nil)
-    try checks.check("«Añadir» sends the picks in order with «Hecha», and closes the picker",
+    try checks.check("«Añadir» sends the picks in order, completed only where «Hecha» was pressed, and closes the picker",
         added==[[PlannerTaskPick(id:"c",complete:false),PlannerTaskPick(id:"b",complete:true)]] && view.taskPicker==nil)
     view.showTaskPicker("sem",choices:choices){added.append($0)}
     view.taskPicker!.cancelOperation(nil)
