@@ -33,8 +33,7 @@ extension DesktopOrganizer {
             .min { $0.1 < $1.1 }
         guard let (event, start) = next else { return nil }
         let parts = calendar.dateComponents([.hour, .minute], from: start)
-        let title = OrganizerPlan.taskID(url: event.url).flatMap { tasks.item(id: $0)?.title } ?? event.title
-        return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0) + " · " + (title.isEmpty ? "Sin título" : title)
+        return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0) + " · " + Self.blockName(event, tasks)
     }
 
     /// Seconds left of the open timer (0 in overtime or with no session).

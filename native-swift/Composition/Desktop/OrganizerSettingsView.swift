@@ -37,6 +37,8 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
     private(set) var edits = 0
     var setup: OrganizerNotionSetup?
     private let notionActions = SettingsActions()
+    /// «Ver propiedades» under the result, at its left edge (never squeezed beside the action buttons).
+    private let notionMoreRow = SettingsActions(leading: true)
     private var labels: [NSTextField] = []
     private var handlers: [SettingsHandler] = []
     /// The rows, top-down, of the one column («Conexiones»).
@@ -100,9 +102,10 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         notionResult.maximumNumberOfLines = 5; notionResult.cell?.truncatesLastVisibleLine = true
         notionResult.setAccessibilityLabel(OrganizerNotionSetup.hint)
         labels.append(notionResult); add(notionResult, height: 70)
+        add(notionMoreRow, height: 18)
         notionMore.bezelStyle = .inline; notionMore.controlSize = .small; notionMore.setButtonType(.pushOnPushOff)
         notionMore.setAccessibilityLabel("Ver cómo se lee cada propiedad de la base"); notionMore.isHidden = true
-        notionActions.addSubview(notionMore)
+        notionMoreRow.addSubview(notionMore)
         connect(notionMore) { [weak self] in self?.toggleDetails() }
         for (control, label) in [(notionCreate, "Crear la propiedad «Deep Work id» en la base de Notion"), (notionSave, "Guardar la conexión con Notion")] {
             control.bezelStyle = .rounded; control.controlSize = .small; control.setAccessibilityLabel(label)
@@ -138,6 +141,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         notionResult.stringValue = report.text; notionResult.setAccessibilityLabel(report.text)
         notionSummary = report.text; notionDetails = report.details
         notionMore.isHidden = report.details == nil; notionMore.state = .off; notionMore.title = "Ver propiedades"
+        notionMoreRow.needsLayout = true
         notionSave.isEnabled = report.canSave
         notionCreate.isHidden = !report.canCreate
         if report.saved { notionToken.stringValue = ""; notionLink.stringValue = "" }
@@ -206,7 +210,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         notionMore.title = open ? "Ocultar propiedades" : "Ver propiedades"
         let text = open ? notionSummary + "\n" + details : notionSummary
         notionResult.stringValue = text; notionResult.setAccessibilityLabel(text)
-        notionActions.needsLayout = true
+        notionMoreRow.needsLayout = true
     }
 
     private func connect(_ button: NSButton, _ action: @escaping () -> Void) {
@@ -251,9 +255,22 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
 
 /// A row of buttons at the right end of the column («Crear la propiedad…», «Guardar»); hidden ones take no room.
 final class SettingsActions: NSView {
+    /// Buttons from the left edge instead of the right.
+    let leading: Bool
+    init(leading: Bool = false) { self.leading = leading; super.init(frame: .zero) }
+    required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func layout() {
         super.layout()
+        if leading {
+            var x: CGFloat = 0
+            for button in subviews.compactMap({ $0 as? NSButton }) where !button.isHidden {
+                button.sizeToFit()
+                button.frame = NSRect(x: x, y: 0, width: min(button.frame.width, bounds.width - x), height: button.frame.height)
+                x += button.frame.width + 8
+            }
+            return
+        }
         var x = bounds.width
         for button in subviews.compactMap({ $0 as? NSButton }).reversed() where !button.isHidden {
             button.sizeToFit()

@@ -6,7 +6,8 @@ import AppKit
 /// edge with more rows past it (`NotchListFade`), and a circle that takes keyboard focus scrolls its row into view. A
 /// scrolling list keeps a `fade`-tall band inside each end and a viewport of whole rows between them, and rests on whole
 /// rows after a scroll: the band then hides the sliver of the row past the edge, never a row that is meant to be read.
-/// Two rows with the same title show their details after it, muted (`NotchBlockRows.suffixes`).
+/// Two rows with the same title show their details after it, muted (`NotchBlockRows.suffixes`). A refused row is taller
+/// by its refusal's own line under the title (`NotchRefusalLine`); scrolling then rests on each row's top.
 final class NotchBlockList: NSScrollView {
     static let fade: CGFloat = 10
     let rows = NotchBlockRows()
@@ -45,21 +46,27 @@ final class NotchBlockList: NSScrollView {
     private var maxOffset: CGFloat { max(0, rows.frame.height - contentView.bounds.height) }
     /// Whole rows between the bands.
     var visibleRows: Int { max(1, Int(((contentView.bounds.height - 2 * inset) / row).rounded(.down))) }
-    /// Brings the row holding `rect` (rows' coordinates) fully between the fades, moving by whole rows.
+    /// Offsets a scroll rests on: each row's top under the top band.
+    var restOffsets: [CGFloat] { (0..<rows.rowCount).map { rows.rowTop($0) - inset } }
+    /// Brings the row holding `rect` (rows' coordinates) fully between the fades, resting on a row's top.
     func reveal(_ rect: NSRect) {
         guard maxOffset > 0 else { return }
-        let index = max(0, Int(((rect.midY - inset) / row).rounded(.down)))
-        // Fully between the bands now: from the first row whose top is under the top band to the last whose bottom is above
-        // the bottom one.
-        let first = Int((contentView.bounds.minY / row).rounded(.up)), last = Int((contentView.bounds.minY / row).rounded(.down)) + visibleRows - 1
-        var top = Int((contentView.bounds.minY / row).rounded())
-        if index < first { top = index } else if index > last { top = index - visibleRows + 1 } else { return }
-        scroll(toOffset: min(maxOffset, CGFloat(top) * row), animated: false)
+        let index = rows.rowIndex(at: rect.midY)
+        let top = rows.rowTop(index), bottom = top + rows.rowHeight(index), visible = contentView.bounds
+        // Fully between the bands already: nothing moves.
+        if top < visible.minY + inset - 0.5 { scroll(toOffset: min(maxOffset, max(0, top - inset)), animated: false) }
+        else if bottom > visible.maxY - inset + 0.5 {
+            let needed = bottom + inset - visible.height
+            scroll(toOffset: min(maxOffset, restOffsets.filter { $0 >= needed - 0.5 }.min() ?? needed), animated: false)
+        }
     }
-    /// After a trackpad or wheel scroll the list settles on the nearest whole row.
+    /// After a trackpad or wheel scroll the list settles on the nearest row's top (or its end).
     func restOnRow(animated: Bool = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         guard maxOffset > 0 else { return }
-        scroll(toOffset: min(maxOffset, max(0, (contentView.bounds.minY / row).rounded() * row)), animated: animated)
+        let offset = contentView.bounds.minY
+        let candidates = restOffsets.filter { $0 >= 0 && $0 <= maxOffset + 0.5 } + [maxOffset]
+        guard let nearest = candidates.min(by: { abs($0 - offset) < abs($1 - offset) }) else { return }
+        scroll(toOffset: min(maxOffset, nearest), animated: animated)
     }
     private func scroll(toOffset y: CGFloat, animated: Bool) {
         guard abs(contentView.bounds.minY - y) > 0.5 else { return }
@@ -95,7 +102,7 @@ final class NotchBlockList: NSScrollView {
 
 /// The checklist's rows: the titles are drawn here, the circles are subviews (`ShellNotchView.blockChecks`).
 final class NotchBlockRows: NSView {
-    /// `error`: the origin refused the last change made here; drawn right of the title in the error colour.
+    /// `error`: the origin refused the last change of the task (or never answered); drawn on its own line under the title.
     struct Entry: Equatable { var task: ShellNotchTask; var focus: Bool; var error: String? = nil }
     var entries: [Entry] = [] { didSet { if oldValue != entries { suffixes = Self.suffixes(entries); needsDisplay = true } } }
     /// Tasks the feed left out, counted on a last line «+N más en Deep Work» of the unfolded list (0: no line).
@@ -104,8 +111,21 @@ final class NotchBlockRows: NSView {
     var inset: CGFloat = 0 { didSet { if oldValue != inset { needsDisplay = true } } }
     override var isFlipped: Bool { true }
     static let titleLeft: CGFloat = 30
+    /// Rows drawn: one per entry and the «+N más» line when it shows.
+    var rowCount: Int { entries.count + (overflow > 0 ? 1 : 0) }
+    /// A row's height: 26 pt, and the refusal's own line under the title while the task has one.
+    func rowHeight(_ index: Int) -> CGFloat {
+        ShellNotchView.blockTaskRow + (index < entries.count && entries[index].error != nil ? NotchRefusalLine.height : 0)
+    }
+    /// Top of row `index` (`entries.count` is the «+N más» line), under the band kept for the fade.
+    func rowTop(_ index: Int) -> CGFloat { inset + (0..<min(index, entries.count)).reduce(0) { $0 + rowHeight($1) } }
+    /// The row holding `y` (rows' coordinates); the first above it, the last below.
+    func rowIndex(at y: CGFloat) -> Int {
+        let count = max(1, rowCount)
+        return (0..<count).last { rowTop($0) <= y } ?? 0
+    }
     func titleRect(_ index: Int) -> NSRect {
-        NSRect(x: Self.titleLeft, y: inset + CGFloat(index) * ShellNotchView.blockTaskRow + 4, width: bounds.width - Self.titleLeft - 8, height: 18)
+        NSRect(x: Self.titleLeft, y: rowTop(index) + 4, width: bounds.width - Self.titleLeft - 8, height: 18)
     }
     var overflowRect: NSRect { titleRect(entries.count) }
     /// The key two titles share when they read the same: case and spacing aside.
@@ -123,25 +143,22 @@ final class NotchBlockRows: NSView {
             return (counts[Self.sameTitleKey(entry.task.title)] ?? 0) > 1 && !detail.isEmpty ? detail : nil
         }
     }
-    /// What a row draws, in the rows' coordinates: the title, the suffix after it and the refusal at the right, each fitted
-    /// (with «…») to the room it gets.
+    /// What a row draws, in the rows' coordinates: the title and the suffix after it on the first line, each fitted (with
+    /// «…») to the room it gets, and the refusal on its own line under them, the row's whole width.
     struct Layout: Equatable {
         var title: String, titleRect: NSRect
         var suffix: String?, suffixRect: NSRect
         var error: String?, errorRect: NSRect
     }
-    static let suffixSize: CGFloat = 12, errorSize: CGFloat = 12
+    static let suffixSize: CGFloat = 12
     func layout(_ index: Int) -> Layout {
         let entry = entries[index]
         var title = titleRect(index)
         var error: String?, errorRect = NSRect.zero
         if let reason = entry.error {
-            // The refusal takes at most 60% of the row, the title keeps the rest.
-            let room = title.width * 0.6
-            let text = NotchText.fitted("⚠︎ " + reason, width: room - 2, size: Self.errorSize)
-            let width = min(room, NotchText.width(text, size: Self.errorSize) + 2)
-            error = text; errorRect = NSRect(x: title.maxX - width, y: title.minY + 1, width: width, height: 16)
-            title.size.width -= width + 8
+            // Its own line under the title, as wide as the row: the title keeps its line whole.
+            errorRect = NSRect(x: Self.titleLeft, y: title.maxY + 2, width: bounds.width - Self.titleLeft - 8, height: 16)
+            error = NotchRefusalLine.text(reason, width: errorRect.width)
         }
         var suffix: String?, suffixRect = NSRect.zero
         if index < suffixes.count, let detail = suffixes[index] {
@@ -162,9 +179,7 @@ final class NotchBlockRows: NSView {
         // The task in focus semibold, a done one struck through; a shared title followed by its details, muted.
         for (index, entry) in entries.enumerated() {
             let row = layout(index)
-            if let error = row.error {
-                NotchText.draw(error, in: row.errorRect, size: Self.errorSize, weight: .medium, alignment: .right, color: Theme.error)
-            }
+            if let reason = entry.error { NotchRefusalLine.draw(reason, in: row.errorRect) }
             NotchText.draw(row.title, in: row.titleRect, size: 13, weight: entry.focus ? .semibold : .medium,
                            alpha: entry.task.done ? 0.5 : 1, color: Theme.white, strike: entry.task.done)
             if let suffix = row.suffix {

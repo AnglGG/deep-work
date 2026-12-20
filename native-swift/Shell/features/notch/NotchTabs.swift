@@ -20,7 +20,8 @@ extension ShellNotchView {
             let view = tasksView
             return NotchTasksView.height(tasks: feed.tasks.filter { !(view?.removing.contains($0.id) ?? false) }, more: feed.moreTasks,
                                          canCreate: feed.canCreate, folded: view?.doneFolded ?? true, notice: feed.undo != nil,
-                                         isDone: { task in view?.isDone(task) ?? task.done })
+                                         isDone: { [marks] task in marks.shown(task.id, feed: task.done) },
+                                         refused: { [marks] task in task.error != nil || marks.refusals[task.id] != nil })
         }
     }
     /// Fits the panel to the shown tab; an open panel reshapes with the notch's spring.
@@ -46,6 +47,7 @@ extension ShellNotchView {
         let frame = NSRect(x: contentLeft, y: contentTop, width: contentWidth, height: CGFloat(state.contentHeight))
         if open && shown == .tasks && tasksView == nil {
             let view = NotchTasksView(); tasksView = view; addSubview(view)
+            view.marks = marks
             view.complete = { [weak self] id in self?.events.complete(id) }
             view.create = { [weak self] title in self?.events.create(title) }
             view.editingChanged = { [weak self] editing in self?.editingChanged(editing) }

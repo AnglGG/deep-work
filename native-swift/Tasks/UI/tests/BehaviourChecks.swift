@@ -31,7 +31,8 @@ func groupingChecks(_ checks: Checks) throws {
     try checks.check("A list of one priority stays a single «Hoy» in its order",
                      same.sections.map(\.title) == ["Hoy"] && same.sections.map(ids) == [["p2b", "p2a"]] && !same.sections[0].urgent)
     let byProject = split.grouped(by: TaskProjects(of: [:], first: []))
-    try checks.check("«Agrupar por proyecto» keeps every part of «Hoy» on top", byProject.prefix(4).map(\.title) == split.sections.map(\.title))
+    try checks.check("«Agrupar por proyecto» keeps no «Hoy» of its own: the list's tasks are regrouped by priority like any pending task",
+                     byProject.map(\.title) == ["Sin proyecto · 6"] && byProject.flatMap(ids) == ["p1a", "p1b", "p2a", "p2b", "p3", "none"])
     func meta(_ id: String, _ tab: TaskTab = .now, notes: [String: String] = [:]) -> [String] {
         todayList.meta(items.first { $0.id == id }!, context: TaskColumnContext(notes: notes), tab: tab)
     }

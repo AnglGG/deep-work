@@ -159,6 +159,10 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("A second click before the organizer answers writes nothing more", completed == ["a"] && circles[0].done)
     circles[2].performClick(nil)
     try checks.expect("A done task's circle reopens it (composition's complete), drawn open at once", completed == ["a", "c"] && !circles[2].done)
+    // The marks are shared with Tareas until answered (round 6): the organizer answers both presses (the origin kept their
+    // states), so they are released.
+    view.settle(taskID: "a", done: false); view.settle(taskID: "c", done: true)
+    try checks.expect("The organizer's answers release both presses", view.blockPending.isEmpty && view.blockSettled.isEmpty)
     var crowded = listed
     crowded.blockTasks = (1...ShellNotchFeed.blockTaskLimit).map { ShellNotchTask(id: "t\($0)", title: "Tarea \($0)", detail: "", done: false, tint: green) }
     crowded.moreBlockTasks = 1
@@ -248,8 +252,8 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         && !tasks.rows.contains { $0.row == .task(feed.tasks[1]) } && view.state.height == tall - Double(NotchTasksView.rowHeight) && tasks.trash.isHidden)
     var refused = feed; refused.tasks[1].error = "Todoist no lo dejó borrar: sin permiso"
     view.feed = refused; resize()
-    try checks.expect("A refusal brings the row back with the origin's error inline under its title, no modal", tasks.rows.contains { if case .task(let task) = $0.row { task.id == "b" && task.error != nil } else { false } }
-        && view.state.height == tall && window.attachedSheet == nil)
+    try checks.expect("A refusal brings the row back with the origin's error on its own line under it, no modal", tasks.rows.contains { if case .task(let task) = $0.row { task.id == "b" && task.error != nil } else { false } }
+        && view.state.height == tall + Double(NotchRefusalLine.height) && window.attachedSheet == nil)
     try snapshot(view, root.appendingPathComponent("notch-fit-tasks-refused.png"))
     var gone = feed; gone.tasks.remove(at: 1); view.feed = gone; resize()
     try checks.expect("Once the origin confirms, the row is gone", !tasks.tasks.contains { $0.id == "b" })

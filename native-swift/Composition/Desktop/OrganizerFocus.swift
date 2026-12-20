@@ -163,6 +163,20 @@ extension DesktopOrganizer {
         if let id = activeTask, let item = tasks.item(id: id), Self.finished(item) { stopFocus(id) }
         var changed = false
         for (id, _) in state.tasksDone { if let item = tasks.item(id: id), !Self.finished(item) { state.tasksDone[id] = nil; changed = true } }
+        // Reopened in its origin (not by a completion still on its way): no block counts it done any more, so every
+        // surface shows it open and its check completes it again.
+        let completing = Set(tasks.units.flatMap { unit in
+            unit.writes.filter { $0.state == .pending && $0.change == .complete }.map(\.taskID)
+        })
+        for (block, list) in state.blockTasks {
+            var list = list, touched = false
+            for index in list.indices where list[index].outcome == PlannerBlockTask.Outcome.complete.rawValue {
+                let id = list[index].taskID
+                guard let item = tasks.item(id: id), !item.completed, !completing.contains(id) else { continue }
+                list[index].outcome = nil; touched = true
+            }
+            if touched { state.blockTasks[block] = list; changed = true }
+        }
         let today = calendar.startOfDay(for: now())
         let worked = taskTimes(in: DateInterval(start: today, end: now().addingTimeInterval(1))).tasks.keys
         let listed = todayColumn()?.order ?? []

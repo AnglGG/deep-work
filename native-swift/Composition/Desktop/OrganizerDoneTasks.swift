@@ -74,7 +74,28 @@ extension DesktopOrganizer {
         }
         let open = tasks.items.filter { !$0.completed && !present.contains($0.id) && !OrganizerDeadlines.isDeadline($0) }
             .sorted { key($0) < key($1) }
-        screen.planner.showTaskPicker(id, choices: open.compactMap { linkedTask($0.id) }) { [weak self] picks in self?.addDoneTasks(id, picks) }
+        // Tasks already in another block come last, found by searching, saying where they are («En «Finanzas» · Hoy 16:00»).
+        let elsewhere = plannedElsewhere(except: id)
+        let choices = open.compactMap { item -> PlannerBlockDetail.Task? in
+            guard var choice = linkedTask(item.id) else { return nil }
+            choice.elsewhere = elsewhere[item.id]
+            return choice
+        }
+        screen.planner.showTaskPicker(id, choices: choices) { [weak self] picks in self?.addDoneTasks(id, picks) }
+    }
+
+    /// Task → «En «bloque» · Hoy 16:00» for the blocks still ahead (or under way) that hold it, other than `blockID`.
+    func plannedElsewhere(except blockID: String) -> [String: String] {
+        var result: [String: String] = [:]
+        let now = now()
+        for event in knownEvents where event.eventID != blockID && !event.allDay {
+            guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > now else { continue }
+            let ids = (state.blockTasks[event.eventID].flatMap { $0.isEmpty ? nil : $0.map(\.taskID) })
+                ?? OrganizerPlan.taskID(url: event.url).map { [$0] } ?? []
+            let text = "En «\(Self.blockName(event, tasks))» · " + Self.blockLabel(start, now: now, calendar: calendar)
+            for task in ids where result[task] == nil { result[task] = text }
+        }
+        return result
     }
 
     func addDoneTasks(_ id: String, _ picks: [PlannerTaskPick]) {
@@ -93,7 +114,12 @@ extension DesktopOrganizer {
         let group = PickUndo()
         offerUndo(notice) { [weak self] in
             guard let self else { return }
-            state.blockTasks[id] = before; saveState(); render()
+            // Only what this gesture added leaves (tasks added since then stay).
+            let added = Set(picks.map(\.id)).subtracting(before?.map(\.taskID) ?? [])
+            var current = state.blockTasks[id] ?? []
+            current.removeAll { added.contains($0.taskID) }
+            if before?.isEmpty ?? true, current.count == 1, current.first.map({ OrganizerPlan.taskID(url: event.url) == $0.taskID }) == true { current = [] }
+            state.blockTasks[id] = current.isEmpty ? nil : current; saveState(); render()
             group.undone = true
             group.actions.forEach { $0() }
         }

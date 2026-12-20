@@ -10,10 +10,15 @@ final class BlockButton: NSButton {
     var style: Style {
         didSet {
             needsDisplay = true
-            // A check that flips tells VoiceOver its new value.
-            if case .check = style, case .check = oldValue { NSAccessibility.post(element: self, notification: .valueChanged) }
+            // A check that really flips tells VoiceOver its new value; the same value set again (a refresh) says nothing.
+            if case let .check(on) = style, case let .check(was) = oldValue, on != was {
+                valueChanges += 1
+                NSAccessibility.post(element: self, notification: .valueChanged)
+            }
         }
     }
+    /// How many value changes this check has announced to VoiceOver (one per real flip).
+    private(set) var valueChanges = 0
     var handler: () -> Void
     var font13 = NSFont.systemFont(ofSize: 13, weight: .regular)
     /// `field` only: a coloured dot before the text and «▾» after it.

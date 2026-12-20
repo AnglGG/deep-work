@@ -87,7 +87,10 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
         // The organizer confirms them (a mark waits for its own task's answer, not for any change of the list).
         try checks.expect("\(count) tasks: every circle waits for its own answer", ids.allSatisfy { view.blockPending[$0] == true })
         view.feed = feed(count, done: Set(ids)); resize()
-        try checks.expect("\(count) tasks: the checklist confirming them releases every mark", view.blockPending.isEmpty)
+        try checks.expect("\(count) tasks: the checklist showing them done releases nothing (round 6)", ids.allSatisfy { view.blockPending[$0] == true })
+        for id in ids { view.settle(taskID: id, done: true) }
+        resize()
+        try checks.expect("\(count) tasks: each answer releases its own mark", view.blockPending.isEmpty)
         // The last circle takes the keyboard: the list scrolls it into view.
         NotchKeyboard.keyOverride = { $0 === window }
         window.makeFirstResponder(circles.last!)

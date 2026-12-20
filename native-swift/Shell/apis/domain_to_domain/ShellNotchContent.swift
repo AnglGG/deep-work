@@ -12,7 +12,7 @@ public struct ShellNotchTask: Equatable {
     public var done: Bool
     /// The project's color; nil draws a neutral circle.
     public var tint: NSColor?
-    /// The origin refused the last change (a delete): shown in place of the detail, in the error colour.
+    /// The origin refused the last change (a delete): shown on its own line under the row's title and detail.
     public var error: String?
     public init(id: String, title: String, detail: String, done: Bool, tint: NSColor? = nil, error: String? = nil) {
         self.id = id; self.title = title; self.detail = detail; self.done = done; self.tint = tint; self.error = error

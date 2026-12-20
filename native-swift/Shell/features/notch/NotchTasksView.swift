@@ -48,19 +48,21 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     private(set) var tasks: [ShellNotchTask] = []
     private var more = 0
     private var canCreate = false
-    /// Pressed here and not yet answered: task id → the done state asked for, drawn at once; the circle waits for the answer
-    /// (`settle`, or the feed showing that state) before it takes another press.
-    private(set) var asked: [String: Bool] = [:]
-    /// Answered (`settle`) before the feed shows it: task id → the state the origin has, drawn until the feed agrees. It never
-    /// holds a press back.
-    private var settled: [String: Bool] = [:]
-    /// The origin refused the last change made here (`settle` with a reason): drawn in place of the details, in the error
-    /// colour, until the task changes, is pressed again or leaves.
-    private(set) var refusals: [String: String] = [:]
-    /// Marked done here and not yet answered.
-    var pending: Set<String> { Set(asked.filter { $0.value }.keys) }
-    /// Reopened here (a done task's circle) and not yet answered.
-    var reopening: Set<String> { Set(asked.filter { !$0.value }.keys) }
+    /// The pending operation of each task, shared with Bloque (`ShellNotchView.marks`): a press here or there draws the
+    /// state asked for at once, and the circle takes no other press until its answer (`ShellNotchView.settle`) or the
+    /// timeout; no feed releases it.
+    var marks = NotchTaskMarks()
+    /// The origin refused the last change of a task (`settle` with a reason, or «Sin respuesta»): drawn on its own line
+    /// under the row, until the task changes, is pressed again or leaves.
+    var refusals: [String: String] { marks.refusals }
+    /// Marked done (here or in Bloque) and not yet answered, among this list's tasks.
+    var pending: Set<String> { Set(marks.pending.filter { id, done in done && tasks.contains { $0.id == id } }.keys) }
+    /// Reopened (a done task's circle) and not yet answered, among this list's tasks.
+    var reopening: Set<String> { Set(marks.pending.filter { id, done in !done && tasks.contains { $0.id == id } }.keys) }
+    /// What a row shows on its refusal line: the origin's refusal of a delete (the feed's) or of the last press.
+    func refusal(_ task: ShellNotchTask) -> String? { task.error ?? marks.refusals[task.id] }
+    /// A row's height: title and details, and the refusal's own line while it has one.
+    func rowHeight(_ task: ShellNotchTask) -> CGFloat { Self.rowHeight + (refusal(task) != nil ? NotchRefusalLine.height : 0) }
     /// The done state VoiceOver last heard for each task: a circle announces a change of value only when it really changes.
     private var exposed: [String: Bool] = [:]
     var doneFolded = true {
@@ -152,15 +154,17 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         let point = scroll.rows.convert(point, from: self)
         hoveredID = rows.first { entry in
             guard case .task(let task) = entry.row, !isDone(task) else { return false }
-            return point.y >= entry.y && point.y < entry.y + Self.rowHeight
+            return point.y >= entry.y && point.y < entry.y + rowHeight(task)
         }.flatMap { if case .task(let task) = $0.row { task.id } else { nil } }
     }
-    /// What the list needs: the undo notice, its rows, the «Hechas» line, the field; «Nada para hoy» is two lines.
+    /// What the list needs: the undo notice, its rows (a refused one with its refusal's line), the «Hechas» line, the
+    /// field; «Nada para hoy» is two lines.
     static func height(tasks: [ShellNotchTask], more: Int, canCreate: Bool, folded: Bool, notice: Bool = false,
-                       isDone: (ShellNotchTask) -> Bool) -> CGFloat {
+                       isDone: (ShellNotchTask) -> Bool, refused: (ShellNotchTask) -> Bool = { $0.error != nil }) -> CGFloat {
         let done = tasks.filter(isDone).count, open = tasks.count - done
+        let lines = tasks.filter { refused($0) && (!folded || !isDone($0)) }.count
         var height: CGFloat = tasks.isEmpty ? 42 : CGFloat(open) * rowHeight + (done > 0 || more > 0 ? groupHeight : 0)
-            + (folded ? 0 : CGFloat(done) * rowHeight)
+            + (folded ? 0 : CGFloat(done) * rowHeight) + CGFloat(lines) * NotchRefusalLine.height
         if canCreate || notice { height += footerHeight }
         return height
     }
@@ -177,19 +181,14 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         }
     }
     func update(tasks: [ShellNotchTask], more: Int, canCreate: Bool) {
-        // A mark goes once the feed shows its state (or the task is gone); a refusal once the task changes or leaves.
-        func agrees(_ id: String, _ done: Bool) -> Bool { tasks.contains { $0.id == id && $0.done != done } }
-        asked = asked.filter { agrees($0.key, $0.value) }
-        settled = settled.filter { agrees($0.key, $0.value) }
-        let before = Dictionary(self.tasks.map { ($0.id, $0.done) }, uniquingKeysWith: { first, _ in first })
-        refusals = refusals.filter { id, _ in tasks.contains { $0.id == id && (before[id] == nil || before[id] == $0.done) } }
+        // The marks are the notch's (`ShellNotchView.feedChanged` filters them): a pending press survives any feed.
         // A deleted task stays hidden until the feed drops it, or brings it back with the origin's refusal.
         removing = removing.filter { id in tasks.contains { $0.id == id && $0.error == nil } }
         self.tasks = tasks.filter { !removing.contains($0.id) }; self.more = more; self.canCreate = canCreate
         if let hoveredID, !self.tasks.contains(where: { $0.id == hoveredID }) { self.hoveredID = nil }
         needsLayout = true; needsDisplay = true
     }
-    func isDone(_ task: ShellNotchTask) -> Bool { asked[task.id] ?? settled[task.id] ?? task.done }
+    func isDone(_ task: ShellNotchTask) -> Bool { marks.shown(task.id, feed: task.done) }
     /// The task whose circle has keyboard focus (only while the panel is key, as the ring).
     var focusedID: String? {
         guard let check = window?.firstResponder as? NotchCheck, checks.contains(where: { $0 === check }), !check.isHidden,
@@ -204,28 +203,19 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         return id
     }
     /// What a circle does: completes an open task, reopens a done one (composition's `complete` toggles). Nothing while the
-    /// last change of that task waits for its answer.
+    /// last press of that task (here or in Bloque) waits for its answer.
     @discardableResult func toggle(_ id: String) -> Bool {
-        guard asked[id] == nil, let task = tasks.first(where: { $0.id == id }) else { return false }
-        let wanted = !isDone(task)
-        settled[id] = nil; refusals[id] = nil; asked[id] = wanted
-        needsLayout = true; needsDisplay = true
+        guard let task = tasks.first(where: { $0.id == id }), marks.press(id, wanted: !isDone(task)) else { return false }
+        marksChanged()
         complete(id); return true
     }
-    /// The origin's answer to the last press of `id` (`ShellNotchView.settle`): the circle takes presses again and shows
-    /// `done` until the feed agrees; a refusal shows its reason in the row. Returns the state that press asked for.
-    @discardableResult func settle(_ id: String, done: Bool, refusal: String?) -> Bool? {
-        let wanted = asked.removeValue(forKey: id)
-        guard let task = tasks.first(where: { $0.id == id }) else { settled[id] = nil; refusals[id] = nil; return wanted }
-        settled[id] = task.done == done ? nil : done
-        refusals[id] = refusal
-        needsLayout = true; needsDisplay = true; reshaped()
-        return wanted
-    }
+    /// The shared marks changed (a press, an answer, a timeout, a feed): the rows redraw and the notch refits, as a
+    /// refusal's line comes or goes.
+    func marksChanged() { needsLayout = true; needsDisplay = true; reshaped() }
     /// The bin, ⌫ or «Borrar»: an open task leaves the list at once and is deleted in its origin (with «Deshacer»).
     @discardableResult func deleteTask(_ id: String) -> Bool {
         guard canDelete(), !removing.contains(id), let task = tasks.first(where: { $0.id == id }), !isDone(task) else { return false }
-        removing.insert(id); refusals[id] = nil; tasks.removeAll { $0.id == id }; hoveredID = nil; needsLayout = true; needsDisplay = true
+        removing.insert(id); marks.clearRefusal(id); tasks.removeAll { $0.id == id }; hoveredID = nil; needsLayout = true; needsDisplay = true
         delete(id); reshaped(); return true
     }
     /// The switch, S or VoiceOver's action: the block works on this open task now.
@@ -256,7 +246,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         // Every loaded task has a row: the open ones, the «Hechas» line (or «+N más» for tasks left out) and, unfolded, the
         // done ones. More than the room holds: they scroll, with a band at each end for its mask.
         let line = !done.isEmpty || more > 0
-        let total = CGFloat(open.count + (doneFolded ? 0 : done.count)) * Self.rowHeight + (line ? Self.groupHeight : 0)
+        let total = (open + (doneFolded ? [] : done)).reduce(0) { $0 + rowHeight($1) } + (line ? Self.groupHeight : 0)
         let scrolls = total > room + 0.5
         let band = scrolls ? NotchBlockList.fade : 0
         // Scrolling, the viewport holds whole task rows between its bands (as Bloque's), so a mask never cuts a title.
@@ -269,10 +259,10 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             // would fall below.
             if let index = open.firstIndex(where: { $0.id == activeID }), index >= fit { open.insert(open.remove(at: index), at: fit - 1) }
         }
-        for task in open { result.append((.task(task), y)); y += Self.rowHeight }
+        for task in open { result.append((.task(task), y)); y += rowHeight(task) }
         if !done.isEmpty { result.append((.group(done: done.count), y)); y += Self.groupHeight }
         else if hidden > 0 { result.append((.overflow(hidden), y)); y += Self.groupHeight }
-        if !doneFolded { for task in done { result.append((.task(task), y)); y += Self.rowHeight } }
+        if !doneFolded { for task in done { result.append((.task(task), y)); y += rowHeight(task) } }
         rows = result.map { (row: $0.0, y: $0.1) }; hiddenCount = hidden; self.scrolls = scrolls
         let scrollFrame = NSRect(x: -Self.pad, y: listTop, width: bounds.width + Self.pad + Self.trail, height: viewport)
         if scroll.frame != scrollFrame { scroll.frame = scrollFrame }
@@ -299,7 +289,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                 check.frame = NSRect(x: 0, y: entry.y + 12, width: 22, height: 22)
                 check.taskID = task.id; check.tint = task.tint ?? NSColor.white.withAlphaComponent(0.55)
                 check.done = isDone(task); check.isEnabled = true; check.isHidden = false
-                check.setAccessibilityLabel(Self.accessibleName(task, done: check.done, active: task.id == activeID, refusal: task.error ?? refusals[task.id]))
+                check.setAccessibilityLabel(Self.accessibleName(task, done: check.done, active: task.id == activeID, refusal: refusal(task)))
                 var actions = [NSAccessibilityCustomAction(name: check.done ? "Reabrir" : "Completar") { [weak self] in self?.toggle(task.id) ?? false }]
                 if let switchTitle, !check.done, task.id != activeID {
                     actions.append(NSAccessibilityCustomAction(name: switchTitle) { [weak self] in self?.switchTo(task.id) ?? false })
@@ -338,7 +328,10 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             let key = (view: ObjectIdentifier(responder), y: responder.frame.minY)
             if revealedFocus?.view != key.view || revealedFocus?.y != key.y {
                 revealedFocus = key
-                scroll.reveal(responder is NotchCheck ? responder.frame.insetBy(dx: 0, dy: -12) : responder.frame)
+                // A circle brings its whole row, the refusal's line included.
+                let row = (responder as? NotchCheck).flatMap { check in rows.first { if case .task(let task) = $0.row { task.id == check.taskID } else { false } } }
+                if let row, case .task(let task) = row.row { scroll.reveal(NSRect(x: 0, y: row.y, width: bounds.width, height: rowHeight(task))) }
+                else { scroll.reveal(responder is NotchCheck ? responder.frame.insetBy(dx: 0, dy: -12) : responder.frame) }
             }
         } else { revealedFocus = nil }
         let hovered = rows.first { if case .task(let task) = $0.row { task.id == highlightedID } else { false } }
@@ -401,16 +394,17 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                 let done = isDone(task), room = bounds.width - 40 - (highlighted ? (trash.isHidden ? 0 : 32) + (swap.isHidden ? 0 : 30) : 0)
                 if highlighted {
                     Theme.white.withAlphaComponent(0.06).setFill()
-                    NSBezierPath(roundedRect: NSRect(x: -6, y: entry.y + 1, width: bounds.width + 6, height: Self.rowHeight - 2), xRadius: 9, yRadius: 9).fill()
+                    NSBezierPath(roundedRect: NSRect(x: -6, y: entry.y + 1, width: bounds.width + 6, height: rowHeight(task) - 2), xRadius: 9, yRadius: 9).fill()
                 }
                 NotchText.draw(task.title, in: NSRect(x: 34, y: entry.y + 5, width: room, height: 20), size: 15,
                     alpha: done ? 0.5 : 1, strike: done)
                 let meta = NSRect(x: 34, y: entry.y + 25, width: room, height: 16)
-                if let error = task.error ?? refusals[task.id] {
-                    // The refusal takes the place of the details, so the row keeps its height; a long one ends in «…» (its
-                    // full text is in the circle's accessible name).
-                    NotchText.draw(NotchText.fitted("⚠︎ " + error, width: meta.width - 2, size: 12), in: meta, size: 12, weight: .medium, color: Theme.error)
-                } else if !done, task.id == activeID {
+                if let error = refusal(task) {
+                    // The refusal on its own line under the details, the row's whole width (clear of the bin and the switch,
+                    // which stay beside the title and details): title and origin keep their lines.
+                    NotchRefusalLine.draw(error, in: refusalRect(y: entry.y))
+                }
+                if !done, task.id == activeID {
                     let now = "Ahora", font = NSFont.systemFont(ofSize: 12, weight: .semibold)
                     let width = ceil((now as NSString).size(withAttributes: [.font: font]).width)
                     NotchText.draw(now, in: NSRect(x: meta.minX, y: meta.minY, width: width + 1, height: meta.height), size: 12, weight: .semibold, color: Theme.ok)
@@ -431,6 +425,8 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             }
         }
     }
+    /// A row's refusal line, under its details, from the title's left edge to the list's right edge.
+    func refusalRect(y: CGFloat) -> NSRect { NSRect(x: 34, y: y + Self.rowHeight - 3, width: bounds.width - 34, height: 16) }
     /// The toast at the right of the footer, as wide as its text and «Deshacer» (at most the footer's width less «+ Nueva tarea»).
     var noticeRect: NSRect {
         guard let notice = undoNotice else { return .zero }

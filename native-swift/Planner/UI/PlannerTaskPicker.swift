@@ -4,11 +4,20 @@ import AppKit
 /// each picked row also offers «Hecha» (complete it in its origin too), always off until pressed, so planning tomorrow's
 /// block never completes anything by itself. It only hands the picks back (`onAdd`); the caller writes them.
 /// The rows keep their controls by task id: a toggle or a search never rebuilds them, so the focus stays on the row.
+/// Tasks already planned in another block (`elsewhere`) stay out of the list until the search has text; then the ones
+/// that match follow the others under «En otros bloques», each with where it is planned as its subtitle.
 final class PlannerTaskPicker: NSView {
     static let width: CGFloat = 384, rowHeight: CGFloat = 40, visibleRows = 7
-    static let title = "Añadir tareas al bloque"
+    /// The «En otros bloques» heading's band in the list.
+    static let sectionHeight: CGFloat = 28
+    static let title = "Añadir tareas al bloque", elsewhereTitle = "En otros bloques"
     let choices: [PlannerBlockDetail.Task]
+    /// The choices in no other block (shown without a search) and those already planned elsewhere (only with one).
+    let free: [PlannerBlockDetail.Task], elsewhere: [PlannerBlockDetail.Task]
     private(set) var shown: [PlannerBlockDetail.Task]
+    /// Each shown row's top in the list, and the «En otros bloques» heading's top when a row planned elsewhere shows.
+    private(set) var rowTops: [CGFloat] = []
+    private(set) var sectionTop: CGFloat?
     /// Picked task ids in the order they were picked, and those also to be completed (only by an explicit «Hecha»).
     private(set) var picked: [String] = []
     private(set) var complete: [String: Bool] = [:]
@@ -27,7 +36,9 @@ final class PlannerTaskPicker: NSView {
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
 
     init(_ choices: [PlannerBlockDetail.Task]) {
-        self.choices = choices; shown = choices
+        self.choices = choices
+        free = choices.filter { $0.elsewhere == nil }; elsewhere = choices.filter { $0.elsewhere != nil }
+        shown = free
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 100))
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.documentView = list; list.picker = self
@@ -39,14 +50,24 @@ final class PlannerTaskPicker: NSView {
         frame.size.height = 8 + 28 + 10 + 28 + 10 + listHeight + 12 + 32 + 12
     }
     required init?(coder: NSCoder) { fatalError() }
-    var listHeight: CGFloat { CGFloat(max(1, min(Self.visibleRows, choices.count))) * Self.rowHeight }
+    /// The free choices' rows (at most seven); with choices planned elsewhere, room for at least their heading and two
+    /// rows, so a search that finds them does not change the picker's size.
+    var listHeight: CGFloat {
+        let rows = max(1, min(Self.visibleRows, free.count), elsewhere.isEmpty ? 0 : 3)
+        return CGFloat(rows) * Self.rowHeight
+    }
 
     func filter(_ text: String) {
         let query = text.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-        shown = query.isEmpty ? choices : choices.filter {
-            ($0.title + " " + $0.subtitle).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains(query)
+        func matches(_ task: PlannerBlockDetail.Task) -> Bool {
+            (task.title + " " + task.subtitle + " " + (task.elsewhere ?? "")).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).contains(query)
         }
+        shown = query.isEmpty ? free : free.filter(matches) + elsewhere.filter(matches)
         refresh()
+    }
+    /// The subtitle a row shows: where it is planned, for a task in another block; else its project · origin.
+    static func subtitle(_ task: PlannerBlockDetail.Task) -> String {
+        (task.elsewhere ?? task.subtitle).trimmingCharacters(in: .whitespacesAndNewlines)
     }
     /// Picks or unpicks a task. A new pick is only added, never completed; the row the person toggled keeps the focus.
     func toggle(_ id: String) {
@@ -69,35 +90,48 @@ final class PlannerTaskPicker: NSView {
     /// Brings the rows up to date in place: each shown task's pair is reused (made once), its values set; the pairs of
     /// tasks the search hides leave the list but are kept for when they show again.
     func refresh() {
-        let width = Self.width - 2 * 20 - 70
         var visible = Set<String>()
+        var y: CGFloat = 0, tops: [CGFloat] = []
+        sectionTop = nil
         rows = shown.map { task in
             visible.insert(task.id)
             let pair = controls[task.id] ?? makeControls(task)
             controls[task.id] = pair
+            if task.elsewhere != nil, sectionTop == nil { sectionTop = y; y += Self.sectionHeight }
+            tops.append(y); y += Self.rowHeight
             let on = picked.contains(task.id), done = complete[task.id] ?? false
-            let subtitle = task.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
-            pair.check.title = PlannerText.ellipsized(task.title, width: width - 26, font: NSFont.systemFont(ofSize: 13))
-            pair.check.style = .check(on)
-            pair.check.setAccessibilityLabel("«\(task.title)»" + (subtitle.isEmpty ? "" : ", " + subtitle))
-            pair.check.setAccessibilityHelp(on ? "Se añadirá al bloque. Pulsa para quitarla" : "Pulsa para añadirla al bloque")
-            pair.done.style = .check(done)
-            pair.done.isHidden = !on
-            pair.done.setAccessibilityLabel("Hecha: completar «\(task.title)» también en su origen")
-            pair.done.setAccessibilityHelp(done ? "Se completará en su origen al añadirla" : "Solo se añadirá al bloque; pulsa para completarla también")
+            // Only what changed is set: a refresh never restyles a check to the value it has, so VoiceOver hears a
+            // value change only from the row that flipped.
+            if case let .check(was) = pair.check.style, was != on { pair.check.style = .check(on) }
+            if case let .check(was) = pair.done.style, was != done { pair.done.style = .check(done) }
+            if pair.done.isHidden == on { pair.done.isHidden = !on }
+            let help = on ? "Se añadirá al bloque. Pulsa para quitarla" : "Pulsa para añadirla al bloque"
+            if pair.check.accessibilityHelp() != help { pair.check.setAccessibilityHelp(help) }
+            let doneHelp = done ? "Se completará en su origen al añadirla" : "Solo se añadirá al bloque; pulsa para completarla también"
+            if pair.done.accessibilityHelp() != doneHelp { pair.done.setAccessibilityHelp(doneHelp) }
             if pair.check.superview !== list { list.addSubview(pair.check) }
             if pair.done.superview !== list { list.addSubview(pair.done) }
             return pair
         }
+        rowTops = tops
         for (id, pair) in controls where !visible.contains(id) { pair.check.removeFromSuperview(); pair.done.removeFromSuperview() }
         add.title = picked.isEmpty ? "Añadir" : "Añadir \(picked.count)"; add.isEnabled = !picked.isEmpty
         add.setAccessibilityLabel(picked.isEmpty ? "Añadir" : "Añadir \(picked.count) " + (picked.count == 1 ? "tarea" : "tareas") + " al bloque")
         needsLayout = true; list.needsDisplay = true
     }
+    /// The accessible names: title and project · origin (and where it is planned, for a task in another block), on the
+    /// row and on its «Hecha» alike.
+    static func accessibleName(_ task: PlannerBlockDetail.Task) -> String {
+        let parts = [task.subtitle, task.elsewhere ?? ""].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return (["«\(task.title)»"] + parts).joined(separator: ", ")
+    }
+    /// A task's pair, made once with what never changes for it (title and names); `refresh` sets only its values.
     private func makeControls(_ task: PlannerBlockDetail.Task) -> (check: BlockButton, done: BlockButton) {
         let id = task.id
-        let check = BlockButton("", style: .check(false)) { [weak self] in self?.toggle(id) }
-        let done = BlockButton("Hecha", style: .check(false)) { [weak self] in self?.toggleDone(id) }
+        let title = PlannerText.ellipsized(task.title, width: Self.width - 2 * 20 - 70 - 26, font: NSFont.systemFont(ofSize: 13))
+        let check = BlockButton(title, style: .check(false), label: Self.accessibleName(task)) { [weak self] in self?.toggle(id) }
+        let done = BlockButton("Hecha", style: .check(false), label: "Marcar hecha: " + Self.accessibleName(task)) { [weak self] in self?.toggleDone(id) }
+        done.isHidden = true
         for button in [check, done] { button.onFocusChange = { [weak self] _ in self?.list.needsDisplay = true } }
         return (check, done)
     }
@@ -112,9 +146,9 @@ final class PlannerTaskPicker: NSView {
         close.frame = NSRect(x: Self.width - 8 - 28, y: 8, width: 28, height: 28)
         search.frame = NSRect(x: 20, y: 8 + 28 + 10, width: Self.width - 40, height: 28)
         scroll.frame = NSRect(x: 12, y: search.frame.maxY + 10, width: Self.width - 24, height: listHeight)
-        list.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(listHeight, CGFloat(shown.count) * Self.rowHeight))
+        list.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(listHeight, (rowTops.last ?? 0) + (rowTops.isEmpty ? 0 : Self.rowHeight)))
         for (index, row) in rows.enumerated() {
-            let y = CGFloat(index) * Self.rowHeight
+            let y = rowTops[index]
             row.check.frame = NSRect(x: 8, y: y + 2, width: list.frame.width - 8 - 70, height: 20)
             row.done.frame = NSRect(x: list.frame.width - 8 - row.done.fittingWidth, y: y + 2, width: row.done.fittingWidth, height: 20)
         }
@@ -134,25 +168,34 @@ final class PlannerTaskPicker: NSView {
     override func cancelOperation(_ sender: Any?) { onCancel() }
 }
 
-/// The picker's rows: each task's subtitle under its checkbox, a hairline between rows, the focused row's outline and
-/// «No hay tareas abiertas».
+/// The picker's rows: each task's subtitle under its checkbox, a hairline between rows, the «En otros bloques» heading,
+/// the focused row's outline and «No hay tareas abiertas».
 final class PickerList: NSView {
     weak var picker: PlannerTaskPicker?
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
         guard let picker else { return }
         if picker.shown.isEmpty {
-            BlockText.draw(picker.choices.isEmpty ? "No hay tareas abiertas" : "Ninguna tarea coincide", at: NSPoint(x: 8, y: 11),
-                           font: NSFont.systemFont(ofSize: 13), color: Theme.text2)
+            let empty = picker.choices.isEmpty ? "No hay tareas abiertas"
+                : picker.free.isEmpty && picker.search.field.stringValue.trimmingCharacters(in: .whitespaces).isEmpty
+                ? "Todas están en otros bloques: búscalas" : "Ninguna tarea coincide"
+            BlockText.draw(empty, at: NSPoint(x: 8, y: 11), font: NSFont.systemFont(ofSize: 13), color: Theme.text2)
             return
         }
         let font = NSFont.systemFont(ofSize: 11)
-        for (index, task) in picker.shown.enumerated() {
-            let y = CGFloat(index) * PlannerTaskPicker.rowHeight
-            if !task.subtitle.isEmpty {
-                BlockText.draw(PlannerText.ellipsized(task.subtitle, width: bounds.width - 30 - 70, font: font), at: NSPoint(x: 30, y: y + 22), font: font, color: Theme.text2)
+        if let top = picker.sectionTop {
+            if top > 0 { Theme.line.setFill(); NSRect(x: 8, y: top, width: bounds.width - 16, height: 1).fill() }
+            BlockText.draw(PlannerTaskPicker.elsewhereTitle, at: NSPoint(x: 8, y: top + 10), font: NSFont.systemFont(ofSize: 11, weight: .semibold), color: Theme.text2)
+        }
+        for (index, task) in picker.shown.enumerated() where picker.rowTops.indices.contains(index) {
+            let y = picker.rowTops[index], subtitle = PlannerTaskPicker.subtitle(task)
+            if !subtitle.isEmpty {
+                BlockText.draw(PlannerText.ellipsized(subtitle, width: bounds.width - 30 - 70, font: font), at: NSPoint(x: 30, y: y + 22), font: font, color: Theme.text2)
             }
-            if index > 0 { Theme.line.setFill(); NSRect(x: 8, y: y, width: bounds.width - 16, height: 1).fill() }
+            // A hairline between rows of a section; the heading starts the second.
+            if index > 0, y != (picker.sectionTop.map { $0 + PlannerTaskPicker.sectionHeight } ?? -1) {
+                Theme.line.setFill(); NSRect(x: 8, y: y, width: bounds.width - 16, height: 1).fill()
+            }
         }
         if let rect = focusRect {
             let path = NSBezierPath(continuousRect: rect.insetBy(dx: PlannerBlockCard.focusWidth / 2, dy: PlannerBlockCard.focusWidth / 2), radius: 7)

@@ -1,12 +1,16 @@
 import AppKit
 
 struct TaskSection: Equatable {
+    /// Where a section stands in the list: «Agrupar por proyecto» regroups only the `.pending` ones and keeps the rest
+    /// («En curso» first, «Más adelante» and «Hecho» last) as they are.
+    enum Kind: Equatable { case running, pending, later, done }
     var title: String?
     var items: [TaskItem]
     /// «Agrupar por proyecto»: the group's project, drawn as a logo before the title.
     var project: TaskProject? = nil
-    /// «Hoy · P1»: the title is drawn in the priority colour.
+    /// «P1 · 2»: the title is drawn in the priority colour.
     var urgent = false
+    var kind: Kind = .pending
 }
 
 /// Sections of each tab, built on `TaskGroups`. A subtask whose parent is also
@@ -32,8 +36,8 @@ struct TaskListing {
             if let parent = item.parentID, ids.contains(parent) { children[parent, default: []].append(item) } else { roots.append(item) }
         }
         self.children = children
-        func section(_ title: String?, _ items: [TaskItem], ordered: Bool = true) -> TaskSection? {
-            items.isEmpty ? nil : TaskSection(title: title, items: ordered ? Self.ordered(items, first: first) : items)
+        func section(_ title: String?, _ items: [TaskItem], ordered: Bool = true, kind: TaskSection.Kind = .pending) -> TaskSection? {
+            items.isEmpty ? nil : TaskSection(title: title, items: ordered ? Self.ordered(items, first: first) : items, kind: kind)
         }
         let groups = TaskGroups.groups(for: today, items: roots, calendar: calendar)
         switch tab {
@@ -55,8 +59,8 @@ struct TaskListing {
             let overdue = groups.overdue.filter { $0.id != context.activeID }
             sections = Self.todayByPriority(today) + [
                         section("Atrasadas · \(overdue.count)", overdue),
-                        section("En curso", now), section("Después", open.filter { $0.id != context.activeID }),
-                        section("Hecho · \(done.count)", done)].compactMap { $0 }
+                        section("En curso", now, kind: .running), section("Después", open.filter { $0.id != context.activeID }),
+                        section("Hecho · \(done.count)", done, kind: .done)].compactMap { $0 }
         case .inbox:
             sections = [section(nil, groups.inbox)].compactMap { $0 }
         case .later:
@@ -97,15 +101,16 @@ struct TaskListing {
         let open = (groups.overdue + groups.today.filter { !$0.completed } + groups.inbox + proposed + missing).filter { !away.contains($0.id) }
         var sections: [TaskSection] = []
         if !current.isEmpty {
-            sections.append(TaskSection(title: runningTitle + (context.runningLabel.map { " · " + $0 } ?? ""), items: current))
+            sections.append(TaskSection(title: runningTitle + (context.runningLabel.map { " · " + $0 } ?? ""), items: current, kind: .running))
         }
         sections += byPriority(open, first: first)
         let coming = (groups.tomorrow + groups.later + groups.waiting + groups.someday).filter { !away.contains($0.id) && !listedToday.contains($0.id) }
         if !coming.isEmpty {
-            sections.append(TaskSection(title: "\(laterTitle) · \(coming.count)" + (laterOpen ? " ▾" : " ▸"), items: laterOpen ? ordered(coming, first: first) : []))
+            sections.append(TaskSection(title: "\(laterTitle) · \(coming.count)" + (laterOpen ? " ▾" : " ▸"),
+                                        items: laterOpen ? ordered(coming, first: first) : [], kind: .later))
         }
         let done = groups.today.filter(\.completed)
-        if !done.isEmpty { sections.append(TaskSection(title: "Hecho · \(done.count)", items: done)) }
+        if !done.isEmpty { sections.append(TaskSection(title: "Hecho · \(done.count)", items: done, kind: .done)) }
         listing.sections = sections
         return listing
     }
@@ -114,7 +119,7 @@ struct TaskListing {
     /// priority is one «Por hacer · N». In each: dated before undated (overdue first, then by time), the projects listed
     /// first, then the origin's order.
     static func byPriority(_ items: [TaskItem], first: (TaskItem) -> Bool) -> [TaskSection] {
-        func level(_ item: TaskItem) -> Int { (1...3).contains(item.priority) ? item.priority : 4 }
+        let level = priorityLevel
         let sorted = items.enumerated().sorted { a, b in
             let (x, y) = (a.element, b.element)
             if (x.due == nil) != (y.due == nil) { return x.due != nil }
@@ -132,6 +137,8 @@ struct TaskListing {
             return TaskSection(title: (value == 4 ? "Sin prioridad" : "P\(value)") + " · \(part.count)", items: part, urgent: value == 1)
         }
     }
+    /// 1–3 for P1–P3, 4 for a task without priority.
+    static func priorityLevel(_ item: TaskItem) -> Int { (1...3).contains(item.priority) ? item.priority : 4 }
     static func isLater(_ section: TaskSection) -> Bool { section.title?.hasPrefix(laterTitle + " · ") == true }
 
     /// The window and the notch put the same single running row at the top (the bandeja única already has «En curso»).
@@ -149,7 +156,7 @@ struct TaskListing {
     /// «Hoy» split by priority, each part in the list's order: «Hoy · P1» (in colour), «Hoy · P2», «Hoy · P3» and
     /// «Hoy · Sin prioridad». A list whose tasks all share one priority stays a single «Hoy».
     static func todayByPriority(_ items: [TaskItem]) -> [TaskSection] {
-        func level(_ item: TaskItem) -> Int { (1...3).contains(item.priority) ? item.priority : 4 }
+        let level = priorityLevel
         let levels = Set(items.map(level))
         guard levels.count > 1 else { return items.isEmpty ? [] : [TaskSection(title: todayTitle, items: items, urgent: levels == [1])] }
         return levels.sorted().map { value in
@@ -173,12 +180,14 @@ struct TaskListing {
         }
     }
 
-    /// «Agrupar por proyecto»: the listed tasks regrouped by project in the list's order, then «Sin proyecto».
-    /// Gestor's «Hoy» stays on top as it is, in its own order; only the other sections are regrouped.
+    /// «Agrupar por proyecto»: only the pending tasks (the priority sections) are regrouped, one section per project in
+    /// the list's order and then «Sin proyecto», each by priority and then the order they had. «En curso» stays first,
+    /// «Más adelante» (folded or not, so its control stays) and «Hecho» stay last, exactly as without grouping.
     func grouped(by projects: TaskProjects) -> [TaskSection] {
-        let today = Array(sections.prefix { Self.isToday($0) })
-        let listed = sections.dropFirst(today.count).flatMap(\.items)
-        var groups: [TaskSection] = today
+        let listed = sections.filter { $0.kind == .pending }.flatMap(\.items).enumerated().sorted {
+            (Self.priorityLevel($0.element), $0.offset) < (Self.priorityLevel($1.element), $1.offset)
+        }.map(\.element)
+        var groups = sections.filter { $0.kind == .running }
         groups += projects.list.compactMap { project in
             let items = listed.filter { projects.of[$0.id] == project.name }
             return items.isEmpty ? nil : TaskSection(title: "\(project.name) · \(items.count)", items: items, project: project)
@@ -186,7 +195,7 @@ struct TaskListing {
         let known = Set(projects.list.map(\.name))
         let loose = listed.filter { projects.of[$0.id].map { !known.contains($0) } ?? true }
         if !loose.isEmpty { groups.append(TaskSection(title: "Sin proyecto · \(loose.count)", items: loose)) }
-        return groups
+        return groups + sections.filter { $0.kind == .later || $0.kind == .done }
     }
 
     /// Open before done; timed tasks by time, then untimed; then the projects listed first (CutMax, Budky); then

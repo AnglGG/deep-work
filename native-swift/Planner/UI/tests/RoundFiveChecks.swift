@@ -15,21 +15,15 @@ func roundFiveChecks(_ root:URL,_ checks:Checks)throws{
     try shortWindowChecks(folder,checks)
 }
 
-private let block=PlannerItem(id:"focus",kind:.block,title:"Bloque de mañana",start:at(15),end:at(17),depth:.deep,editable:true)
 private let choices:[PlannerBlockDetail.Task]=[
     .init(id:"a",title:"Conectar pagos con Stripe",subtitle:"CutMax · Todoist",logo:nil),
     .init(id:"b",title:"Práctica 4 · Bases de datos",subtitle:"Universidad · Notion",logo:nil),
     .init(id:"c",title:"Llamar al seguro",subtitle:"Personal · Recordatorios",logo:nil),
     .init(id:"d",title:"Preparar la demo",subtitle:"",logo:nil)]
-private func planner(height:CGFloat=640,dark:Bool=false,items:[PlannerItem]=[block])->(PlannerView,NSWindow){
-    let view=PlannerView(state:state(.day,items:items));view.frame=NSRect(x:0,y:0,width:1110,height:height)
-    let window=host(view,dark:dark);view.scroll(toHour:14)
-    return (view,window)
+private func planner(height:CGFloat=640,dark:Bool=false,items:[PlannerItem]=[sceneBlock])->(PlannerView,NSWindow){
+    scenePlanner(height:height,dark:dark,items:items)
 }
-private func detail(title:String="Bloque de mañana",tasks:[PlannerBlockTask])->PlannerBlockDetail{
-    var value=PlannerBlockDetail(id:"focus",title:title,when:"Martes, 10 de noviembre · 15:00 – 17:00",color:Theme.deep,calendar:"Google · Personal",editable:true)
-    value.blockTasks=tasks;return value
-}
+private func detail(title:String=sceneBlock.title,tasks:[PlannerBlockTask])->PlannerBlockDetail{sceneDetail(title:title,tasks:tasks)}
 
 /// Picking two tasks adds both with «Hecha» off; the button reads «Añadir 2»; only a pressed «Hecha» completes.
 private func pickerDefaultChecks(_ folder:URL,_ checks:Checks)throws{
@@ -90,7 +84,7 @@ private func pickerFocusChecks(_ folder:URL,_ checks:Checks)throws{
     try checks.check("r5 picker focus: a row toggled from the search field takes the focus",same() && window.firstResponder===picker.rows[2].check)
     picker.rows[2].done.performClick(nil)
     try checks.check("r5 picker focus: «Hecha» pressed keeps its own focus and controls",same() && window.firstResponder===picker.rows[2].done
-        && picker.complete["c"]==true && picker.rows[2].done.accessibilityLabel()=="Hecha: completar «Llamar al seguro» también en su origen")
+        && picker.complete["c"]==true && picker.rows[2].done.accessibilityLabel()=="Marcar hecha: «Llamar al seguro», Personal · Recordatorios")
     picker.rows[2].done.performClick(nil)
     window.makeFirstResponder(picker.rows[1].check)
     picker.rows[1].check.performClick(nil);picker.rows[1].check.performClick(nil)
@@ -109,7 +103,7 @@ private func followModelChecks(_ folder:URL,_ checks:Checks)throws{
     let names=["Conectar pagos","Revisar la PR","Práctica 4","Llamar al seguro","Preparar la demo","Escribir el changelog",
         "Actualizar dependencias","Responder a Marta","Leer el paper","Corregir el onboarding","Exportar métricas","Cerrar la semana"]
     var current=detail(tasks:names.enumerated().map{PlannerBlockTask(id:"t\($0)",title:$1)})
-    let (view,window)=planner(height:520)
+    let (view,window)=planner(height:420)
     view.detail={ $0=="focus" ? current:nil }
     view.showDetail("focus")
     let card=view.card!,clip=card.scroll.contentView
@@ -130,7 +124,7 @@ private func followModelChecks(_ folder:URL,_ checks:Checks)throws{
     view.update(view.state)
     try checks.check("r5 follow: an unchanged detail leaves the card as it is",view.card===card && window.firstResponder===card.checks[6] && abs(clip.bounds.minY-offset)<0.5)
     // The block moves an hour later: the card follows it.
-    var moved=view.state;moved.items=[PlannerItem(id:"focus",kind:.block,title:"Bloque de mañana",start:at(16),end:at(18),depth:.deep,editable:true)]
+    var moved=view.state;moved.items=[PlannerItem(id:"focus",kind:.block,title:sceneBlock.title,start:at(16),end:at(18),depth:.deep,editable:true)]
     let oldY=card.frame.minY,oldArrow=card.arrowY
     view.update(moved)
     // A tall card stays pinned to the room; its arrow (and a shorter card's frame) follows the block an hour down.

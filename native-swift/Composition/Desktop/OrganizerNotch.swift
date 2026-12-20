@@ -27,7 +27,13 @@ import AppShell
             guard let self, let organizer else { return }
             let title = organizer.tasks.item(id: id)?.title ?? ""
             // A done task's circle reopens it: the same operation, the other way.
-            let reopening = organizer.tasks.item(id: id)?.completed == true
+            // From the same effective state the row shows (a block's saved «hecha» counts), so the press does what it says.
+            let reopening = organizer.tasks.item(id: id)?.completed == true || self.feed.blockTasks.contains { $0.id == id && $0.done }
+            // Shown done only by a block's saved mark (the origin has it open): reopening is just clearing that mark.
+            if reopening, organizer.tasks.item(id: id)?.completed == false {
+                organizer.clearOutcome(id); organizer.render()
+                self.notch.settleTask(id, done: false); self.refreshTasks(); return
+            }
             if !reopening { self.completing.insert(id); self.refreshTasks() }
             organizer.complete(id, settled: { [weak self] refusal in
                 guard let self else { return }

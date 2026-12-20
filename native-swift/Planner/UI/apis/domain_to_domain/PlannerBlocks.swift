@@ -173,7 +173,12 @@ public struct PlannerBlockDetail: Equatable {
     public struct Task: Equatable {
         public var id: String, title: String, subtitle: String
         public var logo: NSImage?
-        public init(id: String, title: String, subtitle: String, logo: NSImage?) { self.id = id; self.title = title; self.subtitle = subtitle; self.logo = logo }
+        /// «Añadir tareas al bloque» only: where the task is already planned, worded by the caller («En «Finanzas» · Hoy
+        /// 16:00»); nil when it is in no other block. Such a choice shows only while searching, under «En otros bloques».
+        public var elsewhere: String? = nil
+        public init(id: String, title: String, subtitle: String, logo: NSImage?, elsewhere: String? = nil) {
+            self.id = id; self.title = title; self.subtitle = subtitle; self.logo = logo; self.elsewhere = elsewhere
+        }
     }
     public var id: String, title: String
     /// «Lunes, 10 de noviembre · 16:00 – 17:00».

@@ -5,8 +5,9 @@ import AppKit
 /// their details («Proyecto · Origen») after the title, muted, so they never read apart by colour alone. P1: Tareas scrolls
 /// whenever its loaded rows pass the room (twelve open tasks, nothing done), every row reachable by pointer, keyboard and
 /// VoiceOver, resting on whole rows. P2: a scrolled list's ends are opaque (a hairline marks «more»), so no sliver of a row
-/// shows under the tabs. A refusal of ~60 characters fits its row, ended with «…», whole in the accessible name. Frames go
-/// to the run directory as notch-ronda5-*.png.
+/// shows under the tabs. A refusal of ~60 characters fits its own line (round 6: under the title, the row's whole width),
+/// whole or ended with «…», whole in the accessible name. The scene follows production: a Notion task's refusal names
+/// Notion and Tareas has no «Nueva tarea» (Diseño B). Frames go to the run directory as notch-ronda5-*.png.
 func notchRound5Checks(_ root: URL, _ checks: Checks) throws {
     var running = ShellPresentation(phase: "running", clock: "32:10", objective: "Bloque de Budgy · pagos", worked: "27 min", mode: "timer", today: "Hoy 2 h 10")
     running.progress = "27:50 de 60:00"; running.fraction = 27.8 / 60; running.planned = "60 min"
@@ -83,21 +84,25 @@ func notchRound5Checks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Bloque: with a long shared title the details stay whole and the title is cut (\(longRow.titleRect.width))",
         longRow.suffix == "Budgy · Todoist" && longRow.titleRect.width < NotchText.width(longRow.title, size: 13)
             && longRow.suffixRect.minX >= longRow.titleRect.maxX + 8 - 0.5 && longRow.suffixRect.maxX <= rows.bounds.width - 8 + 0.5)
-    // P4 Bloque. A refusal of 60 characters: fitted with «…» in at most 60% of the row, clear of the title and the suffix.
-    let reason = "Todoist no respondió a tiempo: revisa la conexión y reintenta"
+    // P4 Bloque. A refusal of 60 characters on the Notion task (t3, «CutMax · Notion»): its own line under the title, the
+    // row's whole width; title and suffix keep their line as without it.
+    let reason = "Notion no respondió a tiempo: revisa la conexión y reintenta"
+    let unrefused = view.blockList!.rows.layout(2)
     view.settle(taskID: "t3", done: false, refusal: reason); resize()
     let refused = view.blockList!.rows.layout(2)
-    try checks.expect("Bloque: a \(reason.count)-character refusal ends in «…» inside 60% of the row, apart from the title and suffix (\(refused.error ?? "-"))",
-        refused.error?.hasPrefix("⚠︎ ") == true && refused.error?.hasSuffix("…") == true
-            && refused.errorRect.width <= rows.titleRect(2).width * 0.6 + 0.5 && NotchText.width(refused.error!, size: 12) <= refused.errorRect.width
-            && refused.suffixRect.maxX <= refused.errorRect.minX && refused.titleRect.maxX <= refused.suffixRect.minX
+    let errorText = refused.error ?? "-"
+    try checks.expect("Bloque: a \(reason.count)-character refusal sits on its own line under the title, the row's whole width (\(errorText) in \(refused.errorRect))",
+        errorText.hasPrefix("⚠︎ ") && (errorText == "⚠︎ " + reason || errorText.hasSuffix("…"))
+            && refused.errorRect.minY >= refused.titleRect.maxY && refused.errorRect.minX == NotchBlockRows.titleLeft
+            && refused.errorRect.maxX == rows.bounds.width - 8 && NotchText.width(errorText, size: 12, weight: .regular) <= refused.errorRect.width
+            && refused.titleRect == unrefused.titleRect && refused.suffixRect == unrefused.suffixRect
             && view.blockChecks.first { $0.taskID == "t3" }?.accessibilityLabel()?.hasSuffix(". " + reason) == true)
     try snapshot(view, root.appendingPathComponent("notch-ronda5-block-refusal-60.png"))
     view.feed = block; resize()
 
     // P1 Tareas. Twelve open tasks and nothing done: the rows scroll; no «+N más», every row has its circle.
     var crowded = ShellNotchFeed()
-    crowded.activeTaskID = "p1"; crowded.switchTitle = "Cambiar a esta tarea"; crowded.canCreate = true
+    crowded.activeTaskID = "p1"; crowded.switchTitle = "Cambiar a esta tarea"; crowded.canCreate = false // as production (Diseño B)
     crowded.tasks = (1...12).map { ShellNotchTask(id: "p\($0)", title: "Pendiente \($0)", detail: $0 % 2 == 0 ? "CutMax · Notion" : "Budgy · Todoist",
                                                    done: false, tint: $0 % 2 == 0 ? violet : green) }
     view.state.tab = .tasks; view.feed = crowded; resize()
@@ -162,17 +167,24 @@ func notchRound5Checks(_ root: URL, _ checks: Checks) throws {
     try snapshot(view, root.appendingPathComponent("notch-ronda5-tasks-hechas-clean-top.png"))
     tasks.doneFolded = true; resize()
 
-    // P4 Tareas. A 60-character refusal on the focused row (bin and switch shown): fitted with «…», whole for VoiceOver.
+    // P4 Tareas. A 60-character refusal on the focused Notion row (bin and switch shown): its own line under the details, the
+    // row's whole width (clear of the bin and the switch), whole for VoiceOver; title and origin keep their lines.
     view.feed = crowded; resize(); scroll.scroll(to: 0)
     let target = tasks.circles.first { $0.taskID == "p2" }!
     window.makeFirstResponder(target); resize()
     target.performClick(nil); resize()
     view.settle(taskID: "p2", done: false, refusal: reason); resize()
-    let drawn = drawnTexts(view).first { $0.hasPrefix("⚠︎ ") } ?? ""
+    // While pending it sat under the folded «Hechas»; back open, the keyboard returns to its row (bin and switch shown).
+    window.makeFirstResponder(tasks.circles.first { $0.taskID == "p2" }); resize()
+    let texts2 = drawnTexts(view)
+    let drawn = texts2.first { $0.hasPrefix("⚠︎ ") } ?? ""
     let highlighted = tasks.highlightedID == "p2"
-    let room = tasks.bounds.width - 40 - (highlighted ? (tasks.trash.isHidden ? 0 : 32) + (tasks.swap.isHidden ? 0 : 30) : 0)
-    try checks.expect("Tareas: a \(reason.count)-character refusal fits its line (room \(room), highlighted \(highlighted)): whole or ended in «…» (\(drawn)); whole in the circle's name",
-        NotchText.width(drawn, size: 12) <= room && (drawn == "⚠︎ " + reason || (drawn.hasSuffix("…") && reason.hasPrefix(String(drawn.dropFirst(2).dropLast()))))
+    let refusalLine = tasks.rows.first { if case .task(let task) = $0.row { task.id == "p2" } else { false } }.map { tasks.refusalRect(y: $0.y) } ?? .zero
+    let binTop = tasks.trash.isHidden ? CGFloat.infinity : tasks.trash.frame.maxY
+    try checks.expect("Tareas: a \(reason.count)-character refusal fits its own line (\(refusalLine), highlighted \(highlighted)): whole or ended in «…» (\(drawn)); details still drawn; whole in the circle's name",
+        highlighted && refusalLine.width == tasks.bounds.width - 34 && refusalLine.minY >= binTop && NotchText.width(drawn, size: 12, weight: .regular) <= refusalLine.width
+            && (drawn == "⚠︎ " + reason || (drawn.hasSuffix("…") && reason.hasPrefix(String(drawn.dropFirst(2).dropLast()))))
+            && texts2.contains("Pendiente 2") && texts2.contains { $0.hasSuffix("CutMax · Notion") }
             && tasks.circles.first { $0.taskID == "p2" }?.accessibilityLabel() == "Pendiente 2, CutMax · Notion. " + reason)
     // With the bin and the switch shown (318 pt) the same reason no longer fits: it is cut at a character and ends in «…».
     let narrow = NotchText.fitted("⚠︎ " + reason, width: 316, size: 12)

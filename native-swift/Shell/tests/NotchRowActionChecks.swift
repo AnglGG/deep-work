@@ -89,6 +89,8 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     press(" ", code: 49)
     try checks.expect("Space again while that change is on its way writes nothing", completed == ["a"])
     feed.tasks[0].done = true; view.feed = feed; resize()
+    try checks.expect("The feed showing it done does not release the press (round 6): only the answer does", tasks.pending == ["a"])
+    view.settle(taskID: "a", done: true); resize()
     try checks.expect("Confirmed done: its checkbox reads «Conectar pagos con Stripe, Budgy · Todoist», value 1, and keeps the focus",
         (window.firstResponder as? NotchCheck)?.taskID == "a" && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist"
             && circle("a")?.accessibilityValue() as? NSNumber == 1
@@ -98,7 +100,9 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
         completed == ["a", "a"] && tasks.reopening == ["a"] && circle("a")?.done == false && (window.firstResponder as? NotchCheck)?.taskID == "a"
             && tasks.rows.first.map { if case .task(let task) = $0.row { task.id == "a" } else { false } } == true)
     feed.tasks[0].done = false; view.feed = feed; resize()
-    try checks.expect("Once the organizer confirms, the local mark goes", tasks.reopening.isEmpty && circle("a")?.done == false)
+    try checks.expect("The feed agreeing keeps the mark until the answer", tasks.reopening == ["a"] && circle("a")?.done == false)
+    view.settle(taskID: "a", done: false); resize()
+    try checks.expect("Once the organizer answers, the local mark goes", tasks.reopening.isEmpty && circle("a")?.done == false)
     try checks.expect("VoiceOver's «Borrar» deletes too", perform("Borrar", on: "c") && deleted == ["b", "c"])
     try checks.expect("VoiceOver's «Completar» completes", perform("Completar", on: "a") && completed == ["a", "a", "a"])
     window.makeFirstResponder(nil)
@@ -122,13 +126,13 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     window.makeFirstResponder(blockCircles()[1])
     press(" ", code: 49)
     try checks.expect("Bloque: Space on «Tests del webhook» completes it, drawn done at once", completed == ["t2"] && blockCircles()[1].done)
-    view.feed = blockFeed(done: ["t2", "t4"]); resize()
+    view.feed = blockFeed(done: ["t2", "t4"]); view.settle(taskID: "t2", done: true); resize()
     try checks.expect("Bloque: when it moves down with the done ones, the focus follows it by id (row 3), not the row it was on",
         blockCircles().map(\.taskID) == ["t1", "t3", "t2", "t4"] && window.firstResponder === blockCircles()[2]
             && blockCircles()[2].accessibilityLabel() == "Tests del webhook" && blockCircles()[2].accessibilityValue() as? NSNumber == 1)
     press(" ", code: 49)
     try checks.expect("Bloque: Space on the done circle reopens it through composition's complete", completed == ["t2", "t2"] && !blockCircles()[2].done)
-    view.feed = blockFeed(done: ["t4"]); resize()
+    view.feed = blockFeed(done: ["t4"]); view.settle(taskID: "t2", done: false); resize()
     try checks.expect("Bloque: reopened, it goes back up and the focus with it", window.firstResponder === blockCircles()[1] && blockCircles()[1].taskID == "t2")
     window.makeFirstResponder(nil)
 

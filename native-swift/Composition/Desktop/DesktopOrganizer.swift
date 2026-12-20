@@ -466,7 +466,8 @@ struct OrganizerState: Codable, Equatable {
             guard event.ownedEditable, !event.allDay, OrganizerPlan.isBlock(event, kind: runtime.calendar.workKind(event)),
                   let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > now else { return nil }
             guard start < tomorrowRange.end || shown.contains(start) else { return nil }
-            let title = OrganizerPlan.taskID(url: event.url).flatMap { tasks.item(id: $0)?.title } ?? event.title
+            // The block's own name, as the calendar shows it (never the linked task's title, which may differ).
+            let title = Self.blockName(event, tasks)
             return (start, TaskBlockOption(id: event.eventID, label: Self.blockLabel(start, now: now, calendar: calendar) + " · " + title))
         }.sorted { $0.0 < $1.0 }.map(\.1)
         // Blocks of later days not read yet: the day noted with their tasks says they are still ahead.
@@ -479,6 +480,14 @@ struct OrganizerState: Codable, Equatable {
     }
 
     /// «Hoy 16:00», «Mañana 9:00», «lun 26 10:00».
+    /// A block's name everywhere (calendar, «Añadir a un bloque», «Después», the picker): its title in Google; only an
+    /// untitled block borrows its task's title.
+    static func blockName(_ event: CalendarEvent, _ tasks: OrganizerTasks) -> String {
+        let title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { return title }
+        return OrganizerPlan.taskID(url: event.url).flatMap { tasks.item(id: $0)?.title } ?? "Sin título"
+    }
+
     static func blockLabel(_ start: Date, now: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: start)
         let clock = String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
@@ -676,13 +685,26 @@ struct OrganizerState: Codable, Equatable {
         if reached(unit) { return nil }
         for write in unit.writes {
             switch write.state {
-            case .failed(let reason): return reason.isEmpty ? "\(source) no aceptó el cambio" : reason
+            case .failed(let reason): return Self.readable(reason, source: source)
             case .conflict: return "La tarea cambió en \(source)"
             case .expired: return "Venció antes de enviarse"
             default: continue
             }
         }
-        return unit.writes.first?.lastError ?? "\(source) no aceptó el cambio"
+        return "\(source) no respondió: se reintentará"
+    }
+
+    /// The engine's causes («deleted», «ignored by origin», «403 forbidden»…) as one short sentence with the origin
+    /// and what to do next.
+    static func readable(_ reason: String, source: String) -> String {
+        let text = reason.lowercased()
+        let status = Int(text.split(separator: " ").first ?? "")
+        if text == "deleted" || status == 404 { return "Ya no existe en \(source)" }
+        if text == "ignored by origin" { return "\(source) no guardó el cambio: ábrela allí" }
+        if status == 401 || status == 403 { return "\(source) no da permiso: revisa la conexión en Ajustes" }
+        if status == 429 { return "\(source) está ocupado: prueba en un momento" }
+        if let status, status >= 500 { return "\(source) falló: prueba en un momento" }
+        return "\(source) no aceptó el cambio"
     }
 
     /// One reversible operation for completing and reopening, whichever surface starts it (row, block card, picker,

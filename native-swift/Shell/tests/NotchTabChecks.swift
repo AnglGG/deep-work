@@ -67,7 +67,9 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     first.performClick(nil)
     try checks.expect("Tareas: a second click while pending writes nothing more", completed == ["a"])
     feed.tasks[0].done = true; view.feed = feed
-    try checks.expect("A task the organizer confirms done flashes «Hecha» and clears its local mark", view.flashing && tasks.pending.isEmpty)
+    try checks.expect("A task the feed shows done flashes «Hecha»; its press still waits for the answer", view.flashing && tasks.pending == ["a"])
+    view.settle(taskID: "a", done: true)
+    try checks.expect("The organizer's answer clears the local mark", tasks.pending.isEmpty)
     tasks.doneFolded = false; resize()
     try snapshot(view, root.appendingPathComponent("notch-tab-tasks-done.png"))
     let unchanged = view.feed; view.feed = unchanged

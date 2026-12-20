@@ -422,6 +422,9 @@ public final class PlannerView: NSView {
         guard let anchor = anchorRect(id), let detail = detail(id) else { closeDetail(); return }
         if detail != card.detail { card.update(detail) }
         place(card, beside: anchor)
+        if let pending = pendingRowFocus, pending.block == id, let row = card.control(for: pending.task) {
+            pendingRowFocus = nil; window?.makeFirstResponder(row)
+        }
     }
     /// The item's box (or its all-day chip) in this view's coordinates.
     private func anchorRect(_ id: String) -> NSRect? {
@@ -444,7 +447,7 @@ public final class PlannerView: NSView {
         // The arrow sits on the side facing the block.
         card.arrowRight = !right; card.arrowY = anchor - y
     }
-    public func closeDetail() { card?.removeFromSuperview(); card = nil; closeTaskPicker(); closeUsage() }
+    public func closeDetail() { card?.removeFromSuperview(); card = nil; pendingRowFocus = nil; closeTaskPicker(); closeUsage() }
     /// Where the card may sit: from 6 pt under the day titles to 6 pt above the calendar's bottom edge.
     var cardRoom: NSRect {
         let top = header.frame.maxY + 6
@@ -501,13 +504,17 @@ public final class PlannerView: NSView {
         durationPrompt.commit()
     }
     /// «Añadir tareas al bloque» for block `id`, where its card was: the open tasks to add to it; `onAdd` gets the picks,
-    /// each with `complete` false unless its «Hecha» was pressed.
+    /// each with `complete` false unless its «Hecha» was pressed. Closing it brings the block's card back: Cancelar (or
+    /// esc, ✕) with the focus on its «+ Añadir tarea»; Añadir with the focus on the first added row of its list.
     public func showTaskPicker(_ id: String, choices: [PlannerBlockDetail.Task], onAdd: @escaping ([PlannerTaskPick]) -> Void) {
         card?.removeFromSuperview(); card = nil; closeTaskPicker()
         guard let item = grid.itemViews[id] else { return }
         let picker = PlannerTaskPicker(choices)
-        picker.onCancel = { [weak self] in self?.closeTaskPicker() }
-        picker.onAdd = { [weak self] picks in self?.closeTaskPicker(); onAdd(picks) }
+        picker.onCancel = { [weak self] in self?.cancelTaskPicker() }
+        picker.onAdd = { [weak self] picks in
+            self?.closeTaskPicker(); onAdd(picks)
+            self?.returnToCard(id, focusing: picks.first?.id)
+        }
         taskPicker = picker; taskPickerBlock = id; addSubview(picker)
         let frame = convert(item.frame, from: grid), width = PlannerTaskPicker.width, height = picker.frame.height
         let right = frame.maxX + 10 + width <= scroll.frame.width
@@ -519,6 +526,24 @@ public final class PlannerView: NSView {
         window?.makeFirstResponder(picker.search.field)
     }
     public func closeTaskPicker() { taskPicker?.removeFromSuperview(); taskPicker = nil; taskPickerBlock = nil }
+    /// Cancelar, esc or ✕ on the picker: back to the block's card, the focus on its «+ Añadir tarea».
+    func cancelTaskPicker() {
+        guard let id = taskPickerBlock else { closeTaskPicker(); return }
+        closeTaskPicker()
+        returnToCard(id, focusing: nil)
+    }
+    /// The card of block `id` again, with the focus on row `task` (the first added; once the caller's state has it, if it
+    /// comes later) or on «+ Añadir tarea».
+    private func returnToCard(_ id: String, focusing task: String?) {
+        pendingRowFocus = nil
+        showDetail(id)
+        guard let card, card.detail.id == id else { window?.makeFirstResponder(grid); return }
+        if let task, let row = card.control(for: task) { window?.makeFirstResponder(row); return }
+        if let task { pendingRowFocus = (id, task) }
+        window?.makeFirstResponder(card.addTasks.superview != nil ? card.addTasks : card)
+    }
+    /// A row to focus once a new state brings it into the open card (an add written after the picker closed).
+    private var pendingRowFocus: (block: String, task: String)?
     private(set) var taskPicker: PlannerTaskPicker?
     private var taskPickerBlock: String?
     public var detailShown: Bool { card != nil }
@@ -563,7 +588,7 @@ public final class PlannerView: NSView {
         }
         // Typing elsewhere (a text field, the draft's title) keeps its keys; the draft still takes ⌘↵.
         if let text = window?.firstResponder as? NSTextView, !(grid.draft != nil && text.isDescendant(of: grid)) { return false }
-        if taskPicker != nil, event.keyCode == 53 { closeTaskPicker(); return true }
+        if taskPicker != nil, event.keyCode == 53 { cancelTaskPicker(); return true }
         if card != nil || usageCard != nil, event.keyCode == 53 { closeDetail(); return true }
         // ⌫ on a focused task row of the card takes it out of the block, never the block itself.
         if let card, let control = window?.firstResponder as? BlockButton, control.isDescendant(of: card), event.keyCode == 51 || event.keyCode == 117 {

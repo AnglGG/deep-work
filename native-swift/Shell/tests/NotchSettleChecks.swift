@@ -72,7 +72,7 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     let reason = "Todoist no respondió: sin conexión"
     view.settle(taskID: "d", done: true, refusal: reason); resize()
     let refusedTexts = drawnTexts(view)
-    try checks.expect("settle(refusal:) releases the mark: done again (value 1, announced), the reason in its row in place of the details",
+    try checks.expect("settle(refusal:) releases the mark: done again (value 1, announced), the reason on its own line in the row",
         tasks.reopening.isEmpty && tasks.refusals["d"] == reason && value(circle("d")) == 1 && changed == ["d", "d"]
             && refusedTexts.contains("⚠︎ " + reason) && circle("d")?.accessibilityLabel() == "Carrusel de lanzamiento, Budgy · Todoist. " + reason)
     try checks.expect("…the focus stays on that row and VoiceOver hears «No se pudo reabrir «Carrusel de lanzamiento»: …» once (\(announced))",
@@ -180,7 +180,7 @@ func notchSettleChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Bloque: the checklist back identical, a second press asks nothing", completed == ["t4"] && view.blockPending["t4"] == false)
     view.settle(taskID: "t4", done: true, refusal: reason); resize()
     let blockTexts = drawnTexts(view)
-    try checks.expect("Bloque: settle(refusal:) releases it, done again, the reason beside its title, focus kept, announced once",
+    try checks.expect("Bloque: settle(refusal:) releases it, done again, the reason under its title, focus kept, announced once",
         view.blockPending.isEmpty && value(blockCircle("t4")) == 1 && focused() == "t4" && blockTexts.contains("⚠︎ " + reason)
             && blockCircle("t4")?.accessibilityLabel() == "Carrusel de lanzamiento, Budgy · Todoist. " + reason
             && announced == ["No se pudo reabrir «Carrusel de lanzamiento»: " + reason] && changed == ["t4", "t4"])

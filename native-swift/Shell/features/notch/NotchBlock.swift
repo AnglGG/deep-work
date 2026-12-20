@@ -25,7 +25,7 @@ extension ShellNotchView {
         return [active].compactMap { $0 } + pending + tasks.filter(\.done)
     }
     /// A checklist task's state as shown: the press waiting for its answer, else the answer, else the feed's.
-    func blockDone(_ task: ShellNotchTask) -> Bool { blockPending[task.id] ?? blockSettled[task.id] ?? task.done }
+    func blockDone(_ task: ShellNotchTask) -> Bool { marks.shown(task.id, feed: task.done) }
     /// The rows Bloque shows: at most `blockTaskLimit`, or all of them once «y N más» unfolds the list.
     var shownBlockTasks: [ShellNotchTask] {
         blockExpanded ? orderedBlockTasks : Array(orderedBlockTasks.prefix(ShellNotchFeed.blockTaskLimit))
@@ -39,13 +39,16 @@ extension ShellNotchView {
     var blockToggleShown: Bool { blockExpanded || hiddenBlockTasks > 0 }
     /// Rows inside the list: the shown tasks and, unfolded, the line counting the tasks left out.
     var blockListRows: Int { shownBlockTasks.count + (blockExpanded && feed.moreBlockTasks > 0 ? 1 : 0) }
-    var blockListContentHeight: CGFloat { CGFloat(blockListRows) * Self.blockTaskRow }
+    /// The rows' height: 26 pt each, and the refusal's own line under a refused task's title.
+    var blockListContentHeight: CGFloat {
+        CGFloat(blockListRows) * Self.blockTaskRow + CGFloat(shownBlockTasks.filter { marks.refusals[$0.id] != nil }.count) * NotchRefusalLine.height
+    }
     /// What follows the list: the undo toast (6 + 28) in place of «Después» (6 + 16) while it lasts.
     var blockFooterHeight: CGFloat { feed.undo != nil ? 6 + NotchUndoToast.height : feed.nextBlock != nil ? 6 + 16 : 0 }
     /// Room for the list under the panel's cap, with the toggle and the footer.
     var blockListRoom: CGFloat { CGFloat(ShellNotchState.maxContentHeight) - blockTasksTop - Self.blockTaskRow - blockFooterHeight }
-    /// Unfolded with more rows than fit: the list scrolls.
-    var blockListScrolls: Bool { blockExpanded && blockListContentHeight > blockListRoom }
+    /// More rows than fit (unfolded, or refusal lines under folded rows): the list scrolls.
+    var blockListScrolls: Bool { blockListContentHeight > blockListRoom }
     /// A scrolling list keeps an inner band at each end for its fade (`NotchBlockList.fade`), so the fade covers only the
     /// row cut by the edge, never a whole one.
     var blockListInset: CGFloat { blockListScrolls ? NotchBlockList.fade : 0 }
@@ -234,11 +237,11 @@ extension ShellNotchView {
         while blockChecks.count < shownTasks.count {
             let check = NotchCheck()
             // An open task's circle completes it, a done one's reopens it (composition's `complete` toggles).
+            // One pending operation per task, shared with Tareas: a press while the last one waits does nothing.
             let handler = NotchHandler { [weak self, weak check] in
-                guard let self, let check, self.blockPending[check.taskID] == nil else { return }
-                let wanted = !check.done
-                self.blockSettled[check.taskID] = nil; self.blockRefusals[check.taskID] = nil; self.blockPending[check.taskID] = wanted
-                check.done = wanted; check.needsDisplay = true; self.needsLayout = true; self.needsDisplay = true
+                guard let self, let check, self.marks.press(check.taskID, wanted: !check.done) else { return }
+                check.done = !check.done; check.needsDisplay = true
+                self.marksChanged()
                 self.events.complete(check.taskID)
             }
             handlers.append(handler); check.target = handler; check.action = #selector(NotchHandler.clicked)
@@ -264,7 +267,7 @@ extension ShellNotchView {
             // A checkbox, as the block card's: the task (with its project and origin), its value done or not.
             check.setAccessibilityLabel(NotchTasksView.accessibleName(task, done: done, active: task.id == feed.activeTaskID, refusal: blockRefusals[task.id]))
             check.setAccessibilityHelp("Espacio o Retorno: " + (done ? "reabrir" : "completar"))
-            let frame = NSRect(x: 0, y: blockListInset + CGFloat(index) * Self.blockTaskRow + 1, width: 22, height: 22)
+            let frame = NSRect(x: 0, y: list.rows.rowTop(index) + 1, width: 22, height: 22)
             if check.frame != frame { check.frame = frame }
             check.needsDisplay = true
         }

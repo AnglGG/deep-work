@@ -15,6 +15,8 @@ final class PlannerBlockCard: NSView {
     /// The rows, drawn in their own coordinates (y 0 = just under the fixed header), and the scroll view that holds them.
     let body = PlannerBlockCardBody()
     let scroll = NSScrollView()
+    /// Over the scroll view's bottom edge: hides the row it cuts, so the list always ends on a whole row.
+    let edgeMask = PlannerBlockCardEdgeMask()
     /// The tallest the card may be; its rows scroll inside when they need more.
     var maxHeight: CGFloat = .greatestFiniteMagnitude { didSet { if maxHeight != oldValue { fit() } } }
     var onRetryMove: () -> Void = {}
@@ -118,6 +120,7 @@ final class PlannerBlockCard: NSView {
         scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         scroll.borderType = .noBorder; scroll.verticalScrollElasticity = .none
         body.card = self; scroll.documentView = body; addSubview(scroll)
+        edgeMask.card = self; addSubview(edgeMask)
         // The hairline under the fixed header follows the scroll offset.
         scroll.contentView.postsBoundsChangedNotifications = true
         let center = NotificationCenter.default
@@ -144,7 +147,7 @@ final class PlannerBlockCard: NSView {
     private var liveScrolling = false, settling = false
     private var settleTimer: Timer?
     @objc private func scrolled() {
-        needsDisplay = true
+        needsDisplay = true; edgeMask.needsDisplay = true
         guard !settling, !liveScrolling, window != nil else { return }
         settleTimer?.invalidate()
         settleTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
@@ -176,6 +179,46 @@ final class PlannerBlockCard: NSView {
         }
         return Array(Set(stops.filter { $0 >= 0 })).sorted()
     }
+    /// Each line of the rows in `body` (top, bottom): a section's heading, a task, guest, note, use or app row, «Añadir
+    /// tarea», or a row drawn as one piece (Meet, the linked task, the calendar).
+    var lineBands: [(top: CGFloat, bottom: CGFloat)] {
+        var bands: [(CGFloat, CGFloat)] = []
+        for row in rows() {
+            let y = row.y
+            switch row.row {
+            case .blockTasks:
+                bands.append((y, y + 17))
+                let top = y + 17 + Self.taskHeadGap, offsets = taskOffsets
+                for index in listTasks.indices { bands.append((top + offsets[index], top + offsets[index + 1])) }
+                if detail.editable { bands.append((top + offsets.last!, top + offsets.last! + Self.addRow)) }
+            case .guests:
+                bands.append((y, y + 17))
+                for index in detail.guests.indices { bands.append((y + 17 + 6 + CGFloat(index) * 28, y + 17 + 6 + CGFloat(index) * 28 + 22)) }
+            case .notes:
+                let count = BlockText.lines(detail.notes ?? "", width: textWidth, font: Self.smallFont).count
+                for index in 0..<count { bands.append((y + CGFloat(index) * 18, y + CGFloat(index + 1) * 18)) }
+            case .focus:
+                bands.append((y, y + 17))
+                for index in 0..<(focusRows.count + (focusMore > 0 ? 1 : 0)) { bands.append((y + 21 + CGFloat(index) * 20, y + 21 + CGFloat(index + 1) * 20)) }
+            case .done:
+                bands.append((y, y + 17))
+                if shownSummary != nil { bands.append((y + 17, y + 35)) }
+                let first = y + 17 + (shownSummary == nil ? 0 : 18) + 4
+                for index in doneRows.indices { bands.append((first + CGFloat(index) * 20, first + CGFloat(index + 1) * 20)) }
+            default: bands.append((y, y + row.height))
+            }
+        }
+        return bands
+    }
+    /// The line the scroll view's bottom edge cuts at the current offset (in `body`), hidden by `edgeMask`; nil when the
+    /// edge falls between lines or the rows do not scroll.
+    var cutLine: (top: CGFloat, bottom: CGFloat)? {
+        guard scrolls else { return nil }
+        let clip = scroll.contentView.bounds
+        return lineBands.first { $0.top >= clip.minY - 0.5 && $0.top < clip.maxY - 0.5 && $0.bottom > clip.maxY + 0.5 }
+    }
+    /// Where the visible list ends: the clip's bottom, or the top of the line it cuts.
+    var visibleBottom: CGFloat { cutLine?.top ?? scroll.contentView.bounds.maxY }
     /// The resting offsets that the list can reach (the body is as tall as the last one needs).
     var scrollStops: [CGFloat] {
         let most = max(0, body.frame.height - scroll.contentView.bounds.height)
@@ -305,6 +348,8 @@ final class PlannerBlockCard: NSView {
         guard let id = taskID(at: point), !id.hasPrefix("linked:") else { return nil }
         return controls[id]?.check.menu
     }
+    /// The check of task row `id` in the list, while the list has it.
+    func control(for id: String) -> BlockButton? { controls[id].flatMap { $0.check.superview === body ? $0.check : nil } }
     private func removeLinked() { if removable, let id = detail.task?.id { onRemove(id) } }
     private func focus(_ id: String, _ focused: Bool) {
         if focused { focusedTask = id } else if focusedTask == id { focusedTask = nil }
@@ -383,6 +428,7 @@ final class PlannerBlockCard: NSView {
         toolTip = titleTruncated ? detail.title : nil
         setFrameSize(NSSize(width: Self.width, height: height))
         scroll.frame = NSRect(x: 0, y: stickyHeight, width: Self.width, height: max(0, rowRoom(height)))
+        edgeMask.frame = scroll.frame; edgeMask.needsDisplay = true
         // Scrolled to the end, the list also rests on a whole row: the body reaches down to the first resting offset
         // past its content (at most a row of empty room under «Google · …»).
         let clipHeight = scroll.contentSize.height, needed = contentHeight - 6
@@ -629,6 +675,36 @@ final class PlannerBlockCard: NSView {
 
 /// The card's rows, scrolled under its fixed header: the card lays them out and draws them (`layoutRows`, `drawRows`);
 /// the pointer over a task row shows its «×».
+/// The card's bottom edge over its rows: the line the edge cuts (`cutLine`) fades out over its first 6 pt and is then
+/// covered by the card's own background, so the list ends on a whole row at every offset. It takes the clicks on what it
+/// hides (a hidden row is never toggled) and hands the scroll wheel to the rows.
+final class PlannerBlockCardEdgeMask: NSView {
+    weak var card: PlannerBlockCard?
+    override var isFlipped: Bool { true }
+    /// The hidden band in this view's coordinates.
+    var maskRect: NSRect? {
+        guard let card, let cut = card.cutLine else { return nil }
+        // 2 pt in from each side: the card's 1 pt ring stays drawn.
+        let y = cut.top - card.scroll.contentView.bounds.minY
+        return NSRect(x: 2, y: y, width: max(0, bounds.width - 4), height: max(0, bounds.height - y))
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let rect = maskRect, rect.height > 0 else { return }
+        let fade = min(6, rect.height)
+        NSGradient(starting: Theme.popBackground.withAlphaComponent(0), ending: Theme.popBackground)?
+            .draw(in: NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: fade), angle: 90)
+        Theme.popBackground.setFill(); NSRect(x: rect.minX, y: rect.minY + fade, width: rect.width, height: rect.height - fade).fill()
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let rect = maskRect, let superview else { return nil }
+        return rect.contains(convert(point, from: superview)) ? self : nil
+    }
+    override func mouseDown(with event: NSEvent) {}
+    override func rightMouseDown(with event: NSEvent) {}
+    override func scrollWheel(with event: NSEvent) { card?.scroll.scrollWheel(with: event) }
+    override func isAccessibilityElement() -> Bool { false }
+}
+
 final class PlannerBlockCardBody: NSView {
     weak var card: PlannerBlockCard?
     override var isFlipped: Bool { true }

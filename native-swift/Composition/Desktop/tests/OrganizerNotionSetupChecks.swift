@@ -183,6 +183,8 @@ private func schema(deepWorkID: Bool) -> [String: Any] {
         try check("Ajustes › «Conectar Notion» \(dark ? "dark" : "light") keeps every control inside the view",
                   view.subviews.allSatisfy { $0.isHidden || view.bounds.contains($0.frame) }
                   && view.notionCreate.superview.map { $0.bounds.contains(view.notionCreate.frame) } == true
+                  && !view.notionMore.isHidden
+                  && view.notionMore.superview.map { $0.bounds.contains(view.notionMore.frame) } == true
                   && FileManager.default.fileExists(atPath: url.path))
         view.removeFromSuperview()
     }

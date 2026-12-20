@@ -173,7 +173,8 @@ extension DesktopOrganizer {
     /// event known; then it is the same as dropping the task on it.
     func addToBlock(_ id: String, _ blockID: String) {
         guard let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), tasks.item(id: id) != nil else { return }
-        if inProgress(event) { focusDrop(id, inBlock: event); return }
+        // «Añadir» only assigns, also to the block under way: it never starts, resumes or switches the timer (dropping
+        // on the grid, whose preview says «Empezar ahora», and «Cambiar a esta» do that).
         if alreadyAssigned(id, to: event) { shell?.notify("Ya está en ese bloque."); return }
         addBlockTask(blockID, task: id, in: event)
     }
@@ -187,12 +188,17 @@ extension DesktopOrganizer {
         if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url), linked != id {
             list.append(BlockTask(taskID: linked, minutes: 0))
         }
+        let addedLinked = before == nil || before?.isEmpty == true ? list.first?.taskID : nil
         list.append(BlockTask(taskID: id, minutes: 0))
         state.blockTasks[blockID] = list; noteBlockDay(blockID); saveState(); render()
         guard undo else { return }
         offerUndo("Tarea añadida al bloque.") { [weak self] in
             guard let self else { return }
-            state.blockTasks[blockID] = before; saveState(); render()
+            // Only what this gesture added leaves: tasks added to the block since then stay.
+            var current = state.blockTasks[blockID] ?? []
+            current.removeAll { $0.taskID == id }
+            if let addedLinked, current.count == 1, current.first?.taskID == addedLinked { current = [] }
+            state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState(); render()
         }
     }
 

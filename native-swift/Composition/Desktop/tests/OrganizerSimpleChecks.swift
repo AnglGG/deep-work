@@ -109,6 +109,40 @@ import TasksDomain
     fixture.source.rejected.remove("t2")
     try check("Round 5: a refused completion reports its reason to the surface that asked (\(String(describing: heard)))",
         (heard ?? nil)?.isEmpty == false)
+    try check("Round 6: the reason is a short sentence with the origin (\(String(describing: heard)))",
+        (heard ?? nil) == "Todoist no da permiso: revisa la conexión en Ajustes")
+    try check("Round 6: the engine's causes read as sentences",
+        DesktopOrganizer.readable("deleted", source: "Notion") == "Ya no existe en Notion"
+            && DesktopOrganizer.readable("ignored by origin", source: "Todoist") == "Todoist no guardó el cambio: ábrela allí"
+            && DesktopOrganizer.readable("503 unavailable", source: "Todoist") == "Todoist falló: prueba en un momento")
+
+    // Round 6. «Añadir a un bloque» to the block under way only assigns: the timer and the task in focus stay.
+    let focusBefore = organizer.activeTask, phaseBefore = organizer.openSession?.phase
+    let extra = fixture.taskID("t4")
+    organizer.addToBlock(extra, running.eventID)
+    try check("Round 6: «Añadir a un bloque» on the running block adds the task without switching focus or the timer",
+        organizer.state.blockTasks[running.eventID]?.contains { $0.taskID == extra } == true
+            && organizer.activeTask == focusBefore && organizer.openSession?.phase == phaseBefore)
+    // …and its «Deshacer» takes out only that task.
+    organizer.state.blockTasks[running.eventID]?.append(BlockTask(taskID: fixture.taskID("t1"), minutes: 0))
+    shell.undoNotice()
+    try check("Round 6: «Deshacer» of an addition takes out only the task it added",
+        organizer.state.blockTasks[running.eventID].map { list in
+            !list.contains { $0.taskID == extra } && list.contains { $0.taskID == fixture.taskID("t1") } } == true)
+
+    // Round 6. A block's name is its own everywhere: the options of «Añadir a un bloque» use the event's title.
+    organizer.render()
+    let label = organizer.screen.column.context.blocks.first { $0.id == single }?.label ?? ""
+    try check("Round 6: «Añadir a un bloque» names the block by its own title (\(label))", label.hasSuffix("· Ideas para el blog"))
+
+    // Round 6. Done in a block, reopened in its origin: the block stops counting it done (every surface shows it open).
+    organizer.state.blockTasks[single] = [BlockTask(taskID: ideas, minutes: 0, outcome: PlannerBlockTask.Outcome.complete.rawValue)]
+    fixture.source.items["t5"]?.completed = false
+    Task { await organizer.refresh() }; _ = spin { organizer.refreshing }; _ = spin { !organizer.refreshing }
+    _ = spin { organizer.tasks.item(id: ideas)?.completed == false }
+    organizer.followFinished()
+    try check("Round 6: a task reopened in its origin loses the block's «hecha» mark",
+        organizer.state.blockTasks[single]?.first?.outcome == nil)
 }
 
 /// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and
