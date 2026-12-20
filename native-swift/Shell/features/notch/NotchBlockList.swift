@@ -92,7 +92,8 @@ final class NotchBlockList: NSScrollView {
 
 /// The checklist's rows: the titles are drawn here, the circles are subviews (`ShellNotchView.blockChecks`).
 final class NotchBlockRows: NSView {
-    struct Entry: Equatable { var task: ShellNotchTask; var focus: Bool }
+    /// `error`: the origin refused the last change made here; drawn right of the title in the error colour.
+    struct Entry: Equatable { var task: ShellNotchTask; var focus: Bool; var error: String? = nil }
     var entries: [Entry] = [] { didSet { if oldValue != entries { needsDisplay = true } } }
     /// Tasks the feed left out, counted on a last line «+N más en Deep Work» of the unfolded list (0: no line).
     var overflow = 0 { didSet { if oldValue != overflow { needsDisplay = true } } }
@@ -107,7 +108,16 @@ final class NotchBlockRows: NSView {
     override func draw(_ dirtyRect: NSRect) {
         // The task in focus semibold, a done one struck through.
         for (index, entry) in entries.enumerated() {
-            NotchText.draw(entry.task.title, in: titleRect(index), size: 13, weight: entry.focus ? .semibold : .medium,
+            var title = titleRect(index)
+            if let error = entry.error {
+                let text = "⚠︎ " + error
+                let width = min(ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width) + 2,
+                                title.width * 0.6)
+                NotchText.draw(text, in: NSRect(x: title.maxX - width, y: title.minY + 1, width: width, height: 16), size: 12, weight: .medium,
+                               alignment: .right, color: Theme.error)
+                title.size.width -= width + 8
+            }
+            NotchText.draw(entry.task.title, in: title, size: 13, weight: entry.focus ? .semibold : .medium,
                            alpha: entry.task.done ? 0.5 : 1, color: Theme.white, strike: entry.task.done)
         }
         if overflow > 0 {

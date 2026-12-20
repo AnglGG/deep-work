@@ -31,6 +31,11 @@ import CaptureUI
         // Ajustes › «Conectar Notion»: reads a database schema (and adds «Deep Work id») only on Ángel's press.
         services.notionTransport = URLSessionTaskTransport()
         services.planFolder = home.appendingPathComponent("Developer/t3-workspaces/organizador/omb", isDirectory: true)
+        services.remindersStatus = {
+            if RemindersSource.authorized { return nil }
+            return RemindersSource.undetermined ? "Deep Work aún no tiene acceso: macOS lo preguntará al abrirla."
+                : "Sin acceso: actívalo en Ajustes del Sistema › Privacidad y seguridad › Recordatorios."
+        }
         self.services = services
     }
 
@@ -83,7 +88,8 @@ import CaptureUI
             guard let first = workspace.databases.first, sources.contains(where: { $0.handles(.notion(workspace: workspace.workspace, database: first.databaseID)) }) else { continue }
             destinations.append(OrganizerDestination(origin: .notion(workspace: workspace.workspace, database: first.databaseID), label: "Notion · \(workspace.workspace)"))
         }
-        if RemindersSource.authorized || RemindersSource.undetermined { destinations.append(DesktopOrganizer.remindersDestination) }
+        // Only with access granted (the first answer at launch adds it: `remindersAnswered`).
+        if RemindersSource.authorized { destinations.append(DesktopOrganizer.remindersDestination) }
         if createIn == nil { createIn = destinations.first }
         var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
         configured.destinations = destinations

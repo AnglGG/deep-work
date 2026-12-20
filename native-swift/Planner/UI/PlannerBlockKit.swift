@@ -27,14 +27,29 @@ final class BlockButton: NSButton {
     /// A control shown only on hover or focus (a row's «×») still takes the focus it is handed while hidden; ⇥ skips it
     /// while it is hidden (the key loop skips hidden views).
     var keepsFocusWhenHidden = false
+    /// `check` only: the box's top in the button; nil centres it (a two-line row keeps it beside its first line).
+    var boxTop: CGFloat? { didSet { needsDisplay = true } }
     override var acceptsFirstResponder: Bool { isEnabled && (!isHidden || keepsFocusWhenHidden) }
     /// The focus arrived or left (the block card outlines the focused row and shows its «×»).
     var onFocusChange: ((Bool) -> Void)?
     /// ⌫ (or ⌦) while this control has the focus: «Sacar del bloque» on a task row; nil leaves the key to others.
     var onDeleteKey: (() -> Void)?
+    /// ⌘O or ⌘↩ while this control has the focus: «Abrir tarea» on a task row; nil leaves the keys to others.
+    var onOpenKey: (() -> Void)?
+    /// ⌘O, ⌘↩ or ⌘ + Intro (no other modifier).
+    static func isOpenKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return false }
+        return event.keyCode == 36 || event.keyCode == 76 || event.charactersIgnoringModifiers?.lowercased() == "o"
+    }
     override func keyDown(with event: NSEvent) {
         if let onDeleteKey, event.keyCode == 51 || event.keyCode == 117 { onDeleteKey(); return }
+        if let onOpenKey, Self.isOpenKey(event) { onOpenKey(); return }
         super.keyDown(with: event)
+    }
+    /// ⌘O and ⌘↩ arrive as key equivalents: the focused row takes them before any menu.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let onOpenKey, window?.firstResponder === self, Self.isOpenKey(event) { onOpenKey(); return true }
+        return super.performKeyEquivalent(with: event)
     }
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
@@ -110,7 +125,7 @@ final class BlockButton: NSButton {
             return
         case .link: color = feedback.blend(Theme.text2, Theme.text)
         case let .check(on):
-            let box = NSRect(x: 0.5, y: (bounds.height - 15) / 2 + 0.5, width: 14, height: 14)
+            let box = NSRect(x: 0.5, y: (boxTop ?? (bounds.height - 15) / 2) + 0.5, width: 14, height: 14)
             let path = NSBezierPath(continuousRect: box, radius: 3.5)
             if on { Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); ThemeIcon.check.draw(in: box.insetBy(dx: 2, dy: 2), color: Theme.onPrimary) }
             else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.lineStrong, Theme.muted).setStroke(); path.stroke() }

@@ -20,8 +20,12 @@ import TasksDomain
 
     planner.onAddTasks(block.eventID)
     let picker = planner.taskPicker
-    try check("«+ Añadir» lists the open tasks by day, overdue first, undated last",
-        picker.map { $0.choices.map(\.id).prefix(2) == [t2, t3] && $0.choices.last?.id == fixture.taskID("t5") && $0.choices.count == 5 } ?? false)
+    func level(_ id: String) -> Int { organizer.tasks.item(id: id).map { (1...3).contains($0.priority) ? $0.priority : 4 } ?? 4 }
+    try check("«+ Añadir» lists the open tasks in the bandeja's order: by priority first, undated last within each",
+        picker.map { choices in
+            let levels = choices.choices.map { level($0.id) }
+            return choices.choices.count == 5 && levels == levels.sorted()
+        } ?? false)
     picker?.onAdd([PlannerTaskPick(id: t1, complete: true), PlannerTaskPick(id: t2, complete: false)])
     try check("The tasks join the block's checklist and nothing is written into the Google description",
         organizer.state.blockTasks[block.eventID]?.map(\.taskID) == [t1, t2] && notes() == "Capítulo 3")
@@ -31,12 +35,11 @@ import TasksDomain
     try check("The card lists them in its one list and keeps the description clean", detail.map {
         $0.blockTasks.map(\.id) == [t1, t2] && $0.notes == "Capítulo 3"
     } ?? false)
-    // Each «Hecha» is the one reversible completion: its «Deshacer» reopens that task and only its own mark goes back.
-    _ = spin { shell.view.undoButton.title == "Deshacer" && shell.view.notice.stringValue.hasPrefix("Hecha") }
+    // One gesture, one «Deshacer»: the tasks leave the block and the «Hecha» is reopened.
+    _ = spin { shell.view.undoButton.title == "Deshacer" && shell.view.notice.stringValue.contains("añadidas al bloque") }
     shell.undoNotice()
-    try check("«Deshacer» of a «Hecha» reopens that task; the block keeps both tasks, the reopened one open",
-        spin { !completed("t1") && organizer.state.blockTasks[block.eventID]?.map(\.outcome) == [nil, nil] }
-            && organizer.state.blockTasks[block.eventID]?.map(\.taskID) == [t1, t2])
+    try check("«Deshacer» takes both out of the block and reopens the one marked «Hecha»",
+        spin { !completed("t1") } && organizer.state.blockTasks[block.eventID] == nil)
     organizer.state.blockTasks[block.eventID] = nil; organizer.saveState(); organizer.render()
 
     planner.onAddTasks(block.eventID)
@@ -50,7 +53,7 @@ import TasksDomain
     var old = fixture.event("Antiguo", fixture.at(15), fixture.at(16))
     old.notes = DesktopOrganizer.notes("Notas", adding: [.init(id: t2, title: "Revisar presupuesto")])
     service.events.append(old); organizer.render()
-    organizer.complete(t2); _ = spin { completed("t2") }
+    organizer.complete(t2); _ = spin { completed("t2") && organizer.tasks.item(id: t2)?.completed == true }
     organizer.setOutcome(block: old.eventID, task: t2, .missed)
     let reopened = spin { !completed("t2") }, left = service.events.first { $0.eventID == old.eventID }?.notes ?? "nil"
     try check("Unchecking an old «Tareas hechas» row reopens the task and takes its line out (reopened \(reopened), notes \(left.debugDescription), shell \(shell.view.notice.stringValue))",

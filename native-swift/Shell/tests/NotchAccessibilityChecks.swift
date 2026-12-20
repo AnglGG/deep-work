@@ -86,7 +86,8 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Six tasks, four done, the active sixth: Tarea 6, Tarea 5, then two done ones; «y 2 más» (\(circles.map(\.taskID)), \(drawn))",
         circles.map(\.taskID) == ["t6", "t5", "t1", "t2"] && circles.map(\.done) == [false, false, true, true]
             && titles.suffix(4) == ["Tarea 6", "Tarea 5", "Tarea 1", "Tarea 2"] && drawn.contains("y 2 más") && view.hiddenBlockTasks == 2
-            && circles[0].accessibilityLabel() == "Completar «Tarea 6», en curso")
+            && circles[0].accessibilityLabel() == "Tarea 6, en curso" && circles[0].accessibilityRole() == .checkBox
+            && circles[0].accessibilityValue() as? NSNumber == 0 && circles[2].accessibilityValue() as? NSNumber == 1)
     let more = view.buttons["moreTasks"] as! NotchTextButton
     try checks.expect("«y 2 más» is a button where the text was drawn, under the last row",
         !more.isHidden && more.text == "y 2 más" && more.frame.minX + NotchTextButton.inset == view.contentLeft + 28

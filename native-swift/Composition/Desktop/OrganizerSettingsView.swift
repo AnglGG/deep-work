@@ -9,6 +9,8 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         /// «Las tareas nuevas van a»: (destination id, label) and the one in use.
         var destinations: [(id: String, label: String)] = []
         var destination: String?
+        /// Why Reminders is not usable (no access yet or refused), shown under the connections; nil when it is.
+        var remindersNote: String?
     }
     var onChooseDestination: (String) -> Void = { _ in }
     let destination = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -27,6 +29,8 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
     let notionSave = NSButton(title: "Guardar", target: nil, action: nil)
     /// The step in flight («Comprobar», «Crear…», «Guardar»); nil when idle.
     private(set) var working: Task<Void, Never>?
+    /// Every edit of a Notion field counts: an answer that started before the last one is discarded.
+    private(set) var edits = 0
     var setup: OrganizerNotionSetup?
     private let notionActions = SettingsActions()
     private var labels: [NSTextField] = []
@@ -55,6 +59,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
             handlers.append(handler); destination.target = handler; destination.action = #selector(SettingsHandler.clicked)
             add(destination, height: 24)
         }
+        if let note = values.remindersNote { heading("Recordatorios"); self.note(note) }
         heading("Todoist")
         field(todoist, placeholder: "Token de la API de Todoist", label: "Token de Todoist")
         button(todoistSave, label: "Guardar el token de Todoist") { [weak self] in
@@ -95,7 +100,11 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
             control.bezelStyle = .rounded; control.controlSize = .small; control.setAccessibilityLabel(label)
             notionActions.addSubview(control)
         }
-        connect(notionCreate) { [weak self] in self?.run("Creando «Deep Work id» en Notion…") { await $0.createDeepWorkID() } }
+        connect(notionCreate) { [weak self] in
+            guard let self else { return }
+            let (name, token, link) = (notionName.stringValue, notionToken.stringValue, notionLink.stringValue)
+            run("Creando «Deep Work id» en Notion…") { await $0.createDeepWorkID(workspace: name, token: token, link: link) }
+        }
         connect(notionSave) { [weak self] in
             guard let self else { return }
             let (name, token, link) = (notionName.stringValue, notionToken.stringValue, notionLink.stringValue)
@@ -107,7 +116,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         addSubview(status)
         frame.size = NSSize(width: Self.columnWidth, height: contentHeight + 44)
         // Tab goes down the column as it reads; hidden or disabled controls are skipped by AppKit.
-        let order: [NSView] = [todoist, todoistSave] + notion.flatMap { [$0.field, $0.save] as [NSView] }
+        let order: [NSView] = (values.destinations.count > 1 ? [destination] : []) + [todoist, todoistSave] + notion.flatMap { [$0.field, $0.save] as [NSView] }
             + [notionName, notionToken, notionLink, notionCheck, notionCreate, notionSave]
         for (index, view) in order.enumerated() { view.nextKeyView = order[(index + 1) % order.count] }
     }
@@ -132,17 +141,25 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         guard working == nil, let setup else { return }
         notionResult.stringValue = progress
         for control in [notionCheck, notionCreate, notionSave] { control.isEnabled = false }
+        let started = edits
         working = Task { @MainActor [weak self] in
             let report = await step(setup)
             guard let self else { return }
             notionCheck.isEnabled = true; notionCreate.isEnabled = true
-            show(report)
             working = nil
+            // A field changed while Notion answered: that answer is about other data, so it enables nothing.
+            if edits != started {
+                setup.invalidate()
+                show(OrganizerNotionSetup.Report(text: "Cambiaste los datos mientras se comprobaba: vuelve a pulsar «Comprobar»."))
+                return
+            }
+            show(report)
         }
     }
 
     /// Editing a field after «Comprobar» means the result no longer applies: «Guardar» waits for a new check.
     func controlTextDidChange(_ notification: Notification) {
+        edits += 1
         guard let setup, setup.checked != nil, working == nil else { return }
         setup.invalidate()
         show(OrganizerNotionSetup.Report(text: "Cambiaste los datos: vuelve a pulsar «Comprobar»."))
@@ -243,7 +260,8 @@ extension DesktopOrganizer {
     func settingsView() -> OrganizerSettingsView {
         let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces,
             destinations: services.destinations.map { (Self.destinationID($0.origin), $0.label) },
-            destination: services.createIn.map { Self.destinationID($0.origin) }))
+            destination: services.createIn.map { Self.destinationID($0.origin) },
+            remindersNote: services.remindersStatus()))
         view.onChooseDestination = { [weak self] in self?.chooseDestination($0) }
         view.setup = notionSetup()
         let save = services.saveToken

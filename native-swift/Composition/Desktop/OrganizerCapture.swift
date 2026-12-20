@@ -71,7 +71,7 @@ extension DesktopOrganizer {
     /// ⌘K «Crear tarea»: in the project's origin (or the default one) with its day and duration, one undo for all.
     func createTask(_ task: CaptureTask) {
         guard let destination = destination(id: task.destination.id) ?? services.createIn else {
-            shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return
+            shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return
         }
         Task {
             let (result, steps, _) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0, time: task.time) },

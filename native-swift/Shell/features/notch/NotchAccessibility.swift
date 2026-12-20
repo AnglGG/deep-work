@@ -29,6 +29,22 @@ enum NotchKeyboard {
     }
 }
 
+/// What the notch tells VoiceOver unasked: a circle's value when its task really changes and an origin's refusal. Checks
+/// listen in place of posting (nil in the app).
+enum NotchAnnouncer {
+    static var heard: ((String) -> Void)?
+    static var valueChanged: ((NSView) -> Void)?
+    static func announce(_ text: String, from view: NSView) {
+        if let heard { heard(text); return }
+        NSAccessibility.post(element: view.window ?? view, notification: .announcementRequested,
+                             userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+    static func changed(_ view: NSView) {
+        if let valueChanged { valueChanged(view); return }
+        NSAccessibility.post(element: view, notification: .valueChanged)
+    }
+}
+
 /// The open notch's tab (Bloque, Tareas): an icon button that joins the keyboard loop like the notch's other controls.
 final class NotchTabButton: NSButton {
     override var acceptsFirstResponder: Bool { NotchKeyboard.accepts(self) }
@@ -196,10 +212,15 @@ extension ShellNotchView {
 extension NotchTasksView {
     /// The list's controls in reading order: each row's circle, the «Hechas» fold, the field and «Deshacer». The bin and
     /// the switch stay out of the loop: on a focused row ⌫ and S do what they do (`NotchCheck.keyAction`).
+    /// The rows' controls come first in the rows' own order (also those scrolled out of view, so Tab reaches them and brings
+    /// them in), then the footer's.
     var keyViews: [NSView] {
-        subviews.filter { !$0.isHidden && ($0 is NotchCheck || $0 is NSTextField || $0 === undoButton
-            || ($0 is NSButton && !($0 is NotchTrash))) }
-            .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        func controls(_ views: [NSView]) -> [NSView] {
+            views.filter { !$0.isHidden && ($0 is NotchCheck || $0 is NSTextField || $0 === undoButton
+                || ($0 is NSButton && !($0 is NotchTrash))) }
+                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        }
+        return controls(scroll.rows.subviews) + controls(subviews)
     }
     /// What VoiceOver reads in Tareas: its controls (each circle carries its task's title) and the undo toast's text right
     /// before its «Deshacer».

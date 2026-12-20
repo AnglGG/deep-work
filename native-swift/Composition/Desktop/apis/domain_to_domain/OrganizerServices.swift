@@ -26,6 +26,8 @@ public struct OrganizerServices {
     public var createIn: OrganizerDestination?
     /// Every place new tasks can go (Ajustes › «Las tareas nuevas van a»); `createIn` is one of them.
     public var destinations: [OrganizerDestination] = []
+    /// Reminders' access in words for Ajustes when it is not granted; nil when it is (or in fixtures).
+    public var remindersStatus: () -> String? = { nil }
     /// Notion workspaces of `organizer.json` (one token field each in Ajustes); empty when Notion is not configured.
     public var notionWorkspaces: [String] = []
     /// Reads `organizer.json` and the keychain. The organizer calls it once at start on a background queue and then

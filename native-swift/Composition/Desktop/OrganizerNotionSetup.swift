@@ -105,9 +105,14 @@ extension OrganizerConfiguration {
         } catch { return Report(text: (error as? NotionSetupError ?? .network).message) }
     }
 
-    /// Only on «Crear la propiedad «Deep Work id»», after a «Comprobar» that found it missing.
-    func createDeepWorkID() async -> Report {
+    /// Only on «Crear la propiedad «Deep Work id»», after a «Comprobar» that found it missing — and only on the very
+    /// database, token and name on screen now (a field changed since then means nothing is written).
+    func createDeepWorkID(workspace: String, token: String, link: String) async -> Report {
         guard let current = checked, let transport else { return Report(text: "Pulsa «Comprobar» primero.") }
+        guard matches(current, workspace: workspace, token: token, link: link) else {
+            checked = nil
+            return Report(text: "Cambiaste el nombre, el token o la base: vuelve a pulsar «Comprobar».")
+        }
         busy = true; defer { busy = false }
         do {
             let schema = try await NotionSetupClient(token: current.token, transport: transport).addDeepWorkID(current.databaseID)
@@ -122,9 +127,7 @@ extension OrganizerConfiguration {
 
     func save(workspace: String, token: String, link: String) async -> Report {
         guard let current = checked, let mapping = current.schema.mapping else { return Report(text: "Pulsa «Comprobar» primero.") }
-        guard current.workspace == workspace.trimmingCharacters(in: .whitespacesAndNewlines),
-              current.token == token.trimmingCharacters(in: .whitespacesAndNewlines),
-              NotionDatabaseLink.id(link) == current.databaseID else {
+        guard matches(current, workspace: workspace, token: token, link: link) else {
             checked = nil
             return Report(text: "Cambiaste el nombre, el token o la base: vuelve a pulsar «Comprobar».")
         }
@@ -140,6 +143,11 @@ extension OrganizerConfiguration {
         let title = name.map { "«\($0)»" } ?? "la base"
         if await reload() { return Report(text: "Notion conectado: \(title) (\(current.workspace)) ya se lee en Deep Work.", saved: true) }
         return Report(text: "Notion conectado. Se usa al volver a abrir Deep Work.", saved: true)
+    }
+
+    func matches(_ current: Checked, workspace: String, token: String, link: String) -> Bool {
+        current.workspace == workspace.trimmingCharacters(in: .whitespacesAndNewlines)
+            && current.token == token.trimmingCharacters(in: .whitespacesAndNewlines) && NotionDatabaseLink.id(link) == current.databaseID
     }
 
     /// The text field changed after «Comprobar»: what was checked no longer applies.

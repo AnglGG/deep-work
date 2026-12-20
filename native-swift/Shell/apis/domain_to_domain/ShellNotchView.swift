@@ -21,9 +21,15 @@ public final class ShellNotchView: NSView {
     /// Bloque's checklist circles, one per shown task (reused), inside `blockList`.
     var blockChecks: [NotchCheck] = []
     var blockList: NotchBlockList?
-    /// Bloque's circles pressed and not yet answered by a new checklist: task id → the done state asked for. A circle
-    /// shows it at once and ignores further presses until the feed answers.
+    /// Bloque's circles pressed and not yet answered: task id → the done state asked for. A circle shows it at once and
+    /// ignores further presses until `settle` answers or the checklist shows that state.
     var blockPending: [String: Bool] = [:]
+    /// Answered by `settle` before the checklist shows it: task id → the origin's state, shown until the feed agrees.
+    var blockSettled: [String: Bool] = [:]
+    /// The origin refused the last change made from Bloque: task id → its reason, shown in the row until the task changes.
+    var blockRefusals: [String: String] = [:]
+    /// The done state VoiceOver last heard for each checklist task (a value change is announced only when it is real).
+    var blockExposed: [String: Bool] = [:]
     /// «y N más» unfolded the whole checklist in place; folds again with «Mostrar menos», when the notch closes or when
     /// the list no longer has rows to unfold.
     var blockExpanded = false {
@@ -61,7 +67,14 @@ public final class ShellNotchView: NSView {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
         if old.undo != feed.undo { tasksView?.undoNotice = feed.undo }
-        if old.blockTasks != feed.blockTasks { blockPending = [:] }
+        if old.blockTasks != feed.blockTasks {
+            // A mark goes once the checklist shows its state (or drops the task); a refusal once the task changes or leaves.
+            func disagrees(_ id: String, _ done: Bool) -> Bool { feed.blockTasks.contains { $0.id == id && $0.done != done } }
+            blockPending = blockPending.filter { disagrees($0.key, $0.value) }
+            blockSettled = blockSettled.filter { disagrees($0.key, $0.value) }
+            let before = Dictionary(old.blockTasks.map { ($0.id, $0.done) }, uniquingKeysWith: { first, _ in first })
+            blockRefusals = blockRefusals.filter { id, _ in feed.blockTasks.contains { $0.id == id && (before[id] == nil || before[id] == $0.done) } }
+        }
         if feed.blockTasks.count <= ShellNotchFeed.blockTaskLimit { blockExpanded = false }
         if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock || old.undo != feed.undo
             || old.moreBlockTasks != feed.moreBlockTasks || old.activeTaskID != feed.activeTaskID { needsLayout = true; needsDisplay = true }
@@ -69,6 +82,26 @@ public final class ShellNotchView: NSView {
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))
         if feed.tasks.contains(where: { $0.done && wasOpen.contains($0.id) }) { flashDone() }
+    }
+    /// Composition's answer to one press of a task's circle (`ShellNotchEvents.complete`, from Bloque or Tareas), on success
+    /// and on refusal alike. It releases that task's pending mark at once, so the circle takes presses again even when the
+    /// feed comes back identical; `done` is the task's state in its origin after the answer (the state asked for on success,
+    /// the one it kept on refusal), shown until the feed agrees. A `refusal` is shown in the task's row in the error colour
+    /// (Tareas in place of its details, Bloque beside its title), read in its checkbox's name and announced once to
+    /// VoiceOver; it stays until the task changes, is pressed again or leaves. Keyboard focus stays on the task's row.
+    /// Unknown ids are ignored. Main thread.
+    public func settle(taskID: String, done: Bool, refusal: String? = nil) {
+        var wanted = blockPending.removeValue(forKey: taskID)
+        if let task = feed.blockTasks.first(where: { $0.id == taskID }) {
+            blockSettled[taskID] = task.done == done ? nil : done
+            blockRefusals[taskID] = refusal
+        } else { blockSettled[taskID] = nil; blockRefusals[taskID] = nil }
+        if let asked = tasksView?.settle(taskID, done: done, refusal: refusal) { wanted = wanted ?? asked }
+        needsLayout = true; needsDisplay = true; fitContent()
+        if let refusal, let title = (feed.tasks + feed.blockTasks).first(where: { $0.id == taskID })?.title {
+            let verb = (wanted ?? !done) ? "completar" : "reabrir"
+            NotchAnnouncer.announce("No se pudo \(verb) «\(title)»: \(refusal)", from: self)
+        }
     }
     public override func layout() { super.layout(); layoutControls(); layoutTabs(); NotchKeyboard.chain(keyViews) }
     // VoiceOver: the collapsed notch is one button («task, 32:10 restantes») that opens it; open, its drawn texts and

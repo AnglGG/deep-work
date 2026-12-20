@@ -29,8 +29,13 @@ import AppShell
             // A done task's circle reopens it: the same operation, the other way.
             let reopening = organizer.tasks.item(id: id)?.completed == true
             if !reopening { self.completing.insert(id); self.refreshTasks() }
-            organizer.complete(id, settled: { [weak self] in
-                self?.completing.remove(id); self?.refreshTasks()
+            organizer.complete(id, settled: { [weak self, weak organizer] in
+                guard let self else { return }
+                self.completing.remove(id); self.refreshTasks()
+                // The notch's own answer for this row: released whatever happened, with the reason when refused.
+                let done = organizer?.tasks.item(id: id)?.completed ?? reopening
+                let source = organizer?.tasks.item(id: id).map { OrganizerText.source($0) } ?? "su origen"
+                self.notch.settleTask(id, done: done, refusal: done == reopening ? "\(source) no aceptó el cambio" : nil)
             }, undo: { [weak self] undo in
                 // «título · hecha|reabierta · Deshacer» in the notch: the window's own undo, used once from either place.
                 self?.offerUndo(text: reopening ? "reabierta" : "hecha", title: title, undo)
@@ -103,7 +108,8 @@ import AppShell
         feed.blockTasks = checklist.compactMap { id in
             organizer.tasks.item(id: id).map { item in
                 let name = organizer.catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
-                return ShellNotchTask(id: id, title: item.title, detail: "", done: item.completed || completing.contains(id), tint: Self.tint(name))
+                let detail = [name, OrganizerText.source(item)].compactMap { $0 }.joined(separator: " · ")
+                return ShellNotchTask(id: id, title: item.title, detail: detail, done: item.completed || completing.contains(id), tint: Self.tint(name))
             }
         }
         feed.moreBlockTasks = 0

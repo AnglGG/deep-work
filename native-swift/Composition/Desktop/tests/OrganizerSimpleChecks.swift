@@ -17,6 +17,63 @@ import TasksDomain
     try runningChecks(root.appendingPathComponent("running"), check)
     try offlineChecks(root.appendingPathComponent("offline"), check)
     try continuityChecks(root.appendingPathComponent("continuity"), check)
+    try roundFourChecks(root.appendingPathComponent("round4"), check)
+}
+
+/// Round 4 of the audit: one effective state for a block's task everywhere; «Sacar del bloque» reversible against a
+/// refusal and leaving the task in focus; «+15 min» refused keeps the minutes and says so.
+@MainActor private func roundFourChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
+    let fixture = try OrganizerFixture(root)
+    try check("Round 4: the fixture starts", try fixture.start())
+    let organizer = fixture.organizer, planner = organizer.screen.planner, shell = fixture.app.shell!
+    func setClock(_ date: Date) { fixture.clock.now = date.timeIntervalSince1970 * 1000 }
+    defer { organizer.endWarning?.cancel(); organizer.stop() }
+    let ideas = fixture.taskID("t5"), call = fixture.taskID("t3")
+
+    // 1. A block made for one task (only its url): the card's check completes it, shows it done, reopens it.
+    organizer.createBlock(title: "Ideas para el blog", start: fixture.at(17), end: fixture.at(18), taskID: ideas)
+    organizer.render()
+    guard let single = fixture.service.events.first(where: { OrganizerPlan.taskID(url: $0.url) == ideas })?.eventID else {
+        try check("Round 4: the one-task block exists", false); return
+    }
+    try check("Round 4: a one-task block's card lists its task, open", organizer.blockDetail(single)?.blockTasks.map(\.outcome) == [nil])
+    organizer.setOutcome(block: single, task: ideas, .complete)
+    try check("Round 4: its check completes it and the card shows it done",
+        spin { fixture.source.items["t5"]?.completed == true && organizer.blockDetail(single)?.blockTasks.first?.outcome == .complete })
+    organizer.setOutcome(block: single, task: ideas, .missed)
+    try check("Round 4: pressed again it reopens and the card shows it open",
+        spin { fixture.source.items["t5"]?.completed == false && organizer.blockDetail(single)?.blockTasks.first?.outcome == nil })
+
+    // 2. «Sacar del bloque» of the task in focus: it stops being the active one; the session goes on.
+    setClock(fixture.at(14)); planner.onDropTask(call, fixture.at(14)); organizer.render()
+    guard let running = organizer.runningBlock, organizer.activeTask == call else { try check("Round 4: a block runs with its task", false); return }
+    organizer.removeFromBlock(running.eventID, call)
+    try check("Round 4: taking the active task out of its block leaves no task in focus, the session runs",
+        organizer.activeTask == nil && organizer.openSession != nil)
+    shell.undoNotice()
+    try check("Round 4: «Deshacer» puts it back in the block and in focus",
+        spin { OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == running.eventID }?.url ?? "") == call } && organizer.activeTask == call)
+
+    // 3. Refused by Google: the task stays in the block and the reason is said.
+    fixture.service.fails = true
+    organizer.removeFromBlock(running.eventID, call)
+    fixture.service.fails = false
+    organizer.render()
+    try check("Round 4: a refused «Sacar del bloque» leaves the task in its block (\(shell.view.notice.stringValue))",
+        spin { OrganizerPlan.taskID(url: fixture.service.events.first { $0.eventID == running.eventID }?.url ?? "") == call }
+            && organizer.screen.column.context.running.contains(call) && organizer.activeTask == call)
+
+    // 4. «+15 min» refused by Google: the timer keeps its minutes and the notch says Google did not take it.
+    let target = organizer.openSession?.targetMs ?? 0
+    fixture.service.fails = true
+    organizer.extendRunningBlock()
+    fixture.service.fails = false
+    let notice = spin { shell.notchNotice?.text == "Temporizador ampliado · Google sin actualizar" }
+    try check("Round 4: «+15 min» refused keeps the minutes and says so in the notch (\(shell.notchNotice?.text ?? "nil"), target \(target) → \(organizer.openSession?.targetMs ?? 0), notice \(notice))",
+        organizer.openSession?.targetMs == target + 15 * 60_000
+            && spin { shell.notchNotice?.text == "Temporizador ampliado · Google sin actualizar" })
+    organizer.render()
+    try check("Round 4: …and the old end does not take the minutes back on the next render", organizer.openSession?.targetMs == target + 15 * 60_000)
 }
 
 /// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and

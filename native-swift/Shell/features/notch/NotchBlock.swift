@@ -24,6 +24,8 @@ extension ShellNotchView {
         let pending = tasks.filter { !$0.done && $0.id != active?.id }
         return [active].compactMap { $0 } + pending + tasks.filter(\.done)
     }
+    /// A checklist task's state as shown: the press waiting for its answer, else the answer, else the feed's.
+    func blockDone(_ task: ShellNotchTask) -> Bool { blockPending[task.id] ?? blockSettled[task.id] ?? task.done }
     /// The rows Bloque shows: at most `blockTaskLimit`, or all of them once «y N más» unfolds the list.
     var shownBlockTasks: [ShellNotchTask] {
         blockExpanded ? orderedBlockTasks : Array(orderedBlockTasks.prefix(ShellNotchFeed.blockTaskLimit))
@@ -234,8 +236,9 @@ extension ShellNotchView {
             // An open task's circle completes it, a done one's reopens it (composition's `complete` toggles).
             let handler = NotchHandler { [weak self, weak check] in
                 guard let self, let check, self.blockPending[check.taskID] == nil else { return }
-                check.done.toggle(); check.needsDisplay = true
-                self.blockPending[check.taskID] = check.done
+                let wanted = !check.done
+                self.blockSettled[check.taskID] = nil; self.blockRefusals[check.taskID] = nil; self.blockPending[check.taskID] = wanted
+                check.done = wanted; check.needsDisplay = true; self.needsLayout = true; self.needsDisplay = true
                 self.events.complete(check.taskID)
             }
             handlers.append(handler); check.target = handler; check.action = #selector(NotchHandler.clicked)
@@ -244,7 +247,9 @@ extension ShellNotchView {
         if list.frame != blockListFrame { list.frame = blockListFrame }
         list.isHidden = !shows
         list.rows.entries = shownTasks.map { task in
-            .init(task: task, focus: !task.done && (feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask)))
+            var shown = task; shown.done = blockDone(task)
+            return .init(task: shown, focus: !shown.done && (feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask)),
+                         error: blockRefusals[task.id])
         }
         list.rows.overflow = blockExpanded ? feed.moreBlockTasks : 0
         list.update(contentHeight: blockListContentHeight, inset: blockListInset)
@@ -254,16 +259,25 @@ extension ShellNotchView {
         for (index, check) in blockChecks.enumerated() {
             guard shows, index < shownTasks.count else { check.isHidden = true; continue }
             let task = shownTasks[index]
-            let done = blockPending[task.id] ?? task.done
+            let done = blockDone(task)
             check.taskID = task.id; check.done = done; check.tint = task.tint ?? .white; check.isHidden = false
-            let active = !done && task.id == feed.activeTaskID
-            check.setAccessibilityLabel((done ? "Reabrir «" : "Completar «") + task.title + "»" + (active ? ", en curso" : ""))
+            // A checkbox, as the block card's: the task (with its project and origin), its value done or not.
+            check.setAccessibilityLabel(NotchTasksView.accessibleName(task, done: done, active: task.id == feed.activeTaskID, refusal: blockRefusals[task.id]))
+            check.setAccessibilityHelp("Espacio o Retorno: " + (done ? "reabrir" : "completar"))
             let frame = NSRect(x: 0, y: blockListInset + CGFloat(index) * Self.blockTaskRow + 1, width: 22, height: 22)
             if check.frame != frame { check.frame = frame }
             check.needsDisplay = true
         }
+        // VoiceOver hears a circle's value change only when its task's state really changes (not when a row is reused).
+        let shownChecks = blockChecks.filter { !$0.isHidden }
+        for task in feed.blockTasks {
+            let now = blockDone(task)
+            if let was = blockExposed[task.id], was != now, let check = shownChecks.first(where: { $0.taskID == task.id }) { NotchAnnouncer.changed(check) }
+            blockExposed[task.id] = now
+        }
+        blockExposed = blockExposed.filter { id, _ in feed.blockTasks.contains { $0.id == id } }
         if let focused, let focusedTask, let window {
-            let visible = blockChecks.filter { !$0.isHidden }
+            let visible = shownChecks
             if let same = visible.first(where: { $0.taskID == focusedTask }) {
                 if same !== focused { window.makeFirstResponder(same) }
             } else if focused.isHidden {

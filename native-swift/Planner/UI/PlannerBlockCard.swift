@@ -24,21 +24,40 @@ final class PlannerBlockCard: NSView {
     /// «Añadir tarea», the last entry of «Tareas del bloque» on own blocks.
     var onAddTasks: () -> Void = {}
     lazy var addTasks = BlockButton("+ Añadir tarea", style: .link, label: "Añadir tarea a este bloque") { [weak self] in self?.onAddTasks() }
-    /// One task of «Tareas del bloque».
-    struct ListTask: Equatable { var id: String, title: String, done: Bool, active: Bool }
+    /// One task of «Tareas del bloque». `subtitle` (origin · project) is set only when it is shown: another row has the
+    /// same title.
+    struct ListTask: Equatable { var id: String, title: String, done: Bool, active: Bool, subtitle: String? = nil }
     /// «Tareas del bloque», one list: every task of the block once, by id — its checklist (`blockTasks`) in order, then
-    /// those noted as done in it (`doneTasks`) that the checklist does not already have, as done rows.
+    /// those noted as done in it (`doneTasks`) that the checklist does not already have, as done rows. Rows that share
+    /// a title (ignoring case and spaces at the ends) show their subtitle under it, muted.
     private(set) var listTasks: [ListTask] = []
     static func listTasks(_ detail: PlannerBlockDetail) -> [ListTask] {
-        var seen = Set<String>(), result: [ListTask] = []
+        var seen = Set<String>(), result: [ListTask] = [], subtitles: [String: String] = [:]
         for task in detail.blockTasks where seen.insert(task.id).inserted {
             result.append(ListTask(id: task.id, title: task.title, done: task.outcome == .complete, active: task.active))
+            subtitles[task.id] = task.subtitle
         }
         for task in detail.doneTasks where seen.insert(task.id).inserted {
             result.append(ListTask(id: task.id, title: task.title, done: true, active: false))
+            subtitles[task.id] = task.subtitle
+        }
+        func key(_ title: String) -> String { title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        var counts: [String: Int] = [:]
+        for task in result { counts[key(task.title), default: 0] += 1 }
+        for index in result.indices where counts[key(result[index].title), default: 0] > 1 {
+            if let subtitle = subtitles[result[index].id]?.trimmingCharacters(in: .whitespacesAndNewlines), !subtitle.isEmpty {
+                result[index].subtitle = subtitle
+            }
         }
         return result
     }
+    /// A row's height: one line, or two with its subtitle.
+    static let subtitleLine: CGFloat = 14
+    static func rowHeight(_ task: ListTask) -> CGFloat { task.subtitle == nil ? taskRow : taskRow + subtitleLine }
+    /// Each row's top from the list's first row, and (last) the list's whole height.
+    var taskOffsets: [CGFloat] { listTasks.reduce(into: [0]) { $0.append($0.last! + Self.rowHeight($1)) } }
+    /// «Abrir tarea» (task id): a row's context menu, ⌘O or ⌘↩ on the focused row and its VoiceOver action.
+    var onOpenRow: (String) -> Void = { _ in }
     /// The list shows on own blocks (to add) or wherever the block has tasks.
     var showsTasks: Bool { detail.editable || !listTasks.isEmpty }
     /// One check per task (its whole row): an open one completes it in its origin, a done one reopens it (task id,
@@ -106,7 +125,12 @@ final class PlannerBlockCard: NSView {
         center.addObserver(self, selector: #selector(liveScrollStarted), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         center.addObserver(self, selector: #selector(liveScrollEnded), name: NSScrollView.didEndLiveScrollNotification, object: scroll)
         for button in [edit, duplicate, delete, close] { addSubview(button) }
-        for button in [task, removeTask] { button.onFocusChange = { [weak self] _ in self?.focusChanged() } }
+        for button in [task, removeTask] {
+            button.onFocusChange = { [weak self, weak button] focused in
+                self?.focusChanged()
+                if focused, let button { self?.settleScroll(keeping: button) }
+            }
+        }
         task.onDeleteKey = { [weak self] in self?.removeLinked() }
         removeTask.keepsFocusWhenHidden = true
         setAccessibilityElement(true); setAccessibilityRole(.popover)
@@ -114,7 +138,9 @@ final class PlannerBlockCard: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     /// The rows come to rest with a whole row under the header: a scroll that ends between two rows settles on the
-    /// nearest row's top (`settleScroll`), after a trackpad scroll ends or a moment after any other scroll.
+    /// nearest row's top (`settleScroll`), after a trackpad scroll ends or a moment after any other scroll. Only a focus
+    /// move (⇥, a row handed the focus) brings the focused row into view; a scroll by hand goes where it is sent, even
+    /// with the focused row left out of sight.
     private var liveScrolling = false, settling = false
     private var settleTimer: Timer?
     @objc private func scrolled() {
@@ -136,7 +162,7 @@ final class PlannerBlockCard: NSView {
             switch row.row {
             case .blockTasks:
                 let top = row.y + 17 + Self.taskHeadGap
-                for index in 0...listTasks.count { stops.append(top + CGFloat(index) * Self.taskRow - 4) }
+                for offset in taskOffsets { stops.append(top + offset - 4) }
             case .guests: for index in detail.guests.indices { stops.append(row.y + 17 + 6 + CGFloat(index) * 28 - 4) }
             case .notes:
                 let count = BlockText.lines(detail.notes ?? "", width: textWidth, font: Self.smallFont).count
@@ -155,13 +181,14 @@ final class PlannerBlockCard: NSView {
         let most = max(0, body.frame.height - scroll.contentView.bounds.height)
         return rawScrollStops.filter { $0 <= most + 0.5 }
     }
-    /// Brings the list to the nearest resting offset; with a focused row, the nearest that keeps it (and its outline) whole.
-    func settleScroll(animated: Bool = false) {
+    /// Brings the list to the nearest resting offset. With `keeping` (the control the focus just moved to), the nearest
+    /// that keeps it and its outline whole; a scroll by hand passes none and keeps its place.
+    func settleScroll(animated: Bool = false, keeping control: BlockButton? = nil) {
         settleTimer?.invalidate(); settleTimer = nil
         guard scrolls else { return }
         let clip = scroll.contentView, current = clip.bounds.minY, height = clip.bounds.height
         var stops = scrollStops
-        if let control = focusedControl {
+        if let control {
             let frame = control.frame.insetBy(dx: 0, dy: -3)
             let keeping = stops.filter { $0 <= frame.minY && $0 + height >= frame.maxY }
             if !keeping.isEmpty { stops = keeping }
@@ -189,6 +216,8 @@ final class PlannerBlockCard: NSView {
         apply(detail)
         scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, min(offset, body.frame.height - scroll.contentView.bounds.height))))
         scroll.reflectScrolledClipView(scroll.contentView)
+        // The offset the person left stays (a check pressed on a row scrolled to by hand does not pull the list back to
+        // the focused row); only a focus handed on below scrolls to its row.
         settleScroll()
         // The focused row was taken out: the row now in its place (or the last one, or «Añadir tarea») takes the focus.
         if let focused, let window, !focused.isDescendant(of: self) {
@@ -201,6 +230,7 @@ final class PlannerBlockCard: NSView {
     /// Builds the rows' controls for `detail`, reusing each task's check and «×» by id.
     private func apply(_ detail: PlannerBlockDetail) {
         setAccessibilityLabel(detail.title)
+        toolTip = titleTruncated ? detail.title : nil
         for button in [edit, duplicate, delete] { button.isHidden = !detail.editable }
         listTasks = Self.listTasks(detail)
         var kept: [String: (check: BlockButton, remove: BlockButton)] = [:]
@@ -210,13 +240,17 @@ final class PlannerBlockCard: NSView {
             let state = task.done ? "Hecha" : "Pendiente"
             let effect = task.done ? "Pulsa para reabrirla en su origen" : "Pulsa para completarla también en su origen"
             pair.check.style = .check(task.done)
-            pair.check.setAccessibilityLabel("«\(task.title)»")
+            pair.check.boxTop = task.subtitle == nil ? nil : 4.5
+            pair.check.setAccessibilityLabel("«\(task.title)»" + (task.subtitle.map { ", " + $0 } ?? ""))
             pair.check.setAccessibilityHelp(state + ". " + effect)
-            pair.check.toolTip = effect
+            pair.check.toolTip = effect + ". ⌘O: Abrir tarea"
             pair.check.onDeleteKey = removable ? { [weak self] in self?.onRemove(task.id) } : nil
-            pair.check.setAccessibilityCustomActions(removable ? [NSAccessibilityCustomAction(name: "Sacar del bloque") { [weak self] in
+            let open = NSAccessibilityCustomAction(name: "Abrir tarea") { [weak self] in self?.onOpenRow(task.id); return true }
+            pair.check.setAccessibilityCustomActions([open] + (removable ? [NSAccessibilityCustomAction(name: "Sacar del bloque") { [weak self] in
                 self?.onRemove(task.id); return true
-            }] : [])
+            }] : []))
+            let menu = rowMenu(task.id)
+            pair.check.menu = menu; pair.remove.menu = menu
             pair.remove.setAccessibilityLabel("Sacar «\(task.title)» del bloque")
             pair.remove.toolTip = "Sacar del bloque (⌫)"
             if pair.check.superview !== body { body.addSubview(pair.check) }
@@ -254,13 +288,33 @@ final class PlannerBlockCard: NSView {
         let remove = BlockButton("", style: .icon(.x), label: "Sacar del bloque") { [weak self] in self?.onRemove(id) }
         remove.keepsFocusWhenHidden = true
         remove.onDeleteKey = { [weak self] in self?.onRemove(id) }
+        for button in [check, remove] { button.onOpenKey = { [weak self] in self?.onOpenRow(id) } }
         for button in [check, remove] { button.onFocusChange = { [weak self] focused in self?.focus(id, focused) } }
         return (check, remove)
+    }
+    /// A row's context menu: «Abrir tarea» (⌘O) and, on own blocks, «Sacar del bloque» (⌫).
+    func rowMenu(_ id: String) -> NSMenu {
+        let menu = NSMenu()
+        menu.addItem(PlannerMenuItem("Abrir tarea", key: "o", modifiers: .command) { [weak self] in self?.onOpenRow(id) })
+        if removable {
+            menu.addItem(PlannerMenuItem("Sacar del bloque", key: "\u{8}", modifiers: []) { [weak self] in self?.onRemove(id) })
+        }
+        return menu
+    }
+    /// The context menu of the task row under a point of `body` (also where no control covers it, as «ahora»).
+    func rowMenu(at point: NSPoint) -> NSMenu? {
+        guard let id = taskID(at: point), !id.hasPrefix("linked:") else { return nil }
+        return controls[id]?.check.menu
     }
     private func removeLinked() { if removable, let id = detail.task?.id { onRemove(id) } }
     private func focus(_ id: String, _ focused: Bool) {
         if focused { focusedTask = id } else if focusedTask == id { focusedTask = nil }
         focusChanged()
+        // The focus moved to this row (⇥, or handed on): the list rests where the row is whole. A scroll by hand never
+        // comes here, so it is left where it ends.
+        if focused, let pair = controls[id], let control = ([pair.check, pair.remove] as [BlockButton]).first(where: { window?.firstResponder === $0 }) {
+            settleScroll(keeping: control)
+        }
     }
     /// A row's «×» shows while the row is hovered or has the focus (its check or the «×» itself).
     func focusChanged() { updateRemoves(); body.needsDisplay = true }
@@ -276,9 +330,9 @@ final class PlannerBlockCard: NSView {
             switch row.row {
             case .task where point.y >= row.y && point.y < row.y + row.height: return detail.task.map { "linked:" + $0.id }
             case .blockTasks:
-                let top = row.y + 17 + Self.taskHeadGap
-                guard point.y >= top, point.y < top + CGFloat(listTasks.count) * Self.taskRow else { continue }
-                return listTasks[Int((point.y - top) / Self.taskRow)].id
+                let top = row.y + 17 + Self.taskHeadGap, offsets = taskOffsets
+                guard point.y >= top, point.y < top + offsets.last! else { continue }
+                return listTasks.indices.last { top + offsets[$0] <= point.y }.map { listTasks[$0].id }
             default: continue
             }
         }
@@ -290,8 +344,13 @@ final class PlannerBlockCard: NSView {
         return (checks + removes + [task, removeTask]).contains { $0 === responder } ? responder : nil
     }
 
-    /// The fixed header: 12 pt under the toolbar, the title (up to its lines) and the time, and half the rows' gap.
-    var titleLines: [String] { BlockText.lines(detail.title, width: textWidth, font: Self.titleFont) }
+    /// The fixed header: 12 pt under the toolbar, the title (at most two lines, the second ending in «…» when more is
+    /// left; the whole title in the card's tooltip and VoiceOver label) and the time, and half the rows' gap.
+    static let titleMaxLines = 2
+    var titleLines: [String] { PlannerText.wrap(oneLineTitle, width: textWidth, font: Self.titleFont, maxLines: Self.titleMaxLines, breaksLongWords: true) }
+    private var oneLineTitle: String { detail.title.components(separatedBy: .newlines).joined(separator: " ") }
+    /// The title needs more than the lines shown.
+    var titleTruncated: Bool { PlannerText.wrap(oneLineTitle, width: textWidth, font: Self.titleFont, breaksLongWords: true).count > Self.titleMaxLines }
     var headRowHeight: CGFloat { CGFloat(titleLines.count) * 22.5 + 3 + 16 + (detail.repeats == nil ? 0 : 3 + 15) }
     var headerHeight: CGFloat { Self.headHeight + 12 + headRowHeight + 7 }
     /// The rows' whole height (16 pt under the last) and the card's height with nothing capped.
@@ -299,12 +358,12 @@ final class PlannerBlockCard: NSView {
     var naturalHeight: CGFloat { headerHeight + contentHeight }
     /// Whether the rows scroll because the card is capped.
     var scrolls: Bool { naturalHeight > frame.height + 0.5 }
-    /// Sizes the card (capped at `maxHeight`, never under the header and one row), the scroll view under the header
+    /// Sizes the card (never taller than `maxHeight`, the room the planner has for it), the scroll view under the header
     /// (kept 6 pt off the rounded bottom edge) and the rows.
     func fit() {
-        let height = min(naturalHeight, max(headerHeight + 80, maxHeight))
+        let height = max(0, min(naturalHeight, maxHeight))
         setFrameSize(NSSize(width: Self.width, height: height))
-        scroll.frame = NSRect(x: 0, y: headerHeight, width: Self.width, height: height - headerHeight - 6)
+        scroll.frame = NSRect(x: 0, y: headerHeight, width: Self.width, height: max(0, height - headerHeight - 6))
         // Scrolled to the end, the list also rests on a whole row: the body reaches down to the first resting offset
         // past its content (at most a row of empty room under «Google · …»).
         let clipHeight = scroll.contentSize.height, needed = contentHeight - 6
@@ -332,7 +391,7 @@ final class PlannerBlockCard: NSView {
         if detail.guestsTitle != nil { add(.guests, 17 + CGFloat(detail.guests.count) * (22 + 6)) }
         if let notes = detail.notes, !notes.isEmpty { add(.notes, CGFloat(BlockText.lines(notes, width: textWidth, font: Self.smallFont).count) * 18) }
         if detail.task != nil { add(.task, 46) }
-        if showsTasks { add(.blockTasks, 17 + Self.taskHeadGap + CGFloat(listTasks.count) * Self.taskRow + (detail.editable ? Self.addRow : 0)) }
+        if showsTasks { add(.blockTasks, 17 + Self.taskHeadGap + taskOffsets.last! + (detail.editable ? Self.addRow : 0)) }
         if !focusRows.isEmpty { add(.focus, 17 + 4 + CGFloat(focusRows.count) * 20 + (focusMore > 0 ? 20 : 0)) }
         if !doneRows.isEmpty { add(.done, 17 + (shownSummary == nil ? 0 : 18) + 4 + CGFloat(doneRows.count) * 20) }
         add(.calendar, 18)
@@ -358,11 +417,12 @@ final class PlannerBlockCard: NSView {
                 var y = row.y + 17 + Self.taskHeadGap
                 // The check takes its whole row (box and title), short of «ahora» and the «×» at the right.
                 for (index, (task, check)) in zip(listTasks, checks).enumerated() {
-                    check.frame = NSRect(x: Self.textX, y: y + 2, width: textWidth - trailing(task), height: 24)
+                    // A row with its subtitle: the check covers both lines, its box beside the first.
+                    check.frame = NSRect(x: Self.textX, y: y + 2, width: textWidth - trailing(task), height: Self.rowHeight(task) - 4)
                     if removes.indices.contains(index) {
                         removes[index].frame = NSRect(x: Self.width - 20 - Self.removeSize + 4, y: y + 2, width: Self.removeSize, height: Self.removeSize)
                     }
-                    y += Self.taskRow
+                    y += Self.rowHeight(task)
                 }
                 addTasks.frame = NSRect(x: Self.textX, y: y, width: addTasks.fittingWidth, height: Self.addRow)
             case .done:
@@ -476,7 +536,12 @@ final class PlannerBlockCard: NSView {
                     let room = textWidth - 22 - trailing(task)
                     BlockText.draw(PlannerText.ellipsized(task.title, width: room, font: Self.taskFont), at: NSPoint(x: Self.textX + 22, y: middle - 8.5),
                                    font: Self.taskFont, color: task.done ? Theme.text2 : Theme.text)
-                    y += Self.taskRow
+                    // Two rows with the same title: each one's origin and project, muted, under it.
+                    if let subtitle = task.subtitle {
+                        BlockText.draw(PlannerText.ellipsized(subtitle, width: room, font: Self.tinyFont), at: NSPoint(x: Self.textX + 22, y: middle + 7.5),
+                                       font: Self.tinyFont, color: Theme.text2)
+                    }
+                    y += Self.rowHeight(task)
                 }
             case .focus:
                 // The red mark the block draws on its edge, as this section's icon.
@@ -554,6 +619,8 @@ final class PlannerBlockCardBody: NSView {
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
     override func mouseMoved(with event: NSEvent) { card?.hover(card?.taskID(at: convert(event.locationInWindow, from: nil))) }
+    /// A secondary click on a task row: its menu («Abrir tarea», «Sacar del bloque»).
+    override func menu(for event: NSEvent) -> NSMenu? { card?.rowMenu(at: convert(event.locationInWindow, from: nil)) ?? super.menu(for: event) }
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) { card?.hover(nil) }
 }

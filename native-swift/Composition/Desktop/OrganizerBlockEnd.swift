@@ -57,21 +57,27 @@ extension DesktopOrganizer {
             // Always update the session's plan; only write Google when the event does not hold worked time already.
             _ = replanSessions(from: block, to: fields, syncActive: false)
             // Until Google has the new end, its old one is not taken back into the timer (syncRunningBlockFromCalendar).
-            extendedEnds[block.eventID] = (from: block.end, to: fields.end)
+            extendedEnds[block.eventID] = (from: extendedEnds[block.eventID]?.from ?? block.end, to: fields.end, pending: true)
+            let eventID = block.eventID, asked = fields.end
             let until = "Hasta las " + Self.clock(fields.end, calendar)
             clearEndNotice()
             if reading.worked[block.eventID] == nil && todayReading.worked[block.eventID] == nil {
                 showExtendNotice(until + " · guardando")
-                let queued = (try? runtime.calendar.updateInBackground(block, to: fields) { [weak self] error in
-                    // The timer already has its minutes; the notch says whether the calendar's copy moved too.
-                    self?.showExtendNotice(error == nil ? until : until + " · Google sin actualizar", replacing: true)
-                    self?.render()
-                }) ?? false
+                let answered: (Error?) -> Void = { [weak self] error in
+                    guard let self, extendedEnds[eventID]?.to == asked else { return } // a later «+15» owns it now
+                    // Confirmed: Google has the new end. Refused: the timer keeps its minutes, the old end stays ignored.
+                    if error == nil { extendedEnds[eventID] = nil } else { extendedEnds[eventID]?.pending = false }
+                    showExtendNotice(error == nil ? until : "Temporizador ampliado · Google sin actualizar", replacing: true)
+                    render()
+                }
+                let queued = (try? runtime.calendar.updateInBackground(block, to: fields, done: answered)) ?? false
                 if !queued {
-                    do { try runtime.calendar.update(block, to: fields, scope: .this); showExtendNotice(until, replacing: true) }
-                    catch { showExtendNotice(until + " · Google sin actualizar", replacing: true) }
+                    do { try runtime.calendar.update(block, to: fields, scope: .this); answered(nil) }
+                    catch { answered(error) }
                 }
             } else {
+                // Nothing is written to Google (the event keeps the worked time): only its old end is ignored.
+                extendedEnds[eventID]?.pending = false
                 showExtendNotice(until)
             }
         } else {
@@ -120,17 +126,20 @@ extension DesktopOrganizer {
                     && (planEnd.map { abs(r.timeIntervalSince($0)) >= 5 } ?? true)
             } ?? false
             let titleChanged = !raw.title.isEmpty && raw.title != open.objective && raw.title != plan.title
-            guard endChanged || titleChanged else { return }
+            // An end that «+15 min» left behind (old, optimistic, or refused and still pending) is not a change made elsewhere.
+            let extendedAway = extendedEnds[plan.eventID].map { raw.end == $0.from || raw.end == $0.to || $0.pending } ?? false
+            guard (endChanged && !extendedAway) || titleChanged else { return }
             var adopted = plan
-            if endChanged { adopted.end = raw.end }
+            if endChanged && !extendedAway { adopted.end = raw.end }
             if titleChanged { adopted.title = raw.title; adopted.url = raw.url }
             _ = replanSessions(from: plan, to: adopted)
             return
         }
         guard let live = (reading.events + todayReading.events).first(where: { $0.planKey == plan.planKey || $0.eventID == plan.eventID }) else { return }
-        // «+15 min» still on its way to Google (or refused): the copy with the old end is not the block's end any more.
+        // «+15 min» on its way to Google, or refused: neither the old end nor the optimistic copy reshapes the timer.
+        // Another end, with nothing pending, is a change made elsewhere: it is adopted.
         if let extended = extendedEnds[live.eventID] {
-            if live.end == extended.from { return }
+            if live.end == extended.from || live.end == extended.to || extended.pending { return }
             extendedEnds[live.eventID] = nil
         }
         guard live.start != plan.start || live.end != plan.end || live.title != plan.title else { return }
@@ -143,7 +152,8 @@ extension DesktopOrganizer {
     /// 15:15 · guardando», then «Hasta las 15:15» or «… · Google sin actualizar». It leaves on its own.
     func showExtendNotice(_ text: String, replacing: Bool = false) {
         guard let shell else { return }
-        if replacing, let current = shell.notchNotice?.text, !current.hasPrefix("Hasta las ") && !current.hasPrefix("+") { return }
+        if replacing, let current = shell.notchNotice?.text, !current.hasPrefix("Hasta las ") && !current.hasPrefix("+")
+            && !current.hasPrefix("Temporizador ampliado") { return }
         if !replacing, shell.notchNotice != nil, shell.notchNotice?.text != Self.warningText, shell.notchNotice?.text != Self.doneText { return }
         shell.showNotchNotice(ShellNotchNotice(text: text, fold: "Vale", overSession: true,
             onOpen: { [weak self] in self?.showWindow() },
@@ -190,7 +200,8 @@ extension DesktopOrganizer {
     private func showEndNotice(_ text: String) {
         // Over nothing, over the five-minute notice, or over the answer to a «+15 min» (it was only saying the new end).
         guard let shell, shell.notchNotice == nil || shell.notchNotice?.text == Self.warningText
-            || shell.notchNotice?.text.hasPrefix("Hasta las ") == true || shell.notchNotice?.text.hasPrefix("+") == true else { return }
+            || shell.notchNotice?.text.hasPrefix("Hasta las ") == true || shell.notchNotice?.text.hasPrefix("+") == true
+            || shell.notchNotice?.text.hasPrefix("Temporizador ampliado") == true else { return }
         endNoticeHide?.cancel(); endNoticeHide = nil
         shell.showNotchNotice(ShellNotchNotice(text: text, fold: "+\(Self.extendMinutes) min", overSession: true,
             onOpen: { [weak self] in self?.showWindow() },

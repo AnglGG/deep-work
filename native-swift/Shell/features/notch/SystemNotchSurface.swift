@@ -68,6 +68,8 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
     }
     /// What the tabs show. Cheap when nothing changed: the view compares before drawing.
     public func updateFeed(_ feed: ShellNotchFeed) { view.feed = feed }
+    /// The answer to one press of a task's circle (`events.complete`), success or refusal: see `ShellNotchView.settle`.
+    public func settleTask(_ id: String, done: Bool, refusal: String? = nil) { view.settle(taskID: id, done: done, refusal: refusal) }
     public var events: ShellNotchEvents {
         get { view.events }
         set { view.events = newValue; view.needsLayout = true }

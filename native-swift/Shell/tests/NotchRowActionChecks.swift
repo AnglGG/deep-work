@@ -38,7 +38,7 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     view.feed = feed; resize()
     let tasks = view.tasksView!
     tasks.doneFolded = false; resize()
-    func circles() -> [NotchCheck] { tasks.subviews.compactMap { $0 as? NotchCheck }.filter { !$0.isHidden } }
+    func circles() -> [NotchCheck] { tasks.circles }
     func circle(_ id: String) -> NotchCheck? { circles().first { $0.taskID == id } }
     func actions(_ id: String) -> [String] { circle(id)?.accessibilityCustomActions()?.map(\.name) ?? [] }
     func perform(_ name: String, on id: String) -> Bool { circle(id)?.accessibilityCustomActions()?.first { $0.name == name }?.handler?() ?? false }
@@ -47,9 +47,11 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("VoiceOver actions per row: the active task «Completar · Borrar», another «Completar · Cambiar a esta tarea · Borrar», a done one «Reabrir» (\(["a", "b", "c", "d"].map(actions)))",
         actions("a") == ["Completar", "Borrar"] && actions("b") == ["Completar", "Cambiar a esta tarea", "Borrar"]
             && actions("c") == ["Completar", "Cambiar a esta tarea", "Borrar"] && actions("d") == ["Reabrir"])
-    try checks.expect("A done circle is an enabled button «Reabrir «title»», in the Tab loop; open ones say «Completar «title»»",
-        circle("d")?.isEnabled == true && circle("d")?.accessibilityLabel() == "Reabrir «Carrusel de lanzamiento»"
-            && circle("b")?.accessibilityLabel() == "Completar «Tests del webhook»" && view.keyViews.contains { $0 === circle("d") })
+    try checks.expect("A done circle is an enabled checkbox (value 1) named by its task and origin, in the Tab loop; open ones have value 0",
+        circle("d")?.isEnabled == true && circle("d")?.accessibilityRole() == .checkBox && circle("d")?.accessibilityValue() as? NSNumber == 1
+            && circle("d")?.accessibilityLabel() == "Carrusel de lanzamiento, Budgy · Todoist"
+            && circle("b")?.accessibilityLabel() == "Tests del webhook, Budgy · Todoist" && circle("b")?.accessibilityValue() as? NSNumber == 0
+            && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist, en curso" && view.keyViews.contains { $0 === circle("d") })
     try checks.expect("Each circle's help names its keys (\(circle("b")?.accessibilityHelp() ?? ""))",
         circle("b")?.accessibilityHelp() == "Espacio o Retorno: completar · ⌫: borrar (se puede deshacer) · S: cambiar a esta tarea"
             && circle("d")?.accessibilityHelp() == "Espacio o Retorno: reabrir")
@@ -87,8 +89,9 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     press(" ", code: 49)
     try checks.expect("Space again while that change is on its way writes nothing", completed == ["a"])
     feed.tasks[0].done = true; view.feed = feed; resize()
-    try checks.expect("Confirmed done: its circle reads «Reabrir «Conectar pagos con Stripe»» and keeps the focus",
-        (window.firstResponder as? NotchCheck)?.taskID == "a" && circle("a")?.accessibilityLabel() == "Reabrir «Conectar pagos con Stripe»"
+    try checks.expect("Confirmed done: its checkbox reads «Conectar pagos con Stripe, Budgy · Todoist», value 1, and keeps the focus",
+        (window.firstResponder as? NotchCheck)?.taskID == "a" && circle("a")?.accessibilityLabel() == "Conectar pagos con Stripe, Budgy · Todoist"
+            && circle("a")?.accessibilityValue() as? NSNumber == 1
             && actions("a") == ["Reabrir"])
     press("\r", code: 36)
     try checks.expect("Return on the done circle reopens it (composition's complete), drawn open at once, focus following it back up",
@@ -112,16 +115,17 @@ func notchRowActionChecks(_ root: URL, _ checks: Checks) throws {
     completed = []
     view.feed = blockFeed(done: ["t4"]); resize()
     func blockCircles() -> [NotchCheck] { view.blockChecks.filter { !$0.isHidden } }
-    try checks.expect("Bloque: a done circle is an enabled button «Reabrir «title»» in the Tab loop",
+    try checks.expect("Bloque: a done circle is an enabled checkbox with value 1 in the Tab loop",
         blockCircles().map(\.taskID) == ["t1", "t2", "t3", "t4"] && blockCircles()[3].isEnabled
-            && blockCircles()[3].accessibilityLabel() == "Reabrir «Carrusel de lanzamiento»" && view.keyViews.contains { $0 === blockCircles()[3] })
+            && blockCircles()[3].accessibilityLabel() == "Carrusel de lanzamiento" && blockCircles()[3].accessibilityRole() == .checkBox
+            && blockCircles()[3].accessibilityValue() as? NSNumber == 1 && view.keyViews.contains { $0 === blockCircles()[3] })
     window.makeFirstResponder(blockCircles()[1])
     press(" ", code: 49)
     try checks.expect("Bloque: Space on «Tests del webhook» completes it, drawn done at once", completed == ["t2"] && blockCircles()[1].done)
     view.feed = blockFeed(done: ["t2", "t4"]); resize()
     try checks.expect("Bloque: when it moves down with the done ones, the focus follows it by id (row 3), not the row it was on",
         blockCircles().map(\.taskID) == ["t1", "t3", "t2", "t4"] && window.firstResponder === blockCircles()[2]
-            && blockCircles()[2].accessibilityLabel() == "Reabrir «Tests del webhook»")
+            && blockCircles()[2].accessibilityLabel() == "Tests del webhook" && blockCircles()[2].accessibilityValue() as? NSNumber == 1)
     press(" ", code: 49)
     try checks.expect("Bloque: Space on the done circle reopens it through composition's complete", completed == ["t2", "t2"] && !blockCircles()[2].done)
     view.feed = blockFeed(done: ["t4"]); resize()

@@ -52,12 +52,15 @@ public struct PlannerBlockTask: Equatable {
         public var title: String { switch self { case .complete: "Completado"; case .partial: "Parcial"; case .missed: "No hecho" } }
     }
     public var id: String, title: String
+    /// «Todoist · Universidad»: its origin and project, worded by the caller. The card shows it, muted, under the
+    /// title only when another row of the block has the same title, so the two can be told apart.
+    public var subtitle: String?
     public var completionTitle = "Completar"
     public var outcome: Outcome?
     /// The task Ángel is on now (the last one dropped on the block in progress).
     public var active: Bool
-    public init(id: String, title: String, outcome: Outcome? = nil, active: Bool = false) {
-        self.id = id; self.title = title; self.outcome = outcome; self.active = active
+    public init(id: String, title: String, subtitle: String? = nil, outcome: Outcome? = nil, active: Bool = false) {
+        self.id = id; self.title = title; self.subtitle = subtitle; self.outcome = outcome; self.active = active
     }
     /// The right-hand text of its row: «ahora» while active.
     public var trailing: String { active ? "ahora" : "" }

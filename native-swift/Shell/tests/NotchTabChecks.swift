@@ -60,7 +60,7 @@ func notchTabChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Tareas: the task being worked on keeps a visible row when open tasks overflow",
         crowded.rows.contains { $0.row == NotchTasksView.Row.task(ShellNotchTask(id: "t5", title: "T5", detail: "", done: false)) }
             && crowded.rows.contains { if case .overflow = $0.row { true } else { false } })
-    let first = tasks.subviews.compactMap { $0 as? NotchCheck }.first { $0.taskID == "a" }!
+    let first = tasks.circles.first { $0.taskID == "a" }!
     first.performClick(nil)
     try checks.expect("Tareas: a click on the circle completes it at once and asks the organizer", completed == ["a"] && tasks.pending == ["a"])
     first.performClick(nil)

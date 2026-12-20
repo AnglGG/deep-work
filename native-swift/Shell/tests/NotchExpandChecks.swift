@@ -64,7 +64,8 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
         let children = view.accessibilityChildren() ?? []
         let labelled = circles.allSatisfy { check in
             let label = check.accessibilityLabel() ?? ""
-            return check.accessibilityRole() == .button && label.contains(check.taskID == "t1" ? "en curso" : "Completar «")
+            return check.accessibilityRole() == .checkBox && check.accessibilityValue() as? NSNumber == 0
+                && (check.taskID == "t1" ? label.hasSuffix(", en curso") : !label.contains("en curso"))
                 && !check.accessibilityFrame().isEmpty && children.contains { holds($0, check) }
         }
         let dump = circles.map { check in "\(check.accessibilityRole()?.rawValue ?? "?")|\(check.accessibilityLabel() ?? "")|\(check.accessibilityFrame())|\(children.contains { holds($0, check) })" }
@@ -83,6 +84,10 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
         }
         for check in circles { _ = check.accessibilityPerformPress() }
         try checks.expect("\(count) tasks: pressing each circle (VoiceOver's press) completes each task once", completed == ids)
+        // The organizer confirms them (a mark waits for its own task's answer, not for any change of the list).
+        try checks.expect("\(count) tasks: every circle waits for its own answer", ids.allSatisfy { view.blockPending[$0] == true })
+        view.feed = feed(count, done: Set(ids)); resize()
+        try checks.expect("\(count) tasks: the checklist confirming them releases every mark", view.blockPending.isEmpty)
         // The last circle takes the keyboard: the list scrolls it into view.
         NotchKeyboard.keyOverride = { $0 === window }
         window.makeFirstResponder(circles.last!)
@@ -107,9 +112,9 @@ func notchExpandChecks(_ root: URL, _ checks: Checks) throws {
     let withNext = view.blockHeight
     view.feed = feed(4, undo: done, done: ["t2"]); resize()
     let pill = view.buttons["blockUndo"] as! NotchButton
-    try checks.expect("Bloque under «Tests del webhook · hecha»: that task's circle is filled, last, labelled «Reabrir»",
+    try checks.expect("Bloque under «Tests del webhook · hecha»: that task's circle is filled, last, a checkbox «Tests del webhook» with value 1",
         shown().map(\.taskID) == ["t1", "t3", "t4", "t2"] && shown().last?.done == true && shown().dropLast().allSatisfy { !$0.done }
-            && shown().last?.accessibilityLabel() == "Reabrir «Tests del webhook»")
+            && shown().last?.accessibilityLabel() == "Tests del webhook" && shown().last?.accessibilityValue() as? NSNumber == 1)
     var drawn: [String] = []
     NotchText.drawn = { drawn.append($0) }
     try snapshot(view, root.appendingPathComponent("notch-expand-block-undo.png"))

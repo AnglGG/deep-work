@@ -78,7 +78,7 @@ private func removeChecks(_ root:URL,_ checks:Checks)throws{
     let locked=lockedView.card!
     lockedWindow.makeFirstResponder(locked.checks[3])
     try checks.check("remove: read-only blocks offer no «Sacar del bloque»",locked.removes.isEmpty
-        && (locked.checks[3].accessibilityCustomActions() ?? []).isEmpty && !lockedView.handleKey(key(51,chars:"\u{7f}",window:lockedWindow)) && lockedRemoved==0)
+        && !(locked.checks[3].accessibilityCustomActions() ?? []).contains{$0.name=="Sacar del bloque"} && !lockedView.handleKey(key(51,chars:"\u{7f}",window:lockedWindow)) && lockedRemoved==0)
     lockedWindow.close()
 }
 
@@ -203,8 +203,9 @@ private func nowDropChecks(_ root:URL,_ checks:Checks)throws{
         && grid.dropPreview?.action=="Empezar ahora")
     try snapshot(view,root.appendingPathComponent("now-drop-preview.png"))
     try checks.check("now drop: dropped there, the caller gets 14:10",grid.acceptDrop(pasteboard,at:point(line)) && dropped.last==at(14+10/60.0))
-    try checks.check("now drop: a couple of points off the line is still now",grid.geometry.dropTime(at:point(line+2.5))?.date==at(14+10/60.0)
-        && grid.geometry.dropTime(at:point(line-2.5))?.date==at(14+10/60.0))
+    // The nearer target wins: 2.5 pt above the line (14:08) is still now; 2.5 pt below (14:13) is nearer 14:15.
+    try checks.check("now drop: off the line, the nearer of the line and the quarter wins",grid.geometry.dropTime(at:point(line-2.5))?.date==at(14+10/60.0)
+        && grid.geometry.dropTime(at:point(line+2.5))?.date==at(14.25))
     for quarter in [14.25,14.5,14.75]{
         let y=grid.geometry.y(hour:quarter)
         grid.showDrop(at:point(y),taskID:"todoist:7")

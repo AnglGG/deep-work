@@ -54,6 +54,8 @@ extension DesktopOrganizer {
         planner.onCreateTaskInBlock = { [weak self] block, title, minutes in self?.createTaskInBlock(block, title: title, minutes: minutes) }
         planner.onBlockTaskOutcome = { [weak self] block, task, outcome in self?.setOutcome(block: block, task: task, outcome) }
         planner.onBlockTaskRemove = { [weak self] block, task in self?.removeFromBlock(block, task) }
+        // «Abrir tarea» on a row: the task in its origin (Todoist, Notion, Recordatorios), as the old linked card's «Abrir».
+        planner.onBlockTaskOpen = { [weak self] _, task in self?.openTask(task) }
     }
 
     /// The tasks Ángel works on: every task but the deadlines, which are marks on the calendar.
@@ -107,31 +109,40 @@ extension DesktopOrganizer {
     /// url). One «Deshacer» puts both back.
     func removeFromBlock(_ blockID: String, _ id: String) {
         guard let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), event.ownedEditable else { return }
-        let before = state.blockTasks[blockID]
+        let before = state.blockTasks[blockID], day = state.blockDays[blockID]
         let linked = OrganizerPlan.taskID(url: event.url)
         var list = before.flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
         list.removeAll { $0.taskID == id }
+        // Out of the block it stops counting time there (the block's session goes on).
+        let focusedSession = openSession.flatMap { sessionBlock($0) == blockID && focusTask($0.id) == id ? $0.id : nil }
+        if focusedSession != nil { switchFocus(to: nil) }
         state.blockTasks[blockID] = list.isEmpty ? nil : list; saveState()
-        var unlinked: CalendarEvent?
-        if linked == id {
-            var fields = event; fields.url = ""
-            if (try? runtime.calendar.updateInBackground(event, to: fields) { [weak self] _ in self?.render() }) != true {
-                _ = try? runtime.calendar.update(event, to: fields, scope: .this)
-            }
-            unlinked = fields
+        // Google's copy changes only for the task it was made for (its url) or an old «Tareas hechas» line (its notes).
+        var fields = event
+        if linked == id { fields.url = "" }
+        if Self.doneTasks(event.notes).contains(where: { $0.id == id }) { fields.notes = Self.notes(event.notes, removing: id) }
+        let writes = fields != event
+        let restore: () -> Void = { [weak self] in
+            guard let self else { return }
+            state.blockTasks[blockID] = before; state.blockDays[blockID] = day; saveState()
+            if let focusedSession, openSession?.id == focusedSession, focusTask(focusedSession) == nil { switchFocus(to: id) }
         }
-        // An old «Tareas hechas» line of the event: it leaves too.
-        if Self.doneTasks(event.notes).contains(where: { $0.id == id }), unlinked == nil {
-            var fields = event; fields.notes = Self.notes(event.notes, removing: id)
-            _ = try? runtime.calendar.update(event, to: fields, scope: .this)
+        func refused() { restore(); render(); screen.planner.showDetail(blockID); shell?.notify("Google Calendar no aceptó el cambio: la tarea sigue en el bloque.") }
+        if writes {
+            do {
+                let queued = try runtime.calendar.updateInBackground(event, to: fields) { [weak self] error in
+                    if error != nil { refused() } else { self?.render() }
+                }
+                if !queued { try runtime.calendar.update(event, to: fields, scope: .this) }
+            } catch { refused(); return }
         }
         render(); screen.planner.showDetail(blockID)
         let title = tasks.item(id: id)?.title ?? "Tarea"
         offerUndo("«\(title)» fuera del bloque.") { [weak self] in
             guard let self else { return }
-            state.blockTasks[blockID] = before; saveState()
-            if unlinked != nil, let current = self.event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }) {
-                var back = current; back.url = event.url
+            restore()
+            if writes, let current = self.event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }) {
+                var back = current; back.url = event.url; back.notes = event.notes
                 if (try? runtime.calendar.updateInBackground(current, to: back) { [weak self] _ in self?.render() }) != true {
                     _ = try? runtime.calendar.update(current, to: back, scope: .this)
                 }
@@ -172,6 +183,11 @@ extension DesktopOrganizer {
     /// it. Both with the usual «Deshacer», and the task, its block and the notch agree whatever happens to the write.
     func setOutcome(block blockID: String, task id: String, _ outcome: PlannerBlockTask.Outcome) {
         guard let item = tasks.item(id: id) else { return }
+        // The task the block was made for, with nothing else in it yet: its list starts now, so it is checked like any row.
+        if (state.blockTasks[blockID] ?? []).isEmpty,
+           let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), OrganizerPlan.taskID(url: event.url) == id {
+            state.blockTasks[blockID] = [BlockTask(taskID: id, minutes: 0)]
+        }
         // A row that is only an old «Tareas hechas» line of the event (not in the checklist).
         guard state.blockTasks[blockID]?.contains(where: { $0.taskID == id }) == true else {
             if outcome == .complete { if !item.completed { complete(id) } } else { reopenNoted(block: blockID, task: id) }
@@ -191,6 +207,14 @@ extension DesktopOrganizer {
         screen.planner.showDetail(blockID)
     }
 
+    /// What a block's row shows, the same in the grid, the card and the notch: done when its origin says so (or the block
+    /// recorded it); otherwise the outcome an older block saved.
+    static func effectiveOutcome(_ entry: BlockTask, _ task: TaskItem?) -> PlannerBlockTask.Outcome? {
+        if task?.completed == true { return .complete }
+        let saved = entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:))
+        return task == nil ? saved : (saved == .complete ? nil : saved)
+    }
+
     /// A task reopened: no block counts it as done any more.
     func clearOutcome(_ id: String) {
         var changed = false
@@ -206,7 +230,7 @@ extension DesktopOrganizer {
     /// stays one event.
     func createTaskInBlock(_ blockID: String, title: String, minutes: Int) {
         guard let event = event(blockID), let start = CalendarDates.parse(event.start) else { return }
-        guard let destination = services.createIn else { shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return }
+        guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
         let before = state.blockTasks[blockID]
         Task {
             let (result, steps, id) = await createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil)
@@ -239,7 +263,7 @@ extension DesktopOrganizer {
             item.parts = rows.map { entry in
                 let task = tasks.item(id: entry.taskID)
                 return PlannerBlockPart(id: entry.taskID, title: task?.title ?? "Tarea",
-                    done: entry.outcome == PlannerBlockTask.Outcome.complete.rawValue || task?.completed == true, active: entry.taskID == active)
+                    done: Self.effectiveOutcome(entry, task) == .complete, active: entry.taskID == active)
             }
             return item
         }
@@ -252,9 +276,9 @@ extension DesktopOrganizer {
         let list = state.blockTasks[id].flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
         return list.map { entry in
             let task = tasks.item(id: entry.taskID)
-            var row = PlannerBlockTask(id: entry.taskID, title: task?.title ?? "Tarea",
-                                       outcome: entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:)))
+            var row = PlannerBlockTask(id: entry.taskID, title: task?.title ?? "Tarea", outcome: Self.effectiveOutcome(entry, task))
             if let task { row.completionTitle = "Completar en " + OrganizerText.source(origin: task.origin) }
+            row.subtitle = linkedTask(entry.taskID)?.subtitle // shown by the card only when two rows share a title
             return row
         }
     }

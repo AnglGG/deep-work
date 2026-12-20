@@ -65,8 +65,10 @@ extension DesktopOrganizer {
     func chooseDoneTasks(_ id: String) {
         guard let event = event(id), event.ownedEditable else { return }
         let present = Set(Self.doneTasks(event.notes).map(\.id) + checklist(event))
-        let open = tasks.items.filter { !$0.completed && !present.contains($0.id) }.sorted { a, b in
-            (a.due == nil ? 1 : 0, a.due?.date ?? "", a.title) < (b.due == nil ? 1 : 0, b.due?.date ?? "", b.title)
+        // The bandeja's order: priority first (P1…, none last), then dated before undated, by day, by title.
+        func level(_ item: TaskItem) -> Int { (1...3).contains(item.priority) ? item.priority : 4 }
+        let open = tasks.items.filter { !$0.completed && !present.contains($0.id) && !OrganizerDeadlines.isDeadline($0) }.sorted { a, b in
+            (level(a), a.due == nil ? 1 : 0, a.due?.date ?? "", a.title) < (level(b), b.due == nil ? 1 : 0, b.due?.date ?? "", b.title)
         }
         screen.planner.showTaskPicker(id, choices: open.compactMap { linkedTask($0.id) }) { [weak self] picks in self?.addDoneTasks(id, picks) }
     }
@@ -82,12 +84,21 @@ extension DesktopOrganizer {
         }
         state.blockTasks[id] = list; noteBlockDay(id); saveState(); render()
         let notice = picks.count == 1 ? "Tarea añadida al bloque." : "\(picks.count) tareas añadidas al bloque."
+        // One gesture, one «Deshacer»: the tasks leave the block and every «Hecha» is reopened (those still on their
+        // way are undone as soon as their write lands).
+        let group = PickUndo()
         offerUndo(notice) { [weak self] in
             guard let self else { return }
             state.blockTasks[id] = before; saveState(); render()
+            group.undone = true
+            group.actions.forEach { $0() }
         }
         // «Hecha» in the picker: each task through the one reversible completion, so a refusal puts back only its own mark.
-        for pick in picks where pick.complete && tasks.item(id: pick.id)?.completed == false { complete(pick.id, inBlock: id) }
+        for pick in picks where pick.complete && tasks.item(id: pick.id)?.completed == false {
+            complete(pick.id, inBlock: id, undo: { action in if group.undone { action() } else { group.actions.append(action) } }, offer: false)
+        }
     }
 }
 
+/// The picker's one «Deshacer»: the completions' own undos, collected as their writes land.
+private final class PickUndo { var undone = false; var actions: [() -> Void] = [] }

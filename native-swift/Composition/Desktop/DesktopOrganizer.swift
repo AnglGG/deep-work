@@ -70,6 +70,7 @@ struct OrganizerState: Codable, Equatable {
     /// Today's reading as of the last render (the visible one when today is on screen): the block in progress, the
     /// notch, its sync with Google and the bandeja use it whatever day is on screen.
     private(set) var todayReading = OrganizerReading()
+    var pendingUndos: [String: () -> Void] = [:]
     /// Days Google has answered for since launch: a block of one of them that is not among its events was deleted
     /// (elsewhere too), so its tasks are back in the bandeja.
     private(set) var readDays: Set<String> = []
@@ -107,8 +108,9 @@ struct OrganizerState: Codable, Equatable {
     var watchedSession: String?
     /// The five-minute notice waiting for its moment, its auto-hide timer, and the session whose «Tiempo cumplido» was already shown.
     var endWarning: DispatchWorkItem?
-    /// Blocks «+15 min» moved: the end they had and the one asked for, until Google shows another end.
-    var extendedEnds: [String: (from: String, to: String)] = [:]
+    /// Blocks «+15 min» moved: the end they had, the one asked for, and whether Google's answer is still pending. Kept
+    /// until Google confirms (or forever for this session if it refused: the timer keeps its minutes).
+    var extendedEnds: [String: (from: String, to: String, pending: Bool)] = [:]
     var endNoticeHide: DispatchWorkItem?
     var endNoticeShown: String?
     private var syncingRunningBlock = false
@@ -375,6 +377,7 @@ struct OrganizerState: Codable, Equatable {
         followToday(now)
         let range = visibleRange()
         renderedMinute = Self.minute(now)
+        settlePendingUndos()
         reading = read(range)
         // Today's events stay known whatever day is on screen: the block in progress, the notch and the bandeja use them.
         todayReading = range.contains(now) ? reading : read(visibleRange(mode: .day, anchor: now))
@@ -401,7 +404,7 @@ struct OrganizerState: Codable, Equatable {
         screen.planner.emptyAction = Self.firstAction(calendarQuery.status)
         screen.planner.update(planner)
         screen.syncBar()
-        screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist o Notion para ver tus tareas"
+        screen.column.emptyHint = services.origins.contains { $0.off == nil } ? nil : "Conecta Todoist, Notion o Recordatorios para ver tus tareas"
         screen.column.projects = columnProjects()
         screen.column.update(items: workTasks, today: now, states: tasks.rowStates(since: calendar.startOfDay(for: now)),
             context: columnContext(now: now))
@@ -605,8 +608,9 @@ struct OrganizerState: Codable, Equatable {
     /// `after` gets the stored unit (nil when it could not be stored) once the write ends; `undone` runs when its
     /// «Deshacer» is used, so local state tied to the write goes back with it.
     /// `undo`: the same one-shot «Deshacer» the window offers, for another surface (the notch) to offer too.
+    /// `offer` false: the caller groups this undo with others under its own notice (one gesture, one «Deshacer»).
     func write(_ unit: TaskWriteUnit, notice: String, after: ((TaskWriteUnit?) -> Void)? = nil, undone: (() -> Void)? = nil,
-               undo: ((@escaping () -> Void) -> Void)? = nil) {
+               undo: ((@escaping () -> Void) -> Void)? = nil, offer: Bool = true) {
         Task {
             let stored = await tasks.confirm(unit)
             after?(stored)
@@ -617,7 +621,7 @@ struct OrganizerState: Codable, Equatable {
                 used = true
                 self?.undoUnit(stored.id, restore: undone ?? {})
             }
-            offerUndo(notice, action: action)
+            if offer { offerUndo(notice, action: action) }
             undo?(action)
         }
     }
@@ -635,12 +639,34 @@ struct OrganizerState: Codable, Equatable {
             }
             switch unit.status {
             case .undone: restore()
-            case .undoing: shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
-            default: shell?.notify("No se pudo deshacer: la tarea cambió en su origen.")
+            // Still on its way: the local marks wait for the engine's answer, however late (`settlePendingUndos`).
+            case .undoing: pendingUndos[unitID] = restore; shell?.notify("Deshaciendo: se aplicará cuando el origen responda.")
+            default: shell?.notify(Self.undoRefusal(unit.status))
             }
             render()
         }
     }
+    /// Undos sent and not answered yet: the unit's id → what goes back locally once its undo is confirmed.
+    /// Settled on every render (cheap: a lookup per pending undo).
+    func settlePendingUndos() {
+        guard !pendingUndos.isEmpty else { return }
+        for (unitID, restore) in pendingUndos {
+            guard let unit = tasks.units.first(where: { $0.id == unitID }) else { pendingUndos[unitID] = nil; continue }
+            switch unit.status {
+            case .undoing: continue
+            case .undone: pendingUndos[unitID] = nil; restore()
+            default: pendingUndos[unitID] = nil; shell?.notify(Self.undoRefusal(unit.status))
+            }
+        }
+    }
+    static func undoRefusal(_ status: TaskUnitStatus) -> String {
+        switch status {
+        case .undoBlocked: "No se pudo deshacer: otra acción depende de esta."
+        case .undoConflict: "No se pudo deshacer: la tarea cambió en su origen."
+        default: "No se pudo deshacer: el origen no respondió."
+        }
+    }
+
     /// The write got to its origin or is on its way there.
     static func reached(_ unit: TaskWriteUnit) -> Bool { unit.writes.contains { $0.state == .applied || $0.state == .pending } }
 
@@ -650,7 +676,8 @@ struct OrganizerState: Codable, Equatable {
     /// `settled` runs once the write ends, whatever its outcome (the notch drops its «hecha» mark then).
     /// `block`: the block card's check, which also records the task done in that block (with no session running).
     /// `undo`: the operation's one «Deshacer», for the notch to offer as well.
-    func complete(_ id: String, inBlock block: String? = nil, settled: (() -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil) {
+    func complete(_ id: String, inBlock block: String? = nil, settled: (() -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
+                  offer: Bool = true) {
         guard let item = tasks.item(id: id) else { settled?(); return }
         let change: TaskChange = item.completed ? .uncomplete : .complete
         // What completing changes here (done mark, the block's outcome, the task in focus) comes back if the origin
@@ -685,7 +712,7 @@ struct OrganizerState: Codable, Equatable {
             after: { stored in
                 if stored.map(Self.reached) != true { restore() }
                 settled?()
-            }, undone: restore, undo: undo)
+            }, undone: restore, undo: undo, offer: offer)
     }
 
     func edit(_ id: String, _ changes: [TaskChange], settled: ((TaskWriteUnit?) -> Void)? = nil) {
@@ -698,7 +725,7 @@ struct OrganizerState: Codable, Equatable {
 
     /// «+ Añadir tarea» in the column: a task in the default origin (Ajustes) for the tab's day, with its undo.
     func createFromColumn(title: String, due: TaskDue?) {
-        guard let destination = services.createIn else { shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return }
+        guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
         Task {
             let (result, steps, _) = await createTask(title: title, due: due, origin: destination.origin, minutes: nil)
             render()

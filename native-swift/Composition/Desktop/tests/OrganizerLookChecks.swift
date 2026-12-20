@@ -68,10 +68,10 @@ private func block(_ id: String, _ title: String, _ a: Double, _ b: Double, day:
 }
 /// Today until 12:40 as Main draws it (the morning done, Práctica 3 under way).
 private func morning() -> [PlannerItem] {
+    // As the composition draws it: the block is titled by its task, so only the other task of its list is a row.
     var running = block("b-p3", "Práctica 3 · Bases de datos", 12.5, 13.5, session: span(12.5, 12.67), real: 10, active: true,
-                        sub: "Práctica 3 · Bases de datos · Normalizar hasta 3FN")
-    running.parts = [PlannerBlockPart(id: "p3", title: "Práctica 3 · Bases de datos", active: true),
-                     PlannerBlockPart(id: "p3-3fn", title: "Normalizar hasta 3FN")]
+                        sub: "Normalizar hasta 3FN")
+    running.parts = [PlannerBlockPart(id: "p3-3fn", title: "Normalizar hasta 3FN", active: true)]
     return [block("b-sync", "Sincronización de cuentas", 9.25, 11.25, session: span(9.33, 11.25), real: 115, done: true),
      block("b-correos", "Correos de CutMax", 11.5, 12, depth: .shallow, session: span(11.5, 12.17), real: 40, done: true),
      running,
@@ -99,6 +99,7 @@ private func mainDays() -> [PlannerItem] {
 
     init(_ state: PlannerState, dark: Bool = false) {
         planner = PlannerView(state: state)
+        planner.showsLegend = false // as the organizer shows it: the legend only on demand (Visualización)
         screen = OrganizerScreen(column: column, planner: planner)
         screen.drawsWindowButtons = true
         screen.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)

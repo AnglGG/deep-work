@@ -66,6 +66,10 @@ public final class PlannerView: NSView {
     /// task id. The row's «×», its VoiceOver action or ⌫ on the focused row. The caller takes the task out of the block
     /// (back to the tray, with «Deshacer») and calls `showDetail(blockID)` again: the card updates in place.
     public var onBlockTaskRemove: (String, String) -> Void = { _, _ in }
+    /// «Abrir tarea» on a row of «Tareas del bloque» (any block, own or not): block id and task id. The row's context
+    /// menu, ⌘O or ⌘↩ on the focused row, and its VoiceOver action. The caller opens the task (its full card, with
+    /// project and origin); the block card stays open.
+    public var onBlockTaskOpen: (String, String) -> Void = { _, _ in }
     /// «Repaso del día»: an overdue task's answer, a deadline's estimate (minutes), and «Listo» or ✕.
     public var onOverdue: (String, PlannerOverdueAction) -> Void = { _, _ in }
     public var onDeadlineEstimate: (String, Int) -> Void = { _, _ in }
@@ -402,6 +406,7 @@ public final class PlannerView: NSView {
         card.onAddTasks = { [weak self] in self?.onAddTasks(id) }
         card.onOutcome = { [weak self] task, outcome in self?.onBlockTaskOutcome(id, task, outcome) }
         card.onRemove = { [weak self] task in self?.onBlockTaskRemove(id, task) }
+        card.onOpenRow = { [weak self] task in self?.onBlockTaskOpen(id, task) }
         self.card = card; addSubview(card)
         place(card, beside: anchorRect)
     }
@@ -548,6 +553,11 @@ public final class PlannerView: NSView {
         // ⌫ on a focused task row of the card takes it out of the block, never the block itself.
         if let card, let control = window?.firstResponder as? BlockButton, control.isDescendant(of: card), event.keyCode == 51 || event.keyCode == 117 {
             if let remove = control.onDeleteKey { remove(); return true }
+            return false
+        }
+        // ⌘O or ⌘↩ on a focused task row of the card opens that task.
+        if let card, let control = window?.firstResponder as? BlockButton, control.isDescendant(of: card), BlockButton.isOpenKey(event) {
+            if let open = control.onOpenKey { open(); return true }
             return false
         }
         // Block shortcuts (⌘D, ⌘C, ⌫…) only while the calendar has the focus: the shell keeps its own elsewhere.
