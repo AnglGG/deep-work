@@ -290,8 +290,25 @@ final class PlannerItemView: NSView {
         NSGraphicsContext.restoreGraphicsState()
     }
     /// The text this box drew last, in its own coordinates: the overlay keeps the distraction edge off it, so a line
-    /// never sits on the red mark (the edge stops where the text starts).
+    /// never sits on the red mark (the edge stops where the text starts), and the now line breaks only around it.
     private(set) var textGuards: [NSRect] = []
+    /// Where the now line breaks inside this box, in its coordinates: each piece of text it draws (measured by drawing
+    /// it off screen, so it is what the box shows now) and its visible controls (▶/■/✓, the routine check, a draft row),
+    /// with a little room around them. Elsewhere the line runs across the box.
+    var lineGuards: [NSRect] {
+        if let space = CGColorSpace(name: CGColorSpace.sRGB),
+           let scratch = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: scratch, flipped: true)
+            if item.kind == .session { drawUnplanned() } else { drawText() }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        var rects = textGuards
+        if let play, !play.isHidden { rects.append(play.convert(play.discRect, to: self).insetBy(dx: -3, dy: -3)) }
+        if let check, !check.isHidden { rects.append(check.frame) }
+        if let row = draftRow { rects.append(row) }
+        return rects.map { $0.intersection(bounds) }.filter { !$0.isEmpty }
+    }
     private func guardText(x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat) {
         guard width > 0 else { return }
         let rect = NSRect(x: x - 4, y: top, width: width + 8, height: height)
@@ -306,6 +323,7 @@ final class PlannerItemView: NSView {
         let statusWidth: CGFloat = status != nil && textWidth > controlReserve + 44 ? 16 : 0
         if let status, statusWidth > 0 {
             let top = placement.short ? (bounds.height - PlannerText.titleLine) / 2 : border + 6
+            guardText(x: x, top: top, width: PlannerText.width(status, titleFont), height: PlannerText.titleLine)
             PlannerText.draw(status, x: x, top: top, height: PlannerText.titleLine, font: titleFont,
                 color: item.writeStatus == .failed || item.stale ? palette.distraction : palette.foreground)
         }
@@ -327,9 +345,11 @@ final class PlannerItemView: NSView {
             let subWidth = subText.map { PlannerText.width($0, PlannerText.subFont) } ?? 0
             let room = draft != nil ? draftTitleRoom : max(0, lineWidth - (subText == nil ? 0 : subWidth + 6))
             let title = PlannerText.compactTitle(item.title, width: room, font: titleFont)
+            guardText(x: titleX, top: middle - PlannerText.titleLine / 2, width: PlannerText.width(title, titleFont), height: PlannerText.titleLine)
             PlannerText.draw(title, x: titleX, top: middle - PlannerText.titleLine / 2, height: PlannerText.titleLine, font: titleFont, color: titleColor)
             if let subText {
                 let subX = titleX + min(room, PlannerText.width(title, titleFont)) + 6
+                guardText(x: subX, top: middle - PlannerText.titleLine / 2, width: subWidth, height: PlannerText.titleLine)
                 PlannerText.draw(subText, x: subX, top: middle - PlannerText.subLine / 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
             }
             return
@@ -433,6 +453,7 @@ final class PlannerItemView: NSView {
         let width = 6 + 6 + 4 + PlannerText.width(text, font) + 7, height: CGFloat = 16
         guard width <= room else { return 0 }
         let rect = NSRect(x: right - width, y: middle - height / 2, width: width, height: height)
+        guardText(x: rect.minX, top: rect.minY, width: rect.width, height: rect.height)
         palette.distraction.withAlphaComponent(0.16).setFill(); NSBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
         palette.distraction.setFill(); NSBezierPath(ovalIn: NSRect(x: rect.minX + 6, y: rect.midY - 3, width: 6, height: 6)).fill()
         PlannerText.draw(text, x: rect.minX + 16, top: rect.minY, height: height, font: font, color: palette.distraction)
@@ -522,6 +543,7 @@ final class PlannerItemView: NSView {
     }
     private func drawParts(_ layout: BandLayout, x: CGFloat, titleWidth: CGFloat) {
         let title = PlannerText.ellipsized(item.title, width: titleWidth, font: titleFont)
+        guardText(x: x, top: layout.titleTop, width: PlannerText.width(title, titleFont), height: PlannerText.titleLine)
         PlannerText.draw(title, x: x, top: layout.titleTop, height: PlannerText.titleLine, font: titleFont, color: titleColor)
         if let top = layout.subTop { drawSummary(x: x, top: top) }
         let inline = layout.bands.moreRect == nil ? layout.bands.more : 0
@@ -529,15 +551,16 @@ final class PlannerItemView: NSView {
             drawBand(band.part, in: band.rect, more: index == layout.bands.bands.count - 1 ? inline : 0)
         }
         if let rect = layout.bands.moreRect, layout.bands.more > 0 {
-            let text = "+\(layout.bands.more) " + (layout.bands.more == 1 ? "tarea" : "tareas")
-            PlannerText.draw(PlannerText.ellipsized(text, width: rect.width - 12, font: PlannerText.subFont), x: rect.minX + 6, top: rect.minY,
-                             height: rect.height, font: PlannerText.subFont, color: palette.muted)
+            let text = PlannerText.ellipsized("+\(layout.bands.more) " + (layout.bands.more == 1 ? "tarea" : "tareas"), width: rect.width - 12, font: PlannerText.subFont)
+            guardText(x: rect.minX + 6, top: rect.minY, width: PlannerText.width(text, PlannerText.subFont), height: rect.height)
+            PlannerText.draw(text, x: rect.minX + 6, top: rect.minY, height: rect.height, font: PlannerText.subFont, color: palette.muted)
         }
     }
     /// The block's second line: its plain figure («En curso · 25 min de 1 h», the range before it starts).
     private func drawSummary(x: CGFloat, top: CGFloat) {
         var plain = item; plain.subtitle = nil
         let text = PlannerText.ellipsized(PlannerText.sub(plain, now: now, calendar: calendar).text, width: textWidth, font: PlannerText.subFont)
+        guardText(x: x, top: top, width: PlannerText.width(text, PlannerText.subFont), height: PlannerText.subLine)
         PlannerText.draw(text, x: x, top: top, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
     }
     /// One task: a row with its title (and «+N» when the hidden tasks have no line of their own). The task in focus of
@@ -545,21 +568,25 @@ final class PlannerItemView: NSView {
     private func drawBand(_ part: PlannerBlockPart, in rect: NSRect, more: Int) {
         let focused = part.active && item.active
         if focused {
-            palette.active.setFill()
-            NSBezierPath(continuousRect: NSRect(x: rect.minX, y: rect.minY + 2, width: 3, height: max(4, rect.height - 4)), radius: 1.5).fill()
+            let tick = NSRect(x: rect.minX, y: rect.minY + 2, width: 3, height: max(4, rect.height - 4))
+            textGuards.append(tick.insetBy(dx: -2, dy: 0))
+            palette.active.setFill(); NSBezierPath(continuousRect: tick, radius: 1.5).fill()
         }
         let top = rect.midY - PlannerText.subLine / 2
         let font = focused ? PlannerText.bandActiveFont : PlannerText.bandFont, inner = rect.width - 12
         let badge = more > 0 ? "  +\(more)" : nil
         let badgeWidth = badge.map { PlannerText.width($0, PlannerText.subFont) } ?? 0
         let title = PlannerText.ellipsized((part.done ? "✓ " : "") + part.title, width: inner - badgeWidth, font: font)
+        guardText(x: rect.minX + 6, top: top, width: PlannerText.width(title, font), height: PlannerText.subLine)
         PlannerText.draw(title, x: rect.minX + 6, top: top, height: PlannerText.subLine, font: font, color: part.done ? palette.muted : palette.foreground)
         if let badge {
+            guardText(x: rect.maxX - 6 - badgeWidth, top: top, width: badgeWidth, height: PlannerText.subLine)
             PlannerText.draw(badge, x: rect.maxX - 6 - badgeWidth, top: top, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
         }
     }
     /// The title on the fill, and «13:05 – 13:50 · 45 min» below it when there is room (one line otherwise), cut with «…».
     private func drawUnplanned() {
+        textGuards = []
         palette.fill(item.depth).setFill(); NSBezierPath(continuousRect: bounds, radius: 7).fill()
         guard bounds.height >= 14 else { return }
         // Only the part a later cascaded lane leaves uncovered carries text.
@@ -569,12 +596,15 @@ final class PlannerItemView: NSView {
             : focusPill(right: 8 + width, middle: 4 + (tall ? PlannerText.titleLine : 14) / 2, room: width - 12)
         let titleWidth = max(1, width - pill)
         if tall {
-            PlannerText.draw(PlannerText.ellipsized(item.title, width: titleWidth, font: PlannerText.titleFont), x: 8, top: 4,
-                             height: PlannerText.titleLine, font: PlannerText.titleFont, color: palette.foreground)
-            PlannerText.draw(PlannerText.ellipsized(PlannerText.unplannedSub(item, calendar), width: width, font: PlannerText.subFont),
-                             x: 8, top: 4 + PlannerText.titleLine, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
+            let title = PlannerText.ellipsized(item.title, width: titleWidth, font: PlannerText.titleFont)
+            let sub = PlannerText.ellipsized(PlannerText.unplannedSub(item, calendar), width: width, font: PlannerText.subFont)
+            guardText(x: 8, top: 4, width: PlannerText.width(title, PlannerText.titleFont), height: PlannerText.titleLine)
+            guardText(x: 8, top: 4 + PlannerText.titleLine, width: PlannerText.width(sub, PlannerText.subFont), height: PlannerText.subLine)
+            PlannerText.draw(title, x: 8, top: 4, height: PlannerText.titleLine, font: PlannerText.titleFont, color: palette.foreground)
+            PlannerText.draw(sub, x: 8, top: 4 + PlannerText.titleLine, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
         } else {
             let text = PlannerText.ellipsized(PlannerText.unplanned(item), width: titleWidth, font: PlannerText.labelFont)
+            guardText(x: 8, top: 4, width: PlannerText.width(text, PlannerText.labelFont), height: 14)
             (text as NSString).draw(at: NSPoint(x: 8, y: 4), withAttributes: [.font: PlannerText.labelFont, .foregroundColor: palette.foreground])
         }
     }
@@ -629,6 +659,9 @@ final class PlannerOverlay: NSView {
             palette.now.setFill()
             now.segments.forEach { $0.fill() }
             NSBezierPath(ovalIn: NSRect(x: now.dot.x - 4, y: now.dot.y - 4, width: 8, height: 8)).fill()
+            if let label = grid.nowLabel {
+                (label.text as NSString).draw(at: label.rect.origin, withAttributes: [.font: PlannerGrid.nowFont, .foregroundColor: palette.nowText])
+            }
         }
         grid.drawDropPreview()
     }
@@ -807,21 +840,28 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         return geometry.activityRects(state.activity).last { $0.rect.contains(point) }.map { PlannerText.activity($0.activity, state.calendar) } ?? ""
     }
     func placement(at point: NSPoint) -> PlannerPlacement? { placements.last { $0.frame.contains(point) } }
-    /// The now line across today's column, interrupted wherever a box (block, event, routine, unplanned work) or a
-    /// stretch of the activity strip lies under it, so it never runs through their text; the dot stays at the column's
-    /// left edge. nil when now is off the visible days or hours.
-    static let nowInset: CGFloat = 4
+    /// The now line across today's column. It runs across the boxes too (their outline and their empty room) and
+    /// breaks only around what it would cross out: each box's text and controls (title, summary, task rows, ▶/■, the
+    /// routine check; `PlannerItemView.lineGuards`) and the activity strip, whose text starts at its edge (2 px gap).
+    /// The dot stays at the column's left edge. nil when now is off the visible days or hours.
+    static let nowGap: CGFloat = 2
     var nowLine: (segments: [NSRect], dot: NSPoint)? {
         guard let day = geometry.dayIndex(state.now) else { return nil }
         let y = geometry.y(state.now, day: day), x = geometry.columnX(day) + 1
         guard y >= geometry.y(hour: Double(geometry.firstHour)), y <= geometry.y(hour: Double(geometry.lastHour)) else { return nil }
         let line = NSRect(x: x, y: y, width: geometry.columnWidth - 1, height: 1.5)
-        // A box lets the line cross its outline and stop 4 px in, short of its rows (6 px in) and text (12 px in), so
-        // the line still reads as entering it; the activity strip's text starts at its edge and gets a 2 px gap.
-        let boxes = placements.filter { $0.day == day }.map { (rect: $0.frame, inset: Self.nowInset) }
-        let strip = geometry.activityRects(state.activity).map { (rect: $0.rect, inset: CGFloat(-2)) }
-        let gaps = (boxes + strip).filter { $0.rect.minY - 1 <= line.maxY && $0.rect.maxY + 1 >= line.minY }
-            .map { ($0.rect.minX + $0.inset, $0.rect.maxX - $0.inset) }.sorted { $0.0 < $1.0 }
+        func crosses(_ rect: NSRect) -> Bool { rect.minY - 1 <= line.maxY && rect.maxY + 1 >= line.minY }
+        var guards: [NSRect] = []
+        for placement in placements where placement.day == day && crosses(placement.frame) {
+            guard let view = itemViews[placement.item.id] else { continue }
+            // A box covered by a later lane shows only its uncovered part: its text is cut there too.
+            let shown = NSRect(x: view.frame.minX, y: view.frame.minY,
+                               width: min(view.frame.width, placement.uncovered ?? view.frame.width), height: view.frame.height)
+            guards += view.lineGuards.map { convert($0, from: view).intersection(shown) }.filter { !$0.isEmpty && crosses($0) }
+                .map { $0.insetBy(dx: -Self.nowGap, dy: 0) }
+        }
+        guards += geometry.activityRects(state.activity).map(\.rect).filter(crosses).map { $0.insetBy(dx: -Self.nowGap, dy: 0) }
+        let gaps = guards.map { ($0.minX, $0.maxX) }.sorted { $0.0 < $1.0 }
         var segments: [NSRect] = [], cursor = line.minX
         for (left, right) in gaps {
             if left > cursor { segments.append(NSRect(x: cursor, y: y, width: min(left, line.maxX) - cursor, height: 1.5)) }
@@ -829,7 +869,30 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             if cursor >= line.maxX { break }
         }
         if cursor < line.maxX { segments.append(NSRect(x: cursor, y: y, width: line.maxX - cursor, height: 1.5)) }
-        return (segments.filter { $0.width > 0.5 }, NSPoint(x: x, y: y))
+        // A sliver between two pieces of text reads as a speck, not a line.
+        return (segments.filter { $0.width >= 3 || $0.minX <= line.minX + 0.5 }, NSPoint(x: x, y: y))
+    }
+    /// «14:23» in the hour gutter, level with the now line and right-aligned like the hour labels (small, semibold,
+    /// tabular digits, `PlannerPalette.nowText`); the hour label it would touch gives way to it. nil when now is not on
+    /// the grid or the gutter has no room for it.
+    static let nowFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+    var nowLabel: (text: String, rect: NSRect)? {
+        guard let now = nowLine else { return nil }
+        let text = PlannerText.clock(state.now, state.calendar)
+        let width = ceil(PlannerText.width(text, Self.nowFont)), height = ceil(Self.nowFont.ascender - Self.nowFont.descender)
+        let rect = NSRect(x: PlannerGeometry.gutter - 8 - width, y: (now.dot.y + 0.75 - height / 2).rounded(), width: width, height: height)
+        guard rect.minX >= 2, rect.minY >= 0, rect.maxY <= bounds.height else { return nil }
+        return (text, rect)
+    }
+    /// The hour labels of the gutter that are drawn (24:00 has none): each with its rect, without the one the now label covers.
+    var hourLabels: [(hour: Int, rect: NSRect)] {
+        let attributes: [NSAttributedString.Key: Any] = [.font: PlannerText.labelFont]
+        let now = nowLabel?.rect.insetBy(dx: 0, dy: -2)
+        return (geometry.firstHour..<geometry.lastHour).compactMap { hour in
+            let size = ("\(hour):00" as NSString).size(withAttributes: attributes)
+            let rect = NSRect(x: PlannerGeometry.gutter - 8 - size.width, y: geometry.y(hour: Double(hour)) - 7, width: size.width, height: size.height)
+            return now.map { rect.intersects($0) } == true ? nil : (hour, rect)
+        }
     }
 
     // MARK: hover ▶
@@ -843,7 +906,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     func hover(id: String?) {
         guard id != hoveredID else { return }
         hoveredID = id; for (key, view) in itemViews { view.hovered = key == id }
-        needsDisplay = true
+        // ▶ comes and goes with the hover: the now line breaks around it.
+        needsDisplay = true; overlay.needsDisplay = true
     }
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
@@ -879,7 +943,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         guard id != selectedID else { return }
         selectedID = id; for (key, view) in itemViews { view.selected = key == id }
         noteFocusRingMaskChanged()
-        needsDisplay = true
+        needsDisplay = true; overlay.needsDisplay = true
     }
     func showGrip(_ id: String?) {
         guard id != gripID else { return }
@@ -1173,11 +1237,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
             palette.separator.setFill(); NSRect(x: x, y: top, width: 1, height: bottom - top).fill()
         }
         let labels: [NSAttributedString.Key: Any] = [.font: PlannerText.labelFont, .foregroundColor: palette.muted]
-        // The 24:00 line has no label.
-        for hour in geometry.firstHour..<geometry.lastHour {
-            let text = "\(hour):00" as NSString, width = text.size(withAttributes: labels).width
-            text.draw(at: NSPoint(x: PlannerGeometry.gutter - 8 - width, y: geometry.y(hour: Double(hour)) - 7), withAttributes: labels)
-        }
+        for label in hourLabels { ("\(label.hour):00" as NSString).draw(at: label.rect.origin, withAttributes: labels) }
         drawActivity(dirtyRect)
         // Shadows outside the hovered and the active boxes (CSS box-shadow never paints under its box).
         // Only the hovered box lifts: the active one is told by its outline, with no glow.

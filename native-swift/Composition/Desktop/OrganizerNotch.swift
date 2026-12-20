@@ -25,8 +25,19 @@ import AppShell
         var events = ShellNotchEvents()
         events.complete = { [weak self, weak organizer] id in
             guard let self, let organizer else { return }
+            let title = organizer.tasks.item(id: id)?.title ?? ""
             self.completing.insert(id); self.refreshTasks()
-            organizer.complete(id) { [weak self] in self?.completing.remove(id); self?.refreshTasks() }
+            organizer.complete(id) { [weak self, weak organizer] in
+                guard let self else { return }
+                self.completing.remove(id)
+                // Done in its origin: «título · hecha · Deshacer» in the notch itself; it reopens the task.
+                if organizer?.tasks.item(id: id)?.completed == true {
+                    self.offerUndo(text: "hecha", title: title) { [weak organizer] in
+                        if organizer?.tasks.item(id: id)?.completed == true { organizer?.complete(id) }
+                    }
+                }
+                self.refreshTasks()
+            }
         }
         events.switchTask = { [weak organizer] id in
             guard let organizer, organizer.activeTask != id, organizer.tasks.item(id: id)?.completed == false else { return }
@@ -45,11 +56,11 @@ import AppShell
             organizer.deleteFromNotch(id) { [weak self] refusal, undo in
                 guard let self else { return }
                 self.deleting.remove(id); self.refusals[id] = refusal
-                if let undo { self.offerUndo(title: title, undo) }
+                if let undo { self.offerUndo(text: "borrada", title: title, undo) }
                 self.refreshTasks()
             }
         }
-        events.undoDelete = { [weak self] in self?.runUndo() }
+        events.undo = { [weak self] in self?.runUndo() }
         notch.events = events
         notch.tabsEnabled = true
         organizer.rendered = { [weak self] in self?.refreshTasks() }
@@ -57,21 +68,21 @@ import AppShell
     }
     func stop() {}
 
-    /// «title · borrada · Deshacer» in the list's footer, right after the bin. A newer delete replaces it.
-    private func offerUndo(title: String, _ undo: @escaping () -> Void) {
+    /// «título · borrada|hecha · Deshacer» in the notch (Bloque and Tareas) for `undoVisible`. A newer one replaces it.
+    private func offerUndo(text: String, title: String, _ undo: @escaping () -> Void) {
         undoCount += 1
         let token = undoCount
         pendingUndo = (token, undo)
-        feed.tasksUndo = ShellNotchUndoNotice(text: "borrada", detail: title)
+        feed.undo = ShellNotchUndoNotice(text: text, detail: title)
         DispatchQueue.main.asyncAfter(deadline: .now() + undoVisible) { [weak self] in
             guard let self, self.pendingUndo?.token == token else { return }
-            self.pendingUndo = nil; self.feed.tasksUndo = nil; self.push()
+            self.pendingUndo = nil; self.feed.undo = nil; self.push()
         }
     }
     /// Runs once: the notice goes at once and the task comes back with the next render.
     private func runUndo() {
         guard let undo = pendingUndo else { return }
-        pendingUndo = nil; feed.tasksUndo = nil; push()
+        pendingUndo = nil; feed.undo = nil; push()
         undo.run()
     }
 

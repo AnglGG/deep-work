@@ -12,6 +12,7 @@ import Foundation
     try organizerMidnightChecks(root.appendingPathComponent("midnight"), check)
     try organizerReconnectChecks(root.appendingPathComponent("reconnect"), check)
     try organizerDayChecks(root.appendingPathComponent("day"), check)
+    try organizerNotionSetupChecks(root.appendingPathComponent("notion-setup"), check)
     try organizerStartupChecks(root.appendingPathComponent("startup"), check)
     try organizerWorkedChecks(root.appendingPathComponent("worked"), check)
     try organizerLogChecks(root.appendingPathComponent("log"), check)

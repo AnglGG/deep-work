@@ -2,7 +2,7 @@ import AppKit
 @testable import AppShell
 
 /// Audit fixes of the tabbed notch: hover wins over a notice during a session, Bloque's checklist never hides the active
-/// or pending tasks behind done ones and «y N más» opens Tareas, VoiceOver reads the hand-drawn texts over the rects they
+/// or pending tasks behind done ones and «y N más» unfolds the list in place, VoiceOver reads the hand-drawn texts over the rects they
 /// are drawn in (and the collapsed notch as one button), the keyboard walks the controls in reading order, and the status
 /// and notice colours keep WCAG AA on black. Frames go to the run directory as notch-a11y-*.png.
 func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
@@ -87,12 +87,14 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("«y 2 más» is a button where the text was drawn, under the last row",
         !more.isHidden && more.text == "y 2 más" && more.frame.minX + NotchTextButton.inset == view.contentLeft + 28
             && more.frame.minY == view.contentTop + view.blockTasksTop + 4 * ShellNotchView.blockTaskRow + 1
-            && more.accessibilityLabel()?.contains("ver en Tareas") == true
+            && more.accessibilityLabel()?.contains("mostrar todas las del bloque") == true && more.accessibilityRole() == .button && more.isEnabled
             && CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16)
     var trimmed = feed
     trimmed.blockTasks = Array(feed.blockTasks.prefix(4)); trimmed.moreBlockTasks = 2; trimmed.activeTaskID = nil
     view.feed = trimmed; resize()
-    try checks.expect("A feed that leaves tasks out still counts them («y 2 más»)", view.hiddenBlockTasks == 2 && more.text == "y 2 más" && !more.isHidden)
+    try checks.expect("A feed that leaves tasks out still counts them, as plain text with nothing to unfold («y 2 más en Deep Work»)",
+        view.hiddenBlockTasks == 2 && more.text == "y 2 más en Deep Work" && !more.isHidden && !more.isEnabled && more.accessibilityRole() == .staticText
+            && !view.keyViews.contains { $0 === more } && (view.accessibilityChildren() ?? []).contains { ($0 as? NotchAccessibleText)?.text == "y 2 más en Deep Work" })
     view.feed = feed; resize()
 
     // 3. VoiceOver: the drawn texts of Bloque over the rects they are drawn in, in reading order between the buttons.
@@ -148,8 +150,12 @@ func notchAccessibilityChecks(_ root: URL, _ checks: Checks) throws {
     press(" ", code: 49, to: circles[0])
     try checks.expect("Space on a focused circle completes its task", completed == ["t6"])
     press("\r", code: 36, to: more)
-    try checks.expect("Return on «y 2 más» shows Tareas, which lists everything", view.state.shownTab == .tasks)
     resize()
+    try checks.expect("Return on «y 2 más» unfolds the six tasks in place, on Bloque, the line now «Mostrar menos»",
+        view.state.shownTab == .block && view.blockExpanded && view.blockChecks.filter { !$0.isHidden }.count == 6 && more.text == "Mostrar menos")
+    press("\r", code: 36, to: more); resize()
+    try checks.expect("…and Return again folds it back to four rows", !view.blockExpanded && view.blockChecks.filter { !$0.isHidden }.count == 4 && more.text == "y 2 más")
+    view.tabButtons[.tasks]!.performClick(nil); resize()
     let taskKeys = view.keyViews
     try checks.expect("On Tareas, Tab goes from the tabs into the list", taskKeys.count > 2 && taskKeys[0] === view.tabButtons[.block]
         && taskKeys[1] === view.tabButtons[.tasks] && taskKeys.dropFirst(2).allSatisfy { $0.isDescendant(of: view.tasksView!) })

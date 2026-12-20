@@ -14,23 +14,47 @@ extension ShellNotchView {
     var blockTimerTop: CGFloat { 18 + Self.blockTitle + 8 }
     var blockBarTop: CGFloat { blockTimerTop + Self.blockTimer + 8 }
     var blockButtonsTop: CGFloat { blockBarTop + Self.blockBar + 16 }
-    /// The checklist starts 14 pt under the buttons; «Después» 6 pt under it (or where it would start).
+    /// The checklist starts 14 pt under the buttons; «Después» (or the undo toast) 6 pt under it (or where it would start).
     var blockTasksTop: CGFloat { blockButtonsTop + Self.blockButtons + 14 }
-    /// The checklist rows Bloque shows: the task being worked on first, then the pending ones in the feed's order, then the
-    /// done ones, at most `blockTaskLimit`; a done task never hides a pending one.
-    var shownBlockTasks: [ShellNotchTask] {
+    /// The whole checklist in display order: the task being worked on first, then the pending ones in the feed's order, then
+    /// the done ones; a done task never hides a pending one.
+    var orderedBlockTasks: [ShellNotchTask] {
         let tasks = feed.blockTasks
         let active = tasks.first { !$0.done && $0.id == feed.activeTaskID }
         let pending = tasks.filter { !$0.done && $0.id != active?.id }
-        return Array(([active].compactMap { $0 } + pending + tasks.filter(\.done)).prefix(ShellNotchFeed.blockTaskLimit))
+        return [active].compactMap { $0 } + pending + tasks.filter(\.done)
     }
-    /// Tasks of the checklist Bloque does not show: the feed's rows past the limit and those it left out. «y N más».
-    var hiddenBlockTasks: Int { max(0, feed.blockTasks.count - ShellNotchFeed.blockTaskLimit) + feed.moreBlockTasks }
-    var blockTaskRows: Int { shownBlockTasks.count + (hiddenBlockTasks > 0 ? 1 : 0) }
-    var blockNextTop: CGFloat { blockTasksTop + CGFloat(blockTaskRows) * Self.blockTaskRow + (blockTaskRows > 0 ? 6 : 0) }
+    /// The rows Bloque shows: at most `blockTaskLimit`, or all of them once «y N más» unfolds the list.
+    var shownBlockTasks: [ShellNotchTask] {
+        blockExpanded ? orderedBlockTasks : Array(orderedBlockTasks.prefix(ShellNotchFeed.blockTaskLimit))
+    }
+    /// Rows of the feed past the limit: what «y N más» unfolds.
+    var foldedBlockTasks: Int { max(0, feed.blockTasks.count - ShellNotchFeed.blockTaskLimit) }
+    /// Tasks of the checklist Bloque does not show: folded, the rows past the limit and those the feed left out («y N más»);
+    /// unfolded, only those left out («+N más en Deep Work»).
+    var hiddenBlockTasks: Int { (blockExpanded ? 0 : foldedBlockTasks) + feed.moreBlockTasks }
+    /// The line under the list: «y N más» (a button when it has rows to unfold) or, unfolded, «Mostrar menos».
+    var blockToggleShown: Bool { blockExpanded || hiddenBlockTasks > 0 }
+    /// Rows inside the list: the shown tasks and, unfolded, the line counting the tasks left out.
+    var blockListRows: Int { shownBlockTasks.count + (blockExpanded && feed.moreBlockTasks > 0 ? 1 : 0) }
+    var blockListContentHeight: CGFloat { CGFloat(blockListRows) * Self.blockTaskRow }
+    /// What follows the list: the undo toast (6 + 28) in place of «Después» (6 + 16) while it lasts.
+    var blockFooterHeight: CGFloat { feed.undo != nil ? 6 + NotchUndoToast.height : feed.nextBlock != nil ? 6 + 16 : 0 }
+    /// The list's viewport: all its rows folded; unfolded, as many as fit under the panel's cap with the toggle and the
+    /// footer, the rest scrolled.
+    var blockListHeight: CGFloat {
+        guard blockExpanded else { return blockListContentHeight }
+        let room = CGFloat(ShellNotchState.maxContentHeight) - blockTasksTop - Self.blockTaskRow - blockFooterHeight
+        return min(blockListContentHeight, max(Self.blockTaskRow, room))
+    }
+    var blockTaskRows: Int { blockListRows + (blockToggleShown ? 1 : 0) }
+    /// Top of what follows the list and its toggle.
+    var blockListEnd: CGFloat { blockTasksTop + blockListHeight + (blockToggleShown ? Self.blockTaskRow : 0) }
+    var blockNextTop: CGFloat { blockListEnd + (blockTaskRows > 0 ? 6 : 0) }
     var blockHeight: CGFloat {
+        if feed.undo != nil { return blockNextTop + NotchUndoToast.height }
         if feed.nextBlock != nil { return blockNextTop + 16 }
-        return blockTaskRows > 0 ? blockTasksTop + CGFloat(blockTaskRows) * Self.blockTaskRow : blockButtonsTop + Self.blockButtons
+        return blockTaskRows > 0 ? blockListEnd : blockButtonsTop + Self.blockButtons
     }
     /// The title is the task being worked on when there is one; the session's objective then goes to the context line.
     var blockTitleText: String { (feed.blockTask?.isEmpty == false ? feed.blockTask : nil) ?? state.presentation.objective }
@@ -58,8 +82,16 @@ extension ShellNotchView {
     var blockCountsRect: NSRect {
         NSRect(x: contentLeft + blockClockWidth + 8, y: contentTop + blockTimerTop + 21, width: contentWidth - blockClockWidth - 8, height: 16)
     }
-    var blockMoreTop: CGFloat { contentTop + blockTasksTop + CGFloat(shownBlockTasks.count) * Self.blockTaskRow }
+    var blockMoreTop: CGFloat { contentTop + blockTasksTop + blockListHeight }
     var blockNextRect: NSRect { NSRect(x: contentLeft, y: contentTop + blockNextTop, width: contentWidth, height: 16) }
+    /// The list's frame in the notch: 2 pt left of the content so the circles keep their place, as tall as its viewport.
+    var blockListFrame: NSRect { NSRect(x: contentLeft - 2, y: contentTop + blockTasksTop, width: contentWidth + 2, height: blockListHeight) }
+    /// The undo toast in place of «Después»: left-aligned, as wide as its text and «Deshacer».
+    var blockUndoRect: NSRect {
+        guard let undo = feed.undo else { return .zero }
+        let pill = (buttons["blockUndo"] as? NotchButton)?.pillWidth ?? 0
+        return NSRect(x: contentLeft, y: contentTop + blockNextTop, width: min(contentWidth, NotchUndoToast.width(undo, pill: pill)), height: NotchUndoToast.height)
+    }
 
     func drawBlock() {
         let p = state.presentation, left = contentLeft, width = contentWidth, top = contentTop
@@ -77,14 +109,10 @@ extension ShellNotchView {
             (p.overtime ? Theme.warnText : Theme.white).withAlphaComponent(p.phase == "paused" ? 0.71 : 1).setFill()
             NSBezierPath(roundedRect: NSRect(x: bar.minX, y: bar.minY, width: max(4, bar.width * fraction), height: bar.height), xRadius: 2, yRadius: 2).fill()
         }
-        // The checklist: the task in focus semibold, a done one struck through; «y N más» (a button to Tareas) after the last.
-        for (index, task) in shownBlockTasks.enumerated() {
-            let y = top + blockTasksTop + CGFloat(index) * Self.blockTaskRow
-            let focus = !task.done && (feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask))
-            NotchText.draw(task.title, in: NSRect(x: left + 28, y: y + 4, width: width - 28, height: 18), size: 13,
-                           weight: focus ? .semibold : .medium, alpha: task.done ? 0.5 : 1, color: Theme.white, strike: task.done)
-        }
-        if let next = feed.nextBlock {
+        // The checklist draws its own rows (NotchBlockList); after it, the undo toast while it lasts, else what comes next.
+        if let undo = feed.undo, let pill = buttons["blockUndo"] {
+            NotchUndoToast.draw(undo, in: blockUndoRect, pillLeft: pill.frame.minX)
+        } else if let next = feed.nextBlock {
             NotchText.draw("Después · " + next, in: blockNextRect, size: 12, weight: .regular, alpha: 0.6, color: Theme.white)
         }
     }
@@ -177,26 +205,7 @@ extension ShellNotchView {
             extend.frame = NSRect(x: contentLeft + Self.toggleWidth + 8, y: y, width: Self.extendWidth, height: Self.blockButtons)
             extend.isHidden = !open || events.extend == nil
         }
-        let shownTasks = shownBlockTasks
-        while blockChecks.count < shownTasks.count {
-            let check = NotchCheck()
-            let handler = NotchHandler { [weak self, weak check] in
-                guard let self, let check, !check.done else { return }
-                check.done = true; check.needsDisplay = true
-                self.events.complete(check.taskID)
-            }
-            handlers.append(handler); check.target = handler; check.action = #selector(NotchHandler.clicked)
-            blockChecks.append(check); addSubview(check)
-        }
-        for (index, check) in blockChecks.enumerated() {
-            guard open, index < shownTasks.count else { check.isHidden = true; continue }
-            let task = shownTasks[index]
-            check.taskID = task.id; check.done = task.done; check.tint = task.tint ?? .white; check.isHidden = false
-            let active = !task.done && task.id == feed.activeTaskID
-            check.setAccessibilityLabel((task.done ? "Hecha: " : "Completar «") + task.title + (task.done ? "" : "»") + (active ? ", en curso" : ""))
-            check.frame = NSRect(x: contentLeft - 2, y: contentTop + blockTasksTop + CGFloat(index) * Self.blockTaskRow + 1, width: 22, height: 22)
-            check.needsDisplay = true
-        }
+        layoutBlockList(open: open)
         layoutBlockMore(open: open)
         if let finish = buttons["finish"] as? NotchButton {
             finish.pill = true; finish.fontSize = 13; finish.caption = "Terminar bloque"
@@ -209,22 +218,89 @@ extension ShellNotchView {
         }
     }
 
-    /// «y N más» under the last row: a quiet text button, drawn as before, that shows the whole list in Tareas.
+    /// The checklist's scroll view and one circle per shown row (reused); the titles are the rows' to draw.
+    func layoutBlockList(open: Bool) {
+        let list: NotchBlockList
+        if let blockList { list = blockList } else { list = NotchBlockList(frame: blockListFrame); blockList = list; addSubview(list) }
+        let shownTasks = shownBlockTasks, shows = open && !shownTasks.isEmpty
+        while blockChecks.count < shownTasks.count {
+            let check = NotchCheck()
+            let handler = NotchHandler { [weak self, weak check] in
+                guard let self, let check, !check.done else { return }
+                check.done = true; check.needsDisplay = true
+                self.events.complete(check.taskID)
+            }
+            handlers.append(handler); check.target = handler; check.action = #selector(NotchHandler.clicked)
+            blockChecks.append(check); list.rows.addSubview(check)
+        }
+        if list.frame != blockListFrame { list.frame = blockListFrame }
+        list.isHidden = !shows
+        list.rows.entries = shownTasks.map { task in
+            .init(task: task, focus: !task.done && (feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask)))
+        }
+        list.rows.overflow = blockExpanded ? feed.moreBlockTasks : 0
+        list.update(contentHeight: blockListContentHeight)
+        for (index, check) in blockChecks.enumerated() {
+            guard shows, index < shownTasks.count else { check.isHidden = true; continue }
+            let task = shownTasks[index]
+            check.taskID = task.id; check.done = task.done; check.tint = task.tint ?? .white; check.isHidden = false
+            let active = !task.done && task.id == feed.activeTaskID
+            check.setAccessibilityLabel((task.done ? "Hecha: " : "Completar «") + task.title + (task.done ? "" : "»") + (active ? ", en curso" : ""))
+            let frame = NSRect(x: 0, y: CGFloat(index) * Self.blockTaskRow + 1, width: 22, height: 22)
+            if check.frame != frame { check.frame = frame }
+            check.needsDisplay = true
+        }
+        // The undo toast's «Deshacer», in place of «Después».
+        let undo: NotchButton
+        if let existing = buttons["blockUndo"] as? NotchButton { undo = existing } else {
+            undo = NotchButton.undo(label: "Deshacer", tip: "Deshacer")
+            let handler = NotchHandler { [weak self] in self?.events.undo() }
+            handlers.append(handler); undo.target = handler; undo.action = #selector(NotchHandler.clicked)
+            buttons["blockUndo"] = undo; addSubview(undo)
+        }
+        if let notice = feed.undo {
+            undo.setAccessibilityLabel(NotchUndoToast.buttonLabel(notice)); undo.toolTip = NotchUndoToast.buttonLabel(notice)
+            undo.frame = NotchUndoToast.pillFrame(in: blockUndoRect, width: undo.pillWidth)
+        }
+        undo.isHidden = !open || feed.undo == nil
+    }
+
+    /// «y N más» under the last row, a quiet text button that unfolds the whole checklist in place; unfolded it reads
+    /// «Mostrar menos» and folds it back. Tasks the feed left out are only counted: with nothing to unfold the line is
+    /// plain text.
     func layoutBlockMore(open: Bool) {
         let hidden = hiddenBlockTasks
         let link: NotchTextButton
         if let existing = buttons["moreTasks"] as? NotchTextButton { link = existing } else {
             link = NotchTextButton(frame: .zero)
-            let handler = NotchHandler { [weak self] in self?.state.tab = .tasks }
+            let handler = NotchHandler { [weak self] in self?.toggleBlockList() }
             handlers.append(handler); link.target = handler; link.action = #selector(NotchHandler.clicked)
             buttons["moreTasks"] = link; addSubview(link)
         }
-        link.text = "y \(hidden) más"
-        link.setAccessibilityLabel("y \(hidden) " + (hidden == 1 ? "tarea" : "tareas") + " más del bloque: ver en Tareas")
-        link.toolTip = "Ver todas las tareas en Tareas"
+        let unfolds = blockExpanded || foldedBlockTasks > 0
+        link.isEnabled = unfolds
+        link.setAccessibilityRole(unfolds ? .button : .staticText)
+        link.setAccessibilityExpanded(blockExpanded)
+        if blockExpanded {
+            link.text = "Mostrar menos"
+            link.setAccessibilityLabel("Mostrar menos: ver solo \(ShellNotchFeed.blockTaskLimit) tareas del bloque")
+            link.toolTip = "Ver solo las primeras \(ShellNotchFeed.blockTaskLimit)"
+        } else if unfolds {
+            link.text = "y \(hidden) más"
+            link.setAccessibilityLabel("y \(hidden) " + (hidden == 1 ? "tarea" : "tareas") + " más: mostrar todas las del bloque")
+            link.toolTip = "Mostrar todas las tareas del bloque"
+        } else {
+            link.text = "y \(hidden) más en Deep Work"
+            link.setAccessibilityLabel(link.text); link.toolTip = nil
+        }
         let width = ceil((link.text as NSString).size(withAttributes: [.font: NotchTextButton.font]).width) + 2 * NotchTextButton.inset
         link.frame = NSRect(x: contentLeft + 28 - NotchTextButton.inset, y: blockMoreTop + 1, width: width, height: 24)
-        link.isHidden = !open || hidden == 0
+        link.isHidden = !open || !blockToggleShown
+    }
+    /// «y N más» ⇄ «Mostrar menos». Folding scrolls the list back to its top; focus stays on the line.
+    func toggleBlockList() {
+        guard blockExpanded || foldedBlockTasks > 0 else { return }
+        blockExpanded.toggle()
     }
 
     /// ···: a menu with the block's rare actions («Descartar bloque»), so the row keeps only the everyday answers.

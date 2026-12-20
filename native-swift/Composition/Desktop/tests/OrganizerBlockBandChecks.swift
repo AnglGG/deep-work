@@ -137,7 +137,9 @@ import MotionSystem
     try check("\(name): the rows sit inside the running block, one height, no overlap",
         rows.count == 2 && rows.allSatisfy { inner.contains($0) && $0.height == PlannerBands.row } && rows[0].maxY < rows[1].minY)
     try check("\(name): a row's help tag is its title alone", PlannerBands.help(parts[0]) == "Práctica 4 de Redes")
-    try check("\(name): the now line stops at the running block", grid.nowLine.map { $0.segments.allSatisfy { !$0.intersects(grid.itemViews[block]!.frame.insetBy(dx: PlannerGrid.nowInset, dy: 0)) } } == true)
+    let guards = grid.itemViews[block]!.lineGuards.map { grid.convert($0, from: grid.itemViews[block]!) }
+    try check("\(name): the now line crosses the running block but never its text or controls",
+        grid.nowLine.map { line in line.segments.allSatisfy { segment in !guards.contains { $0.intersects(segment) } } } == true)
 
     // P5 / round 4: ■ finishes the block's one session. The block keeps a quiet ✓ (never ▶) and «Terminado · …»;
     // «Deshacer» and ↻ «Reanudar bloque» reopen that same session (same id, nothing duplicated, the gap a pause).

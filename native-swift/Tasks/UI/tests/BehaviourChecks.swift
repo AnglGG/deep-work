@@ -82,6 +82,12 @@ func groupingChecks(_ checks: Checks) throws {
                      && Set(ids(occupied.sections[4])) == ["slides", "later", "quote", "rust"])
     try checks.check("Bandeja única: the active task joins «En curso» once",
                      unified(items, TaskColumnContext(activeID: "meeting")).sections.first.map { [$0.title, ids($0).joined()] } == ["En curso", "meeting"])
+    let ghost = TaskItem(id: "gestor:todoist::g1", origin: .todoist, originID: "g1", title: "Propuesta sin cargar", version: "")
+    let gestorDay = unified(items, TaskColumnContext(today: TaskToday(order: ["slides", ghost.id], missing: [ghost])))
+    let gestorOpen = gestorDay.sections.filter { !TaskListing.isLater($0) && $0.title?.hasPrefix("Hecho") != true }.flatMap(ids)
+    try checks.check("Bandeja única: Gestor's day list counts as today whatever its date, and a task of it not loaded yet is listed (dimmed by the row)",
+                     gestorOpen.contains("slides") && gestorOpen.contains(ghost.id)
+                     && gestorDay.sections.first { TaskListing.isLater($0) }?.title == "Más adelante · 4 ▸")
     try checks.check("Bandeja única: a list without priorities is one «Por hacer · N»",
                      unified(items.filter { ["meeting", "gestor", "gift"].contains($0.id) }).sections.map(\.title) == ["Por hacer · 3"])
     try checks.check("The notch's agenda follows the bandeja without the folded «Más adelante»",

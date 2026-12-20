@@ -375,7 +375,7 @@ private struct Pixels {
         let fixture = try OrganizerFixture(root.appendingPathComponent("f-running"))
         _ = try fixture.start()
         let organizer = fixture.organizer, planner = organizer.screen.planner
-        planner.onDropTask(fixture.taskID("t1"), fixture.at(14, 15))
+        planner.onDropTask(fixture.taskID("t1"), fixture.at(14))
         fixture.clock.now = fixture.at(14, 40).timeIntervalSince1970 * 1000
         planner.onDropTaskInBlock(fixture.taskID("t2"), fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == fixture.taskID("t1") }?.eventID ?? "")
         fixture.clock.now = fixture.at(14, 55).timeIntervalSince1970 * 1000

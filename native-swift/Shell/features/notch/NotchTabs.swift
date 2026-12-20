@@ -19,7 +19,7 @@ extension ShellNotchView {
         case .tasks:
             let view = tasksView
             return NotchTasksView.height(tasks: feed.tasks.filter { !(view?.removing.contains($0.id) ?? false) }, more: feed.moreTasks,
-                                         canCreate: feed.canCreate, folded: view?.doneFolded ?? true, notice: feed.tasksUndo != nil,
+                                         canCreate: feed.canCreate, folded: view?.doneFolded ?? true, notice: feed.undo != nil,
                                          isDone: { task in view?.isDone(task) ?? task.done })
         }
     }
@@ -53,9 +53,9 @@ extension ShellNotchView {
             view.delete = { [weak self] id in self?.events.delete?(id) }
             view.canDelete = { [weak self] in self?.events.delete != nil }
             view.reshaped = { [weak self] in self?.fitContent() }
-            view.undo = { [weak self] in self?.events.undoDelete() }
+            view.undo = { [weak self] in self?.events.undo() }
             view.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
-            view.undoNotice = feed.tasksUndo
+            view.undoNotice = feed.undo
         }
         if let tasksView {
             if tasksView.frame != frame { tasksView.frame = frame }

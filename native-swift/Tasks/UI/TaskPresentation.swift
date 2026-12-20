@@ -90,13 +90,17 @@ struct TaskListing {
             return item
         }
         let away = Set(current.map(\.id)).union(context.planned)
-        let open = (groups.overdue + groups.today.filter { !$0.completed } + groups.inbox).filter { !away.contains($0.id) }
+        // Gestor's day list counts as today whatever date a task carries; a task of it not loaded yet shows dimmed.
+        let listedToday = Set(context.today?.order ?? [])
+        let proposed = (groups.tomorrow + groups.later + groups.waiting + groups.someday).filter { listedToday.contains($0.id) }
+        let missing = (context.today?.missing ?? []).filter { !byID.keys.contains($0.id) }
+        let open = (groups.overdue + groups.today.filter { !$0.completed } + groups.inbox + proposed + missing).filter { !away.contains($0.id) }
         var sections: [TaskSection] = []
         if !current.isEmpty {
             sections.append(TaskSection(title: runningTitle + (context.runningLabel.map { " · " + $0 } ?? ""), items: current))
         }
         sections += byPriority(open, first: first)
-        let coming = (groups.tomorrow + groups.later + groups.waiting + groups.someday).filter { !away.contains($0.id) }
+        let coming = (groups.tomorrow + groups.later + groups.waiting + groups.someday).filter { !away.contains($0.id) && !listedToday.contains($0.id) }
         if !coming.isEmpty {
             sections.append(TaskSection(title: "\(laterTitle) · \(coming.count)" + (laterOpen ? " ▾" : " ▸"), items: laterOpen ? ordered(coming, first: first) : []))
         }

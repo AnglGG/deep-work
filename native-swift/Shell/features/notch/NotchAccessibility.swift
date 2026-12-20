@@ -5,11 +5,17 @@ import AppKit
 /// the visible controls in reading order (`ShellNotchView.keyViews`), Space or Return presses the focused one and Esc
 /// folds the notch.
 enum NotchKeyboard {
+    /// Checks stand in for a key panel with it: a hidden fixture never becomes key. Nil in the app.
+    static var keyOverride: ((NSWindow) -> Bool)?
+    static func isKey(_ window: NSWindow?) -> Bool {
+        guard let window else { return false }
+        return window.isKeyWindow || keyOverride?(window) == true
+    }
     static func accepts(_ view: NSView) -> Bool {
-        view.window?.isKeyWindow == true && !view.isHiddenOrHasHiddenAncestor && ((view as? NSControl)?.isEnabled ?? true)
+        isKey(view.window) && !view.isHiddenOrHasHiddenAncestor && ((view as? NSControl)?.isEnabled ?? true)
     }
     /// The focus ring shows only with the panel key, so a click never leaves one behind.
-    static func showsFocus(_ view: NSView) -> Bool { view.window?.isKeyWindow == true && view.window?.firstResponder === view }
+    static func showsFocus(_ view: NSView) -> Bool { isKey(view.window) && view.window?.firstResponder === view }
     /// Space, Return and Enter press a focused notch button.
     static func activate(_ button: NSButton, _ event: NSEvent) -> Bool {
         guard button.isEnabled, [" ", "\r", "\u{3}"].contains(event.charactersIgnoringModifiers ?? "") else { return false }
@@ -131,8 +137,17 @@ extension ShellNotchView {
                 items.append(text("clock", accessibleClock, blockClockRect.union(blockCountsRect)))
                 items += ["toggle", "extend", "finish"].compactMap { visible(buttons[$0]) }
                 items += blockChecks.filter { !$0.isHidden }
-                items += [visible(buttons["moreTasks"])].compactMap { $0 }
-                if let next = feed.nextBlock { items.append(text("next", "Después · " + next, blockNextRect)) }
+                if let list = blockList, !list.isHidden, list.rows.overflow > 0 {
+                    items.append(text("blockOverflow", "+\(list.rows.overflow) más en Deep Work", convert(list.rows.overflowRect, from: list.rows)))
+                }
+                if let more = visible(buttons["moreTasks"]) {
+                    if more.accessibilityRole() == .staticText { items.append(text("moreText", (more as? NotchTextButton)?.text ?? "", more.frame)) }
+                    else { items.append(more) }
+                }
+                if let undo = feed.undo, let pill = visible(buttons["blockUndo"]) {
+                    items.append(text("undo", NotchUndoToast.text(undo), NotchUndoToast.textRect(in: blockUndoRect, pillLeft: pill.frame.minX)))
+                    items.append(pill)
+                } else if let next = feed.nextBlock { items.append(text("next", "Después · " + next, blockNextRect)) }
             } else {
                 if state.sessionActive {
                     let row = tabFrame(0), right = contentLeft + contentWidth
@@ -149,6 +164,15 @@ extension ShellNotchView {
         return items
     }
 
+    /// Where keyboard entry lands (`SystemNotchSurface.focusControls`): «Pausar» in Bloque, else the first task's circle
+    /// in Tareas, else the first control.
+    var keyboardEntry: NSView? {
+        let keys = keyViews
+        if state.sessionActive && (!state.tabsEnabled || state.shownTab == .block), let toggle = buttons["toggle"], keys.contains(where: { $0 === toggle }) {
+            return toggle
+        }
+        return keys.first { $0 is NotchCheck } ?? keys.first
+    }
     /// The visible controls of the open notch in reading order, for Tab (`NotchKeyboard.chain`).
     var keyViews: [NSView] {
         guard state.isOpen else { return [] }
@@ -156,11 +180,12 @@ extension ShellNotchView {
         if !state.tabsEnabled || state.shownTab == .block {
             views += [buttons["more"], buttons["toggle"], buttons["extend"], buttons["rest"], buttons["finish"]]
             views += blockChecks.map { $0 }
-            views.append(buttons["moreTasks"])
+            views += [buttons["moreTasks"], buttons["blockUndo"]]
         } else if let tasksView, !tasksView.isHidden {
             views += tasksView.keyViews.map { $0 }
         }
-        return views.compactMap { visible($0) }
+        // A disabled control (a «y N más en Deep Work» with nothing to unfold) is no stop of the loop.
+        return views.compactMap { visible($0) }.filter { ($0 as? NSControl)?.isEnabled ?? true }
     }
 }
 
@@ -171,6 +196,14 @@ extension NotchTasksView {
             || ($0 is NSButton && !($0 is NotchTrash))) }
             .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
     }
-    /// What VoiceOver reads in Tareas: its controls (each circle carries its task's title).
-    var accessibleChildren: [Any] { NSAccessibility.unignoredChildren(from: keyViews + [trash, swap].filter { !$0.isHidden }) }
+    /// What VoiceOver reads in Tareas: its controls (each circle carries its task's title) and the undo toast's text right
+    /// before its «Deshacer».
+    var accessibleChildren: [Any] {
+        var items: [Any] = keyViews
+        if let notice = undoNotice, !undoButton.isHidden, let index = items.firstIndex(where: { ($0 as AnyObject) === undoButton }) {
+            noticeText.update(NotchUndoToast.text(notice), rect: NotchUndoToast.textRect(in: noticeRect, pillLeft: undoButton.frame.minX))
+            items.insert(noticeText, at: index)
+        }
+        return NSAccessibility.unignoredChildren(from: items + [trash, swap].filter { !$0.isHidden })
+    }
 }

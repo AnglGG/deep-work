@@ -13,11 +13,18 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     var reshaped: () -> Void = {}
     /// «Deshacer» of the notice over the list.
     var undo: () -> Void = {}
-    /// «title · borrada» with «Deshacer», at the right of the footer right after the bin (composition clears it).
+    /// «title · borrada» or «title · hecha» with «Deshacer», at the right of the footer right after the change (composition
+    /// clears it).
     var undoNotice: ShellNotchUndoNotice? {
-        didSet { if oldValue != undoNotice { undoButton.isHidden = undoNotice == nil; needsLayout = true; needsDisplay = true } }
+        didSet {
+            guard oldValue != undoNotice else { return }
+            undoButton.isHidden = undoNotice == nil; needsLayout = true; needsDisplay = true
+            if let undoNotice { undoButton.setAccessibilityLabel(NotchUndoToast.buttonLabel(undoNotice)); undoButton.toolTip = NotchUndoToast.buttonLabel(undoNotice) }
+        }
     }
-    let undoButton = NotchButton.undo(label: "Deshacer: recuperar la tarea", tip: "Recuperar la tarea eliminada")
+    let undoButton = NotchButton.undo(label: "Deshacer", tip: "Deshacer")
+    /// VoiceOver's view of the drawn toast text, over the rect it is drawn in.
+    lazy var noticeText = NotchAccessibleText(view: self)
     private var undoHandler: NotchHandler?
     /// Deleted here and not yet gone from the feed: hidden at once; a refusal brings the row back with its error.
     private(set) var removing: Set<String> = []
@@ -193,8 +200,8 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             trash.setAccessibilityLabel("Borrar «" + task.title + "»"); trash.toolTip = "Borrar en su origen (se puede deshacer)"
         }
         if !rows.contains(where: { if case .group = $0.row { return true } else { return false } }) { fold.isHidden = true }
-        let undoWidth = undoButton.pillWidth
-        undoButton.frame = NSRect(x: bounds.width - undoWidth - 2, y: bounds.height - Self.fieldHeight + 2, width: undoWidth, height: 24)
+        undoButton.frame = NotchUndoToast.pillFrame(in: NSRect(x: 0, y: bounds.height - Self.fieldHeight, width: bounds.width, height: NotchUndoToast.height),
+                                                    width: undoButton.pillWidth)
         let fieldRight = undoNotice == nil ? bounds.width - 8 : noticeRect.minX - 8
         field.frame = NSRect(x: 34, y: bounds.height - Self.fieldHeight + 5, width: max(40, fieldRight - 34), height: 19)
         field.isHidden = !canCreate
@@ -255,32 +262,13 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .medium).applying(.init(paletteColors: [NSColor.white.withAlphaComponent(0.78)])))?
                 .draw(in: NSRect(x: 4, y: footer + 7, width: 14, height: 14), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
-        if let notice = undoNotice {
-            // The toast: the task first, then what happened, and its «Deshacer».
-            let rect = noticeRect
-            Theme.white.withAlphaComponent(0.1).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14).fill()
-            let (strong, rest) = Self.noticeParts(notice)
-            let strongFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-            let restWidth = ceil((rest as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width) + 1
-            let strongWidth = max(0, min(ceil((strong as NSString).size(withAttributes: [.font: strongFont]).width) + 1, undoButton.frame.minX - 8 - rect.minX - 12 - restWidth))
-            NotchText.draw(strong, in: NSRect(x: rect.minX + 12, y: rect.minY + 6, width: strongWidth, height: 16), size: 12, weight: .semibold, alpha: 0.9)
-            NotchText.draw(rest, in: NSRect(x: rect.minX + 12 + strongWidth, y: rect.minY + 6, width: max(0, undoButton.frame.minX - 8 - rect.minX - 12 - strongWidth), height: 16),
-                size: 12, weight: .regular, alpha: 0.67)
-        }
-    }
-    /// «Revisar logs» and « · borrada»; a notice without a title shows its text alone.
-    static func noticeParts(_ notice: ShellNotchUndoNotice) -> (String, String) {
-        notice.detail.isEmpty ? (notice.text, "") : (notice.detail, " · " + notice.text)
+        if let notice = undoNotice { NotchUndoToast.draw(notice, in: noticeRect, pillLeft: undoButton.frame.minX) }
     }
     /// The toast at the right of the footer, as wide as its text and «Deshacer» (at most the footer's width less «+ Nueva tarea»).
     var noticeRect: NSRect {
         guard let notice = undoNotice else { return .zero }
-        let (strong, rest) = Self.noticeParts(notice)
-        let text = ceil((strong as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width)
-            + ceil((rest as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)]).width) + 2
-        let width = min(bounds.width - (canCreate ? 150 : 0), 12 + text + 8 + undoButton.pillWidth + 2)
-        return NSRect(x: bounds.width - width, y: bounds.height - Self.fieldHeight, width: width, height: 28)
+        let width = min(bounds.width - (canCreate ? 150 : 0), NotchUndoToast.width(notice, pill: undoButton.pillWidth))
+        return NSRect(x: bounds.width - width, y: bounds.height - Self.fieldHeight, width: width, height: NotchUndoToast.height)
     }
     private func drawOverflow(_ count: Int, y: CGFloat) {
         NotchText.draw("+\(count) más en Deep Work", in: NSRect(x: bounds.width - 220, y: y + 5, width: 220, height: 16), size: 12, weight: .regular,
@@ -323,7 +311,13 @@ final class NotchCheck: NSButton {
     override var canBecomeKeyView: Bool { NotchKeyboard.accepts(self) }
     override var needsPanelToBecomeKey: Bool { false }
     override func keyDown(with event: NSEvent) { if !NotchKeyboard.activate(self, event) { super.keyDown(with: event) } }
-    override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage }
+    /// Tab into a row of Bloque's scrolled checklist brings it into view (a no-op outside a scroll view).
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { _ = scrollToVisible(bounds.insetBy(dx: 0, dy: -3)) }
+        return accepted
+    }
+    override init(frame: NSRect) { super.init(frame: frame); isBordered = false; title = ""; imagePosition = .noImage; setAccessibilityRole(.button) }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     override func draw(_ dirtyRect: NSRect) {
         let circle = NSRect(x: 2, y: 2, width: 18, height: 18)

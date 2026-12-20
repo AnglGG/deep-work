@@ -19,10 +19,12 @@ public struct ShellNotchTask: Equatable {
     }
 }
 
-/// «title · borrada» in Tareas' footer right after its bin, with «Deshacer» (`ShellNotchEvents.undoDelete`).
+/// «title · borrada» or «title · hecha» with «Deshacer» (`ShellNotchEvents.undo`), right after a change made from the
+/// notch: in Tareas' footer and, in a session, in Bloque in place of «Después».
 public struct ShellNotchUndoNotice: Equatable {
+    /// What happened: «borrada», «hecha».
     public var text: String
-    /// The deleted task's title, shown first and stronger than the text.
+    /// The task's title, shown first and stronger than the text.
     public var detail: String
     public init(text: String, detail: String = "") { self.text = text; self.detail = detail }
 }
@@ -35,9 +37,10 @@ public struct ShellNotchFeed: Equatable {
     public var canCreate = false
     /// Bloque: the task being worked on, when it is not already the session's title.
     public var blockTask: String?
-    /// Bloque: the checklist of the block in progress (its circle completes a task). Best passed whole: the view shows the
-    /// active task first, then the pending ones, then the done ones, at most `blockTaskLimit` rows, and «y N más» counts
-    /// the rest. `moreBlockTasks` counts tasks left out of `blockTasks` (added to that count).
+    /// Bloque: the checklist of the block in progress (its circle completes a task). Pass it whole: the view shows the
+    /// active task first, then the pending ones, then the done ones, at most `blockTaskLimit` rows, and «y N más» unfolds
+    /// the whole list in place (scrolling inside the panel). `moreBlockTasks` counts tasks left out of `blockTasks`: they
+    /// are only counted («+N más en Deep Work»), never reachable from the notch.
     public var blockTasks: [ShellNotchTask] = []
     public var moreBlockTasks = 0
     public static let blockTaskLimit = 4
@@ -46,8 +49,9 @@ public struct ShellNotchFeed: Equatable {
     /// Tareas: the id of the task being worked on; its row says «Ahora».
     public var activeTaskID: String?
     public var switchTitle: String?
-    /// Tareas: the last delete, still undoable; nil hides the notice.
-    public var tasksUndo: ShellNotchUndoNotice?
+    /// The last change made from the notch (a delete, a completion), still undoable: shown in Tareas' footer and in
+    /// Bloque in place of «Después»; nil hides it. Composition clears it after its time (8 s) or once `undo` runs.
+    public var undo: ShellNotchUndoNotice?
     public init() {}
 }
 
@@ -64,7 +68,7 @@ public struct ShellNotchEvents {
     /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
     public var switchTask: ((String) -> Void)?
     public var delete: ((String) -> Void)?
-    /// «Deshacer» of `ShellNotchFeed.tasksUndo`: brings the deleted task back.
-    public var undoDelete: () -> Void = {}
+    /// «Deshacer» of `ShellNotchFeed.undo` (either tab): reverts the change it names.
+    public var undo: () -> Void = {}
     public init() {}
 }

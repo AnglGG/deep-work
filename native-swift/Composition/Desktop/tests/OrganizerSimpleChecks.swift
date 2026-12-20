@@ -32,7 +32,7 @@ import TasksDomain
     let notch = OrganizerNotch(notch: surface, organizer: organizer, now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
     defer { notch.stop(); organizer.endWarning?.cancel(); organizer.stop() }
     setClock(fixture.at(14))
-    planner.onDropTask(practice, fixture.at(14, 15))
+    planner.onDropTask(practice, fixture.at(14))
     guard let block = organizer.runningBlock else { try check("Continuity: a block runs", false); return }
     planner.onDropTaskInBlock(call, block.eventID)
     organizer.render()
@@ -51,9 +51,10 @@ import TasksDomain
         spin { fixture.source.items["t3"]?.completed == true } && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == "complete")
     _ = spin { shell.view.undoButton.title == "Deshacer" && !shell.view.undoButton.isHidden }
     shell.undoNotice()
+    // Local state follows the origin: it goes back once the undo itself got there.
     try check("Continuity: «Deshacer» reopens it in its origin and the block no longer counts it done",
-        spin { fixture.source.items["t3"]?.completed == false } && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == nil
-            && organizer.state.tasksDone[call] == nil)
+        spin { fixture.source.items["t3"]?.completed == false && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == nil
+            && organizer.state.tasksDone[call] == nil })
 
     // 3. The block card's check: done, then pressed again, open.
     organizer.setOutcome(block: block.eventID, task: call, .complete)
@@ -77,6 +78,34 @@ import TasksDomain
     try check("Continuity: choosing it puts the task in that block and out of the bandeja",
         organizer.state.blockTasks[later]?.contains { $0.taskID == budget } == true && organizer.screen.column.context.planned.contains(budget)
             && !listed(organizer).contains(budget))
+
+    // 5. Deleting that block gives its task back at once; «Deshacer» puts it in the block again.
+    organizer.anchor = tomorrow(10); organizer.render()
+    organizer.deleteBlock(later)
+    organizer.anchor = fixture.at(14); organizer.render()
+    try check("Continuity: deleting a later block gives its tasks back to the bandeja at once",
+        organizer.state.blockTasks[later] == nil && !organizer.screen.column.context.planned.contains(budget) && listed(organizer).contains(budget))
+    // The toast leaves with the day change; ⌘Z keeps the same undo.
+    var undoError = ""
+    do { try shell.undoAction?() } catch { undoError = String(describing: error) }
+    organizer.anchor = tomorrow(10); organizer.render(); organizer.anchor = fixture.at(14); organizer.render()
+    let again = fixture.service.events.first { $0.title == "Revisión" }?.eventID ?? ""
+    try check("Continuity: «Deshacer» brings the block back with its task in it (out of the bandeja again) (\(undoError))",
+        organizer.state.blockTasks[again]?.contains { $0.taskID == budget } == true && organizer.screen.column.context.planned.contains(budget)
+            && !listed(organizer).contains(budget))
+
+    // 6. Reopening from the row's checkbox is the same operation: the block forgets it was done.
+    organizer.complete(call, inBlock: block.eventID)
+    _ = spin { fixture.source.items["t3"]?.completed == true }
+    organizer.edit(call, [.uncomplete])
+    try check("Continuity: reopening from the row clears the block's «hecha»",
+        spin { fixture.source.items["t3"]?.completed == false } && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == nil)
+
+    // 7. A drop keeps the hour chosen: at 14:02, 14:45 is a block at 14:45, not «ahora».
+    try fixture.runtime.commands.finish(); organizer.sessionChanged()
+    setClock(fixture.at(14, 2)); organizer.render()
+    try check("Continuity: only the quarter holding this minute counts as «ahora»",
+        organizer.currentSlot(fixture.at(14)) && !organizer.currentSlot(fixture.at(14, 45)) && !organizer.currentSlot(fixture.at(14, 15)))
 }
 
 @MainActor private func listed(_ organizer: DesktopOrganizer) -> [String] {
@@ -123,7 +152,7 @@ import TasksDomain
 
     // Dropped on the hour now: a one-hour block from this minute, started at once; a second task joins it.
     setClock(fixture.at(14))
-    planner.onDropTask(practice, fixture.at(14, 15))
+    planner.onDropTask(practice, fixture.at(14))
     guard let block = organizer.runningBlock, organizer.openSession != nil else { try check("Simple: a block runs", false); return }
     try check("Simple: dropping on the hour now starts a one-hour block at once",
         CalendarDates.parse(block.start) == fixture.at(14) && CalendarDates.parse(block.end) == fixture.at(15) && organizer.activeTask == practice)

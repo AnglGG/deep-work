@@ -124,8 +124,9 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
         organizer.gestorToday?.day == day && column.context.today?.order == [t3, t5, t1, missing, t2]
             && column.context.today?.missing.map(\.id) == [missing])
     let all = bandeja()
-    try check("The bandeja keeps its priority order with the list (no «Hoy» section) and lists each task once (\(titles()))",
-        all == before && all.count == Set(all).count && !column.listing.sections.contains { TaskListing.isToday($0) })
+    try check("The bandeja keeps its priority order with the list (no «Hoy» section), adds the list's task not loaded yet (dimmed) and lists each task once (\(titles()))",
+        all.filter { $0 != missing } == before && all.contains(missing) && all.count == Set(all).count
+            && !column.listing.sections.contains { TaskListing.isToday($0) })
 
     organizer.complete(t1)
     spin { fixture.source.items["t1"]?.completed == true }

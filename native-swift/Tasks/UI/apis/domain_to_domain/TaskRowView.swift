@@ -275,8 +275,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             if !compact { style.card.withAlphaComponent(0.65).setFill(); shape.fill() }
             if editor != nil { style.soft.setFill(); shape.fill() } else { feedback.fill(shape) }
         }
-        // Apple-style outline: 1 px in a deeper shade of the card's own fill.
-        if !compact || active {
+        // Apple-style outline, only where it says something: the task in progress, the row under the pointer, and every
+        // row with «Aumentar contraste» (the fill alone carries the card otherwise: fewer lines on screen).
+        if active || (!compact && (showsHover || Theme.systemIncreasesContrast)) {
             let line = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Self.radius - 0.5); line.lineWidth = 1
             let strong = Theme.systemIncreasesContrast
             let ink = active ? style.active : Theme.cardBorder(style.card)
@@ -408,6 +409,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
     public override func becomeFirstResponder() -> Bool { onFocus(); needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
     public override func resignFirstResponder() -> Bool { needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
+
+    /// Rebuilds VoiceOver's actions (the blocks offered changed).
+    func refreshActions() { setAccessibilityCustomActions(customActions()) }
 
     private func customActions() -> [NSAccessibilityCustomAction] {
         var actions: [NSAccessibilityCustomAction] = []

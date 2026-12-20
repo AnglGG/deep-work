@@ -210,7 +210,8 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         try snapshot(view,root.appendingPathComponent("\(theme)-block-popover.png"))
         let card=view.card!
         try checks.check("\(theme) popover sits beside the block, inside the calendar",card.frame.maxX<=view.grid.itemViews["cutmax"]!.frame.minX && card.frame.minY>=view.scroll.frame.minY && card.frame.maxY<=view.bounds.height)
-        try checks.check("\(theme) popover rows fit the card",card.rows().last.map{$0.y+$0.height<=card.frame.height} ?? false)
+        try checks.check("\(theme) popover rows fit the card, which needs no scroll",card.rows().last.map{$0.y+$0.height<=card.body.frame.height} ?? false
+            && !card.scrolls && card.frame.height==card.naturalHeight)
 
         // A block in progress with several tasks: the one Ángel is on marked «ahora».
         let ia=PlannerItem(id:"ia",kind:.block,title:"Trabajo con IA",start:at(13),end:at(15),depth:.deep,editable:true,subtitle:"3 tareas")
@@ -228,7 +229,8 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         try snapshot(progressView,root.appendingPathComponent("\(theme)-block-active-task.png"))
         try checks.check("\(theme) the active task of a block reads «ahora»; the others nothing at their right",
             progressView.card?.detail.blockTasks.map(\.trailing)==["","ahora",""]
-                && progressView.card.map{card in card.rows().last.map{r in r.y+r.height<=card.frame.height} ?? false} == true)
+                && progressView.card.map{card in card.rows().last.map{r in r.y+r.height<=card.body.frame.height} ?? false} == true
+                && progressView.card?.listTasks.map(\.active)==[false,true,false])
         progressWindow.close()
 
         // BloqueEditor with the repeat menu and «Repetición personalizada».

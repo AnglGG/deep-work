@@ -31,6 +31,12 @@ final class BlockButton: NSButton {
     required init?(coder: NSCoder) { fatalError() }
     @objc func invoke() { handler() }
     override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
+    /// Reached with the keyboard (⇥) inside a scrolled list (the block card's rows): scrolled into view with a little room.
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became, enclosingScrollView != nil { scrollToVisible(bounds.insetBy(dx: 0, dy: -8)) }
+        return became
+    }
 
     var textFont: NSFont {
         switch style { case .primary: NSFont.systemFont(ofSize: 13, weight: .semibold); case .link: NSFont.systemFont(ofSize: 12); default: font13 }

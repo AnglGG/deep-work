@@ -67,8 +67,11 @@ extension DesktopOrganizer {
     }
 
     /// A slot of the hour now (or the quarter about to begin, where the grid snaps a late drop).
+    /// Only the grid's quarter that holds this minute (where a drop lands «ahora»): any other hour chosen is kept, even
+    /// one a few minutes ahead.
     func currentSlot(_ start: Date) -> Bool {
-        calendar.isDate(start, equalTo: now(), toGranularity: .hour) || (start > now() && start.timeIntervalSince(now()) <= 15 * 60)
+        let now = now()
+        return start <= now && now < start.addingTimeInterval(15 * 60)
     }
 
     /// A task dropped on the own block in progress: it joins the block without asking and becomes the active task;

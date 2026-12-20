@@ -128,7 +128,10 @@ public final class TaskColumnView: NSView {
         // so the list keeps its frames (and its scroll) and nothing is laid out or drawn again.
         let sameDay = calendar.isDate(today, inSameDayAs: self.today)
         guard items != self.items || states != self.states || context != self.context || !sameDay else { return }
+        let blocksChanged = context.blocks != self.context.blocks
         self.items = items; self.today = today; self.states = states; self.context = context
+        // A row's «Añadir al bloque …» actions follow the blocks offered, even when the task itself did not change.
+        if blocksChanged { rows.values.forEach { $0.refreshActions() } }
         render()
     }
 

@@ -23,7 +23,7 @@ import TasksDomain
         && column.rows[call].map { if case .play = $0.playButton.kind { $0.playButton.toolTip?.hasPrefix("Hacer ahora") == true } else { false } } == true)
 
     // A block of a task, started by dropping it on the hour: its session runs with that task active.
-    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14, 15))
+    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14))
     setClock(fixture.at(14, 10)); organizer.render()
     guard let session = organizer.openSession, let block = organizer.runningBlock else { try check("A block session runs", false); return }
     let records = fixture.runtime.sessions.records().count

@@ -25,7 +25,7 @@ final class NotchButton: NSButton {
     static func undo(label: String, tip: String) -> NotchButton {
         let button = NotchButton(image: NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Deshacer")!, target: nil, action: nil)
         button.caption = "Deshacer"; button.pill = true; button.prominent = true; button.isBordered = false
-        button.setAccessibilityLabel(label); button.toolTip = tip
+        button.setAccessibilityLabel(label); button.setAccessibilityRole(.button); button.toolTip = tip
         return button
     }
     static let pillFont = NSFont.systemFont(ofSize: 12, weight: .semibold)

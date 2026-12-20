@@ -1,8 +1,9 @@
 import AppKit
 
-/// Ajustes › General: the connections (Todoist and Notion tokens). Calendars have their own tab. Tokens are written only when Ángel presses «Guardar»
-/// next to the field he typed in.
-final class OrganizerSettingsView: NSView {
+/// Ajustes › General: the connections (Todoist and Notion tokens, and «Conectar Notion» for a new database). Calendars
+/// have their own tab. Tokens are written only when Ángel presses «Guardar» next to the field he typed in; Notion is
+/// read only on «Comprobar» and changed only on «Crear la propiedad «Deep Work id»».
+final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
     struct Values {
         var notionWorkspaces: [String]
     }
@@ -13,6 +14,16 @@ final class OrganizerSettingsView: NSView {
     let todoistSave = NSButton(title: "Guardar", target: nil, action: nil)
     var notion: [(workspace: String, field: NSSecureTextField, save: NSButton)] = []
     let status = NSTextField(wrappingLabelWithString: "")
+    /// «Conectar Notion»: workspace name, integration token and the database link or id.
+    let notionName = NSTextField(), notionToken = NSSecureTextField(), notionLink = NSTextField()
+    let notionCheck = NSButton(title: "Comprobar", target: nil, action: nil)
+    let notionResult = NSTextField(wrappingLabelWithString: OrganizerNotionSetup.hint)
+    let notionCreate = NSButton(title: "Crear la propiedad «Deep Work id»", target: nil, action: nil)
+    let notionSave = NSButton(title: "Guardar", target: nil, action: nil)
+    /// The step in flight («Comprobar», «Crear…», «Guardar»); nil when idle.
+    private(set) var working: Task<Void, Never>?
+    var setup: OrganizerNotionSetup?
+    private let notionActions = SettingsActions()
     private var labels: [NSTextField] = []
     private var handlers: [SettingsHandler] = []
     /// The rows, top-down, of the one column («Conexiones»).
@@ -33,7 +44,7 @@ final class OrganizerSettingsView: NSView {
         }
         heading("Notion")
         if values.notionWorkspaces.isEmpty {
-            note("Notion: sin configurar. Falta ~/.config/deep-work/organizer.json con sus bases de datos.")
+            note("Notion: sin configurar. Conecta abajo una base de datos con una integración interna de Notion.")
         }
         for workspace in values.notionWorkspaces {
             let input = NSSecureTextField(), save = NSButton(title: "Guardar", target: nil, action: nil)
@@ -44,14 +55,79 @@ final class OrganizerSettingsView: NSView {
             }
             notion.append((workspace, input, save))
         }
+        if !values.notionWorkspaces.isEmpty { heading("Conectar otra base de Notion") }
+        field(notionName, placeholder: "Nombre corto del espacio, p. ej. Personal", label: "Nombre del espacio de Notion")
+        field(notionToken, placeholder: "Token de la integración (ntn_…)", label: "Token de la integración de Notion")
+        field(notionLink, placeholder: "Enlace de la base de datos o su id", label: "Enlace o id de la base de Notion")
+        button(notionCheck, label: "Comprobar la base de Notion") { [weak self] in
+            guard let self else { return }
+            let (name, token, link) = (notionName.stringValue, notionToken.stringValue, notionLink.stringValue)
+            run("Leyendo la base en Notion…") { await $0.check(workspace: name, token: token, link: link) }
+        }
+        // Return in the link field is «Comprobar»; leaving the field sends nothing.
+        notionLink.target = notionCheck.target; notionLink.action = notionCheck.action
+        (notionLink.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
+        for input in [notionName, notionToken, notionLink] { input.delegate = self }
+        notionResult.font = .systemFont(ofSize: 11); notionResult.textColor = .secondaryLabelColor
+        notionResult.maximumNumberOfLines = 5; notionResult.cell?.truncatesLastVisibleLine = true
+        notionResult.setAccessibilityLabel(OrganizerNotionSetup.hint)
+        labels.append(notionResult); add(notionResult, height: 70)
+        for (control, label) in [(notionCreate, "Crear la propiedad «Deep Work id» en la base de Notion"), (notionSave, "Guardar la conexión con Notion")] {
+            control.bezelStyle = .rounded; control.controlSize = .small; control.setAccessibilityLabel(label)
+            notionActions.addSubview(control)
+        }
+        connect(notionCreate) { [weak self] in self?.run("Creando «Deep Work id» en Notion…") { await $0.createDeepWorkID() } }
+        connect(notionSave) { [weak self] in
+            guard let self else { return }
+            let (name, token, link) = (notionName.stringValue, notionToken.stringValue, notionLink.stringValue)
+            run("Guardando…") { await $0.save(workspace: name, token: token, link: link) }
+        }
+        notionCreate.isHidden = true; notionSave.isEnabled = false
+        add(notionActions, height: 22)
         status.font = .systemFont(ofSize: 11); status.textColor = .secondaryLabelColor
         addSubview(status)
         frame.size = NSSize(width: Self.columnWidth, height: contentHeight + 44)
+        // Tab goes down the column as it reads; hidden or disabled controls are skipped by AppKit.
+        let order: [NSView] = [todoist, todoistSave] + notion.flatMap { [$0.field, $0.save] as [NSView] }
+            + [notionName, notionToken, notionLink, notionCheck, notionCreate, notionSave]
+        for (index, view) in order.enumerated() { view.nextKeyView = order[(index + 1) % order.count] }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
 
     func show(_ message: String) { status.stringValue = message; status.setAccessibilityLabel(message) }
+
+    /// Shows what a «Conectar Notion» step found and which buttons it leaves usable.
+    func show(_ report: OrganizerNotionSetup.Report) {
+        notionResult.stringValue = report.text; notionResult.setAccessibilityLabel(report.text)
+        notionSave.isEnabled = report.canSave
+        notionCreate.isHidden = !report.canCreate
+        if report.saved { notionToken.stringValue = ""; notionLink.stringValue = "" }
+        notionActions.needsLayout = true
+        NSAccessibility.post(element: notionResult, notification: .announcementRequested,
+                             userInfo: [.announcement: report.text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    /// One step at a time; the buttons wait while Notion answers.
+    private func run(_ progress: String, _ step: @escaping @MainActor (OrganizerNotionSetup) async -> OrganizerNotionSetup.Report) {
+        guard working == nil, let setup else { return }
+        notionResult.stringValue = progress
+        for control in [notionCheck, notionCreate, notionSave] { control.isEnabled = false }
+        working = Task { @MainActor [weak self] in
+            let report = await step(setup)
+            guard let self else { return }
+            notionCheck.isEnabled = true; notionCreate.isEnabled = true
+            show(report)
+            working = nil
+        }
+    }
+
+    /// Editing a field after «Comprobar» means the result no longer applies: «Guardar» waits for a new check.
+    func controlTextDidChange(_ notification: Notification) {
+        guard let setup, setup.checked != nil, working == nil else { return }
+        setup.invalidate()
+        show(OrganizerNotionSetup.Report(text: "Cambiaste los datos: vuelve a pulsar «Comprobar»."))
+    }
 
     static let gutter: CGFloat = 1
     private var contentHeight: CGFloat { place(apply: false) }
@@ -74,10 +150,13 @@ final class OrganizerSettingsView: NSView {
         add(input, height: height)
     }
     private func button(_ button: NSButton, label: String, action: @escaping () -> Void) {
-        let handler = SettingsHandler(action); handlers.append(handler)
-        button.target = handler; button.action = #selector(SettingsHandler.clicked)
+        connect(button, action)
         button.bezelStyle = .rounded; button.controlSize = .small; button.setAccessibilityLabel(label)
         add(button, height: 22)
+    }
+    private func connect(_ button: NSButton, _ action: @escaping () -> Void) {
+        let handler = SettingsHandler(action); handlers.append(handler)
+        button.target = handler; button.action = #selector(SettingsHandler.clicked)
     }
 
     override func layout() {
@@ -115,6 +194,21 @@ final class OrganizerSettingsView: NSView {
 
 }
 
+/// A row of buttons at the right end of the column («Crear la propiedad…», «Guardar»); hidden ones take no room.
+final class SettingsActions: NSView {
+    override var isFlipped: Bool { true }
+    override func layout() {
+        super.layout()
+        var x = bounds.width
+        for button in subviews.compactMap({ $0 as? NSButton }).reversed() where !button.isHidden {
+            button.sizeToFit()
+            x -= button.frame.width
+            button.frame = NSRect(x: x, y: 0, width: button.frame.width, height: button.frame.height)
+            x -= 8
+        }
+    }
+}
+
 final class SettingsHandler: NSObject {
     let action: () -> Void
     init(_ action: @escaping () -> Void) { self.action = action }
@@ -129,6 +223,7 @@ extension DesktopOrganizer {
     /// Ajustes › General: connections.
     func settingsView() -> OrganizerSettingsView {
         let view = OrganizerSettingsView(values: .init(notionWorkspaces: services.notionWorkspaces))
+        view.setup = notionSetup()
         let save = services.saveToken
         view.onSaveTodoist = { token in
             do { try save(.todoist, token); return "Token de Todoist guardado en el llavero. Se conecta al volver a abrir Deep Work." }

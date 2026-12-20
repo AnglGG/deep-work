@@ -53,6 +53,9 @@ struct PlannerPalette {
     var distractionMark: NSColor { Theme.color(0xE5484D, 0xFF6369, alpha: 0.45, darkAlpha: 0.55) }
     var distractionGround: NSColor { Theme.color(0xE5484D, 0xFF6369, alpha: 0.12, darkAlpha: 0.14) }
     var now: NSColor { Theme.now }
+    /// The time beside the now line («14:23»): the now red, darkened in light (and both «Aumentar contraste» variants)
+    /// so the small label keeps 4.5:1 on the surface; the line itself stays `now` (3:1 for a graphic).
+    var nowText: NSColor { Theme.color(0xCC2F35, 0xFF6369, high: 0xB0202A, highDark: 0xFF8A8E) }
     /// The block's start control: a quiet accent disc (glyph ≥ 4.5:1 on its fill in both themes), never a white pill.
     var startFill: NSColor { Theme.activeBackground }
     var startGlyph: NSColor { Theme.accent }

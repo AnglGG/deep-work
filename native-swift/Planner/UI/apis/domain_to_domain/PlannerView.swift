@@ -397,21 +397,28 @@ public final class PlannerView: NSView {
         place(card, beside: anchorRect)
     }
     /// Beside the block, on the side with room (right first), kept inside the calendar; the arrow points at the block.
+    /// Never taller than the calendar's visible height less 6 pt above and below: a longer card scrolls its rows.
     func place(_ card: PlannerBlockCard, beside item: NSView) {
         place(card, beside: convert(item.frame, from: grid))
     }
     func place(_ card: PlannerBlockCard, beside frame: NSRect) {
+        card.maxHeight = cardRoom.height
         let width = PlannerBlockCard.width, height = card.frame.height
         let calendarWidth = scroll.frame.width
         let right = frame.maxX + 10 + width <= calendarWidth
         let x = right ? frame.maxX + 10 : max(8, frame.minX - 10 - width)
         let anchor = max(frame.minY, min(frame.maxY, frame.minY + 22))
-        let y = max(header.frame.maxY + 6, min(anchor - 40, scroll.frame.maxY - height - 6))
+        let y = max(cardRoom.minY, min(anchor - 40, cardRoom.maxY - height))
         card.frame = NSRect(x: x, y: y, width: width, height: height)
         // The arrow sits on the side facing the block.
         card.arrowRight = !right; card.arrowY = anchor - y
     }
     public func closeDetail() { card?.removeFromSuperview(); card = nil; closeTaskPicker(); closeUsage() }
+    /// Where the card may sit: from 6 pt under the day titles to 6 pt above the calendar's bottom edge.
+    var cardRoom: NSRect {
+        let top = header.frame.maxY + 6
+        return NSRect(x: 0, y: top, width: scroll.frame.width, height: max(0, scroll.frame.maxY - 6 - top))
+    }
 
     /// The day's use under its «iPhone · total ▾»; pressing the same button again closes it.
     private(set) var usageCard: PlannerUsageCard?

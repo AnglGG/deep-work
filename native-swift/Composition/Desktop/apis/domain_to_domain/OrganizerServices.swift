@@ -1,5 +1,6 @@
 import Foundation
 import TasksDomain
+import TasksAdapter
 
 /// One origin line of the «Al día» detail («Todoist: conectado», «Notion: sin configurar»).
 public struct OrganizerOrigin: Equatable {
@@ -33,6 +34,8 @@ public struct OrganizerServices {
     public var planFolder: URL?
     /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
+    /// HTTP for Ajustes › «Conectar Notion» (real in production). nil in fixtures: «Comprobar» then answers as offline.
+    public var notionTransport: TaskTransport?
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
                 calendar: Calendar = .current, refreshInterval: TimeInterval = 60) {
         self.directory = directory; self.sources = sources; self.origins = origins

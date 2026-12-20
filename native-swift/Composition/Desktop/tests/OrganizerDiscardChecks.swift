@@ -26,7 +26,7 @@ import TasksDomain
 
     // A block of a task started by dropping it on the hour (the session runs with the task active), worked 20 min.
     let practice = fixture.taskID("t1")
-    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14, 15))
+    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14))
     setClock(fixture.at(14, 20)); organizer.render(); shell.refresh()
     guard let running = fixture.runtime.sessions.snapshot().active else { try check("A task block session runs", false); return }
     try check("While it runs the task's time and the focus count it",
@@ -132,18 +132,18 @@ import TasksDomain
     // The click itself goes through the button's own action path (a synthetic down/up pair no longer runs NSButton's
     // tracking loop since the macOS 27 SDK; see clickLocally).
     clickLocally(list.trash)
-    spin { view.feed.tasksUndo != nil }
+    spin { view.feed.undo != nil }
     fit()
     try shoot("deleted-undo")
     try check("Right after the bin the notch says «Revisar presupuesto · borrada» with «Deshacer», the row gone",
-        view.feed.tasksUndo == ShellNotchUndoNotice(text: "borrada", detail: "Revisar presupuesto") && !list.undoButton.isHidden
+        view.feed.undo == ShellNotchUndoNotice(text: "borrada", detail: "Revisar presupuesto") && !list.undoButton.isHidden
             && list.undoButton.frame.minY >= list.bounds.height - NotchTasksView.fieldHeight && row(gone) == nil && organizer.tasks.item(id: gone) == nil
             && abs(view.state.height - tall - Double((view.feed.canCreate ? 0 : NotchTasksView.footerHeight) - NotchTasksView.rowHeight)) < 0.5)
     try check("…and the panel stays open on Tareas while it does", view.state.isOpen && view.state.shownTab == .tasks && !view.state.nudging)
     try check("…its «Deshacer» is the notch's undo pill and a click at it hits it",
         list.undoButton.pill && list.undoButton.prominent && list.undoButton.caption == "Deshacer" && hits(list.undoButton))
     clickLocally(list.undoButton)
-    try check("«Deshacer» in the notch hides the notice at once", view.feed.tasksUndo == nil && list.undoButton.isHidden)
+    try check("«Deshacer» in the notch hides the notice at once", view.feed.undo == nil && list.undoButton.isHidden)
     spin { organizer.tasks.item(id: gone) != nil && view.feed.tasks.contains { $0.id == gone } }
     fit()
     move(to: NSPoint(x: 120, y: -40))
@@ -164,14 +164,14 @@ import TasksDomain
     spin { view.feed.tasks.contains { $0.id == kept && $0.error != nil } }
     fit()
     try check("A refusal keeps the task and says why, without a modal or an undo notice",
-        organizer.tasks.item(id: kept) != nil && view.feed.tasksUndo == nil && fixture.window.window.attachedSheet == nil && NSApp.modalWindow == nil)
+        organizer.tasks.item(id: kept) != nil && view.feed.undo == nil && fixture.window.window.attachedSheet == nil && NSApp.modalWindow == nil)
     notchTabs.undoVisible = 0.2
     let last = fixture.taskID("t1")
     surface.events.delete?(last)
-    spin { view.feed.tasksUndo != nil }
-    let offered = view.feed.tasksUndo != nil
-    spin(timeout: 1) { view.feed.tasksUndo == nil }
-    try check("The notice leaves on its own after its time", offered && view.feed.tasksUndo == nil)
+    spin { view.feed.undo != nil }
+    let offered = view.feed.undo != nil
+    spin(timeout: 1) { view.feed.undo == nil }
+    try check("The notice leaves on its own after its time", offered && view.feed.undo == nil)
     notchTabs.stop()
     try check("Discard fixture stays hidden", !fixture.window.window.isVisible && !notchWindow.isVisible)
 }

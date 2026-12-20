@@ -17,7 +17,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     state.tabsEnabled = true; state.tab = .block; state.hover(true)
     var discarded = 0, deleted: [String] = [], actions: [ShellAction] = [], undos = 0, extended = 0, completed: [String] = []
     var events = ShellNotchEvents()
-    events.discard = { discarded += 1 }; events.delete = { deleted.append($0) }; events.undoDelete = { undos += 1 }
+    events.discard = { discarded += 1 }; events.delete = { deleted.append($0) }; events.undo = { undos += 1 }
     events.extend = { extended += 1 }; events.complete = { completed.append($0) }
     let view = ShellNotchView(state: state) { actions.append($0) }
     view.events = events
@@ -140,12 +140,14 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         ShellNotchTask(id: "c", title: "Carrusel de lanzamiento", detail: "", done: true, tint: green)]
     listed.nextBlock = "16:00 · Escribir memoria"
     view.feed = listed; resize()
+    /// A circle's frame in the notch (they live in the checklist's scroll view).
+    func inNotch(_ check: NSView) -> NSRect { view.convert(check.frame, from: check.superview) }
     var circles = view.blockChecks.filter { !$0.isHidden }
     bands = try emptyBands()
     try checks.expect("Bloque with 3 tasks: a circle per row, 26 pt apart, under the buttons; «Después · 16:00 · Escribir memoria» under them (\(bands))",
-        circles.map(\.taskID) == ["a", "b", "c"] && circles.map(\.done) == [false, false, true] && circles[0].frame.minY >= pause.frame.maxY + 8
-            && zip(circles, circles.dropFirst()).allSatisfy { $1.frame.minY - $0.frame.minY == 26 } && circles.allSatisfy { $0.frame.minX == view.contentLeft - 2 }
-            && circles.last!.frame.maxY <= view.contentTop + view.blockNextTop && occurrences("Tests del webhook", in: view) == 1
+        circles.map(\.taskID) == ["a", "b", "c"] && circles.map(\.done) == [false, false, true] && inNotch(circles[0]).minY >= pause.frame.maxY + 8
+            && zip(circles, circles.dropFirst()).allSatisfy { $1.frame.minY - $0.frame.minY == 26 } && circles.allSatisfy { inNotch($0).minX == view.contentLeft - 2 }
+            && inNotch(circles.last!).maxY <= view.contentTop + view.blockNextTop && occurrences("Tests del webhook", in: view) == 1
             && occurrences("Después · 16:00 · Escribir memoria", in: view) == 1 && occurrences("más", in: view) == 0
             && bands.inner <= 24 && bands.bottom <= 18)
     try checks.expect("…and the panel ends 16 pt under «Después» (\(view.state.height) = \(view.contentTop) + \(view.blockHeight) + 16)",
@@ -163,7 +165,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     bands = try emptyBands()
     try checks.expect("Bloque with five tasks: four circles, «y 1 más» under them and «Después», nothing clipped (\(view.blockHeight) ≤ \(ShellNotchState.maxContentHeight), \(bands))",
         ShellNotchFeed.blockTaskLimit == 4 && circles.map(\.taskID) == ["t1", "t2", "t3", "t4"] && occurrences("y 1 más", in: view) == 1
-            && occurrences("Después · ", in: view) == 1 && circles.last!.frame.maxY <= view.contentTop + view.blockTasksTop + 4 * 26
+            && occurrences("Después · ", in: view) == 1 && inNotch(circles.last!).maxY <= view.contentTop + view.blockTasksTop + 4 * 26
             && view.blockHeight == view.blockTasksTop + 5 * 26 + 6 + 16 && view.blockHeight <= CGFloat(ShellNotchState.maxContentHeight)
             && ShellNotchState.maxContentHeight == 340 && CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && bands.bottom <= 18)
     try snapshot(view, root.appendingPathComponent("notch-fit-block-tasks-more.png"))
@@ -199,7 +201,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         return color.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
     }
     let tasksHost = ShellNotchView(state: view.state) { _ in }
-    tasksHost.state.tab = .tasks; tasksHost.feed = { var f = feed; f.tasksUndo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook"); return f }()
+    tasksHost.state.tab = .tasks; tasksHost.feed = { var f = feed; f.undo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook"); return f }()
     tasksHost.frame.size = NSSize(width: tasksHost.state.width, height: tasksHost.state.height); tasksHost.layoutSubtreeIfNeeded(); tasksHost.layout()
     let tasksPill = tasksHost.tasksView!.undoButton
     let (wingFill, tasksFill) = (pillFill(wingUndo), pillFill(tasksPill))
@@ -251,7 +253,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Once the origin confirms, the row is gone", !tasks.tasks.contains { $0.id == "b" })
     // Right after a delete the footer carries «title · borrada» with «Deshacer», right of «+ Nueva tarea».
     let withoutNotice = view.state.height
-    var undoable = gone; undoable.tasksUndo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook")
+    var undoable = gone; undoable.undo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook")
     view.feed = undoable; resize()
     bands = try emptyBands()
     try checks.expect("The undo notice sits in the footer, its «Deshacer» on the right, the panel keeps its height (\(bands))",

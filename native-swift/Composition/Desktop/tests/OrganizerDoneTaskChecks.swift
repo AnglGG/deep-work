@@ -5,7 +5,9 @@ import TasksDomain
 @testable import PlannerUI
 @testable import AppShell
 
-/// «Tareas hechas» of a block: kept in the Google description, optionally completed in their origin, one «Deshacer».
+/// The block card's «+ Añadir tarea»: the tasks picked join the block's checklist (local, nothing written to Google),
+/// those marked «Hecha» are completed in their origin, one «Deshacer». An older «Tareas hechas» line in the event's
+/// description shows as a done row; unchecking it reopens the task and takes the line out.
 @MainActor func organizerDoneTaskChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let fixture = try OrganizerFixture(root)
     try check("Done-tasks fixture starts", try fixture.start())
@@ -21,15 +23,16 @@ import TasksDomain
     try check("«+ Añadir» lists the open tasks by day, overdue first, undated last",
         picker.map { $0.choices.map(\.id).prefix(2) == [t2, t3] && $0.choices.last?.id == fixture.taskID("t5") && $0.choices.count == 5 } ?? false)
     picker?.onAdd([PlannerTaskPick(id: t1, complete: true), PlannerTaskPick(id: t2, complete: false)])
-    try check("The tasks go under «Tareas hechas:» in the Google description, after what was there",
-        notes() == "Capítulo 3\n\nTareas hechas:\n• Práctica 4 de Redes — deepwork-task:\(t1)\n• Revisar presupuesto — deepwork-task:\(t2)")
-    try check("Only the tasks marked «Hecha» are completed in their origin", spin { completed("t1") } && !completed("t2"))
+    try check("The tasks join the block's checklist and nothing is written into the Google description",
+        organizer.state.blockTasks[block.eventID]?.map(\.taskID) == [t1, t2] && notes() == "Capítulo 3")
+    try check("Only the tasks marked «Hecha» are completed in their origin (and done in the block)", spin { completed("t1") } && !completed("t2")
+        && organizer.state.blockTasks[block.eventID]?.map(\.outcome) == ["complete", nil])
     let detail = organizer.blockDetail(block.eventID)
-    try check("The card lists them and keeps the description clean", detail.map {
-        $0.doneTasks.map(\.id) == [t1, t2] && $0.doneTasks[0].subtitle.contains("Todoist") && $0.notes == "Capítulo 3"
+    try check("The card lists them in its one list and keeps the description clean", detail.map {
+        $0.blockTasks.map(\.id) == [t1, t2] && $0.notes == "Capítulo 3"
     } ?? false)
     shell.undoNotice()
-    try check("«Deshacer» restores the description and reopens the task", notes() == "Capítulo 3"
+    try check("«Deshacer» takes them out of the block and reopens the task", organizer.state.blockTasks[block.eventID] == nil
         && spin { !completed("t1") && organizer.tasks.item(id: t1)?.completed == false })
 
     // «Deshacer» before the origin answers: the description goes back at once and the completion is reverted when it lands.
@@ -43,7 +46,7 @@ import TasksDomain
     planner.taskPicker?.onAdd([PlannerTaskPick(id: t1, complete: true)])
     shell.undoNotice()
     try check("«Deshacer» before the origin answers still leaves the task open once the origin answers",
-        notes() == "Capítulo 3" && spin { settled() } && !completed("t1"))
+        organizer.state.blockTasks[block.eventID] == nil && spin { settled() } && !completed("t1"))
 
     planner.onAddTasks(block.eventID)
     planner.taskPicker?.onAdd([PlannerTaskPick(id: t3, complete: false)])
@@ -52,6 +55,15 @@ import TasksDomain
     planner.closeTaskPicker()
     try check("The heading is written once", DesktopOrganizer.notes(notes(), adding: [.init(id: "x", title: "Otra")])
         .components(separatedBy: "Tareas hechas:").count == 2)
+    // An older block with a «Tareas hechas» line: unchecking it reopens the task and the line leaves the description.
+    var old = fixture.event("Antiguo", fixture.at(15), fixture.at(16))
+    old.notes = DesktopOrganizer.notes("Notas", adding: [.init(id: t2, title: "Revisar presupuesto")])
+    service.events.append(old); organizer.render()
+    organizer.complete(t2); _ = spin { completed("t2") }
+    organizer.setOutcome(block: old.eventID, task: t2, .missed)
+    let reopened = spin { !completed("t2") }, left = service.events.first { $0.eventID == old.eventID }?.notes ?? "nil"
+    try check("Unchecking an old «Tareas hechas» row reopens the task and takes its line out (reopened \(reopened), notes \(left.debugDescription), shell \(shell.view.notice.stringValue))",
+        reopened && left == "Notas")
     let foreign = fixture.event("Comité", fixture.at(12), fixture.at(13), foreign: true)
     service.events.append(foreign); organizer.render()
     planner.onAddTasks(foreign.eventID)

@@ -230,67 +230,100 @@ func rowRing(_ view:PlannerView,_ item:PlannerItemView,row:Int,dark:Bool,_ bitma
         same(pixel(bitmap,item.convert($0,to:view)),accent,0.15)}
 }
 
-/// The now line never runs through a block: it stops at each box's edges (the gutter dot and the stretches between
-/// boxes stay), checked on its segments and on the pixels where it would cross the block's text.
+/// The now line runs across a block too and breaks only around its text and controls (title, summary, rows' text,
+/// ■), never across the whole box; «15:20» sits in the hour gutter level with it, in the now red at 4.5:1, and the
+/// hour label it would touch gives way. Checked on the segments and on the pixels, light, dark and «Aumentar contraste».
 func nowLineChecks(_ root:URL,_ checks:Checks,items:[PlannerItem])throws{
-    for dark in [false,true]{
+    for (name,appearance) in [("light",NSAppearance.Name.aqua),("dark",.darkAqua),("light-hc",.accessibilityHighContrastAqua),("dark-hc",.accessibilityHighContrastDarkAqua)]{
+        let dark=name.hasPrefix("dark"),high=name.hasSuffix("hc")
+        Theme.systemIncreasesContrast=high
+        defer{Theme.systemIncreasesContrast=false}
         var running=state(.day,items:items);running.now=at(15+20/60.0)
         running.items[0].active=true;running.items[0].session=span(15,15+20/60.0)
         let view=PlannerView(state:running);view.frame=NSRect(x:0,y:0,width:1440,height:900)
-        let window=host(view,dark:dark);view.scroll(toHour:14)
-        let grid=view.grid,line=grid.nowLine!,block=grid.itemViews["focus"]!.frame
-        let name=dark ? "dark":"light"
-        try checks.check(name+" a running 2 h block with three rows keeps its summary line",grid.itemViews["focus"]!.bandLayout?.subTop != nil
-            && grid.itemViews["focus"]!.bandLayout?.bands.bands.count==3)
-        let inset=PlannerGrid.nowInset
-        try checks.check(name+" the now line is interrupted at the block (it stops 4 px into its edge, short of its rows and text), dot kept",
-            !line.segments.isEmpty && line.segments.allSatisfy{seg in grid.placements.filter{$0.day==0}.allSatisfy{!$0.frame.insetBy(dx:inset,dy:0).intersects(seg)}}
-            && line.segments.first!.minX<=grid.geometry.columnX(0)+1.5 && line.segments.contains{$0.maxX<=block.minX+inset+0.01}
-            && inset<PlannerItemView.rowInset)
-        var nowColour=NSColor.black,ground=NSColor.black
-        (dark ? NSAppearance(named:.darkAqua)!:NSAppearance(named:.aqua)!).performAsCurrentDrawingAppearance{
-            nowColour=PlannerPalette().now.usingColorSpace(.sRGB)!;ground=PlannerPalette().background.usingColorSpace(.sRGB)!}
-        let y=line.dot.y+0.75
-        // Across the block's inside, at the line's height: no pixel in the now colour; at its edge the line still shows.
+        let window=host(view,dark:dark);window.appearance=NSAppearance(named:appearance);view.scroll(toHour:14)
+        let grid=view.grid
         let bitmap=render(view)
-        let crossing=stride(from:block.minX+inset+1,to:block.maxX-inset-1,by:2).map{pixel(bitmap,grid.convert(NSPoint(x:$0,y:y),to:view))}
-        let outside=pixel(bitmap,grid.convert(NSPoint(x:block.minX+2.5,y:y),to:view))
-        try checks.check(name+" no now-line pixel inside the block; the line still shows beside it",
-            !crossing.contains{same($0,nowColour,0.12)} && same(outside,nowColour,0.12) && !same(outside,ground,0.05))
+        let line=grid.nowLine!,focusView=grid.itemViews["focus"]!,block=focusView.frame
+        try checks.check(name+" a running 2 h block with three rows keeps its summary line",focusView.bandLayout?.subTop != nil
+            && focusView.bandLayout?.bands.bands.count==3)
+        let guards=focusView.lineGuards.map{grid.convert($0,from:focusView)}.filter{$0.minY-1<=line.dot.y+1.5 && $0.maxY+1>=line.dot.y}
+        let inside=line.segments.filter{$0.maxX>block.minX && $0.minX<block.maxX}
+        let interior=inside.map{max(0,min($0.maxX,block.maxX)-max($0.minX,block.minX))}.reduce(0,+)
+        let control=focusView.play.map{grid.convert($0.convert($0.discRect,to:focusView),from:focusView)}!
+        try checks.check(name+" the now line runs into the block and across its empty room (\(Int(interior)) of \(Int(block.width)) px), the dot kept",
+            !inside.isEmpty && interior>=block.width*0.3 && line.segments.first!.minX<=grid.geometry.columnX(0)+1.5
+            && inside.contains{$0.minX<=block.minX+focusView.border && $0.maxX>block.minX+focusView.border+2})
+        try checks.check(name+" it breaks only around the title, the summary and ■ (\(guards.count) guards on the line), never through them",
+            guards.count>=2 && guards.contains{$0.intersects(control)} && line.segments.allSatisfy{seg in guards.allSatisfy{!$0.intersects(seg)}})
+        var nowColour=NSColor.black,ground=NSColor.black,label=NSColor.black,surface=NSColor.black
+        NSAppearance(named:appearance)!.performAsCurrentDrawingAppearance{
+            let p=PlannerPalette()
+            nowColour=p.now.usingColorSpace(.sRGB)!;ground=p.background.usingColorSpace(.sRGB)!;label=p.nowText.usingColorSpace(.sRGB)!;surface=ground}
+        let y=line.dot.y+0.75
+        let crossed=guards.map{pixel(bitmap,grid.convert(NSPoint(x:$0.midX,y:y),to:view))}
+        let drawn=inside.filter{$0.width>=6}.map{pixel(bitmap,grid.convert(NSPoint(x:$0.midX,y:y),to:view))}
+        try checks.check(name+" pixels: the now colour shows inside the block beside its text, never on the text or ■",
+            !drawn.isEmpty && drawn.allSatisfy{same($0,nowColour,0.12)} && !crossed.contains{same($0,nowColour,0.12)} && !same(drawn[0],ground,0.05))
+        // The time in the gutter.
+        let time=grid.nowLabel
+        let hours=grid.hourLabels
+        try checks.check(name+" «15:20» sits in the gutter level with the line, clear of the dot and of every hour label",
+            time?.text=="15:20" && time.map{$0.rect.maxX<=line.dot.x-4-2 && $0.rect.minX>=2 && abs($0.rect.midY-y)<=1} == true
+            && hours.allSatisfy{!$0.rect.intersects(time!.rect)} && hours.contains{$0.hour==15} && hours.contains{$0.hour==16})
+        let shown=stride(from:time!.rect.minX,to:time!.rect.maxX,by:0.5).flatMap{x in stride(from:time!.rect.minY,to:time!.rect.maxY,by:0.5).map{NSPoint(x:x,y:$0)}}
+            .map{pixel(bitmap,grid.convert($0,to:view))}
+        try checks.check(name+" the time is drawn in its own red, 4.5:1 on the gutter (\(String(format:"%.2f",contrast(label,surface))):1)",
+            shown.contains{same($0,label,0.1)} && contrast(label,surface)>=4.5 && contrast(nowColour,surface)>=3)
         try snapshot(view,root.appendingPathComponent("\(name)-day-1440-now-line.png"))
-        // P3: only the running block marks its active task (semibold + accent tick), with no ring of its own; «tight»
-        // also lists that task as active, but its session is not the one running.
-        let focusView=grid.itemViews["focus"]!,tightView=grid.itemViews["tight"]!
-        try checks.check(name+" the running block marks its active row with the accent tick and no inner outline",
-            tickDrawn(view,focusView,row:0,dark:dark,bitmap) && !tickDrawn(view,focusView,row:1,dark:dark,bitmap) && !rowRing(view,focusView,row:0,dark:dark,bitmap))
-        try checks.check(name+" a block that is not running marks no row",!tickDrawn(view,tightView,row:0,dark:dark,bitmap))
-        // P5: the running block's control is ■ «Terminar bloque» in the same place, always shown; a click finishes it.
-        var started:[String]=[],finished:[String]=[]
-        view.onStart={started.append($0)};view.onFinish={finished.append($0)}
-        let play=focusView.play!
-        try checks.check(name+" a running block shows ■ «Terminar bloque» at the top-right padding",
-            play.running && !play.isHidden && play.toolTip==PlannerStartButton.finishLabel && discPinned(focusView)
-            && focusView.accessibilityCustomActions()?.map(\.name)==[PlannerStartButton.finishLabel])
-        play.mouseDown(with:mouse(.leftMouseDown,play,NSPoint(x:12,y:12)));play.mouseUp(with:mouse(.leftMouseUp,play,NSPoint(x:12,y:12)))
-        try checks.check(name+" a click on ■ finishes the block (never starts it)",finished==["focus"] && started.isEmpty)
-        try snapshot(view,root.appendingPathComponent("\(name)-day-1440-switch-before.png"))
-        // The active task switched to the third row: the tick follows it.
-        var switched=running;switched.items[0].parts[0].active=false;switched.items[0].parts[2].active=true
-        view.update(switched)
-        let after=render(view),moved=grid.itemViews["focus"]!
-        try checks.check(name+" after a switch the tick marks the new active row only",
-            tickDrawn(view,moved,row:2,dark:dark,after) && !tickDrawn(view,moved,row:0,dark:dark,after))
-        try snapshot(view,root.appendingPathComponent("\(name)-day-1440-switch-after.png"))
-        if dark{
-            // The now line level with the first row's title: it stops at the block, the row stays clear.
-            let row=moved.bandLayout!.bands.bands[0].rect,trackY=moved.convert(NSPoint(x:0,y:row.midY),to:grid).y
+        if !high{
+            // P3: only the running block marks its active task (semibold + accent tick), with no ring of its own; «tight»
+            // also lists that task as active, but its session is not the one running.
+            let tightView=grid.itemViews["tight"]!
+            try checks.check(name+" the running block marks its active row with the accent tick and no inner outline",
+                tickDrawn(view,focusView,row:0,dark:dark,bitmap) && !tickDrawn(view,focusView,row:1,dark:dark,bitmap) && !rowRing(view,focusView,row:0,dark:dark,bitmap))
+            try checks.check(name+" a block that is not running marks no row",!tickDrawn(view,tightView,row:0,dark:dark,bitmap))
+            // P5: the running block's control is ■ «Terminar bloque» in the same place, always shown; a click finishes it.
+            var started:[String]=[],finished:[String]=[]
+            view.onStart={started.append($0)};view.onFinish={finished.append($0)}
+            let play=focusView.play!
+            try checks.check(name+" a running block shows ■ «Terminar bloque» at the top-right padding",
+                play.running && !play.isHidden && play.toolTip==PlannerStartButton.finishLabel && discPinned(focusView)
+                && focusView.accessibilityCustomActions()?.map(\.name)==[PlannerStartButton.finishLabel])
+            play.mouseDown(with:mouse(.leftMouseDown,play,NSPoint(x:12,y:12)));play.mouseUp(with:mouse(.leftMouseUp,play,NSPoint(x:12,y:12)))
+            try checks.check(name+" a click on ■ finishes the block (never starts it)",finished==["focus"] && started.isEmpty)
+            try snapshot(view,root.appendingPathComponent("\(name)-day-1440-switch-before.png"))
+            // The active task switched to the third row: the tick follows it.
+            var switched=running;switched.items[0].parts[0].active=false;switched.items[0].parts[2].active=true
+            view.update(switched)
+            let after=render(view),moved=grid.itemViews["focus"]!
+            try checks.check(name+" after a switch the tick marks the new active row only",
+                tickDrawn(view,moved,row:2,dark:dark,after) && !tickDrawn(view,moved,row:0,dark:dark,after))
+            try snapshot(view,root.appendingPathComponent("\(name)-day-1440-switch-after.png"))
+            // The now line level with a short row («✓ Revisar presupuesto»): it breaks around the row's text only and
+            // runs on through the rest of the row and the block.
+            let row=moved.bandLayout!.bands.bands[1].rect,trackY=moved.convert(NSPoint(x:0,y:row.midY),to:grid).y
             let geometry=grid.geometry,hour=15+(trackY-geometry.y(hour:15))/(geometry.y(hour:16)-geometry.y(hour:15))
-            var level=running;level.now=at(Double(hour));level.items[0].session=span(15,Double(hour))
+            var level=switched;level.now=at(Double(hour));level.items[0].session=span(15,Double(hour))
             view.update(level)
-            let line=grid.nowLine!,box=grid.itemViews["focus"]!.frame
-            try checks.check("dark the now line level with a task row stops at the block's edge",abs(line.dot.y-trackY)<2
-                && line.segments.allSatisfy{!box.insetBy(dx:PlannerGrid.nowInset,dy:0).intersects($0)})
-            try snapshot(view,root.appendingPathComponent("dark-day-1440-now-line-row.png"))
+            let rowBitmap=render(view)
+            let rowLine=grid.nowLine!,box=grid.itemViews["focus"]!,rowInGrid=box.convert(row,to:grid)
+            let text=box.lineGuards.map{grid.convert($0,from:box)}.filter{$0.minY<=rowLine.dot.y+1.5 && $0.maxY>=rowLine.dot.y}
+            // The pieces of the line from the row's left edge to the block's right edge (the last one runs on past the block).
+            let after2=rowLine.segments.map{$0.intersection(NSRect(x:rowInGrid.minX,y:$0.minY,width:box.frame.maxX-rowInGrid.minX,height:$0.height))}.filter{!$0.isEmpty}
+            try checks.check(name+" the now line level with a task row breaks at its text and runs on beside it",
+                abs(rowLine.dot.y+0.75-trackY)<2 && !text.isEmpty && rowLine.segments.allSatisfy{s in text.allSatisfy{!$0.intersects(s)}}
+                && after2.reduce(0){$0+$1.width}>=rowInGrid.width*0.4
+                && after2.filter{$0.width>=6}.allSatisfy{same(pixel(rowBitmap,grid.convert(NSPoint(x:$0.midX,y:rowLine.dot.y+0.75),to:view)),nowColour,0.12)})
+            try snapshot(view,root.appendingPathComponent("\(name)-day-1440-now-line-row.png"))
+            // At 15:05 the 15:00 label would touch «15:05»: it gives way, the others stay.
+            var early=running;early.now=at(15+5/60.0);early.items[0].session=span(15,15+5/60.0)
+            view.update(early)
+            let close=grid.hourLabels.map(\.hour)
+            try checks.check(name+" at 15:05 the 15:00 label gives way to the time; 14:00 and 16:00 stay",
+                grid.nowLabel?.text=="15:05" && !close.contains(15) && close.contains(14) && close.contains(16)
+                && grid.hourLabels.allSatisfy{!$0.rect.intersects(grid.nowLabel!.rect)})
+            try snapshot(view,root.appendingPathComponent("\(name)-day-1440-now-line-1505.png"))
         }
         window.close()
     }

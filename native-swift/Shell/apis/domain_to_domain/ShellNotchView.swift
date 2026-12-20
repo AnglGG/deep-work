@@ -18,8 +18,20 @@ public final class ShellNotchView: NSView {
     // Built on first use: a notch that never opens a tab never creates its views.
     var tabButtons: [ShellNotchTab: NSButton] = [:]
     var tasksView: NotchTasksView?
-    /// Bloque's checklist circles, one per shown task (reused).
+    /// Bloque's checklist circles, one per shown task (reused), inside `blockList`.
     var blockChecks: [NotchCheck] = []
+    var blockList: NotchBlockList?
+    /// «y N más» unfolded the whole checklist in place; folds again with «Mostrar menos», when the notch closes or when
+    /// the list no longer has rows to unfold.
+    var blockExpanded = false {
+        didSet {
+            guard oldValue != blockExpanded else { return }
+            if !blockExpanded { blockList?.scrollToTop() }
+            needsLayout = true; needsDisplay = true; fitContent()
+        }
+    }
+    /// The keyboard entry's fold (Esc) or a fold while the panel holds the keyboard: the surface gives it back.
+    var keyboardFolded: () -> Void = {}
     /// VoiceOver's view of the texts drawn by hand (clock, title, context, «Después», a notice), reused between reads.
     var accessibleTexts: [String: NotchAccessibleText] = [:]
     public override var isFlipped: Bool { true }
@@ -35,6 +47,7 @@ public final class ShellNotchView: NSView {
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     func stateChanged(from old: ShellNotchState) {
         needsLayout = true; needsDisplay = true
+        if old.isOpen && !state.isOpen || old.sessionActive != state.sessionActive { blockExpanded = false }
         if old.shownTab != state.shownTab || old.tabsEnabled != state.tabsEnabled || old.sessionActive != state.sessionActive { fitContent() }
         if old.isOpen != state.isOpen || old.shownTab != state.shownTab {
             if state.isOpen && state.tabsEnabled { events.opened(state.shownTab) }
@@ -44,8 +57,9 @@ public final class ShellNotchView: NSView {
         if old.tasks != feed.tasks || old.moreTasks != feed.moreTasks || old.canCreate != feed.canCreate {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
-        if old.tasksUndo != feed.tasksUndo { tasksView?.undoNotice = feed.tasksUndo }
-        if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock
+        if old.undo != feed.undo { tasksView?.undoNotice = feed.undo }
+        if feed.blockTasks.count <= ShellNotchFeed.blockTaskLimit { blockExpanded = false }
+        if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock || old.undo != feed.undo
             || old.moreBlockTasks != feed.moreBlockTasks || old.activeTaskID != feed.activeTaskID { needsLayout = true; needsDisplay = true }
         fitContent()
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
@@ -61,12 +75,12 @@ public final class ShellNotchView: NSView {
     public override func accessibilityChildren() -> [Any]? { NSAccessibility.unignoredChildren(from: accessibleChildren) }
     public override func accessibilityPerformPress() -> Bool { collapsedAccessibilityLabel != nil && accessibilityOpen() }
     public override func accessibilityPerformCancel() -> Bool { accessibilityFold() }
-    /// Esc folds the open notch while it has keyboard focus.
+    /// Esc folds the open notch while it has keyboard focus and gives the keyboard back (`SystemNotchSurface.focusControls`).
     public override func keyDown(with event: NSEvent) {
-        if event.keyCode == 53 && accessibilityFold() { return }
+        if event.keyCode == 53 && accessibilityFold() { keyboardFolded(); return }
         super.keyDown(with: event)
     }
-    public override func cancelOperation(_ sender: Any?) { _ = accessibilityFold() }
+    public override func cancelOperation(_ sender: Any?) { if accessibilityFold() { keyboardFolded() } }
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }

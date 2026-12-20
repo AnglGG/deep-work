@@ -56,10 +56,20 @@ extension DesktopOrganizer {
             fields.end = CalendarDates.text(max(end, now()).addingTimeInterval(TimeInterval(minutes * 60)))
             // Always update the session's plan; only write Google when the event does not hold worked time already.
             _ = replanSessions(from: block, to: fields, syncActive: false)
-            if reading.worked[block.eventID] == nil {
-                let queued = (try? runtime.calendar.updateInBackground(block, to: fields) { [weak self] _ in self?.render() }) ?? false
-                if !queued { _ = try? runtime.calendar.update(block, to: fields, scope: .this) }
+            if reading.worked[block.eventID] == nil && todayReading.worked[block.eventID] == nil {
+                let queued = (try? runtime.calendar.updateInBackground(block, to: fields) { [weak self] error in
+                    self?.render()
+                    // The timer already has its minutes; only the calendar's copy did not move.
+                    if error != nil { self?.shell?.notify("El bloque sigue hasta \(Self.clock(fields.end, self?.calendar)), pero Google Calendar no aceptó el cambio.") }
+                }) ?? false
+                if !queued {
+                    do { try runtime.calendar.update(block, to: fields, scope: .this) }
+                    catch { shell?.notify("El bloque sigue hasta \(Self.clock(fields.end, calendar)), pero Google Calendar no aceptó el cambio.") }
+                }
             }
+            shell?.notify("Bloque alargado hasta las \(Self.clock(fields.end, calendar)).")
+        } else {
+            shell?.notify("Bloque alargado \(minutes) min.")
         }
         clearEndNotice()
         scheduleEndWarning()
@@ -90,7 +100,7 @@ extension DesktopOrganizer {
         guard let open = openSession, let plan = PlannedEvents.event(open) else {
             lastRemoteRunning.removeAll(); return
         }
-        if let raw = reading.worked[plan.eventID] {
+        if let raw = reading.worked[plan.eventID] ?? todayReading.worked[plan.eventID] {
             let current = (end: raw.end, title: raw.title)
             let previous = lastRemoteRunning[plan.eventID]
             lastRemoteRunning[plan.eventID] = current
@@ -111,12 +121,19 @@ extension DesktopOrganizer {
             _ = replanSessions(from: plan, to: adopted)
             return
         }
-        guard let live = reading.events.first(where: { $0.planKey == plan.planKey || $0.eventID == plan.eventID }) else { return }
+        guard let live = (reading.events + todayReading.events).first(where: { $0.planKey == plan.planKey || $0.eventID == plan.eventID }) else { return }
         guard live.start != plan.start || live.end != plan.end || live.title != plan.title else { return }
         _ = replanSessions(from: plan, to: live)
     }
 
     static let warningText = "Quedan 5 min", doneText = "Tiempo cumplido"
+
+    /// «15:15» of a calendar time.
+    static func clock(_ text: String, _ calendar: Calendar?) -> String {
+        guard let date = CalendarDates.parse(text), let calendar else { return "" }
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
 
     func clearEndNotice() {
         endNoticeHide?.cancel(); endNoticeHide = nil

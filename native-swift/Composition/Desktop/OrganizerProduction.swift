@@ -8,6 +8,8 @@ import CaptureUI
 @MainActor final class OrganizerProduction {
     let services: OrganizerServices
     private var hotKey: CaptureHotKey?
+    /// ⌃⌥B anywhere: the notch's block controls take the keyboard (Pausar first; Tab, Space, Esc).
+    private var notchKey: CaptureHotKey?
     private var panel: CapturePanel?
 
     /// `directory` is the app data dir; organizer files go in its `Organizer` folder (never in `state.json`).
@@ -26,6 +28,8 @@ import CaptureUI
             case let .notion(workspace): try credentials.setNotionToken(token, workspace: workspace)
             }
         }
+        // Ajustes › «Conectar Notion»: reads a database schema (and adds «Deep Work id») only on Ángel's press.
+        services.notionTransport = URLSessionTaskTransport()
         services.planFolder = home.appendingPathComponent("Developer/t3-workspaces/organizador/omb", isDirectory: true)
         self.services = services
     }
@@ -71,6 +75,10 @@ import CaptureUI
         let reminders = RemindersSource()
         sources.append(reminders)
         origins.append(OrganizerOrigin(name: "Recordatorios", cursorKey: reminders.cursorKey))
+        // With neither Todoist nor Notion, ⌥Space and «+ Añadir tarea» write to the Reminders list.
+        if createIn == nil, RemindersSource.authorized || RemindersSource.undetermined {
+            createIn = OrganizerDestination(origin: .reminders, label: "Recordatorios")
+        }
         var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
         configured.catalog = settings.catalog; configured.projectsFile = file
         // Logos are read here, off the main thread; the column draws them from the cache.
@@ -108,10 +116,17 @@ import CaptureUI
         let hotKey = CaptureHotKey { [weak organizer] in organizer?.openCapture() }
         if hotKey.register() != noErr { organizer.shell?.notify("⌥Espacio está ocupado por otra app; usa ⌘K dentro de Deep Work.") }
         self.hotKey = hotKey
+        // Carbon codes, without importing Carbon here: kVK_ANSI_B = 0x0B, controlKey = 0x1000, optionKey = 0x0800.
+        let notchKey = CaptureHotKey(keyCode: 0x0B, modifiers: 0x1000 | 0x0800) { [weak organizer] in
+            _ = organizer?.shell?.focusNotch()
+        }
+        notchKey.register()
+        self.notchKey = notchKey
     }
 
     func stop() {
         hotKey?.unregister(); hotKey = nil
+        notchKey?.unregister(); notchKey = nil
         panel?.hide()
     }
 }

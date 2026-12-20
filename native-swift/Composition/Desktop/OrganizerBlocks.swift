@@ -415,8 +415,17 @@ extension DesktopOrganizer {
             } catch { shell?.notify(error.localizedDescription) }
         }
     }
-    /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»).
-    /// A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
+    /// The event «Deshacer» created again for a deleted one: same calendar, title and hours.
+    func recreated(like event: CalendarEvent) -> String? {
+        guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return nil }
+        let found = read(DateInterval(start: start, end: end)).events.first {
+            $0.calendarID == event.calendarID && $0.title == event.title && $0.start == event.start && $0.end == event.end
+        }
+        return found?.eventID
+    }
+    /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»)
+    /// and the block's tasks go back to the bandeja at once; «Deshacer», or Google refusing the delete, puts them in it
+    /// again. A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
     func deleteBlock(_ id: String) {
         // Google holds what was worked in it: it goes with its session, in History.
         guard !refusesWorked(id), let event = event(id) else { return }
@@ -424,10 +433,18 @@ extension DesktopOrganizer {
             guard let self else { return }
             do {
                 let running = openSession.map { self.sessionBlock($0) == id } == true
+                // Its tasks leave with it (they are back in the bandeja); kept to come back with the block.
+                let released = (tasks: state.blockTasks.removeValue(forKey: id), day: state.blockDays.removeValue(forKey: id))
+                saveState()
+                // Back on the block's id, or on the copy «Deshacer» recreates (a delete is undone by creating it again).
+                let restore: (String) -> Void = { [weak self] target in
+                    guard let self, released.tasks != nil else { return }
+                    state.blockTasks[target] = released.tasks; state.blockDays[target] = released.day; saveState()
+                }
                 // One occurrence or block leaves at once; Google's refusal puts it back and says why.
                 let answered: (Error?) -> Void = { [weak self] error in
                     guard let self, let error else { return }
-                    render(); shell?.notify(error.localizedDescription)
+                    restore(id); render(); shell?.notify(error.localizedDescription)
                 }
                 let quick = scope == .this
                     ? try runtime.calendar.removeInBackground(event, done: answered)
@@ -438,7 +455,12 @@ extension DesktopOrganizer {
                 let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»", ended = running ? " · sesión terminada" : ""
                 guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar.\(ended)"); return }
                 // ⌘Z after ⌫ also takes the «eliminado» toast away: the block is back, its notice is done.
-                let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.screen.planner.hideToast(); self?.render() }
+                let undo: () throws -> Void = { [weak self] in
+                    guard let self else { return }
+                    defer { screen.planner.hideToast(); render() }
+                    try runtime.calendar.undo()
+                    restore(recreated(like: event) ?? id)
+                }
                 screen.planner.showToast("\(title) eliminado\(ended)") { [weak self] in
                     do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }
                 }

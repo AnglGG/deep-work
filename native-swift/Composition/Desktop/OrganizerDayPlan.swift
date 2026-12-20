@@ -132,7 +132,13 @@ extension DesktopOrganizer {
     /// The block card's check: done completes the task in its origin (the block records it), pressed again it reopens
     /// it. Both with the usual «Deshacer», and the task, its block and the notch agree whatever happens to the write.
     func setOutcome(block blockID: String, task id: String, _ outcome: PlannerBlockTask.Outcome) {
-        guard state.blockTasks[blockID]?.contains(where: { $0.taskID == id }) == true, let item = tasks.item(id: id) else { return }
+        guard let item = tasks.item(id: id) else { return }
+        // A row that is only an old «Tareas hechas» line of the event (not in the checklist).
+        guard state.blockTasks[blockID]?.contains(where: { $0.taskID == id }) == true else {
+            if outcome == .complete { if !item.completed { complete(id) } } else { reopenNoted(block: blockID, task: id) }
+            screen.planner.showDetail(blockID)
+            return
+        }
         noteBlockDay(blockID)
         if outcome == .complete {
             if item.completed {
@@ -182,8 +188,8 @@ extension DesktopOrganizer {
         let open = openSession
         return items.map { item in
             guard item.kind == .block, let list = state.blockTasks[item.id], !list.isEmpty else { return item }
-            // The task the block is named after is its title already: only the others get a row.
-            let rows = list.filter { tasks.item(id: $0.taskID)?.title != item.title }
+            // The task the block was made for is its title already (matched by id, never by name): only the others get a row.
+            let rows = list.filter { $0.taskID != item.taskID }
             guard !rows.isEmpty else { return item }
             var item = item
             item.subtitle = rows.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
