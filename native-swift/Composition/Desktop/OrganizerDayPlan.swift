@@ -210,9 +210,9 @@ extension DesktopOrganizer {
     /// What a block's row shows, the same in the grid, the card and the notch: done when its origin says so (or the block
     /// recorded it); otherwise the outcome an older block saved.
     static func effectiveOutcome(_ entry: BlockTask, _ task: TaskItem?) -> PlannerBlockTask.Outcome? {
+        // A completion still on its way keeps its mark (no flicker); reopening clears it (`clearOutcome`).
         if task?.completed == true { return .complete }
-        let saved = entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:))
-        return task == nil ? saved : (saved == .complete ? nil : saved)
+        return entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:))
     }
 
     /// A task reopened: no block counts it as done any more.

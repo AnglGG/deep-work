@@ -54,10 +54,11 @@ extension DesktopOrganizer {
         if let block, block.ownedEditable, !block.recurrent, let end = CalendarDates.parse(block.end) {
             var fields = block
             fields.end = CalendarDates.text(max(end, now()).addingTimeInterval(TimeInterval(minutes * 60)))
+            // Until Google has the new end, its old one is not taken back into the timer (syncRunningBlockFromCalendar).
+            // Noted before the plan changes: saving the plan redraws, and that redraw must already know.
+            extendedEnds[block.eventID] = (from: extendedEnds[block.eventID]?.from ?? block.end, to: fields.end, pending: true)
             // Always update the session's plan; only write Google when the event does not hold worked time already.
             _ = replanSessions(from: block, to: fields, syncActive: false)
-            // Until Google has the new end, its old one is not taken back into the timer (syncRunningBlockFromCalendar).
-            extendedEnds[block.eventID] = (from: extendedEnds[block.eventID]?.from ?? block.end, to: fields.end, pending: true)
             let eventID = block.eventID, asked = fields.end
             let until = "Hasta las " + Self.clock(fields.end, calendar)
             clearEndNotice()
@@ -127,7 +128,7 @@ extension DesktopOrganizer {
             } ?? false
             let titleChanged = !raw.title.isEmpty && raw.title != open.objective && raw.title != plan.title
             // An end that «+15 min» left behind (old, optimistic, or refused and still pending) is not a change made elsewhere.
-            let extendedAway = extendedEnds[plan.eventID].map { raw.end == $0.from || raw.end == $0.to || $0.pending } ?? false
+            let extendedAway = extendedEnds[plan.eventID].map { Self.same(raw.end, $0.from) || Self.same(raw.end, $0.to) || $0.pending } ?? false
             guard (endChanged && !extendedAway) || titleChanged else { return }
             var adopted = plan
             if endChanged && !extendedAway { adopted.end = raw.end }
@@ -139,7 +140,7 @@ extension DesktopOrganizer {
         // «+15 min» on its way to Google, or refused: neither the old end nor the optimistic copy reshapes the timer.
         // Another end, with nothing pending, is a change made elsewhere: it is adopted.
         if let extended = extendedEnds[live.eventID] {
-            if live.end == extended.from || live.end == extended.to || extended.pending { return }
+            if Self.same(live.end, extended.from) || Self.same(live.end, extended.to) || extended.pending { return }
             extendedEnds[live.eventID] = nil
         }
         guard live.start != plan.start || live.end != plan.end || live.title != plan.title else { return }
@@ -147,6 +148,12 @@ extension DesktopOrganizer {
     }
 
     static let warningText = "Quedan 5 min", doneText = "Tiempo cumplido"
+
+    /// The same instant whatever way Google or the app wrote it («…T13:00:00.000Z» or «…T15:00:00+02:00»).
+    static func same(_ a: String, _ b: String) -> Bool {
+        guard let x = CalendarDates.parse(a), let y = CalendarDates.parse(b) else { return a == b }
+        return abs(x.timeIntervalSince(y)) < 1
+    }
 
     /// The answer to «+15 min» in the notch itself (never the window's toast, which keeps its «Deshacer»): «Hasta las
     /// 15:15 · guardando», then «Hasta las 15:15» or «… · Google sin actualizar». It leaves on its own.

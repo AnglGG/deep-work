@@ -66,8 +66,11 @@ import TasksDomain
     // 4. «+15 min» refused by Google: the timer keeps its minutes and the notch says Google did not take it.
     let target = organizer.openSession?.targetMs ?? 0
     fixture.service.fails = true
+    let worked = organizer.reading.worked[running.eventID] != nil || organizer.todayReading.worked[running.eventID] != nil
     organizer.extendRunningBlock()
+    let right = organizer.openSession?.targetMs ?? 0
     fixture.service.fails = false
+    try check("Round 4: «+15 min» keeps its minutes at once: worked \(worked) phase \(organizer.openSession?.phase ?? "-") mode \(organizer.openSession?.mode ?? "-") right after \(right) ext \(organizer.extendedEnds.mapValues { "\($0.from)→\($0.to) \($0.pending)" })", right == target + 15 * 60_000)
     let notice = spin { shell.notchNotice?.text == "Temporizador ampliado · Google sin actualizar" }
     try check("Round 4: «+15 min» refused keeps the minutes and says so in the notch (\(shell.notchNotice?.text ?? "nil"), target \(target) → \(organizer.openSession?.targetMs ?? 0), notice \(notice))",
         organizer.openSession?.targetMs == target + 15 * 60_000

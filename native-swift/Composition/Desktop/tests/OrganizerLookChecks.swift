@@ -281,8 +281,8 @@ private func mainDays() -> [PlannerItem] {
                     && sections[0].items.map(\.id) == ["p3"] && sections[1].items.map(\.id) == ["pr", "p4"]
                     && sections[4].items.map(\.id) == ["diseno", "cuota", "resumen", "luz"] && sections[1].urgent && !sections[2].urgent
                     && sections.last?.title == "Hecho · 2")
-        try check("look bandeja\(dark ? "-oscuro" : ""): the running block lists its checklist inside it",
-                  view.planner.state.items.first { $0.id == "b-p3" }?.parts.map(\.id) == ["p3", "p3-3fn"])
+        try check("look bandeja\(dark ? "-oscuro" : ""): the running block lists its other task inside it (the one it is titled by is its title)",
+                  view.planner.state.items.first { $0.id == "b-p3" }?.parts.map(\.id) == ["p3-3fn"])
     }
 }
 
