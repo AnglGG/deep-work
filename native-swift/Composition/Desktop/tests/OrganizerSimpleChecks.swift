@@ -224,8 +224,10 @@ import TasksDomain
     organizer.complete(call, inBlock: block.eventID)
     _ = spin { fixture.source.items["t3"]?.completed == true }
     organizer.edit(call, [.uncomplete])
-    try check("Continuity: reopening from the row clears the block's «hecha»",
-        spin { fixture.source.items["t3"]?.completed == false } && organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome == nil)
+    let reopened = spin { fixture.source.items["t3"]?.completed == false }
+    let mark = organizer.state.blockTasks[block.eventID]?.first { $0.taskID == call }?.outcome ?? "nil"
+    try check("Continuity: reopening from the row clears the block's «hecha» (reopened \(reopened), mark \(mark))",
+        reopened && mark == "nil")
 
     // 7. A drop keeps the hour chosen: at 14:02, 14:45 is a block at 14:45, not «ahora».
     try fixture.runtime.commands.finish(); organizer.sessionChanged()

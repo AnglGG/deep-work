@@ -172,7 +172,7 @@ extension DesktopOrganizer {
             var list = list, touched = false
             for index in list.indices where list[index].outcome == PlannerBlockTask.Outcome.complete.rawValue {
                 let id = list[index].taskID
-                guard let item = tasks.item(id: id), !item.completed, !completing.contains(id) else { continue }
+                guard let item = tasks.item(id: id), !Self.finished(item), !completing.contains(id) else { continue }
                 list[index].outcome = nil; touched = true
             }
             if touched { state.blockTasks[block] = list; changed = true }

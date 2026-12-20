@@ -757,6 +757,8 @@ struct OrganizerState: Codable, Equatable {
         guard let item = tasks.item(id: id), !changes.isEmpty else { return }
         // Reopening (the row's checkbox on a done task) is the same operation as from a block or the notch.
         if changes == [.uncomplete], item.completed { complete(id, settled: { _ in settled?(nil) }); return }
+        // Reopened before the completion showed here: no block keeps it done either.
+        if changes.contains(.uncomplete) { clearOutcome(id); render() }
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }),
               notice: OrganizerText.editNotice(changes, source: OrganizerText.source(item), today: now(), calendar: calendar), after: settled)
     }
