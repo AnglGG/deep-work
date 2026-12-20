@@ -9,9 +9,11 @@ import TasksDomain
 /// «Repaso del día», deadlines as marks and blocks holding several tasks, end to end through the fakes. The fixture
 /// clock is Saturday 14:00.
 @MainActor func organizerDayPlanChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
-    // The duration a dropped task proposes: estimate (or 1 h) + 25 %, rounded up to 5 minutes.
-    try check("A dropped task proposes its estimate plus 25 % (1 h without one)",
-        OrganizerDrop.minutes(estimate: nil) == 75 && OrganizerDrop.minutes(estimate: 120) == 150 && OrganizerDrop.minutes(estimate: 30) == 40)
+    // Dropping on an empty slot proposes a clean block duration (estimate, or 1 h without one — no fake +25 % inflation);
+    // deadlines keep their 25 % safety margin (`withMargin`).
+    try check("A dropped task proposes its estimate cleanly (1 h without one); deadlines keep the 25 % margin",
+        OrganizerDrop.minutes(estimate: nil) == 60 && OrganizerDrop.minutes(estimate: 120) == 120 && OrganizerDrop.minutes(estimate: 30) == 30
+            && OrganizerDrop.withMargin(estimate: 240) == 300 && OrganizerDrop.withMargin(estimate: 30) == 40)
     let due = Date()
     func assessment(need: Int?, free: Int) -> OrganizerDeadlines.Assessment { .init(id: "d", title: "D", due: due, need: need, free: free) }
     try check("A deadline warns only when the free time no longer covers it with margin: 4 h with 5 h free warns, 10 h stays silent",
@@ -75,8 +77,8 @@ import TasksDomain
 
     let draft = planner.previewDrop?(fixture.taskID("t1"), fixture.at(16), nil)
     let fallback = planner.previewDrop?(t6, fixture.at(16), nil)
-    try check("The proposal previews the margin before writing", draft?.end == fixture.at(18,30) && fallback?.end == fixture.at(17,15)
-        && OrganizerDrop.minutes(estimate: 20) == 25 && OrganizerDrop.minutes(estimate: 60) == 75)
+    try check("The proposal previews the clean duration (estimate or 1 h) before writing", draft?.end == fixture.at(18) && fallback?.end == fixture.at(17)
+        && OrganizerDrop.minutes(estimate: 20) == 20 && OrganizerDrop.minutes(estimate: 60) == 60)
     try check("Deadlines are not tasks of the column nor of the day's capacity",
         !organizer.workTasks.contains { $0.id == d1 || $0.id == d2 } && organizer.workTasks.count == 5)
     let marks = organizer.deadlineMarks(DateInterval(start: fixture.today, duration: 5 * 86400))
@@ -142,12 +144,12 @@ import TasksDomain
     try check("The review can be reopened from the planner", organizer.dayReviewOpen && planner.state.dayReview != nil)
     planner.onDayReviewClose()
 
-    // Diseño B: dropping a task makes its block at once (estimate + 25 %), no dialog; its edge adjusts it and «Deshacer»
+    // Diseño B: dropping a task makes its block at once (clean duration, no dialog); its edge adjusts it and «Deshacer»
     // takes it back. Over the day's free time it warns but writes.
     let practice = fixture.taskID("t1")
     planner.onDropTask(practice, fixture.at(19))
-    try check("Dropping makes the block at once with the estimate plus 25 %, without asking", planner.durationPrompt == nil
-        && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice && CalendarDates.parse($0.end) == fixture.at(21, 30) })
+    try check("Dropping makes the block at once with its clean duration, without asking", planner.durationPrompt == nil
+        && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == practice && CalendarDates.parse($0.end) == fixture.at(21) })
     let dropped = root.appendingPathComponent("soltar-sin-dialogo.png")
     try snapshot(fixture.app.shell.view, dropped)
     planner.onDropTask(practice, fixture.at(9).addingTimeInterval(86400))
@@ -169,9 +171,9 @@ import TasksDomain
     try check("A one-task block takes its whole length off the day", free() == 120)
 
     planner.onDropTaskInBlock(call, block)
-    try check("Dropping a task on a block adds it at once with its estimate plus 25 % of attention (no dialog)",
-        planner.durationPrompt == nil && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 150), BlockTask(taskID: call, minutes: 40)])
-    try check("The day's capacity takes off the attention (3 h 10), not the block length times its tasks", free() == 170)
+    try check("Dropping a task on a block adds it at once without fake per-task minutes (no dialog)",
+        planner.durationPrompt == nil && organizer.state.blockTasks[block] == [BlockTask(taskID: practice), BlockTask(taskID: call)])
+    try check("A time-free AI block occupies its real calendar window in the day's capacity", free() == 120)
     try check("The block shows its tasks inside it, by title",
         planner.state.items.first { $0.id == block }?.subtitle == "Práctica 4 de Redes · Llamar al gestor")
     shell.undoNotice()
@@ -180,27 +182,60 @@ import TasksDomain
     planner.onDropTaskInBlock(call, block)
     try check("A task already in the block is not added twice", planner.durationPrompt == nil && organizer.state.blockTasks[block]?.count == 2)
 
-    try check("The card lists the block's tasks, not closable before it starts", organizer.blockDetail(block).map {
-        $0.blockTasks.map(\.id) == [practice, call] && $0.blockTasks.last?.attention == "40 min de atención" && !$0.closable } ?? false)
+    try check("The card lists the block's tasks without fake attention text", organizer.blockDetail(block).map {
+        $0.blockTasks.map(\.id) == [practice, call] && $0.blockTasks.allSatisfy { $0.attention.isEmpty && $0.trailing.isEmpty }
+            && $0.tasksEditable && !$0.closable } ?? false)
 
-    // After the block: each task is closed as Completado, Parcial or No hecho.
+    // Unlimited tasks in a block: never «Bloque lleno» and never stretches Google Calendar.
+    let demo = fixture.taskID("t4"), budget = fixture.taskID("t2")
+    func blockEnd() -> Date? { fixture.service.events.first { $0.eventID == block }.flatMap { CalendarDates.parse($0.end) } }
+    try check("Drop preview on an own block simply says «Añadir al bloque», never «Bloque lleno»",
+        planner.previewDrop?(demo, fixture.at(16), block)?.action == "Añadir al bloque")
+    planner.onDropTaskInBlock(demo, block)
+    planner.onDropTaskInBlock(budget, block)
+    try check("A block takes as many tasks as needed with zero per-task minutes and never stretches in Google",
+        planner.durationPrompt == nil && organizer.state.blockTasks[block]?.map(\.taskID) == [practice, call, demo, budget]
+            && organizer.state.blockTasks[block]?.allSatisfy { $0.minutes == 0 } == true && blockEnd() == fixture.at(19))
+
+    // Reordering tasks inside the block (↑ / ↓) with «Deshacer».
+    planner.onMoveBlockTask(block, demo, -1)
+    try check("↑ moves a task up in the block's queue", organizer.state.blockTasks[block]?.map(\.taskID) == [practice, demo, call, budget])
+    shell.undoNotice()
+    try check("«Deshacer» restores the task order", organizer.state.blockTasks[block]?.map(\.taskID) == [practice, call, demo, budget])
+
+    // 1-click checkbox completes and reopens in the origin, anytime (even before the block starts).
+    planner.onToggleBlockTask(block, call)
+    try check("1-click checkbox completes the task in its origin and marks it done in the block",
+        spin { fixture.source.items["t3"]?.completed == true } && organizer.blockDetail(block)?.blockTasks.first { $0.id == call }?.done == true)
+    planner.onToggleBlockTask(block, call)
+    try check("Clicking it again reopens the task", spin { fixture.source.items["t3"]?.completed == false }
+        && organizer.blockDetail(block)?.blockTasks.first { $0.id == call }?.done == false)
+
+    // × removes a task from the block (stays open in origin) with «Deshacer».
+    planner.onRemoveBlockTask(block, budget)
+    try check("× takes the task out of the block (its task stays open)", organizer.state.blockTasks[block]?.map(\.taskID) == [practice, call, demo]
+        && fixture.source.items["t2"]?.completed == false)
+    shell.undoNotice()
+    try check("«Deshacer» puts it back in its place", organizer.state.blockTasks[block]?.map(\.taskID) == [practice, call, demo, budget])
+
+    // Bulk picking open tasks into an empty own block («Elegir…»).
+    organizer.createBlock(title: "Sprint tarde", start: fixture.at(20), end: fixture.at(22), taskID: nil)
+    let sprint = fixture.service.events.first { $0.title == "Sprint tarde" }!.eventID
+    organizer.render()
+    try check("An empty own work block still lets you add/pick tasks from its card",
+        organizer.blockDetail(sprint).map { $0.tasksEditable && $0.blockTasks.isEmpty } == true)
+    organizer.addBlockTasks(sprint, taskIDs: [demo, budget])
+    try check("Picking open tasks adds them in one undoable step with zero fake minutes",
+        organizer.state.blockTasks[sprint] == [BlockTask(taskID: demo), BlockTask(taskID: budget)])
+    shell.undoNotice()
+    try check("«Deshacer» removes the picked tasks together", organizer.state.blockTasks[sprint] == nil)
+
+    // Outcomes still work programmatically for the day log.
     fixture.clock.now = fixture.at(19, 30).timeIntervalSince1970 * 1000
     organizer.render()
-    try check("Closing shows where completion writes and leaves the other outcomes local",
-        organizer.blockDetail(block)?.blockTasks.first?.completionTitle == "Completar en Todoist")
-    try check("Once started, the block's tasks can be closed", organizer.blockDetail(block)?.closable == true)
     planner.onBlockTaskOutcome(block, practice, .partial)
     planner.onBlockTaskOutcome(block, call, .complete)
-    try check("Each outcome is kept on the block", organizer.state.blockTasks[block]?.map(\.outcome) == ["partial", "complete"]
-        && organizer.blockDetail(block)?.blockTasks.map(\.outcome) == [.partial, .complete])
-    try check("«Completado» completes the task in its origin; «Parcial» does not",
-        spin { fixture.source.items["t3"]?.completed == true } && fixture.source.items["t1"]?.completed != true)
-
-    // The attention never exceeds the block: 190 of 240 min taken → a 75 min task gets the 50 left; a full block takes none.
-    let demo = fixture.taskID("t4"), budget = fixture.taskID("t2")
-    planner.onDropTaskInBlock(demo, block)
-    try check("A task joining a block gets at most the attention left in it", planner.durationPrompt == nil
-        && organizer.state.blockTasks[block]?.last == BlockTask(taskID: demo, minutes: 50))
-    planner.onDropTaskInBlock(budget, block)
-    try check("A full block asks nothing and adds nothing", planner.durationPrompt == nil && organizer.state.blockTasks[block]?.count == 3)
+    try check("Explicit outcomes stay supported for the day log",
+        organizer.state.blockTasks[block]?.prefix(2).map(\.outcome) == ["partial", "complete"]
+            && spin { fixture.source.items["t3"]?.completed == true } && fixture.source.items["t1"]?.completed != true)
 }

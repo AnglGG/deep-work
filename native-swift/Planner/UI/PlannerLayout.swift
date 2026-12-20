@@ -58,13 +58,15 @@ enum PlannerText {
         guard !uses.isEmpty else { return nil }
         return "\(uses.count) " + (uses.count == 1 ? "distracción" : "distracciones") + " en foco" + separator + focusTime(item) + " ›"
     }
-    /// A block with tasks sums its rows, so the line and the rows always agree: «50 min de 2 h» (every row's real
-    /// time, distraction included) and «12 min distraído» (every row's distracted minutes, drawn in red).
+    /// A block with tasks sums its rows, so the line and the rows always agree: «50 min de 2 h» (and «1/3 hechas · …»
+    /// once any task is checked off) plus «12 min distraído» when distracted.
     static func rowsSummary(_ item: PlannerItem) -> (time: String, distracted: String?)? {
         guard item.kind == .block, !item.parts.isEmpty else { return nil }
         let plan = minutes(item.start, item.end), work = item.parts.reduce(0) { $0 + max(0, $1.realMinutes) }
         let lost = item.parts.reduce(0) { $0 + max(0, min($1.distractionMinutes, $1.realMinutes)) }
-        let time = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
+        let done = item.parts.filter(\.done).count
+        let base = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
+        let time = done > 0 ? "\(done)/\(item.parts.count) hechas" + separator + base : base
         return (time, lost > 0 ? duration(lost) + " distraído" : nil)
     }
     /// The second line of an item. `explicit` is false for the bare time range, which a short item hides.
@@ -526,11 +528,16 @@ struct PlannerBands {
         let width = CGFloat(min(part.distractionMinutes, part.realMinutes)) * scale
         return NSRect(x: real.maxX - width, y: rect.minY, width: width, height: rect.height)
     }
-    /// «25 min», or «18 de 25 min» once it has real time; `compact` (a narrow row): «25′», «18/25′».
+    /// Factual real time for time-free AI tasks («18 min», or empty before any work); legacy timed tasks show
+    /// «25 min» or «18 de 25 min».
     static func time(_ part: PlannerBlockPart, compact: Bool = false) -> String {
+        func short(_ minutes: Int) -> String { minutes < 60 ? "\(minutes)′" : PlannerText.duration(minutes) }
+        if part.minutes <= 0 {
+            guard part.realMinutes > 0 else { return "" }
+            return compact ? short(part.realMinutes) : PlannerText.duration(part.realMinutes)
+        }
         if compact {
             // Hours stay hours: «10′/2 h 30», «1 h 10/2 h 30»; «18/25′» while both are minutes.
-            func short(_ minutes: Int) -> String { minutes < 60 ? "\(minutes)′" : PlannerText.duration(minutes) }
             guard part.realMinutes > 0 else { return short(part.minutes) }
             if part.realMinutes < 60 && part.minutes < 60 { return "\(part.realMinutes)/\(part.minutes)′" }
             return (part.realMinutes < 60 ? "\(part.realMinutes)′" : PlannerText.duration(part.realMinutes)) + "/" + short(part.minutes)
@@ -548,13 +555,14 @@ struct PlannerBands {
         if compact { return "\(minutes)′" + (name.map { " " + $0 } ?? "") }
         return PlannerText.duration(minutes) + " " + (name ?? "distraído")
     }
-    /// The help tag of a row: «Práctica 4 de Redes · 25 de 60 min de atención en este bloque · 12 min en Instagram».
-    /// The minutes are the share of this block given to the task, not the task's whole estimate.
+    /// The help tag of a row: title, factual real time when worked, and distraction when any.
     static func help(_ part: PlannerBlockPart) -> String {
-        let attention = time(part) + " de atención en este bloque"
+        let timeText: String? = part.minutes <= 0
+            ? (part.realMinutes > 0 ? PlannerText.duration(part.realMinutes) : nil)
+            : time(part) + " de atención en este bloque"
         let lost = part.distractionMinutes > 0 && part.realMinutes > 0
             ? PlannerText.duration(min(part.distractionMinutes, part.realMinutes)) + (part.distractionApp.map { " en " + $0 } ?? " distraído") : nil
-        return ([(part.done ? "✓ " : "") + part.title, attention, lost].compactMap { $0 }).joined(separator: PlannerText.separator)
+        return ([(part.done ? "✓ " : "") + part.title, timeText, lost].compactMap { $0 }).joined(separator: PlannerText.separator)
     }
 }
 

@@ -147,11 +147,11 @@ public struct PlannerItem: Equatable {
     }
 }
 
-/// A task inside a block as the block draws it: a band with its planned attention, the real time worked on it in the
-/// block, the part of that time lost to distraction, and whether it is done or the one Ángel is on now.
+/// A task inside a block as the block draws it: a checklist row with its real time worked in the block (when any),
+/// the part of that time lost to distraction, and whether it is done or the one currently in focus.
 public struct PlannerBlockPart: Equatable {
     public var id: String, title: String
-    /// Planned attention, minutes.
+    /// Legacy planned attention in minutes (0 in AI-native time-free blocks).
     public var minutes: Int
     public var realMinutes: Int
     public var distractionMinutes: Int
@@ -160,7 +160,7 @@ public struct PlannerBlockPart: Equatable {
     public var active: Bool
     /// The app most of `distractionMinutes` went to («Instagram»), named in the row; nil: «distraído».
     public var distractionApp: String?
-    public init(id: String, title: String, minutes: Int, realMinutes: Int = 0, distractionMinutes: Int = 0, done: Bool = false, active: Bool = false,
+    public init(id: String, title: String, minutes: Int = 0, realMinutes: Int = 0, distractionMinutes: Int = 0, done: Bool = false, active: Bool = false,
                 distractionApp: String? = nil) {
         self.id = id; self.title = title; self.minutes = minutes; self.realMinutes = realMinutes
         self.distractionMinutes = distractionMinutes; self.done = done; self.active = active; self.distractionApp = distractionApp

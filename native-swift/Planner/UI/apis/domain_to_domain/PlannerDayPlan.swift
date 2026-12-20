@@ -46,25 +46,32 @@ public struct PlannerDayReview: Equatable {
 /// What to do with an overdue task in the review.
 public enum PlannerOverdueAction: Equatable { case today, tomorrow, nextWeek, inbox, delete }
 
-/// A task inside a block worked on in parallel (with AI agents): Ángel's attention, not the block's length.
+/// A task inside a block worked on in parallel (with AI agents): no per-task time budget — the block owns the time
+/// window, and its tasks are a live checklist with optional factual real time worked.
 public struct PlannerBlockTask: Equatable {
     public enum Outcome: String, Equatable, CaseIterable { case complete, partial, missed
         public var title: String { switch self { case .complete: "Completado"; case .partial: "Parcial"; case .missed: "No hecho" } }
     }
     public var id: String, title: String
-    /// «40 min de atención».
+    /// Optional legacy attention note (empty in AI-native time-free blocks).
     public var attention: String
     public var completionTitle = "Completar"
     public var outcome: Outcome?
-    /// The task Ángel is on now (the last one dropped on the block in progress).
+    /// Completed in its origin or closed as «Completado».
+    public var done: Bool
+    /// The task Ángel is on now (the active task of the running block).
     public var active: Bool
     /// Real time worked on it in this block, «25 min»; nil before any.
     public var real: String?
-    public init(id: String, title: String, attention: String, outcome: Outcome? = nil, active: Bool = false, real: String? = nil) {
-        self.id = id; self.title = title; self.attention = attention; self.outcome = outcome; self.active = active; self.real = real
+    public init(id: String, title: String, attention: String = "", outcome: Outcome? = nil, done: Bool = false, active: Bool = false, real: String? = nil) {
+        self.id = id; self.title = title; self.attention = attention; self.outcome = outcome
+        self.done = done || outcome == .complete; self.active = active; self.real = real
     }
-    /// The right-hand text of its row: «ahora · 25 min» while active, else «25 min · 40 min de atención».
-    public var trailing: String { active ? "ahora · " + (real ?? "0 min") : [real, attention].compactMap { $0 }.joined(separator: " · ") }
+    /// The right-hand text of its row: «ahora · 25 min» while active, else factual real time (plus attention only when set).
+    public var trailing: String {
+        if active { return "ahora · " + (real ?? "0 min") }
+        return [real, attention.isEmpty ? nil : attention].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 /// The duration asked when a task is dropped on the calendar (a new block) or on a block (attention inside it).

@@ -65,7 +65,7 @@ extension PlannerGrid: NSTextFieldDelegate {
         guard let draft else { return }
         let title = draftField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), log = draftLog, block = draftBlock
         endDraft()
-        if let block { if !title.isEmpty { onCreateTaskInBlock(block, title, PlannerText.minutes(draft.start, draft.end)) }; return }
+        if let block { if !title.isEmpty { onCreateTaskInBlock(block, title, 0) }; return }
         if let log { if !title.isEmpty { onLog(draft.start, draft.end, title, log) }; return }
         if !title.isEmpty || more { onCreateBlock(draft.start, draft.end, title, more) }
     }

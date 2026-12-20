@@ -87,8 +87,9 @@ import AppShell
         guard let organizer else { return }
         let date = now(), calendar = organizer.calendar
         let column = organizer.screen.column
+        let blockTaskIDs = organizer.runningBlock.flatMap { organizer.state.blockTasks[$0.eventID]?.map(\.taskID) } ?? []
         let listed = Self.tasks(column.items, now: date, calendar: calendar, active: organizer.activeTask,
-            context: column.context, first: { column.projects.isFirst($0.id) },
+            blockTaskIDs: blockTaskIDs, context: column.context, first: { column.projects.isFirst($0.id) },
             project: { organizer.catalog.project($0) ?? ($0.project.isEmpty ? nil : $0.project) })
         feed.tasks = listed.tasks.filter { !deleting.contains($0.id) }.map { task in
             var task = task; if completing.contains(task.id) { task.done = true }; task.error = refusals[task.id]; return task
@@ -125,20 +126,31 @@ import AppShell
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
-    /// Today's tasks as the column's «Hoy» lists them: overdue and today's open ones (by time, then priority), then
-    /// today's done ones. Subtasks whose parent is listed stay out. At most `limit` open and `limit` done rows.
+    /// Today's tasks as the column's «Hoy» lists them: when a block is running, its open tasks lead the list in block
+    /// order (even if undated or from another day) so switching and completing from fullscreen stays effortless; then
+    /// overdue and today's open ones, then today's done ones. At most `limit` open and `limit` done rows.
     nonisolated static func tasks(_ items: [TaskItem], now: Date, calendar: Calendar, limit: Int = 12, active: String? = nil,
+                                  blockTaskIDs: [String] = [],
                                   context: TaskColumnContext = TaskColumnContext(), first: (TaskItem) -> Bool = { _ in false },
                                   project: (TaskItem) -> String?)
         -> (tasks: [ShellNotchTask], more: Int, done: Int, total: Int) {
         let ordered = context.agenda(items, today: now, calendar: calendar, first: first)
         var open = ordered.filter { !$0.completed }
         let done = ordered.filter(\.completed)
+        let blockSet = Set(blockTaskIDs)
+        if !blockTaskIDs.isEmpty {
+            let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let blockOpen = blockTaskIDs.compactMap { byID[$0] }.filter { !$0.completed }
+            let activeFirst = blockOpen.filter { $0.id == active } + blockOpen.filter { $0.id != active }
+            let rest = open.filter { !blockSet.contains($0.id) }
+            open = activeFirst + rest
+        }
         // The task being worked on keeps a place: past the limit it takes the last one.
         if limit > 0, let index = open.firstIndex(where: { $0.id == active }), index >= limit { open.insert(open.remove(at: index), at: limit - 1) }
         func row(_ item: TaskItem) -> ShellNotchTask {
             let name = project(item)
             var parts = [name, OrganizerText.source(item)].compactMap { $0 }
+            if !item.completed, blockSet.contains(item.id) { parts.append("en este bloque") }
             if let minutes = item.estimateMinutes, !item.completed { parts.append("\(minutes) min") }
             if !item.completed, let date = item.due?.date, date < day(now, calendar) { parts.append("atrasada") }
             return ShellNotchTask(id: item.id, title: item.title, detail: parts.joined(separator: " · "), done: item.completed, tint: tint(name))

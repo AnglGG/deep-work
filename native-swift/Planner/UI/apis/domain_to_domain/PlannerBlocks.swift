@@ -199,10 +199,16 @@ public struct PlannerBlockDetail: Equatable {
     public var focusUses: [PlannerUse] = []
     /// «Tareas hechas»: the tasks noted as done in this block («+ Añadir» on own blocks).
     public var doneTasks: [Task] = []
-    /// «Tareas del bloque»: the tasks worked on in parallel in it, each with Ángel's attention.
+    /// «Tareas»: the tasks worked on in parallel in this block (no per-task planned time).
     public var blockTasks: [PlannerBlockTask] = []
-    /// The block has begun: each task of the block can be closed (Completado, Parcial, No hecho).
+    /// The block has begun.
     public var closable = false
+    /// Own editable work block: tasks can be added, picked, toggled, reordered and removed right from the card.
+    public var tasksEditable = false
+    /// Running or in-progress own block: open tasks offer 1-click ▶ focus right from the card.
+    public var focusable = false
+    /// An origin (Todoist/Notion) is connected, so the card shows its inline «+ Añadir tarea…» field.
+    public var canCreateTasks = false
     public init(id: String, title: String, when: String, repeats: String? = nil, color: NSColor, meetURL: String? = nil,
                 guestsTitle: String? = nil, guestsSummary: String? = nil, guests: [Guest] = [], notes: String? = nil, task: Task? = nil,
                 calendar: String, reminder: String? = nil, editable: Bool = true) {

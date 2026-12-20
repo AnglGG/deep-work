@@ -61,4 +61,9 @@ func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
     try check("Notch tasks: beyond the limit, the rest is counted as «más»", few.tasks.map(\.id) == ["late", "done"] && few.more == 2)
     let kept = OrganizerNotch.tasks(items, now: now, calendar: calendar, limit: 1, active: "open", project: { _ in nil })
     try check("Notch tasks: the task being worked on keeps a place past the limit", kept.tasks.map(\.id) == ["open", "done"] && kept.more == 2)
+    let runningBlock = OrganizerNotch.tasks(items, now: now, calendar: calendar, active: "later", blockTaskIDs: ["open", "later"], project: { $0.project.isEmpty ? nil : $0.project })
+    try check("Notch tasks: a running block pins its open tasks (even from another day) at the top, active first",
+        runningBlock.tasks.prefix(2).map(\.id) == ["later", "open"]
+            && runningBlock.tasks[0].detail.contains("en este bloque") && runningBlock.tasks[1].detail.contains("en este bloque")
+            && runningBlock.tasks.filter { $0.id == "open" }.count == 1)
 }

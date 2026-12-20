@@ -26,12 +26,12 @@ import TasksDomain
     try app.route(.sound)
     try check("«Sonido» again pauses", !app.sound.snapshot.playback.playing)
 
-    // Drop a task on the calendar → a Google block linked to the task for the estimate + 25 % at once, with undo.
+    // Drop a task on the calendar → a Google block linked to the task for its clean duration at once, with undo.
     planner.onDropTask(practice, fixture.at(15))
     try check("Dropping a task asks nothing (diseño B: direct manipulation)", planner.durationPrompt == nil)
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
-    try check("Accepting creates a Google block linked to it for the estimate plus 25 %", created.map {
-        $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(17).addingTimeInterval(1800)
+    try check("Accepting creates a Google block linked to it for its clean duration", created.map {
+        $0.title == "Práctica 4 de Redes" && CalendarDates.parse($0.start) == fixture.at(15) && CalendarDates.parse($0.end) == fixture.at(17)
     } ?? false)
     try check("The dropped block shows as the task's block in the planner",
         planner.state.items.contains { $0.kind == .block && $0.taskID == practice && $0.start == fixture.at(15) && $0.editable })
@@ -52,12 +52,12 @@ import TasksDomain
         $0.eventID == block.eventID && CalendarDates.parse($0.start) == tomorrow.addingTimeInterval(1800)
     } && fixture.source.writes.filter { if case .setDue = $0.change { true } else { false } }.count == 1)
 
-    // ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión) → a block from now for the estimate + 25 %, started
+    // ▶ «Hacer ahora» on a row (diseño B, un bloque = una sesión) → a block from now for its clean duration, started
     // with the task active: the same path as dropping it on the hour now.
     column.onStart(call, nil)
     let started = fixture.runtime.sessions.snapshot().active
-    try check("▶ on a task makes its block from now (estimate + 25 %) and starts it", started.map {
-        $0.objective == "Llamar al gestor" && $0.targetMs == 40 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
+    try check("▶ on a task makes its block from now (clean duration) and starts it", started.map {
+        $0.objective == "Llamar al gestor" && $0.targetMs == 30 * 60000 && $0.mode == "timer" && $0.kind == "deep" && $0.calendarSync?.values["plannedEvent"] != nil
     } ?? false && fixture.service.events.contains { OrganizerPlan.taskID(url: $0.url) == call })
     try check("The started block has the task as its active one", organizer.activeTask == call
         && organizer.runningBlock.map { organizer.state.blockTasks[$0.eventID]?.map(\.taskID) == [call] } == true)

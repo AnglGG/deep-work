@@ -79,7 +79,7 @@ import RoutinesDomain
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60)
     try check("A task's block shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
-        && shell.presentation.progressMinutes == "0 / 150 min"
+        && shell.presentation.progressMinutes == "0 / 120 min"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
     setClock(fixture.at(20, 5))
     try fixture.runtime.commands.finish()

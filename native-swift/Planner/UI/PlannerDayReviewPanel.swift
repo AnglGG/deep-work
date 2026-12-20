@@ -150,7 +150,7 @@ final class PlannerDayReviewPanel: NSView {
         text("Planifica hoy", Self.headFont, Theme.text, inset, y, width: width); y += 22
         if !review.load.isEmpty { text(review.load, Self.smallFont, Theme.text, inset, y, width: width); y += 18 }
         if let over = review.over { wrapped(over, Self.smallFont, Theme.warnText, &y) }
-        wrapped("Arrastra tareas al calendario hasta llenar el día. Al soltar eliges la duración, con un 25 % de margen.",
+        wrapped("Arrastra tareas a un bloque o a un hueco libre del calendario. Cada bloque admite todas las tareas en paralelo que necesites.",
                 Self.smallFont, Theme.text2, &y)
         y += 10
         done.frame = NSRect(x: inset, y: y, width: done.fittingWidth, height: 32); y += 32 + 16

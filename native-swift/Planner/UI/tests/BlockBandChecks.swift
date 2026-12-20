@@ -135,15 +135,24 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("each row's help tag tells the block's share, not the task's estimate",
         PlannerBands.help(named)=="Práctica 4 de Redes: subredes, VLAN y el informe final de la práctica · 30 de 45 min de atención en este bloque · 10 min en Instagram"
         && (block.toolTip ?? "").contains("de atención en este bloque"))
-    // The block's summary is the sum of its rows.
+    // The block's summary is the sum of its rows (with done count when tasks are done).
     let summary=PlannerText.rowsSummary(focus)!
     let rowsReal=parts.reduce(0){$0+$1.realMinutes},rowsLost=parts.reduce(0){$0+$1.distractionMinutes}
     try checks.check("the block's summary sums its rows («\(summary.time) · \(summary.distracted ?? "")»)",
-        summary.time==PlannerText.duration(rowsReal)+" de 2 h" && summary.distracted==PlannerText.duration(rowsLost)+" distraído"
+        summary.time=="1/3 hechas · "+PlannerText.duration(rowsReal)+" de 2 h" && summary.distracted==PlannerText.duration(rowsLost)+" distraído"
         && PlannerText.figure(focus,now:now)==nil)
     var running=focus;running.active=true
-    try checks.check("a running block's line says «En curso · 58 min de 2 h · 10 min distraído»",
-        PlannerText.figure(running,now:now)=="58 min de 2 h · 10 min distraído" && PlannerText.sub({var r=running;r.subtitle=nil;return r}(),now:now,calendar:utc).text=="En curso · 58 min de 2 h · 10 min distraído")
+    try checks.check("a running block's line says «En curso · 1/3 hechas · 58 min de 2 h · 10 min distraído»",
+        PlannerText.figure(running,now:now)=="1/3 hechas · 58 min de 2 h · 10 min distraído" && PlannerText.sub({var r=running;r.subtitle=nil;return r}(),now:now,calendar:utc).text=="En curso · 1/3 hechas · 58 min de 2 h · 10 min distraído")
+    // Time-free AI task rows: no fake planned minutes, factual real time only when > 0, and 1-click inline checkbox on the block.
+    let aiIdle=PlannerBlockPart(id:"ai1",title:"Programar CTAs cutmax"),aiWorked=PlannerBlockPart(id:"ai2",title:"Formatos budky",realMinutes:18,distractionMinutes:5,distractionApp:"Instagram")
+    try checks.check("time-free AI rows omit fake minutes and keep only factual real time and distraction",
+        PlannerBands.time(aiIdle).isEmpty && PlannerBands.time(aiIdle,compact:true).isEmpty
+            && PlannerBands.time(aiWorked)=="18 min" && PlannerBands.time(aiWorked,compact:true)=="18′"
+            && PlannerItemView.rowTail(aiIdle,more:0,room:300,title:aiIdle.title).isEmpty
+            && PlannerItemView.rowTail(aiWorked,more:0,room:300,title:aiWorked.title).map(\.text)==["5 min Instagram"," · ","18 min"]
+            && PlannerBands.help(aiIdle)=="Programar CTAs cutmax"
+            && PlannerBands.help(aiWorked)=="Formatos budky · 18 min · 5 min en Instagram")
 
     // One start control for a block with three tasks: round, top-right, clear of the title and the bands.
     func center(_ id:String)->NSPoint{let f=grid.itemViews[id]!.frame;return NSPoint(x:f.midX,y:f.minY+min(40,f.height/2))}
@@ -212,8 +221,21 @@ func blockBandChecks(_ root:URL,_ checks:Checks)throws{
         grid.itemViews["focus"]!.bandLayout.map{$0.bands.bands.count==3 && $0.bands.more==0} == true)
     try snapshot(view,root.appendingPathComponent("light-day-task-draft.png"))
     grid.draftTitle="Preparar la memoria";grid.commitDraft(more:false)
-    try checks.check("↵ adds the task with the dragged minutes, and creates no event",
-        tasks.count==1 && tasks[0]==("focus","Preparar la memoria",45) && created.isEmpty && grid.draft==nil && grid.draftBlock==nil)
+    try checks.check("↵ adds the task without fake planned minutes, and creates no event",
+        tasks.count==1 && tasks[0]==("focus","Preparar la memoria",0) && created.isEmpty && grid.draft==nil && grid.draftBlock==nil)
+    // 1-click checkbox directly on a time-free AI task row toggles it without opening the card or dragging.
+    var aiBlock=PlannerItem(id:"ai",kind:.block,title:"Trabajo",start:at(15),end:at(17),depth:.deep,editable:true)
+    aiBlock.parts=[aiIdle,aiWorked]
+    view.update(state(.day,items:[aiBlock]))
+    var toggledOnGrid:[(String,String)]=[],opened:[String]=[]
+    view.onToggleBlockTask={toggledOnGrid.append(($0,$1))}
+    view.detail={opened.append($0);return nil}
+    let aiView=grid.itemViews["ai"]!,firstRow=aiView.bandLayout!.bands.bands[0].rect
+    let checkCenter=aiView.convert(NSPoint(x:PlannerItemView.checkboxRect(in:firstRow).midX,y:PlannerItemView.checkboxRect(in:firstRow).midY),to:grid)
+    grid.mouseDown(with:mouse(.leftMouseDown,grid,checkCenter));grid.mouseUp(with:mouse(.leftMouseUp,grid,checkCenter))
+    try checks.check("clicking a task's inline checkbox on the block toggles it directly without opening the card",
+        toggledOnGrid.count==1 && toggledOnGrid[0]==("ai","ai1") && opened.isEmpty)
+    view.update(state(.day,items:items))
     let body=NSPoint(x:frame.midX,y:grid.geometry.y(hour:16.1))
     grid.mouseDown(with:mouse(.leftMouseDown,grid,body));grid.mouseUp(with:mouse(.leftMouseUp,grid,body))
     grid.mouseDown(with:mouse(.leftMouseDown,grid,body,clicks:2));grid.mouseUp(with:mouse(.leftMouseUp,grid,body,clicks:2))
@@ -452,8 +474,8 @@ func finishedChecks(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
     var calm=PlannerItem(id:"calm",kind:.block,title:"Correo y avisos",start:at(10),end:at(11.5),depth:.shallow,editable:true)
     calm.parts=[PlannerBlockPart(id:"c1",title:"Correo",minutes:60,realMinutes:40),PlannerBlockPart(id:"c2",title:"Avisos",minutes:30,realMinutes:10)]
     calm.finished=true;calm.session=span(10,11)
-    try checks.check("a finished block's line says «Terminado · 58 min de 2 h · 10 min distraído»; with no distraction it leaves that out",
-        PlannerText.sub(block,now:now,calendar:utc).text=="Terminado · 58 min de 2 h · 10 min distraído"
+    try checks.check("a finished block's line says «Terminado · 1/3 hechas · 58 min de 2 h · 10 min distraído»; with no distraction or done tasks it leaves those out",
+        PlannerText.sub(block,now:now,calendar:utc).text=="Terminado · 1/3 hechas · 58 min de 2 h · 10 min distraído"
         && PlannerText.sub(calm,now:now,calendar:utc).text=="Terminado · 50 min de 1 h 30")
     for dark in [false,true]{
         let view=PlannerView(state:state(.day,items:[block,calm]));view.frame=NSRect(x:0,y:0,width:1440,height:900)

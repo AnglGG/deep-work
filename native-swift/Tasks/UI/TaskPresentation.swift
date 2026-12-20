@@ -493,17 +493,22 @@ enum TaskText {
         return changes
     }
 
-    /// «5 h 30 planificadas», «1 h libre» and the bar's share. When what is
-    /// still unplaced needs more than the free gaps, the right side says by how much («1 h de más») and the bar is full.
+    /// «5 h 30 planificadas», «1 h libre» and the bar's share. When tasks carry no estimates (AI-native workflow)
+    /// and today has work blocks, shows «2 h 30 en bloques · 4 h libres» instead of «0 h planificadas».
     static func load(_ value: TaskCapacity) -> (left: String, right: String, ratio: CGFloat, excess: Int) {
         let free = max(0, value.freeMinutes)
-        if let today = value.todayMinutes.map({ max(0, $0) }) {
+        if let today = value.todayMinutes.map({ max(0, $0) }), today > 0 || value.blocksMinutes == nil {
             // «X h en Hoy · Y h libres»: the day's list against the free gaps.
             let excess = max(0, today - free)
             return (duration(today, zero: true) + " en Hoy", freeText(free, excess: excess),
                     excess > 0 ? 1 : today + free == 0 ? 0 : CGFloat(today) / CGFloat(today + free), excess)
         }
         let planned = max(0, value.committedMinutes)
+        if planned == 0, value.scope == nil, let blocks = value.blocksMinutes, blocks > 0 {
+            let total = blocks + free
+            return (duration(blocks, zero: true) + " en bloques", freeText(free, excess: 0),
+                    total == 0 ? 0 : CGFloat(blocks) / CGFloat(total), 0)
+        }
         let excess = max(0, (value.unplacedMinutes ?? 0) - free)
         let total = planned + free
         return (duration(planned, zero: true) + (value.scope.map { " de " + $0 } ?? " planificadas"), freeText(free, excess: excess),

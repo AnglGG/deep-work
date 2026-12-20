@@ -111,6 +111,9 @@ extension DesktopOrganizer {
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
         detail.focusUses = done?.distractionUses ?? []
         detail.blockTasks = focusRows(id, blockTaskRows(id)); detail.closable = start <= now()
+        detail.tasksEditable = event.ownedEditable && !event.isSegment && !reading.stale && block
+        detail.focusable = detail.tasksEditable && (inProgress(event) || (openSession.map { sessionBlock($0) == id } ?? false))
+        detail.canCreateTasks = detail.tasksEditable && services.createIn != nil
         detail.doneTasks = Self.doneTasks(event.notes).map { linkedTask($0.id) ?? .init(id: $0.id, title: $0.title, subtitle: "", logo: nil) }
         return detail
     }

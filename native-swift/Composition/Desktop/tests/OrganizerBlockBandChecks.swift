@@ -86,7 +86,7 @@ import MotionSystem
     let practice = fixture.taskID("t1"), call = fixture.taskID("t3")
     let dropped = drop(practice, on: block)
     try frame("primera-tarea")
-    try check("\(name): a task dropped on the block joins it as its first band", dropped && organizer.state.blockTasks[block] == [BlockTask(taskID: practice, minutes: 150)]
+    try check("\(name): a task dropped on the block joins it as its first checklist row (no fake minutes)", dropped && organizer.state.blockTasks[block] == [BlockTask(taskID: practice)]
         && item(block)?.parts.map(\.title) == ["Práctica 4 de Redes"] && grid.itemViews[block]?.bandLayout?.bands.bands.count == 1)
     // A task typed inside the block (double click on it) is created and joins the block; no Google event is added.
     let events = fixture.service.events.count, box = grid.itemViews[block]!.frame
@@ -96,8 +96,8 @@ import MotionSystem
     try check("\(name): a double click inside the block drafts a task in it", grid.draftBlock == block && grid.draft?.start == fixture.at(16, 15))
     grid.draftTitle = "Repasar apuntes"; grid.commitDraft(more: false)
     let added = spin { organizer.state.blockTasks[block]?.count == 2 }
-    try check("\(name): ↵ creates the task and adds it to the block with its minutes, without a Google event over it",
-        added && organizer.state.blockTasks[block]?.last?.minutes == 30 && organizer.tasks.items.contains { $0.title == "Repasar apuntes" }
+    try check("\(name): ↵ creates the task and adds it to the block with no fake minutes, without a Google event over it",
+        added && organizer.state.blockTasks[block]?.last?.minutes == 0 && organizer.tasks.items.contains { $0.title == "Repasar apuntes" }
         && fixture.service.events.count == events)
     shell.undoNotice()
     try check("\(name): one «Deshacer» takes the task out of the block (and back from its origin)",
@@ -105,8 +105,8 @@ import MotionSystem
 
     _ = drop(call, on: block)
     try frame("segunda-tarea")
-    try check("\(name): the second task is a second band, in order, each with its planned minutes",
-        item(block)?.parts.map(\.id) == [practice, call] && item(block)?.parts.map(\.minutes) == [150, 30]
+    try check("\(name): the second task is a second row, in order, with zero fake planned minutes",
+        item(block)?.parts.map(\.id) == [practice, call] && item(block)?.parts.map(\.minutes) == [0, 0]
         && item(block)?.subtitle == "Práctica 4 de Redes · Llamar al gestor")
 
     // 4. Started from its control at 15:05: one control, and the first task active.

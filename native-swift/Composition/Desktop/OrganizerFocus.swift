@@ -71,20 +71,16 @@ extension DesktopOrganizer {
         calendar.isDate(start, equalTo: now(), toGranularity: .hour) || (start > now() && start.timeIntervalSince(now()) <= 15 * 60)
     }
 
-    /// A task dropped on the own block in progress: it joins the block without asking and becomes the active task;
-    /// the block's session starts if it is not running (ending another open one through «Terminar y cambiar»).
+    /// A task dropped on the own block in progress: it joins the block without asking (no per-task time budget) and
+    /// becomes the active task; the block's session starts if it is not running (ending another open one through
+    /// «Terminar y cambiar»).
     func focusDrop(_ id: String, inBlock event: CalendarEvent) {
-        guard let length = blockMinutes(event) else { return }
         var list = state.blockTasks[event.eventID] ?? []
-        if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url) {
-            list.append(BlockTask(taskID: linked, minutes: Self.seed(linked, tasks: tasks, length: length)))
+        if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url), linked != id {
+            list.append(BlockTask(taskID: linked))
         }
         if !list.contains(where: { $0.taskID == id }) {
-            let proposed = OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes)
-            let left = max(0, length - list.reduce(0) { $0 + $1.minutes })
-            // A full block still gives the task what is left of the block from now (never 0 min of attention).
-            let remaining = CalendarDates.parse(event.end).map { max(5, Int($0.timeIntervalSince(now()) / 60)) } ?? proposed
-            list.append(BlockTask(taskID: id, minutes: min(proposed, left >= 5 ? left : remaining)))
+            list.append(BlockTask(taskID: id))
         }
         state.blockTasks[event.eventID] = list; noteBlockDay(event.eventID); saveState()
         if let session = openSession, sessionBlock(session) == event.eventID {
@@ -131,7 +127,7 @@ extension DesktopOrganizer {
                 }
             }
             guard let event = created else { return }
-            state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: minutes)]; noteBlockDay(event.eventID, start: from); saveState()
+            state.blockTasks[event.eventID] = [BlockTask(taskID: id)]; noteBlockDay(event.eventID, start: from); saveState()
             startBlock(event, focus: id)
         } catch { shell?.notify(error.localizedDescription) }
     }

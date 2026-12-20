@@ -13,24 +13,76 @@ final class PlannerBlockCard: NSView {
     /// «+ Añadir» on «Tareas hechas».
     var onAddTasks: () -> Void = {}
     lazy var addTasks = BlockButton("+ Añadir", style: .link, label: "Añadir tareas hechas en este bloque") { [weak self] in self?.onAddTasks() }
-    /// «Tareas hechas» shows on own blocks (to add) or wherever some were noted; at most eight rows, then «y N más».
-    var showsDoneTasks: Bool { detail.editable || !detail.doneTasks.isEmpty }
+    /// «Tareas hechas» (legacy Google notes): shown only when already noted or on a non-work editable event.
+    var showsDoneTasks: Bool { !detail.doneTasks.isEmpty || (detail.editable && !detail.tasksEditable) }
     var doneTaskRows: Int { min(detail.doneTasks.count, 8) + (detail.doneTasks.count > 8 ? 1 : 0) }
-    /// «Tareas del bloque»: a task's outcome when closing the block (task id, outcome).
+    /// «Tareas»: shown on every own editable work block (to add/pick/manage tasks) or wherever tasks are listed.
+    var showsBlockTasks: Bool { detail.tasksEditable || !detail.blockTasks.isEmpty }
     var onOutcome: (String, PlannerBlockTask.Outcome) -> Void = { _, _ in }
-    /// Per task of the block, its three outcome radios (only once the block has begun).
-    lazy var outcomes: [[BlockButton]] = detail.closable ? detail.blockTasks.map { task in
-        PlannerBlockTask.Outcome.allCases.map { outcome in
-            let title = outcome == .complete ? task.completionTitle : outcome.title
-            let effect = outcome == .complete ? "También se completa en su origen" : "Solo en este bloque. La tarea queda pendiente"
-            let button = BlockButton(title, style: .radio(task.outcome == outcome), label: "«\(task.title)» · \(title). \(effect)") { [weak self] in
-                self?.onOutcome(task.id, outcome)
-            }
-            button.toolTip = effect
-            return button
+    var onToggleTask: (String) -> Void = { _ in }
+    var onFocusTask: (String) -> Void = { _ in }
+    var onMoveTask: (String, Int) -> Void = { _, _ in }
+    var onRemoveTask: (String) -> Void = { _ in }
+    var onPickTasks: () -> Void = {}
+    var onAddTask: (String) -> Void = { _ in }
+    lazy var pickTasks = BlockButton("Elegir…", style: .link, label: "Elegir tareas abiertas para este bloque") { [weak self] in self?.onPickTasks() }
+    lazy var addTaskInput: BlockInput = {
+        let input = BlockInput("", placeholder: "+ Añadir tarea…", label: "Añadir tarea al bloque")
+        input.onEnter = { [weak self] in
+            guard let self else { return }
+            let title = self.addTaskInput.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return }
+            self.addTaskInput.text = ""
+            self.onAddTask(title)
         }
+        return input
+    }()
+    var blockTaskHeight: CGFloat { 28 }
+    struct TaskRowControls {
+        let check: BlockButton
+        let focus: BlockButton?
+        let up: BlockButton?
+        let down: BlockButton?
+        let remove: BlockButton
+    }
+    /// Per task on an editable work block: 1-click checkbox, optional ▶ focus (when running/in progress), ↑/↓ reorder
+    /// (when 2+ tasks), and × remove. Zero per-task planned time controls.
+    lazy var taskControls: [TaskRowControls] = detail.tasksEditable ? detail.blockTasks.enumerated().map { index, task in
+        let check = BlockButton("", style: .check(task.done),
+                                label: task.done ? "Marcar «\(task.title)» como pendiente" : "Completar «\(task.title)»") { [weak self] in
+            self?.onToggleTask(task.id)
+        }
+        let focus: BlockButton? = detail.focusable && !task.done && !task.active ? {
+            let button = BlockButton("▶", style: .link, label: "Enfocar «\(task.title)» ahora") { [weak self] in self?.onFocusTask(task.id) }
+            button.toolTip = "Enfocar ahora"; button.centered = true
+            return button
+        }() : nil
+        let reorder = detail.blockTasks.count > 1
+        let up: BlockButton? = reorder ? {
+            let button = BlockButton("↑", style: .link, label: "Subir «\(task.title)»") { [weak self] in self?.onMoveTask(task.id, -1) }
+            button.isEnabled = index > 0; button.toolTip = "Subir"; button.centered = true; button.alphaValue = index > 0 ? 1 : 0.3
+            return button
+        }() : nil
+        let down: BlockButton? = reorder ? {
+            let button = BlockButton("↓", style: .link, label: "Bajar «\(task.title)»") { [weak self] in self?.onMoveTask(task.id, 1) }
+            button.isEnabled = index + 1 < detail.blockTasks.count; button.toolTip = "Bajar"; button.centered = true
+            button.alphaValue = index + 1 < detail.blockTasks.count ? 1 : 0.3
+            return button
+        }() : nil
+        let remove = BlockButton("", style: .icon(.x), label: "Quitar «\(task.title)» del bloque") { [weak self] in self?.onRemoveTask(task.id) }
+        return TaskRowControls(check: check, focus: focus, up: up, down: down, remove: remove)
     } : []
-    var blockTaskHeight: CGFloat { 20 + (detail.closable ? 24 : 0) + 6 }
+    /// Right-to-left trailing actions layout for an editable task row, returning the rightmost x available for text.
+    func taskRowTrailing(_ controls: TaskRowControls, y: CGFloat) -> CGFloat {
+        var right = Self.width - 20
+        controls.remove.frame = NSRect(x: right - 22, y: y + 3, width: 22, height: 22); right -= 24
+        if let down = controls.down { down.frame = NSRect(x: right - 15, y: y + 3, width: 15, height: 22); right -= 16 }
+        if let up = controls.up { up.frame = NSRect(x: right - 15, y: y + 3, width: 15, height: 22); right -= 17 }
+        if let focus = controls.focus { focus.frame = NSRect(x: right - 16, y: y + 3, width: 16, height: 22); right -= 18 }
+        return right - 6
+    }
+    /// Factual real time worked on a task («ahora · 12 min» while active, «12 min» when worked; nil before any).
+    static func worked(_ task: PlannerBlockTask) -> String? { task.active ? "ahora · " + (task.real ?? "0 min") : task.real }
     /// «Permitir aquí» on a distraction of «Lo hecho»: the app's name.
     var onAllow: (String) -> Void = { _ in }
     /// The «Lo hecho» rows shown (at most five) and the «Permitir aquí» link of each distraction among them.
@@ -66,10 +118,18 @@ final class PlannerBlockCard: NSView {
         for button in [edit, duplicate, delete, close] { addSubview(button); button.isHidden = !detail.editable && button !== close }
         if detail.meetURL != nil { addSubview(join) }
         if detail.task != nil { addSubview(task) }
-        if detail.editable { addSubview(addTasks) }
+        if showsDoneTasks, detail.editable { addSubview(addTasks) }
         if detail.canRetryMove { addSubview(retry) }
         for button in allow { addSubview(button) }
-        for button in outcomes.flatMap({ $0 }) { button.font13 = NSFont.systemFont(ofSize: 12); addSubview(button) }
+        if detail.tasksEditable { addSubview(pickTasks) }
+        if detail.canCreateTasks { addSubview(addTaskInput) }
+        for row in taskControls {
+            addSubview(row.check)
+            if let focus = row.focus { addSubview(focus) }
+            if let up = row.up { addSubview(up) }
+            if let down = row.down { addSubview(down) }
+            addSubview(row.remove)
+        }
         setAccessibilityElement(true); setAccessibilityRole(.popover); setAccessibilityLabel(detail.title)
         layout(); frame.size.height = rows().last.map { $0.y + $0.height } .map { $0 + 16 } ?? 100
     }
@@ -93,7 +153,11 @@ final class PlannerBlockCard: NSView {
         if detail.guestsTitle != nil { add(.guests, 17 + CGFloat(detail.guests.count) * (22 + 6)) }
         if let notes = detail.notes, !notes.isEmpty { add(.notes, CGFloat(BlockText.lines(notes, width: textWidth, font: Self.smallFont).count) * 18) }
         if detail.task != nil { add(.task, 46) }
-        if !detail.blockTasks.isEmpty { add(.blockTasks, 17 + 4 + CGFloat(detail.blockTasks.count) * blockTaskHeight) }
+        if showsBlockTasks {
+            let list = detail.blockTasks.isEmpty ? 0 : 6 + CGFloat(detail.blockTasks.count) * blockTaskHeight
+            let input: CGFloat = detail.canCreateTasks ? 8 + 28 : 0
+            add(.blockTasks, 17 + list + input)
+        }
         if showsDoneTasks { add(.doneTasks, 17 + (doneTaskRows == 0 ? 0 : 4 + CGFloat(doneTaskRows) * 20)) }
         if !focusRows.isEmpty { add(.focus, 17 + 4 + CGFloat(focusRows.count) * 20 + (focusMore > 0 ? 20 : 0)) }
         if !doneRows.isEmpty { add(.done, 17 + (shownSummary == nil ? 0 : 18) + 4 + CGFloat(doneRows.count) * 20) }
@@ -112,13 +176,19 @@ final class PlannerBlockCard: NSView {
             case .meet: join.frame = NSRect(x: Self.textX, y: row.y, width: join.fittingWidth, height: 32)
             case .task: task.frame = NSRect(x: Self.textX, y: row.y, width: textWidth, height: row.height)
             case .blockTasks:
-                var y = row.y + 17 + 4
-                for radios in outcomes {
-                    var x = Self.textX
-                    for radio in radios { let width = radio.fittingWidth - 4; radio.frame = NSRect(x: x, y: y + 20, width: width, height: 20); x += width + 10 }
+                if detail.tasksEditable {
+                    pickTasks.frame = NSRect(x: Self.width - 20 - pickTasks.fittingWidth, y: row.y, width: pickTasks.fittingWidth, height: 18)
+                }
+                var y = row.y + 17 + (detail.blockTasks.isEmpty ? 0 : 6)
+                for controls in taskControls {
+                    controls.check.frame = NSRect(x: Self.textX, y: y + 4, width: 18, height: 20)
+                    _ = taskRowTrailing(controls, y: y)
                     y += blockTaskHeight
                 }
-            case .doneTasks: addTasks.frame = NSRect(x: Self.width - 20 - addTasks.fittingWidth, y: row.y, width: addTasks.fittingWidth, height: 18)
+                if detail.canCreateTasks {
+                    addTaskInput.frame = NSRect(x: Self.textX, y: y + 8, width: textWidth, height: 28)
+                }
+            case .doneTasks where detail.editable: addTasks.frame = NSRect(x: Self.width - 20 - addTasks.fittingWidth, y: row.y, width: addTasks.fittingWidth, height: 18)
             case .done:
                 var y = row.y + 17 + (shownSummary == nil ? 0 : 18) + 4, link = 0
                 for app in doneRows {
@@ -202,19 +272,38 @@ final class PlannerBlockCard: NSView {
                 BlockText.draw(PlannerText.ellipsized(task.subtitle, width: width, font: Self.tinyFont), at: NSPoint(x: box.minX + 40, y: box.minY + 25), font: Self.tinyFont, color: Theme.text2)
                 BlockText.draw(open, at: NSPoint(x: box.maxX - 10 - openWidth, y: box.midY - 8), font: Self.smallFont, color: Theme.text2)
             case .blockTasks:
-                ThemeIcon.users.draw(in: icon, color: Theme.text2)
-                let heading = detail.blockTasks.contains { $0.real != nil } ? "Tiempo efectivo por tarea" : "Tareas del bloque"
-                BlockText.draw(heading + " · \(detail.blockTasks.count)", at: NSPoint(x: Self.textX, y: row.y), font: Self.guestsFont, color: Theme.text)
-                var y = row.y + 17 + 4
-                for task in detail.blockTasks {
-                    let trailing = task.trailing, width = PlannerText.width(trailing, Self.smallFont)
-                    // The task Ángel is on now: a dot before it and «ahora» in the accent.
+                ThemeIcon.check.draw(in: icon, color: Theme.text2)
+                let doneCount = detail.blockTasks.filter(\.done).count, total = detail.blockTasks.count
+                let heading = total == 0 ? "Tareas" : doneCount > 0 ? "Tareas · \(doneCount)/\(total)" : "Tareas · \(total)"
+                BlockText.draw(heading, at: NSPoint(x: Self.textX, y: row.y), font: Self.guestsFont, color: Theme.text)
+                var y = row.y + 17 + (detail.blockTasks.isEmpty ? 0 : 6)
+                for (task, controls) in zip(detail.blockTasks, taskControls) where detail.tasksEditable {
                     if task.active {
-                        Theme.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: Self.textX - 13, y: y + 6, width: 7, height: 7)).fill()
+                        Theme.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: Self.textX - 13, y: y + 10.5, width: 7, height: 7)).fill()
                     }
-                    BlockText.draw(PlannerText.ellipsized(task.title, width: textWidth - width - 10, font: Self.taskFont), at: NSPoint(x: Self.textX, y: y + 1),
-                                   font: Self.taskFont, color: task.outcome == .complete ? Theme.text2 : Theme.text)
-                    BlockText.draw(trailing, at: NSPoint(x: Self.width - 20 - width, y: y + 2), font: Self.smallFont, color: task.active ? Theme.accent : Theme.text2)
+                    var titleEnd = taskRowTrailing(controls, y: y)
+                    if let worked = Self.worked(task) {
+                        let width = PlannerText.width(worked, Self.smallFont)
+                        BlockText.draw(worked, at: NSPoint(x: titleEnd - width, y: y + 6), font: Self.smallFont, color: task.active ? Theme.accent : Theme.text2)
+                        titleEnd -= width + 8
+                    }
+                    let titleX = Self.textX + 22
+                    BlockText.draw(PlannerText.ellipsized(task.title, width: max(20, titleEnd - titleX), font: Self.taskFont),
+                                   at: NSPoint(x: titleX, y: y + 5), font: Self.taskFont, color: task.done ? Theme.text2 : Theme.text)
+                    y += blockTaskHeight
+                }
+                for task in detail.blockTasks where !detail.tasksEditable {
+                    let trailing = task.trailing, width = trailing.isEmpty ? 0 : PlannerText.width(trailing, Self.smallFont)
+                    if task.active {
+                        Theme.accent.setFill(); NSBezierPath(ovalIn: NSRect(x: Self.textX - 13, y: y + 10.5, width: 7, height: 7)).fill()
+                    }
+                    let prefix = task.done ? "✓ " : ""
+                    let avail = width > 0 ? textWidth - width - 10 : textWidth
+                    BlockText.draw(PlannerText.ellipsized(prefix + task.title, width: max(20, avail), font: Self.taskFont), at: NSPoint(x: Self.textX, y: y + 5),
+                                   font: Self.taskFont, color: task.done ? Theme.text2 : Theme.text)
+                    if width > 0 {
+                        BlockText.draw(trailing, at: NSPoint(x: Self.width - 20 - width, y: y + 6), font: Self.smallFont, color: task.active ? Theme.accent : Theme.text2)
+                    }
                     y += blockTaskHeight
                 }
             case .doneTasks:

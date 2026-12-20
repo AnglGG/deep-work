@@ -30,14 +30,14 @@ import TasksDomain
     let organizer = fixture.organizer, planner = organizer.screen.planner
     let practice = fixture.taskID("t1"), demo = fixture.taskID("t4")
 
-    // The current hour without a block: a block from now for the estimate + 25 %, started at once.
+    // The current hour without a block: a block from now for its clean duration, started at once.
     planner.onDropTask(practice, fixture.at(14, 15))
     let created = fixture.service.events.first { OrganizerPlan.taskID(url: $0.url) == practice }
-    try check("Dropping on the hour now makes a block from this minute for the estimate + 25 % without asking",
-        planner.durationPrompt == nil && created.map { CalendarDates.parse($0.start) == fixture.at(14) && CalendarDates.parse($0.end) == fixture.at(16, 30) } == true)
+    try check("Dropping on the hour now makes a block from this minute for its clean duration without asking",
+        planner.durationPrompt == nil && created.map { CalendarDates.parse($0.start) == fixture.at(14) && CalendarDates.parse($0.end) == fixture.at(16) } == true)
     try check("…and starts its session with the task active", organizer.openSession.map { organizer.sessionBlock($0) == created?.eventID } == true
         && organizer.activeTask == practice && organizer.screen.column.context.activeID == practice
-        && organizer.state.blockTasks[created?.eventID ?? ""] == [BlockTask(taskID: practice, minutes: 150)])
+        && organizer.state.blockTasks[created?.eventID ?? ""] == [BlockTask(taskID: practice)])
     let detail = organizer.blockDetail(created?.eventID ?? "")
     try check("The block card marks the active task «ahora»", detail?.blockTasks.first.map { $0.active && $0.trailing == "ahora · 0 min" } == true)
 
@@ -111,8 +111,8 @@ import TasksDomain
         split.tasks[call]?.seconds == 1800 && split.tasks[budget]?.seconds == 1200 && split.focus == 3000
             && split.tasks[call]?.first == fixture.at(14) && split.tasks[call]?.sessions.count == 1)
     organizer.render()
-    try check("The block card shows the active task and each task's real time",
-        organizer.blockDetail(block)?.blockTasks.map(\.trailing) == ["2 h 30 de atención", "ahora · 30 min", "20 min · 40 min de atención"])
+    try check("The block card shows the active task and each task's factual real time only (no fake attention)",
+        organizer.blockDetail(block)?.blockTasks.map(\.trailing) == ["", "ahora · 30 min", "20 min"])
 
     // Done stops it; the session keeps running.
     organizer.complete(call)

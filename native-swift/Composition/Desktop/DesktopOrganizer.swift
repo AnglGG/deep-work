@@ -456,8 +456,10 @@ struct OrganizerState: Codable, Equatable {
         let items = today ?? todayItems(now)
         let free = capacity.free
         context.today = todayColumn()
+        let blocks = items.filter { $0.kind == .block && $0.end > now }
+            .reduce(0) { $0 + Int($1.end.timeIntervalSince(max($1.start, now)) / 60) }
         context.capacities[.now] = TaskCapacity(committedMinutes: capacity.committed, freeMinutes: free, unplacedMinutes: capacity.unplaced,
-                                                todayMinutes: context.today.map(todayPendingMinutes))
+                                                todayMinutes: context.today.map(todayPendingMinutes), blocksMinutes: blocks)
         if let scope = projectScope {
             // Filtered: what the chosen projects need today against the same free time.
             let mine = workTasks.filter { catalog.project($0).map(projectFilter.contains) == true }
@@ -957,11 +959,14 @@ struct OrganizerCapacity {
         return gaps.filter { $0.duration >= minimumGap }
     }
 
-    /// Free minutes of `day` from now (and up to `until`). A block holding several tasks (`blockTasks`) takes only
-    /// Ángel's attention off the day — what is left of it from now — not its length times its tasks.
+    /// Free minutes of `day` from now (and up to `until`). A block holding tasks with legacy attention minutes takes
+    /// only that attention off; a time-free AI work block occupies its actual calendar window like any other block.
     static func freeMinutes(items: [PlannerItem], day: Date, now: Date, calendar: Calendar, until: Date? = nil,
                             blockTasks: [String: [BlockTask]] = [:]) -> Int {
-        let shared = Set(items.filter { $0.kind == .block && blockTasks[$0.id]?.isEmpty == false }.map(\.id))
+        let shared = Set(items.filter { item in
+            guard item.kind == .block, let list = blockTasks[item.id], !list.isEmpty else { return false }
+            return list.reduce(0) { $0 + $1.minutes } > 0
+        }.map(\.id))
         let gaps = Int(gaps(items: items, day: day, now: now, calendar: calendar, until: until, shared: shared).reduce(0) { $0 + $1.duration } / 60)
         guard !shared.isEmpty else { return gaps }
         let open = calendar.date(bySettingHour: workStart, minute: 0, second: 0, of: day)!
@@ -977,15 +982,19 @@ struct OrganizerCapacity {
     }
 
     /// Minutes planned for a task from now (and up to `until`, the part of a block before it; a block under way, what is left): its own blocks, and
-    /// its attention in the blocks it shares.
+    /// the blocks that hold it in parallel.
     static func planned(_ taskID: String, items: [PlannerItem], blockTasks: [String: [BlockTask]], now: Date, until: Date? = nil) -> Int {
         items.filter { $0.kind == .block && $0.end > now && $0.start < (until ?? .distantFuture) }.reduce(0) { total, item in
             // A block under way counts what is left of it.
             let length = item.end.timeIntervalSince(item.start), kept = min(item.end, until ?? item.end).timeIntervalSince(max(item.start, now))
             guard length > 0, kept > 0 else { return total }
             if let list = blockTasks[item.id], !list.isEmpty {
-                let attention = Double(list.filter { $0.taskID == taskID }.reduce(0) { $0 + $1.minutes })
-                return total + Int((attention * kept / length).rounded())
+                let matches = list.filter { $0.taskID == taskID }
+                guard !matches.isEmpty else { return total }
+                let attention = Double(matches.reduce(0) { $0 + $1.minutes })
+                if attention > 0 { return total + Int((attention * kept / length).rounded()) }
+                // Time-free AI block: the task is covered by the block's remaining window.
+                return total + Int(kept / 60)
             }
             return total + (item.taskID == taskID ? Int(kept / 60) : 0)
         }

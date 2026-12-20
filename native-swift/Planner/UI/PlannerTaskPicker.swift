@@ -5,6 +5,8 @@ import AppKit
 final class PlannerTaskPicker: NSView {
     static let width: CGFloat = 384, rowHeight: CGFloat = 40, visibleRows = 7
     let choices: [PlannerBlockDetail.Task]
+    let heading: String
+    let showsComplete: Bool
     private(set) var shown: [PlannerBlockDetail.Task]
     /// Picked task ids in the order they were picked, and whether each is completed too.
     private(set) var picked: [String] = []
@@ -21,15 +23,15 @@ final class PlannerTaskPicker: NSView {
     override var isFlipped: Bool { true }
     static let titleFont = NSFont.systemFont(ofSize: 15, weight: .semibold)
 
-    init(_ choices: [PlannerBlockDetail.Task]) {
-        self.choices = choices; shown = choices
+    init(_ choices: [PlannerBlockDetail.Task], title: String = "Tareas hechas en este bloque", showsComplete: Bool = true) {
+        self.choices = choices; self.heading = title; self.showsComplete = showsComplete; shown = choices
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 100))
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
         scroll.documentView = list; list.picker = self
         search.onChange = { [weak self] text in self?.filter(text) }
         search.onEnter = { [weak self] in self?.commit() }
         for view in [search, scroll, close, cancel, add] as [NSView] { addSubview(view) }
-        setAccessibilityElement(true); setAccessibilityRole(.popover); setAccessibilityLabel("Tareas hechas en este bloque")
+        setAccessibilityElement(true); setAccessibilityRole(.popover); setAccessibilityLabel(title)
         rebuild()
         frame.size.height = 8 + 28 + 10 + 28 + 10 + listHeight + 12 + 32 + 12
     }
@@ -57,13 +59,14 @@ final class PlannerTaskPicker: NSView {
         rows.forEach { $0.check.removeFromSuperview(); $0.done.removeFromSuperview() }
         rows = shown.map { task in
             let on = picked.contains(task.id)
-            let width = Self.width - 2 * 20 - 70
+            let trailing: CGFloat = showsComplete ? 70 : 0
+            let width = Self.width - 2 * 20 - trailing
             let check = BlockButton(PlannerText.ellipsized(task.title, width: width - 26, font: NSFont.systemFont(ofSize: 13)), style: .check(on),
                                     label: task.title) { [weak self] in self?.toggle(task.id) }
             let done = BlockButton("Hecha", style: .check(complete[task.id] ?? true), label: "Completar «\(task.title)» en su origen") { [weak self] in
                 self?.toggleDone(task.id)
             }
-            done.isHidden = !on
+            done.isHidden = !showsComplete || !on
             list.addSubview(check); list.addSubview(done)
             return (check, done)
         }
@@ -79,7 +82,8 @@ final class PlannerTaskPicker: NSView {
         list.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(listHeight, CGFloat(shown.count) * Self.rowHeight))
         for (index, row) in rows.enumerated() {
             let y = CGFloat(index) * Self.rowHeight
-            row.check.frame = NSRect(x: 8, y: y + 2, width: list.frame.width - 8 - 70, height: 20)
+            let trailing: CGFloat = showsComplete ? 70 : 8
+            row.check.frame = NSRect(x: 8, y: y + 2, width: list.frame.width - 8 - trailing, height: 20)
             row.done.frame = NSRect(x: list.frame.width - 8 - row.done.fittingWidth, y: y + 2, width: row.done.fittingWidth, height: 20)
         }
         let footer = scroll.frame.maxY + 12
@@ -93,7 +97,7 @@ final class PlannerTaskPicker: NSView {
             let arrow = NSBezierPath(); arrow.move(to: NSPoint(x: base, y: arrowY - 7)); arrow.line(to: NSPoint(x: tip, y: arrowY)); arrow.line(to: NSPoint(x: base, y: arrowY + 7)); arrow.close()
             Theme.popBackground.setFill(); arrow.fill()
         }
-        BlockText.draw("Tareas hechas en este bloque", at: NSPoint(x: 20, y: 13), font: Self.titleFont, color: Theme.text)
+        BlockText.draw(heading, at: NSPoint(x: 20, y: 13), font: Self.titleFont, color: Theme.text)
     }
     override func cancelOperation(_ sender: Any?) { onCancel() }
 }

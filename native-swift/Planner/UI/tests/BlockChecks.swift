@@ -229,6 +229,42 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         try checks.check("\(theme) the active task of a block reads «ahora» with its real time; others their real time and attention",
             progressView.card?.detail.blockTasks.map(\.trailing)==["12 min · 40 min de atención","ahora · 18 min","10 min de atención"]
                 && progressView.card.map{card in card.rows().last.map{r in r.y+r.height<=card.frame.height} ?? false} == true)
+        // An own block's tasks (AI-native parallel queue): checkboxes, ▶ focus, ↑/↓ reorder, × remove, Elegir… and inline + Añadir tarea…. No per-task planned time.
+        var iaEditable=PlannerItem(id:"ia",kind:.block,title:"Trabajo",start:at(13),end:at(15.5),depth:.deep,editable:true,active:true)
+        iaEditable.parts=[PlannerBlockPart(id:"a",title:"Programar CTAs distintos cutmax",minutes:0,realMinutes:14,done:true),
+                          PlannerBlockPart(id:"b",title:"Programar 2 nuevos formatos budky",minutes:0,realMinutes:18,active:true),
+                          PlannerBlockPart(id:"c",title:"Crear cuentas de budky + añadir fotos de perfiles",minutes:0)]
+        progressView.update(PlannerState(mode:.threeDays,anchor:at(0),now:now,items:monday.filter{$0.id != "call"}+[iaEditable],calendar:utc))
+        progressView.detail={_ in
+            var detail=PlannerBlockDetail(id:"ia",title:"Trabajo",when:"Lunes, 10 de noviembre · 18:30 – 21:00",color:Theme.deep,calendar:"Google · Personal")
+            detail.blockTasks=[PlannerBlockTask(id:"a",title:"Programar CTAs distintos cutmax",done:true,real:"14 min"),
+                               PlannerBlockTask(id:"b",title:"Programar 2 nuevos formatos budky",active:true,real:"18 min"),
+                               PlannerBlockTask(id:"c",title:"Crear cuentas de budky + añadir fotos de perfiles")]
+            detail.tasksEditable=true;detail.focusable=true;detail.canCreateTasks=true
+            return detail}
+        progressView.showDetail("ia")
+        try snapshot(progressView,root.appendingPathComponent("\(theme)-block-editable-tasks.png"))
+        var toggled:[String]=[],focused:[String]=[],moved:[(String,Int)]=[],removed:[String]=[],picked=0,added:[String]=[]
+        progressView.onToggleBlockTask={_,task in toggled.append(task)}
+        progressView.onFocusBlockTask={_,task in focused.append(task)}
+        progressView.onMoveBlockTask={_,task,delta in moved.append((task,delta))}
+        progressView.onRemoveBlockTask={_,task in removed.append(task)}
+        progressView.onPickBlockTasks={_ in picked+=1}
+        progressView.onCreateTaskInBlock={_,title,_ in added.append(title)}
+        if let card=progressView.card,card.taskControls.count==3{
+            card.taskControls[0].check.performClick(nil)
+            card.taskControls[2].focus?.performClick(nil)
+            card.taskControls[1].up?.performClick(nil)
+            card.taskControls[2].remove.performClick(nil)
+            card.pickTasks.performClick(nil)
+            card.addTaskInput.text="Revisar PR de T3";card.addTaskInput.onEnter?()
+        }
+        try checks.check("\(theme) an own block's card toggles, focuses, reorders, removes, picks and adds tasks without fake time",
+            toggled==["a"] && focused==["c"] && moved.map(\.0)==["b"] && moved.map(\.1)==[-1] && removed==["c"]
+                && picked==1 && added==["Revisar PR de T3"]
+                && progressView.card?.detail.blockTasks.map(\.trailing)==["14 min","ahora · 18 min",""]
+                && progressView.card.map{card in card.taskControls.allSatisfy{$0.remove.frame.maxX<=card.frame.width-12}} == true
+                && progressView.card.map{card in card.rows().last.map{r in r.y+r.height<=card.frame.height} ?? false} == true)
         progressWindow.close()
 
         // BloqueEditor with the repeat menu and «Repetición personalizada».

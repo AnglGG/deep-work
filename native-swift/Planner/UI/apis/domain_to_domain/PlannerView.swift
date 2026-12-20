@@ -62,6 +62,12 @@ public final class PlannerView: NSView {
     public var onCreateTaskInBlock: (String, String, Int) -> Void = { _, _, _ in }
     /// «Tareas del bloque»: block id, task id and the outcome chosen when closing it.
     public var onBlockTaskOutcome: (String, String, PlannerBlockTask.Outcome) -> Void = { _, _, _ in }
+    /// Direct controls for tasks inside an own work block (time-free AI parallel workflow).
+    public var onToggleBlockTask: (String, String) -> Void = { _, _ in }
+    public var onFocusBlockTask: (String, String) -> Void = { _, _ in }
+    public var onMoveBlockTask: (String, String, Int) -> Void = { _, _, _ in }
+    public var onRemoveBlockTask: (String, String) -> Void = { _, _ in }
+    public var onPickBlockTasks: (String) -> Void = { _ in }
     /// «Repaso del día»: an overdue task's answer, a deadline's estimate (minutes), and «Listo» or ✕.
     public var onOverdue: (String, PlannerOverdueAction) -> Void = { _, _ in }
     public var onDeadlineEstimate: (String, Int) -> Void = { _, _ in }
@@ -162,6 +168,7 @@ public final class PlannerView: NSView {
         header.onOutside = { [weak self] in self?.closeUsage() }
         grid.onDropTask = { [weak self] in self?.onDropTask($0, $1) }
         grid.onCreateTaskInBlock = { [weak self] in self?.onCreateTaskInBlock($0, $1, $2) }
+        grid.onToggleBlockTask = { [weak self] in self?.onToggleBlockTask($0, $1) }
         grid.onDropTaskInBlock = { [weak self] in self?.onDropTaskInBlock($0, $1) }; grid.onChangeBlock = { [weak self] in self?.onChangeBlock($0, $1, $2) }
         for button in [previous, next, today, reviewToggle] { button.palette = palette }
         modes.palette = palette; risk.palette = palette; rangeLabel.textColor = palette.foreground
@@ -392,8 +399,19 @@ public final class PlannerView: NSView {
         card.onAllow = { [weak self] in self?.closeDetail(); self?.onAllowApp(id, $0) }
         card.onAddTasks = { [weak self] in self?.onAddTasks(id) }
         card.onOutcome = { [weak self] task, outcome in self?.onBlockTaskOutcome(id, task, outcome) }
+        card.onToggleTask = { [weak self] task in self?.onToggleBlockTask(id, task) }
+        card.onFocusTask = { [weak self] task in self?.onFocusBlockTask(id, task) }
+        card.onMoveTask = { [weak self] task, delta in self?.onMoveBlockTask(id, task, delta) }
+        card.onRemoveTask = { [weak self] task in self?.onRemoveBlockTask(id, task) }
+        card.onPickTasks = { [weak self] in self?.onPickBlockTasks(id) }
+        card.onAddTask = { [weak self] title in self?.onCreateTaskInBlock(id, title, 0) }
         self.card = card; addSubview(card)
         place(card, beside: anchorRect)
+    }
+    /// Focuses the inline «+ Añadir tarea…» field inside the open block card for rapid batch entry.
+    public func focusCardAddTask() {
+        guard let card, card.detail.canCreateTasks else { return }
+        window?.makeFirstResponder(card.addTaskInput.field)
     }
     /// Beside the block, on the side with room (right first), kept inside the calendar; the arrow points at the block.
     func place(_ card: PlannerBlockCard, beside item: NSView) {
@@ -461,11 +479,12 @@ public final class PlannerView: NSView {
         if let minutes { durationPrompt.choose(minutes) }
         durationPrompt.commit()
     }
-    /// The open tasks to pick the ones done in block `id`, where its card was; `onAdd` gets the picks.
-    public func showTaskPicker(_ id: String, choices: [PlannerBlockDetail.Task], onAdd: @escaping ([PlannerTaskPick]) -> Void) {
+    /// Opens the task picker beside block `id` (for adding open tasks to a block, or legacy «Tareas hechas»).
+    public func showTaskPicker(_ id: String, choices: [PlannerBlockDetail.Task], title: String = "Tareas hechas en este bloque",
+                               showsComplete: Bool = true, onAdd: @escaping ([PlannerTaskPick]) -> Void) {
         card?.removeFromSuperview(); card = nil; closeTaskPicker()
         guard let item = grid.itemViews[id] else { return }
-        let picker = PlannerTaskPicker(choices)
+        let picker = PlannerTaskPicker(choices, title: title, showsComplete: showsComplete)
         picker.onCancel = { [weak self] in self?.closeTaskPicker() }
         picker.onAdd = { [weak self] picks in self?.closeTaskPicker(); onAdd(picks) }
         taskPicker = picker; addSubview(picker)

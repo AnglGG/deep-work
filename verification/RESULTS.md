@@ -7394,3 +7394,19 @@ Entrega: `check.sh --since build/rediseno-b.json --prepare` run `20261219-122536
 
 Ángel descartó la cabina de foco: se retiran `OrganizerCockpit`/`OrganizerCockpitFlow`, el botón «Volver al foco» y el cierre inferido Hecha/Parcial/No. El bloque en marcha se queda en el día con el temporizador en el notch; al terminar vuelve «Marcar hecha» y «Revisa las tareas en su ficha», y la ficha recupera «+ Añadir» en Tareas hechas. `OrganizerCockpitChecks` pasa a `OrganizerDesignBChecks` (navegación, menú, bandeja única, soltar en la hora actual y en el bloque en marcha, teclado del calendario, alto contraste; renders `bandeja-unica`, `bloque-en-marcha`).
 `BlockChecks` («Intro in the end time…») dependía de la hora real: al desmarcar «Todo el día» el inicio pasa a la hora actual y después de las 18:00 el fin quedaba antes; la prueba fija ahora el intervalo entero. Verificación: swift-desktop 1480 y swift-planner-ui 576 en verde (runs `20261219-183534-…`, `20261219-184042-…`).
+
+## Organizador paralelo sin tiempos por tarea (trabajo con IA) — 20/12/2026
+
+Encargo de Ángel: retirar los presupuestos de tiempo por tarea dentro de los bloques y adaptar el Organizador al trabajo en paralelo con agentes de IA (bloques como ventanas de foco y tareas como cola viva sin límites ni alargado automático en Google Calendar).
+Cambios: `BlockTask` sin tiempo previsto (`minutes = 0`, decodificación retrocompatible), soltar/añadir tareas en bloque sin límite ni «Bloque lleno» ni estirado del evento, soltar en hueco libre con duración limpia (estimación o 1 h, margen +25 % solo en entregas), casillas 1-clic directamente en las filas del bloque en la cuadrícula (sin barras ficticias ni minutos previstos, solo tiempo real y distracción factuales), ficha unificada `Tareas` en todo bloque propio editable (casilla 1-clic, `▶` enfocar ahora, `↑`/`↓` reordenar, `×` quitar, `Elegir…` selector múltiple de abiertas y `+ Añadir tarea…` inline con `↵`), carga de columna en horas de bloques cuando no hay estimaciones y fijado de las tareas del bloque en curso arriba en `Tareas` del notch.
+Verificación:
+- `zsh scripts/check.sh --quick` (0, 250,14 s, run `20261220-144329-237940-78011606`): **2 643 comprobaciones en verde** (`unit` 333, `swift-planner-ui` 580, `swift-tasks-ui` 243, `swift-desktop` 1 487). Revisados renders claro/oscuro de la ficha editable y del organizador completo; revisión registrada en `build/reviews/organizador-ia.json`.
+- Puerta final `zsh scripts/check.sh` sin flags (0, 47,86 s, run `20261220-144809-585342-41fa9eb0`): `deliveryReady:true`, `passed:true`, `snapshotUnchanged:true`, `sourcesUnchanged:true`, `missingGroups:[]` (unit ejecutado + 54 grupos reutilizados de `20261220-144329-237940-78011606` y `20261220-140829-017603-055d73aa`).
+- Compilación `zsh scripts/build.sh --incremental` (0, firma Apple Development conservada). Instalación pendiente: `python3 scripts/install.py --dry-run build/Deep Work.app` devolvió rechazo esperado porque `~/Applications/Deep Work.app` estaba abierta (no se cerró ni mató).
+- Limpieza: 107 runs antiguos retirados de `verification/runtime` (**95,5 MB** liberados), `lsregister -dump | grep -c 'verification/runtime'` = `0`.
+- Límites: pruebas ocultas y silenciadas con servicios simulados (sin cuentas reales de Google/Todoist/Notion ni VoiceOver real).
+
+| Tarea/alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones y causa | Retrabajo posterior |
+|---|---|---|---|---|---|
+| Organizador paralelo con IA (bloques sin tiempo por tarea, ficha editable, checklist en cuadrícula y notch) | Revisión de `OrganizerDayPlan`, `PlannerGrid`, `PlannerBlockCard`, `OrganizerNotch` y `TaskPresentation` | `swift-tasks-ui` (243) + `swift-planner-ui` (580) | `--quick` 250,14 s + cierre `check.sh` 47,86 s | 2 pasadas previas para actualizar 3 asserts legacy de `+25 %` y resumen `1/3 hechas` | Sin datos tras el cierre |
+

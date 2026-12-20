@@ -10,6 +10,8 @@ final class BlockButton: NSButton {
     var style: Style { didSet { needsDisplay = true } }
     var handler: () -> Void
     var font13 = NSFont.systemFont(ofSize: 13, weight: .regular)
+    /// `link` only: centres the glyph/text inside `bounds` (for compact ↑ ↓ ▶ icon-links).
+    var centered = false
     /// `field` only: a coloured dot before the text and «▾» after it.
     var dot: NSColor?, chevron = false
     /// `field` only: the focus ring of the menu that is open (BloqueEditor «Repetición»).
@@ -75,7 +77,7 @@ final class BlockButton: NSButton {
             let box = NSRect(x: 0.5, y: (bounds.height - 15) / 2 + 0.5, width: 14, height: 14)
             let path = NSBezierPath(continuousRect: box, radius: 3.5)
             if on { Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); ThemeIcon.check.draw(in: box.insetBy(dx: 2, dy: 2), color: Theme.onPrimary) }
-            else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.lineStrong, Theme.muted).setStroke(); path.stroke() }
+            else { Theme.control.setFill(); path.fill(); feedback.fill(path); path.lineWidth = 1.25; feedback.blend(Theme.muted, Theme.text).setStroke(); path.stroke() }
             let font = font13, height = ceil(font.ascender - font.descender)
             PlannerText.draw(title, x: 22, top: (bounds.height - height) / 2, height: height, font: font, color: Theme.text); return
         case let .radio(on):
@@ -108,7 +110,7 @@ final class BlockButton: NSButton {
         var x: CGFloat
         switch style {
         case .field: x = 9
-        case .link: x = 0
+        case .link: x = centered ? (bounds.width - PlannerText.width(title, font)) / 2 : 0
         default: x = (bounds.width - PlannerText.width(title, font) - (trailing.map { PlannerText.width(" " + $0, font) } ?? 0) - (leading == nil ? 0 : 24)) / 2
         }
         let top = (bounds.height - height) / 2

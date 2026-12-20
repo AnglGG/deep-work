@@ -92,6 +92,9 @@ func textChecks(_ checks: Checks) throws {
                      && TaskText.load(TaskCapacity(committedMinutes: 250, freeMinutes: 250)).right == "4 h 10 libres"
                      && TaskText.load(TaskCapacity(committedMinutes: 390, freeMinutes: 0)).right == "0 libre"
                      && TaskText.load(TaskCapacity(committedMinutes: 0, freeMinutes: 0)).ratio == 0)
+    let blocksOnly = TaskText.load(TaskCapacity(committedMinutes: 0, freeMinutes: 240, blocksMinutes: 150))
+    try checks.check("Load: without task estimates, today's work blocks show against free time instead of 0 h planificadas",
+                     blocksOnly.left == "2 h 30 en bloques" && blocksOnly.right == "4 h libres" && blocksOnly.excess == 0 && abs(blocksOnly.ratio - 150.0 / 390.0) < 0.001)
     let over = TaskText.load(TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140))
     let exact = TaskText.load(TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 60))
     try checks.check("Load: an unplaced need above the free gaps reads «N de más» on a full bar",

@@ -41,9 +41,11 @@ public struct TaskCapacity: Hashable {
     public var unplacedMinutes: Int?
     /// With a day's list («Hoy»): what its open tasks still need; the load then reads «X h en Hoy · Y h libres».
     public var todayMinutes: Int?
-    public init(committedMinutes: Int, freeMinutes: Int, scope: String? = nil, unplacedMinutes: Int? = nil, todayMinutes: Int? = nil) {
+    /// Remaining minutes in today's work blocks: shown when tasks carry no estimates («2 h 30 en bloques · 4 h libres»).
+    public var blocksMinutes: Int?
+    public init(committedMinutes: Int, freeMinutes: Int, scope: String? = nil, unplacedMinutes: Int? = nil, todayMinutes: Int? = nil, blocksMinutes: Int? = nil) {
         self.committedMinutes = committedMinutes; self.freeMinutes = freeMinutes; self.scope = scope
-        self.unplacedMinutes = unplacedMinutes; self.todayMinutes = todayMinutes
+        self.unplacedMinutes = unplacedMinutes; self.todayMinutes = todayMinutes; self.blocksMinutes = blocksMinutes
     }
 }
 
