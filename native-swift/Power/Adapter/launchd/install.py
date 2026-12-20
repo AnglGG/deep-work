@@ -35,8 +35,8 @@ def agent_plist(binary=BINARY, socket=SOCKET):
         'KeepAlive': {'SuccessfulExit': False},
         # A quick re-lock after the watcher exits must not wait launchd's default 10 s.
         'ThrottleInterval': 1,
-        'ProcessType': 'Background',
-        'LowPriorityIO': True,
+        # Standard, not Background: when it does wake (to run sudo/pmset after Deep Work died) it must not be throttled.
+        'ProcessType': 'Standard',
         'StandardErrorPath': '/dev/null',
         'StandardOutPath': '/dev/null',
     }
@@ -57,20 +57,23 @@ def install(source, sudoers):
     if sudoers:
         rule = sudoers_rule(pwd.getpwuid(uid).pw_name)
         with tempfile.NamedTemporaryFile('w', delete=False) as f: f.write(rule)
-        subprocess.run(['/usr/sbin/visudo', '-cf', f.name], check=True)
-        subprocess.run(['sudo', 'install', '-m', '0440', '-o', 'root', '-g', 'wheel', f.name, str(SUDOERS)], check=True)
-        os.unlink(f.name)
+        try:
+            subprocess.run(['/usr/sbin/visudo', '-cf', f.name], check=True)
+            subprocess.run(['sudo', 'install', '-m', '0440', '-o', 'root', '-g', 'wheel', f.name, str(SUDOERS)], check=True)
+        finally:
+            os.unlink(f.name)
     subprocess.run(['launchctl', 'bootstrap', f'gui/{uid}', str(AGENT)], check=True)
 
 
 def uninstall(sudoers):
     uid = os.getuid()
     subprocess.run(['launchctl', 'bootout', f'gui/{uid}/{LABEL}'], stderr=subprocess.DEVNULL)
+    # Never leave the flag set behind: restore it while the sudoers rule still exists.
+    restored = subprocess.run(['sudo', '-n', '/usr/bin/pmset', '-a', 'disablesleep', '0']).returncode == 0
     for path in (AGENT, BINARY, SOCKET):
         if path.exists() or path.is_symlink(): path.unlink()
     if sudoers and SUDOERS.exists(): subprocess.run(['sudo', 'rm', '-f', str(SUDOERS)], check=True)
-    # Never leave the flag set behind.
-    subprocess.run(['sudo', '/usr/bin/pmset', '-a', 'disablesleep', '0'])
+    if not restored: print('Aviso: no se pudo poner SleepDisabled=0; ejecuta sudo pmset -a disablesleep 0', file=sys.stderr)
 
 
 def status():
@@ -86,7 +89,9 @@ if __name__ == '__main__':
     p.add_argument('--binary', type=Path, help='watcher built by native_app_build (Contents/MacOS/deepwork-power-watcher)')
     p.add_argument('--sudoers', action='store_true')
     a = p.parse_args()
-    if a.action == 'install': install(a.binary, a.sudoers)
+    if a.action == 'install':
+        if not a.binary or not a.binary.is_file(): p.error('install necesita --binary con el vigilante compilado')
+        install(a.binary, a.sudoers)
     elif a.action == 'uninstall': uninstall(a.sudoers)
     elif a.action == 'status': status()
     elif a.action == 'print-plist': sys.stdout.write(plistlib.dumps(agent_plist()).decode())

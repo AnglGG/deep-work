@@ -6,23 +6,36 @@ import Foundation
 /// The socket is close-on-exec, so no child of Deep Work can keep the lock alive.
 /// Events arrive on a DispatchSource read handler; there is no timer and no heartbeat.
 final class LidLockClient:LidLocking{
+    /// A hold shorter than this that ends with the watcher gone counts as a quick loss.
+    static let stableHold:TimeInterval=5
+    /// Quick losses in a row before giving up (a watcher that keeps dying never causes a reconnect loop).
+    static let maximumQuickLosses=3
+
     private let socketPath:String
     private let queue=DispatchQueue(label:"local.angel.deepwork.power.lidlock",qos:.utility)
     private var fd:Int32 = -1
     private var source:DispatchSourceRead?
     private var wanted=false
-    private var confirmed=false
+    private var confirmedAt:Date?
+    private var quickLosses=0
+    private var reply=[UInt8]()
     private var onState:((LidLockState)->Void)?
 
     init(socketPath:String){self.socketPath=socketPath}
-    deinit{queue.sync{close()}}
+
+    deinit{
+        // Never queue.sync here: the last reference may drop on `queue` itself.
+        if let source{source.cancel()}else if fd >= 0{Darwin.close(fd)}
+    }
 
     func set(_ held:Bool,_ onState:@escaping (LidLockState)->Void){
-        queue.async{[self] in
+        queue.async{[weak self] in
+            guard let self else{return}
             self.onState=onState
-            guard held != wanted else{return}
-            wanted=held
-            if held{connect()}else{close();report(.released)}
+            guard held != self.wanted else{return}
+            self.wanted=held
+            self.quickLosses=0
+            if held{self.connect()}else{self.close();self.report(.released)}
         }
     }
 
@@ -31,40 +44,57 @@ final class LidLockClient:LidLocking{
         DispatchQueue.main.async{callback?(state)}
     }
 
+    private func fail(_ reason:String){close();wanted=false;report(.failed(reason))}
+
     private func connect(){
         close()
         report(.acquiring)
-        guard let next=Self.open(socketPath) else{wanted=false;report(.failed("sin vigilante instalado"));return}
-        fd=next;confirmed=false
-        var line=Array(LidLockProtocol.lock.utf8)
-        guard write(fd,&line,line.count) == line.count else{close();wanted=false;report(.failed("el vigilante no responde"));return}
-        let source=DispatchSource.makeReadSource(fileDescriptor:fd,queue:queue)
+        guard let next=Self.open(socketPath) else{return fail("sin vigilante instalado")}
+        guard Self.send(next,LidLockProtocol.lock) else{Darwin.close(next);return fail("el vigilante no responde")}
+        fd=next;confirmedAt=nil;reply=[]
+        let source=DispatchSource.makeReadSource(fileDescriptor:next,queue:queue)
         source.setEventHandler{[weak self] in self?.readable()}
+        // The descriptor is closed only once dispatch has let go of it, so a reused number is never confused.
+        source.setCancelHandler{Darwin.close(next)}
         self.source=source
         source.resume()
     }
 
     private func readable(){
+        guard fd >= 0 else{return}
         var buffer=[UInt8](repeating:0,count:16)
         let n=read(fd,&buffer,buffer.count)
+        if n<0 && (errno == EAGAIN || errno == EINTR){return}
         if n>0{
-            let reply=String(decoding:buffer[0..<n],as:UTF8.self)
-            if reply == LidLockProtocol.ok{confirmed=true;report(.held)}
-            else{close();wanted=false;report(.failed("sudo/pmset rechazó el cambio"))}
+            reply+=buffer[0..<n]
+            guard let end=reply.firstIndex(of:UInt8(ascii:"\n")) else{
+                if reply.count>8{fail("respuesta no válida")}
+                return
+            }
+            let line=String(decoding:reply[...end],as:UTF8.self);reply=[]
+            if line == LidLockProtocol.ok{confirmedAt=Date();report(.held)}else{fail("sudo/pmset rechazó el cambio")}
             return
         }
-        if n<0 && (errno == EAGAIN || errno == EINTR){return}
         // The watcher went away while we still want the lock: launchd starts a fresh one on connect,
-        // which sets SleepDisabled=1 again. Only after a confirmed hold ("ok"), so a watcher that fails
-        // before confirming never causes a reconnect loop.
-        let reconnect=wanted && confirmed
-        close()
-        if reconnect{connect()}else if wanted{wanted=false;report(.failed("el vigilante se cerró"))}
+        // which sets SleepDisabled=1 again. Only after a confirmed hold, and with a cap on quick losses.
+        guard wanted,let confirmedAt else{return wanted ? fail("el vigilante se cerró") : close()}
+        if Date().timeIntervalSince(confirmedAt) >= Self.stableHold{quickLosses=0}else{quickLosses+=1}
+        if quickLosses>Self.maximumQuickLosses{return fail("el vigilante se cierra una y otra vez")}
+        connect()
     }
 
     private func close(){
         if let source{source.cancel();self.source=nil}
-        if fd >= 0{Darwin.close(fd);fd = -1}
+        fd = -1;confirmedAt=nil;reply=[]
+    }
+
+    private static func send(_ fd:Int32,_ text:String)->Bool{
+        let bytes=Array(text.utf8),total=bytes.count;var sent=0
+        while sent<total{
+            let n=bytes.withUnsafeBytes{write(fd,$0.baseAddress!+sent,total-sent)}
+            if n>0{sent+=n}else if n<0 && errno == EINTR{continue}else{return false}
+        }
+        return true
     }
 
     static func open(_ path:String)->Int32?{
@@ -84,14 +114,20 @@ final class LidLockClient:LidLocking{
         return fd
     }
 
-    /// One-shot "recover": force SleepDisabled=0 when nobody holds the lock. Blocking; call off the main thread.
-    static func recover(socketPath:String)->Bool{
+    /// One-shot "recover": force SleepDisabled=0 when nobody holds the lock. Blocking for at most
+    /// `timeout` seconds per send/receive (a hung watcher never blocks the caller forever); call off the main thread.
+    static func recover(socketPath:String,timeout:Int=5)->Bool{
         guard let fd=open(socketPath) else{return false}
         defer{Darwin.close(fd)}
-        var line=Array(LidLockProtocol.recover.utf8)
-        guard write(fd,&line,line.count) == line.count else{return false}
-        var buffer=[UInt8](repeating:0,count:8)
-        let n=read(fd,&buffer,buffer.count)
-        return n>0 && String(decoding:buffer[0..<n],as:UTF8.self) == LidLockProtocol.ok
+        var limit=timeval(tv_sec:timeout,tv_usec:0)
+        setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&limit,socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&limit,socklen_t(MemoryLayout<timeval>.size))
+        guard send(fd,LidLockProtocol.recover) else{return false}
+        var line=[UInt8](),buffer=[UInt8](repeating:0,count:8)
+        while !line.contains(UInt8(ascii:"\n")) && line.count<8{
+            let n=read(fd,&buffer,buffer.count)
+            if n>0{line+=buffer[0..<n]}else if n<0 && errno == EINTR{continue}else{return false}
+        }
+        return String(decoding:line,as:UTF8.self) == LidLockProtocol.ok
     }
 }

@@ -79,7 +79,7 @@ public enum KeepAwakeRules{
         guard requested == .lidClosed else{return KeepAwakeDecision(effective:requested)}
         // A closed lid traps heat: drop to display-off (lid closing then sleeps the Mac) when hot.
         if conditions.thermal >= .serious{return KeepAwakeDecision(effective:.displayOff,limit:.hot)}
-        if !conditions.onCharger,conditions.batteryPercent != nil,!policy.lidClosedOnBattery{
+        if !conditions.onCharger,!policy.lidClosedOnBattery{ // battery level unknown counts as battery
             return KeepAwakeDecision(effective:.displayOff,limit:.lidNeedsCharger)
         }
         return KeepAwakeDecision(effective:.lidClosed)

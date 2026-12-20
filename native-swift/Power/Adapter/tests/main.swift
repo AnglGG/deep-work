@@ -56,7 +56,7 @@ let here=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLast
 let work=URL(fileURLWithPath:"/private/tmp").appendingPathComponent("dwpt-\(getpid())")
 try? FileManager.default.removeItem(at:work);try FileManager.default.createDirectory(at:work,withIntermediateDirectories:true)
 let watcher=work.appendingPathComponent("w").path,stub=work.appendingPathComponent("pmset").path,stubLog=work.appendingPathComponent("log").path
-let cc=run(["/usr/bin/xcrun","clang","-O2","-mmacosx-version-min=14.0",here.appendingPathComponent("watcher/power-watcher.c").path,"-o",watcher]);cc.waitUntilExit()
+let cc=run(["/usr/bin/xcrun","clang","-O2","-DDEEPWORK_POWER_TEST","-mmacosx-version-min=14.0",here.appendingPathComponent("watcher/power-watcher.c").path,"-o",watcher]);cc.waitUntilExit()
 try "#!/bin/sh\necho \"$3\" >> \(stubLog)\n".write(toFile:stub,atomically:true,encoding:.utf8)
 chmod(stub,0o755)
 check("watcher compiles",cc.terminationStatus == 0)
@@ -108,6 +108,48 @@ if cc.terminationStatus == 0{
     w5.terminate()
     check("SIGTERM with a holder restores 0",waitFor{stubLines().last == "0"} && waitFor{!w5.isRunning})
     kill(holder.processIdentifier,SIGKILL)
+
+    // Review H2: two connections of one process (lock + recover); closing the recover one must not
+    // remove NOTE_EXIT for the holder. A child keeps the lock socket open, so only NOTE_EXIT can release.
+    func watcherRun()->Process{let w=Process();w.executableURL=URL(fileURLWithPath:watcher);w.arguments=["--listen-fd","0"]
+        w.environment=["DEEPWORK_POWER_PMSET":stub];w.standardInput=FileHandle(fileDescriptor:lfd);return w}
+    let script=work.appendingPathComponent("two.py").path
+    try """
+    import socket,os,signal,sys
+    a=socket.socket(socket.AF_UNIX);a.connect(sys.argv[1]);a.sendall(b'lock\\n');a.recv(4)
+    b=socket.socket(socket.AF_UNIX);b.connect(sys.argv[1]);b.sendall(b'recover\\n');b.recv(4);b.close()
+    os.set_inheritable(a.fileno(),True)
+    if os.fork()==0:
+        signal.pause()
+    print('ready',flush=True);signal.pause()
+    """.write(toFile:script,atomically:true,encoding:.utf8)
+    let w6=watcherRun()
+    let two=Process();two.executableURL=URL(fileURLWithPath:"/usr/bin/python3");two.arguments=[script,sock]
+    let twoOut=Pipe();two.standardOutput=twoOut;try two.run()
+    let mark6=stubLines().count
+    _=pending(lfd);try w6.run()
+    _=twoOut.fileHandleForReading.availableData
+    check("same-process second connection keeps the lock",waitFor{stubLines().count == mark6 + 1 && stubLines().last == "1"})
+    kill(two.processIdentifier,SIGKILL)
+    check("NOTE_EXIT still releases after the other connection closed",waitFor{stubLines().last == "0"})
+    _=run(["/usr/bin/pkill","-9","-f",script]).waitUntilExit()
+    check("watcher exits once the inherited socket closes",waitFor{!w6.isRunning})
+
+    // Review H4/H7: an idle connection is dropped after the handshake timeout and never blocks a release;
+    // a flood of "lock" lines on one connection is cut at the second one.
+    let w7=watcherRun()
+    let idle=run(["/usr/bin/python3","-c","import socket,signal;s=socket.socket(socket.AF_UNIX);s.connect('\(sock)');signal.pause()"])
+    _=pending(lfd);try w7.run()
+    let flood=run(["/usr/bin/python3","-c","import socket,signal;s=socket.socket(socket.AF_UNIX);s.connect('\(sock)');s.sendall(b'lock\\n'*5000);signal.pause()"])
+    check("flooding connection is dropped and its lock released",waitFor{stubLines().last == "0"})
+    let mark7=stubLines().count
+    let holder7=run(["/usr/bin/python3","-c","import socket,signal;s=socket.socket(socket.AF_UNIX);s.connect('\(sock)');s.sendall(b'lock\\n');s.recv(4);signal.pause()"])
+    check("lock with an idle client around",waitFor{stubLines().count > mark7 && stubLines().last == "1"})
+    kill(holder7.processIdentifier,SIGKILL)
+    check("release with an idle client around",waitFor{stubLines().last == "0"})
+    for _ in 0..<5{RunLoop.current.run(until:Date().addingTimeInterval(1))}
+    check("idle client dropped after the handshake timeout, watcher gone",!w7.isRunning)
+    kill(idle.processIdentifier,SIGKILL);kill(flood.processIdentifier,SIGKILL)
     close(lfd)
 }
 try? FileManager.default.removeItem(at:work)

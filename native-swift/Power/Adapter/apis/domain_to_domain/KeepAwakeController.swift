@@ -30,6 +30,8 @@ public final class KeepAwakeController{
     private let conditions:PowerConditionsSource
     private let lidLock:LidLocking
     private var observing=false
+    /// Each lid-lock request gets a number; callbacks from an older request are ignored.
+    private var lidGeneration=0
 
     public init(policy:KeepAwakePolicy?=nil,assertion:PowerAssertionHolding,conditions:PowerConditionsSource,lidLock:LidLocking){
         self.policy=policy ?? KeepAwakePolicy();self.assertion=assertion;self.conditions=conditions;self.lidLock=lidLock
@@ -50,26 +52,33 @@ public final class KeepAwakeController{
             observing=true
             status.conditions=conditions.start{[weak self] now in self?.conditionsChanged(now)}
         }
-        apply()
+        apply(retryFailed:true)
     }
 
-    public func update(policy:KeepAwakePolicy){self.policy=policy;apply()}
+    public func update(policy:KeepAwakePolicy){self.policy=policy;apply(retryFailed:true)}
 
     private func conditionsChanged(_ now:PowerConditions){
         guard observing,now != status.conditions else{return}
-        status.conditions=now;apply()
+        status.conditions=now;apply(retryFailed:false)
     }
 
-    private func apply(){
+    /// A failed lid lock is retried only when the person acts (request/policy), never on a passive
+    /// battery or thermal notification, so a missing watcher or sudoers rule costs nothing while idle.
+    private func apply(retryFailed:Bool){
         let decision=status.conditions.map{KeepAwakeRules.decide(status.requested,$0,policy)} ?? KeepAwakeDecision(effective:.off)
-        let lidChanged=decision.lidLock != status.decision.lidLock || (decision.lidLock && isFailed(status.lidLock))
+        let lidChanged=decision.lidLock != status.decision.lidLock || (retryFailed && decision.lidLock && isFailed(status.lidLock))
         let changed=decision != status.decision
         status.decision=decision
         // Order: take the stronger hold first, release last, so a mode change never leaves a gap.
         if decision.lidLock{assertion.hold(decision.assertion)}
         if lidChanged{
             status.lidLock=decision.lidLock ? .acquiring : .released
-            lidLock.set(decision.lidLock){[weak self] state in self?.lidStateChanged(state)}
+            lidGeneration+=1
+            let generation=lidGeneration
+            lidLock.set(decision.lidLock){[weak self] state in
+                guard let self,generation == self.lidGeneration else{return}
+                self.lidStateChanged(state)
+            }
         }
         if !decision.lidLock{assertion.hold(decision.assertion)}
         if changed || lidChanged{onChange?(status)}
@@ -79,8 +88,8 @@ public final class KeepAwakeController{
 
     private func lidStateChanged(_ state:LidLockState){
         guard state != status.lidLock else{return}
-        // A late callback from a lock that is no longer wanted must not resurrect it.
-        if !status.decision.lidLock,state == .held || state == .acquiring{return}
+        // A late callback from a lock that is no longer wanted must not resurrect it or mark it failed.
+        if !status.decision.lidLock,state != .released{return}
         status.lidLock=state;onChange?(status)
     }
 

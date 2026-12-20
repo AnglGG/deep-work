@@ -8,6 +8,8 @@ import notify
 final class SystemPowerConditions:PowerConditionsSource{
     private var tokens:[Int32]=[]
     private var percentToken:Int32?
+    private var batteryTokens:[Int32]=[]
+    private var last:PowerConditions?
     private var thermalObserver:NSObjectProtocol?
     private var onChange:((PowerConditions)->Void)?
 
@@ -17,7 +19,8 @@ final class SystemPowerConditions:PowerConditionsSource{
         var token:Int32=0
         if notify_register_dispatch(kIOPSNotifyPowerSource,&token,.main,{[weak self]_ in self?.changed()}) == NOTIFY_STATUS_OK{tokens.append(token)}
         thermalObserver=NotificationCenter.default.addObserver(forName:ProcessInfo.thermalStateDidChangeNotification,object:nil,queue:.main){[weak self]_ in self?.changed()}
-        let now=Self.read()
+        let now=Self.read(previous:nil)
+        last=now
         follow(now)
         return now
     }
@@ -26,6 +29,9 @@ final class SystemPowerConditions:PowerConditionsSource{
         for token in tokens{notify_cancel(token)}
         tokens=[]
         if let percentToken{notify_cancel(percentToken)};percentToken=nil
+        for token in batteryTokens{notify_cancel(token)};batteryTokens=[]
+        last=nil
+        if let attachToken{notify_cancel(attachToken)};attachToken=nil
         if let thermalObserver{NotificationCenter.default.removeObserver(thermalObserver)};thermalObserver=nil
         onChange=nil
     }
@@ -34,27 +40,44 @@ final class SystemPowerConditions:PowerConditionsSource{
 
     private func changed(){
         guard let onChange else{return}
-        let now=Self.read()
+        let now=Self.read(previous:last)
+        last=now
         follow(now)
         onChange(now)
     }
 
     /// Percent changes only matter on battery (the minimum applies there): on the charger, zero wakes.
+    /// The public low-battery key backs up the private percent key on battery; while no battery is
+    /// visible yet (early login), the attach key says when it appears.
     private func follow(_ now:PowerConditions){
         let wantPercent = !now.onCharger && now.batteryPercent != nil
         if wantPercent,percentToken == nil{
-            var token:Int32=0
-            if notify_register_dispatch(Self.percentChange,&token,.main,{[weak self]_ in self?.changed()}) == NOTIFY_STATUS_OK{percentToken=token}
-        }else if !wantPercent,let token=percentToken{notify_cancel(token);percentToken=nil}
+            percentToken=register(Self.percentChange)
+            if let low=register(kIOPSNotifyLowBattery){batteryTokens.append(low)}
+        }else if !wantPercent,let token=percentToken{
+            notify_cancel(token);percentToken=nil
+            for token in batteryTokens{notify_cancel(token)};batteryTokens=[]
+        }
+        if now.batteryPercent == nil,attachToken == nil{attachToken=register(kIOPSNotifyAttach)}
+        else if now.batteryPercent != nil,let token=attachToken{notify_cancel(token);attachToken=nil}
+    }
+    private var attachToken:Int32?
+
+    private func register(_ name:String)->Int32?{
+        var token:Int32=0
+        return notify_register_dispatch(name,&token,.main,{[weak self]_ in self?.changed()}) == NOTIFY_STATUS_OK ? token : nil
     }
 
     /// IOPS posts this notify(3) key on every battery percent change (not declared in the public headers).
     static let percentChange="com.apple.system.powersources.percent"
 
-    static func read()->PowerConditions{
-        var onCharger=true,percent:Int?
+    /// Fails closed: when IOPS cannot say what powers the Mac (early login, powerd restarting), it keeps
+    /// the previous reading, or assumes battery, so lid-closed never starts on a guess.
+    static func read(previous:PowerConditions?)->PowerConditions{
+        var onCharger=previous?.onCharger ?? false,percent=previous?.batteryPercent
         if let info=IOPSCopyPowerSourcesInfo()?.takeRetainedValue(){
             if let type=IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue(){onCharger=(type as String) == kIOPSACPowerValue}
+            percent=nil
             let list=(IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]) ?? []
             for source in list{
                 guard let description=IOPSGetPowerSourceDescription(info,source)?.takeUnretainedValue() as? [String:Any],
