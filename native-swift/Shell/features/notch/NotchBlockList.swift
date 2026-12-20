@@ -100,10 +100,17 @@ final class NotchBlockList: NSScrollView {
     }
 }
 
+extension NotchBlockRows.Entry {
+    /// The row has its second line: a refusal or «pendiente de sincronizar».
+    var hasLine: Bool { error != nil || queued }
+}
+
 /// The checklist's rows: the titles are drawn here, the circles are subviews (`ShellNotchView.blockChecks`).
 final class NotchBlockRows: NSView {
     /// `error`: the origin refused the last change of the task (or never answered); drawn on its own line under the title.
-    struct Entry: Equatable { var task: ShellNotchTask; var focus: Bool; var error: String? = nil }
+    /// `saving`: its press waits for the answer («guardando…» after the title, muted). `queued`: its last answer was queued
+    /// («pendiente de sincronizar» on the refusal's line, muted).
+    struct Entry: Equatable { var task: ShellNotchTask; var focus: Bool; var error: String? = nil; var saving = false; var queued = false }
     var entries: [Entry] = [] { didSet { if oldValue != entries { suffixes = Self.suffixes(entries); needsDisplay = true } } }
     /// Tasks the feed left out, counted on a last line «+N más en Deep Work» of the unfolded list (0: no line).
     var overflow = 0 { didSet { if oldValue != overflow { needsDisplay = true } } }
@@ -113,9 +120,9 @@ final class NotchBlockRows: NSView {
     static let titleLeft: CGFloat = 30
     /// Rows drawn: one per entry and the «+N más» line when it shows.
     var rowCount: Int { entries.count + (overflow > 0 ? 1 : 0) }
-    /// A row's height: 26 pt, and the refusal's own line under the title while the task has one.
+    /// A row's height: 26 pt, and the second line under the title while the task has a refusal or a queued answer.
     func rowHeight(_ index: Int) -> CGFloat {
-        ShellNotchView.blockTaskRow + (index < entries.count && entries[index].error != nil ? NotchRefusalLine.height : 0)
+        ShellNotchView.blockTaskRow + (index < entries.count && entries[index].hasLine ? NotchRefusalLine.height : 0)
     }
     /// Top of row `index` (`entries.count` is the «+N más» line), under the band kept for the fade.
     func rowTop(_ index: Int) -> CGFloat { inset + (0..<min(index, entries.count)).reduce(0) { $0 + rowHeight($1) } }
@@ -149,19 +156,24 @@ final class NotchBlockRows: NSView {
         var title: String, titleRect: NSRect
         var suffix: String?, suffixRect: NSRect
         var error: String?, errorRect: NSRect
+        /// «pendiente de sincronizar» drawn in `errorRect` (no refusal).
+        var queued = false
     }
     static let suffixSize: CGFloat = 12
     func layout(_ index: Int) -> Layout {
         let entry = entries[index]
         var title = titleRect(index)
         var error: String?, errorRect = NSRect.zero
-        if let reason = entry.error {
+        if entry.hasLine {
             // Its own line under the title, as wide as the row: the title keeps its line whole.
             errorRect = NSRect(x: Self.titleLeft, y: title.maxY + 2, width: bounds.width - Self.titleLeft - 8, height: 16)
-            error = NotchRefusalLine.text(reason, width: errorRect.width)
+            error = entry.error.map { NotchRefusalLine.text($0, width: errorRect.width) }
         }
         var suffix: String?, suffixRect = NSRect.zero
-        if index < suffixes.count, let detail = suffixes[index] {
+        // A shared title's details and, while its press waits, «guardando…».
+        let shared = index < suffixes.count ? suffixes[index] : nil
+        let note = entry.saving ? (shared.map { $0 + " · " } ?? "") + NotchTasksView.savingText : shared
+        if let detail = note {
             let weight: NSFont.Weight = entry.focus ? .semibold : .medium
             let titleWidth = NotchText.width(entry.task.title, size: 13, weight: weight) + 2
             let detailWidth = NotchText.width(detail, size: Self.suffixSize, weight: .regular) + 2
@@ -173,17 +185,19 @@ final class NotchBlockRows: NSView {
             suffixRect = NSRect(x: title.minX + titleRoom + 8, y: title.minY + 1, width: suffixWidth, height: 16)
             title.size.width = titleRoom
         }
-        return Layout(title: entry.task.title, titleRect: title, suffix: suffix, suffixRect: suffixRect, error: error, errorRect: errorRect)
+        return Layout(title: entry.task.title, titleRect: title, suffix: suffix, suffixRect: suffixRect, error: error, errorRect: errorRect,
+                      queued: entry.error == nil && entry.queued)
     }
     override func draw(_ dirtyRect: NSRect) {
         // The task in focus semibold, a done one struck through; a shared title followed by its details, muted.
         for (index, entry) in entries.enumerated() {
             let row = layout(index)
             if let reason = entry.error { NotchRefusalLine.draw(reason, in: row.errorRect) }
+            else if row.queued { NotchQueuedLine.draw(in: row.errorRect) }
             NotchText.draw(row.title, in: row.titleRect, size: 13, weight: entry.focus ? .semibold : .medium,
                            alpha: entry.task.done ? 0.5 : 1, color: Theme.white, strike: entry.task.done)
             if let suffix = row.suffix {
-                NotchText.draw(suffix, in: row.suffixRect, size: Self.suffixSize, weight: .regular, alpha: entry.task.done ? 0.45 : 0.6, color: Theme.white)
+                NotchText.draw(suffix, in: row.suffixRect, size: Self.suffixSize, weight: .regular, alpha: entry.task.done && !entry.saving ? 0.45 : 0.6, color: Theme.white)
             }
         }
         if overflow > 0 {

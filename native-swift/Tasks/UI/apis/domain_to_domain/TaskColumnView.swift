@@ -41,8 +41,9 @@ public final class TaskColumnView: NSView {
     public var onLoadNotes: ((String) -> Void)?
     /// Where «+ Añadir tarea» creates («Todoist»); nil hides it (nothing connected to create in).
     public var createIn: String? { didSet { if createIn != oldValue { render() } } }
-    /// Bandeja única (diseño B): no tab tray; one list «Hoy … · Sin fecha · Más adelante ▸». The tab stays «Ahora» for the
-    /// load, the risk notice and the day «+ Añadir tarea» gives.
+    /// Bandeja única (diseño B): no tab tray; one list «En curso · P1 · P2 · P3 · Sin prioridad · Más adelante ▸ · Hecho».
+    /// There is no hidden tab: the tab stays «Ahora» whatever `select(_:)` is asked, so «+ Añadir tarea» always creates
+    /// for today («↵ crea … para hoy») and locating a task (`reveal`) only scrolls to it, focuses and marks it.
     public var unified = false { didSet { if unified != oldValue { if unified { tab = .now }; render() } } }
     /// «Más adelante» unfolded.
     public private(set) var laterOpen = false
@@ -174,16 +175,18 @@ public final class TaskColumnView: NSView {
     /// Folds or unfolds «Más adelante» (Bandeja única).
     public func toggleLater() { laterOpen.toggle(); render() }
 
+    /// Shows a tab (the tab tray). In the bandeja única there are no tabs and this changes nothing: no tab, no result
+    /// cleared, no `onSelectTab`; a located task is shown by `reveal(_:)` alone.
     public func select(_ tab: TaskTab) {
-        guard tab != self.tab else { return }
+        guard !unified, tab != self.tab else { return }
         resultID = nil; onFocusTask(nil)
         self.tab = tab; render(); onSelectTab(tab)
     }
 
     /// The day «+ Añadir tarea» gives a new task on the visible tab: today on Ahora, tomorrow on Todavía no, none
-    /// (the Bandeja) on Bandeja and Todo.
+    /// (the Bandeja) on Bandeja and Todo. Always today in the bandeja única, whatever was located or selected before.
     var createDue: TaskDue? {
-        switch tab {
+        switch unified ? .now : tab {
         case .now: TaskDue(date: TaskText.dayKey(today, calendar))
         case .later: TaskDue(date: TaskText.dayKey(TaskText.shift(today, 1, calendar), calendar))
         case .inbox, .all: nil
@@ -238,6 +241,8 @@ public final class TaskColumnView: NSView {
         projectMenu?.projects = projects; projectMenu?.counts = projectCounts; projectMenu?.total = tabTotal
         showAll.isHidden = projects.filter.isEmpty || emptyHint != nil
         addRow.isHidden = !showsAdd; addRow.destination = createIn ?? ""
+        // The bandeja única names the day a new task gets, so nothing about it is hidden.
+        addRow.defaultDay = unified ? createDue.flatMap { TaskText.due($0, today: today, calendar: calendar) } : nil
         if !showsAdd { addRow.close() }
         let counted = projects.filter.isEmpty ? items : items.filter { projects.shows($0.id) }
         let counts = TaskListing.openCounts(items: counted, today: today, calendar: calendar)
@@ -265,14 +270,19 @@ public final class TaskColumnView: NSView {
         var visible: [String: TaskRowView] = [:]
         let listed = emptyHint == nil ? listing.sections.flatMap(\.items) : []
         let missing = Set(tab == .now ? context.today?.missing.map(\.id) ?? [] : [])
+        // Under its project's header («Budgy · 2») a row repeats neither the name nor the logo: grey dot, «Notion Budgy · …».
+        let headed = Set(listing.sections.filter { $0.project != nil }.flatMap { section in
+            section.items.filter { projects.of[$0.id] == section.project?.name }.map(\.id)
+        })
         for item in listed {
             let row = rows[item.id] ?? makeRow(item)
             row.today = today; row.hoverSuspended = scrolling
-            let project = projects.project(item.id)
+            let project = projects.project(item.id), underHeader = headed.contains(item.id)
             row.configure(item: item, children: listing.children[item.id] ?? [], state: states[item.id],
-                          active: item.id == context.activeID, meta: listing.meta(item, context: context, tab: tab, project: project),
-                          project: project, projectsShown: projectsShown, placeholder: missing.contains(item.id),
-                          switching: context.switching)
+                          active: item.id == context.activeID,
+                          meta: listing.meta(item, context: context, tab: tab, project: project, underHeader: underHeader),
+                          project: underHeader ? nil : project, projectsShown: projectsShown, placeholder: missing.contains(item.id),
+                          switching: context.switching, header: underHeader ? project?.name : nil)
             visible[item.id] = row
         }
         for (id, row) in rows where visible[id] == nil { row.removeFromSuperview() }
@@ -464,7 +474,7 @@ public final class TaskColumnView: NSView {
     /// The empty state's action, if any: connect an origin, or bring the Bandeja's tasks into an empty Ahora.
     var emptyActionTitle: String? {
         if emptyHint != nil { return onConnect == nil ? nil : "Abrir Ajustes" }
-        guard tab == .now else { return nil }
+        guard tab == .now, !unified else { return nil }
         let inbox = TaskListing.openCount(.inbox, items: items, today: today, calendar: calendar)
         return inbox > 0 ? "Ver la bandeja · \(inbox)" : nil
     }

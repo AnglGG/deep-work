@@ -100,14 +100,18 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     private(set) var placeholder = false
     /// A block's session is open: ▶ becomes ⇄ «Cambiar a esta tarea» (the block's active task, no second session).
     private(set) var switching = false
+    /// The project header the row sits under («Budgy»): not drawn again, but VoiceOver still says it.
+    private(set) var header: String?
 
     func configure(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, meta: [String],
-                   project: TaskProject? = nil, projectsShown: Bool = false, placeholder: Bool = false, switching: Bool = false) {
+                   project: TaskProject? = nil, projectsShown: Bool = false, placeholder: Bool = false, switching: Bool = false,
+                   header: String? = nil) {
         guard item != self.item || children != self.children || state != self.state || active != self.active || meta != self.meta
             || project != self.project || projectsShown != self.projectsShown || placeholder != self.placeholder
-            || switching != self.switching else { return }
+            || switching != self.switching || header != self.header else { return }
         self.item = item; self.children = children; self.state = state; self.active = active; self.meta = meta
         self.project = project; self.projectsShown = projectsShown; self.placeholder = placeholder; self.switching = switching
+        self.header = header
         rebuild()
     }
     /// Where the meta text starts after its logo (14 + 6) or dot (7 + 6).
@@ -115,7 +119,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// The ⌘K palette's meta line («Bandeja», «dom 8:30», «Algún día» after the project).
     public func setMeta(_ parts: [String]) {
         configure(item: item, children: children, state: state, active: active, meta: parts, project: project, projectsShown: projectsShown,
-                  placeholder: placeholder, switching: switching)
+                  placeholder: placeholder, switching: switching, header: header)
     }
 
     // MARK: Layout (TaskRow.dc.html)
@@ -226,7 +230,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         moreButton.setAccessibilityLabel("Acciones de «\(title)»")
         toolTip = item.title
         setAccessibilityElement(true); setAccessibilityRole(.group)
-        setAccessibilityLabel(TaskText.accessibility(item, children: children, state: state, today: today, calendar: calendar, meta: meta, active: active))
+        setAccessibilityLabel(TaskText.accessibility(item, children: children, state: state, today: today, calendar: calendar,
+                                                  meta: header.map { [$0] + meta } ?? meta, active: active))
         setAccessibilityCustomActions(customActions())
         frame.size.height = preferredHeight
         needsLayout = true; needsDisplay = true; syncPlay()

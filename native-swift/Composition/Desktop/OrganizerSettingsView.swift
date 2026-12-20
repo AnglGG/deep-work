@@ -99,7 +99,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         (notionLink.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
         for input in [notionName, notionToken, notionLink] { input.delegate = self }
         notionResult.font = .systemFont(ofSize: 11); notionResult.textColor = .secondaryLabelColor
-        notionResult.maximumNumberOfLines = 5; notionResult.cell?.truncatesLastVisibleLine = true
+        notionResult.maximumNumberOfLines = 0
         notionResult.setAccessibilityLabel(OrganizerNotionSetup.hint)
         labels.append(notionResult); add(notionResult, height: 70)
         add(notionMoreRow, height: 18)
@@ -126,6 +126,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         status.font = .systemFont(ofSize: 11); status.textColor = .secondaryLabelColor
         addSubview(status)
         frame.size = NSSize(width: Self.columnWidth, height: contentHeight + 44)
+        fitNotionResult()
         // Tab goes down the column as it reads; hidden or disabled controls are skipped by AppKit.
         let order: [NSView] = (values.destinations.count > 1 ? [destination] : []) + [todoist, todoistSave] + notion.flatMap { [$0.field, $0.save] as [NSView] }
             + [notionName, notionToken, notionLink, notionCheck, notionCreate, notionSave]
@@ -140,6 +141,7 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
     func show(_ report: OrganizerNotionSetup.Report) {
         notionResult.stringValue = report.text; notionResult.setAccessibilityLabel(report.text)
         notionSummary = report.text; notionDetails = report.details
+        fitNotionResult()
         notionMore.isHidden = report.details == nil; notionMore.state = .off; notionMore.title = "Ver propiedades"
         notionMoreRow.needsLayout = true
         notionSave.isEnabled = report.canSave
@@ -210,7 +212,21 @@ final class OrganizerSettingsView: NSView, NSTextFieldDelegate {
         notionMore.title = open ? "Ocultar propiedades" : "Ver propiedades"
         let text = open ? notionSummary + "\n" + details : notionSummary
         notionResult.stringValue = text; notionResult.setAccessibilityLabel(text)
+        fitNotionResult()
         notionMoreRow.needsLayout = true
+    }
+
+    /// The result takes the height of its text (folded or with «Ver propiedades» open), and the view grows with it.
+    func fitNotionResult() {
+        let width = Self.columnWidth - 48
+        let needed = ceil(notionResult.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height ?? 34)
+        let height = max(34, needed)
+        for (column, rows) in columns.enumerated() {
+            guard let index = rows.firstIndex(where: { $0.0 === notionResult }), rows[index].1 != height else { continue }
+            columns[column][index].1 = height
+            frame.size.height = contentHeight + 44
+            needsLayout = true
+        }
     }
 
     private func connect(_ button: NSButton, _ action: @escaping () -> Void) {

@@ -63,7 +63,7 @@ extension DesktopOrganizer {
 
     /// Open tasks not yet in the block, by day (overdue and today first), those without a day last.
     func chooseDoneTasks(_ id: String) {
-        guard let event = event(id), event.ownedEditable else { return }
+        guard let event = event(id) ?? knownEvents.first(where: { $0.eventID == id }), event.ownedEditable else { return }
         let present = Set(Self.doneTasks(event.notes).map(\.id) + checklist(event))
         // Exactly the bandeja's order for the tasks it shows; the rest (in other blocks, folded away) after, by priority.
         var rank: [String: Int] = [:]
@@ -81,14 +81,16 @@ extension DesktopOrganizer {
             choice.elsewhere = elsewhere[item.id]
             return choice
         }
-        screen.planner.showTaskPicker(id, choices: choices) { [weak self] picks in self?.addDoneTasks(id, picks) }
+        // «Hecha» only for a block already started (or past): planning ahead, the only choice is which tasks go in.
+        let started = CalendarDates.parse(event.start).map { $0 <= now() } ?? false
+        screen.planner.showTaskPicker(id, choices: choices, allowDone: started) { [weak self] picks in self?.addDoneTasks(id, picks) }
     }
 
     /// Task → «En «bloque» · Hoy 16:00» for the blocks still ahead (or under way) that hold it, other than `blockID`.
     func plannedElsewhere(except blockID: String) -> [String: String] {
         var result: [String: String] = [:]
-        let now = now()
-        for event in knownEvents where event.eventID != blockID && !event.allDay {
+        let now = now(), ended = endedBlocks()
+        for event in knownEvents where event.eventID != blockID && !event.allDay && !ended.contains(event.eventID) {
             guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > now else { continue }
             let ids = (state.blockTasks[event.eventID].flatMap { $0.isEmpty ? nil : $0.map(\.taskID) })
                 ?? OrganizerPlan.taskID(url: event.url).map { [$0] } ?? []

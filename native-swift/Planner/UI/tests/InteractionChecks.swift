@@ -28,7 +28,11 @@ func interactionChecks(_ checks:Checks)throws{
     grid.mouseMoved(with:mouse(.mouseMoved,grid,center("tutor")))
     try checks.check("events get no ▶",block.play!.isHidden && grid.itemViews["tutor"]!.play==nil)
     try checks.check("▶ «Empezar» and check keep 24 px hit areas",block.play!.frame.width>=24 && block.play!.frame.height>=24 && grid.itemViews["gym"]!.check!.frame.size==NSSize(width:24,height:24))
-    try checks.check("VoiceOver actions for blocks",block.accessibilityCustomActions()?.map(\.name)==["Empezar bloque"] && block.accessibilityPerformPress() && started==["sem","sem"])
+    // VoiceOver's press is a click (it opens the card); starting is the explicit custom action.
+    try checks.check("VoiceOver actions for blocks: press opens (selects), «Empezar bloque» starts",block.accessibilityCustomActions()?.map(\.name)==["Empezar bloque"]
+        && block.accessibilityPerformPress() && started==["sem"] && view.selectedID=="sem"
+        && block.accessibilityCustomActions()![0].handler!() && started==["sem","sem"])
+    grid.select(nil)
     try checks.check("tooltip keeps the whole title",block.toolTip?.hasPrefix("Estudiar SEM · ejercicios del tema 4") == true)
 
     grid.itemViews["gym"]!.check!.performClick(nil)

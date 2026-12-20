@@ -133,7 +133,7 @@ final class BlockButton: NSButton {
             let box = NSRect(x: 0.5, y: (boxTop ?? (bounds.height - 15) / 2) + 0.5, width: 14, height: 14)
             let path = NSBezierPath(continuousRect: box, radius: 3.5)
             if on { Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); ThemeIcon.check.draw(in: box.insetBy(dx: 2, dy: 2), color: Theme.onPrimary) }
-            else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.lineStrong, Theme.muted).setStroke(); path.stroke() }
+            else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.controlOutline, Theme.muted).setStroke(); path.stroke() }
             let font = font13, height = ceil(font.ascender - font.descender)
             PlannerText.draw(title, x: 22, top: (bounds.height - height) / 2, height: height, font: font, color: Theme.text); return
         case let .radio(on):

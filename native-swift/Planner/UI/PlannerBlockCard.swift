@@ -60,15 +60,17 @@ final class PlannerBlockCard: NSView {
     var taskOffsets: [CGFloat] { listTasks.reduce(into: [0]) { $0.append($0.last! + Self.rowHeight($1)) } }
     /// «Abrir tarea» (task id): a row's context menu, ⌘O or ⌘↩ on the focused row and its VoiceOver action.
     var onOpenRow: (String) -> Void = { _ in }
-    /// The list shows on own blocks (to add) or wherever the block has tasks.
-    var showsTasks: Bool { detail.editable || !listTasks.isEmpty }
+    /// The list shows where it can be edited (to add) or wherever the block has tasks.
+    var showsTasks: Bool { detail.listEditable || !listTasks.isEmpty }
     /// One check per task (its whole row): an open one completes it in its origin, a done one reopens it (task id,
     /// `.complete` or `.missed` for «pendiente»). A checkbox for VoiceOver, with its value on or off.
     var onOutcome: (String, PlannerBlockTask.Outcome) -> Void = { _, _ in }
     /// «Sacar del bloque» (task id): the task leaves the block's list and goes back to the tray. Own blocks only: the
     /// row's «×» (shown on hover or focus), its VoiceOver action and ⌫ on the focused row; also on the linked task.
     var onRemove: (String) -> Void = { _ in }
-    var removable: Bool { detail.editable }
+    /// Governed by `listEditable`, not `editable`: the running or worked block keeps its list editable while its event
+    /// fields (title, time, colour, delete) are read-only.
+    var removable: Bool { detail.listEditable }
     private(set) var checks: [BlockButton] = []
     /// The «×» of each row (same order as `checks`), on own blocks; hidden until the row is hovered or focused.
     private(set) var removes: [BlockButton] = []
@@ -190,7 +192,7 @@ final class PlannerBlockCard: NSView {
                 bands.append((y, y + 17))
                 let top = y + 17 + Self.taskHeadGap, offsets = taskOffsets
                 for index in listTasks.indices { bands.append((top + offsets[index], top + offsets[index + 1])) }
-                if detail.editable { bands.append((top + offsets.last!, top + offsets.last! + Self.addRow)) }
+                if detail.listEditable { bands.append((top + offsets.last!, top + offsets.last! + Self.addRow)) }
             case .guests:
                 bands.append((y, y + 17))
                 for index in detail.guests.indices { bands.append((y + 17 + 6 + CGFloat(index) * 28, y + 17 + 6 + CGFloat(index) * 28 + 22)) }
@@ -313,7 +315,7 @@ final class PlannerBlockCard: NSView {
         }] : [])
         removeTask.setAccessibilityLabel(detail.task.map { "Sacar «\($0.title)» del bloque" } ?? "Sacar del bloque")
         removeTask.toolTip = "Sacar del bloque (⌫)"
-        show(addTasks, detail.editable)
+        show(addTasks, detail.listEditable)
         show(retry, detail.canRetryMove)
         allow.forEach { $0.removeFromSuperview() }
         allow = doneRows.filter(\.distraction).map { app in
@@ -456,7 +458,7 @@ final class PlannerBlockCard: NSView {
         if detail.guestsTitle != nil { add(.guests, 17 + CGFloat(detail.guests.count) * (22 + 6)) }
         if let notes = detail.notes, !notes.isEmpty { add(.notes, CGFloat(BlockText.lines(notes, width: textWidth, font: Self.smallFont).count) * 18) }
         if detail.task != nil { add(.task, 46) }
-        if showsTasks { add(.blockTasks, 17 + Self.taskHeadGap + taskOffsets.last! + (detail.editable ? Self.addRow : 0)) }
+        if showsTasks { add(.blockTasks, 17 + Self.taskHeadGap + taskOffsets.last! + (detail.listEditable ? Self.addRow : 0)) }
         if !focusRows.isEmpty { add(.focus, 17 + 4 + CGFloat(focusRows.count) * 20 + (focusMore > 0 ? 20 : 0)) }
         if !doneRows.isEmpty { add(.done, 17 + (shownSummary == nil ? 0 : 18) + 4 + CGFloat(doneRows.count) * 20) }
         add(.calendar, 18)

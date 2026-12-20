@@ -506,10 +506,11 @@ public final class PlannerView: NSView {
     /// «Añadir tareas al bloque» for block `id`, where its card was: the open tasks to add to it; `onAdd` gets the picks,
     /// each with `complete` false unless its «Hecha» was pressed. Closing it brings the block's card back: Cancelar (or
     /// esc, ✕) with the focus on its «+ Añadir tarea»; Añadir with the focus on the first added row of its list.
-    public func showTaskPicker(_ id: String, choices: [PlannerBlockDetail.Task], onAdd: @escaping ([PlannerTaskPick]) -> Void) {
+    /// `allowDone` false (a block that has not started) leaves out each row's «Hecha»: nothing can be completed yet.
+    public func showTaskPicker(_ id: String, choices: [PlannerBlockDetail.Task], allowDone: Bool = true, onAdd: @escaping ([PlannerTaskPick]) -> Void) {
         card?.removeFromSuperview(); card = nil; closeTaskPicker()
         guard let item = grid.itemViews[id] else { return }
-        let picker = PlannerTaskPicker(choices)
+        let picker = PlannerTaskPicker(choices, allowDone: allowDone)
         picker.onCancel = { [weak self] in self?.cancelTaskPicker() }
         picker.onAdd = { [weak self] picks in
             self?.closeTaskPicker(); onAdd(picks)

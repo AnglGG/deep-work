@@ -43,6 +43,18 @@ func groupedBandejaChecks(_ root: URL, _ checks: Checks) throws {
             !later.isHidden && later.superview === column.document && later.frame.minY >= lastPending.maxY && later.frame.maxY <= done.minY
             && later.accessibilityLabel() == "Más adelante · 5, plegado"
             && folded.first(where: TaskListing.isLater)?.items.isEmpty == true)
+        // Under its own project's header a row repeats neither the name nor the logo; «En curso» (no header) keeps both.
+        let headedIDs = pendingIDs.prefix(4).flatMap { $0 }
+        let headedMeta = headedIDs.map { id in "\(id): \(column.rows[id]?.meta ?? []) \(column.rows[id]?.project?.name ?? "-")" }
+        try checks.check("\(look): under a project header the rows drop its name and logo, keeping origin and day (\(headedMeta))",
+            headedIDs.allSatisfy { id in column.rows[id].map { $0.project == nil && !$0.meta.contains(of[id]!) && $0.metaIndent == 13 } ?? false }
+            && column.rows["roadmap"]!.meta == ["Notion Budgy", "sin hora"] && column.rows["gestor"]!.meta.first == "Todoist"
+            && column.rows["essay"]!.meta.first == "Todoist" && column.rows["practice"]!.meta.first == "Notion")
+        try checks.check("\(look): VoiceOver, which does not read the header on a row, still says its project (\(column.rows["roadmap"]!.accessibilityLabel() ?? ""))",
+            column.rows["roadmap"]!.accessibilityLabel()?.hasPrefix("Actualizar roadmap del trimestre. Budgy, Notion Budgy, sin hora") == true
+            && column.rows["meeting"]!.accessibilityLabel()?.hasPrefix("Preparar reunión de producto. Budgy, Notion Budgy") == true)
+        try checks.check("\(look): a row without its project's header keeps the logo and the name («En curso»: Budgy · Notion Budgy)",
+            column.rows["meeting"]!.project?.name == "Budgy" && column.rows["meeting"]!.meta.prefix(2) == ["Budgy", "Notion Budgy"])
         if !dark { try snapshot(column, root.appendingPathComponent("tasks-grouped-light.png")) }
         else { try snapshot(column, root.appendingPathComponent("tasks-grouped-dark.png")) }
 
@@ -98,7 +110,91 @@ func groupedBandejaChecks(_ root: URL, _ checks: Checks) throws {
         column.projects.filter = []
         column.projects.grouped = false
         try checks.check("\(look): ungrouping returns the plain bandeja", column.listing.sections == plain(open: true))
+        try checks.check("\(look): ungrouped, each row names its project again with its logo",
+            column.rows["roadmap"]!.project?.name == "Budgy" && column.rows["roadmap"]!.meta.prefix(2) == ["Budgy", "Notion Budgy"]
+            && column.rows["gestor"]!.project?.name == "Personal" && column.rows["gestor"]!.meta.first == "Personal")
         try checks.check("\(look): grouped fixture stays hidden", !window.isVisible && !NSApp.isActive)
         window.close()
     }
+}
+
+/// Locating a task in the bandeja única only scrolls to it, focuses and marks it: the composition's old `select(tab)`
+/// changes no hidden tab, so «+ Añadir tarea» keeps creating for today (and says so) whatever was located before.
+/// Renders the grouped bandeja after locating a task of tomorrow, with the field open, light and dark.
+func unifiedLocateChecks(_ root: URL, _ checks: Checks) throws {
+    let list = ["Budgy", "CutMax", "Personal", "Universidad"].map { TaskProject(name: $0) }
+    let of = ["invoice": "CutMax", "mail": "CutMax", "practice": "Universidad", "essay": "Universidad", "slides": "Universidad",
+              "meeting": "Budgy", "roadmap": "Budgy", "quote": "Budgy", "gestor": "Personal", "gym": "Personal", "gift": "Personal", "rust": "Personal"]
+    let todayDue = TaskDue(date: "2026-11-09")
+    for dark in [false, true] {
+        let look = dark ? "dark" : "light"
+        let column = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 1320), today: today, calendar: calendar)
+        column.unified = true; column.heading = "Tareas"; column.createIn = "Todoist"
+        var created: [(String, TaskDue?)] = [], tabs: [TaskTab] = [], focused: [String?] = []
+        column.onCreate = { created.append(($0, $1)) }
+        column.onSelectTab = { tabs.append($0) }
+        column.onFocusTask = { focused.append($0) }
+        let window = host(column)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        column.projects = TaskProjects(list: list, of: of, grouped: true)
+        column.update(items: dayItems(), today: today)
+        column.layoutSubtreeIfNeeded()
+        let before = column.listing.sections.map(\.title)
+
+        // What the composition does for a search result of tomorrow (OrganizerCapture.locateTask): select(.later), reveal.
+        column.select(.later)
+        let revealed = column.reveal("slides")
+        column.layoutSubtreeIfNeeded()
+        let sections = column.listing.sections
+        try checks.check("\(look): locating a task of tomorrow changes no tab: no tab reported, the bandeja stays as it was plus the result on top",
+            revealed && column.tab == .now && tabs.isEmpty && column.tabButtons.values.allSatisfy(\.isHidden)
+            && sections.first?.title == "Resultado · Esc para volver" && sections.first.map(ids) == ["slides"]
+            && Array(sections.dropFirst()).map(\.title) == before)
+        try checks.check("\(look): the located row is focused and scrolled into view, reported once",
+            window.firstResponder === column.rows["slides"] && focused.last == "slides"
+            && column.rows["slides"]!.frame.minY >= column.position && column.rows["slides"]!.frame.maxY <= column.position + column.scroll.contentSize.height)
+        try checks.check("\(look): the located row, outside its project header, keeps its logo and project name",
+            column.rows["slides"]!.project?.name == "Universidad" && column.rows["slides"]!.meta.first == "Universidad")
+
+        column.beginAdding()
+        try checks.check("\(look): after locating it «+ Añadir tarea» still gives today, and its hint says so",
+            column.createDue == todayDue && column.addRow.defaultDay == "hoy" && column.addRow.isOpen)
+        type(column.addRow.field!, "Llamar a la gestoría")
+        column.addRow.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        try snapshot(column, root.appendingPathComponent("tasks-grouped-located-add-\(look).png"))
+        command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
+        try checks.check("\(look): Intro creates it for today, not for the located task's day",
+            created.last?.0 == "Llamar a la gestoría" && created.last?.1 == todayDue)
+        type(column.addRow.field!, "Revisar contrato viernes")
+        column.addRow.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        try checks.check("\(look): a written date still wins and the hint shows it instead of «hoy»",
+            column.createPreview("Revisar contrato viernes") == "13 nov" && column.createPreview("Comprar pan") == nil)
+        command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
+        try checks.check("\(look): …and creates for that day", created.last?.1 == TaskDue(date: "2026-11-13"))
+        command(column.addRow.field!, #selector(NSResponder.cancelOperation(_:)))
+
+        // An undated task (the composition selects .inbox) and the way back (clearResult + select(saved tab)).
+        column.select(.inbox)
+        let undated = column.reveal("gift")
+        column.beginAdding(); type(column.addRow.field!, "Comprar pilas")
+        command(column.addRow.field!, #selector(NSResponder.insertNewline(_:)))
+        try checks.check("\(look): locating an undated task keeps today too, and moves the mark to it",
+            undated && column.tab == .now && created.last?.1 == todayDue && tabs.isEmpty
+            && column.listing.sections.first?.title != "Resultado · Esc para volver"
+            && !column.listing.sections.flatMap(ids).contains("slides") && column.rows["gift"] != nil)
+        command(column.addRow.field!, #selector(NSResponder.cancelOperation(_:)))
+        column.clearResult(); column.select(.now)
+        try checks.check("\(look): coming back from the search leaves the plain grouped bandeja and no tab",
+            column.listing.sections.map(\.title) == before && column.tab == .now && tabs.isEmpty && focused.last == .some(nil))
+        try checks.check("\(look): locate fixture stays hidden", !window.isVisible && !NSApp.isActive)
+        window.close()
+    }
+
+    // With tabs (not unified) selecting still works as before: Todavía no creates for tomorrow.
+    let tabbed = TaskColumnView(frame: NSRect(x: 0, y: 0, width: 320, height: 760), today: today, calendar: calendar)
+    tabbed.update(items: dayItems(), today: today)
+    tabbed.select(.later)
+    try checks.check("With tabs, selecting Todavía no still changes the tab and its day (tomorrow), without the «para hoy» hint",
+        tabbed.tab == .later && tabbed.createDue == TaskDue(date: "2026-11-10") && tabbed.addRow.defaultDay == nil)
 }

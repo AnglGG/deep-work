@@ -144,7 +144,7 @@ private func elsewhereChecks(_ folder:URL,_ checks:Checks)throws{
         view.showTaskPicker("focus",choices:free+planned){_ in}
         let picker=view.taskPicker!
         try checks.check(name+" r6 elsewhere: without a search only the tasks in no other block show",picker.shown.map(\.id)==["a","b","c","d"]
-            && picker.sectionTop==nil && picker.rows.count==4 && picker.list.subviews.count==8)
+            && picker.sectionTop==nil && picker.rows.count==4 && picker.list.subviews.filter{$0 is BlockButton}.count==8 && picker.status.isHidden)
         picker.search.field.stringValue="prepar";picker.filter("prepar");picker.layoutSubtreeIfNeeded()
         let ids=picker.shown.map(\.id),section=picker.sectionTop ?? -1
         try checks.check(name+" r6 elsewhere: a search shows the others' matches after the free ones, under «En otros bloques» [\(ids)]",

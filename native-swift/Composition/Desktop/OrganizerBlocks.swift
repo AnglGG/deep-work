@@ -107,6 +107,9 @@ extension DesktopOrganizer {
             task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: done?.syncLabel ?? source,
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
             editable: event.ownedEditable && !event.isSegment && reading.worked[id] == nil && !reading.stale)
+        // Its list is Deep Work's own: tasks can still join or leave the block under way (or worked), even when the
+        // event's fields are read-only because Google holds the worked stretch.
+        detail.listEditable = event.ownedEditable && !event.isSegment && !reading.stale
         detail.canRetryMove = detail.editable && done?.writeStatus == .failed && retryMoves[id]?.original == event
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
         detail.focusUses = done?.distractionUses ?? []

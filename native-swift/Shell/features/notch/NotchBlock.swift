@@ -41,7 +41,7 @@ extension ShellNotchView {
     var blockListRows: Int { shownBlockTasks.count + (blockExpanded && feed.moreBlockTasks > 0 ? 1 : 0) }
     /// The rows' height: 26 pt each, and the refusal's own line under a refused task's title.
     var blockListContentHeight: CGFloat {
-        CGFloat(blockListRows) * Self.blockTaskRow + CGFloat(shownBlockTasks.filter { marks.refusals[$0.id] != nil }.count) * NotchRefusalLine.height
+        CGFloat(blockListRows) * Self.blockTaskRow + CGFloat(shownBlockTasks.filter { marks.hasLine($0.id) }.count) * NotchRefusalLine.height
     }
     /// What follows the list: the undo toast (6 + 28) in place of «Después» (6 + 16) while it lasts.
     var blockFooterHeight: CGFloat { feed.undo != nil ? 6 + NotchUndoToast.height : feed.nextBlock != nil ? 6 + 16 : 0 }
@@ -252,7 +252,7 @@ extension ShellNotchView {
         list.rows.entries = shownTasks.map { task in
             var shown = task; shown.done = blockDone(task)
             return .init(task: shown, focus: !shown.done && (feed.activeTaskID.map { task.id == $0 } ?? (task.title == feed.blockTask)),
-                         error: blockRefusals[task.id])
+                         error: blockRefusals[task.id], saving: marks.isPending(task.id), queued: marks.isQueued(task.id))
         }
         list.rows.overflow = blockExpanded ? feed.moreBlockTasks : 0
         list.update(contentHeight: blockListContentHeight, inset: blockListInset)
@@ -260,12 +260,14 @@ extension ShellNotchView {
         let focused = (window?.firstResponder as? NotchCheck).flatMap { check in blockChecks.contains { $0 === check } ? check : nil }
         let focusedTask = focused?.taskID
         for (index, check) in blockChecks.enumerated() {
-            guard shows, index < shownTasks.count else { check.isHidden = true; continue }
+            guard shows, index < shownTasks.count else { check.isHidden = true; check.saving = false; continue }
             let task = shownTasks[index]
             let done = blockDone(task)
             check.taskID = task.id; check.done = done; check.tint = task.tint ?? .white; check.isHidden = false
+            check.saving = marks.isPending(task.id)
             // A checkbox, as the block card's: the task (with its project and origin), its value done or not.
-            check.setAccessibilityLabel(NotchTasksView.accessibleName(task, done: done, active: task.id == feed.activeTaskID, refusal: blockRefusals[task.id]))
+            check.setAccessibilityLabel(NotchTasksView.accessibleName(task, done: done, active: task.id == feed.activeTaskID, refusal: blockRefusals[task.id],
+                                                                      saving: check.saving, queued: marks.isQueued(task.id)))
             check.setAccessibilityHelp("Espacio o Retorno: " + (done ? "reabrir" : "completar"))
             let frame = NSRect(x: 0, y: list.rows.rowTop(index) + 1, width: 22, height: 22)
             if check.frame != frame { check.frame = frame }

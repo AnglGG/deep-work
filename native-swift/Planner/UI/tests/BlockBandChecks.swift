@@ -449,7 +449,11 @@ func finishedChecks(_ root:URL,_ checks:Checks,parts:[PlannerBlockPart])throws{
         grid.hover(id:"calm")
         let calmPlay=grid.itemViews["calm"]!.play!
         try checks.check(name+" a finished block whose hours ended keeps ✓ on hover, with no resume or start action",
-            calmPlay.mode == .finished && !grid.itemViews["calm"]!.accessibilityPerformPress() && grid.itemViews["calm"]!.accessibilityCustomActions()?.isEmpty != false)
+            calmPlay.mode == .finished && grid.itemViews["calm"]!.accessibilityCustomActions()?.isEmpty != false)
+        // Its press is a click: it opens (selects) the block, never resumes or starts it.
+        try checks.check(name+" VoiceOver's press on a finished block opens it, never resumes or starts it",
+            grid.itemViews["calm"]!.accessibilityPerformPress() && view.selectedID=="calm" && resumed.isEmpty && started.isEmpty && finished.isEmpty)
+        grid.select(nil)
         grid.hover(id:"focus")
         let item=grid.itemViews["focus"]!,play=item.play!
         try checks.check(name+" hovering a finished block that can go on shows ↻ «Reanudar bloque»",

@@ -21,7 +21,7 @@ extension ShellNotchView {
             return NotchTasksView.height(tasks: feed.tasks.filter { !(view?.removing.contains($0.id) ?? false) }, more: feed.moreTasks,
                                          canCreate: feed.canCreate, folded: view?.doneFolded ?? true, notice: feed.undo != nil,
                                          isDone: { [marks] task in marks.shown(task.id, feed: task.done) },
-                                         refused: { [marks] task in task.error != nil || marks.refusals[task.id] != nil })
+                                         refused: { [marks] task in task.error != nil || marks.hasLine(task.id) })
         }
     }
     /// Fits the panel to the shown tab; an open panel reshapes with the notch's spring.

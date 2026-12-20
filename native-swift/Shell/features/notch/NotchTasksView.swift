@@ -61,8 +61,10 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
     var reopening: Set<String> { Set(marks.pending.filter { id, done in !done && tasks.contains { $0.id == id } }.keys) }
     /// What a row shows on its refusal line: the origin's refusal of a delete (the feed's) or of the last press.
     func refusal(_ task: ShellNotchTask) -> String? { task.error ?? marks.refusals[task.id] }
-    /// A row's height: title and details, and the refusal's own line while it has one.
-    func rowHeight(_ task: ShellNotchTask) -> CGFloat { Self.rowHeight + (refusal(task) != nil ? NotchRefusalLine.height : 0) }
+    /// The row says «pendiente de sincronizar» on its second line: its last answer was queued (and no refusal shows).
+    func isQueued(_ task: ShellNotchTask) -> Bool { refusal(task) == nil && marks.isQueued(task.id) }
+    /// A row's height: title and details, and the second line while it has a refusal or «pendiente de sincronizar».
+    func rowHeight(_ task: ShellNotchTask) -> CGFloat { Self.rowHeight + (refusal(task) != nil || isQueued(task) ? NotchRefusalLine.height : 0) }
     /// The done state VoiceOver last heard for each task: a circle announces a change of value only when it really changes.
     private var exposed: [String: Bool] = [:]
     var doneFolded = true {
@@ -232,11 +234,15 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
         return keys.joined(separator: " · ")
     }
     /// What VoiceOver reads for a task's checkbox (its value says done or not): the title, its project and origin, «en
-    /// curso» for the task being worked on and the origin's refusal, so two tasks with the same title read apart.
-    static func accessibleName(_ task: ShellNotchTask, done: Bool, active: Bool, refusal: String?) -> String {
+    /// curso» for the task being worked on and the origin's refusal, so two tasks with the same title read apart; while its
+    /// press waits «guardando», and after a queued answer «pendiente de sincronizar».
+    static func accessibleName(_ task: ShellNotchTask, done: Bool, active: Bool, refusal: String?, saving: Bool = false, queued: Bool = false) -> String {
         let name = [task.title, task.detail.isEmpty ? nil : task.detail, !done && active ? "en curso" : nil].compactMap { $0 }.joined(separator: ", ")
-        return name + (refusal.map { ". " + $0 } ?? "")
+        let note = refusal ?? (saving ? savingText : queued ? NotchQueuedLine.text : nil)
+        return name + (note.map { ". " + $0 } ?? "")
     }
+    /// The muted word after a row's details while its press waits for the answer.
+    static let savingText = "guardando…"
     override func layout() {
         super.layout()
         var open = tasks.filter { !isDone($0) }
@@ -288,8 +294,9 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                 let check = checks[used]; used += 1
                 check.frame = NSRect(x: 0, y: entry.y + 12, width: 22, height: 22)
                 check.taskID = task.id; check.tint = task.tint ?? NSColor.white.withAlphaComponent(0.55)
-                check.done = isDone(task); check.isEnabled = true; check.isHidden = false
-                check.setAccessibilityLabel(Self.accessibleName(task, done: check.done, active: task.id == activeID, refusal: refusal(task)))
+                check.done = isDone(task); check.isEnabled = true; check.isHidden = false; check.saving = marks.isPending(task.id)
+                check.setAccessibilityLabel(Self.accessibleName(task, done: check.done, active: task.id == activeID, refusal: refusal(task),
+                                                                saving: check.saving, queued: isQueued(task)))
                 var actions = [NSAccessibilityCustomAction(name: check.done ? "Reabrir" : "Completar") { [weak self] in self?.toggle(task.id) ?? false }]
                 if let switchTitle, !check.done, task.id != activeID {
                     actions.append(NSAccessibilityCustomAction(name: switchTitle) { [weak self] in self?.switchTo(task.id) ?? false })
@@ -306,7 +313,7 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
             case .overflow: break
             }
         }
-        for check in checks.dropFirst(used) { check.isHidden = true }
+        for check in checks.dropFirst(used) { check.isHidden = true; check.saving = false }
         if !rows.contains(where: { if case .group = $0.row { return true } else { return false } }) { fold.isHidden = true }
         // VoiceOver hears a circle's value change only when its task's state really changes (not when a row is reused).
         let shown = checks.prefix(used)
@@ -403,15 +410,21 @@ final class NotchTasksView: NSView, NSTextFieldDelegate {
                     // The refusal on its own line under the details, the row's whole width (clear of the bin and the switch,
                     // which stay beside the title and details): title and origin keep their lines.
                     NotchRefusalLine.draw(error, in: refusalRect(y: entry.y))
+                } else if isQueued(task) {
+                    // Accepted here, reaching its origin later: the same slot, muted, not a warning.
+                    NotchQueuedLine.draw(in: refusalRect(y: entry.y))
                 }
+                // While its press waits: «guardando…» after the details, muted, on the same line (the row keeps its height).
+                let saving = marks.isPending(task.id)
+                let detail = saving ? (task.detail.isEmpty ? Self.savingText : task.detail + " · " + Self.savingText) : task.detail
                 if !done, task.id == activeID {
                     let now = "Ahora", font = NSFont.systemFont(ofSize: 12, weight: .semibold)
                     let width = ceil((now as NSString).size(withAttributes: [.font: font]).width)
                     NotchText.draw(now, in: NSRect(x: meta.minX, y: meta.minY, width: width + 1, height: meta.height), size: 12, weight: .semibold, color: Theme.ok)
-                    NotchText.draw(" · " + task.detail, in: NSRect(x: meta.minX + width, y: meta.minY, width: meta.width - width, height: meta.height),
+                    NotchText.draw(" · " + detail, in: NSRect(x: meta.minX + width, y: meta.minY, width: meta.width - width, height: meta.height),
                         size: 12, weight: .regular, alpha: 0.6)
                 } else {
-                    NotchText.draw(task.detail, in: meta, size: 12, weight: .regular, alpha: done ? 0.4 : 0.6)
+                    NotchText.draw(detail, in: meta, size: 12, weight: .regular, alpha: done && !saving ? 0.4 : 0.6)
                 }
             case .group(let count):
                 let chevron = NSImage(systemSymbolName: doneFolded ? "chevron.right" : "chevron.down", accessibilityDescription: nil)?
@@ -467,11 +480,33 @@ final class NotchField: NSTextField {
 
 /// A task's circle, in its project's color; filled once done. Pressing it completes an open task and reopens a done one.
 /// VoiceOver reads it as a checkbox, as the block card's: its label names the task (`NotchTasksView.accessibleName`) and
-/// its value is 1 when done, 0 when open.
+/// its value is 1 when done, 0 when open. While its press waits for the answer (`saving`) it is drawn not operable: the
+/// state asked for at `savingAlpha`, under a thin arc that turns once a second; with Reduce Motion a still dashed ring.
 final class NotchCheck: NSButton {
     var taskID = ""
     var tint: NSColor = .white
     var done = false { didSet { if oldValue != done { setAccessibilityValue(NSNumber(value: done ? 1 : 0)) } } }
+    /// The circle's state when its press waits for the answer drawn at this opacity, so it reads as not operable.
+    static let savingAlpha: CGFloat = 0.4
+    /// Reduce Motion: the saving cue stands still (checks override it; the system's setting in the app).
+    static var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// The press of this circle's task waits for its answer: drawn dimmed with the saving cue.
+    var saving = false { didSet { if oldValue != saving { needsDisplay = true; updateSpin() } } }
+    /// The turning arc's redraws while saving and shown (about 30 a second, only this 22 pt circle).
+    private(set) var spin: Timer?
+    /// Where the arc starts (radians): the time, so every saving circle turns together.
+    static var spinAngle: () -> CGFloat = { CGFloat(Date().timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)) * 2 * .pi }
+    private func updateSpin() {
+        let turning = saving && !isHidden && window != nil && !Self.reduceMotion()
+        guard turning != (spin != nil) else { return }
+        spin?.invalidate(); spin = nil
+        guard turning else { return }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }
+        RunLoop.main.add(timer, forMode: .common); spin = timer
+    }
+    override var isHidden: Bool { didSet { if oldValue != isHidden { updateSpin() } } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateSpin() }
+    deinit { spin?.invalidate() }
     /// Keys a focused circle answers besides Space and Return (Tareas: ⌫ deletes, S switches); true when it acted.
     var keyAction: ((NSEvent) -> Bool)?
     /// The circle took or lost keyboard focus: its row redraws its highlight.
@@ -510,18 +545,38 @@ final class NotchCheck: NSButton {
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     override func draw(_ dirtyRect: NSRect) {
         let circle = NSRect(x: 2, y: 2, width: 18, height: 18)
+        let alpha = saving ? Self.savingAlpha : 1
         if done {
-            tint.setFill(); NSBezierPath(ovalIn: circle).fill()
+            tint.withAlphaComponent(tint.alphaComponent * alpha).setFill(); NSBezierPath(ovalIn: circle).fill()
             let mark = NSBezierPath(); mark.move(to: NSPoint(x: 6.5, y: 11)); mark.line(to: NSPoint(x: 9.5, y: 14)); mark.line(to: NSPoint(x: 15.5, y: 8))
             mark.lineWidth = 2; mark.lineCapStyle = .round; mark.lineJoinStyle = .round; NSColor.black.withAlphaComponent(0.75).setStroke(); mark.stroke()
         } else {
             let ring = NSBezierPath(ovalIn: circle.insetBy(dx: 1, dy: 1)); ring.lineWidth = 2
-            tint.setStroke(); ring.stroke()
-            if isHighlighted { tint.withAlphaComponent(0.3).setFill(); ring.fill() }
+            tint.withAlphaComponent(tint.alphaComponent * alpha).setStroke(); ring.stroke()
+            if isHighlighted && !saving { tint.withAlphaComponent(0.3).setFill(); ring.fill() }
         }
+        if saving { drawSavingCue() }
         if NotchKeyboard.showsFocus(self) {
             Theme.white.setStroke(); let focus = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75)); focus.lineWidth = 1.5; focus.stroke()
         }
+    }
+}
+
+extension NotchCheck {
+    /// The saving cue around the circle: a thin quarter arc turning with `spinAngle`, or with Reduce Motion a still dashed
+    /// ring; muted white, so it reads as «working» over any project colour.
+    func drawSavingCue() {
+        let center = NSPoint(x: bounds.midX, y: bounds.midY), radius = bounds.width / 2 - 1
+        let path = NSBezierPath(); path.lineWidth = 1.5; path.lineCapStyle = .round
+        Theme.white.withAlphaComponent(0.85).setStroke()
+        if Self.reduceMotion() {
+            path.appendOval(in: NSRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
+            path.setLineDash([2, 3], count: 2, phase: 0)
+        } else {
+            let start = Self.spinAngle() * 180 / .pi
+            path.appendArc(withCenter: center, radius: radius, startAngle: start, endAngle: start + 100)
+        }
+        path.stroke()
     }
 }
 

@@ -85,17 +85,25 @@ public final class ShellNotchView: NSView {
     }
     /// Composition's answer to one press of a task's circle (`ShellNotchEvents.complete`, from Bloque or Tareas), on success
     /// and on refusal alike. A press leaves one pending operation per task, shared by both tabs: the row shows the state
-    /// asked for and ignores further presses until this answer, whatever the feed does meanwhile (an optimistic «hecha», a
-    /// list back identical); with no answer in `marks.timeout` (30 s) the press is released with «Sin respuesta». `done` is
-    /// the task's state in its origin after the answer (the state asked for on success, the one it kept on refusal), shown
-    /// until the feed agrees. A `refusal` is shown on its own line under the task's row in both tabs (muted warning colour,
-    /// the whole width), read in its checkbox's name and announced once to VoiceOver; it stays until the task changes, is
-    /// pressed again or leaves. Keyboard focus stays on the task's row. Unknown ids are ignored. Main thread.
-    public func settle(taskID: String, done: Bool, refusal: String? = nil) {
+    /// asked for with the saving cue (its circle dimmed under a thin turning arc, static with Reduce Motion, and «guardando…»)
+    /// and ignores further presses until this answer, whatever the feed does meanwhile (an optimistic «hecha», a list back
+    /// identical); with no answer in `marks.timeout` (30 s) the press is released with «Sin respuesta». `done` is the task's
+    /// state in its origin after the answer (the state asked for on success, the one it kept on refusal), shown until the feed
+    /// agrees. A `refusal` is shown on its own line under the task's row in both tabs (muted warning colour, the whole
+    /// width), read in its checkbox's name and announced once to VoiceOver; it stays until the task changes, is pressed again
+    /// or leaves. `queued`: the change is accepted locally and reaches the origin later (offline): the press is released, the
+    /// row shows `done` with a muted «pendiente de sincronizar» in the refusal's slot, read in its name and announced once,
+    /// until the task changes away from that state, is pressed again, leaves, or a later answer arrives without `queued`.
+    /// After a timeout, a late answer updates the row only if no new press of that task happened since; while a newer press
+    /// waits it is taken as the old press's answer and ignored (`NotchTaskMarks`, «Late answers»). Keyboard focus stays on the
+    /// task's row. Unknown ids are ignored. Main thread.
+    public func settle(taskID: String, done: Bool, refusal: String? = nil, queued: Bool = false) {
         let feeds = (feed.tasks.filter { $0.id == taskID } + feed.blockTasks.filter { $0.id == taskID }).map(\.done)
-        let wanted = marks.settle(taskID, done: done, refusal: refusal, feeds: feeds)
+        let wasQueued = marks.queued[taskID]
+        guard case .answered(let wanted) = marks.settle(taskID, done: done, refusal: refusal, queued: queued, feeds: feeds) else { return }
         marksChanged()
         if let refusal, !feeds.isEmpty { announceRefusal(taskID, asked: wanted ?? !done, reason: refusal) }
+        else if let state = marks.queued[taskID], wasQueued != state { announceQueued(taskID, done: state) }
     }
     /// Both tabs redraw a change of the shared marks and the panel refits (a refusal's line comes or goes).
     func marksChanged() {
@@ -106,6 +114,11 @@ public final class ShellNotchView: NSView {
     func pressExpired(_ id: String, wanted: Bool) {
         marksChanged()
         announceRefusal(id, asked: wanted, reason: NotchTaskMarks.noAnswer)
+    }
+    /// Once per queued answer: «Revisar el copy hecha, pendiente de sincronizar».
+    func announceQueued(_ id: String, done: Bool) {
+        guard let title = (feed.tasks + feed.blockTasks).first(where: { $0.id == id })?.title else { return }
+        NotchAnnouncer.announce("«\(title)» \(done ? "hecha" : "reabierta"), \(NotchQueuedLine.text)", from: self)
     }
     func announceRefusal(_ id: String, asked: Bool, reason: String) {
         guard let title = (feed.tasks + feed.blockTasks).first(where: { $0.id == id })?.title else { return }

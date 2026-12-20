@@ -153,6 +153,9 @@ final class PlannerItemView: NSView {
     let play: PlannerStartButton?, check: PlannerIconButton?
     var onStart: (String) -> Void = { _ in }, onToggle: (String) -> Void = { _ in }, onFinish: (String) -> Void = { _ in }
     var onResume: (String) -> Void = { _ in }
+    /// The primary action (VoiceOver's press, as a click): opens the block's or event's card. Starting, finishing and
+    /// resuming stay explicit (▶ ■ ↻, the custom actions and the menu items).
+    var onOpen: (String) -> Void = { _ in }
     override var isFlipped: Bool { true }
     var item: PlannerItem { placement.item }
     var startable: Bool { item.kind == .block && !item.done && !item.active && !item.finished }
@@ -236,10 +239,10 @@ final class PlannerItemView: NSView {
         }
         needsDisplay = true
     }
+    /// The same as a click: a block or an event opens its card (never starts, finishes or resumes it; those are its
+    /// custom actions); a routine toggles, as its check.
     override func accessibilityPerformPress() -> Bool {
-        if startable { start(); return true }
-        if finishable { finish(); return true }
-        if resumable { resume(); return true }
+        if item.kind == .block || item.kind == .event { onOpen(item.id); return true }
         if item.kind == .routine { onToggle(item.id); return true }
         return false
     }
@@ -803,6 +806,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
                 view.onStart = { [weak self] in self?.onStart($0) }
                 view.onFinish = { [weak self] in self?.onFinish($0) }
                 view.onResume = { [weak self] in self?.onResume($0) }
+                view.onOpen = { [weak self] id in self?.select(id); self?.onOpen(id) }
                 view.onToggle = { [weak self] in self?.onToggleRoutine($0) }
                 dirty = dirty.union(placement.reach); added = true
             }
@@ -1109,11 +1113,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         guard let item = selectedItem else { return false }
         switch (flags, event.keyCode, event.charactersIgnoringModifiers ?? "") {
         case ([], 51, _), ([], 117, _): guard item.editable else { return false }; onDelete(item.id)
-        // ↵ starts the selected block when it can start today (Empezar ↵); otherwise it opens its card.
-        case ([], 36, _), ([], 76, _):
-            if let view = itemViews[item.id], view.startable, view.restsVisible || state.calendar.isDate(item.start, inSameDayAs: state.now) && item.end > state.now {
-                onStart(item.id)
-            } else { onOpen(item.id) }
+        // ↵ opens the selected block's card, as a click (Abrir ↵); starting it is ▶, its action or «Empezar ahora».
+        case ([], 36, _), ([], 76, _): onOpen(item.id)
         case (.command, _, "e"): guard item.editable else { return false }; onEdit(item.id)
         case (.command, _, "d"): guard item.editable else { return false }; onDuplicate(item.id)
         case (.command, _, "c"): onCopy(item.id)
@@ -1139,7 +1140,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         }
         return contextMenu(for: item.flatMap { $0.kind == .block || $0.kind == .event ? $0 : nil })
     }
-    /// Abrir, Editar, Duplicar, Copiar, Pegar · Empezar ahora, Color · Eliminar; on free time only Pegar.
+    /// Abrir, Editar, Duplicar, Copiar, Pegar · Empezar ahora, Color · Eliminar; on free time Pegar (and, on past free
+    /// time, «Apuntar trabajo aquí…»).
     func contextMenu(for item: PlannerItem?) -> NSMenu {
         let menu = NSMenu(); menu.autoenablesItems = false
         func add(_ title: String, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command, enabled: Bool = true, _ run: @escaping () -> Void) {
@@ -1148,15 +1150,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         let time = pointerTime
         guard let item else {
             add("Pegar", "v", enabled: canPaste() && time != nil) { [weak self] in if let time { self?.onPaste(time) } }
-            // Past free time can be noted: «Apuntar trabajo aquí…» or the time lost on an app.
-            if let time, let range = logRange(at: time) {
+            // Past free time can be noted as work: «Apuntar trabajo aquí…» (time lost is no longer noted here).
+            if let time, let work = workRange(at: time) {
                 menu.addItem(.separator())
-                if let work = workRange(at: time) {
-                    add("Apuntar trabajo aquí…", "", []) { [weak self] in self?.beginDraft(work.start, work.end, log: .work) }
-                }
-                add("Apuntar pérdida de tiempo…", "", []) { [weak self] in
-                    self?.beginDraft(range.start, range.end, log: .waste, title: self?.lostApp(at: time) ?? "")
-                }
+                add("Apuntar trabajo aquí…", "", []) { [weak self] in self?.beginDraft(work.start, work.end, log: .work) }
             }
             return menu
         }

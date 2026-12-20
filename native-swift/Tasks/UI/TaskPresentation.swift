@@ -230,11 +230,13 @@ struct TaskListing {
 
     /// «project · origin · time · note» («origin · list · …» without a project): the time when due on the listed day, «del jueves» when overdue, «sin hora»
     /// for an open task of today without one, the day it comes back elsewhere («vuelve el 20 nov»); the composition's note replaces the last part.
-    func meta(_ item: TaskItem, context: TaskColumnContext, tab: TaskTab, project: TaskProject? = nil) -> [String] {
+    /// `underHeader`: the row sits under its own project's header («Budgy · 2»), so the name is not repeated («Notion Budgy · …»).
+    func meta(_ item: TaskItem, context: TaskColumnContext, tab: TaskTab, project: TaskProject? = nil, underHeader: Bool = false) -> [String] {
         // A task of the day's list that is not loaded: where it lives and that it is not here yet.
         if context.today?.missing.contains(where: { $0.id == item.id }) == true { return [TaskText.origin(item.origin), "sin cargar"] }
         // With a project: «Budgy · Notion Budgy · …»; without one, the origin and its list.
-        var parts = project.map { [$0.name, TaskText.origin(item.origin)] } ?? [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty }
+        var parts = project.map { underHeader ? [TaskText.origin(item.origin)] : [$0.name, TaskText.origin(item.origin)] }
+            ?? [TaskText.origin(item.origin), item.project].filter { !$0.isEmpty }
         guard !item.completed else { return parts }
         let todayKey = TaskText.dayKey(today, calendar)
         var note: String?

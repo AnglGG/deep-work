@@ -195,8 +195,16 @@ public struct PlannerBlockDetail: Equatable {
     /// «Google · Personal» and «aviso 10 min antes».
     public var canRetryMove = false
     public var calendar: String, reminder: String?
-    /// Own and writable: the pencil, duplicate and trash buttons.
+    /// Own and writable: the event's fields (title, time, colour) and the pencil, duplicate and trash buttons.
     public var editable: Bool
+    /// «Tareas del bloque» can be changed: «+ Añadir tarea», each row's «Sacar del bloque» (its «×», ⌫, menu item and
+    /// VoiceOver action) and the empty list shown to add to. Follows `editable` unless set: the composition sets it for
+    /// the running or worked block, whose event fields are read-only while its list is still Ángel's to change.
+    public var listEditable: Bool {
+        get { listEditableOverride ?? editable }
+        set { listEditableOverride = newValue }
+    }
+    private var listEditableOverride: Bool?
     /// «Lo hecho»: the apps used in the block, longest first, and «25 de 60 min en TikTok/Instagram».
     public var done: [PlannerApp] = []
     public var doneSummary: String?

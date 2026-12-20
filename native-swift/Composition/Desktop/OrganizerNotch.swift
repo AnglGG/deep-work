@@ -35,12 +35,12 @@ import AppShell
                 self.notch.settleTask(id, done: false); self.refreshTasks(); return
             }
             if !reopening { self.completing.insert(id); self.refreshTasks() }
-            organizer.complete(id, settled: { [weak self] refusal in
+            organizer.complete(id, settled: { [weak self] refusal, queued in
                 guard let self else { return }
                 self.completing.remove(id); self.refreshTasks()
                 // The notch's own answer for this row, from the write itself: released whatever happened; done as asked
                 // when it got there (or is queued), as it was with the engine's reason when refused.
-                self.notch.settleTask(id, done: refusal == nil ? !reopening : reopening, refusal: refusal)
+                self.notch.settleTask(id, done: refusal == nil ? !reopening : reopening, refusal: refusal, queued: queued)
             }, undo: { [weak self] undo in
                 // «título · hecha|reabierta · Deshacer» in the notch: the window's own undo, used once from either place.
                 self?.offerUndo(text: reopening ? "reabierta" : "hecha", title: title, undo)

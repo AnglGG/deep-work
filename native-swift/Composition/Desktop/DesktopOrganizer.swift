@@ -450,7 +450,7 @@ struct OrganizerState: Codable, Equatable {
             }
         }
         // A block already worked and ended (before its hour too) gives its pending tasks back at once.
-        let ended = Set(runtime.sessions.records().filter { $0.phase == "finished" }.compactMap(sessionBlock))
+        let ended = endedBlocks()
         for event in known.values where event.eventID != running && !ended.contains(event.eventID) {
             guard let end = CalendarDates.parse(event.end), end > now else { continue }
             context.planned.formUnion(checklist(event))
@@ -464,7 +464,8 @@ struct OrganizerState: Codable, Equatable {
         let shown = visibleRange()
         context.blocks = offered.values.compactMap { event -> (Date, TaskBlockOption)? in
             guard event.ownedEditable, !event.allDay, OrganizerPlan.isBlock(event, kind: runtime.calendar.workKind(event)),
-                  let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > now else { return nil }
+                  let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > now,
+                  !ended.contains(event.eventID) else { return nil } // finished early: no longer a place to plan into
             guard start < tomorrowRange.end || shown.contains(start) else { return nil }
             // The block's own name, as the calendar shows it (never the linked task's title, which may differ).
             let title = Self.blockName(event, tasks)
@@ -482,6 +483,12 @@ struct OrganizerState: Codable, Equatable {
     /// «Hoy 16:00», «Mañana 9:00», «lun 26 10:00».
     /// A block's name everywhere (calendar, «Añadir a un bloque», «Después», the picker): its title in Google; only an
     /// untitled block borrows its task's title.
+    /// Blocks whose session already ended (also before their hour): no longer planned into, anywhere (bandeja,
+    /// «Añadir a un bloque», the picker's «En otros bloques»).
+    func endedBlocks() -> Set<String> {
+        Set(runtime.sessions.records().filter { $0.phase == "finished" }.compactMap(sessionBlock))
+    }
+
     static func blockName(_ event: CalendarEvent, _ tasks: OrganizerTasks) -> String {
         let title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { return title }
@@ -713,10 +720,11 @@ struct OrganizerState: Codable, Equatable {
     /// `settled` runs once the write ends, whatever its outcome (the notch drops its «hecha» mark then).
     /// `block`: the block card's check, which also records the task done in that block (with no session running).
     /// `undo`: the operation's one «Deshacer», for the notch to offer as well.
-    /// `settled` gets the refusal's reason, or nil when the write got to its origin or is queued for it.
-    func complete(_ id: String, inBlock block: String? = nil, settled: ((String?) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
+    /// `settled` gets the refusal's reason (nil when the write got to its origin or is queued for it) and whether it
+    /// is only queued (accepted here, to reach the origin later).
+    func complete(_ id: String, inBlock block: String? = nil, settled: ((_ refusal: String?, _ queued: Bool) -> Void)? = nil, undo: ((@escaping () -> Void) -> Void)? = nil,
                   offer: Bool = true) {
-        guard let item = tasks.item(id: id) else { settled?("La tarea ya no está"); return }
+        guard let item = tasks.item(id: id) else { settled?("La tarea ya no está", false); return }
         let change: TaskChange = item.completed ? .uncomplete : .complete
         // What completing changes here (done mark, the block's outcome, the task in focus) comes back if the origin
         // refuses the write or «Deshacer» runs: the task, its block and the notch always agree.
@@ -749,14 +757,15 @@ struct OrganizerState: Codable, Equatable {
             notice: item.completed ? "Reabierta en \(OrganizerText.source(item))." : "Hecha en \(OrganizerText.source(item)).",
             after: { stored in
                 if stored.map(Self.reached) != true { restore() }
-                settled?(Self.refusal(stored, source: OrganizerText.source(item)))
+                let queued = stored.map { unit in unit.writes.contains { $0.state == .pending } && !unit.writes.contains { $0.state == .applied } } ?? false
+                settled?(Self.refusal(stored, source: OrganizerText.source(item)), queued)
             }, undone: restore, undo: undo, offer: offer)
     }
 
     func edit(_ id: String, _ changes: [TaskChange], settled: ((TaskWriteUnit?) -> Void)? = nil) {
         guard let item = tasks.item(id: id), !changes.isEmpty else { return }
         // Reopening (the row's checkbox on a done task) is the same operation as from a block or the notch.
-        if changes == [.uncomplete], item.completed { complete(id, settled: { _ in settled?(nil) }); return }
+        if changes == [.uncomplete], item.completed { complete(id, settled: { _, _ in settled?(nil) }); return }
         // Reopened before the completion showed here: no block keeps it done either.
         if changes.contains(.uncomplete) { clearOutcome(id); render() }
         write(TaskWriteUnit(title: item.title, writes: changes.map { TaskWrite($0, taskID: id) }),
@@ -887,7 +896,7 @@ struct OrganizerState: Codable, Equatable {
     func resumeBlock(_ id: String, focus: String? = nil) {
         guard let event = reading.events.first(where: { $0.eventID == id }), let record = finishedRecord(for: event),
               OrganizerPlan.resumable(record, end: CalendarDates.parse(event.end), now: now()) else { return }
-        let title = OrganizerPlan.taskID(url: event.url).flatMap { tasks.item(id: $0)?.title } ?? event.title
+        let title = Self.blockName(event, tasks)
         switchingSession(to: title) { [weak self] in
             guard let self else { return }
             do {
@@ -917,7 +926,8 @@ struct OrganizerState: Codable, Equatable {
             if let focus { switchFocus(to: focus) }
             return
         }
-        let taskID = OrganizerPlan.taskID(url: event.url), title = taskID.flatMap { tasks.item(id: $0)?.title } ?? event.title
+        // The session takes the block's own name (the one the calendar shows), not its linked task's.
+        let taskID = OrganizerPlan.taskID(url: event.url), title = Self.blockName(event, tasks)
         // A finished block is never started again: a task dropped on it while its hours last reopens its session;
         // anything else only says so (the calendar refuses a second session for it too).
         if let record = finishedRecord(for: event) {

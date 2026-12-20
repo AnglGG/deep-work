@@ -104,7 +104,7 @@ import TasksDomain
     // Round 5. The notch's row hears the write's own reason when its origin refuses.
     fixture.source.rejected.insert("t2")
     var heard: String?? = nil
-    organizer.complete(budget, settled: { heard = .some($0) })
+    organizer.complete(budget, settled: { refusal, _ in heard = .some(refusal) })
     _ = spin { heard != nil }
     fixture.source.rejected.remove("t2")
     try check("Round 5: a refused completion reports its reason to the surface that asked (\(String(describing: heard)))",
@@ -143,6 +143,17 @@ import TasksDomain
     organizer.followFinished()
     try check("Round 6: a task reopened in its origin loses the block's «hecha» mark",
         organizer.state.blockTasks[single]?.first?.outcome == nil)
+
+    // Round 7. The card of the block under way keeps «+ Añadir tarea» and its list editable, whatever Google holds.
+    try check("Round 7: the running block's list stays editable in its card",
+        organizer.blockDetail(running.eventID)?.listEditable == true)
+    // Round 7. A block finished early is no longer offered to plan into.
+    organizer.finishBlock(running.eventID)
+    organizer.render()
+    try check("Round 7: a block finished early leaves «Añadir a un bloque»",
+        !organizer.screen.column.context.blocks.contains { $0.id == running.eventID })
+    try check("Round 7: …and the picker does not count its tasks as planned elsewhere",
+        organizer.plannedElsewhere(except: single)[call] == nil)
 }
 
 /// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and
