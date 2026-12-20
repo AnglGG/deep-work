@@ -209,8 +209,9 @@ import RoutinesDomain
               shell.view.undoButton.title == "Terminar y cambiar" && !shell.view.undoButton.isHidden
               && fixture.runtime.sessions.snapshot().active?.id == beforeBlock)
     shell.undoNotice()
+    // The session takes the block's own name (the calendar's), and the task stays linked to it.
     try check("«Terminar y cambiar» from a block finishes the open session and starts the block for its task", spin {
-        fixture.runtime.sessions.snapshot().active?.objective == "Práctica 4 de Redes"
+        fixture.runtime.sessions.snapshot().active?.objective == "Bloque de Redes"
     } && fixture.runtime.sessions.records().contains { $0.id == beforeBlock && $0.phase == "finished" }
       && fixture.runtime.sessions.snapshot().active.flatMap { organizer.state.sessionTasks[$0.id] } == t1)
     fixture.service.events.removeAll { $0.eventID == block.eventID }

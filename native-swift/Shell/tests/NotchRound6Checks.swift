@@ -147,6 +147,10 @@ func notchRound6Checks(_ root: URL, _ checks: Checks) throws {
             && drawnTexts(view).contains("⚠︎ " + NotchTaskMarks.noAnswer) && announced == ["No se pudo completar «Enviar la factura de noviembre»: Sin respuesta"])
     circle("t5")!.performClick(nil); resize()
     try checks.expect("After the timeout the row takes a press again", completed.last == "t5" && tasks.pending == ["t5"] && tasks.refusals["t5"] == nil)
+    // Round 7 rule: the first answer after a timeout is the timed-out press's own (owed), so it does not resolve the
+    // newer press; the next answer does.
+    view.settle(taskID: "t5", done: false); resize()
+    try checks.expect("The late answer of the timed-out press leaves the newer press waiting", tasks.pending == ["t5"])
     view.settle(taskID: "t5", done: true); resize()
     RunLoop.current.run(until: Date().addingTimeInterval(0.3)); resize()
     try checks.expect("An answer in time cancels the timeout: no «Sin respuesta» later", tasks.refusals["t5"] == nil && tasks.pending.isEmpty)

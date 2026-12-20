@@ -159,7 +159,7 @@ func notchRound7Checks(_ root: URL, _ checks: Checks) throws {
     view.settle(taskID: "t5", done: true, queued: true); resize()
     try checks.expect("Queued for another task: a note of its own", view.marks.queued["t5"] == true)
     circle("t5")!.performClick(nil); resize()
-    try checks.expect("Pressing the row again takes the note away while the new press waits", view.marks.queued["t5"] == nil && queuedTasks.pending.contains("t5"))
+    try checks.expect("Pressing the row again takes the note away while the new press waits", view.marks.queued["t5"] == nil && view.marks.isPending("t5"))
     view.settle(taskID: "t5", done: false, refusal: "Notion: sin conexión", queued: true); resize()
     try checks.expect("A refusal never reads as queued", view.marks.queued["t5"] == nil && queuedTasks.refusals["t5"] == "Notion: sin conexión")
 
@@ -188,14 +188,14 @@ func notchRound7Checks(_ root: URL, _ checks: Checks) throws {
     let generation = view.marks.generations["t5"]
     view.settle(taskID: "t5", done: false, refusal: "Todoist no da permiso: revisa la conexión en Ajustes"); resize()
     try checks.expect("The old press's late answer does not resolve the newer press: still pending, saving, no refusal",
-        late.pending == ["t5"] && circle("t5")?.saving == true && late.refusals["t5"] == nil && view.marks.owed["t5"] == nil && generation == 2)
+        late.pending == ["t5"] && view.marks.isPending("t5") && late.refusals["t5"] == nil && view.marks.owed["t5"] == nil && generation == 2)
     view.settle(taskID: "t5", done: true); resize()
-    try checks.expect("The newer press's own answer resolves it", late.pending.isEmpty && circle("t5")?.done == true && circle("t5")?.saving == false)
+    try checks.expect("The newer press's own answer resolves it", late.pending.isEmpty && !view.marks.isPending("t5") && view.marks.shown("t5", feed: false))
     circle("t4")!.performClick(nil); resize()
     RunLoop.current.run(until: Date().addingTimeInterval(0.4)); resize()
     view.settle(taskID: "t4", done: true); resize()
     try checks.expect("With no press since the timeout, the late answer updates the row («Sin respuesta» goes, done shown)",
-        late.refusals["t4"] == nil && circle("t4")?.done == true && view.marks.owed["t4"] == nil)
+        late.refusals["t4"] == nil && view.marks.shown("t4", feed: false) && view.marks.owed["t4"] == nil)
     circle("t3")!.performClick(nil); resize()
     RunLoop.current.run(until: Date().addingTimeInterval(0.4)); resize()
     view.marks.timeout = 30
@@ -204,7 +204,7 @@ func notchRound7Checks(_ root: URL, _ checks: Checks) throws {
     circle("t3")!.performClick(nil); resize()
     view.settle(taskID: "t3", done: true); resize()
     try checks.expect("An owed answer older than lateWindow is forgotten: the newer press takes the answer",
-        late.pending.isEmpty && circle("t3")?.done == true && view.marks.owed["t3"] == nil)
+        late.pending.isEmpty && view.marks.shown("t3", feed: false) && view.marks.owed["t3"] == nil)
     view.marks.now = Date.init
 
     // 4. The refusal line with production's own texts, whole, in both tabs.

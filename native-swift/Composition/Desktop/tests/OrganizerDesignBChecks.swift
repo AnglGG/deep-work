@@ -98,7 +98,12 @@ import MotionSystem
     try check("The next block shows its ▶ at rest; the others only on hover or selection",
         grid.itemViews[night]?.next == true && grid.itemViews[night]?.play?.isHidden == false)
     _ = grid.handleKey(key("\r", code: 36))
-    try check("↵ on a block of today starts it", spin { organizer.openSession.flatMap { organizer.sessionBlock($0) } == night })
+    // ↵ opens the block's card, as a click does (round 7); starting it is the explicit ▶ / «Empezar».
+    try check("↵ on a block of today opens its card without starting it",
+        spin { organizer.screen.planner.detailShown } && organizer.openSession.flatMap { organizer.sessionBlock($0) } != night)
+    organizer.screen.planner.closeDetail()
+    organizer.screen.planner.onStart(night)
+    try check("«Empezar» on a block of today starts it", spin { organizer.openSession.flatMap { organizer.sessionBlock($0) } == night })
     try fixture.runtime.commands.finish(); organizer.sessionChanged(); organizer.render()
 
     // 8. «Aumentar contraste»: the tokens change, not only the appearance name.
