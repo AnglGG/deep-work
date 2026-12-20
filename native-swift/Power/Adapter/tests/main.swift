@@ -98,6 +98,16 @@ if cc.terminationStatus == 0{
     let before=stubLines().count,w4=Process();w4.executableURL=URL(fileURLWithPath:watcher);w4.arguments=["--listen-fd","0"];w4.environment=["DEEPWORK_POWER_PMSET":stub]
     w4.standardInput=FileHandle(fileDescriptor:lfd);try w4.run()
     check("login start without a client exits",waitFor{!w4.isRunning} && w4.terminationStatus == 0 && stubLines().count == before + (KeepAwakeController.sleepDisabled() == true ? 1 : 0))
+    // Logout / bootout: SIGTERM with a holder still connected restores 0 (nobody else would).
+    let w5=Process();w5.executableURL=URL(fileURLWithPath:watcher);w5.arguments=["--listen-fd","0"];w5.environment=["DEEPWORK_POWER_PMSET":stub]
+    w5.standardInput=FileHandle(fileDescriptor:lfd)
+    let holder=run(["/usr/bin/python3","-c","import socket,signal;s=socket.socket(socket.AF_UNIX);s.connect('\(sock)');s.sendall(b'lock\\n');s.recv(4);signal.pause()"])
+    let held=stubLines().count
+    _=pending(lfd);try w5.run()
+    check("lock before SIGTERM",waitFor{stubLines().count == held + 1 && stubLines().last == "1"})
+    w5.terminate()
+    check("SIGTERM with a holder restores 0",waitFor{stubLines().last == "0"} && waitFor{!w5.isRunning})
+    kill(holder.processIdentifier,SIGKILL)
     close(lfd)
 }
 try? FileManager.default.removeItem(at:work)

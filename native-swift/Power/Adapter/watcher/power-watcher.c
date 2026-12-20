@@ -176,6 +176,14 @@ static void finish(int code) {
     _exit(code);
 }
 
+/* SIGTERM/SIGINT/SIGHUP (logout, launchctl bootout): the watcher is going away, so nobody would be left
+ * to restore the flag. Always 0; a holder that is still alive reconnects and launchd starts a new watcher. */
+static void stop_now(void) {
+    applied = -1;
+    apply(0);
+    _exit(0);
+}
+
 int main(int argc, char **argv) {
     int listener = -1;
     if (argc == 3 && strcmp(argv[1], "--listen-fd") == 0) listener = atoi(argv[2]);
@@ -215,7 +223,7 @@ int main(int argc, char **argv) {
         if (n < 0) { if (errno == EINTR) continue; finish(0); }
         for (int k = 0; k < n; k++) {
             intptr_t slot = (intptr_t)got[k].udata;
-            if (got[k].filter == EVFILT_SIGNAL) finish(0);
+            if (got[k].filter == EVFILT_SIGNAL) stop_now();
             else if (got[k].filter == EVFILT_PROC) { if (slot >= 0 && clients[slot].pid == (pid_t)got[k].ident) { clients[slot].pid = 0; drop((int)slot); } }
             else if (slot < 0) { accept_one(listener); served = 1; }
             else if (clients[slot].fd == (int)got[k].ident) read_one((int)slot);

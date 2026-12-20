@@ -22,7 +22,7 @@ final class LidLockClient:LidLocking{
             self.onState=onState
             guard held != wanted else{return}
             wanted=held
-            if held{connect(retryOnLoss:true)}else{close();report(.released)}
+            if held{connect()}else{close();report(.released)}
         }
     }
 
@@ -31,7 +31,7 @@ final class LidLockClient:LidLocking{
         DispatchQueue.main.async{callback?(state)}
     }
 
-    private func connect(retryOnLoss:Bool){
+    private func connect(){
         close()
         report(.acquiring)
         guard let next=Self.open(socketPath) else{wanted=false;report(.failed("sin vigilante instalado"));return}
@@ -39,12 +39,12 @@ final class LidLockClient:LidLocking{
         var line=Array(LidLockProtocol.lock.utf8)
         guard write(fd,&line,line.count) == line.count else{close();wanted=false;report(.failed("el vigilante no responde"));return}
         let source=DispatchSource.makeReadSource(fileDescriptor:fd,queue:queue)
-        source.setEventHandler{[weak self] in self?.readable(retryOnLoss:retryOnLoss)}
+        source.setEventHandler{[weak self] in self?.readable()}
         self.source=source
         source.resume()
     }
 
-    private func readable(retryOnLoss:Bool){
+    private func readable(){
         var buffer=[UInt8](repeating:0,count:16)
         let n=read(fd,&buffer,buffer.count)
         if n>0{
@@ -55,10 +55,11 @@ final class LidLockClient:LidLocking{
         }
         if n<0 && (errno == EAGAIN || errno == EINTR){return}
         // The watcher went away while we still want the lock: launchd starts a fresh one on connect,
-        // which sets SleepDisabled=1 again. Only once per confirmed hold, so a failing watcher never loops.
-        let reconnect=wanted && confirmed && retryOnLoss
+        // which sets SleepDisabled=1 again. Only after a confirmed hold ("ok"), so a watcher that fails
+        // before confirming never causes a reconnect loop.
+        let reconnect=wanted && confirmed
         close()
-        if reconnect{connect(retryOnLoss:false)}else if wanted{wanted=false;report(.failed("el vigilante se cerró"))}
+        if reconnect{connect()}else if wanted{wanted=false;report(.failed("el vigilante se cerró"))}
     }
 
     private func close(){
