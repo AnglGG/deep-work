@@ -30,7 +30,8 @@
     "CaptureUI",
     "TasksAdapter",
     "ActivityAdapter",
-    "MotionSystem"
+    "MotionSystem",
+    "PowerAdapter"
   ],
   "frameworks": [
     "Foundation",

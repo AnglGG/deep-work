@@ -1,0 +1,28 @@
+{
+  "name": "PowerUI",
+  "owner": "power",
+  "state": "presentation only: the keep-awake switch as a menu (modes, check mark, the limit in words); placement in the notch belongs to the caller",
+  "api": "apis/domain_to_domain",
+  "sources": "**/*.swift",
+  "consumers": [
+    "DesktopComposition",
+    "verification"
+  ],
+  "dependencies": [
+    "PowerDomain"
+  ],
+  "frameworks": [
+    "Foundation",
+    "AppKit"
+  ],
+  "extraSources": [],
+  "kind": "ui",
+  "impact": "local",
+  "tests": {
+    "group": "swift-power-ui",
+    "harness": "native-swift/Power/UI/tests",
+    "runner": "module",
+    "visual": false,
+    "dependencies": []
+  }
+}

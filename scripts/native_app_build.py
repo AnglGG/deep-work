@@ -38,6 +38,7 @@ def package(project, app, identity, log=None, modules=None):
     if (resources / 'web').exists(): shutil.rmtree(resources / 'web')
     shutil.copytree(project / 'music', resources / 'music', dirs_exist_ok=True)
     media_remote(project, resources, identity, log)
+    power_watcher(project, contents / 'MacOS', identity, log)
     icon = ensure_icon(project, log)
     shutil.copy2(icon, resources / icon.name)
     (contents / 'Info.plist').write_bytes(plistlib.dumps({
@@ -84,6 +85,16 @@ def media_remote(project, resources, identity, log=None):
     subprocess.run(['codesign', '--force', '--sign', identity, str(framework)], check=True, stdout=log, stderr=log)
     shutil.copy2(source / 'bin/mediaremote-adapter.pl', target / 'mediaremote-adapter.pl')
     return framework
+
+
+def power_watcher(project, macos, identity, log=None):
+    """The lid-closed dead-man lock watcher: plain C, no frameworks on its lock path (smallest footprint)."""
+    target = macos / 'deepwork-power-watcher'
+    subprocess.run(['xcrun', 'clang', '-arch', platform.machine(), '-mmacosx-version-min=14.0', '-O2', '-Wall', '-Werror',
+                    str(project / 'native-swift/Power/Adapter/watcher/power-watcher.c'), '-o', str(target)],
+                   check=True, stdout=log, stderr=log)
+    subprocess.run(['codesign', '--force', '--options', 'runtime', '--sign', identity, str(target)], check=True, stdout=log, stderr=log)
+    return target
 
 
 def development_identity():
