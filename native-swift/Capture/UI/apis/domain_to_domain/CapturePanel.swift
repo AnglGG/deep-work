@@ -30,6 +30,8 @@ public final class CapturePanel: NSPanel {
             setFrameTopLeftPoint(NSPoint(x: area.midX - frame.width / 2, y: area.maxY - area.height / 4))
         }
         makeKeyAndOrderFront(nil)
+        // Opens like the editors' card: grows from 0.96 with the «suave» spring (only a fade with Reduce Motion).
+        Motion.openEditor(content, anchor: CGPoint(x: 0.5, y: 1))
         content.focusField()
     }
 
