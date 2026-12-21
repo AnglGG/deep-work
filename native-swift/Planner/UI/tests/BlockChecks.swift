@@ -53,9 +53,9 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     editor.allDay.performClick(nil)
     try checks.check("Todo el día hides the times and spans the day",editor.draft.allDay && editor.start.isHidden && editor.draft.end.timeIntervalSince(editor.draft.start)==86400)
     editor.allDay.performClick(nil)
-    try checks.check("A block is deep work unless unchecked; «Deep work» off makes it a normal block, beside Repetición",
+    try checks.check("A block is deep work unless unchecked; «Deep work» off makes it a normal block; it leads the line of chips",
         editor.draft.deep && { editor.deepWork.performClick(nil); return !editor.draft.deep }()
-        && editor.deepWork.frame.minY==editor.repeats.frame.minY && editor.repeats.frame.maxX<editor.deepWork.frame.minX)
+        && editor.deepWork.frame.minY==editor.calendarButton.frame.minY && editor.deepWork.frame.maxX<editor.calendarButton.frame.minX)
     editor.deepWork.performClick(nil)
     editor.repeats.performClick(nil)
     try checks.check("Repetición opens its menu with the custom row ticked",editor.repeatMenu?.rows.last?.on==true && editor.repeats.focused)
@@ -81,10 +81,47 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     let longWindow=host(long)
     long.title.stringValue="Congreso anual";long.save.performClick(nil)
     try checks.check("a timed event over two days keeps its end when only the title changes",kept.last?.end==congress.end && kept.last?.start==saturday && !long.endDate.isHidden
-        && long.end.frame.minY>long.start.frame.minY && long.repeats.frame.minY>long.end.frame.maxY)
+        && long.end.frame.minY>long.start.frame.minY && long.deepWork.frame.minY>long.end.frame.maxY)
     long.endDate.text=PlannerBlockEditor.dateText(saturday.addingTimeInterval(2*86400),utc);long.end.text="09:00";long.save.performClick(nil)
     try checks.check("…and its end date is edited apart from the start",kept.count==2 && kept.last?.start==saturday && kept.last?.end==saturday.addingTimeInterval(47*3600))
     try snapshot(long,root.appendingPathComponent("light-block-editor-days.png"));_ = longWindow
+    // Editores relajados · variant A: the time in the title, chips, «Más», destinations and what a destination loses.
+    try checks.check("Time words at the end of a title: range, day + bare hour, «a las», explicit time; a number alone stays title",
+        PlannerWhen.parse("Estudiar Redes mañana 17-18",today:saturday,calendar:utc) == PlannerWhen.Parsed(title:"Estudiar Redes",day:utc.startOfDay(for:saturday.addingTimeInterval(86400)),start:17*60,end:18*60)
+        && PlannerWhen.parse("Gym vie a las 9",today:saturday,calendar:utc)?.start==9*60 && PlannerWhen.parse("Gym vie a las 9",today:saturday,calendar:utc)?.title=="Gym"
+        && PlannerWhen.parse("Llamar 18:30",today:saturday,calendar:utc) == PlannerWhen.Parsed(title:"Llamar",day:nil,start:18*60+30,end:nil)
+        && PlannerWhen.parse("Examen lun 10:45-12",today:saturday,calendar:utc)?.end==12*60
+        && PlannerWhen.parse("Práctica 3",today:saturday,calendar:utc)==nil && PlannerWhen.parse("Repaso mañana",today:saturday,calendar:utc)?.start==nil)
+    let fresh=PlannerBlockEditor(PlannerBlockDraft(title:"",start:saturday,end:saturday.addingTimeInterval(3600),calendarID:"personal",calendars:calendars),calendar:utc)
+    fresh.frame=NSRect(x:0,y:0,width:1440,height:848);fresh.today=saturday
+    var freshSaved:[PlannerBlockDraft]=[];fresh.onSave={freshSaved.append($0)}
+    let freshWindow=host(fresh)
+    fresh.title.stringValue="Estudiar Redes mañana 17-18"
+    fresh.controlTextDidChange(Notification(name:NSControl.textDidChangeNotification,object:fresh.title))
+    try checks.check("Typing «mañana 17-18» moves the new block there at once (the exact fields follow)",
+        fresh.draft.start==utc.startOfDay(for:saturday).addingTimeInterval(86400+17*3600) && fresh.draft.end==utc.startOfDay(for:saturday).addingTimeInterval(86400+18*3600)
+        && fresh.start.text=="17:00" && fresh.end.text=="18:00" && fresh.start.isHidden)
+    try checks.check("Rare fields wait behind «+ Más»; ⌘. opens them",fresh.location.isHidden && fresh.guestInput.isHidden && !fresh.moreButton.isHidden
+        && fresh.handleKey(key(47,chars:".",flags:.command,window:freshWindow)) && !fresh.location.isHidden && fresh.moreButton.isHidden)
+    fresh.location.text="Laboratorio AC";fresh.location.onChange("Laboratorio AC");(fresh.reminderMenu().items[3] as? PlannerMenuItem)?.invoke()
+    fresh.save.performClick(nil)
+    try checks.check("Guardar drops the time words from the title and hands back the place and the reminder",
+        freshSaved.last?.title=="Estudiar Redes" && freshSaved.last?.location=="Laboratorio AC" && freshSaved.last?.reminderMinutes==60
+        && freshSaved.last?.destination=="google")
+    fresh.destinations=["google","todoist","notion"]
+    try checks.check("A new block offers its destinations as pills, Google chosen; «Guardar» names it",fresh.destinationPills.count==3
+        && fresh.save.title=="Guardar en Google" && fresh.lossText==nil)
+    fresh.destinationPills[2].performClick(nil)
+    try checks.check("Choosing Notion with a place and a reminder says what is lost, never silently",
+        fresh.draft.destination=="notion" && fresh.save.title=="Guardar en Notion"
+        && fresh.lossText?.hasPrefix("Notion no guarda aviso y ubicación. Se perderá al guardar aquí.")==true && fresh.reminderButton.isHidden==false)
+    fresh.destinationPills[0].performClick(nil)
+    try checks.check("Back to Google, nothing is lost",fresh.lossText==nil && fresh.draft.destination=="google")
+    try checks.check("An existing block shows only where it is (no destination to choose)",editor.destinationPills.count==1 && !editor.destinationPills[0].isEnabled)
+    let loop=fresh.keyLoop
+    try checks.check("⇥ cycles inside the card: from «Guardar» back to the first pill, every stop inside the sheet",
+        fresh.save.nextKeyView===loop.first && loop.allSatisfy{$0.isDescendant(of:fresh.sheet)} && loop.contains{$0===fresh.title} && loop.contains{$0===fresh.notes})
+    try snapshot(fresh,root.appendingPathComponent("light-block-editor-a.png"));_ = freshWindow
     try checks.check("editor controls named for VoiceOver",[editor.title,editor.repeats,editor.calendarButton,editor.meet,editor.save,editor.cancel].allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty} &&
         editor.swatches.allSatisfy{!($0.accessibilityLabel() ?? "").isEmpty})
 

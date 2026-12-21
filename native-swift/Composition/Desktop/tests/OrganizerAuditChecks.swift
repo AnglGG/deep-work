@@ -356,6 +356,21 @@ private struct Pixels {
             MotionSystem.Motion.policy = saved
             row.cancelEditing()
         }
+        // The block editor (variant A), new block with its destinations, in every appearance; Reduce Motion: the card only fades.
+        let organizer = fixture.organizer
+        organizer.openEditor(organizer.newDraft(start: fixture.at(18), end: fixture.at(19), title: "Estudiar Redes"))
+        for (n, a) in [("block-editor-light", light), ("block-editor-dark", dark), ("block-editor-hc-light", hcLight), ("block-editor-hc-dark", hcDark)] {
+            try capture(fixture, n, a, hour: 14)
+        }
+        organizer.closeEditor()
+        let savedPolicy = MotionSystem.Motion.policy
+        MotionSystem.Motion.policy = MotionSystem.MotionPolicy(reduceMotion: { true }, visible: { _ in true })
+        organizer.openEditor(organizer.newDraft(start: fixture.at(18), end: fixture.at(19), title: "Estudiar Redes"))
+        let sheetEntrance = (organizer.screen.blockEditor?.subviews.first?.layer?.animation(forKey: MotionSystem.Motion.revealKey)) as? CABasicAnimation
+        try check("Audit · Reduce Motion: the block editor's card only fades in (no scale, no blur)",
+                  sheetEntrance?.keyPath == "opacity" && organizer.screen.blockEditor?.subviews.first?.contentFilters.isEmpty == true)
+        MotionSystem.Motion.policy = savedPolicy
+        organizer.closeEditor()
         // Experimento de sustracción sobre el árbol real: se ocultan los controles marcados PARCHE/duplicados
         // (pill ⌘K, ‹ ›, tema, ajustes → menú, «Repaso» sin vencidas, pestaña «Todo», leyenda) y se vuelve a medir.
         func subtract(_ root: NSView) {

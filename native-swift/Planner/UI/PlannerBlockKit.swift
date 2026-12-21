@@ -6,6 +6,9 @@ final class BlockButton: NSButton {
     enum Style { case primary, bordered, icon(ThemeIcon), field, link
         /// «Todo el día», the Termina radios, the L–D week days and the colour discs of BloqueEditor.
         case check(Bool), radio(Bool), day(Bool), swatch(NSColor?, Bool)
+        /// Editores relajados: a pill in the field fill (ink when `on`, like «Deep work»); a destination pill filled with
+        /// its colour when chosen; the accent capsule «Guardar en … ⌘↵».
+        case chip(Bool), destination(NSColor, Bool), accent
     }
     var style: Style {
         didSet {
@@ -119,7 +122,12 @@ final class BlockButton: NSButton {
     }
 
     var textFont: NSFont {
-        switch style { case .primary: NSFont.systemFont(ofSize: 13, weight: .semibold); case .link: NSFont.systemFont(ofSize: 12); default: font13 }
+        switch style {
+        case .primary, .accent: NSFont.systemFont(ofSize: 13, weight: .semibold)
+        case .link: NSFont.systemFont(ofSize: 12)
+        case .chip, .destination: NSFont.systemFont(ofSize: 12.5, weight: .medium)
+        default: font13
+        }
     }
     /// Width for the title with the style's padding.
     var fittingWidth: CGFloat {
@@ -133,6 +141,9 @@ final class BlockButton: NSButton {
         case .bordered: return ceil(text) + 24 + (leading == nil ? 0 : 24)
         case .field: return ceil(text) + 18 + (dot == nil ? 0 : 14) + (chevron ? 14 : 0)
         case .link: return ceil(text)
+        case .chip: return ceil(text) + 22 + (dot == nil ? 0 : 14) + (chevron ? 14 : 0) + (leading == nil ? 0 : 20)
+        case .destination: return ceil(text) + 22 + 14
+        case .accent: return ceil(text) + 32
         }
     }
     override func draw(_ dirtyRect: NSRect) {
@@ -157,6 +168,25 @@ final class BlockButton: NSButton {
             icon.draw(in: NSRect(x: (bounds.width - 16) / 2, y: (bounds.height - 16) / 2, width: 16, height: 16), color: feedback.blend(Theme.text2, Theme.text))
             return
         case .link: color = feedback.blend(Theme.text2, Theme.text)
+        case let .chip(on):
+            let path = NSBezierPath(continuousRect: bounds, radius: bounds.height / 2)
+            (on ? EditorTokens.ink : EditorTokens.field).setFill(); path.fill(); feedback.fill(path, on ? .primary : .surface)
+            color = on ? EditorTokens.card : (isEnabled ? EditorTokens.ink : EditorTokens.muted)
+            if focused || window?.firstResponder === self { EditorTokens.drawFocus(NSBezierPath(continuousRect: bounds.insetBy(dx: -2, dy: -2), radius: bounds.height / 2 + 2)) }
+        case let .destination(fill, on):
+            let path = NSBezierPath(continuousRect: bounds, radius: bounds.height / 2)
+            (on ? fill : EditorTokens.field).setFill(); path.fill(); feedback.fill(path, on ? .primary : .surface)
+            color = on ? EditorDestination.onColor : EditorTokens.muted
+            (on ? EditorDestination.onColor : fill).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 10, y: bounds.midY - 4, width: 8, height: 8)).fill()
+            if window?.firstResponder === self { EditorTokens.drawFocus(NSBezierPath(continuousRect: bounds.insetBy(dx: -2, dy: -2), radius: bounds.height / 2 + 2)) }
+            let font = textFont, height = ceil(font.ascender - font.descender)
+            PlannerText.draw(title, x: 24, top: (bounds.height - height) / 2, height: height, font: font, color: color); return
+        case .accent:
+            let path = NSBezierPath(continuousRect: bounds, radius: bounds.height / 2)
+            (isEnabled ? EditorTokens.accent : EditorTokens.field).setFill(); path.fill(); feedback.fill(path, .primary)
+            color = isEnabled ? EditorTokens.onAccent : EditorTokens.muted
+            if window?.firstResponder === self { EditorTokens.drawFocus(NSBezierPath(continuousRect: bounds.insetBy(dx: -2, dy: -2), radius: bounds.height / 2 + 2)) }
         case let .check(on):
             let box = NSRect(x: 0.5, y: (boxTop ?? (bounds.height - 15) / 2) + 0.5, width: 14, height: 14)
             let path = NSBezierPath(continuousRect: box, radius: 3.5)
@@ -194,6 +224,7 @@ final class BlockButton: NSButton {
         var x: CGFloat
         switch style {
         case .field: x = 9
+        case .chip: x = 11
         case .link: x = 0
         default: x = (bounds.width - PlannerText.width(title, font) - (trailing.map { PlannerText.width(" " + $0, font) } ?? 0) - (leading == nil ? 0 : 24)) / 2
         }
@@ -207,7 +238,10 @@ final class BlockButton: NSButton {
         PlannerText.draw(title, x: x, top: top, height: height, font: font, color: color)
         x += PlannerText.width(title, font)
         if let trailing { PlannerText.draw(" " + trailing, x: x, top: top, height: height, font: font, color: color.withAlphaComponent(0.6)) }
-        if chevron { PlannerText.draw("▾", x: bounds.width - 9 - 8, top: top + 1, height: height, font: NSFont.systemFont(ofSize: 9), color: Theme.text2) }
+        if chevron {
+            if case .chip = style { ThemeIcon.chevronDown.draw(in: NSRect(x: bounds.width - 21, y: bounds.midY - 5, width: 10, height: 10), color: EditorTokens.muted, stroke: 2.4) }
+            else { PlannerText.draw("▾", x: bounds.width - 9 - 8, top: top + 1, height: height, font: NSFont.systemFont(ofSize: 9), color: Theme.text2) }
+        }
     }
 }
 

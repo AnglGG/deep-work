@@ -735,6 +735,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         if !value.url.isEmpty { body["extendedProperties"] = ["private": ["deepworkURL": value.url]] }
         else if expected?.url.isEmpty == false { body["extendedProperties"] = ["private": ["deepworkURL": NSNull()]] }
         if !value.colorID.isEmpty { body["colorId"] = value.colorID } else if expected?.colorID.isEmpty == false { body["colorId"] = NSNull() }
+        if !value.location.isEmpty || expected?.location.isEmpty == false { body["location"] = value.location }
         if !value.attendees.isEmpty || expected?.attendees.isEmpty == false {
             body["attendees"] = value.attendees.map { guest -> [String: Any] in
                 var entry: [String: Any] = ["email": guest.email]

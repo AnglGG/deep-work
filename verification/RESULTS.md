@@ -7469,3 +7469,21 @@ Verificación en el Mac (Ángel autorizó compilar aquí: el HP es Linux sin Swi
 - Corregido al probar: salir del editor desde un chip no guardaba (los controles avisan ahora con `onBlur`).
 Fuera de esta entrega: puerta `check.sh` completa (el kit cambia una API compartida y selecciona todos los grupos),
 editor de bloque A, destinos Deep Work/Todoist/Notion para bloques y tareas locales.
+
+### Editor de bloque A — 21/12/2026
+
+Variante A en `PlannerBlockEditor` (pastillas de destino, hora en el título con `PlannerWhen`, hora grande, chips, «+ Más»,
+aviso de pérdida, ⇥ en ciclo dentro de la tarjeta), `PlannerBlockDraft.location/reminderMinutes/destination`, ubicación
+escrita en Google (`GoogleCalendarBackend.body`) y bloque nuevo guardado como tarea en Todoist/Notion
+(`OrganizerBlocks.saveBlockAsTask`). Verificación en el Mac:
+- `swift-planner-ui` 1977 (run `20261221-131358-…`): intérprete de hora, mover el bloque al escribir, «Más» con ⌘.,
+  ubicación y aviso devueltos, pastillas y aviso de pérdida al elegir Notion, ciclo de ⇥; capturas `light-block-editor-a.png`
+  y `dark-block-editor-repeat.png` revisadas.
+- `swift-calendar-adapter` 129 (run `20261221-131156-…`): la inserción envía `location` y vaciarla envía "".
+- `swift-desktop` 1512 (run `20261221-131626-…`): el bloque nuevo ofrece Google y Todoist; ubicación y aviso llegan a
+  Google; guardado en Todoist crea la tarea en su día y hora sin escribir en Google.
+- Sonda: estados `block-editor-{light,dark,hc-light,hc-dark}`. Los controles del editor no fallan contraste (≥ 4,53:1);
+  los fallos que lista son de la columna y la rejilla detrás del velo del modal. Con Reducir movimiento la tarjeta solo se
+  funde («Audit · Reduce Motion: the block editor's card…» en verde). El bucle de teclado de la sonda fuerza
+  `recalculateKeyViewLoop` (geométrico) y por eso sigue por detrás; la app no recalcula el bucle y usa la cadena del
+  editor, que `BlockChecks` comprueba («⇥ cycles inside the card…»).

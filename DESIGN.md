@@ -845,5 +845,15 @@ Esta propuesta solo lo supera en la entrada del editor y únicamente si Ángel e
 - Piezas compartidas en `MotionSystem` (`EditorKit.swift`): `EditorTokens`, `EditorDestination` (qué guarda cada
   destino y el aviso «se perderá»), `EditorChip` (marca a la izquierda, menú con detalle gris y ⌘), `EditorSaveButton`
   y `Motion.openEditor` / `Motion.showEditorField`. La captura rápida (otro hilo) las reutiliza.
-- Pendiente: chip de proyecto activo (espera la escritura `place` de la captura), editor de bloque A y destinos
-  Deep Work/Todoist/Notion para bloques.
+- Editor de bloque A (`PlannerBlockEditor`): tarjeta de 560 pt, radio 28, relleno 20, sombra difusa y borde de 1 px
+  solo en oscuro; entra con `Motion.openEditor` (rebote suave; con Reducir movimiento solo fundido). Arriba, los
+  destinos en pastillas (Google y los orígenes de tareas conectados; un bloque existente muestra solo el suyo). El
+  título lleva la hora en palabras (`PlannerWhen`: «mañana 17-18», «lun 10:45-12», «vie a las 9», «18:30»; un número
+  suelto solo cuenta tras un día o «a las») y se ve en grande (34 pt ligero, día en serif, duración); un clic en la hora
+  abre los campos exactos. Chips: Deep work, calendario, color, aviso (nuevo), todo el día, tarea enlazada. Descripción
+  en campo sin borde. «+ Más» (⌘.) con ubicación (nueva, se escribe en Google), repetición, Meet e invitados. Al elegir
+  Todoist o Notion, lo que no se guarda se nombra («Notion no guarda aviso y ubicación. Se perderá al guardar aquí.»)
+  y lo que se guarda con pérdida lleva su nota; el bloque se crea allí como tarea en su día y hora, con su duración como
+  estimación. ⇥ da la vuelta dentro de la tarjeta.
+- Pendiente: chip de proyecto activo (espera la escritura `place` de la captura) y bloques propios de Deep Work
+  (destino local).
