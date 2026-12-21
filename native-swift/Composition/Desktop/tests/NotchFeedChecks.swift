@@ -15,7 +15,9 @@ func notchFeedChecks(_ check: (String, Bool) throws -> Void) throws {
         TaskItem(id: "done", origin: .todoist, originID: "4", title: "Hecha", due: TaskDue(date: "2026-11-16"), completed: true, version: "v"),
         TaskItem(id: "child", origin: .todoist, originID: "5", title: "Subtarea", due: TaskDue(date: "2026-11-16"), parentID: "open", version: "v"),
         TaskItem(id: "later", origin: .todoist, originID: "6", title: "Mañana", due: TaskDue(date: "2026-11-17"), version: "v")]
-    let listed = OrganizerNotch.tasks(items, now: now, calendar: calendar, project: { $0.project.isEmpty ? nil : $0.project })
+    // Projects configured in Ajustes (the catalog's): «Proyecto · Origen».
+    let listed = OrganizerNotch.tasks(items, now: now, calendar: calendar, project: { $0.project.isEmpty ? nil : $0.project },
+                                      configured: { $0.project.isEmpty ? nil : $0.project })
     try check("Notch tasks: the bandeja's order (overdue, then by time), then done; subtasks and later days (folded) out",
               listed.tasks.map(\.id) == ["late", "timed", "open", "done"] && listed.done == 1 && listed.total == 4 && listed.more == 0)
     try check("Notch tasks: detail says project, origin and «atrasada», never an estimate; a project gets a stable tint",
