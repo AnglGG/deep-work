@@ -4,13 +4,6 @@ import CalendarDomain
 import TasksDomain
 import PlannerUI
 import RoutinesDomain
-import ActivityDomain
-
-/// «Repaso del día» of one day ("yyyy-MM-dd"): it opens once per day and stays closed once answered («Listo» or ✕).
-struct DayReviewState: Codable, Equatable {
-    var day = ""
-    var closed = false
-}
 
 /// A task inside a block worked on in parallel (with AI agents): Ángel's attention in minutes — never the agent's
 /// time — and, once the block is closed, its outcome («complete», «partial», «missed»). Local, keyed by the block's
@@ -21,24 +14,17 @@ struct BlockTask: Codable, Equatable {
     var outcome: String?
 }
 
-/// The duration a dropped task gets: its estimate (60 min without one, Ángel's most used goal) plus the 25 % he adds
-/// to his own estimates, rounded up to 5 minutes.
+/// A task dropped on a free hour makes a block of one hour; its bottom edge stretches it afterwards. Tasks carry no
+/// duration in Deep Work: a block is time, its tasks a checklist.
 enum OrganizerDrop {
-    static let fallback = 60, margin = 1.25
-    static func minutes(estimate: Int?) -> Int {
-        let raw = Double(estimate ?? fallback) * margin
-        return max(5, Int((raw / 5).rounded(.up)) * 5)
-    }
+    static let blockMinutes = 60
 }
 
 /// Deadlines (entregas) are tasks of the origin marked as such — the Todoist list «📅 Fechas fijas del curso» (any
 /// project whose name says «Fechas fijas») or the label «entrega» — so they stay where Ángel writes them and nothing
-/// is copied. Deep Work shows them as a mark at their hour, never as a task of the column. Their estimate is what
-/// they need; the review warns only when the free time before them no longer covers it.
+/// is copied. Deep Work shows them as a mark at their hour, never as a task of the column.
 enum OrganizerDeadlines {
     static let label = "entrega", list = "fechas fijas"
-    /// How far ahead the review looks.
-    static let horizonDays = 14
 
     static func folded(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es_ES")) }
     /// «HH:mm» → minutes after midnight; nil for anything else.
@@ -57,72 +43,39 @@ enum OrganizerDeadlines {
         let time = due.time.flatMap(minutes) ?? (23 * 60 + 59)
         return calendar.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: day)
     }
-
-    struct Assessment: Equatable {
-        var id: String, title: String, due: Date
-        /// What it still needs outside its blocks before the deadline; nil without an estimate.
-        var need: Int?
-        /// Free minutes in the working hours from now to the deadline.
-        var free: Int
-        /// Only genuinely empty periods are offered. Shared attention is included in free, without inventing start times.
-        var slots: [DateInterval] = []
-        var distribution: String? {
-            guard let longest = slots.map(\.duration).max() else { return free > 0 ? "Solo queda tiempo en bloques compartidos" : nil }
-            let length = OrganizerText.duration(Int(longest / 60))
-            return slots.count == 1 ? length + " sin interrupciones" : "\(slots.count) huecos · máximo " + length
-        }
-        /// What it needs with Ángel's 25 % margin: 4 h → 5 h.
-        var needWithMargin: Int? { need.flatMap { $0 > 0 ? OrganizerDrop.minutes(estimate: $0) : nil } }
-        /// The free time no longer covers it with margin: 4 h needed and 5 h free warns, 10 h free stays silent.
-        var risk: Bool { needWithMargin.map { free <= $0 } ?? false }
-    }
-
-    /// Free time from now to `due` over the days in between (the capacity rule, day by day) against the estimate
-    /// minus the blocks already planned for it before then.
-    static func assess(_ item: TaskItem, due: Date, items: [PlannerItem], blockTasks: [String: [BlockTask]], now: Date, calendar: Calendar) -> Assessment {
-        var slots: [DateInterval] = []
-        var free = 0, day = calendar.startOfDay(for: now)
-        while day <= due {
-            let next = calendar.date(byAdding: .day, value: 1, to: day)!
-            let own = items.filter { $0.end > day && $0.start < next }
-            let gaps = OrganizerCapacity.gaps(items: own, day: day, now: now, calendar: calendar, until: due)
-            slots += gaps.filter { $0.duration >= 300 }
-            if own.contains(where: { blockTasks[$0.id]?.isEmpty == false }) {
-                free += OrganizerCapacity.freeMinutes(items: own, day: day, now: now, calendar: calendar, until: due, blockTasks: blockTasks)
-            } else { free += Int(gaps.reduce(0) { $0 + $1.duration } / 60) }
-            day = next
-        }
-        let planned = OrganizerCapacity.planned(item.id, items: items, blockTasks: blockTasks, now: now, until: due)
-        return Assessment(id: item.id, title: item.title, due: due, need: item.estimateMinutes.map { max(0, $0 - planned) }, free: free, slots: slots)
-    }
 }
 
 extension DesktopOrganizer {
     func connectDayPlan() {
         let planner = screen.planner
-        planner.offersDayReview = true
         planner.onReviewSlot = { [weak self] in self?.showSlot($0) }
         planner.previewDrop = { [weak self] task, date, block in self?.dropPreview(task, at: date, block: block) }
         planner.onDropTaskInBlock = { [weak self] task, block in self?.dropTask(task, inBlock: block) }
         planner.onCreateTaskInBlock = { [weak self] block, title, minutes in self?.createTaskInBlock(block, title: title, minutes: minutes) }
         planner.onBlockTaskOutcome = { [weak self] block, task, outcome in self?.setOutcome(block: block, task: task, outcome) }
-        planner.onOverdue = { [weak self] id, action in self?.answerOverdue(id, action) }
-        planner.onDeadlineEstimate = { [weak self] id, minutes in self?.edit(id, [.setEstimate(minutes)]) }
-        planner.onDayReviewClose = { [weak self] in self?.closeDayReview() }
-        planner.onDayReviewOpen = { [weak self] in self?.dayReviewOpen = true; self?.render() }
+        planner.onBlockTaskRemove = { [weak self] block, task in self?.removeFromBlock(block, task) }
+        // «Abrir tarea» on a row: the task in its origin (Todoist, Notion, Recordatorios), as the old linked card's «Abrir».
+        planner.onBlockTaskOpen = { [weak self] _, task in self?.openTask(task) }
+        // «Cambiar a esta tarea» on a row of the running block's card: the same switch as the bandeja's and the notch's.
+        planner.onBlockTaskSwitch = { [weak self] _, task in
+            guard let self else { return }
+            _ = switchToTask(task); render()
+        }
     }
 
     /// The tasks Ángel works on: every task but the deadlines, which are marks on the calendar.
     var workTasks: [TaskItem] { tasks.items.filter { !OrganizerDeadlines.isDeadline($0) } }
 
-    // MARK: Drop with a duration
+    // MARK: Drop
 
-    func proposedMinutes(_ item: TaskItem) -> Int {
-        OrganizerDrop.minutes(estimate: screen.column.context.today?.estimates[item.id] ?? item.estimateMinutes)
-    }
-
+    /// Where a drop's block starts: «ahora» is this minute — or, right after a block finished early this minute, the
+    /// very instant it ended, so the two never overlap (preview and creation share it).
     func dropStart(_ date: Date) -> Date {
-        currentSlot(date) ? (calendar.dateInterval(of: .minute, for: now())?.start ?? now()) : date
+        guard currentSlot(date) else { return date }
+        let minute = calendar.dateInterval(of: .minute, for: now())?.start ?? now()
+        let ended = screen.planner.state.items.filter { $0.kind == .block && $0.finished }
+            .map(\.occupiedEnd).filter { $0 > minute && $0 <= now() }.max()
+        return ended ?? minute
     }
 
     func alreadyAssigned(_ id: String, to event: CalendarEvent) -> Bool {
@@ -130,252 +83,291 @@ extension DesktopOrganizer {
     }
 
     func dropPreview(_ id: String, at date: Date, block: String?) -> PlannerDropPreview? {
-        guard let item = tasks.item(id: id) else { return nil }
-        let minutes = proposedMinutes(item)
-        if let block, let event = event(block), let length = blockMinutes(event),
-           let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) {
-            let left = length - blockAttention(block, event: event, length: length)
-            let action: String
-            if inProgress(event) { action = "Empezar ahora en el bloque" }
-            else if alreadyAssigned(id, to: event) { action = "Ya está en el bloque" }
-            else if left < 5 { action = "Bloque lleno" }
-            else { action = "Añadir al bloque · " + OrganizerText.duration(min(minutes, left)) + " de " + OrganizerText.duration(left) + " libres" }
+        guard tasks.item(id: id) != nil else { return nil }
+        // A block finished early takes nothing more: the drop makes a block of its own from now (as `dropTask` does).
+        if let block, endedBlocks().contains(block), let event = event(block), let end = CalendarDates.parse(event.end), end > now() {
+            return newBlockPreview(at: now())
+        }
+        if let block, let event = event(block), let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) {
+            let action = inProgress(event) ? "Empezar ahora en el bloque" : alreadyAssigned(id, to: event) ? "Ya está en el bloque" : "Añadir al bloque"
             return PlannerDropPreview(start: start, end: end, action: action)
         }
-        let start = dropStart(date), end = start.addingTimeInterval(Double(minutes) * 60)
-        let overlaps = screen.planner.state.items.contains { $0.kind != .session && $0.start < end && $0.end > start }
+        return newBlockPreview(at: date)
+    }
+
+    /// The block a drop on free time makes: from the drop's quarter (or now), one hour, shortened to end where the next
+    /// busy stretch begins (never under 15 minutes); «Se solapa» only when even that cannot avoid it.
+    func newBlockPreview(at date: Date) -> PlannerDropPreview {
+        let start = dropStart(date), end = dropEnd(start)
+        let overlaps = screen.planner.state.items.contains { $0.kind != .session && $0.start < end && Self.busyEnd($0) > start }
         let action = currentSlot(date) ? "Empezar ahora" : "Planificar"
         return PlannerDropPreview(start: start, end: end, action: action + (overlaps ? " · Se solapa" : ""))
     }
 
-    /// A task dropped on a free slot (manipulación directa, sin diálogo): its block lasts the estimate + 25 % (1 h + 25 %
-    /// without one) and its bottom edge adjusts it afterwards; «Deshacer» removes it. Read-only (stale) calendars refuse.
-    func dropTask(_ id: String, at start: Date) {
-        guard let item = tasks.item(id: id) else { return }
-        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
-        // On the hour now: the block starts at once, no question.
-        if currentSlot(start) { focusDrop(id, now: start); return }
-        let minutes = proposedMinutes(item)
-        let free = calendar.isDate(start, inSameDayAs: now())
-            ? OrganizerCapacity(items: todayItems(now()), tasks: [], now: now(), calendar: calendar, blockTasks: state.blockTasks).free : nil
-        createBlock(title: item.title, start: start, end: start.addingTimeInterval(TimeInterval(minutes * 60)), taskID: id)
-        // The day is full: the block is written anyway, with the notice of what was left.
-        if let free, minutes > free {
-            shell?.notify("Te pasas de lo que te queda hoy: quedaban " + OrganizerText.duration(free) + " libres.")
-        }
+    /// One hour from `start`, or up to the next busy stretch (a meeting is never covered by an automatic hour; only a
+    /// stretch under five minutes keeps the hour, and its preview says «Se solapa»).
+    func dropEnd(_ start: Date) -> Date {
+        let hour = start.addingTimeInterval(TimeInterval(OrganizerDrop.blockMinutes * 60))
+        let next = screen.planner.state.items.filter { $0.kind != .session && $0.start >= start && $0.start < hour }.map(\.start).min()
+        guard let next, next.timeIntervalSince(start) >= 5 * 60 else { return hour }
+        return next
     }
 
-    /// A task dropped on an own block: it joins the block (sin diálogo) with its estimate + 25 %, capped at what the block
-    /// has left; «Deshacer» takes it out again.
+    /// Where an item stops taking time: its end, or — a block finished early — the end of what was worked.
+    static func busyEnd(_ item: PlannerItem) -> Date { item.occupiedEnd } // the planner's own rule, shared
+
+    /// A task dropped on a free slot (manipulación directa, sin diálogo): its block lasts one hour and its bottom edge
+    /// adjusts it afterwards; «Deshacer» removes it. Read-only (stale) calendars refuse.
+    func dropTask(_ id: String, at start: Date) {
+        guard let item = tasks.item(id: id) else { return }
+        guard canPlan else { calendarSetup(); return }
+        // On the hour now: the block starts at once, no question.
+        if currentSlot(start) { focusDrop(id, now: start); return }
+        createBlock(title: item.title, start: start, end: dropEnd(start), taskID: id)
+    }
+
+    /// A task dropped on an own block: it joins the block's checklist (sin diálogo); «Deshacer» takes it out again.
     func dropTask(_ id: String, inBlock blockID: String) {
-        guard let item = tasks.item(id: id), let event = event(blockID), let length = blockMinutes(event) else { return }
-        guard !reading.stale else { calendarSetup(); return }
+        guard let item = tasks.item(id: id), let event = event(blockID) else { return }
+        // Finished early: its leftover time is free, so the task makes a block of its own there (from now).
+        if endedBlocks().contains(blockID), let end = CalendarDates.parse(event.end), end > now() {
+            dropTask(id, at: now()); return
+        }
         // The block in progress: the task joins it and starts now, no question.
         if inProgress(event) { focusDrop(id, inBlock: event); return }
         if alreadyAssigned(id, to: event) {
             shell?.notify("«\(item.title)» ya está en este bloque."); return
         }
-        // Ángel's attention cannot exceed the block: what the tasks already in it take is left out.
-        let left = length - blockAttention(blockID, event: event, length: length)
-        guard left >= 5 else { shell?.notify("«\(event.title)» ya está lleno: suelta la tarea en otro hueco."); return }
-        addBlockTask(blockID, task: id, minutes: min(proposedMinutes(item), left))
+        addBlockTask(blockID, task: id)
     }
 
-    /// The attention a block already holds: its list, or the share its linked task will be seeded with.
-    func blockAttention(_ blockID: String, event: CalendarEvent, length: Int) -> Int {
-        if let list = state.blockTasks[blockID], !list.isEmpty { return list.reduce(0) { $0 + $1.minutes } }
-        guard let linked = OrganizerPlan.taskID(url: event.url) else { return 0 }
-        return Self.seed(linked, tasks: tasks, length: length)
+    /// «Sacar del bloque» (×, ⌫ or VoiceOver on a row of the card): the task goes back to the bandeja, still open in its
+    /// origin; the block keeps the others. The task the block was made for also loses the block's link in Google (its
+    /// url). One «Deshacer» puts both back.
+    func removeFromBlock(_ blockID: String, _ id: String) {
+        guard let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), event.ownedEditable else { return }
+        let before = state.blockTasks[blockID], day = state.blockDays[blockID]
+        let linked = OrganizerPlan.taskID(url: event.url)
+        var list = before.flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+        list.removeAll { $0.taskID == id }
+        // Out of the block it stops counting time there (the block's session goes on).
+        let focusedSession = openSession.flatMap { sessionBlock($0) == blockID && focusTask($0.id) == id ? $0.id : nil }
+        if focusedSession != nil { switchFocus(to: nil) }
+        state.blockTasks[blockID] = list.isEmpty ? nil : list; saveState()
+        // Google's copy changes only for the task it was made for (its url) or an old «Tareas hechas» line (its notes).
+        var fields = event
+        if linked == id { fields.url = "" }
+        if Self.doneTasks(event.notes).contains(where: { $0.id == id }) { fields.notes = Self.notes(event.notes, removing: id) }
+        let writes = fields != event
+        // Back goes only what this removal took (the row at its place, the url, the old line, the focus): edits made
+        // to the block since then stay.
+        let removed = before?.firstIndex(where: { $0.taskID == id }).map { (index: $0, entry: before![$0]) }
+        let restore: () -> Void = { [weak self] in
+            guard let self else { return }
+            var current = state.blockTasks[blockID] ?? []
+            if let removed, !current.contains(where: { $0.taskID == id }) {
+                current.insert(removed.entry, at: min(removed.index, current.count))
+            }
+            state.blockTasks[blockID] = current.isEmpty ? nil : current
+            if state.blockDays[blockID] == nil { state.blockDays[blockID] = day }
+            saveState()
+            if let focusedSession, openSession?.id == focusedSession, focusTask(focusedSession) == nil { switchFocus(to: id) }
+        }
+        // A late answer redraws (the open card follows the model) but never reopens a card the user has left.
+        func refused() { restore(); render(); shell?.notify("Google Calendar no aceptó el cambio: la tarea sigue en el bloque.") }
+        if writes {
+            do {
+                let queued = try runtime.calendar.updateInBackground(event, to: fields) { [weak self] error in
+                    if error != nil { refused() } else { self?.render() }
+                }
+                if !queued { try runtime.calendar.update(event, to: fields, scope: .this) }
+            } catch { refused(); return }
+        }
+        render(); screen.planner.showDetail(blockID)
+        let title = tasks.item(id: id)?.title ?? "Tarea"
+        offerUndo("«\(title)» fuera del bloque.") { [weak self] in
+            guard let self else { return }
+            restore()
+            if writes, let current = self.event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }) {
+                var back = current
+                if linked == id { back.url = event.url }
+                if fields.notes != event.notes { back.notes = event.notes }
+                let failed: () -> Void = { [weak self] in
+                    self?.shell?.notify("Google Calendar no aceptó deshacer: el bloque se ve como lo tiene Google."); self?.render()
+                }
+                do {
+                    let queued = try runtime.calendar.updateInBackground(current, to: back) { [weak self] error in
+                        if error != nil { failed() } else { self?.render() }
+                    }
+                    if !queued { try runtime.calendar.update(current, to: back, scope: .this) }
+                } catch { failed() }
+            }
+            render()
+        }
     }
-    static func seed(_ id: String, tasks: OrganizerTasks, length: Int) -> Int {
-        min(OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes), length)
+
+    /// «Añadir a un bloque ▸» from a row: the block may be on a day not on screen, so it is looked up among every
+    /// event known; then it is the same as dropping the task on it.
+    func addToBlock(_ id: String, _ blockID: String) {
+        guard let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), tasks.item(id: id) != nil else { return }
+        // «Añadir» only assigns, also to the block under way: it never starts, resumes or switches the timer (dropping
+        // on the grid, whose preview says «Empezar ahora», and «Cambiar a esta» do that).
+        if alreadyAssigned(id, to: event) { shell?.notify("Ya está en ese bloque."); return }
+        addBlockTask(blockID, task: id, in: event)
     }
 
     /// `undo` false when the caller offers its own «Deshacer» (a task created for the block).
-    func addBlockTask(_ blockID: String, task id: String, minutes: Int, undo: Bool = true) {
-        guard let event = event(blockID), let length = blockMinutes(event) else { return }
+    func addBlockTask(_ blockID: String, task id: String, in known: CalendarEvent? = nil, undo: Bool = true) {
+        guard let event = known ?? event(blockID) else { return }
         let before = state.blockTasks[blockID]
         var list = before ?? []
-        // The block's own task is the first of the list, with its usual share of the block.
+        // The block's own task is the first of the list.
         if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url), linked != id {
-            list.append(BlockTask(taskID: linked, minutes: Self.seed(linked, tasks: tasks, length: length)))
+            list.append(BlockTask(taskID: linked, minutes: 0))
         }
-        list.append(BlockTask(taskID: id, minutes: minutes))
+        let addedLinked = before == nil || before?.isEmpty == true ? list.first?.taskID : nil
+        list.append(BlockTask(taskID: id, minutes: 0))
         state.blockTasks[blockID] = list; noteBlockDay(blockID); saveState(); render()
         guard undo else { return }
         offerUndo("Tarea añadida al bloque.") { [weak self] in
             guard let self else { return }
-            state.blockTasks[blockID] = before; saveState(); render()
+            // Only what this gesture added leaves: tasks added to the block since then stay.
+            var current = state.blockTasks[blockID] ?? []
+            current.removeAll { $0.taskID == id }
+            if let addedLinked, current.count == 1, current.first?.taskID == addedLinked { current = [] }
+            state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState()
+            leaveFocus(of: [id], in: blockID); render()
         }
     }
 
     /// Closing a task of a shared block. «Completado» also completes the task in its origin (with its undo).
+    /// The block card's check: done completes the task in its origin (the block records it), pressed again it reopens
+    /// it. Both with the usual «Deshacer», and the task, its block and the notch agree whatever happens to the write.
     func setOutcome(block blockID: String, task id: String, _ outcome: PlannerBlockTask.Outcome) {
-        guard var list = state.blockTasks[blockID], let index = list.firstIndex(where: { $0.taskID == id }) else { return }
-        list[index].outcome = outcome.rawValue
-        state.blockTasks[blockID] = list; noteBlockDay(blockID); saveState(); render()
+        guard let item = tasks.item(id: id) else { return }
+        // The task the block was made for, with nothing else in it yet: its list starts now, so it is checked like any row.
+        if (state.blockTasks[blockID] ?? []).isEmpty,
+           let event = event(blockID) ?? knownEvents.first(where: { $0.eventID == blockID }), OrganizerPlan.taskID(url: event.url) == id {
+            state.blockTasks[blockID] = [BlockTask(taskID: id, minutes: 0)]
+        }
+        // A row that is only an old «Tareas hechas» line of the event (not in the checklist).
+        guard state.blockTasks[blockID]?.contains(where: { $0.taskID == id }) == true else {
+            if outcome == .complete { if !item.completed { complete(id) } } else { reopenNoted(block: blockID, task: id) }
+            screen.planner.showDetail(blockID)
+            return
+        }
+        noteBlockDay(blockID)
+        if outcome == .complete {
+            if item.completed {
+                if var list = state.blockTasks[blockID], let index = list.firstIndex(where: { $0.taskID == id }) {
+                    list[index].outcome = PlannerBlockTask.Outcome.complete.rawValue; state.blockTasks[blockID] = list
+                }
+                stopFocus(id)
+            } else { complete(id, inBlock: blockID) }
+        } else if item.completed { complete(id) }
+        else { clearOutcome(id); render() }
         screen.planner.showDetail(blockID)
-        if outcome == .complete, tasks.item(id: id)?.completed == false { complete(id) }
-        else if outcome == .complete { stopFocus(id) } else { scheduleLog() }
+    }
+
+    /// Tasks taken out of a block by an undo: if one was the running block's task in focus, it stops counting time
+    /// there (the session goes on with no task in focus, as «Sacar del bloque» leaves it).
+    func leaveFocus(of ids: Set<String>, in blockID: String) {
+        guard let open = openSession, sessionBlock(open) == blockID, let focused = focusTask(open.id), ids.contains(focused) else { return }
+        switchFocus(to: nil)
+    }
+
+    /// What a block's row shows, the same in the grid, the card and the notch: done when its origin says so (or the block
+    /// recorded it); otherwise the outcome an older block saved.
+    static func effectiveOutcome(_ entry: BlockTask, _ task: TaskItem?) -> PlannerBlockTask.Outcome? {
+        // A completion still on its way keeps its mark (no flicker); reopening clears it (`clearOutcome`).
+        if task?.completed == true { return .complete }
+        return entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:))
+    }
+
+    /// A task reopened: no block counts it as done any more.
+    func clearOutcome(_ id: String) {
+        var changed = false
+        for (block, list) in state.blockTasks {
+            guard let index = list.firstIndex(where: { $0.taskID == id }), list[index].outcome != nil else { continue }
+            var list = list; list[index].outcome = nil; state.blockTasks[block] = list; changed = true
+        }
+        if changed { saveState(); scheduleLog() }
     }
 
     /// A task typed into an own block (double click or drag inside it): it is created in the usual destination, due
-    /// the block's day, and joins the block with the dragged minutes (capped at what the block has left). One
-    /// «Deshacer» takes both back. Nothing is written to Google: the block stays one event.
+    /// the block's day, and joins its checklist. One «Deshacer» takes both back. Nothing is written to Google: the block
+    /// stays one event.
     func createTaskInBlock(_ blockID: String, title: String, minutes: Int) {
-        guard let event = event(blockID), let length = blockMinutes(event), let start = CalendarDates.parse(event.start) else { return }
-        guard let destination = services.createIn else { shell?.notify("Conecta Todoist o Notion en Ajustes para crear tareas."); return }
-        let left = length - blockAttention(blockID, event: event, length: length)
-        guard left >= 5 else { shell?.notify("«\(event.title)» ya está lleno: crea la tarea en otro hueco."); return }
-        let before = state.blockTasks[blockID]
+        guard let event = event(blockID), let start = CalendarDates.parse(event.start) else { return }
+        guard let destination = services.createIn else { shell?.notify("Conecta Todoist, Notion o Recordatorios en Ajustes para crear tareas."); return }
         Task {
             let (result, steps, id) = await createTask(title: title, due: TaskDue(date: RoutineDays.key(start, calendar)), origin: destination.origin, minutes: nil)
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard Self.reached(result), tasks.item(id: id) != nil else { render(); return }
-            addBlockTask(blockID, task: id, minutes: max(5, min(minutes, left)), undo: false)
+            let before = state.blockTasks[blockID]
+            addBlockTask(blockID, task: id, undo: false)
+            let linked = (before ?? []).isEmpty ? state.blockTasks[blockID]?.first?.taskID : nil
             offerUndo("Tarea creada en el bloque.") { [weak self] in
                 guard let self else { return }
-                state.blockTasks[blockID] = before; saveState(); render()
+                // Only the task it created leaves the list: tasks added meanwhile stay.
+                var current = state.blockTasks[blockID] ?? []
+                current.removeAll { $0.taskID == id }
+                if let linked, linked != id, current.count == 1, current.first?.taskID == linked { current = [] }
+                state.blockTasks[blockID] = current.isEmpty ? nil : current; saveState()
+                leaveFocus(of: [id], in: blockID); render()
                 Task { await self.undoUnits(steps) }
             }
         }
     }
 
-    /// A block holding tasks: one band per task (its attention, real time, distraction, done and the one in focus),
-    /// and the second line kept as the tasks themselves («Vulnerabilidades hardware · Práctica 4») for a short box.
+    /// A block holding tasks: one row per task (done, and the one in focus while its session runs), and the second
+    /// line kept as the tasks themselves («Vulnerabilidades hardware · Práctica 4») for a short box.
     func sharedBlocks(_ items: [PlannerItem]) -> [PlannerItem] {
         let open = openSession
         return items.map { item in
-            guard item.kind == .block, let list = state.blockTasks[item.id], !list.isEmpty else { return item }
+            guard item.kind == .block else { return item }
+            let list = state.blockTasks[item.id].flatMap { $0.isEmpty ? nil : $0 } ?? item.taskID.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+            // The task the block was made for is its title only while the title says so (matched by id; a block renamed
+            // to something else shows that task as a row like the others).
+            let titled = item.taskID.flatMap { tasks.item(id: $0)?.title } == item.title
+            let rows = list.filter { !(titled && $0.taskID == item.taskID) }
             var item = item
-            item.subtitle = list.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
-            let times = taskTimes(in: DateInterval(start: .distantPast, end: .distantFuture), block: item.id).tasks
-            let active = open.flatMap { sessionBlock($0) == item.id ? focusTask($0.id) : nil }, distraction = item.distraction
-            let distractors = Set(item.apps.filter(\.distraction).map(\.name))
-            item.parts = list.map { entry in
-                let task = tasks.item(id: entry.taskID), time = times[entry.taskID]
-                let lost = (time?.spans ?? []).reduce(0.0) { sum, span in
-                    sum + distraction.reduce(0.0) { $0 + (span.intersection(with: $1)?.duration ?? 0) }
-                }
-                return PlannerBlockPart(id: entry.taskID, title: task?.title ?? "Tarea", minutes: entry.minutes,
-                    realMinutes: Int((time?.seconds ?? 0) / 60), distractionMinutes: Int((lost / 60).rounded()),
-                    done: entry.outcome == PlannerBlockTask.Outcome.complete.rawValue || task?.completed == true, active: entry.taskID == active,
-                    distractionApp: lost > 0 ? lostApp(spans: time?.spans ?? [], distraction: distraction, apps: distractors) : nil)
+            // The task it is titled by, in focus: VoiceOver still says «Ahora» though it is not a row.
+            item.titleTaskActive = titled && item.taskID != nil
+                && open.flatMap { sessionBlock($0) == item.id ? focusTask($0.id) : nil } == item.taskID
+            guard !rows.isEmpty else { return item }
+            item.subtitle = rows.map { tasks.item(id: $0.taskID)?.title ?? "Tarea" }.joined(separator: " · ")
+            let active = open.flatMap { sessionBlock($0) == item.id ? focusTask($0.id) : nil }
+            item.parts = rows.map { entry in
+                let task = tasks.item(id: entry.taskID)
+                return PlannerBlockPart(id: entry.taskID, title: task?.title ?? "Tarea",
+                    done: Self.effectiveOutcome(entry, task) == .complete, active: entry.taskID == active)
             }
             return item
         }
     }
 
-    /// The distraction app that took most of a task's distracted time in its block (its spans ∩ the block's
-    /// distraction), named as the block's «Lo hecho» names it; with one distraction app in the block, that one.
-    func lostApp(spans: [DateInterval], distraction: [DateInterval], apps: Set<String>) -> String? {
-        if apps.count <= 1 { return apps.first }
-        var seconds: [String: TimeInterval] = [:]
-        for use in reading.usage where use.end > use.start {
-            let name = UsageNames.name(bundleID: use.bundleID, appName: use.appName, list: reading.distractions)
-            guard apps.contains(name) else { continue }
-            let used = DateInterval(start: use.start, end: use.end)
-            for span in spans { for lost in distraction {
-                guard let both = span.intersection(with: lost), let shared = both.intersection(with: used) else { continue }
-                seconds[name, default: 0] += shared.duration
-            } }
-        }
-        return seconds.max { $0.value < $1.value }?.key
-    }
-
     /// «Tareas del bloque» of the card.
     func blockTaskRows(_ id: String) -> [PlannerBlockTask] {
-        (state.blockTasks[id] ?? []).map { entry in
+        // The block's one list: its checklist, or the task it was made for when nothing else joined it yet.
+        let linked = (event(id) ?? knownEvents.first { $0.eventID == id }).flatMap { OrganizerPlan.taskID(url: $0.url) }
+        let list = state.blockTasks[id].flatMap { $0.isEmpty ? nil : $0 } ?? linked.map { [BlockTask(taskID: $0, minutes: 0)] } ?? []
+        return list.map { entry in
             let task = tasks.item(id: entry.taskID)
-            var row = PlannerBlockTask(id: entry.taskID, title: task?.title ?? "Tarea", attention: OrganizerText.duration(entry.minutes) + " de atención",
-                                       outcome: entry.outcome.flatMap(PlannerBlockTask.Outcome.init(rawValue:)))
-            if let task { row.completionTitle = "Completar en " + (task.origin == .todoist ? "Todoist" : "Notion") }
+            var row = PlannerBlockTask(id: entry.taskID, title: task?.title ?? "Tarea", outcome: Self.effectiveOutcome(entry, task))
+            if let task { row.completionTitle = "Completar en " + OrganizerText.source(origin: task.origin) }
+            row.subtitle = linkedTask(entry.taskID)?.subtitle // shown by the card only when two rows share a title
             return row
         }
     }
 
     // MARK: Deadlines
 
-    /// The deadlines from now to the review's horizon, assessed against the calendar of those days.
-    func assessDeadlines(_ now: Date) -> [OrganizerDeadlines.Assessment] {
-        let start = calendar.startOfDay(for: now), horizon = calendar.date(byAdding: .day, value: OrganizerDeadlines.horizonDays, to: now)!
-        let pending = tasks.items.filter { !$0.completed && OrganizerDeadlines.isDeadline($0) }
-            .compactMap { item in OrganizerDeadlines.due(item, calendar: calendar).flatMap { $0 > now && $0 <= horizon ? (item, $0) : nil } }
-        guard let last = pending.map(\.1).max() else { return [] }
-        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: last))!
-        let items = OrganizerPlan.items(read(DateInterval(start: start, end: end)), now: now)
-        return pending.map { OrganizerDeadlines.assess($0.0, due: $0.1, items: items, blockTasks: state.blockTasks, now: now, calendar: calendar) }
-            .sorted { $0.due < $1.due }
-    }
-
-    /// The marks of the visible range; those at risk (last assessment) in the warning colour.
+    /// The marks of the visible range.
     func deadlineMarks(_ range: DateInterval) -> [PlannerDeadline] {
         tasks.items.filter { !$0.completed && OrganizerDeadlines.isDeadline($0) }.compactMap { item in
             guard let due = OrganizerDeadlines.due(item, calendar: calendar), range.contains(due) else { return nil }
-            return PlannerDeadline(id: item.id, title: item.title, at: due, risk: deadlineRisk.contains(item.id))
-        }
-    }
-
-    // MARK: Repaso del día
-
-    /// Opens the review the first time the day is rendered (Ángel closes it with «Listo»).
-    func followDayReview(_ now: Date) {
-        guard stateLoaded, services.opensDayReview else { return }
-        let key = RoutineDays.key(now, calendar)
-        guard state.dayReview.day != key else { return }
-        state.dayReview = DayReviewState(day: key); saveState(); dayReviewOpen = true
-    }
-
-    func closeDayReview() {
-        dayReviewOpen = false
-        state.dayReview = DayReviewState(day: RoutineDays.key(now(), calendar), closed: true); saveState(); render()
-    }
-
-    /// Overdue tasks first, then the deadlines that do not fit (and those still without an estimate), then the load.
-    func dayReview(_ now: Date, capacity: OrganizerCapacity) -> PlannerDayReview {
-        let today = RoutineDays.key(now, calendar)
-        let overdue = workTasks.filter { !$0.completed && ($0.due?.date ?? "9999") < today }
-            .sorted { ($0.due?.date ?? "", $0.title) < ($1.due?.date ?? "", $1.title) }
-            .map { item in
-                let days = item.due.flatMap { RoutineDays.date($0.date, calendar) }
-                    .map { calendar.dateComponents([.day], from: $0, to: calendar.startOfDay(for: now)).day ?? 0 } ?? 0
-                let late = days == 1 ? "vencida ayer" : "vencida hace \(days) días"
-                return PlannerDayReview.Overdue(id: item.id, title: item.title, meta: [item.project.isEmpty ? nil : item.project, late].compactMap { $0 }.joined(separator: " · "))
-            }
-        let assessments = assessDeadlines(now)
-        deadlineRisk = Set(assessments.filter(\.risk).map(\.id))
-        let deadlines = assessments.filter { $0.risk || $0.need == nil }.sorted { ($0.risk ? 0 : 1, $0.due) < ($1.risk ? 0 : 1, $1.due) }.map { value in
-            PlannerDayReview.Deadline(id: value.id, title: value.title, when: Self.deadlineWhen(value.due, calendar: calendar),
-                note: value.need.map { "Necesita \(OrganizerText.duration($0)) (\(OrganizerText.duration(value.needWithMargin ?? $0)) con margen) y quedan \(OrganizerText.duration(value.free)) libres hasta entonces." }
-                    ?? "Sin estimación: ¿cuánto necesita?",
-                risk: value.risk, needsEstimate: value.need == nil, slots: value.slots, distribution: value.distribution)
-        }
-        let blocks = todayItems(now).filter { $0.kind == .block && $0.end > now }
-            .reduce(0) { $0 + Int($1.end.timeIntervalSince(max($1.start, now)) / 60) }
-        let load = OrganizerText.duration(blocks) + " en bloques · " + OrganizerText.duration(capacity.free) + (capacity.free == 60 || capacity.free == 1 ? " libre" : " libres")
-        let over = capacity.unplaced > capacity.free
-            ? "Te pasas " + OrganizerText.duration(capacity.unplaced - capacity.free) + ": lo que queda por colocar hoy no cabe. Mueve o suelta algo." : nil
-        return PlannerDayReview(overdue: overdue, deadlines: deadlines, load: load, over: over)
-    }
-
-    static func deadlineWhen(_ date: Date, calendar: Calendar) -> String {
-        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "es_ES"); formatter.calendar = calendar; formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "EEE d · HH:mm"
-        return formatter.string(from: date)
-    }
-
-    /// An overdue task's answer, written to its origin with the usual undo.
-    func answerOverdue(_ id: String, _ action: PlannerOverdueAction) {
-        let today = calendar.startOfDay(for: now())
-        func day(_ date: Date) -> TaskChange { .setDue(TaskDue(date: RoutineDays.key(date, calendar))) }
-        switch action {
-        case .today: edit(id, [day(today)])
-        case .tomorrow: edit(id, [day(calendar.date(byAdding: .day, value: 1, to: today)!)])
-        case .nextWeek:
-            let monday = calendar.nextDate(after: today, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime) ?? calendar.date(byAdding: .day, value: 7, to: today)!
-            edit(id, [day(monday)])
-        case .inbox: edit(id, [.setDue(nil)])
-        case .delete: edit(id, [.delete])
+            return PlannerDeadline(id: item.id, title: item.title, at: due, risk: false)
         }
     }
 }

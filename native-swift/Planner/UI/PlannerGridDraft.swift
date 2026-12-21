@@ -14,7 +14,8 @@ extension PlannerGrid: NSTextFieldDelegate {
     }
     func draftRect(day: Int, _ start: Date, _ end: Date) -> NSRect {
         if let view = draftBlock.flatMap({ itemViews[$0] }), let row = view.draftRow { return view.convert(row, to: self) }
-        return geometry.box(start, end, day: day, x: geometry.columnX(day) + 5, width: geometry.columnWidth - 9, minimum: PlannerGeometry.minimumHeight)
+        let span = geometry.itemSpan(day)
+        return geometry.box(start, end, day: day, x: span.x, width: span.width, minimum: PlannerGeometry.minimumHeight)
     }
     func layoutDraft() {
         syncBlockDrafts()
@@ -31,9 +32,23 @@ extension PlannerGrid: NSTextFieldDelegate {
         }
         let rect = draftRect(day: day, draft.start, draft.end)
         draftHint.inline = false; draftHint.isHidden = false
-        draftField.frame = NSRect(x: rect.minX + 7, y: rect.minY + 4, width: rect.width - 14, height: PlannerText.titleLine + 2)
-        let size = draftHint.fittingSize
-        draftHint.frame = NSRect(x: rect.minX, y: min(rect.maxY + 7, bounds.maxY - size.height - 2), width: size.width, height: size.height)
+        // A draft too short for its hours under the title keeps the field centred in it, the hours at its right.
+        let field = PlannerText.titleLine + 2
+        if Self.shortDraft(rect) {
+            let hours = PlannerText.width(draftHours(draft), PlannerText.subFont) + 9 + 8
+            draftField.frame = NSRect(x: rect.minX + 7, y: rect.midY - field / 2, width: max(1, rect.width - 14 - hours), height: field)
+        } else {
+            draftField.frame = NSRect(x: rect.minX + 7, y: rect.minY + 4, width: rect.width - 14, height: field)
+        }
+        // The hint goes under the draft; above it when the item just below would be covered (a draft cut at a meeting).
+        let size = draftHint.fittingSize, card = size.height - 8
+        let below = NSRect(x: rect.minX, y: min(rect.maxY + 7, bounds.maxY - size.height - 2), width: size.width, height: size.height)
+        let above = NSRect(x: rect.minX, y: rect.minY - 7 - card, width: size.width, height: size.height)
+        func covers(_ frame: NSRect) -> Bool {
+            let box = NSRect(x: frame.minX, y: frame.minY, width: frame.width - 8, height: card)
+            return placements.contains { $0.day == day && $0.item.kind != .session && $0.frame.intersects(box) }
+        }
+        draftHint.frame = covers(below) && above.minY >= 0 && !covers(above) ? above : below
         draftHint.needsDisplay = true
     }
     /// Tells each block whether a task is being dragged or typed into it, so it lays the draft out as one of its rows.
@@ -78,12 +93,19 @@ extension PlannerGrid: NSTextFieldDelegate {
         }
     }
 
-    /// ⌥↑ / ⌥↓ while typing in the inline draft changes its duration in 15-min steps without opening the modal.
-    func adjustDraftDuration(step: Int) {
+    /// ⌥↑ / ⌥↓ while typing in the inline draft changes its duration in 15-min steps without opening the modal. A new
+    /// block stops at the next busy start after its own, as a double click and a drag do (every item but an unplanned
+    /// session; a finished block's freed hours are free, `occupiedEnd`); what already sits at the draft's start was
+    /// placed there on purpose and does not stop it. `overlap` (⇧⌥↓) runs over the next item on purpose; a draft
+    /// already past that limit can still shrink, never grow without ⇧. A task's draft stays inside its block.
+    func adjustDraftDuration(step: Int, overlap: Bool = false) {
         guard var current = draft, let day = geometry.dayIndex(current.start) else { return }
         let delta = TimeInterval(PlannerGeometry.snapMinutes * 60 * step)
         let minEnd = current.start.addingTimeInterval(TimeInterval(PlannerGeometry.snapMinutes * 60))
-        let maxEnd = draftBlock.flatMap { id in placements.first { $0.item.id == id }?.item.end } ?? geometry.dayEnd(day)
+        let next = placements.filter { $0.day == day && $0.item.kind != .session && $0.item.start > current.start
+            && $0.item.occupiedEnd > current.start }.map(\.item.start).min()
+        let free = overlap ? geometry.dayEnd(day) : max(current.end, min(geometry.dayEnd(day), next ?? geometry.dayEnd(day)))
+        let maxEnd = draftBlock.flatMap { id in placements.first { $0.item.id == id }?.item.end } ?? free
         let nextEnd = min(maxEnd, max(minEnd, current.end.addingTimeInterval(delta)))
         guard nextEnd != current.end else { return }
         current.end = nextEnd
@@ -100,26 +122,49 @@ extension PlannerGrid: NSTextFieldDelegate {
         }
     }
 
+    /// Under this height a draft has no room for its hours under the title: they go at its right, the title centred.
+    static func shortDraft(_ rect: NSRect) -> Bool { rect.height < 5 + PlannerText.titleLine + 2 + PlannerText.subLine + 2 }
+    func draftHours(_ draft: (start: Date, end: Date)) -> String {
+        PlannerText.clock(draft.start, state.calendar) + " – " + PlannerText.clock(draft.end, state.calendar)
+    }
     func drawTitledDraft(_ rect: NSRect) {
         let path = NSBezierPath(continuousRect: rect.insetBy(dx: 0.75, dy: 0.75), radius: 7.25); path.lineWidth = 1.5
         Theme.activeBackground.setFill(); path.fill(); palette.active.setStroke(); path.stroke()
         guard let draft else { return }
-        let text = PlannerText.clock(draft.start, state.calendar) + " – " + PlannerText.clock(draft.end, state.calendar)
+        let text = draftHours(draft)
+        if Self.shortDraft(rect) {
+            let width = PlannerText.width(text, PlannerText.subFont)
+            PlannerText.draw(text, x: rect.maxX - 9 - width, top: rect.midY - PlannerText.subLine / 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
+            return
+        }
         PlannerText.draw(text, x: rect.minX + 9, top: rect.minY + 5 + PlannerText.titleLine + 2, height: PlannerText.subLine, font: PlannerText.subFont, color: palette.muted)
     }
     // MARK: a task inside an own block (never a Google event over it)
 
-    /// The own, not yet done block whose hours hold `date` on `day`: a slot there becomes a task in it.
+    /// The own block, not done and not finished, whose hours hold `date` on `day`: a slot there becomes a task in it.
+    /// A finished block takes no new task: its worked part only opens its card (↻ is the way back into it) and its
+    /// hours after its session (`PlannerItem.occupiedEnd`) are free time.
     func taskBlock(day: Int, at date: Date) -> PlannerPlacement? {
-        placements.first { $0.day == day && $0.item.kind == .block && $0.item.editable && !$0.item.done && $0.item.start <= date && date < $0.item.end }
+        placements.first { $0.day == day && $0.item.kind == .block && $0.item.editable && !$0.item.done && !$0.item.finished
+            && $0.item.start <= date && date < $0.item.end }
     }
-    /// The part of `from…to` a new block may take: it stops at the first own block it would run into.
+    /// `date`, or later when it falls in a finished block's worked time just before its freed hours: the session's end
+    /// rounded up to the minute, so a new block in the freed hours never starts inside what was worked.
+    func freeStart(day: Int, _ date: Date) -> Date {
+        let finished = placements.filter { $0.day == day && $0.item.editable && $0.item.freedFrom != nil }.map(\.item)
+        guard let freed = finished.first(where: { $0.start <= date && date < $0.occupiedEnd })?.occupiedEnd else { return date }
+        let minute = state.calendar.dateInterval(of: .minute, for: freed)
+        return minute.map { $0.start == freed ? freed : $0.end } ?? freed
+    }
+    /// The part of `from…to` a new block may take: it stops at the first item it would run into (own blocks, someone
+    /// else's Google events and blocks, routines; never an unplanned session, which only tells what happened), a
+    /// finished block only up to its session's end (`occupiedEnd`). ⇧ skips this (`createAllowsOverlap`).
     func freeSpan(day: Int, from: Date, to: Date) -> (start: Date, end: Date) {
         var start = min(from, to), end = max(from, to)
-        let blocks = placements.filter { $0.day == day && $0.item.kind == .block && $0.item.editable }.map(\.item)
+        let blocks = placements.filter { $0.day == day && $0.item.kind != .session }.map(\.item)
         if to >= from {
-            if let next = blocks.filter({ $0.end > from && $0.start < end }).map(\.start).min() { end = max(start, min(end, next)) }
-        } else if let previous = blocks.filter({ $0.start < from && $0.end > start }).map(\.end).max() { start = min(end, max(start, previous)) }
+            if let next = blocks.filter({ $0.occupiedEnd > from && $0.start < end }).map(\.start).min() { end = max(start, min(end, next)) }
+        } else if let previous = blocks.filter({ $0.start < from && $0.occupiedEnd > start }).map(\.occupiedEnd).max() { start = min(end, max(start, previous)) }
         return (start, end)
     }
     /// What a drag from `from` to `to` drafts: a task kept inside the block it starts in, or a block in free time

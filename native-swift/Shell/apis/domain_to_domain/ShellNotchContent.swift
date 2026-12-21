@@ -1,7 +1,7 @@
 import AppKit
 
 /// Tabs of the open notch. «Bloque» exists only while a session runs or is paused.
-public enum ShellNotchTab: String, CaseIterable { case block, music, tasks, rhythm }
+public enum ShellNotchTab: String, CaseIterable { case block, tasks }
 
 /// One task row of the notch's «Tareas» tab, already chosen and ordered by the organizer.
 public struct ShellNotchTask: Equatable {
@@ -12,58 +12,19 @@ public struct ShellNotchTask: Equatable {
     public var done: Bool
     /// The project's color; nil draws a neutral circle.
     public var tint: NSColor?
-    /// The origin refused the last change (a delete): shown in place of the detail, in the error colour.
+    /// The origin refused the last change (a delete): shown on its own line under the row's title and detail.
     public var error: String?
     public init(id: String, title: String, detail: String, done: Bool, tint: NSColor? = nil, error: String? = nil) {
         self.id = id; self.title = title; self.detail = detail; self.done = done; self.tint = tint; self.error = error
     }
 }
 
-/// «Ritmo»: figures of the day. A nil value draws «—» (not known yet or nothing to measure).
-public struct ShellNotchRhythm: Equatable {
-    public var tasksDone = 0
-    public var tasksTotal = 0
-    /// iPhone minutes today, from Screen Time (it can arrive late).
-    public var phoneMinutes: Int?
-    public init(tasksDone: Int = 0, tasksTotal: Int = 0, phoneMinutes: Int? = nil) {
-        self.tasksDone = tasksDone; self.tasksTotal = tasksTotal; self.phoneMinutes = phoneMinutes
-    }
-}
-
-/// What macOS reports as playing, in any app. `artwork` is already scaled down for the notch.
-public struct ShellNowPlaying: Equatable {
-    public var title: String
-    public var artist: String
-    public var app: String
-    public var playing: Bool
-    public var duration: Double?
-    /// Elapsed seconds at `timestamp`; the view extrapolates while playing.
-    public var elapsed: Double
-    public var timestamp: Date
-    public var artwork: NSImage?
-    /// Average color of the artwork, for the tab's tint.
-    public var tint: NSColor?
-    public init(title: String, artist: String = "", app: String = "", playing: Bool, duration: Double? = nil, elapsed: Double = 0,
-                timestamp: Date = Date(), artwork: NSImage? = nil, tint: NSColor? = nil) {
-        self.title = title; self.artist = artist; self.app = app; self.playing = playing; self.duration = duration
-        self.elapsed = elapsed; self.timestamp = timestamp; self.artwork = artwork; self.tint = tint
-    }
-    public func elapsed(at date: Date) -> Double {
-        let value = playing ? elapsed + date.timeIntervalSince(timestamp) : elapsed
-        return min(max(0, value), duration ?? .greatestFiniteMagnitude)
-    }
-    public static func == (a: Self, b: Self) -> Bool {
-        a.title == b.title && a.artist == b.artist && a.app == b.app && a.playing == b.playing && a.duration == b.duration
-            && a.elapsed == b.elapsed && a.timestamp == b.timestamp && a.artwork === b.artwork
-    }
-}
-
-public enum ShellMediaCommand: Equatable { case toggle, next, previous }
-
-/// «title · borrada» in Tareas' footer right after its bin, with «Deshacer» (`ShellNotchEvents.undoDelete`).
+/// «title · borrada» or «title · hecha» with «Deshacer» (`ShellNotchEvents.undo`), right after a change made from the
+/// notch: in Tareas' footer and, in a session, in Bloque in place of «Después».
 public struct ShellNotchUndoNotice: Equatable {
+    /// What happened: «borrada», «hecha».
     public var text: String
-    /// The deleted task's title, shown first and stronger than the text.
+    /// The task's title, shown first and stronger than the text.
     public var detail: String
     public init(text: String, detail: String = "") { self.text = text; self.detail = detail }
 }
@@ -74,15 +35,23 @@ public struct ShellNotchFeed: Equatable {
     /// Open tasks that did not fit in `tasks`.
     public var moreTasks = 0
     public var canCreate = false
-    public var rhythm = ShellNotchRhythm()
-    public var nowPlaying: ShellNowPlaying?
     /// Bloque: the task being worked on, when it is not already the session's title.
     public var blockTask: String?
+    /// Bloque: the checklist of the block in progress (its circle completes a task). Pass it whole: the view shows the
+    /// active task first, then the pending ones, then the done ones, at most `blockTaskLimit` rows, and «y N más» unfolds
+    /// the whole list in place (scrolling inside the panel). `moreBlockTasks` counts tasks left out of `blockTasks`: they
+    /// are only counted («+N más en Deep Work»), never reachable from the notch.
+    public var blockTasks: [ShellNotchTask] = []
+    public var moreBlockTasks = 0
+    public static let blockTaskLimit = 4
+    /// Bloque: what comes next today, «16:00 · Escribir memoria»; nil when nothing does.
+    public var nextBlock: String?
     /// Tareas: the id of the task being worked on; its row says «Ahora».
     public var activeTaskID: String?
     public var switchTitle: String?
-    /// Tareas: the last delete, still undoable; nil hides the notice.
-    public var tasksUndo: ShellNotchUndoNotice?
+    /// The last change made from the notch (a delete, a completion), still undoable: shown in Tareas' footer and in
+    /// Bloque in place of «Después»; nil hides it. Composition clears it after its time (8 s) or once `undo` runs.
+    public var undo: ShellNotchUndoNotice?
     public init() {}
 }
 
@@ -90,15 +59,19 @@ public struct ShellNotchFeed: Equatable {
 public struct ShellNotchEvents {
     public var complete: (String) -> Void = { _ in }
     public var create: (String) -> Void = { _ in }
-    public var media: (ShellMediaCommand) -> Void = { _ in }
-    /// The notch opened on `tab` (composition refreshes «Ritmo» only then).
+    /// The notch opened on `tab`.
     public var opened: (ShellNotchTab) -> Void = { _ in }
     /// Bloque's «Descartar»: the session goes without recording any time. Nil hides the button.
     public var discard: (() -> Void)?
-    /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
+    /// Bloque's «+15 min»: the block in progress gets a quarter of an hour more. Nil hides the button.
+    public var extend: (() -> Void)?
+    /// «Cambiar a esta tarea» (`ShellNotchFeed.switchTitle`) on an open task that is not the active one: Tareas' switch on
+    /// a hovered or focused row, Bloque's click on a pending row's title, S on a focused row and VoiceOver's custom action
+    /// in both tabs. The block works on that task now. Nil (or no `switchTitle`) offers none.
     public var switchTask: ((String) -> Void)?
+    /// Tareas' bin on a hovered row: deletes the task in its origin. Nil hides it.
     public var delete: ((String) -> Void)?
-    /// «Deshacer» of `ShellNotchFeed.tasksUndo`: brings the deleted task back.
-    public var undoDelete: () -> Void = {}
+    /// «Deshacer» of `ShellNotchFeed.undo` (either tab): reverts the change it names.
+    public var undo: () -> Void = {}
     public init() {}
 }

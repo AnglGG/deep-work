@@ -70,7 +70,7 @@ extension CalendarController {
         if event.calendarID.isEmpty { event.calendarID = settings.destination }
         event.eventID = ""
         try validateFields(event)
-        guard settings.enabled, permission == .fullAccess else { throw CalendarFailure.permission }
+        guard settings.enabled, permission == .fullAccess || (service.signsIn && !event.calendarID.isEmpty) else { throw CalendarFailure.permission }
         guard ["deep", "shallow", "personal"].contains(kind) else { throw CalendarFailure.invalid("Tipo de bloque no válido.") }
         var shownID = ""
         guard let shown = try service.createInBackground(event, completion: { [weak self] result in
@@ -211,6 +211,7 @@ extension CalendarController {
     }
     public func undo() throws {
         guard let receipt = undoReceipt else { throw CalendarFailure.invalid("No hay una edición que deshacer.") }
+        restoredEventID = nil
         if receipt.segment { try segmentEditing?.undo() }
         else if service.savesInBackground { try applyUndoInBackground(receipt) }
         else { try applyUndo(receipt) }
@@ -228,7 +229,8 @@ extension CalendarController {
         let current = { (event: CalendarEvent) in self.schedule.events.first { $0.eventID == event.eventID } ?? event }
         if let restore = receipt.restore {
             var fields = restore; fields.eventID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false
-            if try service.createInBackground(fields, completion: { answered($0.failure) }) == nil { _ = try service.save(fields, replacing: nil) }
+            if let shown = try service.createInBackground(fields, completion: { answered($0.failure) }) { restoredEventID = shown.eventID }
+            else { restoredEventID = try service.save(fields, replacing: nil).eventID }
         } else if let before = receipt.before, let after = receipt.after {
             service.saveInBackground(before, replacing: current(after)) { answered($0.failure) }
         } else if let after = receipt.after {
@@ -238,7 +240,7 @@ extension CalendarController {
     func applyUndo(_ receipt: CalendarUndo) throws {
         if let restore = receipt.restore {
             var fields = restore; fields.eventID = ""; fields.seriesID = ""; fields.originalStart = ""; fields.recurrent = false
-            _ = try service.save(fields, replacing: nil)
+            restoredEventID = try service.save(fields, replacing: nil).eventID
         } else if let before = receipt.before {
             _ = try service.save(before, replacing: receipt.after)
         } else if let after = receipt.after { try service.delete(after) }

@@ -64,7 +64,7 @@ import CalendarDomain
     let planner = organizer.screen.planner
     planner.showDetail(block.eventID)
     guard let card = planner.card else { try check("Refused event still opens", false); return }
-    try check("Recovery is available on the affected event", card.retry.superview === card && card.detail.canRetryMove)
+    try check("Recovery is available on the affected event", card.retry.isDescendant(of: card) && card.detail.canRetryMove)
     card.retry.invoke()
     planner.onRetryMove(block.eventID)
     let recovered = spin(timeout: 3) { grid.itemViews[block.eventID]?.item.writeStatus == .saved }

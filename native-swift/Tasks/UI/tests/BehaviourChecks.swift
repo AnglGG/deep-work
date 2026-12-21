@@ -31,13 +31,14 @@ func groupingChecks(_ checks: Checks) throws {
     try checks.check("A list of one priority stays a single «Hoy» in its order",
                      same.sections.map(\.title) == ["Hoy"] && same.sections.map(ids) == [["p2b", "p2a"]] && !same.sections[0].urgent)
     let byProject = split.grouped(by: TaskProjects(of: [:], first: []))
-    try checks.check("«Agrupar por proyecto» keeps every part of «Hoy» on top", byProject.prefix(4).map(\.title) == split.sections.map(\.title))
+    try checks.check("«Agrupar por proyecto» keeps no «Hoy» of its own: the list's tasks are regrouped by priority like any pending task",
+                     byProject.map(\.title) == ["Sin proyecto · 6"] && byProject.flatMap(ids) == ["p1a", "p1b", "p2a", "p2b", "p3", "none"])
     func meta(_ id: String, _ tab: TaskTab = .now, notes: [String: String] = [:]) -> [String] {
         todayList.meta(items.first { $0.id == id }!, context: TaskColumnContext(notes: notes), tab: tab)
     }
-    try checks.check("Meta line: origin · project · time, or why it has none",
+    try checks.check("Meta line: origin · project · time, or why it has none; «aplazada N veces» last, never beside the title",
                      meta("essay") == ["Todoist", "Universidad", "9:30"] && meta("gestor") == ["Todoist", "Personal", "sin hora"]
-                     && meta("invoice") == ["Todoist", "CutMax", "del viernes"] && meta("practice") == ["Notion", "Universidad", "de ayer"]
+                     && meta("invoice") == ["Todoist", "CutMax", "del viernes", "aplazada 3 veces"] && meta("practice") == ["Notion", "Universidad", "de ayer"]
                      && meta("mail") == ["Todoist", "CutMax"] && meta("gym", .later) == ["Todoist", "Personal", "8:00"] && meta("gift", .inbox) == ["Todoist", "Personal"]
                      && meta("later", .later) == ["Todoist", "vuelve el 20 nov"] && meta("gym", .all) == ["Todoist", "Personal", "vuelve mañana a las 8:00"]
                      && meta("essay", .all) == ["Todoist", "Universidad", "hoy 9:30"] && meta("gestor", .all) == ["Todoist", "Personal", "hoy"]
@@ -63,6 +64,36 @@ func groupingChecks(_ checks: Checks) throws {
                      && TaskListing.openCount(.inbox, items: items, today: today, calendar: calendar) == 2
                      && TaskListing.openCount(.later, items: items, today: today, calendar: calendar) == 5
                      && TaskListing.openCount(.all, items: items, today: today, calendar: calendar) == 13)
+    func unified(_ items: [TaskItem], _ context: TaskColumnContext = TaskColumnContext(), open: Bool = false,
+                 first: @escaping (TaskItem) -> Bool = { _ in false }) -> TaskListing {
+        TaskListing.unified(items: items, today: today, calendar: calendar, context: context, laterOpen: open, first: first)
+    }
+    let tray = unified(items)
+    try checks.check("Bandeja única: by priority, overdue, today and undated together, «Más adelante» folded, «Hecho» last",
+                     tray.sections.map(\.title) == ["P1 · 1", "P2 · 1", "P3 · 1", "Sin prioridad · 5", "Más adelante · 5 ▸", "Hecho · 1"]
+                     && tray.sections.map(ids) == [["essay"], ["invoice"], ["roadmap"], ["practice", "meeting", "gestor", "gift", "article"], [], ["mail"]]
+                     && tray.sections.map(\.urgent) == [true, false, false, false, false, false])
+    try checks.check("Bandeja única: undated ones keep the origin's order unless their project is listed first",
+                     ids(unified(items, first: { $0.id == "article" }).sections[3]) == ["practice", "meeting", "gestor", "article", "gift"])
+    var busy = TaskColumnContext(); busy.running = ["meeting", "gestor"]; busy.planned = ["roadmap", "gym"]
+    let occupied = unified(items, busy, open: true)
+    try checks.check("Bandeja única: «En curso» on top; tasks waiting in a block leave it; «Más adelante» unfolds",
+                     occupied.sections.map(\.title) == ["En curso", "P1 · 1", "P2 · 1", "Sin prioridad · 3", "Más adelante · 4 ▾", "Hecho · 1"]
+                     && Array(occupied.sections.map(ids).prefix(4)) == [["meeting", "gestor"], ["essay"], ["invoice"], ["practice", "gift", "article"]]
+                     && Set(ids(occupied.sections[4])) == ["slides", "later", "quote", "rust"])
+    try checks.check("Bandeja única: the active task joins «En curso» once",
+                     unified(items, TaskColumnContext(activeID: "meeting")).sections.first.map { [$0.title, ids($0).joined()] } == ["En curso", "meeting"])
+    let ghost = TaskItem(id: "gestor:todoist::g1", origin: .todoist, originID: "g1", title: "Propuesta sin cargar", version: "")
+    let gestorDay = unified(items, TaskColumnContext(today: TaskToday(order: ["slides", ghost.id], missing: [ghost])))
+    let gestorOpen = gestorDay.sections.filter { !TaskListing.isLater($0) && $0.title?.hasPrefix("Hecho") != true }.flatMap(ids)
+    try checks.check("Bandeja única: Gestor's day list counts as today whatever its date, and a task of it not loaded yet is listed (dimmed by the row)",
+                     gestorOpen.contains("slides") && gestorOpen.contains(ghost.id)
+                     && gestorDay.sections.first { TaskListing.isLater($0) }?.title == "Más adelante · 4 ▸")
+    try checks.check("Bandeja única: a list without priorities is one «Por hacer · N»",
+                     unified(items.filter { ["meeting", "gestor", "gift"].contains($0.id) }).sections.map(\.title) == ["Por hacer · 3"])
+    try checks.check("The notch's agenda follows the bandeja without the folded «Más adelante»",
+                     busy.agenda(items, today: today, calendar: calendar, first: { _ in false }).map(\.id)
+                     == ["meeting", "gestor", "essay", "invoice", "practice", "gift", "article", "mail"])
 }
 
 func textChecks(_ checks: Checks) throws {
@@ -78,8 +109,8 @@ func textChecks(_ checks: Checks) throws {
                      && TaskText.due(items["gestor"]!.due, today: today, calendar: calendar, omitDay: todayKey) == nil
                      && TaskText.due(items["gym"]!.due, today: today, calendar: calendar) == "mañana 08:00"
                      && TaskText.due(TaskDue(date: "2025-11-06"), today: today, calendar: calendar) == "6 nov 2025")
-    try checks.check("Metadata: project, estimate, discreet priority, «aplazada N veces»",
-                     TaskText.details(items["invoice"]!) == ["CutMax", "20 min", "P2", "aplazada 3 veces"]
+    try checks.check("Metadata: project, discreet priority, «aplazada N veces»; no duration",
+                     TaskText.details(items["invoice"]!) == ["CutMax", "P2", "aplazada 3 veces"]
                      && TaskText.details(items["gift"]!) == ["Personal"] && TaskText.postponed(1) == "aplazada 1 vez")
     try checks.check("State texts name the origin",
                      TaskText.state(.pending, origin: budgy) == "Pendiente de guardar en Notion Budgy"
@@ -107,10 +138,10 @@ func textChecks(_ checks: Checks) throws {
     let essay = items["essay"]!, children = dayItems().filter { $0.parentID == "essay" }
     try checks.check("VoiceOver label carries every visible datum",
                      TaskText.accessibility(essay, children: children, state: nil, today: today, calendar: calendar)
-                     == "Escribir el ensayo de historia económica. Todoist, Universidad. 1 h 30. vence hoy 09:30. prioridad 1. 3 subtareas, 1 hecha")
+                     == "Escribir el ensayo de historia económica. Todoist, Universidad. vence hoy 09:30. prioridad 1. 3 subtareas, 1 hecha")
     try checks.check("VoiceOver label adds done and state",
                      TaskText.accessibility(items["mail"]!, children: [], state: .undoRefused, today: today, calendar: calendar)
-                     == "Responder correos. Todoist, CutMax. 20 min. vence hoy 08:30. hecha. No se puede deshacer: cambió en Todoist")
+                     == "Responder correos. Todoist, CutMax. vence hoy 08:30. hecha. No se puede deshacer: cambió en Todoist")
 }
 
 func parsingChecks(_ checks: Checks) throws {
@@ -125,14 +156,9 @@ func parsingChecks(_ checks: Checks) throws {
                      due("17:15", TaskDue(date: "2026-11-10")) == .some(TaskDue(date: "2026-11-10", time: "17:15"))
                      && due("") == .some(nil))
     try checks.check("Invalid dates are refused", due("32/13") == nil && due("2026-02-30") == nil && due("pronto") == nil && due("25:00") == nil)
-    func minutes(_ text: String) -> Int?? { do { return .some(try TaskText.parseDuration(text)) } catch { return .none } }
-    try checks.check("Duration field accepts minutes and hours",
-                     minutes("45") == .some(45) && minutes("45 min") == .some(45) && minutes("1h30") == .some(90) && minutes("1 h 30") == .some(90)
-                     && minutes("2 h") == .some(120) && minutes("1:15") == .some(75) && minutes("") == .some(nil))
-    try checks.check("Invalid durations are refused", minutes("0") == nil && minutes("abc") == nil && minutes("1h75") == nil && minutes("2000") == nil)
     let essay = dayItems()[2]
     try checks.check("Only changed fields become changes",
-                     (try TaskText.changes(essay, title: " Escribir el ensayo de historia económica ", due: "hoy 09:30", duration: "1 h 30", today: today, calendar: calendar)) == [])
+                     (try TaskText.changes(essay, title: " Escribir el ensayo de historia económica ", due: "hoy 09:30", today: today, calendar: calendar)) == [])
     try checks.check("Editable texts round-trip", TaskText.editableDue(essay.due, today: today, calendar: calendar) == "hoy 09:30"
                      && TaskText.editableDue(TaskDue(date: "2026-11-20"), today: today, calendar: calendar) == "20/11"
                      && TaskText.editableDue(TaskDue(date: "2027-01-03"), today: today, calendar: calendar) == "3/1/2027")
@@ -193,7 +219,7 @@ func interactionChecks(_ checks: Checks) throws {
         compact.frame.size.width = 580
         compact.layoutSubtreeIfNeeded()
         try checks.check("Width invalidates the title layout at \(width)", rows.allSatisfy { $0.titleLines == [$0.item.title] })
-        pair[0].title = "Título actualizado"; pair[0].estimateMinutes = nil
+        pair[0].title = "Título actualizado"
         compact.frame.size.width = width
         compact.update(items: pair, today: today); compact.layoutSubtreeIfNeeded()
         try checks.check("A refreshed row keeps its identity and uses new measurements at \(width)",
@@ -225,12 +251,13 @@ func interactionChecks(_ checks: Checks) throws {
 
     essay.start()
     column.rows["roadmap"]!.playButton.performClick(nil)
-    try checks.check("▶ starts with the task id and its estimate",
-                     recorder.starts.map(\.0) == ["essay", "roadmap"] && recorder.starts.map(\.1) == [90, 30])
+    try checks.check("▶ starts with the task id and no duration (the block is one hour)",
+                     recorder.starts.map(\.0) == ["essay", "roadmap"] && recorder.starts.map(\.1) == [nil, nil])
     hover(column.rows["essay"]!, true)
     try checks.check("▶ appears on hover only", !essay.playButton.isHidden && column.rows["meeting"]!.playButton.isHidden)
     column.layoutSubtreeIfNeeded()
-    try checks.check("▶ sits right of the title area, before the estimate", essay.playButton.frame.maxX <= essay.bounds.width - 10 - essay.rightWidth - 10 + 0.5
+    try checks.check("▶ sits right of the title area, at the row's inset (no estimate column)", essay.rightWidth == 0
+                     && essay.playButton.frame.maxX <= essay.bounds.width - TaskRowView.inset + 0.5
                      && essay.playButton.frame.minX > essay.textX && essay.playButton.frame.size == NSSize(width: 28, height: 28))
     hover(essay, false)
     // The hovered row grows and pushes the rest: a row that moves away from a still pointer gets no mouseExited.
@@ -262,14 +289,14 @@ func interactionChecks(_ checks: Checks) throws {
     // Inline editing: double click, Intro saves the changed fields only.
     doubleClick(essay)
     guard let editor = essay.editor else { throw NSError(domain: "Double click opens the inline editor", code: 1) }
-    try checks.check("Double click opens the editor with the current values and focuses the title",
+    try checks.check("Double click opens the editor (title and date only) with the current values and focuses the title",
                      editor.title.stringValue == "Escribir el ensayo de historia económica" && editor.due.stringValue == "hoy 09:30"
-                     && editor.duration.stringValue == "1 h 30" && window.firstResponder === editor.title.currentEditor())
-    type(editor.title, "Escribir el ensayo"); type(editor.due, "mañana 10:00"); type(editor.duration, "2 h")
+                     && editor.fields.count == 2 && window.firstResponder === editor.title.currentEditor())
+    type(editor.title, "Escribir el ensayo"); type(editor.due, "mañana 10:00")
     command(editor.title, #selector(NSResponder.insertNewline(_:)))
     try checks.check("Intro saves one change per edited field and closes the editor",
                      recorder.edits.count == 1 && recorder.edits[0].0 == "essay"
-                     && recorder.edits[0].1 == [.setTitle("Escribir el ensayo"), .setDue(TaskDue(date: "2026-11-10", time: "10:00")), .setEstimate(120)]
+                     && recorder.edits[0].1 == [.setTitle("Escribir el ensayo"), .setDue(TaskDue(date: "2026-11-10", time: "10:00"))]
                      && essay.editor == nil && window.firstResponder === essay)
     recorder.edits = []
 
@@ -294,7 +321,7 @@ func interactionChecks(_ checks: Checks) throws {
 
     essay.beginEditing()
     var refreshed = dayItems(); let at = refreshed.firstIndex { $0.id == "essay" }!
-    refreshed[at].estimateMinutes = (refreshed[at].estimateMinutes ?? 0) + 15
+    refreshed[at].due = TaskDue(date: "2026-11-09", time: "10:30")
     column.update(items: refreshed, today: today, states: [:], context: column.context)
     type(essay.editor!.title, "Ensayo revisado")
     command(essay.editor!.title, #selector(NSResponder.insertNewline(_:)))
@@ -309,7 +336,7 @@ func interactionChecks(_ checks: Checks) throws {
     essay.beginEditing()
     try checks.check("The editor shows «Guardar», «Cancelar» and the bin", essay.editor.map { e in
         e.buttons.allSatisfy { !$0.isHidden && $0.superview === essay && essay.bounds.contains($0.frame) }
-        && !e.save.frame.intersects(e.duration.frame) && !e.delete.frame.intersects(e.cancel.frame) } == true)
+        && !e.save.frame.intersects(e.due.frame) && !e.delete.frame.intersects(e.cancel.frame) } == true)
     type(essay.editor!.title, "Otro título"); essay.editor!.cancel.performClick(nil)
     try checks.check("«Cancelar» closes the editor without changes", essay.editor == nil && recorder.edits.isEmpty)
     essay.beginEditing(); type(essay.editor!.title, "Ensayo por botón"); essay.editor!.save.performClick(nil)
@@ -330,7 +357,7 @@ func interactionChecks(_ checks: Checks) throws {
     essay.beginEditing()
     if let e = essay.editor {
         try checks.check("⇥ reaches «Guardar», «Cancelar» and the bin, then the title again",
-                         e.duration.nextKeyView === e.save && e.save.nextKeyView === e.cancel && e.cancel.nextKeyView === e.delete
+                         e.due.nextKeyView === e.save && e.save.nextKeyView === e.cancel && e.cancel.nextKeyView === e.delete
                          && e.delete.nextKeyView === e.title)
         window.makeFirstResponder(e.delete); settle(); key(essay, 53, "\u{1b}")
         try checks.check("Esc on an editor button cancels it and leaves focus on the row", essay.editor == nil && recorder.edits.isEmpty

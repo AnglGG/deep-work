@@ -32,7 +32,7 @@ extension DesktopOrganizer {
         planner.onJoinMeet = { [weak self] url in URL(string: url).map { self?.openURL($0) } }
         planner.onFirstBlock = { [weak self] in
             guard let self, screen.blockEditor == nil else { return }
-            guard calendarQuery.status == "ready" else { calendarSetup(); return }
+            guard canPlan else { calendarSetup(); return }
             let start = suggestedStart(anchor)
             openEditor(newDraft(start: start, end: start.addingTimeInterval(3600), title: ""))
         }
@@ -107,10 +107,19 @@ extension DesktopOrganizer {
             task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), calendar: done?.syncLabel ?? source,
             reminder: event.reminderMinutes.map { $0 == 0 ? "aviso al empezar" : "aviso \(OrganizerText.duration($0)) antes" },
             editable: event.ownedEditable && !event.isSegment && reading.worked[id] == nil && !reading.stale)
+        // Its list is Deep Work's own: tasks can still join or leave the block under way (or worked), even when the
+        // event's fields are read-only because Google holds the worked stretch.
+        detail.listEditable = event.ownedEditable && !event.isSegment && !reading.stale
+        // The block under way: its rows offer «Cambiar a esta tarea».
+        detail.running = runningBlock?.eventID == id
+        // Switching while paused resumes the session: the action says so, as the notch's does.
+        if openSession?.phase == "paused" { detail.switchTitle = "Reanudar y cambiar" }
         detail.canRetryMove = detail.editable && done?.writeStatus == .failed && retryMoves[id]?.original == event
         detail.done = done?.apps ?? []; detail.doneSummary = done?.distractionSummary
         detail.focusUses = done?.distractionUses ?? []
         detail.blockTasks = focusRows(id, blockTaskRows(id)); detail.closable = start <= now()
+        // One list: the linked task is a row of it, not a card of its own as well.
+        if detail.blockTasks.contains(where: { $0.id == detail.task?.id }) { detail.task = nil }
         detail.doneTasks = Self.doneTasks(event.notes).map { linkedTask($0.id) ?? .init(id: $0.id, title: $0.title, subtitle: "", logo: nil) }
         return detail
     }
@@ -122,8 +131,7 @@ extension DesktopOrganizer {
         guard let item = tasks.item(id: id) else { return nil }
         let project = catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
         let logo = project.flatMap { name in catalog.settings.list.first { $0.name == name } }.flatMap { ProjectLogos.image($0, in: catalog.settings.list) }
-        let subtitle = [project, OrganizerText.source(item), item.estimateMinutes.map(OrganizerText.duration)].compactMap { $0 }.joined(separator: " · ")
-        return .init(id: id, title: item.title, subtitle: subtitle, logo: logo)
+        return .init(id: id, title: item.title, subtitle: OrganizerText.place(item, project: catalog.project(item)), logo: logo)
     }
     func openTask(_ id: String) {
         guard let item = tasks.item(id: id) else { return }
@@ -175,24 +183,31 @@ extension DesktopOrganizer {
     /// Opens an inline block draft on the next real free slot of the visible day (⌘N anywhere or `c` on the calendar).
     func quickCreateBlock() {
         guard screen.blockEditor == nil else { return }
-        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
-        let slot = nextFreeSlot(on: anchor, durationMinutes: 60)
+        guard canPlan else { calendarSetup(); return }
+        let slot = nextFreeSlot(on: anchor, durationMinutes: 60, shorter: true)
         screen.planner.beginQuickDraft(start: slot.start, end: slot.end)
     }
-    /// Finds the first real free slot of `durationMinutes` on `day` (defaulting to the next quarter-hour if busy).
-    func nextFreeSlot(on day: Date, durationMinutes: Int) -> DateInterval {
+    /// The first free time of `day` that holds at least 15 minutes, `durationMinutes` long or up to where it ends (the
+    /// same rule as a drop's block), from the next quarter; with none, the usual suggestion.
+    /// `shorter`: ⌘N may take a gap shorter than asked (15 minutes or more); a capture that names its length
+    /// («90 min») needs the whole of it. With no such gap in working hours, the rest of the day is searched before the
+    /// usual suggestion.
+    func nextFreeSlot(on day: Date, durationMinutes: Int, shorter: Bool = false) -> DateInterval {
         let duration = TimeInterval(max(15, durationMinutes) * 60)
         let targetDay = calendar.startOfDay(for: max(day, calendar.startOfDay(for: now())))
         let items = calendar.isDate(targetDay, inSameDayAs: now())
             ? todayItems(now())
             : OrganizerPlan.items(read(visibleRange(mode: .day, anchor: targetDay)), now: now())
-        let gaps = OrganizerCapacity.gaps(items: items, day: targetDay, now: now(), calendar: calendar)
-        if let gap = gaps.first(where: { $0.duration >= duration }) {
+        let need = shorter ? 15 * 60 : duration
+        let midnight = calendar.date(byAdding: .day, value: 1, to: targetDay) ?? targetDay.addingTimeInterval(86400)
+        let working = OrganizerFreeSlots.gaps(items: items, day: targetDay, now: now(), calendar: calendar, minimum: need)
+        let evening = OrganizerFreeSlots.gaps(items: items, day: targetDay, now: now(), calendar: calendar, minimum: need,
+                                              workEnd: midnight)
+        for gap in working + evening {
             let snapped = Date(timeIntervalSince1970: ceil(gap.start.timeIntervalSince1970 / 900) * 900)
-            if snapped.addingTimeInterval(duration) <= gap.end {
-                return DateInterval(start: snapped, end: snapped.addingTimeInterval(duration))
-            }
-            return DateInterval(start: gap.start, end: gap.start.addingTimeInterval(duration))
+            let start = gap.end.timeIntervalSince(snapped) >= need ? snapped : gap.start
+            let end = min(start.addingTimeInterval(duration), gap.end)
+            if end.timeIntervalSince(start) >= need { return DateInterval(start: start, end: end) }
         }
         let fallback = suggestedStart(targetDay)
         return DateInterval(start: fallback, end: fallback.addingTimeInterval(duration))
@@ -224,6 +239,16 @@ extension DesktopOrganizer {
         return max(morning, Date(timeIntervalSince1970: ceil(current.timeIntervalSince1970 / 900) * 900))
     }
 
+    /// New blocks can be planned with Google ready, or while it asks to sign in again (its last copy on screen and a
+    /// destination already set): the block shows at once and waits on disk until Google takes it again.
+    var canPlan: Bool { calendarQuery.status == "ready" || (reading.stale && !runtime.calendar.settings.destination.isEmpty) }
+
+    /// A block written while Google asks to sign in: the planner reads the last copy kept, so the block joins it.
+    func keepShown(_ event: CalendarEvent) {
+        guard reading.stale, !googleCache.contains(where: { $0.eventID == event.eventID }) else { return }
+        googleCache.append(event)
+    }
+
     func calendarSetup() {
         if calendarQuery.status == "signin" { screen.reconnectOpen = true }
         else { screen.onSettings() }
@@ -231,10 +256,9 @@ extension DesktopOrganizer {
 
     func planTask(_ id: String) {
         guard let task = tasks.item(id: id), !task.completed, screen.blockEditor == nil else { return }
-        guard !reading.stale, calendarQuery.status == "ready" else { calendarSetup(); return }
-        let minutes = proposedMinutes(task)
+        guard canPlan else { calendarSetup(); return }
         let targetDay = task.due.flatMap { RoutineDays.date($0.date, calendar) } ?? anchor
-        let slot = nextFreeSlot(on: targetDay, durationMinutes: minutes)
+        let slot = nextFreeSlot(on: targetDay, durationMinutes: OrganizerDrop.blockMinutes)
         var draft = newDraft(start: slot.start, end: slot.end, title: task.title)
         draft.task = linkedTask(id)
         planReturnID = id
@@ -269,15 +293,16 @@ extension DesktopOrganizer {
         withScope(event, verb: "Guardar") { [weak self] scope in
             guard let self else { return }
             do {
+                var replanned: (() -> Void)?
                 // Both single occurrences and series updates go to Google off the main thread.
                 let token = UUID()
                 let bgDone: (Error?) -> Void = { [weak self] error in
                     guard let self, blockWrites[event.eventID]?.token == token else { return }
                     settleWrite(event.eventID, token: token, error: error)
+                    if let error { replanned?(); render(); shell?.notify(error.localizedDescription); return }
                     render()
-                    if let error { shell?.notify(error.localizedDescription); return }
                     if scope == .this, runtime.calendar.canUndo {
-                        offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+                        offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() }
                     } else if scope != .this {
                         shell?.notify("Serie guardada en Google Calendar.")
                     }
@@ -288,14 +313,16 @@ extension DesktopOrganizer {
                 if queued {
                     retryMoves[event.eventID] = nil
                     blockWrites[event.eventID] = (token, .pending)
+                    replanned = replanSessions(from: event, to: changed)
                     try saveKind(draft, of: event)
                     closeEditor(); render(); return
                 }
                 try runtime.calendar.update(event, to: changed, scope: scope)
                 retryMoves[event.eventID] = nil; blockWrites[event.eventID] = nil
+                replanned = replanSessions(from: event, to: changed)
                 try saveKind(draft, of: event)
                 closeEditor(); render()
-                if scope == .this, runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); self?.render() } }
+                if scope == .this, runtime.calendar.canUndo { offerUndo("Guardado en Google Calendar.") { [weak self] in try self?.runtime.calendar.undo(); replanned?(); self?.render() } }
                 else { shell?.notify("Serie guardada en Google Calendar.") }
             } catch { shell?.notify(error.localizedDescription) }
         }
@@ -336,11 +363,15 @@ extension DesktopOrganizer {
         do {
             let token = UUID()
             var shownID: String?, undoToken: UUID?
-            let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.render() }
+            let undo: () throws -> Void = { [weak self] in
+                try self?.runtime.calendar.undo()
+                if let shownID { self?.googleCache.removeAll { $0.eventID == shownID }; self?.blockWrites.removeValue(forKey: shownID) }
+                self?.render()
+            }
             let answered: (Error?) -> Void = { [weak self] error in
                 guard let self else { return }
                 if let shownID {
-                    if error != nil { blockWrites[shownID] = nil }
+                    if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } }
                     else { settleWrite(shownID, token: token, error: nil) }
                 }
                 render()
@@ -350,10 +381,10 @@ extension DesktopOrganizer {
                 }
             }
             if let shown = try runtime.calendar.createInBackground(fields, kind: kind, done: answered) {
-                shownID = shown.eventID
+                shownID = shown.eventID; keepShown(shown)
                 blockWrites[shown.eventID] = (token, .pending)
                 render()
-                offerUndo("Guardando en Google Calendar…", action: undo)
+                offerUndo(reading.stale ? "Guardado en local hasta reconectar Google." : "Guardando en Google Calendar…", action: undo)
                 undoToken = liveUndo?.token
             } else {
                 try coalescingRenders { try runtime.calendar.create(fields, kind: kind); render() }
@@ -399,8 +430,9 @@ extension DesktopOrganizer {
             } catch { shell?.notify(error.localizedDescription) }
         }
     }
-    /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»).
-    /// A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
+    /// ⌫ or the trash: no question, «Deshacer» for 8 s and ⌘Z after. The linked task is kept (it goes back to «sin hora»)
+    /// and the block's tasks go back to the bandeja at once; «Deshacer», or Google refusing the delete, puts them in it
+    /// again. A session open on the block ends with it (its time is kept); «Deshacer» brings the block back, not the timer.
     func deleteBlock(_ id: String) {
         // Google holds what was worked in it: it goes with its session, in History.
         guard !refusesWorked(id), let event = event(id) else { return }
@@ -408,21 +440,37 @@ extension DesktopOrganizer {
             guard let self else { return }
             do {
                 let running = openSession.map { self.sessionBlock($0) == id } == true
+                // Its tasks leave with it (they are back in the bandeja); kept to come back with the block.
+                let released = (tasks: state.blockTasks.removeValue(forKey: id), day: state.blockDays.removeValue(forKey: id))
+                saveState()
+                // Back on the block's id, or on the copy «Deshacer» recreates (a delete is undone by creating it again).
+                let restore: (String) -> Void = { [weak self] target in
+                    guard let self, released.tasks != nil else { return }
+                    state.blockTasks[target] = released.tasks; state.blockDays[target] = released.day; saveState()
+                }
                 // One occurrence or block leaves at once; Google's refusal puts it back and says why.
                 let answered: (Error?) -> Void = { [weak self] error in
                     guard let self, let error else { return }
-                    render(); shell?.notify(error.localizedDescription)
+                    restore(id); render(); shell?.notify(error.localizedDescription)
                 }
-                let quick = scope == .this
-                    ? try runtime.calendar.removeInBackground(event, done: answered)
-                    : try runtime.calendar.removeSeriesInBackground(event, scope: scope, done: answered)
-                if !quick { try runtime.calendar.remove(event, scope: scope) }
+                // Refused at once (validation, no access): the tasks never leave the block.
+                do {
+                    let quick = scope == .this
+                        ? try runtime.calendar.removeInBackground(event, done: answered)
+                        : try runtime.calendar.removeSeriesInBackground(event, scope: scope, done: answered)
+                    if !quick { try runtime.calendar.remove(event, scope: scope) }
+                } catch { restore(id); throw error }
                 if running { do { try runtime.commands.finish() } catch { shell?.notify(error.localizedDescription) } }
                 screen.planner.select(nil); render()
                 let title = event.title.isEmpty ? "Bloque" : "«\(event.title)»", ended = running ? " · sesión terminada" : ""
                 guard scope == .this else { shell?.notify("\(title) eliminado en Google Calendar.\(ended)"); return }
                 // ⌘Z after ⌫ also takes the «eliminado» toast away: the block is back, its notice is done.
-                let undo: () throws -> Void = { [weak self] in try self?.runtime.calendar.undo(); self?.screen.planner.hideToast(); self?.render() }
+                let undo: () throws -> Void = { [weak self] in
+                    guard let self else { return }
+                    defer { screen.planner.hideToast(); render() }
+                    try runtime.calendar.undo()
+                    restore(runtime.calendar.restoredEventID ?? id)
+                }
                 screen.planner.showToast("\(title) eliminado\(ended)") { [weak self] in
                     do { try undo() } catch { self?.shell?.notify(error.localizedDescription) }
                 }

@@ -4,7 +4,6 @@ import NativeApp
 import Sessions
 import CalendarDomain
 import TasksDomain
-import ActivityDomain
 import RoutinesDomain
 @testable import AppShell
 
@@ -84,7 +83,7 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
     return condition()
 }
 
-/// A composed app whose organizer reads fakes: tasks, Google events, a finished session, routines and usage.
+/// A composed app whose organizer reads fakes: tasks, Google events, a finished session and routines.
 @MainActor struct OrganizerFixture {
     let clock = Clock(), service = CalendarServiceFake(), source: TaskSourceFake, tokens = TokenRecorder()
     let runtime: NativeRuntime, app: DesktopApplication, window: ShellWindowController
@@ -98,7 +97,7 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
 
     /// `configured`: origins arrive through `OrganizerServices.configure` (read off the main thread at start) instead
     /// of up front; it records whether it ran on the main thread.
-    init(_ root: URL, tasks: [TaskItem]? = nil, usage: [UsageInterval]? = nil, configured: ConfigurationProbe? = nil, opensDayReview: Bool = false) throws {
+    init(_ root: URL, tasks: [TaskItem]? = nil, configured: ConfigurationProbe? = nil) throws {
         let now = Date(timeIntervalSince1970: clock.now / 1000)
         today = Calendar.current.startOfDay(for: now)
         let key = Self.day(now)
@@ -118,14 +117,10 @@ final class TokenRecorder { var saved: [(OrganizerToken, String)] = [] }
         _ = try routines.add(RoutineDraft(title: "Leer", recurrence: .daily, startMinutes: 21 * 60, durationMinutes: 30, firstDay: key))
         runtime = try NativeRuntime(directory: root.appendingPathComponent("state"), clock: clock, service: service)
         try runtime.calendar.configure(enabled: true, destination: "work", visibleIDs: ["work"])
-        let start = Calendar.current.startOfDay(for: now)
-        let phone = usage ?? [UsageInterval(device: .iphone, bundleID: "com.burbn.instagram", appName: "Instagram",
-            start: start.addingTimeInterval(9 * 3600 + 40 * 60), end: start.addingTimeInterval(9 * 3600 + 50 * 60))]
         var services = OrganizerServices(directory: directory, sources: [source],
             origins: [OrganizerOrigin(name: "Todoist", cursorKey: "todoist"), OrganizerOrigin(name: "Notion", off: "sin configurar")],
-            macUsage: { _, _ in [] }, iPhoneUsage: { _ in .success(phone) }, refreshInterval: 3600)
+            refreshInterval: 3600)
         services.createIn = OrganizerDestination(origin: .todoist, label: "Todoist")
-        services.opensDayReview = opensDayReview
         if let configured {
             let configuration = OrganizerConfigured(sources: services.sources, origins: services.origins, createIn: services.createIn)
             services.sources = []; services.origins = [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")]; services.createIn = nil

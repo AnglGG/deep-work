@@ -52,47 +52,40 @@ private let inboxTasks: [TaskItem] = [
     task("rust", "Aprender Rust", university, project: "Personal", labels: [TaskLabels.someday]),
     task("japon", "Viaje a Japón", university, project: "Personal", labels: [TaskLabels.someday]),
 ]
-private let riskAlert = TaskAlert(title: "Tarea en riesgo:",
-                                  text: "la Práctica 4 se entrega hoy: necesita 2 h y solo queda 1 h en huecos de 30 min o más.")
+
+/// The block in progress: its task «En curso» on top of the bandeja.
+private var running: TaskColumnContext { var context = TaskColumnContext(activeID: "p3"); context.running = ["p3"]; return context }
 
 // MARK: Calendar (Main)
 
-private func routine(_ id: String, _ title: String, _ a: Double, _ b: Double, day: Int = 0, streak: Int, done: Bool = false) -> PlannerItem {
-    PlannerItem(id: id, kind: .routine, title: title, start: look(a, day: day), end: look(b, day: day), editable: true, done: done, streak: streak)
-}
 private func event(_ id: String, _ title: String, _ a: Double, _ b: Double, day: Int = 0, sub: String? = "Google") -> PlannerItem {
     PlannerItem(id: id, kind: .event, title: title, start: look(a, day: day), end: look(b, day: day), subtitle: sub)
 }
 private func block(_ id: String, _ title: String, _ a: Double, _ b: Double, day: Int = 0, depth: PlannerDepth = .deep,
-                   session: DateInterval? = nil, iPhone: [DateInterval] = [], real: Int = 0, phone: Int = 0, done: Bool = false,
-                   active: Bool = false, sub: String? = nil) -> PlannerItem {
+                   session: DateInterval? = nil, real: Int = 0, done: Bool = false, active: Bool = false, sub: String? = nil) -> PlannerItem {
     PlannerItem(id: id, kind: .block, title: title, start: look(a, day: day), end: look(b, day: day), depth: depth, editable: true,
-                session: session, iPhone: iPhone, realMinutes: real, iPhoneMinutes: phone, done: done, active: active, subtitle: sub)
+                session: session, realMinutes: real, done: done, active: active, subtitle: sub)
 }
 /// Today until 12:40 as Main draws it (the morning done, Práctica 3 under way).
 private func morning() -> [PlannerItem] {
-    [routine("gym", "Gimnasio", 8, 9, streak: 6, done: true),
-     routine("ingles", "Inglés 15 min", 13.5, 13.75, streak: 3),
-     routine("leer", "Leer 20 min", 18.25, 18.58, streak: 12),
-     block("b-sync", "Sincronización de cuentas", 9.25, 11.25, session: span(9.33, 11.25), iPhone: [span(10.67, 10.92)], real: 100, phone: 15, done: true),
+    // As the composition draws it: the block is titled by its task, so only the other task of its list is a row.
+    var running = block("b-p3", "Práctica 3 · Bases de datos", 12.5, 13.5, session: span(12.5, 12.67), real: 10, active: true,
+                        sub: "Normalizar hasta 3FN")
+    running.parts = [PlannerBlockPart(id: "p3-3fn", title: "Normalizar hasta 3FN", active: true)]
+    return [block("b-sync", "Sincronización de cuentas", 9.25, 11.25, session: span(9.33, 11.25), real: 115, done: true),
      block("b-correos", "Correos de CutMax", 11.5, 12, depth: .shallow, session: span(11.5, 12.17), real: 40, done: true),
-     block("b-p3", "Práctica 3 · Bases de datos", 12.5, 13.5, session: span(12.5, 12.67), real: 10, active: true),
+     running,
      event("comida", "Comida", 14, 15)]
 }
 private func mainDays() -> [PlannerItem] {
     morning() + [
-        block("b-diseno", "Diseño del organizador", 15.5, 17, sub: "Deep Work · 1 h 30"),
+        block("b-diseno", "Diseño del organizador", 15.5, 17, sub: "Deep Work"),
         block("b-pr", "PR de marketing-hub", 17.5, 18, depth: .shallow, sub: ""),
         event("futbol", "Fútbol", 19, 20),
-        block("b-cap4", "Capítulo 4 · Sistemas Operativos", 10, 11.5, day: 1, sub: "Notion · 1 h 30"),
+        block("b-cap4", "Capítulo 4 · Sistemas Operativos", 10, 11.5, day: 1, sub: "Notion"),
         event("familia", "Comida familiar", 14, 16, day: 1),
-        routine("ingles-1", "Inglés 15 min", 13.5, 13.75, day: 1, streak: 3),
-        routine("leer-1", "Leer 20 min", 18.25, 18.58, day: 1, streak: 12),
-        routine("gym-2", "Gimnasio", 8, 9, day: 2, streak: 6),
         event("redes", "Clase · Redes", 9, 10, day: 2),
-        routine("ingles-2", "Inglés 15 min", 13.5, 13.75, day: 2, streak: 3),
-        routine("leer-2", "Leer 20 min", 18.25, 18.58, day: 2, streak: 12),
-        block("b-gastos", "Revisión de gastos", 10.5, 12.5, day: 2, sub: "Budgy · 2 h"),
+        block("b-gastos", "Revisión de gastos", 10.5, 12.5, day: 2, sub: "Budgy"),
         block("b-gestoria", "Llamar a la gestoría", 13, 13.5, day: 2, depth: .shallow, sub: ""),
         event("cutmax", "Reunión CutMax", 16, 17, day: 2),
     ]
@@ -106,6 +99,7 @@ private func mainDays() -> [PlannerItem] {
 
     init(_ state: PlannerState, dark: Bool = false) {
         planner = PlannerView(state: state)
+        planner.showsLegend = false // as the organizer shows it: the legend only on demand (Visualización)
         screen = OrganizerScreen(column: column, planner: planner)
         screen.drawsWindowButtons = true
         screen.frame = NSRect(x: 0, y: 0, width: 1440, height: 900)
@@ -133,17 +127,15 @@ private func mainDays() -> [PlannerItem] {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let now = look(12 + 40 / 60.0)
 
-    // Hoy (Main): three days, the column on Hoy with its risk notice, hover on «Diseño del organizador».
+    // Hoy (Main): three days, the bandeja with «En curso» on top, hover on «Diseño del organizador».
     do {
         var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
-        state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
-        // Deadline flags (Todoist `deadline`): the at-risk one in amber today, a neutral one on Monday.
-        state.deadlineFlags = [PlannerDeadlineFlag(day: lookToday, title: "Práctica 4 · Bases de datos", source: "Todoist", atRisk: true),
+        // Deadline flags (Todoist `deadline`): never at risk now, today and on Monday.
+        state.deadlineFlags = [PlannerDeadlineFlag(day: lookToday, title: "Práctica 4 · Bases de datos", source: "Todoist"),
                            PlannerDeadlineFlag(day: look(0, day: 2), title: "Revisión de gastos", source: "Todoist")]
         let view = LookScreen(state)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+                           context: running)
         view.column.showHover("diseno"); view.planner.showHover("b-diseno")
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("hoy.png"))
@@ -163,7 +155,7 @@ private func mainDays() -> [PlannerItem] {
         ]
         let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: items, calendar: lookCalendar))
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                           context: running)
         view.screen.segments.mode = .day
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("calendario-24h-abre.png"), scrollTo: nil)
@@ -182,12 +174,10 @@ private func mainDays() -> [PlannerItem] {
             var stale = item; stale.subtitle = item.subtitle!.replacingOccurrences(of: "Google", with: "Google · sin actualizar"); stale.stale = true
             return stale
         }
-        var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: items, calendar: lookCalendar)
-        state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
+        let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: items, calendar: lookCalendar)
         let view = LookScreen(state, dark: dark)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+                           context: running)
         view.screen.barNotice = .reconnect
         view.screen.reconnectBox.since = "ayer a las 23:10"
         view.screen.notice.handler()
@@ -203,14 +193,12 @@ private func mainDays() -> [PlannerItem] {
                   && view.planner.state.items.filter(\.stale).count == items.filter(\.stale).count && items.contains(where: \.stale))
     }
 
-    // MainOscuro: Hoy in the dark theme, the risk notice and the hover «Empezar».
+    // MainOscuro: Hoy in the dark theme and the hover «Empezar».
     do {
-        var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
-        state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
+        let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
         let view = LookScreen(state, dark: true)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+                           context: running)
         view.column.showHover("diseno"); view.planner.showHover("b-diseno")
         view.screen.syncBar()
         try view.render(root.appendingPathComponent("main-oscuro.png"), scrollTo: 8)
@@ -220,12 +208,10 @@ private func mainDays() -> [PlannerItem] {
 
     // Hover: every control under the pointer at once, across the bar, the column and the calendar.
     for dark in [false, true] {
-        var state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
-        state.risk = PlannerRisk(tasks: ["Práctica 4 · Bases de datos"])
+        let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar)
         let view = LookScreen(state, dark: dark)
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: riskAlert,
-                                                      capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60, unplacedMinutes: 140)]))
+                           context: running)
         view.screen.syncBar()
         func feedbacks(_ root: NSView) -> [ControlFeedback] {
             root.trackingAreas.compactMap { $0.owner as? ControlFeedback } + root.subviews.flatMap(feedbacks)
@@ -242,7 +228,7 @@ private func mainDays() -> [PlannerItem] {
     do {
         let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar))
         view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 60)]))
+                           context: running)
         view.screen.frame = NSRect(x: 0, y: 0, width: 960, height: 900); view.window.setContentSize(view.screen.frame.size)
         view.screen.segments.mode = .day
         view.screen.syncBar()
@@ -279,41 +265,24 @@ private func mainDays() -> [PlannerItem] {
 
     try projectLooks(root, now: now, check)
 
-    // Hoy de Gestor: the day's list on top in its order (the presentation from the inbox, a task not loaded dimmed),
-    // its done task under «Hecho» and the capacity against the list.
-    for dark in [false, true] {
-        let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar), dark: dark)
-        let missing = TaskItem(id: "gestor:todoist::x", origin: .todoist, originID: "x", title: "Enviar factura a la gestoría", estimateMinutes: 15, version: "")
-        let today = TaskToday(order: ["p4", "presentacion", "pr", missing.id, "seguro", "correos"], missing: [missing], estimates: ["p4": 90])
-        view.column.update(items: todayTasks + inboxTasks, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 240, todayMinutes: 90 + 60 + 30 + 15 + 15)],
-                                                      today: today))
-        view.screen.syncBar()
-        try view.render(root.appendingPathComponent(dark ? "hoy-gestor-oscuro.png" : "hoy-gestor.png"))
-        try check("look hoy-gestor\(dark ? "-oscuro" : ""): «Hoy» first in the list's order, the placeholder dimmed",
-                  view.column.listing.sections.map(\.title).prefix(2) == ["En marcha", "Hoy"]
-                    && view.column.listing.sections[1].items.map(\.id) == ["p4", "presentacion", "pr", missing.id, "seguro"]
-                    && view.column.rows[missing.id]?.placeholder == true)
-    }
-
-    // Hoy por prioridad: the same list with P1, P2 and P3 tasks splits into «Hoy · P1» (title in red), «Hoy · P2»,
-    // «Hoy · P3» and «Hoy · Sin prioridad», each part in the list's order.
+    // Bandeja por prioridad: «En curso» (the running block's task) on top, then today's, overdue and undated tasks
+    // split «P1» (title in red) · «P2» · «P3» · «Sin prioridad», dated before undated; later days folded; «Hecho» last.
     let levels = ["p4": 1, "pr": 1, "presentacion": 2, "seguro": 3]
     let prioritised = (todayTasks + inboxTasks).map { item -> TaskItem in var item = item; item.priority = levels[item.id] ?? item.priority; return item }
     for dark in [false, true] {
-        let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar), dark: dark)
-        let missing = TaskItem(id: "gestor:todoist::x", origin: .todoist, originID: "x", title: "Enviar factura a la gestoría", estimateMinutes: 15, version: "")
-        let today = TaskToday(order: ["presentacion", "p4", missing.id, "seguro", "pr", "cuota"], missing: [missing], estimates: ["p4": 90])
-        view.column.update(items: prioritised, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", capacities: [.now: TaskCapacity(committedMinutes: 330, freeMinutes: 240, todayMinutes: 90 + 60 + 30 + 15 + 15 + 5)],
-                                                      today: today))
+        let view = LookScreen(PlannerState(mode: .day, anchor: lookToday, now: now, items: mainDays(), calendar: lookCalendar), dark: dark)
+        view.column.update(items: prioritised, today: lookToday, context: running)
+        view.screen.segments.mode = .day
         view.screen.syncBar()
-        try view.render(root.appendingPathComponent(dark ? "hoy-prioridad-oscuro.png" : "hoy-prioridad.png"))
+        try view.render(root.appendingPathComponent(dark ? "bandeja-oscuro.png" : "bandeja.png"), scrollTo: 9)
         let sections = view.column.listing.sections
-        try check("look hoy-prioridad\(dark ? "-oscuro" : ""): «Hoy» split P1 (red) · P2 · P3 · Sin prioridad, each in the list's order",
-                  sections.map(\.title).prefix(5) == ["En marcha", "Hoy · P1", "Hoy · P2", "Hoy · P3", "Hoy · Sin prioridad"]
-                    && sections[1].items.map(\.id) == ["p4", "pr"] && sections[2].items.map(\.id) == ["presentacion"]
-                    && sections[4].items.map(\.id) == [missing.id, "cuota"] && sections[1].urgent && !sections[2].urgent)
+        try check("look bandeja\(dark ? "-oscuro" : ""): «En curso» then P1 (red) · P2 · P3 · Sin prioridad, dated first (\(sections.map { $0.title ?? "" }))",
+                  sections.map(\.title).prefix(5) == ["En curso", "P1 · 2", "P2 · 1", "P3 · 1", "Sin prioridad · 4"]
+                    && sections[0].items.map(\.id) == ["p3"] && sections[1].items.map(\.id) == ["pr", "p4"]
+                    && sections[4].items.map(\.id) == ["diseno", "cuota", "resumen", "luz"] && sections[1].urgent && !sections[2].urgent
+                    && sections.last?.title == "Hecho · 2")
+        try check("look bandeja\(dark ? "-oscuro" : ""): the running block lists its other task inside it (the one it is titled by is its title)",
+                  view.planner.state.items.first { $0.id == "b-p3" }?.parts.map(\.id) == ["p3-3fn"])
     }
 }
 
@@ -374,11 +343,10 @@ private func mainDays() -> [PlannerItem] {
     let today = todayTasks + [task("resenas", "Responder reseñas de la App Store", project: "Budgy", due: "2025-11-08", minutes: 20)]
     let items = today + inboxTasks
     let of = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.project) })
-    func column(_ view: LookScreen, filter: Set<String> = [], grouped: Bool = false, scope: String? = nil, committed: Int = 330) {
+    func column(_ view: LookScreen, filter: Set<String> = [], grouped: Bool = false) {
         view.column.projects = TaskProjects(list: list, of: of, filter: filter, grouped: grouped)
         view.column.update(items: items, today: lookToday,
-                           context: TaskColumnContext(activeID: "p3", notes: ["p4": "vence hoy · sin hueco"], alert: filter.isEmpty && !grouped ? riskAlert : nil,
-                                                      capacities: [.now: TaskCapacity(committedMinutes: committed, freeMinutes: 60, scope: scope)]))
+                           context: running)
     }
     /// The calendar's blocks of other projects at 35 % while filtered («Revisión de gastos» is Budgy's).
     func days(_ filter: Set<String>) -> [PlannerItem] {
@@ -402,7 +370,7 @@ private func mainDays() -> [PlannerItem] {
         do {
             let filter: Set<String> = ["Budgy", "Universidad"]
             let view = LookScreen(PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days(filter), calendar: lookCalendar), dark: dark)
-            column(view, filter: filter, scope: "Budgy y Universidad", committed: 200)
+            column(view, filter: filter)
             view.column.openMenu()
             try view.render(root.appendingPathComponent("proyectos-b\(suffix).png"))
             try check("look proyectos-b\(suffix): the menu open over the column, two projects ticked", view.column.projectMenu != nil
@@ -413,7 +381,7 @@ private func mainDays() -> [PlannerItem] {
             let filter: Set<String> = ["Budgy"]
             let state = PlannerState(mode: .threeDays, anchor: lookToday, now: now, items: days(filter), calendar: lookCalendar)
             let view = LookScreen(state, dark: dark)
-            column(view, filter: filter, scope: "Budgy", committed: 20)
+            column(view, filter: filter)
             try view.render(root.appendingPathComponent("proyectos-c\(suffix).png"))
             try check("look proyectos-c\(suffix): other projects' blocks at 35 %, Budgy's whole", state.items.filter { $0.kind == .block }.allSatisfy { $0.dimmed == ($0.id != "b-gastos") })
         }

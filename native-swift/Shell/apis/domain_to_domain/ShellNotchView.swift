@@ -9,6 +9,10 @@ public final class ShellNotchView: NSView {
     /// The host notice's two answers: open it (click on the wings) and fold it (right-wing button).
     public var openNotice: () -> Void = {}
     public var foldNotice: () -> Void = {}
+    /// «Terminar bloque» / «Terminar» (and VoiceOver's press on it): when set, the notch calls this instead of sending
+    /// `.finish` to its action, so the host never runs `commands.finish()` nor shows or raises its window
+    /// (`SystemNotchSurface.finishOverride`). Nil keeps `.finish`.
+    public var finishOverride: (() -> Void)?
     let action: (ShellAction) -> Void
     var buttons: [String: NSButton] = [:]
     var handlers: [NotchHandler] = []
@@ -17,10 +21,34 @@ public final class ShellNotchView: NSView {
     var flashEnd: DispatchWorkItem?
     // Built on first use: a notch that never opens a tab never creates its views.
     var tabButtons: [ShellNotchTab: NSButton] = [:]
-    var musicView: NotchMusicView?
     var tasksView: NotchTasksView?
-    var rhythmView: NotchRhythmView?
-    lazy var equalizer: NotchEqualizer = { let view = NotchEqualizer(); addSubview(view); return view }()
+    /// Bloque's checklist circles, one per shown task (reused), inside `blockList`.
+    var blockChecks: [NotchCheck] = []
+    var blockList: NotchBlockList?
+    /// One pending operation per task, shared by Bloque and Tareas: set on a press, released only by `settle` (or, with no
+    /// answer, by its timeout with «Sin respuesta»); the answer and the origin's refusal live here too.
+    let marks = NotchTaskMarks()
+    /// Bloque's view of the shared marks: task id → the done state asked for and not yet answered.
+    var blockPending: [String: Bool] { marks.pending }
+    /// Answered by `settle` before the lists show it: task id → the origin's state, shown until they agree.
+    var blockSettled: [String: Bool] { marks.settled }
+    /// The origin refused the last change of a task (from either tab): task id → its reason, on the row's own line.
+    var blockRefusals: [String: String] { marks.refusals }
+    /// The done state VoiceOver last heard for each checklist task (a value change is announced only when it is real).
+    var blockExposed: [String: Bool] = [:]
+    /// «y N más» unfolded the whole checklist in place; folds again with «Mostrar menos», when the notch closes or when
+    /// the list no longer has rows to unfold.
+    var blockExpanded = false {
+        didSet {
+            guard oldValue != blockExpanded else { return }
+            if !blockExpanded { blockList?.scrollToTop() }
+            needsLayout = true; needsDisplay = true; fitContent()
+        }
+    }
+    /// The keyboard entry's fold (Esc) or a fold while the panel holds the keyboard: the surface gives it back.
+    var keyboardFolded: () -> Void = {}
+    /// VoiceOver's view of the texts drawn by hand (clock, title, context, «Después», a notice), reused between reads.
+    var accessibleTexts: [String: NotchAccessibleText] = [:]
     public override var isFlipped: Bool { true }
     public init(state: ShellNotchState, action: @escaping (ShellAction) -> Void) {
         self.state = state; self.action = action
@@ -30,32 +58,98 @@ public final class ShellNotchView: NSView {
         appearance = NSAppearance(named: .darkAqua)
         buildControls()
         fitContent()
+        marks.expired = { [weak self] id, wanted in self?.pressExpired(id, wanted: wanted) }
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     func stateChanged(from old: ShellNotchState) {
         needsLayout = true; needsDisplay = true
+        if old.isOpen && !state.isOpen || old.sessionActive != state.sessionActive { blockExpanded = false }
         if old.shownTab != state.shownTab || old.tabsEnabled != state.tabsEnabled || old.sessionActive != state.sessionActive { fitContent() }
         if old.isOpen != state.isOpen || old.shownTab != state.shownTab {
             if state.isOpen && state.tabsEnabled { events.opened(state.shownTab) }
         }
     }
     func feedChanged(from old: ShellNotchFeed) {
-        state.playing = feed.nowPlaying?.playing ?? false
-        if old.nowPlaying != feed.nowPlaying { musicView?.nowPlaying = feed.nowPlaying }
+        // A pending press stays whatever the lists say (an optimistic «hecha», an identical list): only its answer releases it.
+        if old.tasks != feed.tasks || old.blockTasks != feed.blockTasks {
+            marks.feedsChanged([(old.tasks, feed.tasks), (old.blockTasks, feed.blockTasks)])
+            tasksView?.marksChanged()
+        }
         if old.tasks != feed.tasks || old.moreTasks != feed.moreTasks || old.canCreate != feed.canCreate {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
-        if old.tasksUndo != feed.tasksUndo { tasksView?.undoNotice = feed.tasksUndo }
-        if old.rhythm != feed.rhythm { rhythmView?.rhythm = feed.rhythm }
-        if old.blockTask != feed.blockTask { needsDisplay = true }
+        if old.undo != feed.undo { tasksView?.undoNotice = feed.undo }
+        if feed.blockTasks.count <= ShellNotchFeed.blockTaskLimit { blockExpanded = false }
+        if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock || old.undo != feed.undo
+            || old.moreBlockTasks != feed.moreBlockTasks || old.activeTaskID != feed.activeTaskID { needsLayout = true; needsDisplay = true }
         fitContent()
         // A task that turns done (here or in the organizer) flashes «Hecha» on the collapsed notch.
         let wasOpen = Set(old.tasks.filter { !$0.done }.map(\.id))
         if feed.tasks.contains(where: { $0.done && wasOpen.contains($0.id) }) { flashDone() }
-        // Only the collapsed artwork and the music tab's tint are drawn here.
-        if old.nowPlaying?.artwork !== feed.nowPlaying?.artwork || old.nowPlaying?.playing != feed.nowPlaying?.playing { needsDisplay = true }
     }
-    public override func layout() { super.layout(); layoutControls(); layoutTabs() }
+    /// Composition's answer to one press of a task's circle (`ShellNotchEvents.complete`, from Bloque or Tareas), on success
+    /// and on refusal alike. A press leaves one pending operation per task, shared by both tabs: the row shows the state
+    /// asked for with the saving cue (its circle dimmed under a thin turning arc, static with Reduce Motion, and «guardando…»)
+    /// and ignores further presses until this answer, whatever the feed does meanwhile (an optimistic «hecha», a list back
+    /// identical); with no answer in `marks.timeout` (30 s) the press is released with «Sin respuesta». `done` is the task's
+    /// state in its origin after the answer (the state asked for on success, the one it kept on refusal), shown until the feed
+    /// agrees. A `refusal` is shown on its own line under the task's row in both tabs (muted warning colour, the whole
+    /// width), read in its checkbox's name and announced once to VoiceOver; it stays until the task changes, is pressed again
+    /// or leaves. `queued`: the change is accepted locally and reaches the origin later (offline): the press is released, the
+    /// row shows `done` with a muted «pendiente de sincronizar» in the refusal's slot, read in its name and announced once,
+    /// until the task changes away from that state, is pressed again, leaves, or a later answer arrives without `queued`.
+    /// Composition confirms a queued write once it reaches the origin with `settle(…, done: <that state>, refusal: nil,
+    /// queued: false)`: the note goes, unannounced; if the task was pressed again meanwhile (for the other state), that
+    /// press keeps waiting for an answer of its own (`NotchTaskMarks`, «Confirmations»).
+    /// After a timeout, a late answer updates the row only if no new press of that task happened since; while a newer press
+    /// waits it is taken as the old press's answer and ignored (`NotchTaskMarks`, «Late answers»). Keyboard focus stays on the
+    /// task's row. Unknown ids are ignored. Main thread.
+    public func settle(taskID: String, done: Bool, refusal: String? = nil, queued: Bool = false) {
+        let feeds = (feed.tasks.filter { $0.id == taskID } + feed.blockTasks.filter { $0.id == taskID }).map(\.done)
+        let wasQueued = marks.queued[taskID]
+        let outcome = marks.settle(taskID, done: done, refusal: refusal, queued: queued, feeds: feeds)
+        if outcome == .confirmed { marksChanged(); return }
+        guard case .answered(let wanted) = outcome else { return }
+        marksChanged()
+        if let refusal, !feeds.isEmpty { announceRefusal(taskID, asked: wanted ?? !done, reason: refusal) }
+        else if let state = marks.queued[taskID], wasQueued != state { announceQueued(taskID, done: state) }
+    }
+    /// Both tabs redraw a change of the shared marks and the panel refits (a refusal's line comes or goes).
+    func marksChanged() {
+        tasksView?.marksChanged()
+        needsLayout = true; needsDisplay = true; fitContent()
+    }
+    /// A press whose answer never came: released, its row back to the feed's state with «Sin respuesta».
+    func pressExpired(_ id: String, wanted: Bool) {
+        marksChanged()
+        announceRefusal(id, asked: wanted, reason: NotchTaskMarks.noAnswer)
+    }
+    /// Once per queued answer: «Revisar el copy hecha, pendiente de sincronizar».
+    func announceQueued(_ id: String, done: Bool) {
+        guard let title = (feed.tasks + feed.blockTasks).first(where: { $0.id == id })?.title else { return }
+        NotchAnnouncer.announce("«\(title)» \(done ? "hecha" : "reabierta"), \(NotchQueuedLine.text)", from: self)
+    }
+    func announceRefusal(_ id: String, asked: Bool, reason: String) {
+        guard let title = (feed.tasks + feed.blockTasks).first(where: { $0.id == id })?.title else { return }
+        NotchAnnouncer.announce("No se pudo \(asked ? "completar" : "reabrir") «\(title)»: \(reason)", from: self)
+    }
+    public override func layout() { super.layout(); layoutControls(); layoutTabs(); NotchKeyboard.chain(keyViews) }
+    // VoiceOver: the collapsed notch is one button («task, 32:10 restantes») that opens it; open, its drawn texts and
+    // its buttons in reading order (NotchAccessibility.swift).
+    public override func isAccessibilityElement() -> Bool { collapsedAccessibilityLabel != nil }
+    public override func accessibilityRole() -> NSAccessibility.Role? { collapsedAccessibilityLabel != nil ? .button : .group }
+    public override func accessibilityLabel() -> String? { collapsedAccessibilityLabel }
+    public override func accessibilityChildren() -> [Any]? { NSAccessibility.unignoredChildren(from: accessibleChildren) }
+    public override func accessibilityPerformPress() -> Bool { collapsedAccessibilityLabel != nil && accessibilityOpen() }
+    public override func accessibilityPerformCancel() -> Bool { accessibilityFold() }
+    /// The panel's keys, read by VoiceOver as its help (`ShellNotchView.keyboardHelp`).
+    public override func accessibilityHelp() -> String? { state.isOpen || collapsedAccessibilityLabel != nil ? Self.keyboardHelp : nil }
+    /// Esc folds the open notch while it has keyboard focus and gives the keyboard back (`SystemNotchSurface.focusControls`).
+    public override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 && accessibilityFold() { keyboardFolded(); return }
+        super.keyDown(with: event)
+    }
+    public override func cancelOperation(_ sender: Any?) { if accessibilityFold() { keyboardFolded() } }
     public override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
@@ -65,7 +159,7 @@ public final class ShellNotchView: NSView {
     public override func mouseEntered(with event: NSEvent) { state.hover(true); geometryChanged() }
     public override func mouseExited(with event: NSEvent) { state.hover(false); geometryChanged() }
     public override func mouseDown(with event: NSEvent) {
-        if state.shown && state.nudging { openNotice() }
+        if state.shown && state.noticeInWings { openNotice() }
         else if state.presentation.phase == "finished" { action(.show) }
     }
     /// Top of the open notch's content, under the tab bar when there is one.
@@ -82,31 +176,18 @@ public final class ShellNotchView: NSView {
         path.curve(to: NSPoint(x: 0, y: bounds.height - radius), controlPoint1: NSPoint(x: 0, y: bounds.height), controlPoint2: NSPoint(x: 0, y: bounds.height))
         path.close()
         NSColor.black.setFill(); path.fill()
-        // The music tab takes its color from the artwork, fading into black (as ILoveNotch's player).
-        if state.isOpen && state.tabsEnabled && state.shownTab == .music, let tint = feed.nowPlaying?.tint {
-            NSGraphicsContext.saveGraphicsState(); path.addClip()
-            NSGradient(colors: [tint.withAlphaComponent(0.55), tint.withAlphaComponent(0.18), .clear])?
-                .draw(in: bounds, angle: -70)
-            NSGraphicsContext.restoreGraphicsState()
-        }
         guard state.shown || state.isOpen else { return }
         let p = state.presentation
-        if state.nudging {
+        if state.noticeInWings {
             // Left wing: the notice. Right wing: its fold button (see layoutControls).
-            drawText(state.notice ?? "", rect: NSRect(x: 14, y: (bounds.height - 16) / 2, width: ShellNotchState.nudgeWing - 18, height: 18), size: 12)
+            drawText(state.notice ?? "", rect: noticeTextRect, size: 12)
         } else if !state.isOpen && p.phase != "finished" && p.phase != "ready" {
-            // Left wing: the artwork of what plays, or the task. Right wing: the clock and its ring, or the break's countdown.
+            // Left wing: the task. Right wing: the clock and its ring, or the break's countdown.
             let wing = ShellNotchState.sessionWing, y = (bounds.height - 16) / 2
             if flashing {
                 let check = NSRect(x: 14, y: (bounds.height - 14) / 2, width: 14, height: 14)
                 NSColor(srgbRed: 0.31, green: 0.82, blue: 0.55, alpha: 1).setFill(); NSBezierPath(ovalIn: check).fill()
                 drawText("Hecha", rect: NSRect(x: 34, y: y, width: wing - 40, height: 18), size: 12, secondary: true)
-            } else if let artwork = collapsedArtwork {
-                let side = min(20, bounds.height - 8), frame = NSRect(x: 14, y: (bounds.height - side) / 2, width: side, height: side)
-                NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(roundedRect: frame, xRadius: 5, yRadius: 5).addClip()
-                artwork.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high])
-                NSGraphicsContext.restoreGraphicsState()
             } else {
                 // The task being worked on when there is one (the same title as Bloque's).
                 NotchText.draw(blockTitleText, in: NSRect(x: 14, y: y, width: wing - 22, height: 18), size: 12, weight: .semibold,
@@ -148,8 +229,6 @@ public final class ShellNotchView: NSView {
                 rect: NSRect(x: 118, y: top + 28, width: bounds.width - 140, height: 17), size: 11, secondary: true, monospaced: p.rest == nil)
         }
     }
-    /// The artwork the collapsed session shows: only while something plays and no «Hecha» flashes.
-    var collapsedArtwork: NSImage? { flashing ? nil : feed.nowPlaying.flatMap { $0.playing ? $0.artwork : nil } }
     func flashDone() {
         flashing = true; needsLayout = true; needsDisplay = true
         flashEnd?.cancel()
@@ -175,5 +254,21 @@ enum NotchText {
         if strike { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         (text as NSString).draw(in: rect, withAttributes: attributes)
         drawn?(text)
+    }
+    static func width(_ text: String, size: CGFloat, weight: NSFont.Weight = .medium) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size, weight: weight)]).width)
+    }
+    /// `text` as drawn in `width`: whole when it fits, else cut at a character and ended with «…» (an origin's refusal can
+    /// run to 60 characters; its full text stays in the row's accessible name).
+    static func fitted(_ text: String, width: CGFloat, size: CGFloat, weight: NSFont.Weight = .medium) -> String {
+        guard Self.width(text, size: size, weight: weight) > width else { return text }
+        let characters = Array(text)
+        var low = 0, high = characters.count
+        while low < high {
+            let mid = (low + high + 1) / 2
+            let candidate = String(characters.prefix(mid)).trimmingCharacters(in: .whitespaces) + "…"
+            if Self.width(candidate, size: size, weight: weight) <= width { low = mid } else { high = mid - 1 }
+        }
+        return String(characters.prefix(low)).trimmingCharacters(in: .whitespaces) + "…"
     }
 }

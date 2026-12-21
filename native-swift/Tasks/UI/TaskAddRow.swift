@@ -11,6 +11,8 @@ final class TaskAddRow: NSView, NSTextFieldDelegate, PointerCursor {
     var destination = "" { didSet { needsDisplay = true } }
     /// The date the text being typed would get when it differs from the tab's («viernes 13 nov 10:00»).
     var preview: (String) -> String? = { _ in nil }
+    /// The day a task gets without a written date, named in the hint («para hoy»); nil leaves it unsaid.
+    var defaultDay: String? { didSet { if defaultDay != oldValue { needsDisplay = true } } }
     private(set) var field: NSTextField?
     private lazy var feedback = ControlFeedback(self, scales: false)
     var onResize: () -> Void = {}
@@ -73,7 +75,7 @@ final class TaskAddRow: NSView, NSTextFieldDelegate, PointerCursor {
             style.card.setFill(); shape.fill()
             let box = NSBezierPath(continuousRect: field.frame.insetBy(dx: -6, dy: -3), radius: 6)
             style.field.setFill(); box.fill(); box.lineWidth = 1.5; style.active.setStroke(); box.stroke()
-            let when = preview(field.stringValue).map { " para " + $0 } ?? ""
+            let when = (preview(field.stringValue) ?? defaultDay).map { " para " + $0 } ?? ""
             let hint = "↵ crea" + (destination.isEmpty ? "" : " en \(destination)") + when + " · esc cierra"
             style.line(hint, x: 14, top: 40, width: bounds.width - 28, height: 16, font: style.font(11), color: style.muted)
         } else {

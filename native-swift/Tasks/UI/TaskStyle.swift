@@ -47,6 +47,7 @@ final class TaskStyle {
     func origin(_ origin: TaskOrigin) -> NSColor {
         switch origin {
         case .todoist: return Theme.color(0xDB4C3F, 0xE5675B)
+        case .reminders: return Theme.color(0xC76A00, 0xFF9F0A)
         case let .notion(workspace, _):
             if TaskText.isPersonal(workspace) { return Theme.color(0x37352F, 0xCFCFCB) }
             if workspace.lowercased() == "budgy" { return Theme.ok }

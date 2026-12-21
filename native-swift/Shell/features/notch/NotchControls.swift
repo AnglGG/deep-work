@@ -5,13 +5,19 @@ extension ShellNotchView {
         for (key, symbol, label, action) in [
             ("toggle", "pause.fill", "Pausar", ShellAction.toggle),
             ("rest", "cup.and.saucer.fill", "Descanso", .rest),
+            ("extend", "plus", "Añadir 15 minutos", .toggle),
             ("finish", "checkmark", "Terminar sesión", .finish)] {
             let button = NotchButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: nil, action: nil)
             button.caption = key == "finish" ? "Terminar" : label; button.prominent = key == "toggle"
             if key == "finish" { button.accent = .systemGreen }
             button.isBordered = false; button.contentTintColor = .white
             button.setAccessibilityLabel(label); button.toolTip = label
-            let handler = NotchHandler { [weak self] in self?.action(action) }
+            let handler = NotchHandler { [weak self] in
+                guard let self else { return }
+                if key == "extend" { self.events.extend?() }
+                else if key == "finish", let finish = self.finishOverride { finish() }
+                else { self.action(action) }
+            }
             handlers.append(handler); button.target = handler; button.action = #selector(NotchHandler.clicked)
             buttons[key] = button; addSubview(button)
         }
@@ -39,7 +45,8 @@ extension ShellNotchView {
                 buttons[key]?.frame = NSRect(x: rowLeft + CGFloat(index * 74), y: blockTop + 81, width: 72, height: 50)
                 buttons[key]?.isHidden = !open
             }
-            buttons["more"]?.isHidden = true
+            buttons["more"]?.isHidden = true; buttons["extend"]?.isHidden = true
+            blockChecks.forEach { $0.isHidden = true }
         }
         // A break starts from a running session; while on it, «Seguir» ends it.
         buttons["rest"]?.isEnabled = state.presentation.phase == "running"
@@ -51,25 +58,16 @@ extension ShellNotchView {
         let undoes = state.noticeFold == Self.undoFold
         if let snooze = buttons["snooze"] {
             snooze.frame = NSRect(x: bounds.width - ShellNotchState.nudgeWing + 8, y: (state.notchHeight - 22) / 2, width: ShellNotchState.nudgeWing - 22, height: 22)
-            snooze.isHidden = !(state.shown && state.nudging) || undoes; updateSnoozeTitle(snooze)
+            snooze.isHidden = !(state.shown && state.noticeInWings) || undoes; updateSnoozeTitle(snooze)
         }
         if let undo = buttons["noticeUndo"] as? NotchButton {
             // Right-aligned in the right wing, 14 pt in as the notice is on the left, centred on the notch's height.
             let width = undo.pillWidth, height: CGFloat = 24
             undo.frame = NSRect(x: bounds.width - 14 - width, y: (state.notchHeight - height) / 2, width: width, height: height)
-            undo.isHidden = !(state.shown && state.nudging && undoes)
+            undo.isHidden = !(state.shown && state.noticeInWings && undoes)
             undo.toolTip = "Deshacer: " + (state.notice ?? "")
         }
-        // The collapsed session's equalizer sits next to the artwork while something plays.
-        let showsEqualizer = state.present && !state.isOpen && state.sessionActive && !state.nudging && collapsedArtwork != nil
-        if showsEqualizer || equalizerBuilt {
-            equalizer.frame = NSRect(x: 40, y: (state.notchHeight - 12) / 2, width: 12, height: 12)
-            equalizer.isHidden = !showsEqualizer
-            equalizer.color = feed.nowPlaying?.tint.map { $0.blended(withFraction: 0.35, of: .white) ?? $0 } ?? .white
-            equalizer.animating = showsEqualizer && state.playing && !state.reduceMotion
-        }
     }
-    var equalizerBuilt: Bool { subviews.contains { $0 is NotchEqualizer } }
 }
 extension ShellNotchView {
     /// The right-wing button folds the host notice with its own answer («Más tarde», «Permitir aquí»).

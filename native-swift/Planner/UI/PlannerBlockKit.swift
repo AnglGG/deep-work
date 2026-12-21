@@ -7,7 +7,18 @@ final class BlockButton: NSButton {
         /// «Todo el día», the Termina radios, the L–D week days and the colour discs of BloqueEditor.
         case check(Bool), radio(Bool), day(Bool), swatch(NSColor?, Bool)
     }
-    var style: Style { didSet { needsDisplay = true } }
+    var style: Style {
+        didSet {
+            needsDisplay = true
+            // A check that really flips tells VoiceOver its new value; the same value set again (a refresh) says nothing.
+            if case let .check(on) = style, case let .check(was) = oldValue, on != was {
+                valueChanges += 1
+                NSAccessibility.post(element: self, notification: .valueChanged)
+            }
+        }
+    }
+    /// How many value changes this check has announced to VoiceOver (one per real flip).
+    private(set) var valueChanges = 0
     var handler: () -> Void
     var font13 = NSFont.systemFont(ofSize: 13, weight: .regular)
     /// `field` only: a coloured dot before the text and «▾» after it.
@@ -18,7 +29,65 @@ final class BlockButton: NSButton {
     /// A leading icon (the Meet camera) in its own colour.
     var leading: (icon: ThemeIcon, color: NSColor)?
     private(set) var feedback: ControlFeedback!
-    override var acceptsFirstResponder: Bool { isEnabled && !isHidden }
+    /// A control shown only on hover or focus (a row's «×») still takes the focus it is handed while hidden; ⇥ skips it
+    /// while it is hidden (the key loop skips hidden views).
+    var keepsFocusWhenHidden = false
+    /// `check` only: the box's top in the button; nil centres it (a two-line row keeps it beside its first line).
+    var boxTop: CGFloat? { didSet { needsDisplay = true } }
+    override var acceptsFirstResponder: Bool { isEnabled && (!isHidden || keepsFocusWhenHidden) }
+    /// The focus arrived or left (the block card outlines the focused row and shows its «×»).
+    var onFocusChange: ((Bool) -> Void)?
+    /// ⌫ (or ⌦) while this control has the focus: «Sacar del bloque» on a task row; nil leaves the key to others.
+    var onDeleteKey: (() -> Void)?
+    /// ⌘O or ⌘↩ while this control has the focus: «Abrir tarea» on a task row; nil leaves the keys to others.
+    var onOpenKey: (() -> Void)?
+    /// S while this control has the focus: «Cambiar a esta tarea» on a row of the running block; nil leaves the key.
+    var onSwitchKey: (() -> Void)?
+    /// `check` only: a press that starts on the title (right of the box, `titleX`) runs this instead of the check's
+    /// action (the running block's row switches to its task there; the box still completes it). nil: the title does
+    /// nothing when `boxOnly`, or the whole control is the check otherwise.
+    var onTitlePress: (() -> Void)?
+    /// `check` only: only the box (and Space, VoiceOver's press) runs the check's action; a press on the title runs
+    /// `onTitlePress` or nothing. The block card's task rows: a second click on a title never completes a task.
+    var boxOnly = false
+    /// Where a check's title begins: the 15 pt box and the gap after it.
+    static let titleX: CGFloat = 18
+    private var titlePress = false
+    /// S with no modifier.
+    static func isSwitchKey(_ event: NSEvent) -> Bool {
+        event.type == .keyDown && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+            && event.charactersIgnoringModifiers?.lowercased() == "s"
+    }
+    /// ⌘O, ⌘↩ or ⌘ + Intro (no other modifier).
+    static func isOpenKey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else { return false }
+        return event.keyCode == 36 || event.keyCode == 76 || event.charactersIgnoringModifiers?.lowercased() == "o"
+    }
+    override func keyDown(with event: NSEvent) {
+        if let onDeleteKey, event.keyCode == 51 || event.keyCode == 117 { onDeleteKey(); return }
+        if let onOpenKey, Self.isOpenKey(event) { onOpenKey(); return }
+        if let onSwitchKey, Self.isSwitchKey(event) { onSwitchKey(); return }
+        super.keyDown(with: event)
+    }
+    /// ⌘O and ⌘↩ arrive as key equivalents: the focused row takes them before any menu.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let onOpenKey, window?.firstResponder === self, Self.isOpenKey(event) { onOpenKey(); return true }
+        return super.performKeyEquivalent(with: event)
+    }
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { onFocusChange?(false) }
+        return resigned
+    }
+    /// A check is a checkbox for VoiceOver, its value on (1) or off (0); its label is the task and its help the effect.
+    override func accessibilityRole() -> NSAccessibility.Role? {
+        if case .check = style { return .checkBox }
+        return super.accessibilityRole()
+    }
+    override func accessibilityValue() -> Any? {
+        if case let .check(on) = style { return NSNumber(value: on ? 1 : 0) }
+        return super.accessibilityValue()
+    }
 
     init(_ title: String, style: Style, label: String? = nil, action: @escaping () -> Void = {}) {
         self.style = style; handler = action
@@ -29,8 +98,25 @@ final class BlockButton: NSButton {
         feedback = ControlFeedback(self)
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc func invoke() { handler() }
-    override func mouseDown(with event: NSEvent) { feedback.press(true); super.mouseDown(with: event); feedback.press(false) }
+    @objc func invoke() { if titlePress { onTitlePress?() } else { handler() } }
+    /// Whether a press at `point` (in this control) is the title's, not the box's.
+    func pressesTitle(at point: NSPoint) -> Bool { (boxOnly || onTitlePress != nil) && point.x >= Self.titleX }
+    /// A press on the title part (`onTitlePress`): the same as releasing the pointer there.
+    func pressTitle() { titlePress = true; invoke(); titlePress = false }
+    override func mouseDown(with event: NSEvent) {
+        titlePress = pressesTitle(at: convert(event.locationInWindow, from: nil))
+        defer { titlePress = false }
+        // The box shows the press only when the press is the box's.
+        let box = !titlePress
+        if box { feedback.press(true) }; super.mouseDown(with: event); if box { feedback.press(false) }
+    }
+    /// Reached with the keyboard (⇥) inside a scrolled list (the block card's rows): scrolled into view with a little room.
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became, enclosingScrollView != nil { scrollToVisible(bounds.insetBy(dx: 0, dy: -8)) }
+        if became { onFocusChange?(true) }
+        return became
+    }
 
     var textFont: NSFont {
         switch style { case .primary: NSFont.systemFont(ofSize: 13, weight: .semibold); case .link: NSFont.systemFont(ofSize: 12); default: font13 }
@@ -72,10 +158,10 @@ final class BlockButton: NSButton {
             return
         case .link: color = feedback.blend(Theme.text2, Theme.text)
         case let .check(on):
-            let box = NSRect(x: 0.5, y: (bounds.height - 15) / 2 + 0.5, width: 14, height: 14)
+            let box = NSRect(x: 0.5, y: (boxTop ?? (bounds.height - 15) / 2) + 0.5, width: 14, height: 14)
             let path = NSBezierPath(continuousRect: box, radius: 3.5)
             if on { Theme.primary.setFill(); path.fill(); feedback.fill(path, .primary); ThemeIcon.check.draw(in: box.insetBy(dx: 2, dy: 2), color: Theme.onPrimary) }
-            else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.lineStrong, Theme.muted).setStroke(); path.stroke() }
+            else { Theme.control.setFill(); path.fill(); feedback.fill(path); feedback.blend(Theme.controlOutline, Theme.muted).setStroke(); path.stroke() }
             let font = font13, height = ceil(font.ascender - font.descender)
             PlannerText.draw(title, x: 22, top: (bounds.height - height) / 2, height: height, font: font, color: Theme.text); return
         case let .radio(on):

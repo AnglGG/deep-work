@@ -2,7 +2,6 @@ import Foundation
 import Sessions
 import CalendarDomain
 import PlannerUI
-import ActivityDomain
 
 /// Past time noted from the planner (activity strip or a free slot). Work done becomes registered sessions — only
 /// over the minutes no session already covers — and time lost on an app becomes a Tomato event in Google Calendar,
@@ -19,13 +18,10 @@ extension DesktopOrganizer {
         }
     }
 
-    /// The parts of `start`–`end` that no session worked and no distraction took, a minute or longer: the gaps
-    /// between the blue and the orange.
+    /// The parts of `start`–`end` that no session worked, a minute or longer.
     func freeParts(_ start: Date, _ end: Date) -> [DateInterval] {
         guard start < end else { return [] }
-        let distraction = ActivityTimeline.segments(reading.usage, in: DateInterval(start: start, end: end), distractions: reading.distractions)
-            .filter { $0.category == .distraction }.map { DateInterval(start: $0.start, end: $0.end) }
-        let worked = (OrganizerPlan.sessions(reading, now: now(), blockIDs: [:]).flatMap(\.worked) + distraction).sorted { $0.start < $1.start }
+        let worked = OrganizerPlan.sessions(reading, now: now(), blockIDs: [:]).flatMap(\.worked).sorted { $0.start < $1.start }
         var parts: [DateInterval] = [], cursor = start
         for span in worked where span.end > cursor && span.start < end {
             if span.start > cursor { parts.append(DateInterval(start: cursor, end: span.start)) }

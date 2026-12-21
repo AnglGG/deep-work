@@ -14,7 +14,22 @@ final class CalendarServiceFake: CalendarService {
     func calendars() throws -> [CalendarOption] { [CalendarOption(id: "work", title: "Trabajo"), CalendarOption(id: "readonly", title: "Lectura", writable: false)] }
     /// A read still on its way, as the first one after launch.
     var loading = false
-    func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] { if loading { throw CalendarFailure.loading }; return events }
+    /// A token Google no longer accepts while it is still stored: reads answer «permission» (Reconectar Google) and
+    /// writes still queue, as Google's outbox keeps them.
+    var readDenied = false
+    func read(start: Date, end: Date, calendarIDs: [String]) throws -> [CalendarEvent] {
+        if loading { throw CalendarFailure.loading }
+        if readDenied { throw CalendarFailure.permission }
+        return events
+    }
+    /// Google's shown create: the event is answered at once and the write confirmed later on the main queue. Off by default.
+    var createsShown = false
+    func createInBackground(_ fields: CalendarEvent, completion: @escaping (Result<CalendarEvent, Error>) -> Void) throws -> CalendarEvent? {
+        guard createsShown else { return nil }
+        let saved = try save(fields, replacing: nil)
+        DispatchQueue.main.async { completion(.success(saved)) }
+        return saved
+    }
     /// Seconds each write waits, as Google's round trip does.
     var writeDelay: TimeInterval = 0
     func save(_ fields: CalendarEvent, replacing expected: CalendarEvent?) throws -> CalendarEvent {

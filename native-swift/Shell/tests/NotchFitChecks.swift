@@ -2,8 +2,8 @@ import AppKit
 @testable import AppShell
 
 /// The compact tabbed notch: tabs right under the physical notch, every tab's panel ends 16 pt under its content with
-/// no empty band and the tabs' heights stay close, Bloque's layout with a white «Pausar», a fixed «Iniciar descanso»
-/// and «Descartar bloque» in its ··· menu, the «Bloque descartado · Deshacer» wings after it, the hover bin of Tareas
+/// no empty band and the tabs' heights stay close, Bloque's layout with a white «Pausar», «15 min» when composition
+/// can extend the block, «Descartar bloque» in its ··· menu, its checklist («y N más») and «Después · …», the «Bloque descartado · Deshacer» wings after it, the hover bin of Tareas
 /// with «title · borrada · Deshacer» in its footer, and the collapsed shapes. Storyboard frames (dark only: the notch
 /// is always black) go to the run directory as notch-fit-*.png.
 func notchFitChecks(_ root: URL, _ checks: Checks) throws {
@@ -15,9 +15,10 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
 
     var state = ShellNotchState(notchWidth: 185, notchHeight: 32, presentation: running)
     state.tabsEnabled = true; state.tab = .block; state.hover(true)
-    var discarded = 0, deleted: [String] = [], actions: [ShellAction] = [], undos = 0
+    var discarded = 0, deleted: [String] = [], actions: [ShellAction] = [], undos = 0, extended = 0, completed: [String] = []
     var events = ShellNotchEvents()
-    events.discard = { discarded += 1 }; events.delete = { deleted.append($0) }; events.undoDelete = { undos += 1 }
+    events.discard = { discarded += 1 }; events.delete = { deleted.append($0) }; events.undo = { undos += 1 }
+    events.extend = { extended += 1 }; events.complete = { completed.append($0) }
     let view = ShellNotchView(state: state) { actions.append($0) }
     view.events = events
     let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
@@ -30,8 +31,6 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         ShellNotchTask(id: "b", title: "Tests del webhook", detail: "Budgy · Todoist · 20 min", done: false, tint: green),
         ShellNotchTask(id: "c", title: "Carrusel de lanzamiento", detail: "Budgy · Todoist", done: true, tint: green)]
     feed.canCreate = true
-    feed.rhythm = ShellNotchRhythm(tasksDone: 5, tasksTotal: 8, phoneMinutes: 12)
-    feed.nowPlaying = ShellNowPlaying(title: "Lofi para programar", artist: "Chillhop Music", app: "Spotify", playing: false, duration: 231, elapsed: 97)
     view.feed = feed
     resize()
 
@@ -96,14 +95,20 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return 1 }
         return max(color.redComponent, color.greenComponent, color.blueComponent)
     }
-    let pause = view.buttons["toggle"] as! NotchButton, rest = view.buttons["rest"] as! NotchButton, finish = view.buttons["finish"] as! NotchButton
-    try checks.expect("«Pausar» is the one white pill (fill \(fill(pause))); «Iniciar descanso» and «Terminar bloque» are muted (\(fill(rest)), \(fill(finish)))",
-        fill(pause) > 0.85 && fill(rest) < 0.35 && fill(rest) > 0.08 && fill(finish) < 0.35 && fill(finish) > 0.08)
-    let row = [pause, rest, finish]
-    try checks.expect("Bloque: Pausar (112) · Iniciar descanso (150) on the left, Terminar bloque on the right, one 32 pt row",
-        Set(row.map(\.frame.minY)).count == 1 && row.allSatisfy { $0.frame.height == 32 } && pause.frame.width == 112 && rest.frame.width == 150
-            && rest.frame.minX == pause.frame.maxX + 8 && finish.frame.maxX == view.contentLeft + view.contentWidth && finish.frame.minX > rest.frame.maxX + 8
-            && pause.caption == "Pausar" && rest.caption == "Iniciar descanso" && finish.caption == "Terminar bloque")
+    let pause = view.buttons["toggle"] as! NotchButton, extend = view.buttons["extend"] as! NotchButton, finish = view.buttons["finish"] as! NotchButton
+    try checks.expect("«Pausar» is the one white pill (fill \(fill(pause))); «15 min» and «Terminar bloque» are muted (\(fill(extend)), \(fill(finish)))",
+        fill(pause) > 0.85 && fill(extend) < 0.35 && fill(extend) > 0.08 && fill(finish) < 0.35 && fill(finish) > 0.08)
+    let row = [pause, extend, finish]
+    try checks.expect("Bloque: Pausar (112) · 15 min (104, +) on the left, Terminar bloque on the right, one 32 pt row; no «Iniciar descanso»",
+        Set(row.map(\.frame.minY)).count == 1 && row.allSatisfy { $0.frame.height == 32 && !$0.isHidden } && pause.frame.width == 112 && extend.frame.width == 104
+            && extend.frame.minX == pause.frame.maxX + 8 && finish.frame.maxX == view.contentLeft + view.contentWidth && finish.frame.minX > extend.frame.maxX + 8
+            && pause.caption == "Pausar" && extend.caption == "15 min" && extend.image != nil && extend.toolTip == "Alargar el bloque 15 minutos"
+            && finish.caption == "Terminar bloque" && view.buttons["rest"]!.isHidden)
+    extend.performClick(nil)
+    try checks.expect("«15 min» asks composition once and is no session command", extended == 1 && actions.isEmpty)
+    view.events.extend = nil; resize()
+    try checks.expect("Without an extend answer there is no «15 min»", extend.isHidden && !pause.isHidden && !finish.isHidden)
+    view.events.extend = { extended += 1 }; resize()
     // «Descartar bloque» lives in the ··· menu, red, and answers composition once (no session command).
     let more = view.buttons["more"]!, menu = more.menu
     let item = menu?.items.first
@@ -119,14 +124,69 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     let pausedText = shownText(view)
     try checks.expect("Bloque paused: «En pausa» once, in the header where «En curso» was, «restantes» stays (\(pausedText.filter { $0.lowercased().contains("pausa") || $0.contains("curso") }))",
         occurrences("en pausa", in: view) == 1 && occurrences("en curso", in: view) == 0 && pausedText.contains("En pausa") && occurrences("restantes", in: view) == 1)
-    let restPaused = view.buttons["rest"] as! NotchButton
-    try checks.expect("Paused, «Iniciar descanso» keeps its 150 pt box, disabled and without its pill",
-        !restPaused.isEnabled && restPaused.frame.width == 150 && fill(restPaused) < 0.04)
+    try checks.expect("Paused, «15 min» keeps its place and «Iniciar descanso» stays hidden",
+        !extend.isHidden && extend.frame.minX == pause.frame.maxX + 8 && extend.frame.width == 104 && view.buttons["rest"]!.isHidden)
     try snapshot(view, root.appendingPathComponent("notch-fit-block-paused.png"))
     var noTask = feed; noTask.blockTask = nil; view.feed = noTask; resize()
     try checks.expect("Bloque without a task: the objective is the title and the length the context",
         CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && view.blockTitleText == "Bloque de Budgy · pagos" && view.blockContextText == "60 min")
     view.feed = feed
+
+    // Bloque's checklist under the buttons: a circle per task, «y N más», «Después · …»; the panel grows to fit them.
+    view.state.update(running)
+    var listed = feed
+    listed.blockTasks = [ShellNotchTask(id: "a", title: "Conectar pagos con Stripe", detail: "", done: false, tint: green),
+        ShellNotchTask(id: "b", title: "Tests del webhook", detail: "", done: false, tint: green),
+        ShellNotchTask(id: "c", title: "Carrusel de lanzamiento", detail: "", done: true, tint: green)]
+    listed.nextBlock = "16:00 · Escribir memoria"
+    view.feed = listed; resize()
+    /// A circle's frame in the notch (they live in the checklist's scroll view).
+    func inNotch(_ check: NSView) -> NSRect { view.convert(check.frame, from: check.superview) }
+    var circles = view.blockChecks.filter { !$0.isHidden }
+    bands = try emptyBands()
+    try checks.expect("Bloque with 3 tasks: a circle per row, 26 pt apart, under the buttons; «Después · 16:00 · Escribir memoria» under them (\(bands))",
+        circles.map(\.taskID) == ["a", "b", "c"] && circles.map(\.done) == [false, false, true] && inNotch(circles[0]).minY >= pause.frame.maxY + 8
+            && zip(circles, circles.dropFirst()).allSatisfy { $1.frame.minY - $0.frame.minY == 26 } && circles.allSatisfy { inNotch($0).minX == view.contentLeft - 2 }
+            && inNotch(circles.last!).maxY <= view.contentTop + view.blockNextTop && occurrences("Tests del webhook", in: view) == 1
+            && occurrences("Después · 16:00 · Escribir memoria", in: view) == 1 && occurrences("más", in: view) == 0
+            && bands.inner <= 24 && bands.bottom <= 18)
+    try checks.expect("…and the panel ends 16 pt under «Después» (\(view.state.height) = \(view.contentTop) + \(view.blockHeight) + 16)",
+        view.blockHeight == view.blockNextTop + 16 && view.blockHeight > 146 && CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16)
+    try snapshot(view, root.appendingPathComponent("notch-fit-block-tasks.png"))
+    circles[0].performClick(nil)
+    try checks.expect("A circle of Bloque completes its task at once and asks the organizer", completed == ["a"] && circles[0].done && actions.isEmpty)
+    circles[0].performClick(nil)
+    try checks.expect("A second click before the organizer answers writes nothing more", completed == ["a"] && circles[0].done)
+    circles[2].performClick(nil)
+    try checks.expect("A done task's circle reopens it (composition's complete), drawn open at once", completed == ["a", "c"] && !circles[2].done)
+    // The marks are shared with Tareas until answered (round 6): the organizer answers both presses (the origin kept their
+    // states), so they are released.
+    view.settle(taskID: "a", done: false); view.settle(taskID: "c", done: true)
+    try checks.expect("The organizer's answers release both presses", view.blockPending.isEmpty && view.blockSettled.isEmpty)
+    var crowded = listed
+    crowded.blockTasks = (1...ShellNotchFeed.blockTaskLimit).map { ShellNotchTask(id: "t\($0)", title: "Tarea \($0)", detail: "", done: false, tint: green) }
+    crowded.moreBlockTasks = 1
+    view.feed = crowded; resize()
+    circles = view.blockChecks.filter { !$0.isHidden }
+    bands = try emptyBands()
+    try checks.expect("Bloque with five tasks: four circles, «y 1 más» under them and «Después», nothing clipped (\(view.blockHeight) ≤ \(ShellNotchState.maxContentHeight), \(bands))",
+        ShellNotchFeed.blockTaskLimit == 4 && circles.map(\.taskID) == ["t1", "t2", "t3", "t4"] && occurrences("y 1 más", in: view) == 1
+            && occurrences("Después · ", in: view) == 1 && inNotch(circles.last!).maxY <= view.contentTop + view.blockTasksTop + 4 * 26
+            && view.blockHeight == view.blockTasksTop + 5 * 26 + 6 + 16 && view.blockHeight <= CGFloat(ShellNotchState.maxContentHeight)
+            && ShellNotchState.maxContentHeight == 340 && CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16 && bands.bottom <= 18)
+    try snapshot(view, root.appendingPathComponent("notch-fit-block-tasks-more.png"))
+    var noNext = listed; noNext.nextBlock = nil
+    view.feed = noNext; resize()
+    try checks.expect("Without what comes next the panel ends 16 pt under the last row",
+        view.blockHeight == view.blockTasksTop + 3 * 26 && occurrences("Después", in: view) == 0
+            && CGFloat(view.state.height) == view.contentTop + view.blockHeight + 16)
+    view.state.tab = .tasks; resize()
+    try checks.expect("On Tareas the block's circles hide", view.blockChecks.allSatisfy(\.isHidden))
+    view.state.tab = .block
+    view.feed = feed; resize()
+    try checks.expect("Without a checklist Bloque is back to its controls row (146 pt) and no circle shows",
+        view.blockHeight == 146 && view.blockChecks.allSatisfy(\.isHidden))
+    view.state.update(paused); resize()
 
     // After «Descartar»: no session; the wings say so and offer «Deshacer» (ShellHost.showNotchNotice).
     var after = view.state
@@ -147,7 +207,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         return color.map { [$0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent] } ?? []
     }
     let tasksHost = ShellNotchView(state: view.state) { _ in }
-    tasksHost.state.tab = .tasks; tasksHost.feed = { var f = feed; f.tasksUndo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook"); return f }()
+    tasksHost.state.tab = .tasks; tasksHost.feed = { var f = feed; f.undo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook"); return f }()
     tasksHost.frame.size = NSSize(width: tasksHost.state.width, height: tasksHost.state.height); tasksHost.layoutSubtreeIfNeeded(); tasksHost.layout()
     let tasksPill = tasksHost.tasksView!.undoButton
     let (wingFill, tasksFill) = (pillFill(wingUndo), pillFill(tasksPill))
@@ -165,25 +225,7 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     var other = notice.state; other.noticeFold = "Más tarde"; notice.state = other; notice.layoutSubtreeIfNeeded(); notice.layout()
     try checks.expect("Other notices keep their quiet text answer", wingUndo.isHidden && !notice.buttons["snooze"]!.isHidden)
 
-    view.state.update(running); view.state.tab = .music; resize()
-    bands = try emptyBands()
-    try checks.expect("Música fits: header, progress and controls with no empty band (\(bands))",
-        CGFloat(view.state.height) == view.contentTop + NotchMusicView.height(feed.nowPlaying) + 16 && bands.inner <= 24 && bands.bottom <= 18)
-    try snapshot(view, root.appendingPathComponent("notch-fit-music.png"))
-    let music = NotchMusicView.height(feed.nowPlaying)
-    try checks.expect("Música is one row and its progress (\(music) pt), artwork 40", music == 66 && NotchMusicView.artSide == 40)
-    let play = view.musicView!.subviews.first { $0 is NotchPlayButton }!
-    let playFill: CGFloat = {
-        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!; view.cacheDisplay(in: view.bounds, to: rep)
-        let frame = play.convert(play.bounds, to: view), scale = CGFloat(rep.pixelsHigh) / view.bounds.height
-        let color = rep.colorAt(x: Int((frame.minX + 6) * scale), y: Int(frame.midY * scale))?.usingColorSpace(.sRGB)
-        return color.map { max($0.redComponent, $0.greenComponent, $0.blueComponent) } ?? 1
-    }()
-    try checks.expect("Música's play button is white, as Bloque's «Pausar» (fill \(playFill))", playFill > 0.85)
-    var silent = feed; silent.nowPlaying = nil; view.feed = silent; resize()
-    try checks.expect("Música with nothing playing is two lines tall", CGFloat(view.state.height) == view.contentTop + 42 + 16 && (try emptyBands()).bottom <= 18)
-    view.feed = feed
-
+    view.state.update(running)
     view.state.tab = .tasks; resize()
     let tasks = view.tasksView!
     bands = try emptyBands()
@@ -210,14 +252,14 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
         && !tasks.rows.contains { $0.row == .task(feed.tasks[1]) } && view.state.height == tall - Double(NotchTasksView.rowHeight) && tasks.trash.isHidden)
     var refused = feed; refused.tasks[1].error = "Todoist no lo dejó borrar: sin permiso"
     view.feed = refused; resize()
-    try checks.expect("A refusal brings the row back with the origin's error inline under its title, no modal", tasks.rows.contains { if case .task(let task) = $0.row { task.id == "b" && task.error != nil } else { false } }
-        && view.state.height == tall && window.attachedSheet == nil)
+    try checks.expect("A refusal brings the row back with the origin's error on its own line under it, no modal", tasks.rows.contains { if case .task(let task) = $0.row { task.id == "b" && task.error != nil } else { false } }
+        && view.state.height == tall + Double(NotchRefusalLine.height) && window.attachedSheet == nil)
     try snapshot(view, root.appendingPathComponent("notch-fit-tasks-refused.png"))
     var gone = feed; gone.tasks.remove(at: 1); view.feed = gone; resize()
     try checks.expect("Once the origin confirms, the row is gone", !tasks.tasks.contains { $0.id == "b" })
     // Right after a delete the footer carries «title · borrada» with «Deshacer», right of «+ Nueva tarea».
     let withoutNotice = view.state.height
-    var undoable = gone; undoable.tasksUndo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook")
+    var undoable = gone; undoable.undo = ShellNotchUndoNotice(text: "borrada", detail: "Tests del webhook")
     view.feed = undoable; resize()
     bands = try emptyBands()
     try checks.expect("The undo notice sits in the footer, its «Deshacer» on the right, the panel keeps its height (\(bands))",
@@ -233,13 +275,8 @@ func notchFitChecks(_ root: URL, _ checks: Checks) throws {
     tasks.mouseMoved(with: moved); tasks.layoutSubtreeIfNeeded()
     try checks.expect("Without a delete answer there is no bin", tasks.trash.isHidden)
 
-    view.state.tab = .rhythm; resize()
-    bands = try emptyBands()
-    try checks.expect("Ritmo: two cards and nothing under them (\(bands))",
-        CGFloat(view.state.height) == view.contentTop + NotchRhythmView.cardHeight + 16 && bands.bottom <= 18)
-    try snapshot(view, root.appendingPathComponent("notch-fit-rhythm.png"))
-    let heights = [view.blockHeight, NotchMusicView.height(feed.nowPlaying), view.contentHeight(for: .tasks), NotchRhythmView.cardHeight]
-    try checks.expect("Each tab is as tall as its content and none over Bloque's 146 pt (\(heights))", heights.max()! == view.blockHeight && view.blockHeight <= 146)
+    let heights = [view.blockHeight, view.contentHeight(for: .tasks)]
+    try checks.expect("Each tab is as tall as its content and Tareas no taller than Bloque's 146 pt (\(heights))", heights.max()! == view.blockHeight && view.blockHeight <= 146)
 
     // Collapsed: the session's wings, and the resting panel over the notch with no session (just the notch's black).
     view.state.hover(false); view.state.update(running); resize()

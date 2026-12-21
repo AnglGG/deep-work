@@ -45,9 +45,11 @@ final class CombinedCalendarBackend: CalendarBackend {
         func sourceKey(_ option: CalendarOption) -> String { identity?.sourceIdentifier(calendarID: option.id) ?? option.source }
         let mirrored = Set(all.filter { !account.isEmpty && ($0.source == account || $0.title == account) }.map(sourceKey))
         let copies = all.filter { mirrored.contains(sourceKey($0)) }
-        aliases = [:]
-        for calendar in remote {
-            if let copy = copies.first(where: { $0.title == calendar.title }) { aliases[calendar.id] = copy.id }
+        if !account.isEmpty {
+            aliases = [:]
+            for calendar in remote {
+                if let copy = copies.first(where: { $0.title == calendar.title }) { aliases[calendar.id] = copy.id }
+            }
         }
         others = all.filter { !mirrored.contains(sourceKey($0)) }.map {
             CalendarOption(id: $0.id, title: $0.title, source: $0.source, writable: false, isDefault: false)

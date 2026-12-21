@@ -63,8 +63,14 @@ func notchNoticeChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("A distraction alert shows over a running session in the notice wings", alertView.state.nudging && alertView.state.width == alertView.state.notchWidth + ShellNotchState.nudgeWing * 2
         && !alertView.buttons["snooze"]!.isHidden && alertView.buttons["snooze"]!.title == "Permitir aquí")
     alertView.state.hover(true)
-    try checks.expect("Hovering the alert keeps it collapsed (no session controls over it)", !alertView.state.isOpen && alertView.buttons["toggle"]?.isHidden != false)
+    alertView.frame.size = NSSize(width: alertView.state.width, height: alertView.state.height); alertView.layoutSubtreeIfNeeded(); alertView.layout()
+    try checks.expect("Hovering wins over the alert during a session: the session controls open and the alert's fold hides",
+        alertView.state.isOpen && alertView.state.nudging && !alertView.state.noticeInWings && alertView.buttons["toggle"]?.isHidden == false
+            && alertView.buttons["snooze"]!.isHidden)
     alertView.state.hover(false)
+    alertView.frame.size = NSSize(width: alertView.state.width, height: alertView.state.height); alertView.layoutSubtreeIfNeeded(); alertView.layout()
+    try checks.expect("…and leaving brings the alert back to the wings with its fold", alertView.state.noticeInWings
+        && !alertView.buttons["snooze"]!.isHidden && alertView.buttons["snooze"]!.title == "Permitir aquí")
     alertView.buttons["snooze"]!.performClick(nil); alertView.openNotice()
     try checks.expect("«Permitir aquí» and a click on the wings reach the host, never a session command", allowed == 1 && back == 1)
     surface.update(ShellPresentation(phase: "paused", clock: "25:00", objective: "Memoria TFG", worked: "10 min", mode: "timer", today: ""))

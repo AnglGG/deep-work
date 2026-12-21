@@ -15,12 +15,10 @@ public struct ShellNotchState {
     public var noticeFold = "Más tarde"
     /// The notice also shows over a running or paused session (a distraction alert).
     public var noticeOverSession = false
-    /// The open notch has tabs (Bloque, Música, Tareas, Ritmo) and, on a screen with a physical notch, opens on hover
+    /// The open notch has tabs (Bloque, Tareas) and, on a screen with a physical notch, opens on hover
     /// even with no session. Off, it holds Pausar, Descanso and Terminar only. Set by composition.
     public var tabsEnabled = false
     public var tab: ShellNotchTab = .tasks
-    /// Something is playing: the collapsed session shows its artwork instead of the task.
-    public var playing = false
     /// macOS screen recording is active: its stop button can sit beside the notch, so the panel steps aside.
     public var screenCapture = false
     public var presentation: ShellPresentation
@@ -37,8 +35,12 @@ public struct ShellNotchState {
     public var resting: Bool { enabled && !screenCapture && tabsEnabled && notchWidth > 0 && presentation.phase == "ready" && !nudging }
     /// The panel is on screen, either showing something or resting over the notch.
     public var present: Bool { shown || resting }
-    public var isOpen: Bool { present && expanded && !nudging && (sessionActive || resting) }
-    public var tabs: [ShellNotchTab] { sessionActive ? ShellNotchTab.allCases : [.music, .tasks, .rhythm] }
+    /// Hover always wins during a session: a notice over it («Quedan 5 min», «Tiempo cumplido») waits in the collapsed
+    /// wings while the open notch shows its tabs. With no session a notice keeps the notch collapsed (it has no tabs to show).
+    public var isOpen: Bool { present && expanded && (sessionActive || resting) }
+    /// A notice in the collapsed wings: nudging and not opened over by hover.
+    public var noticeInWings: Bool { nudging && !isOpen }
+    public var tabs: [ShellNotchTab] { sessionActive ? ShellNotchTab.allCases : [.tasks] }
     /// The tab the open notch shows: the chosen one when available, else Bloque in a session, else Tareas.
     public var shownTab: ShellNotchTab { tabs.contains(tab) ? tab : (sessionActive ? .block : .tasks) }
     /// Each side of the physical notch holds one half of the notice (text left, its fold button right).
@@ -52,7 +54,7 @@ public struct ShellNotchState {
     /// The tab bar over the content: 2 under the physical notch (its height is `notchHeight`), 28 tall, 8 above the content.
     public static let tabBarHeight: Double = 38
     /// The tallest a tab's content gets; each tab asks for what it needs (`contentHeight`).
-    public static let maxContentHeight: Double = 232
+    public static let maxContentHeight: Double = 340
     public var contentHeight: Double = ShellNotchState.maxContentHeight
     public var clockWidth: Double { Double(presentation.phase == "finished" ? 66 : 56) + Double(max(0, presentation.clock.count - 5)) * 8 }
     public var collapsedWidth: Double {
@@ -60,7 +62,10 @@ public struct ShellNotchState {
             : presentation.phase == "ready" ? notchWidth
             : presentation.phase == "finished" ? notchWidth + clockWidth * 2 : notchWidth + Self.sessionWing * 2
     }
-    public var width: Double { isOpen ? max(collapsedWidth + 60, tabsEnabled ? Self.tabsWidth : 420) : collapsedWidth }
+    /// The session's own collapsed width, without a notice's wings: the open notch is sized from it, so a notice arriving
+    /// or leaving never resizes an open panel.
+    var sessionCollapsedWidth: Double { presentation.phase == "finished" ? notchWidth + clockWidth * 2 : notchWidth + Self.sessionWing * 2 }
+    public var width: Double { isOpen ? max((sessionActive ? sessionCollapsedWidth : collapsedWidth) + 60, tabsEnabled ? Self.tabsWidth : 420) : collapsedWidth }
     public var height: Double {
         isOpen ? notchHeight + (tabsEnabled ? Self.tabBarHeight + min(contentHeight, Self.maxContentHeight) + Self.margin : 114) : notchHeight
     }

@@ -173,7 +173,12 @@ public struct PlannerBlockDetail: Equatable {
     public struct Task: Equatable {
         public var id: String, title: String, subtitle: String
         public var logo: NSImage?
-        public init(id: String, title: String, subtitle: String, logo: NSImage?) { self.id = id; self.title = title; self.subtitle = subtitle; self.logo = logo }
+        /// «Añadir tareas al bloque» only: where the task is already planned, worded by the caller («En «Finanzas» · Hoy
+        /// 16:00»); nil when it is in no other block. Such a choice shows only while searching, under «En otros bloques».
+        public var elsewhere: String? = nil
+        public init(id: String, title: String, subtitle: String, logo: NSImage?, elsewhere: String? = nil) {
+            self.id = id; self.title = title; self.subtitle = subtitle; self.logo = logo; self.elsewhere = elsewhere
+        }
     }
     public var id: String, title: String
     /// «Lunes, 10 de noviembre · 16:00 – 17:00».
@@ -190,8 +195,16 @@ public struct PlannerBlockDetail: Equatable {
     /// «Google · Personal» and «aviso 10 min antes».
     public var canRetryMove = false
     public var calendar: String, reminder: String?
-    /// Own and writable: the pencil, duplicate and trash buttons.
+    /// Own and writable: the event's fields (title, time, colour) and the pencil, duplicate and trash buttons.
     public var editable: Bool
+    /// «Tareas del bloque» can be changed: «+ Añadir tarea», each row's «Sacar del bloque» (its «×», ⌫, menu item and
+    /// VoiceOver action) and the empty list shown to add to. Follows `editable` unless set: the composition sets it for
+    /// the running or worked block, whose event fields are read-only while its list is still Ángel's to change.
+    public var listEditable: Bool {
+        get { listEditableOverride ?? editable }
+        set { listEditableOverride = newValue }
+    }
+    private var listEditableOverride: Bool?
     /// «Lo hecho»: the apps used in the block, longest first, and «25 de 60 min en TikTok/Instagram».
     public var done: [PlannerApp] = []
     public var doneSummary: String?
@@ -203,6 +216,12 @@ public struct PlannerBlockDetail: Equatable {
     public var blockTasks: [PlannerBlockTask] = []
     /// The block has begun: each task of the block can be closed (Completado, Parcial, No hecho).
     public var closable = false
+    /// The block's session runs now (the composition sets it): each open row that is not the active task offers
+    /// «Cambiar a esta tarea» (a click on its title, S on the focused row, its menu item and its VoiceOver action).
+    public var running = false
+    /// What switching to a row is called, in its menu item, help, VoiceOver action and hint: «Cambiar a esta tarea» by
+    /// default; the composition passes «Reanudar y cambiar» while the session is paused (switching resumes it).
+    public var switchTitle: String = "Cambiar a esta tarea"
     public init(id: String, title: String, when: String, repeats: String? = nil, color: NSColor, meetURL: String? = nil,
                 guestsTitle: String? = nil, guestsSummary: String? = nil, guests: [Guest] = [], notes: String? = nil, task: Task? = nil,
                 calendar: String, reminder: String? = nil, editable: Bool = true) {

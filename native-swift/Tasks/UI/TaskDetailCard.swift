@@ -80,11 +80,10 @@ final class TaskDetailCard: NSView {
     // MARK: Content
 
     var titleLines: [String] { TaskText.wrap(item.title, width: textWidth, font: Self.titleFont) }
-    /// «Hoy · 10:00 · 45 min», «Viernes 21 nov · sin hora», «Sin fecha · 30 min».
+    /// «Hoy · 10:00», «Viernes 21 nov · sin hora», «Sin fecha».
     var whenText: String {
         var parts = [TaskText.longDay(item.due, today: today, calendar: calendar)]
         if let due = item.due { parts.append(due.time.map(TaskText.clock) ?? "sin hora") }
-        if let minutes = item.estimateMinutes { parts.append(TaskText.duration(minutes)) }
         return parts.joined(separator: " · ")
     }
     var overdue: Bool { !item.completed && (item.due.map { $0.date < TaskText.dayKey(today, calendar) } ?? false) }

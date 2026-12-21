@@ -23,7 +23,7 @@ import RoutinesDomain
             context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 40)!
     }
 
-    // ⌘K: the capture panel with the organizer's tasks; its answers go through the engine and routines.
+    // ⌘K: the capture panel with the organizer's tasks; its answers go through the engine.
     var presented: [CapturePanelView] = []
     organizer.presentCapture = { presented.append($0) }
     try check("⌘K opens the capture panel with the open tasks to search", shell.handleKey(command("k")) && presented.count == 1
@@ -50,9 +50,7 @@ import RoutinesDomain
     try check("One undo removes the task created with its duration", spin { !source.items.values.contains { $0.title == "Comprar cables" } })
     capture.text = "Meditar cada día 7:30"
     capture.confirm()
-    try check("⌘K creates a routine in RoutinesDomain", organizer.routines.routines.contains { $0.title == "Meditar" && $0.startMinutes == 7 * 60 + 30 })
-    shell.undoNotice()
-    try check("Routine creation has undo", !organizer.routines.routines.contains { $0.title == "Meditar" })
+    try check("⌘K «Crear rutina» is unhooked: nothing is written for it", !source.items.values.contains { $0.title.hasPrefix("Meditar") })
     let previousTab = screen.column.tab, previousMode = organizer.mode, previousDate = organizer.anchor
     capture.onOpenResult(CaptureRow(id: t4, title: "Preparar demo", detail: ""))
     try check("A search result takes the planner to the task's day", RoutineDays.key(organizer.anchor, calendar) == tomorrowKey && organizer.mode == .day
@@ -79,7 +77,7 @@ import RoutinesDomain
     setClock(fixture.at(19, 30))
     organizer.startTask(t1, minutes: 60)
     try check("A task's block shows the task title and its progress in the notch", shell.presentation.objective == "Práctica 4 de Redes"
-        && shell.presentation.progressMinutes == "0 / 150 min"
+        && shell.presentation.progressMinutes == "0 / 60 min"
         && fixture.runtime.sessions.snapshot().active?.phase == "running")
     setClock(fixture.at(20, 5))
     try fixture.runtime.commands.finish()
@@ -106,7 +104,7 @@ import RoutinesDomain
     try check("The session's task link is saved with the organizer state", stored.sessionTasks.values.contains(t1))
     setClock(fixture.at(14)); organizer.anchor = fixture.today; organizer.render()
 
-    // «Ajustes»: the calendar chooser plus tokens (saved only on «Guardar») and the distractions.
+    // «Ajustes»: the calendar chooser plus tokens (saved only on «Guardar»).
     try check("The settings menu item reads «Ajustes…» with the organizer", shell.settingsTitle == "Ajustes…")
     try check("«Ajustes» opens from a visible view while the single screen hides «⋯»",
               shell.view.more.isHidden && !shell.settingsAnchor.view.isHidden)
@@ -117,9 +115,9 @@ import RoutinesDomain
     let panel = shell.calendarPopover?.contentViewController?.view as? OrganizerSettingsPanel
     shell.calendarPopover?.close(); panel?.layoutSubtreeIfNeeded()
     try check("«Ajustes» opens on «Calendarios» with the chooser filling the tab", panel?.tab == .calendars
-              && panel?.calendars.isHidden == false && panel?.general.isHidden == true && (panel?.calendars.frame.width ?? 0) >= 560)
+              && panel?.calendars.isHidden == false && panel?.generalScroll.isHidden == true && (panel?.calendars.frame.width ?? 0) >= 560)
     panel?.generalTab.performClick(nil)
-    try check("«General» keeps the tokens and the day", panel?.tab == .general && panel?.general.isHidden == false && panel?.calendars.isHidden == true)
+    try check("«General» keeps the tokens and the day", panel?.tab == .general && panel?.generalScroll.isHidden == false && panel?.calendars.isHidden == true)
     if let chooser = panel?.calendars {
         chooser.layoutSubtreeIfNeeded()
         let note = chooser.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == DesktopOrganizer.calendarNote }
@@ -177,17 +175,18 @@ import RoutinesDomain
     if case .loaded = OrganizerConfiguration.load(configURL) {
         try check("organizer.json with the old «assistant» key loads and is never rewritten", (try? Data(contentsOf: configURL)) == legacy)
     } else { try check("organizer.json with the old «assistant» key loads and is never rewritten", false) }
-    // A state file from before (with «closeDay» and «gestorPlans») loads without losing what still counts.
+    // A state file from before (with «closeDay», «gestorPlans», the day review, distractions, the usage strip and the
+    // mobile inbox) loads without losing what still counts.
     let old = Data("""
     {"sessionTasks": {"s1": "todoist:t1"}, "blockTasks": {"b1": [{"taskID": "todoist:t2", "minutes": 30, "outcome": "partial"}]},
-     "dayReview": {"day": "2026-11-15", "closed": true},
+     "dayReview": {"day": "2026-11-15", "closed": true}, "usageStrip": true, "importedCaptures": ["c1"],
+     "distractions": {"apps": []}, "distractionAllowed": {"s1": ["com.burbn.instagram"]},
      "closeDay": {"day": "2026-11-15", "minutes": 1200, "status": "folded"},
      "gestorPlans": {"2026-11-15": {"status": "applied"}}}
     """.utf8)
     let oldState = try? JSONDecoder().decode(OrganizerState.self, from: old)
-    try check("An old organizer-state.json with «closeDay» and «gestorPlans» keeps its session and block links and the day review",
-        oldState?.sessionTasks == ["s1": "todoist:t1"] && oldState?.blockTasks == ["b1": [BlockTask(taskID: "todoist:t2", minutes: 30, outcome: "partial")]]
-        && oldState?.dayReview == DayReviewState(day: "2026-11-15", closed: true))
+    try check("An old organizer-state.json with retired keys keeps its session and block links",
+        oldState?.sessionTasks == ["s1": "todoist:t1"] && oldState?.blockTasks == ["b1": [BlockTask(taskID: "todoist:t2", minutes: 30, outcome: "partial")]])
     // ▶ while a block runs: the task joins that block (un bloque = una sesión), no offer, no second session.
     if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     organizer.sessionChanged(); organizer.render()
@@ -210,8 +209,9 @@ import RoutinesDomain
               shell.view.undoButton.title == "Terminar y cambiar" && !shell.view.undoButton.isHidden
               && fixture.runtime.sessions.snapshot().active?.id == beforeBlock)
     shell.undoNotice()
+    // The session takes the block's own name (the calendar's), and the task stays linked to it.
     try check("«Terminar y cambiar» from a block finishes the open session and starts the block for its task", spin {
-        fixture.runtime.sessions.snapshot().active?.objective == "Práctica 4 de Redes"
+        fixture.runtime.sessions.snapshot().active?.objective == "Bloque de Redes"
     } && fixture.runtime.sessions.records().contains { $0.id == beforeBlock && $0.phase == "finished" }
       && fixture.runtime.sessions.snapshot().active.flatMap { organizer.state.sessionTasks[$0.id] } == t1)
     fixture.service.events.removeAll { $0.eventID == block.eventID }

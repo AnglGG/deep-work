@@ -76,6 +76,9 @@ public enum Theme {
     public static let hair = color(0xEFEFEC, 0x2A2A28, high: 0xC9C9C4, highDark: 0x4A4A47)
     public static let grid = color(0xF1F1EE, 0x29292C, high: 0xC9C9C4, highDark: 0x4A4A47)
     public static let windowBorder = color(0xDADAD6, 0x3A3A38, high: 0x8C8C88, highDark: 0x8E8E89)
+    /// A control's resting outline (an unchecked checkbox): ≥ 3:1 against the popover, control and surface fills in
+    /// both themes (WCAG 2.1 non-text contrast); darker or lighter still with «Aumentar contraste».
+    public static let controlOutline = color(0x767672, 0x8E8E89, high: 0x62625E, highDark: 0xA3A39E)
     // Text
     public static let text = color(0x18181A, 0xEDEDEA)
     public static let text2 = color(0x62625E, 0xA3A39E, high: 0x3D3D3A, highDark: 0xCFCFCB)

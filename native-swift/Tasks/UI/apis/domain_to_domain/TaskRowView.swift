@@ -39,9 +39,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// that arrives meanwhile is never reverted.
     /// «Guardar», «Cancelar» and the bin sit under the fields, so the editor never depends on ↵ and esc alone.
     struct Editor {
-        let title: NSTextField, due: NSTextField, duration: NSTextField; let base: TaskItem; var error: String?
+        let title: NSTextField, due: NSTextField; let base: TaskItem; var error: String?
         let save: TaskButton, cancel: TaskButton, delete: TaskButton
-        var fields: [NSTextField] { [title, due, duration] }
+        var fields: [NSTextField] { [title, due] }
         var buttons: [TaskButton] { [save, cancel, delete] }
     }
     private(set) var editor: Editor?
@@ -100,14 +100,18 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     private(set) var placeholder = false
     /// A block's session is open: ▶ becomes ⇄ «Cambiar a esta tarea» (the block's active task, no second session).
     private(set) var switching = false
+    /// The project header the row sits under («Budgy»): not drawn again, but VoiceOver still says it.
+    private(set) var header: String?
 
     func configure(item: TaskItem, children: [TaskItem], state: TaskRowState?, active: Bool, meta: [String],
-                   project: TaskProject? = nil, projectsShown: Bool = false, placeholder: Bool = false, switching: Bool = false) {
+                   project: TaskProject? = nil, projectsShown: Bool = false, placeholder: Bool = false, switching: Bool = false,
+                   header: String? = nil) {
         guard item != self.item || children != self.children || state != self.state || active != self.active || meta != self.meta
             || project != self.project || projectsShown != self.projectsShown || placeholder != self.placeholder
-            || switching != self.switching else { return }
+            || switching != self.switching || header != self.header else { return }
         self.item = item; self.children = children; self.state = state; self.active = active; self.meta = meta
         self.project = project; self.projectsShown = projectsShown; self.placeholder = placeholder; self.switching = switching
+        self.header = header
         rebuild()
     }
     /// Where the meta text starts after its logo (14 + 6) or dot (7 + 6).
@@ -115,7 +119,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// The ⌘K palette's meta line («Bandeja», «dom 8:30», «Algún día» after the project).
     public func setMeta(_ parts: [String]) {
         configure(item: item, children: children, state: state, active: active, meta: parts, project: project, projectsShown: projectsShown,
-                  placeholder: placeholder, switching: switching)
+                  placeholder: placeholder, switching: switching, header: header)
     }
 
     // MARK: Layout (TaskRow.dc.html)
@@ -129,10 +133,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     static let childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 100
     /// The editor's button line, under the fields (and under the error when there is one).
     var editorButtonsY: CGFloat { editor?.error == nil ? 66 : 86 }
-    var estimate: String? { item.estimateMinutes.map(TaskText.duration) }
     var badge: (text: String, font: NSFont, color: NSColor, kern: CGFloat)? {
-        if active { return ("EN CURSO", style.font(10, .semibold), style.active, 0.4) }
-        if let postponed = TaskText.postponed(item.postponedCount) { return (postponed, style.font(11), style.postponed, 0) }
+        // «aplazada N veces» goes in the meta line (TaskText.details), never beside the title it would cut.
+        if active { return ("AHORA", style.font(10, .semibold), style.active, 0.4) }
         return nil
     }
     func tagWidth(_ tag: (text: String, font: NSFont, color: NSColor, kern: CGFloat)) -> CGFloat {
@@ -141,9 +144,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     // Intrinsic widths change only with the row content. Layout, hover and drawing share them.
     private var measuredTitle: CGFloat = 0, measuredRight: CGFloat = 0
     var rightWidth: CGFloat { measuredRight }
-    var rightHeight: CGFloat {
-        (estimate == nil ? 0 : 14) + (badge == nil ? 0 : (estimate == nil ? 0 : 3) + (active ? 12 : 13))
-    }
+    var rightHeight: CGFloat { badge == nil ? 0 : (active ? 12 : 13) }
     var showsPlay: Bool { !compact && !placeholder && editor == nil && !item.completed && !active && (showsHover || window?.firstResponder === self) }
     var showsMore: Bool { !compact && !placeholder && editor == nil && (showsHover || window?.firstResponder === self) }
     /// Room the hover buttons take on the title line: ▶ 28 and «⋯» 26, each with its gap.
@@ -200,7 +201,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     func rebuild() {
         wrappedTitle = nil
         measuredTitle = compact ? 0 : style.width(item.title, Self.titleFont)
-        measuredRight = max(estimate.map { style.width($0, style.digits(12)) } ?? 0, badge.map(tagWidth) ?? 0)
+        measuredRight = badge.map(tagWidth) ?? 0
         for view in [checkbox, keepButton].compactMap({ $0 }) + childBoxes { view.removeFromSuperview() }
         checkbox = nil; keepButton = nil; childBoxes = []
         let title = item.title
@@ -229,7 +230,8 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         moreButton.setAccessibilityLabel("Acciones de «\(title)»")
         toolTip = item.title
         setAccessibilityElement(true); setAccessibilityRole(.group)
-        setAccessibilityLabel(TaskText.accessibility(item, children: children, state: state, today: today, calendar: calendar, meta: meta, active: active))
+        setAccessibilityLabel(TaskText.accessibility(item, children: children, state: state, today: today, calendar: calendar,
+                                                  meta: header.map { [$0] + meta } ?? meta, active: active))
         setAccessibilityCustomActions(customActions())
         frame.size.height = preferredHeight
         needsLayout = true; needsDisplay = true; syncPlay()
@@ -255,9 +257,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
         if let editor {
             editor.title.frame = NSRect(x: textX + 6, y: 10, width: w - textX - 22, height: 20)
-            let dueWidth = min(180, (w - textX - 24) * 0.58)
-            editor.due.frame = NSRect(x: textX + 6, y: 42, width: dueWidth - 12, height: 18)
-            editor.duration.frame = NSRect(x: textX + dueWidth + 14, y: 42, width: w - textX - dueWidth - 36, height: 18)
+            editor.due.frame = NSRect(x: textX + 6, y: 42, width: w - textX - 22, height: 18)
             let y = editorButtonsY
             let saveWidth = style.width(editor.save.title, style.font(11, .medium)) + 24
             editor.save.frame = NSRect(x: textX, y: y, width: saveWidth, height: 24)
@@ -280,8 +280,9 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             if !compact { style.card.withAlphaComponent(0.65).setFill(); shape.fill() }
             if editor != nil { style.soft.setFill(); shape.fill() } else { feedback.fill(shape) }
         }
-        // Apple-style outline: 1 px in a deeper shade of the card's own fill.
-        if !compact || active {
+        // Apple-style outline, only where it says something: the task in progress, the row under the pointer, and every
+        // row with «Aumentar contraste» (the fill alone carries the card otherwise: fewer lines on screen).
+        if active || (!compact && (showsHover || Theme.systemIncreasesContrast)) {
             let line = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Self.radius - 0.5); line.lineWidth = 1
             let strong = Theme.systemIncreasesContrast
             let ink = active ? style.active : Theme.cardBorder(style.card)
@@ -314,12 +315,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
                 style.line(line, x: textX + metaIndent, top: top + CGFloat(index) * metaLine, width: shown - metaIndent, height: metaLine, font: metaFont, color: style.muted)
             }
         }
-        var y = p
-        if let estimate {
-            style.line(estimate, x: w - Self.inset - rightWidth, top: y, width: rightWidth, height: 14, font: style.digits(12),
-                       color: placeholder ? style.muted : style.foreground, alignment: .right)
-            y += 14 + 3
-        }
+        let y = p
         if let tag = badge {
             let height: CGFloat = active ? 12 : 13, width = tagWidth(tag)
             let natural = tag.font.ascender - tag.font.descender + tag.font.leading
@@ -360,7 +356,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         guard !compact, !placeholder else { return }
         item.completed ? onEdit(item.id, [.uncomplete]) : onComplete(item.id)
     }
-    func start() { onStart(item.id, item.estimateMinutes) }
+    func start() { onStart(item.id, nil) }
 
     /// ▶ and «⋯» take room from the title line, so the meta can wrap: the row then takes its new height too
     /// (focus alone, without hover, used to leave the subtasks over the meta and the last one cut).
@@ -370,6 +366,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
 
     var onPlan: (() -> Void)? { didSet { setAccessibilityCustomActions(customActions()) } }
+    /// Blocks not ended yet the task can join (the composition's, through the column): the keyboard and VoiceOver
+    /// equivalent of dropping the row on a block. Empty hides «Añadir a un bloque».
+    var blockOptions: () -> [TaskBlockOption] = { [] }
+    var onAddToBlock: (String) -> Void = { _ in }
     var onFocus: () -> Void = {}
     var actions: [TaskAction] {
         guard !compact, !placeholder else { return [] }
@@ -389,17 +389,34 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
     }
 
-    /// The menu under «⋯».
+    /// The menu under «⋯» (also «k» on a focused row).
     func showActions() {
-        let menu = TaskActions.menu(actions) { [weak self] in self?.perform($0) }
-        menu.popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self)
+        rowMenu().popUp(positioning: nil, at: NSPoint(x: moreButton.frame.minX, y: moreButton.frame.maxY + 4), in: self)
     }
     public override func menu(for event: NSEvent) -> NSMenu? {
         guard editor == nil, !actions.isEmpty else { return nil }
-        return TaskActions.menu(actions) { [weak self] in self?.perform($0) }
+        return rowMenu()
+    }
+    /// The actions, with «Añadir a un bloque ▸» (each block not ended yet) after the days.
+    func rowMenu() -> NSMenu {
+        let menu = TaskActions.menu(actions) { [weak self] in self?.perform($0) }
+        let blocks = item.completed || placeholder ? [] : blockOptions()
+        guard !blocks.isEmpty else { return menu }
+        let parent = NSMenuItem(title: "Añadir a un bloque", action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: "Añadir a un bloque"); submenu.autoenablesItems = false
+        for block in blocks {
+            submenu.addItem(TaskMenuAction(title: block.label, keyEquivalent: "") { [weak self] in self?.onAddToBlock(block.id) })
+        }
+        parent.submenu = submenu
+        let index = menu.items.firstIndex(where: \.isSeparatorItem) ?? menu.items.count
+        menu.insertItem(parent, at: index)
+        return menu
     }
     public override func becomeFirstResponder() -> Bool { onFocus(); needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
     public override func resignFirstResponder() -> Bool { needsDisplay = true; DispatchQueue.main.async { [weak self] in self?.syncPlay() }; return true }
+
+    /// Rebuilds VoiceOver's actions (the blocks offered changed).
+    func refreshActions() { setAccessibilityCustomActions(customActions()) }
 
     private func customActions() -> [NSAccessibilityCustomAction] {
         var actions: [NSAccessibilityCustomAction] = []
@@ -414,6 +431,11 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
         for action in self.actions {
             actions.append(NSAccessibilityCustomAction(name: action.title) { [weak self] in self?.perform(action); return true })
+        }
+        if !item.completed {
+            for block in blockOptions() {
+                actions.append(NSAccessibilityCustomAction(name: "Añadir al bloque " + block.label) { [weak self] in self?.onAddToBlock(block.id); return true })
+            }
         }
         if state == .conflict { actions.append(NSAccessibilityCustomAction(name: "Quedarme con esta") { [weak self] in
             guard let self else { return false }; onKeepMine(item.id); return true }) }
@@ -490,12 +512,13 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         case 126: onMove(-1)
         default:
             let plain = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+            if plain, editor == nil, !actions.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "k" { showActions(); return }
             if plain, let action = TaskActions.action(forKey: event.charactersIgnoringModifiers ?? "", keyCode: event.keyCode),
                actions.contains(action) { perform(action) } else { super.keyDown(with: event) }
         }
     }
 
-    // MARK: Inline editing (title, date, estimate); Intro saves, Esc cancels
+    // MARK: Inline editing (title, date); Intro saves, Esc cancels
 
     enum EditorField { case title, due }
     public func beginEditing() { beginEditing(focus: .title) }
@@ -521,7 +544,6 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         delete.isHidden = !actions.contains(.delete)
         let editor = Editor(title: field(item.title, "Título", "Título", size: 13),
                             due: field(TaskText.editableDue(item.due, today: today, calendar: calendar), "Fecha", "Fecha: hoy 9:30, 12/11", size: 12),
-                            duration: field(item.estimateMinutes.map(TaskText.duration) ?? "", "Duración", "Duración: 45 min", size: 12),
                             base: item, save: save, cancel: cancel, delete: delete)
         for button in editor.buttons { addSubview(button) }
         // ⇥ runs through the fields and then the buttons, back to the title (⇧⇥ the other way).
@@ -542,7 +564,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         guard var editor else { return }
         do {
             let changes = try TaskText.changes(editor.base, title: editor.title.stringValue, due: editor.due.stringValue,
-                                               duration: editor.duration.stringValue, today: today, calendar: calendar)
+                                               today: today, calendar: calendar)
             endEditing()
             // A day takes the task out of Algún día / Esperando first, like T and M do.
             let dated = changes.contains { if case let .setDue(due) = $0 { due != nil } else { false } }
@@ -551,7 +573,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
             let grew = editor.error == nil
             editor.error = TaskText.message(error); self.editor = editor; needsDisplay = true
             if grew { frame.size.height = preferredHeight; needsLayout = true; onResize() }
-            let field = error == .title ? editor.title : error == .due ? editor.due : editor.duration
+            let field = error == .title ? editor.title : editor.due
             if refocus { window?.makeFirstResponder(field) }
         } catch {}
     }

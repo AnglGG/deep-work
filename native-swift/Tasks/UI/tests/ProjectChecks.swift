@@ -62,16 +62,14 @@ func projectChecks(_ checks: Checks) throws {
         && column.document.hiddenNote == nil)
     column.toggleMenu(); column.choose(.group, adding: false)
     let titles = column.listing.sections.map { $0.title ?? "" }
-    try checks.check("«Agrupar por proyecto» regroups the tab in the list's order, «Sin proyecto» last",
-        grouped == [true] && titles.first == "Budgy · 2" && titles.contains("Universidad · 2") && column.listing.sections.first?.project?.name == "Budgy"
-        && (titles.firstIndex(of: "CutMax · 2") ?? 9) < (titles.firstIndex(of: "Universidad · 2") ?? 0))
+    try checks.check("«Agrupar por proyecto» regroups the pending tasks in the list's order (each by priority), «Hecho» stays last",
+        grouped == [true] && titles == ["Budgy · 2", "CutMax · 1", "Personal · 1", "Universidad · 2", "Hecho · 1"]
+        && column.listing.sections.first?.project?.name == "Budgy" && column.listing.sections.map(ids) == [["roadmap", "meeting"], ["invoice"], ["gestor"], ["essay", "practice"], ["mail"]])
     column.update(items: dayItems(), today: today, states: dayStates,
                   context: TaskColumnContext(today: TaskToday(order: ["gym", "essay", "invoice"], missing: [], estimates: [:])))
-    let hoy = column.listing.sections.prefix(3)
-    try checks.check("Grouped by project, Gestor's «Hoy» stays first, split by priority, and only the rest is regrouped",
-        hoy.map(\.title) == ["Hoy · P1", "Hoy · P2", "Hoy · Sin prioridad"] && hoy.flatMap(\.items).map(\.id) == ["essay", "invoice", "gym"]
-        && column.listing.sections.dropFirst(3).first?.title == "Budgy · 2"
-        && !column.listing.sections.dropFirst(3).flatMap(\.items).contains { ["gym", "essay", "invoice"].contains($0.id) })
+    try checks.check("Grouped by project, Gestor's list has no «Hoy» on top: its tasks join their projects",
+        !column.listing.sections.contains(where: TaskListing.isToday) && column.listing.sections.first?.title == "Budgy · 2"
+        && column.listing.sections.first { $0.project?.name == "Personal" }.map(ids) == ["gym", "gestor"])
     column.update(items: dayItems(), today: today, states: dayStates)
     column.toggleMenu(); column.choose(.settings, adding: false)
     try checks.check("«Editar proyectos en Ajustes…» asks the composition and closes", edits == 1 && column.projectMenu == nil)

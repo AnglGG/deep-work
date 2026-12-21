@@ -16,6 +16,15 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
     private var updateCount = 0, presentCount = 0
     var spaceMismatchCount = 0, spaceEpoch = 0, recoveryAttempted = false
     private var lastUpdate: Date?
+    /// The window that held the keyboard before `focusControls`, given it back on Esc; nil when another app had it.
+    weak var keyboardReturn: NSWindow?
+    /// The notch holds the keyboard on purpose (`focusControls`) until it folds or the panel resigns key.
+    private(set) var keyboardOpened = false
+    private var keyToken: NSObjectProtocol?
+    /// Seams for the hidden checks: the app's key window, making the panel key, and handing the keyboard back.
+    var currentKeyWindow: () -> NSWindow? = { NSApp.keyWindow }
+    var makeKey: (NSPanel) -> Void = { $0.makeKey() }
+    var restoreKey: (NSPanel, NSWindow?) -> Void = SystemNotchSurface.restoreKey
     public init(preferences: any ShellNotchPreferences, screen: @escaping () -> NSScreen? = {
         NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main
     }, present: @escaping (NSPanel) -> Void = { $0.orderFrontRegardless() },
@@ -25,7 +34,8 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         self.preferences = preferences; self.screen = screen; self.present = present; self.makeWindow = makeWindow; self.reduceMotion = reduceMotion
         let status = ShellPresentation(phase: "ready", clock: "0:00", objective: "", worked: "", mode: "timer", today: "")
         view = ShellNotchView(state: ShellNotchState(presentation: status), action: action)
-        view.geometryChanged = { [weak self] in self?.layout() }
+        view.geometryChanged = { [weak self] in self?.layout(); self?.releaseKeyboardIfFolded() }
+        view.keyboardFolded = { [weak self] in self?.releaseKeyboardIfFolded() }
         for (name, tracking) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
             tokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 guard let self else { return }
@@ -58,6 +68,20 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
     }
     /// What the tabs show. Cheap when nothing changed: the view compares before drawing.
     public func updateFeed(_ feed: ShellNotchFeed) { view.feed = feed }
+    /// The answer to one press of a task's circle (`events.complete`), success or refusal: see `ShellNotchView.settle`.
+    /// `queued: true`: accepted locally, reaching the origin later («pendiente de sincronizar» on the row).
+    public func settleTask(_ id: String, done: Bool, refusal: String? = nil, queued: Bool = false) {
+        view.settle(taskID: id, done: done, refusal: refusal, queued: queued)
+    }
+    /// The notch's «Terminar bloque» («Terminar» without tabs, and VoiceOver's press on it). Nil (the default): it sends
+    /// `.finish` to `action`, so `ShellHost.perform(.finish)` runs `commands.finish()` and shows the window. Set by
+    /// composition: the notch calls it instead and does nothing else (no `.finish`, no window shown or raised), so the
+    /// composition can finish the block its own way (its review, its «Deshacer») and answer in the notch with
+    /// `showNotice(_:)`. Main thread.
+    public var finishOverride: (() -> Void)? {
+        get { view.finishOverride }
+        set { view.finishOverride = newValue }
+    }
     public var events: ShellNotchEvents {
         get { view.events }
         set { view.events = newValue; view.needsLayout = true }
@@ -101,6 +125,48 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
         panel.collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         panel.isMovable = false; panel.hidesOnDeactivate = false; panel.contentView = view
         self.panel = panel
+        if let keyToken { NotificationCenter.default.removeObserver(keyToken) }
+        // A click in another window ends the keyboard entry; the notch folds unless the pointer is over it.
+        keyToken = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            guard let self, self.keyboardOpened else { return }
+            self.keyboardOpened = false; self.keyboardReturn = nil
+            if let window = self.view.window, !NSMouseInRect(NSEvent.mouseLocation, window.frame, false) { self.view.state.hover(false); self.layout() }
+        }
+    }
+    /// Keyboard entry into the notch («Controles del bloque», ⌘⇧B): opens it (Bloque during a session, else Tareas over a
+    /// resting notch), makes its nonactivating panel key without activating the app, and selects «Pausar» (or the first
+    /// task's circle). Tab walks the controls, Space presses, Esc folds the notch and gives the keyboard back to the window
+    /// that had it. False when there is nothing to open (no session and no resting notch, notch off, screen recording).
+    @discardableResult public func focusControls() -> Bool {
+        guard view.state.present, view.state.sessionActive || view.state.resting else { return false }
+        if panel == nil { makePanel() }
+        guard let panel else { return false }
+        if !keyboardOpened {
+            let previous = currentKeyWindow()
+            keyboardReturn = previous === panel ? nil : previous
+        }
+        if view.state.sessionActive { view.state.tab = .block }
+        view.state.expanded = true
+        layout(); presentCount += 1; present(panel)
+        keyboardOpened = true
+        makeKey(panel)
+        view.needsLayout = true; view.layoutSubtreeIfNeeded()
+        if let entry = view.keyboardEntry { panel.makeFirstResponder(entry) }
+        return true
+    }
+    /// Once the notch folds after `focusControls`, the keyboard goes back where it was.
+    private func releaseKeyboardIfFolded() {
+        guard keyboardOpened, !view.state.isOpen, let panel else { return }
+        keyboardOpened = false
+        panel.makeFirstResponder(nil)
+        restoreKey(panel, keyboardReturn); keyboardReturn = nil
+    }
+    /// The previous window of this app takes the key back; with none (another app had the keyboard), ordering the panel
+    /// out and in again lets the window server hand it back to the frontmost app.
+    static func restoreKey(_ panel: NSPanel, _ previous: NSWindow?) {
+        if let previous, previous.isVisible, previous.canBecomeKey { previous.makeKey(); return }
+        guard panel.isKeyWindow else { return }
+        panel.orderOut(nil); panel.orderFrontRegardless()
     }
     private func layout(phaseChange: Bool = false) {
         guard let panel, let screen = screen() else { return }
@@ -133,6 +199,7 @@ public final class SystemNotchSurface: ShellStatusSurface, ShellNoticeSurface {
     public func stop() { spaceEpoch += 1; transition?.stop(); transition = nil; panel?.orderOut(nil); panel = nil }
     deinit {
         stop(); tokens.forEach { NotificationCenter.default.removeObserver($0) }
+        if let keyToken { NotificationCenter.default.removeObserver(keyToken) }
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }
         captureObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
     }

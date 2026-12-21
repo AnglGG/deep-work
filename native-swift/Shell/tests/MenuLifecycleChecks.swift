@@ -26,6 +26,13 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     click(menu.items[0].submenu!.items.first { $0.title == "Exportar historial…" }!)
     click(menu.items[0].submenu!.items.first { $0.title == "Contador en el notch" }!)
     try checks.expect("Application menu forwards export and notch preference controls", actions.contains(.exportHistory) && toggles == 1 && menu.items[0].submenu!.items.first { $0.title == "Contador en el notch" }?.state == .off)
+    // «Controles del bloque» (⌘⇧B): the keyboard's way into the notch, enabled only while a session is open.
+    let controls = menu.items[0].submenu!.items.first { $0.title == "Controles del bloque" } as? ShellMenuItem
+    let shortcuts = menu.items.compactMap(\.submenu).flatMap(\.items).filter { !$0.keyEquivalent.isEmpty }
+        .map { $0.keyEquivalent.lowercased() + "\($0.keyEquivalentModifierMask.rawValue)" }
+    try checks.expect("The app menu offers «Controles del bloque» ⌘⇧B, a shortcut no other item uses, disabled with no session",
+        controls?.keyEquivalent == "b" && controls?.keyEquivalentModifierMask == [.command, .shift] && Set(shortcuts).count == shortcuts.count
+            && controls?.validateMenuItem(controls!) == false && !host.focusNotch())
     let nativeReturn = key("\r", window: controller.window)
     host.handleKey(nativeReturn)
     try checks.expect("Session incoming handler retains authority over UI-specific start/editor behavior", intercepted == [.toggle] && owner.snapshot().active == nil && host.destination == .session)
@@ -45,6 +52,10 @@ func menuLifecycleChecks(_ root: URL, _ checks: Checks) throws {
     controller.window.makeFirstResponder(nil)
     controller.observeLifecycle()
     try owner.start(objective: "Suspensión")
+    let notchOff = controls?.validateMenuItem(controls!) == false
+    notchEnabled = true
+    try checks.expect("…enabled once a session is open and the notch is on; without a notch surface it focuses nothing",
+        notchOff && controls?.validateMenuItem(controls!) == true && !host.focusNotch())
     var suspensions = 0
     host.lifecycleSuspension = {
         suspensions += 1

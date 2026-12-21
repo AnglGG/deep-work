@@ -54,11 +54,12 @@ import MotionSystem
     let mainMenu = shell.makeMenu()
     try check("The single screen's menu bar carries «Visualización»", mainMenu.items.contains { $0.submenu?.title == "Visualización" })
 
-    // 2. One Bandeja: Ahora's sections, then «Sin fecha», then «Más adelante» folded.
+    // 2. One Bandeja by priority (undated tasks inside it), then «Más adelante» folded.
     organizer.render()
     let titles = column.listing.sections.compactMap(\.title)
-    try check("Bandeja única: no tabs on screen, «Sin fecha · 1» and «Más adelante · 1 ▸» folded (\(titles))",
-        column.tabButtons.values.allSatisfy(\.isHidden) && titles.contains("Sin fecha · 1") && titles.contains("Más adelante · 1 ▸")
+    try check("Bandeja única: no tabs on screen, by priority with the undated task inside, «Más adelante · 1 ▸» folded (\(titles))",
+        column.tabButtons.values.allSatisfy(\.isHidden) && titles.first == "P2 · 1" && !titles.contains { $0.hasPrefix("Sin fecha") }
+        && column.listing.sections.contains { $0.items.contains { $0.originID == "t5" } } && titles.contains("Más adelante · 1 ▸")
         && column.listing.sections.first { TaskListing.isLater($0) }?.items.isEmpty == true && !column.laterToggle.isHidden)
     column.laterToggle.handler()
     try check("Its toggle unfolds «Más adelante» with the tasks of later days", column.laterOpen
@@ -71,7 +72,7 @@ import MotionSystem
 
     // 3. Dropping on the hour now starts the block, with the day still on screen; a second task joins it.
     let practice = fixture.taskID("t1"), budget = fixture.taskID("t2")
-    planner.onDropTask(practice, fixture.at(14, 15))
+    planner.onDropTask(practice, fixture.at(14))
     organizer.render()
     guard let block = organizer.openSession.flatMap({ organizer.sessionBlock($0) }) else { try check("B: a block is running", false); return }
     try check("Dropping on the current hour starts its block with its task active, and the day stays on screen",
@@ -97,7 +98,12 @@ import MotionSystem
     try check("The next block shows its ▶ at rest; the others only on hover or selection",
         grid.itemViews[night]?.next == true && grid.itemViews[night]?.play?.isHidden == false)
     _ = grid.handleKey(key("\r", code: 36))
-    try check("↵ on a block of today starts it", spin { organizer.openSession.flatMap { organizer.sessionBlock($0) } == night })
+    // ↵ opens the block's card, as a click does (round 7); starting it is the explicit ▶ / «Empezar».
+    try check("↵ on a block of today opens its card without starting it",
+        spin { organizer.screen.planner.detailShown } && organizer.openSession.flatMap { organizer.sessionBlock($0) } != night)
+    organizer.screen.planner.closeDetail()
+    organizer.screen.planner.onStart(night)
+    try check("«Empezar» on a block of today starts it", spin { organizer.openSession.flatMap { organizer.sessionBlock($0) } == night })
     try fixture.runtime.commands.finish(); organizer.sessionChanged(); organizer.render()
 
     // 8. «Aumentar contraste»: the tokens change, not only the appearance name.

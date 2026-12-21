@@ -1,6 +1,6 @@
 import Foundation
 import TasksDomain
-import ActivityDomain
+import TasksAdapter
 
 /// One origin line of the «Al día» detail («Todoist: conectado», «Notion: sin configurar»).
 public struct OrganizerOrigin: Equatable {
@@ -19,15 +19,15 @@ public struct OrganizerServices {
     public var directory: URL
     public var sources: [TaskSource]
     public var origins: [OrganizerOrigin]
-    /// Mac usage intervals of a range (local log).
-    public var macUsage: @Sendable (Date, Date) -> [UsageInterval]
-    /// iPhone usage since a date, or why it is unavailable.
-    public var iPhoneUsage: @Sendable (Date) -> Result<[UsageInterval], OrganizerUnavailable>
     public var calendar: Calendar
     /// Seconds between task refreshes while the app runs.
     public var refreshInterval: TimeInterval
     /// Where ⌘K creates tasks; nil when no origin is connected.
     public var createIn: OrganizerDestination?
+    /// Every place new tasks can go (Ajustes › «Las tareas nuevas van a»); `createIn` is one of them.
+    public var destinations: [OrganizerDestination] = []
+    /// Reminders' access in words for Ajustes when it is not granted; nil when it is (or in fixtures).
+    public var remindersStatus: () -> String? = { nil }
     /// Notion workspaces of `organizer.json` (one token field each in Ajustes); empty when Notion is not configured.
     public var notionWorkspaces: [String] = []
     /// Reads `organizer.json` and the keychain. The organizer calls it once at start on a background queue and then
@@ -36,19 +36,14 @@ public struct OrganizerServices {
     /// Folder shared with Gestor by Syncthing (`organizador/omb`), where Gestor leaves the day's list. Nothing reads it
     /// yet: the day's list will. nil in fixtures.
     public var planFolder: URL?
-    /// Bandeja móvil: the folder an iPhone Shortcut fills with captures (iCloud Drive › Deep Work › bandeja in
-    /// production; read only if it exists, never created). nil in fixtures unless a check sets it.
-    public var inboxFolder: URL?
     /// Saves a token Ángel typed in Ajustes (keychain in production). Never called without an explicit «Guardar».
     public var saveToken: (OrganizerToken, String) throws -> Void = { _, _ in }
-    /// «Repaso del día» opens by itself the first time each day is shown (the installed app); fixtures opt in.
-    public var opensDayReview = false
+    /// HTTP for Ajustes › «Conectar Notion» (real in production). nil in fixtures: «Comprobar» then answers as offline.
+    public var notionTransport: TaskTransport?
     public init(directory: URL, sources: [TaskSource], origins: [OrganizerOrigin],
-                macUsage: @escaping @Sendable (Date, Date) -> [UsageInterval] = { _, _ in [] },
-                iPhoneUsage: @escaping @Sendable (Date) -> Result<[UsageInterval], OrganizerUnavailable> = { _ in .success([]) },
                 calendar: Calendar = .current, refreshInterval: TimeInterval = 60) {
-        self.directory = directory; self.sources = sources; self.origins = origins; self.macUsage = macUsage
-        self.iPhoneUsage = iPhoneUsage; self.calendar = calendar; self.refreshInterval = refreshInterval
+        self.directory = directory; self.sources = sources; self.origins = origins
+        self.calendar = calendar; self.refreshInterval = refreshInterval
     }
 }
 
@@ -58,6 +53,8 @@ public struct OrganizerConfigured: @unchecked Sendable {
     public var origins: [OrganizerOrigin]
     public var createIn: OrganizerDestination?
     public var notionWorkspaces: [String]
+    /// Every place new tasks can go, `createIn` first.
+    public var destinations: [OrganizerDestination] = []
     /// Projects of `organizer.json` and the file Ajustes writes them back to.
     var catalog = ProjectCatalog()
     var projectsFile: URL?
@@ -77,10 +74,4 @@ public struct OrganizerDestination {
 public enum OrganizerToken: Equatable {
     case todoist
     case notion(workspace: String)
-}
-
-/// A reading that is not available, with the text the status detail shows.
-public struct OrganizerUnavailable: Error, Equatable {
-    public var message: String
-    public init(_ message: String) { self.message = message }
 }

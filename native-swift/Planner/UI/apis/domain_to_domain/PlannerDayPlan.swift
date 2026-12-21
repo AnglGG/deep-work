@@ -46,25 +46,24 @@ public struct PlannerDayReview: Equatable {
 /// What to do with an overdue task in the review.
 public enum PlannerOverdueAction: Equatable { case today, tomorrow, nextWeek, inbox, delete }
 
-/// A task inside a block worked on in parallel (with AI agents): Ángel's attention, not the block's length.
+/// A task of a block's checklist.
 public struct PlannerBlockTask: Equatable {
     public enum Outcome: String, Equatable, CaseIterable { case complete, partial, missed
         public var title: String { switch self { case .complete: "Completado"; case .partial: "Parcial"; case .missed: "No hecho" } }
     }
     public var id: String, title: String
-    /// «40 min de atención».
-    public var attention: String
+    /// «Todoist · Universidad»: its origin and project, worded by the caller. The card shows it, muted, under the
+    /// title only when another row of the block has the same title, so the two can be told apart.
+    public var subtitle: String?
     public var completionTitle = "Completar"
     public var outcome: Outcome?
     /// The task Ángel is on now (the last one dropped on the block in progress).
     public var active: Bool
-    /// Real time worked on it in this block, «25 min»; nil before any.
-    public var real: String?
-    public init(id: String, title: String, attention: String, outcome: Outcome? = nil, active: Bool = false, real: String? = nil) {
-        self.id = id; self.title = title; self.attention = attention; self.outcome = outcome; self.active = active; self.real = real
+    public init(id: String, title: String, subtitle: String? = nil, outcome: Outcome? = nil, active: Bool = false) {
+        self.id = id; self.title = title; self.subtitle = subtitle; self.outcome = outcome; self.active = active
     }
-    /// The right-hand text of its row: «ahora · 25 min» while active, else «25 min · 40 min de atención».
-    public var trailing: String { active ? "ahora · " + (real ?? "0 min") : [real, attention].compactMap { $0 }.joined(separator: " · ") }
+    /// The right-hand text of its row: «ahora» while active.
+    public var trailing: String { active ? "ahora" : "" }
 }
 
 /// The duration asked when a task is dropped on the calendar (a new block) or on a block (attention inside it).

@@ -33,7 +33,7 @@ extension DesktopOrganizer {
     /// The block (event id) a session was started from, as the calendar knows it now.
     func sessionBlock(_ record: SessionRecord) -> String? {
         guard let event = PlannedEvents.event(record) else { return nil }
-        return reading.events.first { $0.planKey == event.planKey }?.eventID ?? event.eventID
+        return (reading.events + todayEvents).first { $0.planKey == event.planKey }?.eventID ?? event.eventID
     }
 
     /// One active task at a time: the previous one is paused where the new one begins.
@@ -61,31 +61,29 @@ extension DesktopOrganizer {
     // MARK: Drop = start
 
     /// The block is under way now.
+    /// Under way now: within its hours and not finished early (a block whose session ended is history, its leftover
+    /// time free; resuming it is only the explicit ↻).
     func inProgress(_ event: CalendarEvent) -> Bool {
         guard let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end) else { return false }
-        return start <= now() && now() < end
+        return start <= now() && now() < end && !endedBlocks().contains(event.eventID)
     }
 
     /// A slot of the hour now (or the quarter about to begin, where the grid snaps a late drop).
+    /// Only the grid's quarter that holds this minute (where a drop lands «ahora»): any other hour chosen is kept, even
+    /// one a few minutes ahead.
     func currentSlot(_ start: Date) -> Bool {
-        calendar.isDate(start, equalTo: now(), toGranularity: .hour) || (start > now() && start.timeIntervalSince(now()) <= 15 * 60)
+        let now = now()
+        // A drop rounded up to the next minute (the grid's free start right after a block ended) is still «ahora».
+        if start > now { return start.timeIntervalSince(now) < 60 }
+        return now < start.addingTimeInterval(15 * 60)
     }
 
     /// A task dropped on the own block in progress: it joins the block without asking and becomes the active task;
     /// the block's session starts if it is not running (ending another open one through «Terminar y cambiar»).
     func focusDrop(_ id: String, inBlock event: CalendarEvent) {
-        guard let length = blockMinutes(event) else { return }
         var list = state.blockTasks[event.eventID] ?? []
-        if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url) {
-            list.append(BlockTask(taskID: linked, minutes: Self.seed(linked, tasks: tasks, length: length)))
-        }
-        if !list.contains(where: { $0.taskID == id }) {
-            let proposed = OrganizerDrop.minutes(estimate: tasks.item(id: id)?.estimateMinutes)
-            let left = max(0, length - list.reduce(0) { $0 + $1.minutes })
-            // A full block still gives the task what is left of the block from now (never 0 min of attention).
-            let remaining = CalendarDates.parse(event.end).map { max(5, Int($0.timeIntervalSince(now()) / 60)) } ?? proposed
-            list.append(BlockTask(taskID: id, minutes: min(proposed, left >= 5 ? left : remaining)))
-        }
+        if list.isEmpty, let linked = OrganizerPlan.taskID(url: event.url) { list.append(BlockTask(taskID: linked, minutes: 0)) }
+        if !list.contains(where: { $0.taskID == id }) { list.append(BlockTask(taskID: id, minutes: 0)) }
         state.blockTasks[event.eventID] = list; noteBlockDay(event.eventID); saveState()
         if let session = openSession, sessionBlock(session) == event.eventID {
             // Its session paused: dropping a task means working on it now.
@@ -98,13 +96,12 @@ extension DesktopOrganizer {
         startBlock(event, focus: id)
     }
 
-    /// A task dropped on the hour now without a block: a block from this minute for its estimate + 25 %, started at once
-    /// without blocking the main thread on Google.
+    /// A task dropped on the hour now without a block: a one-hour block from this minute, started at once without
+    /// blocking the main thread on Google.
     func focusDrop(_ id: String, now start: Date) {
-        guard let item = tasks.item(id: id), !reading.stale else { return }
+        guard let item = tasks.item(id: id), canPlan else { return }
         let from = dropStart(start)
-        let minutes = proposedMinutes(item)
-        let end = from.addingTimeInterval(TimeInterval(minutes * 60))
+        let end = dropEnd(from)
         var fields = CalendarEvent(calendarID: runtime.calendar.settings.destination, title: item.title,
                                    start: CalendarDates.text(from), end: CalendarDates.text(end))
         fields.url = OrganizerPlan.blockURL(taskID: id)
@@ -115,12 +112,12 @@ extension DesktopOrganizer {
             if let shown = try runtime.calendar.createInBackground(fields, kind: "deep", done: { [weak self] error in
                 guard let self else { return }
                 if let shownID {
-                    if error != nil { blockWrites[shownID] = nil } else { settleWrite(shownID, token: token, error: nil) }
+                    if error != nil { blockWrites[shownID] = nil; googleCache.removeAll { $0.eventID == shownID } } else { settleWrite(shownID, token: token, error: nil) }
                 }
                 render()
                 if let error { shell?.notify(error.localizedDescription) }
             }) {
-                shownID = shown.eventID
+                shownID = shown.eventID; keepShown(shown)
                 blockWrites[shown.eventID] = (token, .pending)
                 created = shown
                 render()
@@ -131,14 +128,14 @@ extension DesktopOrganizer {
                 }
             }
             guard let event = created else { return }
-            state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: minutes)]; noteBlockDay(event.eventID, start: from); saveState()
+            state.blockTasks[event.eventID] = [BlockTask(taskID: id, minutes: 0)]; noteBlockDay(event.eventID, start: from); saveState()
             startBlock(event, focus: id)
         } catch { shell?.notify(error.localizedDescription) }
     }
 
     /// The local day of a block holding tasks, so the day log finds its outcomes whatever the calendar shows.
     func noteBlockDay(_ id: String, start: Date? = nil) {
-        guard let start = start ?? event(id).flatMap({ CalendarDates.parse($0.start) }) else { return }
+        guard let start = start ?? (event(id) ?? knownEvents.first { $0.eventID == id }).flatMap({ CalendarDates.parse($0.start) }) else { return }
         state.blockDays[id] = RoutineDays.key(start, calendar)
     }
 
@@ -170,6 +167,20 @@ extension DesktopOrganizer {
         if let id = activeTask, let item = tasks.item(id: id), Self.finished(item) { stopFocus(id) }
         var changed = false
         for (id, _) in state.tasksDone { if let item = tasks.item(id: id), !Self.finished(item) { state.tasksDone[id] = nil; changed = true } }
+        // Reopened in its origin (not by a completion still on its way): no block counts it done any more, so every
+        // surface shows it open and its check completes it again.
+        let completing = Set(tasks.units.flatMap { unit in
+            unit.writes.filter { $0.state == .pending && $0.change == .complete }.map(\.taskID)
+        })
+        for (block, list) in state.blockTasks {
+            var list = list, touched = false
+            for index in list.indices where list[index].outcome == PlannerBlockTask.Outcome.complete.rawValue {
+                let id = list[index].taskID
+                guard let item = tasks.item(id: id), !Self.finished(item), !completing.contains(id) else { continue }
+                list[index].outcome = nil; touched = true
+            }
+            if touched { state.blockTasks[block] = list; changed = true }
+        }
         let today = calendar.startOfDay(for: now())
         let worked = taskTimes(in: DateInterval(start: today, end: now().addingTimeInterval(1))).tasks.keys
         let listed = todayColumn()?.order ?? []
@@ -223,19 +234,12 @@ extension DesktopOrganizer {
         return (times, focus)
     }
 
-    /// «Tareas del bloque» with the active task and the real time worked in that block.
+    /// «Tareas del bloque» with the active task marked.
     func focusRows(_ id: String, _ rows: [PlannerBlockTask]) -> [PlannerBlockTask] {
         guard !rows.isEmpty else { return rows }
-        let times = taskTimes(in: DateInterval(start: .distantPast, end: .distantFuture), block: id).tasks
         let open = openSession.flatMap { sessionBlock($0) == id ? $0 : nil }
         let active = open.flatMap { focusTask($0.id) }
-        return rows.map { row in
-            var row = row
-            row.active = row.id == active
-            if let seconds = times[row.id]?.seconds, seconds >= 60 { row.real = OrganizerText.duration(Int(seconds / 60)) }
-            else if row.active { row.real = "0 min" }
-            return row
-        }
+        return rows.map { row in var row = row; row.active = row.id == active; return row }
     }
 
     // MARK: Day log
@@ -296,6 +300,7 @@ extension DesktopOrganizer {
     static func ref(_ item: TaskItem) -> GestorDay.TaskRef {
         switch item.origin {
         case .todoist: GestorDay.TaskRef(origin: "todoist", workspace: nil, originID: item.originID)
+        case .reminders: GestorDay.TaskRef(origin: "reminders", workspace: nil, originID: item.originID)
         case let .notion(workspace, _): GestorDay.TaskRef(origin: "notion", workspace: workspace.isEmpty ? nil : workspace, originID: item.originID)
         }
     }

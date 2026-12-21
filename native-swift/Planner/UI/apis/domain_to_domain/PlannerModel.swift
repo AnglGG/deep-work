@@ -133,6 +133,9 @@ public struct PlannerItem: Equatable {
     public var resumable = false
     /// Block only: the pauses between its session's worked stretches, left unfilled and named «Pausa · N min».
     public var pauses: [DateInterval] = []
+    /// Block only: the task the block's title names (its `taskID`, kept out of `parts`) is the one in focus while its
+    /// session runs. VoiceOver then says «Ahora: «título»», and a one-line box marks it as its active task.
+    public var titleTaskActive = false
 
     public init(id: String, kind: Kind, title: String, start: Date, end: Date, depth: PlannerDepth = .deep,
                 editable: Bool = false, session: DateInterval? = nil, iPhone: [DateInterval] = [], realMinutes: Int = 0,
@@ -151,19 +154,11 @@ public struct PlannerItem: Equatable {
 /// block, the part of that time lost to distraction, and whether it is done or the one Ángel is on now.
 public struct PlannerBlockPart: Equatable {
     public var id: String, title: String
-    /// Planned attention, minutes.
-    public var minutes: Int
-    public var realMinutes: Int
-    public var distractionMinutes: Int
     public var done: Bool
     /// The task in focus. The block marks it only while its own session runs.
     public var active: Bool
-    /// The app most of `distractionMinutes` went to («Instagram»), named in the row; nil: «distraído».
-    public var distractionApp: String?
-    public init(id: String, title: String, minutes: Int, realMinutes: Int = 0, distractionMinutes: Int = 0, done: Bool = false, active: Bool = false,
-                distractionApp: String? = nil) {
-        self.id = id; self.title = title; self.minutes = minutes; self.realMinutes = realMinutes
-        self.distractionMinutes = distractionMinutes; self.done = done; self.active = active; self.distractionApp = distractionApp
+    public init(id: String, title: String, done: Bool = false, active: Bool = false) {
+        self.id = id; self.title = title; self.done = done; self.active = active
     }
 }
 
@@ -270,4 +265,22 @@ public enum PlannerPasteboard {
     public static func taskID(from pasteboard: NSPasteboard) -> String? {
         pasteboard.string(forType: task).flatMap { $0.isEmpty ? nil : $0 }
     }
+}
+
+extension PlannerItem {
+    /// The one rule for a block finished early (public so the composition shares it for gap search, drops and their
+    /// previews): it keeps its planned outline, but only its worked time is taken. From its session's end (its last
+    /// worked minute) to the outline's end the hours are free: a press, drag, drop or double click there makes a new
+    /// block, never a task of the finished one, and never moves or resizes it (the worked part still opens its card;
+    /// ↻ is the only way back into it). nil: nothing freed (not a block, not finished, running, no session, or the
+    /// session reached the outline's end).
+    public var freedFrom: Date? {
+        guard kind == .block, finished, !active else { return nil }
+        // Finished with nothing worked: the whole outline is free again.
+        let from = session.map { max(start, $0.end) } ?? start
+        return from < end ? from : nil
+    }
+    /// Where the block stops taking its time: `freedFrom` for a block finished early, its `end` otherwise. Anything
+    /// looking for free time (a gap, a drop's new block, a drag's span) should stop at `start` and resume at this.
+    public var occupiedEnd: Date { freedFrom ?? end }
 }

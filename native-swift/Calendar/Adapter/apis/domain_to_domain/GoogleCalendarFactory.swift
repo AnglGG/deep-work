@@ -36,7 +36,7 @@ public func makeGoogleCalendarService(store: any GoogleCredentialStore = Keychai
 public func makeGoogleCalendarService(clientFile: URL, cacheDirectory: URL? = nil, open: @escaping (URL) -> Void) -> EventKitCalendarService? {
     let store = KeychainGoogleCredentialStore()
     let client = GoogleClient.load(from: clientFile)
-    if store.load() == nil, let cacheDirectory {
+    if store.load() == nil, let cacheDirectory, GoogleCalendarOutbox(directory: cacheDirectory).isEmpty {
         GoogleCalendarCache(directory: cacheDirectory).clear()
         GoogleCalendarOutbox(directory: cacheDirectory).clear()
     }

@@ -23,7 +23,7 @@ import TasksDomain
         && column.rows[call].map { if case .play = $0.playButton.kind { $0.playButton.toolTip?.hasPrefix("Hacer ahora") == true } else { false } } == true)
 
     // A block of a task, started by dropping it on the hour: its session runs with that task active.
-    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14, 15))
+    setClock(fixture.at(14)); planner.onDropTask(practice, fixture.at(14))
     setClock(fixture.at(14, 10)); organizer.render()
     guard let session = organizer.openSession, let block = organizer.runningBlock else { try check("A block session runs", false); return }
     let records = fixture.runtime.sessions.records().count
@@ -55,7 +55,7 @@ import TasksDomain
     // The production notch path keeps the session alive, even across a pause.
     let surface = SystemNotchSurface(preferences: NotchPreferencesStub(), screen: { nil }, present: { _ in },
                                      watchesScreenCapture: false) { _ in }
-    let notch = OrganizerNotch(notch: surface, organizer: organizer, nowPlaying: nil,
+    let notch = OrganizerNotch(notch: surface, organizer: organizer,
         now: { Date(timeIntervalSince1970: fixture.clock.now / 1000) })
     setClock(fixture.at(14, 14))
     surface.events.switchTask?(practice)
@@ -77,8 +77,11 @@ import TasksDomain
     if fixture.runtime.sessions.snapshot().active != nil { try fixture.runtime.commands.finish() }
     organizer.render()
     try check("After the block ▶ is «Empezar» again", !column.context.switching)
-    column.rows[call]!.start()
+    try check("A block ended before its hour gives its pending tasks back to the bandeja at once",
+        column.rows[call] != nil && !column.context.planned.contains(call))
+    let ideas = fixture.taskID("t5")
+    column.rows[ideas]!.start()
     try check("With no session ▶ starts a session for the task (unchanged)",
-        fixture.runtime.sessions.snapshot().active?.objective == "Llamar al gestor" && organizer.activeTask == call)
+        fixture.runtime.sessions.snapshot().active?.objective == "Ideas para el blog" && organizer.activeTask == ideas)
     try check("Row start fixture stays hidden", !fixture.window.window.isVisible)
 }

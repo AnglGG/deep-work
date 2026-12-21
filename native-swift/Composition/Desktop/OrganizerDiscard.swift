@@ -44,14 +44,9 @@ extension DesktopOrganizer {
     func deleteFromNotch(_ id: String, settled: @escaping (_ refusal: String?, _ undo: (() -> Void)?) -> Void) {
         guard let item = tasks.item(id: id) else { settled(nil, nil); return }
         edit(id, [.delete]) { [weak self] stored in
-            let refusal: String? = stored.map { unit in
-                unit.writes.lazy.compactMap { write -> String? in
-                    switch write.state { case .failed(let reason): reason; case .conflict: "cambió en el origen"; default: nil }
-                }.first
-            } ?? "no respondió"
-            if let refusal {
-                self?.shell?.notify("No se pudo borrar «\(item.title)» en \(OrganizerText.source(item)): \(refusal).")
-            }
+            // The same readable sentence as completing («Ya no existe en Notion», «Todoist no da permiso…»).
+            let refusal = DesktopOrganizer.refusal(stored, source: OrganizerText.source(item))
+            if let refusal { self?.shell?.notify("No se pudo borrar «\(item.title)»: \(refusal).") }
             var undo: (() -> Void)?
             if refusal == nil, let unitID = stored?.id {
                 undo = { [weak self] in Task { _ = await self?.tasks.undo(unitID: unitID); self?.render() }; return }

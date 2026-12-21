@@ -1,51 +1,42 @@
 import AppKit
 import TasksDomain
 import TasksAdapter
-import ActivityDomain
-import ActivityAdapter
 import CaptureUI
 
-/// The organizer's real services and the processes that live with the app (Mac usage recorder, ⌥Space). Built only by
+/// The organizer's real services and the process that lives with the app (⌥Space). Built only by
 /// `DesktopProduction`, which only the installed app entry calls.
 @MainActor final class OrganizerProduction {
     let services: OrganizerServices
-    private var recorder: MacUsageRecorder?
-    private var recording = false
-    private var usage: OrganizerUsageLog?
     private var hotKey: CaptureHotKey?
+    /// ⌃⌥B anywhere: the notch's block controls take the keyboard (Pausar first; Tab, Space, Esc).
+    private var notchKey: CaptureHotKey?
     private var panel: CapturePanel?
 
     /// `directory` is the app data dir; organizer files go in its `Organizer` folder (never in `state.json`).
-    /// Nothing here reads a file or the keychain: `organizer.json`, the tokens and the usage log load on
-    /// background queues once the organizer starts.
+    /// Nothing here reads a file or the keychain: `organizer.json` and the tokens load on a background queue once the
+    /// organizer starts.
     init(directory: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let folder = directory.appendingPathComponent("Organizer", isDirectory: true)
         let credentials = TaskCredentials()
-        let reader = LockedIPhoneReader()
-        let usage = OrganizerUsageLog(directory: folder.appendingPathComponent("Activity", isDirectory: true))
         var services = OrganizerServices(directory: folder, sources: [],
-            origins: [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")],
-            macUsage: { usage.intervals($0, $1) },
-            iPhoneUsage: { reader.read(since: $0) })
+            origins: [OrganizerOrigin(name: "Orígenes", off: "cargando configuración…")])
         let file = home.appendingPathComponent(OrganizerConfiguration.path)
         services.configure = { [credentials = UncheckedCredentials(credentials)] in Self.configuration(file, credentials.value) }
-        services.opensDayReview = true
         services.saveToken = { target, token in
             switch target {
             case .todoist: try credentials.setTodoistToken(token)
             case let .notion(workspace): try credentials.setNotionToken(token, workspace: workspace)
             }
         }
+        // Ajustes › «Conectar Notion»: reads a database schema (and adds «Deep Work id») only on Ángel's press.
+        services.notionTransport = URLSessionTaskTransport()
         services.planFolder = home.appendingPathComponent("Developer/t3-workspaces/organizador/omb", isDirectory: true)
-        services.inboxFolder = home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Deep Work/bandeja", isDirectory: true)
-        self.services = services
-        self.usage = usage
-        usage.onOpen { [weak self] log in
-            guard let self, let usage = self.usage else { return }
-            let recorder = MacUsageRecorder(log: log, queue: usage.queue)
-            self.recorder = recorder
-            if self.recording { recorder.start() }
+        services.remindersStatus = {
+            if RemindersSource.authorized { return nil }
+            return RemindersSource.undetermined ? "Deep Work aún no tiene acceso: macOS lo preguntará al abrirla."
+                : "Sin acceso: actívalo en Ajustes del Sistema › Privacidad y seguridad › Recordatorios."
         }
+        self.services = services
     }
 
     /// `organizer.json` and the keychain, read on the organizer's configuration queue.
@@ -85,20 +76,45 @@ import CaptureUI
             // Only a file that was read says which workspaces left; a missing or invalid one keeps the cache.
             sources.append(RetiredNotionSource(active: settings.notion.map(\.workspace)))
         }
+        // Apple Reminders: the «Deep Work» list (Siri, the Watch, the iPhone's share sheet). Without access its line says why.
+        let reminders = RemindersSource()
+        sources.append(reminders)
+        origins.append(OrganizerOrigin(name: "Recordatorios", cursorKey: reminders.cursorKey))
+        // Where new tasks can go: Todoist, each Notion workspace's first database, and the Reminders list when it may be
+        // used. With neither Todoist nor Notion, ⌥Space and «+ Añadir tarea» write to Reminders.
+        var destinations: [OrganizerDestination] = []
+        if sources.contains(where: { $0.handles(.todoist) }) { destinations.append(OrganizerDestination(origin: .todoist, label: "Todoist")) }
+        for workspace in settings.notion {
+            guard let first = workspace.databases.first, sources.contains(where: { $0.handles(.notion(workspace: workspace.workspace, database: first.databaseID)) }) else { continue }
+            destinations.append(OrganizerDestination(origin: .notion(workspace: workspace.workspace, database: first.databaseID), label: "Notion · \(workspace.workspace)"))
+        }
+        // Only with access granted (the first answer at launch adds it: `remindersAnswered`).
+        if RemindersSource.authorized { destinations.append(DesktopOrganizer.remindersDestination) }
+        if createIn == nil { createIn = destinations.first }
         var configured = OrganizerConfigured(sources: sources, origins: origins, createIn: createIn, notionWorkspaces: settings.notion.map(\.workspace))
+        configured.destinations = destinations
         configured.catalog = settings.catalog; configured.projectsFile = file
         // Logos are read here, off the main thread; the column draws them from the cache.
         _ = ProjectLogos.projects(settings.projects)
         return configured
     }
 
-    /// At launch: usage recording and ⌥Space.
+    /// At launch: ⌥Space, and the one question for Reminders (the system's dialog) the first time.
     func start(_ organizer: DesktopOrganizer, showWindow: @escaping () -> Void) {
-        recording = true; recorder?.start()
+        if RemindersSource.undetermined {
+            let source = organizer.services.sources.compactMap { $0 as? RemindersSource }.first ?? RemindersSource()
+            source.requestAccess { [weak organizer] granted in
+                Task { @MainActor in
+                    organizer?.remindersAnswered(granted)
+                    if granted { await organizer?.refresh() }
+                }
+            }
+        }
         organizer.showWindow = showWindow
         // «Unirse con Google Meet», «Abrir ↗»: Ángel's click, opened in his default browser.
         organizer.openURL = { url in
-            guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
+            // The web, and Reminders' own links («Abrir en Recordatorios»).
+            guard ["https", "http", "x-apple-reminderkit"].contains(url.scheme?.lowercased() ?? "") else { return }
             NSWorkspace.shared.open(url)
         }
         organizer.projectImageChooser = { done in
@@ -115,11 +131,17 @@ import CaptureUI
         let hotKey = CaptureHotKey { [weak organizer] in organizer?.openCapture() }
         if hotKey.register() != noErr { organizer.shell?.notify("⌥Espacio está ocupado por otra app; usa ⌘K dentro de Deep Work.") }
         self.hotKey = hotKey
+        // Carbon codes, without importing Carbon here: kVK_ANSI_B = 0x0B, controlKey = 0x1000, optionKey = 0x0800.
+        let notchKey = CaptureHotKey(keyCode: 0x0B, modifiers: 0x1000 | 0x0800) { [weak organizer] in
+            _ = organizer?.shell?.focusNotch()
+        }
+        notchKey.register()
+        self.notchKey = notchKey
     }
 
     func stop() {
-        recording = false; recorder?.stop()
         hotKey?.unregister(); hotKey = nil
+        notchKey?.unregister(); notchKey = nil
         panel?.hide()
     }
 }
@@ -128,20 +150,4 @@ import CaptureUI
 private struct UncheckedCredentials: @unchecked Sendable {
     let value: TaskCredentials
     init(_ value: TaskCredentials) { self.value = value }
-}
-
-/// One iPhone read at a time (the reader caches parsed files), with the status text of «Al día».
-private final class LockedIPhoneReader: @unchecked Sendable {
-    private let lock = NSLock()
-    private let reader = IPhoneUsageReader()
-    func read(since: Date) -> Result<[UsageInterval], OrganizerUnavailable> {
-        lock.lock(); defer { lock.unlock() }
-        return reader.read(since: since).mapError { error in
-            switch error {
-            case .noPermission: OrganizerUnavailable("no disponible (falta Acceso total al disco)")
-            case .noDevice: OrganizerUnavailable("no disponible (sin Tiempo de uso compartido)")
-            case .unrecognizedFormat: OrganizerUnavailable("no disponible (formato no reconocido)")
-            }
-        }
-    }
 }

@@ -480,4 +480,25 @@ func syncResilienceChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("HTTP 412 preserves external edit and records conflict",
         cDone && cErr != nil && restartedCtrl.conflict != nil
             && google.rawByCal["cal"]?["ev0"]?.json["summary"] as? String == "Versión móvil ganadora")
+
+    // 6e. Revoked Google token (permission == .unknown): create queues durably, undo cancels it, and reconnect drains pending creates!
+    let savedCreds = creds.load()!
+    creds.remove()
+    try checks.check("Revoked token drops calendar permission to unknown", restartedSvc.permission == .unknown)
+    let cancelledEv = CalendarEvent(calendarID: "cal", title: "Deshecho sin sesión", start: CalendarDates.text(bStart), end: CalendarDates.text(bEnd))
+    let cancelledShown = try restartedCtrl.createInBackground(cancelledEv, kind: "deep") { _ in }
+    try checks.check("A block can be created offline even after token revocation", cancelledShown != nil)
+    try restartedCtrl.undo()
+    let queuedEv = CalendarEvent(calendarID: "cal", title: "Planificado sin sesión", start: CalendarDates.text(bStart), end: CalendarDates.text(bEnd))
+    var queuedDone = false, queuedErr: Error?
+    let queuedShown = try restartedCtrl.createInBackground(queuedEv, kind: "deep") { err in queuedErr = err; queuedDone = true }
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    try checks.check("Queued block waits without permanent failure while signed out", queuedShown != nil && !queuedDone && queuedErr == nil)
+    try creds.save(savedCreds)
+    restartedCtrl.syncNow(force: true)
+    settle(10) { queuedDone }
+    let syncedCount = google.rawByCal["cal"]!.values.filter { $0.json["summary"] as? String == "Planificado sin sesión" }.count
+    let undoneSynced = google.rawByCal["cal"]!.values.contains { $0.json["summary"] as? String == "Deshecho sin sesión" }
+    try checks.check("Reconnecting drains queued offline block with 0 duplicates and never sends undone block",
+        queuedDone && queuedErr == nil && syncedCount == 1 && !undoneSynced)
 }

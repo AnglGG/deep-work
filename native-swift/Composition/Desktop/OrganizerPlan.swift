@@ -2,7 +2,6 @@ import Foundation
 import CalendarDomain
 import Sessions
 import TasksDomain
-import ActivityDomain
 import RoutinesDomain
 import PlannerUI
 import MotionSystem
@@ -12,24 +11,18 @@ struct OrganizerReading {
     var events: [CalendarEvent] = []
     var kinds: [String: String] = [:] // eventID → workKind
     var records: [SessionRecord] = []
-    var routines: [RoutineOccurrence] = []
-    var streaks: [String: Int] = [:]
-    var usage: [UsageInterval] = []
     var tasks: [TaskItem] = []
     /// Session id → task id, for sessions started from a task row.
     var sessionTasks: [String: String] = [:]
     /// Google needs signing in again: `events` are the last ones read, shown «sin actualizar» and read-only.
     var stale = false
-    /// What counts as distraction in a deep block, and the apps allowed per block («Permitir aquí»).
-    var distractions = DistractionList.standard
-    var allowed: [String: [String]] = [:]
     /// Blocks whose session rewrote them in Google (the block became what was worked; later stretches are their own
     /// events): event id → the event as Google has it. `events` shows them as planned, so the block keeps its place,
     /// tasks, ↻ and attribution; writes to them are refused (`DesktopOrganizer.refusesWorked`).
     var worked: [String: CalendarEvent] = [:]
 }
 
-/// Builds planner items from calendar events, the session ledger, routines and usage. Plan = Google blocks,
+/// Builds planner items from calendar events and the session ledger. Plan = Google blocks,
 /// real = sessions with iPhone time taken out (UsageAttribution), never derived from geometry.
 enum OrganizerPlan {
     static let taskURL = "deepwork://task/"
@@ -112,8 +105,7 @@ enum OrganizerPlan {
 
     static func items(_ reading: OrganizerReading, now: Date) -> [PlannerItem] {
         let tasks = Dictionary(reading.tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let iphone = IntervalIndex(reading.usage.filter { $0.device == .iphone }.map { DateInterval(start: $0.start, end: max($0.start, $0.end)) })
-        var items: [PlannerItem] = [], blocks: [UsageBlock] = [], planKeys: [String: String] = [:]
+        var items: [PlannerItem] = [], planKeys: [String: String] = [:]
         for event in reading.events where !event.allDay && !event.isSegment && !event.cancelled && !event.declined {
             let kind = reading.kinds[event.eventID] ?? "deep"
             guard kind != "hidden", let start = CalendarDates.parse(event.start), let end = CalendarDates.parse(event.end), end > start else { continue }
@@ -123,7 +115,7 @@ enum OrganizerPlan {
                     depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable && !reading.stale, taskID: taskID,
                     source: task.map(OrganizerText.source), project: task.flatMap { $0.project.isEmpty ? nil : $0.project },
                     account: event.meetURL.isEmpty ? nil : "Meet", color: Theme.googleColor(event.colorID)))
-                blocks.append(UsageBlock(id: event.eventID, start: start, end: end)); planKeys[event.planKey] = event.eventID
+                planKeys[event.planKey] = event.eventID
             } else {
                 items.append(PlannerItem(id: event.eventID, kind: .event, title: event.title, start: start, end: end,
                     depth: kind == "shallow" ? .shallow : .deep, editable: event.ownedEditable && !reading.stale,
@@ -133,12 +125,7 @@ enum OrganizerPlan {
             }
         }
         let sessions = sessions(reading, now: now, blockIDs: planKeys)
-        let attribution = UsageAttribution(sessions: sessions.flatMap { session in
-                session.worked.map { UsageSession(id: session.id, blockID: session.blockID, start: $0.start, end: $0.end) } },
-            blocks: blocks, intervals: reading.usage)
-        let usage = Dictionary(attribution.blocks.map { ($0.blockID, $0) }, uniquingKeysWith: { a, _ in a })
-        let blockIDs = Set(blocks.map(\.id))
-        let used = UsageIndex(reading.usage)
+        let blockIDs = Set(planKeys.values)
         // Blocks with a session open now, drawable or not yet (just started): no «Empezar» on them.
         let openBlocks = Set(reading.records.compactMap { record -> String? in
             guard record.endedAt == nil, ["running", "paused"].contains(record.phase), let event = PlannedEvents.event(record) else { return nil }
@@ -159,51 +146,25 @@ enum OrganizerPlan {
                 }
             }
             let own = sessions.filter { $0.blockID == items[index].id }
-            guard let first = own.min(by: { $0.start < $1.start }), let last = own.max(by: { $0.end < $1.end }) else {
-                let phone = usage[items[index].id]?.iphone ?? 0
-                items[index].iPhoneMinutes = Int(phone / 60)
-                items[index].iPhone = iphone.clip(DateInterval(start: items[index].start, end: items[index].end))
-                // Without a session «Lo hecho» is what was used inside the block up to now.
-                if items[index].start < now {
-                    done(&items[index], spans: [DateInterval(start: items[index].start, end: min(items[index].end, now))], used: used, reading: reading)
-                }
-                continue
-            }
-            let span = DateInterval(start: first.start, end: last.end)
+            guard let first = own.min(by: { $0.start < $1.start }), let last = own.max(by: { $0.end < $1.end }) else { continue }
             // A finished session rewrites its block with the real hours; the outline keeps the plan it started from.
             // The latest session's plan (the open one, if any): it is the plan the last move or resize kept.
             if let plan = own.filter({ $0.plan != nil }).max(by: { $0.start < $1.start })?.plan { items[index].start = plan.start; items[index].end = plan.end }
-            items[index].session = span
-            items[index].realMinutes = Int((usage[items[index].id]?.real ?? 0) / 60)
-            items[index].iPhoneMinutes = Int((usage[items[index].id]?.iphone ?? 0) / 60)
-            items[index].iPhone = iphone.clip(span)
+            items[index].session = DateInterval(start: first.start, end: last.end)
+            // Real time: what its sessions worked, pauses out.
+            items[index].realMinutes = Int(own.flatMap(\.worked).reduce(0) { $0 + $1.duration } / 60)
             items[index].pauses = pauses(own.flatMap(\.worked))
             // The pause under way, from where the work stopped until now.
             if own.contains(where: \.paused), let stopped = own.flatMap(\.worked).map(\.end).max(), now.timeIntervalSince(stopped) >= 60 {
                 items[index].pauses.append(DateInterval(start: stopped, end: now))
             }
-            done(&items[index], spans: own.flatMap(\.worked), used: used, reading: reading)
         }
         for session in sessions where session.blockID.map({ !blockIDs.contains($0) }) ?? true {
-            let span = DateInterval(start: session.start, end: session.end)
-            // Phone time counts only inside worked segments; pauses are not the session's.
-            let phone = iphone.clip(span), phoneSeconds = session.worked.flatMap { iphone.clip($0) }.reduce(0) { $0 + $1.duration }
             let task = session.taskID.flatMap { tasks[$0] }
-            var item = PlannerItem(id: "session:" + session.id, kind: .session, title: task?.title ?? session.title,
-                start: session.start, end: session.end, depth: session.kind == "shallow" ? .shallow : .deep, session: span,
-                iPhone: phone, realMinutes: Int(max(0, session.elapsed - phoneSeconds) / 60), iPhoneMinutes: Int(phoneSeconds / 60),
-                taskID: session.taskID, source: task.map(OrganizerText.source))
-            done(&item, spans: session.worked, used: used, reading: reading, allowedKey: session.id)
-            if session.manual {
-                // Registered afterwards: the hours Ángel declared, whole. Phone use and distraction are not guessed into it.
-                item.iPhone = []; item.iPhoneMinutes = 0; item.realMinutes = Int(session.elapsed / 60)
-                item.distraction = []; item.distractionSummary = nil; item.distractionUses = []
-            }
-            items.append(item)
-        }
-        for routine in reading.routines {
-            items.append(PlannerItem(id: routineItemID(routine), kind: .routine, title: routine.title, start: routine.start,
-                end: routine.end, editable: false, done: routine.done, streak: reading.streaks[routine.routineID]))
+            items.append(PlannerItem(id: "session:" + session.id, kind: .session, title: task?.title ?? session.title,
+                start: session.start, end: session.end, depth: session.kind == "shallow" ? .shallow : .deep,
+                session: DateInterval(start: session.start, end: session.end), realMinutes: Int(session.elapsed / 60),
+                taskID: session.taskID, source: task.map(OrganizerText.source)))
         }
         return items
     }
@@ -221,127 +182,8 @@ enum OrganizerPlan {
         }
     }
 
-    /// «Lo hecho» of a block or session: its apps (Mac and iPhone), and in a deep one the distraction, painted and
-    /// summed («25 de 60 min en TikTok/Instagram»). Apps allowed for the block are named but never a distraction.
-    static func done(_ item: inout PlannerItem, spans: [DateInterval], used: UsageIndex, reading: OrganizerReading, allowedKey: String? = nil) {
-        guard let start = spans.map(\.start).min(), let end = spans.map(\.end).max(), end > start else { return }
-        let report = DistractionReport(spans: spans, intervals: used.overlapping(DateInterval(start: start, end: end)),
-            list: reading.distractions, allowed: Set(reading.allowed[allowedKey ?? item.id] ?? []), deep: item.depth == .deep)
-        item.apps = report.apps.compactMap { app in
-            let minutes = Int((app.seconds / 60).rounded())
-            return minutes > 0 ? PlannerApp(name: app.name, minutes: minutes, iPhone: app.iPhone, distraction: app.distraction) : nil
-        }
-        item.distraction = report.spans
-        item.distractionSummary = report.summary
-        // Under half a minute a use is noise: it still counts in the minutes, but is not listed or counted.
-        item.distractionUses = report.uses.filter { $0.end.timeIntervalSince($0.start) >= 30 }
-            .map { PlannerUse(name: $0.name, start: $0.start, end: $0.end, iPhone: $0.iPhone) }
-    }
-
-    /// Usage sorted once per reading, so each block takes only the uses that reach it.
-    struct UsageIndex {
-        let intervals: [UsageInterval]
-        let reach: [Date]
-        init(_ values: [UsageInterval]) {
-            intervals = values.sorted { $0.start < $1.start }
-            var latest = Date.distantPast
-            reach = intervals.map { latest = max(latest, $0.end); return latest }
-        }
-        func overlapping(_ range: DateInterval) -> [UsageInterval] {
-            var low = 0, high = intervals.count
-            while low < high { let middle = (low + high) / 2; if intervals[middle].start < range.end { low = middle + 1 } else { high = middle } }
-            var hits: [UsageInterval] = []
-            var k = low - 1
-            while k >= 0, reach[k] > range.start { if intervals[k].end > range.start { hits.append(intervals[k]) }; k -= 1 }
-            return hits.reversed()
-        }
-    }
-
-    static func routineItemID(_ occurrence: RoutineOccurrence) -> String { "routine:" + occurrence.routineID + "|" + occurrence.day }
-    static func routine(itemID: String) -> (id: String, day: String)? {
-        guard itemID.hasPrefix("routine:") else { return nil }
-        let parts = itemID.dropFirst("routine:".count).split(separator: "|", maxSplits: 1).map(String.init)
-        return parts.count == 2 ? (parts[0], parts[1]) : nil
-    }
-
     static func clip(_ intervals: [DateInterval], _ range: DateInterval) -> [DateInterval] {
         intervals.compactMap { $0.intersection(with: range) }.filter { $0.duration > 0 }
-    }
-
-    /// iPhone intervals sorted once per reading: each block or session clips only the intervals that reach its
-    /// range (a month has thousands), and gets them in the reading's order, as `clip` gives them.
-    struct IntervalIndex {
-        let intervals: [DateInterval]
-        /// Positions ordered by start; `reach[k]` is the latest end among the first k + 1.
-        let order: [Int]
-        let reach: [Date]
-        init(_ intervals: [DateInterval]) {
-            self.intervals = intervals
-            order = intervals.indices.sorted { intervals[$0].start != intervals[$1].start ? intervals[$0].start < intervals[$1].start : $0 < $1 }
-            var latest = Date.distantPast
-            reach = order.map { latest = max(latest, intervals[$0].end); return latest }
-        }
-        func clip(_ range: DateInterval) -> [DateInterval] {
-            var low = 0, high = order.count
-            while low < high { let middle = (low + high) / 2; if intervals[order[middle]].start < range.end { low = middle + 1 } else { high = middle } }
-            var hits: [Int] = []
-            var k = low - 1
-            while k >= 0, reach[k] > range.start { if intervals[order[k]].end > range.start { hits.append(order[k]) }; k -= 1 }
-            return OrganizerPlan.clip(hits.sorted().map { intervals[$0] }, range)
-        }
-    }
-
-    /// The activity strip: stretches of real use, each with its apps by minutes used, in two lanes. Each lane is built
-    /// from its own device's intervals, so the Mac keeps the time the iPhone overlapped (`UsageAttribution` still
-    /// decides what counts as work). The Mac joins switches into readable stretches; the iPhone is drawn to scale,
-    /// joining only pauses up to `ActivityTimeline.joinGap`. Grouped day by day, so a stretch past midnight counts in
-    /// each day only its own minutes.
-    static func activity(_ reading: OrganizerReading, range: DateInterval, calendar: Calendar) -> [PlannerActivity] {
-        var days: [DateInterval] = [], start = range.start
-        while start < range.end {
-            let end = min(range.end, calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start)) ?? range.end)
-            days.append(DateInterval(start: start, end: end)); start = end
-        }
-        let mac = reading.usage.filter { $0.device == .mac }, phone = reading.usage.filter { $0.device == .iphone }
-        return days.flatMap { day -> [PlannerActivity] in
-            let macSegments = ActivityTimeline.segments(mac, in: day, distractions: reading.distractions)
-            // The pause is joined only when drawing (`blocks`), so the apps' minutes leave it out.
-            let phoneSegments = ActivityTimeline.segments(phone, in: day, distractions: reading.distractions, joinGap: 0)
-            return ActivityTimeline.blocks(macSegments).map { lane($0, segments: macSegments, iPhone: false) }
-                + ActivityTimeline.blocks(phoneSegments, gap: ActivityTimeline.joinGap, minimum: 0).map { lane($0, segments: phoneSegments, iPhone: true) }
-        }
-    }
-
-    private static func lane(_ block: ActivityBlock, segments: [ActivitySegment], iPhone: Bool) -> PlannerActivity {
-        // A distraction app keeps its own hours in the stretch, so «Pérdida de tiempo · App» notes only its time; on the
-        // iPhone every app does, so its lane never notes the pauses it joins for drawing.
-        let apps = block.apps.map { app in PlannerApp(name: app.name, minutes: Int((app.seconds / 60).rounded()),
-            iPhone: app.device == .iphone, distraction: app.category == .distraction,
-            spans: app.category != .distraction && !iPhone ? [] : segments.filter { $0.name == app.name && $0.device == app.device
-                && $0.start < block.end && $0.end > block.start }.map { DateInterval(start: max($0.start, block.start), end: min($0.end, block.end)) }) }
-        // Apps used under half a minute are left out of the list (the most used one always stays).
-        return PlannerActivity(start: block.start, end: block.end, apps: apps.enumerated().filter { $0.offset == 0 || $0.element.minutes > 0 }.map(\.element),
-                               distraction: block.distraction, iPhone: iPhone,
-                               usedMinutes: Int((block.apps.reduce(0) { $0 + $1.seconds } / 60).rounded()))
-    }
-
-    /// «Semana · Repaso» figures of one period, from blocks, the session ledger, routines and usage totals.
-    /// `planned`: `items(reading, now:)` when the caller already has them.
-    static func figures(_ reading: OrganizerReading, range: DateInterval, now: Date, completed: Int, planned: [PlannerItem]? = nil) -> PlannerReview.Figures {
-        let items = (planned ?? self.items(reading, now: now)).filter { $0.start >= range.start && $0.start < range.end }
-        let deepPlanned = items.filter { $0.kind == .block && $0.depth == .deep }.reduce(0) { $0 + Int($1.end.timeIntervalSince($1.start) / 60) }
-        let real = items.filter { ($0.kind == .block || $0.kind == .session) && $0.depth == .deep }
-        let totals = UsageTotals(intervals: reading.usage, range: range)
-        let routines = items.filter { $0.kind == .routine && $0.start <= now }
-        var projects: [String: (source: String?, minutes: Int)] = [:]
-        for item in real where item.realMinutes > 0 {
-            let name = item.project ?? item.title
-            projects[name, default: (item.source, 0)].minutes += item.realMinutes
-        }
-        return PlannerReview.Figures(deepPlanned: deepPlanned, deepReal: real.reduce(0) { $0 + $1.realMinutes }, tasksDone: completed,
-            iPhone: Int((totals.devices[.iphone] ?? 0) / 60), routinesDone: routines.filter(\.done).count, routinesTotal: routines.count,
-            projects: projects.map { PlannerReview.Project(name: $0.key, source: $0.value.source, minutes: $0.value.minutes) }
-                .sorted { ($0.minutes, $1.name) > ($1.minutes, $0.name) }.prefix(5).map { $0 })
     }
 }
 
@@ -370,10 +212,25 @@ enum OrganizerText {
     static func source(origin: TaskOrigin) -> String {
         switch origin {
         case .todoist: "Todoist"
+        case .reminders: "Recordatorios"
         case let .notion(workspace, _):
             ["personal", ""].contains(workspace.lowercased()) ? "Notion"
                 : "Notion " + workspace.prefix(1).uppercased() + workspace.dropFirst()
         }
+    }
+
+    /// «Proyecto · Origen» everywhere a task is named with where it lives (card, picker, notch), the same as the
+    /// bandeja: a Notion workspace named like the project is not repeated («Budgy · Notion»).
+    /// `project` is the configured project (Ajustes › Proyectos); without one it reads as the bandeja does,
+    /// origin first then its list («Todoist · Personal»).
+    static func place(_ task: TaskItem, project: String?) -> String {
+        guard let project else { return [self.source(task), task.project].filter { !$0.isEmpty }.joined(separator: " · ") }
+        var source = self.source(task)
+        if case let .notion(workspace, _) = task.origin,
+           workspace.trimmingCharacters(in: .whitespaces).lowercased() == project.trimmingCharacters(in: .whitespaces).lowercased() {
+            source = "Notion"
+        }
+        return [project, source].joined(separator: " · ")
     }
 
     /// The undo notice of a row edit: what happened to the task («Para mañana en Todoist.», «Eliminada en Todoist.»).

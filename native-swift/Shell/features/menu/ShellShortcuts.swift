@@ -55,6 +55,11 @@ extension ShellHost {
             appMenu.addItem(ShellMenuItem(title, key: key) { [weak self] in self?.perform(intent) })
         }
         appMenu.insertItem(ShellMenuItem(settingsTitle, key: ",") { [weak self] in self?.showCalendarSettings() }, at: 1)
+        // Keyboard entry into the notch, right under «Pausar sesión»; only while a session is open and the notch shows.
+        let controls = ShellMenuItem("Controles del bloque", key: "b") { [weak self] in self?.focusNotch() }
+        controls.keyEquivalentModifierMask = [.command, .shift]
+        controls.enabledWhen = { [weak self] in self.map { $0.reading.snapshot().active != nil && $0.notchEnabled() } ?? false }
+        if let pause = appMenu.items.firstIndex(where: { $0.title == "Pausar sesión" }) { appMenu.insertItem(controls, at: pause + 1) }
         let notch = ShellMenuItem("Contador en el notch") {}
         notch.invoke = { [weak self, weak notch] in
             self?.toggleNotch(); notch?.state = self?.notchEnabled() == true ? .on : .off
@@ -87,8 +92,11 @@ extension ShellHost {
         return bar
     }
 }
-final class ShellMenuItem: NSMenuItem {
+final class ShellMenuItem: NSMenuItem, NSMenuItemValidation {
     var invoke: () -> Void
+    /// Nil: always enabled.
+    var enabledWhen: (() -> Bool)?
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { enabledWhen?() ?? true }
     init(_ title: String, key: String = "", invoke: @escaping () -> Void) {
         self.invoke = invoke
         super.init(title: title, action: #selector(clicked), keyEquivalent: key); target = self

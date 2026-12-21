@@ -24,7 +24,7 @@ func usageChecks(_ root:URL,_ checks:Checks)throws{
     budky.distractionUses=[use("Instagram",17.7,84,day:-1),use("TikTok",18.03,102,day:-1),use("TikTok",18.45,31,day:-1)]
     budky.distraction=budky.distractionUses.map{DateInterval(start:$0.start,end:$0.end)}
     var shallow=budky;shallow.depth = .shallow
-    var rows=budky;rows.parts=[PlannerBlockPart(id:"t",title:"Tarea",minutes:30)]
+    var rows=budky;rows.parts=[PlannerBlockPart(id:"t",title:"Tarea")]
     try checks.check("A deep block tells its focus distraction with a chevron; shallow blocks and task rows do not",
         PlannerText.focus(budky)=="3 distracciones en foco · 3 min 37 s ›" && PlannerText.focus(shallow)==nil && PlannerText.focus(rows)==nil)
 
@@ -51,7 +51,7 @@ func usageChecks(_ root:URL,_ checks:Checks)throws{
     // A use across midnight counts in each day only its own seconds, from a block with task rows too.
     var night=PlannerItem(id:"night",kind:.block,title:"Noche",start:at(23.5,day:-1),end:at(24.5,day:-1),depth:.deep,editable:true,
         session:span(23.5,24.5,day:-1),realMinutes:60)
-    night.parts=[PlannerBlockPart(id:"t",title:"Tarea",minutes:30)];night.distractionUses=[use("TikTok",23.99,120,day:-1)]
+    night.parts=[PlannerBlockPart(id:"t",title:"Tarea")];night.distractionUses=[use("TikTok",23.99,120,day:-1)]
     var midnight=PlannerState(mode:.threeDays,anchor:at(0,day:-2),now:at(21.6),items:[night],calendar:utc)
     midnight.activity=[phone(23.99,24,"TikTok",day:-1),phone(0,0.02,"TikTok")]
     try checks.check("A focus use past midnight counts in each day only its own part, and blocks with task rows count",

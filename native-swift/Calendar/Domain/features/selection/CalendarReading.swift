@@ -42,7 +42,7 @@ extension CalendarController {
         guard service.signsIn else { completion(false); return }
         service.requestPermission { [weak self] permission in
             guard let self else { return }
-            if permission == .fullAccess { refresh() }
+            if permission == .fullAccess { syncNow(force: true); refresh() }
             completion(permission == .fullAccess)
         }
     }

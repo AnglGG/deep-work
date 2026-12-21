@@ -43,7 +43,7 @@ func detailChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("A click on a task opens its card beside the column", column.detailID == "essay" && card?.superview === screen
                      && card.map { $0.frame.minX >= column.frame.maxX } == true)
     try checks.check("The card shows the whole title, when, deadline, priority and subtasks",
-                     card?.titleLines.joined(separator: " ") == long && card?.whenText == "Hoy · 9:30 · 1 h 30"
+                     card?.titleLines.joined(separator: " ") == long && card?.whenText == "Hoy · 9:30"
                      && card?.deadlineText == "Vence viernes 13 nov" && card?.detailsText == "Prioridad 1"
                      && card?.childBoxes.count == 3 && card?.rows().contains { $0.row == .subtasks } == true)
     let lines = card?.noteLines ?? []

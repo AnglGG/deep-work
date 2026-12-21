@@ -14,6 +14,7 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
     state.menuTracking = false; state.hover(false)
     var actions: [ShellAction] = []
     let view = ShellNotchView(state: state) { actions.append($0) }
+    view.events.extend = {}
     let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false; window.contentView = view
     for phase in ["running", "paused", "finished", "ready"] {
@@ -28,10 +29,11 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
             view.mouseEntered(with: enter)
             view.frame.size = NSSize(width: view.state.width, height: view.state.height)
             try snapshot(view, root.appendingPathComponent("notch-" + phase + "-expanded.png"))
-            try checks.expect("Notch " + phase + " offers Pausar, Descanso and a green «Terminar» (VoiceOver: «Terminar sesión»)",
+            try checks.expect("Notch " + phase + " offers Pausar, Descanso and a green «Terminar» (VoiceOver: «Terminar sesión»), no «15 min» without tabs",
                 (view.buttons["rest"] as? NotchButton)?.caption == "Descanso" && (view.buttons["finish"] as? NotchButton)?.caption == "Terminar"
                     && (view.buttons["finish"] as? NotchButton)?.accent == .systemGreen && view.buttons["finish"]!.accessibilityLabel() == "Terminar sesión"
-                    && view.buttons["rest"]!.isEnabled == (phase == "running") && !view.buttons["rest"]!.isHidden)
+                    && view.buttons["rest"]!.isEnabled == (phase == "running") && !view.buttons["rest"]!.isHidden
+                    && view.buttons["extend"]!.isHidden)
             view.buttons["toggle"]!.performClick(nil); view.buttons["finish"]!.performClick(nil)
             if phase == "running" { view.buttons["rest"]!.performClick(nil) }
             try checks.expect("Notch " + phase + " routes real controls and local hover; no sound row remains",
@@ -62,4 +64,11 @@ func notchChecks(_ root: URL, _ checks: Checks) throws {
     try checks.expect("Notch rendering and events stay hidden and inactive", !window.isVisible && !NSApp.isActive)
     try notchTabChecks(root, checks)
     try notchFitChecks(root, checks)
+    try notchExpandChecks(root, checks)
+    try notchRowActionChecks(root, checks)
+    try notchSettleChecks(root, checks)
+    try notchRound5Checks(root, checks)
+    try notchRound6Checks(root, checks)
+    try notchRound7Checks(root, checks)
+    try notchRound8Checks(root, checks)
 }

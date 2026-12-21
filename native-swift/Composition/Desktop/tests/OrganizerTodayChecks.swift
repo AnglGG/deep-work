@@ -108,7 +108,10 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
     organizer.services.planFolder = plan
     _ = try fixture.start()
     let t1 = fixture.taskID("t1"), t2 = fixture.taskID("t2"), t3 = fixture.taskID("t3"), t5 = fixture.taskID("t5")
-    try check("Without a list the column is as before", column.listing.sections.first?.title != "Hoy" && organizer.gestorToday == nil)
+    func bandeja() -> [String] { column.listing.sections.flatMap(\.items).map(\.id) }
+    func titles() -> [String] { column.listing.sections.map { $0.title ?? "" } }
+    try check("Without a list the bandeja is by priority (\(titles()))", titles().first == "P2 · 1" && organizer.gestorToday == nil)
+    let before = bandeja()
 
     func refresh() { Task { await organizer.refresh() }; spin { organizer.refreshing }; spin { !organizer.refreshing } }
     try writeGestorDay(plan, day, gestorDayJSON(day, items: [
@@ -117,35 +120,24 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
     ]))
     refresh()
     let missing = "gestor:todoist::zz"
-    func hoy() -> [String] { column.listing.sections.prefix { TaskListing.isToday($0) }.flatMap(\.items).map(\.id) }
-    try check("«Hoy» goes first, split by priority and in the list's order inside each part, with a not loaded task as a placeholder",
-        column.listing.sections.prefix(2).map(\.title) == ["Hoy · P2", "Hoy · Sin prioridad"] && hoy() == [t2, t3, t5, t1, missing])
-    let hoyItems = column.listing.sections.prefix { TaskListing.isToday($0) }.flatMap(\.items)
-    let all = column.listing.sections.flatMap(\.items).map(\.id)
-    try check("The list's tasks are not repeated in the other sections (overdue nor inbox)", all.count == Set(all).count)
-    try check("A Hoy row shows the list's estimate, else the task's",
-        hoyItems.first { $0.id == t1 }?.estimateMinutes == 90 && hoyItems.first { $0.id == t3 }?.estimateMinutes == 30)
-    let placeholder = column.rows[missing]
-    try check("The task that is not loaded is dimmed: no checkbox, no play, not editable",
-        placeholder?.placeholder == true && placeholder?.actions.isEmpty == true && placeholder?.showsPlay == false
-            && column.rows[t3]?.placeholder == false)
-    let pending = 30 + 45 + 90 + 20 + 30
-    let load = TaskText.load(column.context.capacities[.now]!)
-    try check("The capacity reads «X en Hoy · Y libres» with X the pending estimates of the list",
-        column.context.capacities[.now]?.todayMinutes == pending && load.left == TaskText.duration(pending, zero: true) + " en Hoy")
+    try check("Gestor's day list is read in order, a task not loaded as a placeholder of the list",
+        organizer.gestorToday?.day == day && column.context.today?.order == [t3, t5, t1, missing, t2]
+            && column.context.today?.missing.map(\.id) == [missing])
+    let all = bandeja()
+    try check("The bandeja keeps its priority order with the list (no «Hoy» section), adds the list's task not loaded yet (dimmed) and lists each task once (\(titles()))",
+        all.filter { $0 != missing } == before && all.contains(missing) && all.count == Set(all).count
+            && !column.listing.sections.contains { TaskListing.isToday($0) })
 
     organizer.complete(t1)
     spin { fixture.source.items["t1"]?.completed == true }
-    spin { organizer.render(); return organizer.tasks.item(id: t1)?.completed == true && hoy().count == 4 }
-    try check("A done task of the list leaves «Hoy» for «Hecho» and stops counting",
-        hoy() == [t2, t3, t5, missing]
-            && column.listing.sections.contains { ($0.title ?? "").hasPrefix("Hecho") && $0.items.contains { $0.id == t1 } }
-            && column.context.capacities[.now]?.todayMinutes == pending - 90)
+    spin { organizer.render(); return organizer.tasks.item(id: t1)?.completed == true && column.listing.sections.contains { ($0.title ?? "").hasPrefix("Hecho") } }
+    try check("A done task of the day goes to «Hecho»",
+        column.listing.sections.contains { ($0.title ?? "").hasPrefix("Hecho") && $0.items.contains { $0.id == t1 } })
 
     try writeGestorDay(plan, day, gestorDayJSON(day, items: [gestorItem("t1", "A")], extra: ["extra": true]))
     refresh()
-    try check("An invalid file shows no section and is noted only in the sync detail",
-        organizer.gestorToday == nil && column.listing.sections.first?.title != "Hoy" && !organizer.screen.notice.title.contains("Gestor")
+    try check("An invalid file is noted only in the sync detail",
+        organizer.gestorToday == nil && !organizer.screen.notice.title.contains("Gestor")
             && organizer.screen.detail.contains("Gestor: lista de hoy no válida: campo no admitido en lista: extra"))
 
     // A new day before Gestor's list: the last list stays, without its done tasks nor placeholders.
@@ -155,13 +147,12 @@ func writeGestorDay(_ folder: URL, _ day: String, _ data: Data) throws {
         gestorItem("t3", "Llamar al gestor"), gestorItem("t1", "Práctica 4"), gestorItem("zz", "Tarea que no está cargada"), gestorItem("t2", "Revisar presupuesto"),
     ]))
     refresh()
-    try check("Without today's list the last one keeps «Hoy» by priority, without done tasks nor placeholders",
-        organizer.gestorToday?.day == yesterday && column.listing.sections.prefix(2).map(\.title) == ["Hoy · P2", "Hoy · Sin prioridad"]
-            && hoy() == [t2, t3] && column.rows[missing] == nil
+    try check("Without today's list the last one is carried, without done tasks nor placeholders",
+        organizer.gestorToday?.day == yesterday && column.context.today?.order == [t3, t2] && column.context.today?.missing.isEmpty == true
             && organizer.screen.detail.contains("Gestor: sin lista de hoy; sigue la del \(yesterday)"))
     try writeGestorDay(plan, day, gestorDayJSON(day, items: [gestorItem("t5", "Ideas para el blog")]))
     refresh()
     try check("Today's list replaces the carried one as soon as it arrives",
-        organizer.gestorToday?.day == day && hoy() == [t5] && !organizer.screen.detail.contains("sigue la del"))
+        organizer.gestorToday?.day == day && column.context.today?.order == [t5] && !organizer.screen.detail.contains("sigue la del"))
     organizer.stop()
 }

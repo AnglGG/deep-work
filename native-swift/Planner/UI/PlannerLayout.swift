@@ -35,7 +35,6 @@ enum PlannerText {
         if item.kind == .session { return duration(item.realMinutes) }
         let happened = item.session != nil || item.done || item.active || item.finished
         guard happened else { return nil }
-        if let summary = rowsSummary(item) { return summary.time + (summary.distracted.map { separator + $0 } ?? "") }
         let plan = minutes(item.start, item.end), work = item.realMinutes
         let value = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
         return value
@@ -57,15 +56,6 @@ enum PlannerText {
         let uses = focusUses(item)
         guard !uses.isEmpty else { return nil }
         return "\(uses.count) " + (uses.count == 1 ? "distracción" : "distracciones") + " en foco" + separator + focusTime(item) + " ›"
-    }
-    /// A block with tasks sums its rows, so the line and the rows always agree: «50 min de 2 h» (every row's real
-    /// time, distraction included) and «12 min distraído» (every row's distracted minutes, drawn in red).
-    static func rowsSummary(_ item: PlannerItem) -> (time: String, distracted: String?)? {
-        guard item.kind == .block, !item.parts.isEmpty else { return nil }
-        let plan = minutes(item.start, item.end), work = item.parts.reduce(0) { $0 + max(0, $1.realMinutes) }
-        let lost = item.parts.reduce(0) { $0 + max(0, min($1.distractionMinutes, $1.realMinutes)) }
-        let time = work < 60 && plan <= 60 ? "\(work) de \(plan) min" : duration(work) + " de " + duration(plan)
-        return (time, lost > 0 ? duration(lost) + " distraído" : nil)
     }
     /// The second line of an item. `explicit` is false for the bare time range, which a short item hides.
     static func sub(_ item: PlannerItem, now: Date, calendar: Calendar) -> (text: String, explicit: Bool) {
@@ -121,13 +111,64 @@ enum PlannerText {
         case .routine: return item.done ? "Rutina hecha" : "Rutina pendiente"
         }
     }
-    /// Full VoiceOver label: kind, whole title, hours and the same figure the block draws.
+    /// A finished block's state for VoiceOver: «Terminado» and, while ↻ is offered, «Se puede reanudar» (with or
+    /// without task rows, whatever its second line says).
+    static func finishedState(_ item: PlannerItem) -> [String] {
+        guard item.kind == .block, item.finished, !item.active else { return [] }
+        return ["Terminado"] + (item.resumable ? ["Se puede reanudar"] : [])
+    }
+    /// A finished block's freed hours for VoiceOver: «Libre desde las 12:00» (nil when nothing was freed).
+    static func freedState(_ item: PlannerItem, _ calendar: Calendar) -> String? {
+        item.freedFrom.map { "Libre desde las " + clock($0, calendar) }
+    }
+    /// The task a running block is on: its active part, or the task its title names (`titleTaskActive`). Nil with
+    /// neither, or when the block is not running.
+    static func activeTaskTitle(_ item: PlannerItem) -> String? {
+        guard item.kind == .block, item.active else { return nil }
+        if let part = item.parts.first(where: { $0.active && !$0.done }) { return part.title }
+        return item.titleTaskActive ? item.title : nil
+    }
+    /// «Ahora: «Conectar pagos»», always, even when the task's title is the block's own (it is said twice then: once
+    /// as the block, once as what is being done).
+    static func activeTask(_ item: PlannerItem) -> String? { activeTaskTitle(item).map { "Ahora: «" + $0 + "»" } }
+    /// The one line of a short running box (15–30 min) whose task list does not fit: the active task is named, the
+    /// rest counted. «Título · Ahora: tarea +N» while the block's title keeps 36 px (or all it needs); otherwise
+    /// «Ahora: tarea +N», and «tarea +N» in a very narrow box. When the title itself is the active task, the title is
+    /// not repeated: «Ahora: título +N». Nil when the block has no active task.
+    static func compactActive(_ item: PlannerItem, width: CGFloat, titleFont: NSFont = titleFont) -> PlannerCompactLine? {
+        guard let task = activeTaskTitle(item) else { return nil }
+        let ownTitle = !item.parts.contains { $0.active && !$0.done }
+        let hidden = ownTitle ? item.parts.count : item.parts.count - 1
+        let prefix = "Ahora: ", more = hidden > 0 ? "+\(hidden)" : nil
+        let gap = PlannerCompactLine.gap
+        let prefixWidth = self.width(prefix, subFont), moreWidth = more.map { gap + self.width($0, subFont) } ?? 0
+        let taskWidth = self.width(task, bandActiveFont), taskMinimum = min(taskWidth, 40)
+        if !ownTitle {
+            let titleWidth = self.width(item.title, titleFont), titleMinimum = min(titleWidth, 36)
+            if titleMinimum + gap + prefixWidth + taskMinimum + moreWidth <= width {
+                let titleRoom = max(titleMinimum, min(titleWidth, width - gap - prefixWidth - taskWidth - moreWidth))
+                let taskRoom = width - titleRoom - gap - prefixWidth - moreWidth
+                return PlannerCompactLine(title: compactTitle(item.title, width: titleRoom, font: titleFont), titleRoom: titleRoom,
+                                          prefix: prefix, task: ellipsized(task, width: taskRoom, font: bandActiveFont), more: more)
+            }
+        }
+        if prefixWidth + taskMinimum + moreWidth <= width {
+            return PlannerCompactLine(prefix: prefix, task: ellipsized(task, width: width - prefixWidth - moreWidth, font: bandActiveFont), more: more)
+        }
+        let room = width - moreWidth
+        return room >= min(taskWidth, 24) ? PlannerCompactLine(task: ellipsized(task, width: room, font: bandActiveFont), more: more)
+            : PlannerCompactLine(task: compactTitle(task, width: width, font: bandActiveFont))
+    }
+    /// Full VoiceOver label: kind, whole title, hours, a finished block's state (and its freed hours), a running block's
+    /// active task and the same figure the block draws.
     static func accessibility(_ item: PlannerItem, now: Date, calendar: Calendar) -> String {
         let hours = clock(item.start, calendar) + " a " + clock(item.end, calendar)
         let origin = [item.source, item.project, item.account].compactMap { $0 }.joined(separator: separator)
-        return [kindName(item), "«" + item.title + "»", hours, item.subtitle ?? figure(item, now: now),
-                pauses(item, calendar), item.distractionSummary.map { "distracción " + $0 }, item.syncLabel, origin.isEmpty ? nil : origin]
-            .compactMap { $0 }.joined(separator: ", ")
+        let head: [String?] = [kindName(item), "«" + item.title + "»", hours] + finishedState(item)
+            + [freedState(item, calendar), activeTask(item)]
+        let tail: [String?] = [item.subtitle ?? figure(item, now: now), pauses(item, calendar),
+                               item.distractionSummary.map { "distracción " + $0 }, item.syncLabel, origin.isEmpty ? nil : origin]
+        return (head + tail).compactMap { $0 }.joined(separator: ", ")
     }
 
     static func width(_ text: String, _ font: NSFont) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
@@ -324,6 +365,22 @@ struct PlannerGeometry {
         let day = min(days.count - 1, max(0, Int((point.x - Self.gutter) / columnWidth)))
         return (day, snap(day: day, y: point.y))
     }
+    /// Where a task dropped at `point` lands: the nearer of the two targets around it, the now line (this minute,
+    /// seconds dropped) on today's column and the nearest quarter mark `time(at:)` gives; a tie keeps the quarter. With
+    /// the line at 14:13, a drop at 14:12 or 14:13 starts now, at 14:14 (as near to both) or 14:15 it takes 14:15.
+    /// The preview and the drop both use it.
+    func dropTime(at point: NSPoint) -> (day: Int, date: Date)? {
+        guard let slot = time(at: point) else { return nil }
+        guard let today = dayIndex(now), today == slot.day else { return slot }
+        let line = y(now, day: today)
+        guard line >= y(hour: Double(firstHour)), line <= y(hour: Double(lastHour)) else { return slot }
+        let toLine = abs(point.y - line), toQuarter = abs(point.y - y(slot.date, day: today))
+        // Within a hundredth of a point the two are as near: the quarter wins.
+        guard toLine < toQuarter - Self.dropTie else { return slot }
+        let minute = calendar.dateInterval(of: .minute, for: now)?.start ?? now
+        return (today, minute)
+    }
+    static let dropTie: CGFloat = 0.01
     /// The minute under `y` in `day`, unsnapped: what a click on the activity strip points at.
     func instant(day: Int, y: CGFloat) -> Date {
         let hours = Double(min(max(Self.topPadding, y), height - Self.bottomPadding) - Self.topPadding) / Double(Self.hourHeight) + Double(firstHour)
@@ -371,24 +428,30 @@ struct PlannerGeometry {
         let top = y(from, day: day), bottom = y(to, day: day)
         return NSRect(x: x, y: top + 1, width: width, height: max(bottom - top - 1, 3))
     }
+    /// Where the boxes of `day` go across its column: the column's padding box starts after its 1 px left border; items
+    /// keep 4 px on each side, and a wide column (the day view) leaves 16 px on the right so the blocks breathe inside
+    /// the calendar card. The activity strip, when shown, comes first. A new block's draft takes the same span.
+    func itemSpan(_ day: Int) -> (x: CGFloat, width: CGFloat) {
+        let right: CGFloat = columnWidth >= 400 ? 16 : 4
+        let activity = activityWidth(day) > 0 ? activityWidth(day) + Self.activityGap : 0
+        return (columnX(day) + 1 + 4 + activity, columnWidth - 1 - 4 - right - activity)
+    }
     func placements(_ items: [PlannerItem], mode: PlannerMode) -> [PlannerPlacement] {
         var byDay: [Int: [(PlannerItem, Date, Date)]] = [:]
         for item in Self.visible(items, mode: mode) {
             guard let day = dayIndex(item.start) else { continue }
-            // Lanes follow the drawn box, minimum height included.
+            // Lanes follow the drawn box, minimum height included; a block finished early takes a lane only up to its
+            // session's end (`occupiedEnd`), so a new block in its freed hours keeps the whole width instead of a column
+            // beside it (it is drawn over the finished block's empty outline).
             let minimum = (item.kind == .routine ? Self.routineMinimumHeight : Self.minimumHeight) + 2
-            let end = min(dayEnd(day), max(item.end, item.start.addingTimeInterval(TimeInterval(minimum / Self.hourHeight * 3600))))
+            let end = min(dayEnd(day), max(item.occupiedEnd, item.start.addingTimeInterval(TimeInterval(minimum / Self.hourHeight * 3600))))
             byDay[day, default: []].append((item, max(days[day], item.start), end))
         }
         var result: [PlannerPlacement] = []
         for (day, entries) in byDay.sorted(by: { $0.key < $1.key }) {
             // Unplanned sessions take a lane like boxes: an event at the same hour sits beside them, never on their text.
             let lanes = Self.lanes(entries.map { ($0.0.id, $0.1, $0.2) })
-            // The column's padding box starts after its 1 px left border; items keep 4 px on each side, and a wide
-            // column (the day view) leaves 16 px on the right so the blocks breathe inside the calendar card.
-            let right: CGFloat = columnWidth >= 400 ? 16 : 4
-            let activity = activityWidth(day) > 0 ? activityWidth(day) + Self.activityGap : 0
-            let left = columnX(day) + 1 + 4 + activity, inner = columnWidth - 1 - 4 - right - activity
+            let (left, inner) = itemSpan(day)
             for (item, _, _) in entries {
                 let (lane, count) = lanes[item.id] ?? (0, 1)
                 let laneWidth = inner / CGFloat(count), cascaded = count > 1 && laneWidth < Self.minimumLaneWidth
@@ -441,6 +504,21 @@ struct PlannerGeometry {
                     distractions: distractions, pauses: pauses))
             }
         }
+        // A block finished early whose freed hours now hold another item (a new block made there): its outline stops
+        // where that item starts, never at or before its session's end, so the two boxes never cross.
+        for index in result.indices {
+            let own = result[index]
+            guard let freed = own.item.freedFrom else { continue }
+            let next = result.filter { other in
+                other.day == own.day && other.item.id != own.item.id && other.item.kind != .session
+                    && other.item.start >= freed && other.item.start < own.item.end
+                    && other.frame.minX < own.frame.maxX && other.frame.maxX > own.frame.minX
+            }.map(\.item.start).min()
+            guard let next else { continue }
+            let frame = box(own.item.start, next, day: own.day, x: own.frame.minX, width: own.frame.width, minimum: Self.minimumHeight)
+            result[index] = PlannerPlacement(item: own.item, day: own.day, lane: own.lane, lanes: own.lanes, cascaded: own.cascaded,
+                frame: frame, fills: own.fills, distractions: own.distractions, pauses: own.pauses.map { ($0.rect.intersection(frame), $0.minutes) })
+        }
         for index in result.indices where result[index].cascaded {
             let own = result[index]
             let over = result.filter { $0.day == own.day && $0.lane > own.lane && $0.frame.minY < own.frame.maxY && $0.frame.maxY > own.frame.minY }
@@ -452,9 +530,27 @@ struct PlannerGeometry {
     }
 }
 
+/// The one line `PlannerText.compactActive` lays out: the block's title (nil when dropped or when it is the task),
+/// «Ahora: » muted, the active task semibold, and «+N» muted for the tasks it leaves out.
+struct PlannerCompactLine: Equatable {
+    static let gap: CGFloat = 6
+    var title: String?
+    var titleRoom: CGFloat
+    var prefix: String
+    var task: String
+    var more: String?
+    init(title: String? = nil, titleRoom: CGFloat = 0, prefix: String = "", task: String, more: String? = nil) {
+        self.title = title; self.titleRoom = titleRoom; self.prefix = prefix; self.task = task; self.more = more
+    }
+    /// The line as read: «Bloque · Ahora: Conectar pagos +4».
+    var text: String {
+        [title, prefix + task + (more.map { " " + $0 } ?? "")].compactMap { $0 }.joined(separator: PlannerText.separator)
+    }
+}
+
 /// A block's tasks as rows of one compact height, stacked from the top of the block's list area in task order (no
-/// fillers: a row's height never tells its minutes, its bar does), «+N tareas» for those that do not fit, and the
-/// draft of a new task as one more row at the end of the list. While a task is typed the rows tighten (`compact`)
+/// fillers: a row's height never tells its minutes, its bar does), «+N tareas» for those that do not fit (the active
+/// task always keeps a row, `shown`), and the draft of a new task as one more row at the end of the list. While a task is typed the rows tighten (`compact`)
 /// before any of them gives way to «+N».
 struct PlannerBands {
     /// A row: its text line and, under it, a 3 px progress bar. `minimum` is kept for callers that ask whether a
@@ -474,6 +570,14 @@ struct PlannerBands {
     static func height(_ count: Int, row height: CGFloat = row, gap: CGFloat = gap) -> CGFloat {
         count <= 0 ? 0 : CGFloat(count) * height + CGFloat(count - 1) * gap
     }
+    /// The `count` parts a block that cannot show them all keeps, in list order: the first ones, and the active task
+    /// (`PlannerBlockPart.active`) in the last place when it would be left out, so switching to a later task shows it.
+    /// The stored list is never reordered.
+    static func shown(_ parts: [PlannerBlockPart], count: Int) -> [PlannerBlockPart] {
+        guard count > 0 else { return [] }
+        guard count < parts.count, let active = parts.firstIndex(where: \.active), active >= count else { return Array(parts.prefix(count)) }
+        return Array(parts.prefix(count - 1)) + [parts[active]]
+    }
     static func layout(_ parts: [PlannerBlockPart], in area: NSRect, blockMinutes: Int = 0, draft: Bool = false, compact: Bool = false) -> PlannerBands {
         var result = PlannerBands()
         let row = compact ? compactRow : row, gap = compact ? compactGap : gap
@@ -491,12 +595,12 @@ struct PlannerBands {
         // draft, when the line would cost a row, the last row that fits carries «+N» at its right instead.
         let withMore = Int((area.height - moreLine) / step), shown = max(0, withMore - (draft ? 1 : 0))
         if !draft, fits > withMore, fits >= 2 {
-            result.bands = parts.prefix(fits).enumerated().map { ($1, rect($0)) }
+            result.bands = Self.shown(parts, count: fits).enumerated().map { ($1, rect($0)) }
             result.more = parts.count - result.bands.count
             return result
         }
         if shown >= 1 || (draft && withMore >= 1) {
-            result.bands = parts.prefix(shown).enumerated().map { ($1, rect($0)) }
+            result.bands = Self.shown(parts, count: shown).enumerated().map { ($1, rect($0)) }
             result.more = parts.count - result.bands.count
             let top = area.minY + CGFloat(result.bands.count) * step
             result.moreRect = NSRect(x: area.minX, y: top, width: area.width, height: moreLine)
@@ -505,57 +609,12 @@ struct PlannerBands {
         }
         // No room for the line: the draft alone, or the first row carrying «+N» at its right (`moreRect` nil).
         if draft { result.draftRect = rect(0); result.more = parts.count; return result }
-        if let first = parts.first { result.bands = [(first, rect(0))] }
+        if let first = Self.shown(parts, count: 1).first { result.bands = [(first, rect(0))] }
         result.more = parts.count - result.bands.count
         return result
     }
-    /// A row's progress track: a 3 px bar along its bottom, inset from its sides.
-    /// A compact row keeps its bar flush with its bottom edge, so its text line keeps the same height.
-    static func track(_ row: NSRect) -> NSRect {
-        NSRect(x: row.minX + 6, y: row.maxY - (row.height < Self.row ? 0 : 2) - bar, width: max(0, row.width - 12), height: bar)
-    }
-    /// The real time, from the left of `rect` (a row's track), on the scale of the plan (or of the real time once it runs over).
-    static func realRect(_ part: PlannerBlockPart, in rect: NSRect) -> NSRect {
-        let scale = rect.width / CGFloat(max(1, part.minutes, part.realMinutes))
-        return NSRect(x: rect.minX, y: rect.minY, width: CGFloat(max(0, part.realMinutes)) * scale, height: rect.height)
-    }
-    /// The distracted share of the real time, at the end of the real fill.
-    static func lostRect(_ part: PlannerBlockPart, in rect: NSRect) -> NSRect? {
-        guard part.distractionMinutes > 0, part.realMinutes > 0 else { return nil }
-        let real = realRect(part, in: rect), scale = rect.width / CGFloat(max(1, part.minutes, part.realMinutes))
-        let width = CGFloat(min(part.distractionMinutes, part.realMinutes)) * scale
-        return NSRect(x: real.maxX - width, y: rect.minY, width: width, height: rect.height)
-    }
-    /// «25 min», or «18 de 25 min» once it has real time; `compact` (a narrow row): «25′», «18/25′».
-    static func time(_ part: PlannerBlockPart, compact: Bool = false) -> String {
-        if compact {
-            // Hours stay hours: «10′/2 h 30», «1 h 10/2 h 30»; «18/25′» while both are minutes.
-            func short(_ minutes: Int) -> String { minutes < 60 ? "\(minutes)′" : PlannerText.duration(minutes) }
-            guard part.realMinutes > 0 else { return short(part.minutes) }
-            if part.realMinutes < 60 && part.minutes < 60 { return "\(part.realMinutes)/\(part.minutes)′" }
-            return (part.realMinutes < 60 ? "\(part.realMinutes)′" : PlannerText.duration(part.realMinutes)) + "/" + short(part.minutes)
-        }
-        guard part.realMinutes > 0 else { return PlannerText.duration(part.minutes) }
-        return part.realMinutes < 60 && part.minutes <= 60 ? "\(part.realMinutes) de \(part.minutes) min"
-            : PlannerText.duration(part.realMinutes) + " de " + PlannerText.duration(part.minutes)
-    }
-    /// The distracted minutes of a row: «12 min Instagram» (or «12 min distraído» when no app is known); compact
-    /// «12′ Instagram» or «12′». nil without distraction.
-    static func lost(_ part: PlannerBlockPart, compact: Bool = false, app: Bool = true) -> String? {
-        guard part.distractionMinutes > 0, part.realMinutes > 0 else { return nil }
-        let minutes = min(part.distractionMinutes, part.realMinutes)
-        let name = app ? part.distractionApp : nil
-        if compact { return "\(minutes)′" + (name.map { " " + $0 } ?? "") }
-        return PlannerText.duration(minutes) + " " + (name ?? "distraído")
-    }
-    /// The help tag of a row: «Práctica 4 de Redes · 25 de 60 min de atención en este bloque · 12 min en Instagram».
-    /// The minutes are the share of this block given to the task, not the task's whole estimate.
-    static func help(_ part: PlannerBlockPart) -> String {
-        let attention = time(part) + " de atención en este bloque"
-        let lost = part.distractionMinutes > 0 && part.realMinutes > 0
-            ? PlannerText.duration(min(part.distractionMinutes, part.realMinutes)) + (part.distractionApp.map { " en " + $0 } ?? " distraído") : nil
-        return ([(part.done ? "✓ " : "") + part.title, attention, lost].compactMap { $0 }).joined(separator: PlannerText.separator)
-    }
+    /// The help tag of a row: «✓ Práctica 4 de Redes».
+    static func help(_ part: PlannerBlockPart) -> String { (part.done ? "✓ " : "") + part.title }
 }
 
 extension PlannerGeometry {

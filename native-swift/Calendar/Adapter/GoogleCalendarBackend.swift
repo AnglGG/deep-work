@@ -1143,6 +1143,9 @@ final class GoogleCalendarBackend: CalendarBackend {
             return .transientRetry(retryAfter: retryAfter, error: HTTPError.serverUnavailable(retryAfter: retryAfter))
         } catch let failure as CalendarFailure {
             if case .unavailable = failure { return .transientRetry(retryAfter: nil, error: failure) }
+            // Signed out (the access was revoked or is missing): the change waits on disk until Ángel reconnects,
+            // never lost. A refusal while connected (a calendar he cannot write) still fails at once.
+            if case .permission = failure, !session.connected { return .transientRetry(retryAfter: 60, error: failure) }
             return .permanentFailure(failure)
         } catch {
             return .permanentFailure(error)

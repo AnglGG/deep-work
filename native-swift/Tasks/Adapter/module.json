@@ -1,7 +1,7 @@
 {
   "name": "TasksAdapter",
   "owner": "tasks",
-  "state": "Todoist and Notion HTTP clients, incremental cursors and Keychain tokens",
+  "state": "Todoist and Notion HTTP clients, Apple Reminders through EventKit, incremental cursors and Keychain tokens",
   "api": "apis/domain_to_domain",
   "sources": "**/*.swift",
   "consumers": [
@@ -13,7 +13,8 @@
   ],
   "frameworks": [
     "Foundation",
-    "Security"
+    "Security",
+    "EventKit"
   ],
   "extraSources": [],
   "kind": "adapter",

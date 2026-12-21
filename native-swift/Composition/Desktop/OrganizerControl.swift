@@ -72,6 +72,7 @@ extension DesktopOrganizer: FocusControlOrganizer {
     private func controlValue(_ item: TaskItem, today: String, planned: [String]) -> FocusTask {
         var origin = "todoist", workspace: String?
         if case .notion(let name, _) = item.origin { origin = "notion"; workspace = name }
+        if item.origin == .reminders { origin = "reminders" }
         return FocusTask(id: item.id, title: item.title, project: item.project, origin: origin, workspace: workspace,
                          originID: item.originID, url: item.url, estimateMinutes: item.estimateMinutes,
                          today: planned.contains(item.id) || item.due.map { $0.date <= today } ?? false)

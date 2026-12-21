@@ -61,6 +61,11 @@ public final class ShellHost: NSObject, ShellOutput {
     public weak var settingsButton: NSView?
     /// The host notice shown in the notch while no session is open (close the day), if any.
     public private(set) var notchNotice: ShellNotchNotice?
+    /// «Controles del bloque» (⌘⇧B in the app menu): the notch takes the keyboard on «Pausar»
+    /// (`SystemNotchSurface.focusControls`). False with no notch surface or nothing to open.
+    @discardableResult public func focusNotch() -> Bool {
+        surfaces.contains { ($0 as? SystemNotchSurface)?.focusControls() == true }
+    }
     public func showNotchNotice(_ notice: ShellNotchNotice?) {
         notchNotice = notice
         for surface in surfaces { (surface as? any ShellNoticeSurface)?.showNotice(notice) }

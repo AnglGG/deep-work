@@ -85,13 +85,9 @@ func activityLogChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("A future slot notes nothing",grid.logRange(at:at(15))==nil)
     let free=NSPoint(x:grid.geometry.columnX(0)+grid.geometry.columnWidth*0.9,y:grid.geometry.y(hour:12.1))
     let context=grid.menu(for:mouse(.rightMouseDown,grid,free))!
-    try checks.check("Right click on past free time adds «Apuntar trabajo aquí…» and «Apuntar pérdida de tiempo…»",
-        titles(context).filter{$0.hasPrefix("Apuntar")}==["Apuntar trabajo aquí…","Apuntar pérdida de tiempo…"])
-    run(context,"Apuntar pérdida")
-    try checks.check("«Apuntar pérdida de tiempo…» drafts the stretch with its distraction app",
-        grid.draftLog == .waste && grid.draftTitle=="TikTok" && grid.draft?.start==at(11) && grid.lostApp(at:at(12.55))=="Instagram")
-    grid.commitDraft(more:false)
-    try checks.check("↵ notes it as lost time",logged.count==3 && logged[2].2=="TikTok" && logged[2].3 == .waste)
+    try checks.check("Right click on past free time offers «Apuntar trabajo aquí…» only, never «Apuntar pérdida de tiempo…»",
+        titles(context).filter{$0.hasPrefix("Apuntar")}==["Apuntar trabajo aquí…"] && !titles(context).contains{$0.contains("pérdida")}
+        && grid.lostApp(at:at(12.55))=="Instagram")
     let strip=grid.geometry.activityRects(day.activity).first{$0.activity==work}!.rect
     let onStrip=NSPoint(x:strip.midX,y:grid.geometry.y(hour:11.25))
     try checks.check("The strip takes the hand and its right click is the stretch's menu",
