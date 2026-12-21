@@ -68,8 +68,14 @@ extension DesktopOrganizer {
 
     // MARK: Drop
 
+    /// Where a drop's block starts: «ahora» is this minute — or, right after a block finished early this minute, the
+    /// very instant it ended, so the two never overlap (preview and creation share it).
     func dropStart(_ date: Date) -> Date {
-        currentSlot(date) ? (calendar.dateInterval(of: .minute, for: now())?.start ?? now()) : date
+        guard currentSlot(date) else { return date }
+        let minute = calendar.dateInterval(of: .minute, for: now())?.start ?? now()
+        let ended = screen.planner.state.items.filter { $0.kind == .block && $0.finished }
+            .map(\.occupiedEnd).filter { $0 > minute && $0 <= now() }.max()
+        return ended ?? minute
     }
 
     func alreadyAssigned(_ id: String, to event: CalendarEvent) -> Bool {

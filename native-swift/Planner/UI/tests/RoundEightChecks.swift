@@ -69,7 +69,8 @@ private func freedTimeChecks(_ folder:URL,_ checks:Checks)throws{
         grid.endDraft()
         grid.mouseDown(with:mouse(.leftMouseDown,grid,point(11.3)));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(11.3)))
         grid.mouseDown(with:mouse(.leftMouseDown,grid,point(11.3),clicks:2))
-        try checks.check(name+" r8 freed: a double click on its worked hours still adds a task to it",grid.draft != nil && grid.draftBlock=="past")
+        // Round 10: the worked part of a finished block takes no task; one or two clicks open its card.
+        try checks.check(name+" r8 freed: a double click on its worked hours adds no task to it (round 10)",grid.draft==nil && grid.draftBlock==nil)
         grid.endDraft()
         pasteboard.releaseGlobally()
         window.close()

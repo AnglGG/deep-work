@@ -131,7 +131,7 @@ extension DesktopOrganizer {
         guard let item = tasks.item(id: id) else { return nil }
         let project = catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
         let logo = project.flatMap { name in catalog.settings.list.first { $0.name == name } }.flatMap { ProjectLogos.image($0, in: catalog.settings.list) }
-        return .init(id: id, title: item.title, subtitle: OrganizerText.place(item, project: project), logo: logo)
+        return .init(id: id, title: item.title, subtitle: OrganizerText.place(item, project: catalog.project(item)), logo: logo)
     }
     func openTask(_ id: String) {
         guard let item = tasks.item(id: id) else { return }
@@ -187,20 +187,20 @@ extension DesktopOrganizer {
         let slot = nextFreeSlot(on: anchor, durationMinutes: 60)
         screen.planner.beginQuickDraft(start: slot.start, end: slot.end)
     }
-    /// Finds the first real free slot of `durationMinutes` on `day` (defaulting to the next quarter-hour if busy).
+    /// The first free time of `day` that holds at least 15 minutes, `durationMinutes` long or up to where it ends (the
+    /// same rule as a drop's block), from the next quarter; with none, the usual suggestion.
     func nextFreeSlot(on day: Date, durationMinutes: Int) -> DateInterval {
         let duration = TimeInterval(max(15, durationMinutes) * 60)
         let targetDay = calendar.startOfDay(for: max(day, calendar.startOfDay(for: now())))
         let items = calendar.isDate(targetDay, inSameDayAs: now())
             ? todayItems(now())
             : OrganizerPlan.items(read(visibleRange(mode: .day, anchor: targetDay)), now: now())
-        let gaps = OrganizerFreeSlots.gaps(items: items, day: targetDay, now: now(), calendar: calendar)
-        if let gap = gaps.first(where: { $0.duration >= duration }) {
+        let gaps = OrganizerFreeSlots.gaps(items: items, day: targetDay, now: now(), calendar: calendar, minimum: 15 * 60)
+        for gap in gaps {
             let snapped = Date(timeIntervalSince1970: ceil(gap.start.timeIntervalSince1970 / 900) * 900)
-            if snapped.addingTimeInterval(duration) <= gap.end {
-                return DateInterval(start: snapped, end: snapped.addingTimeInterval(duration))
-            }
-            return DateInterval(start: gap.start, end: gap.start.addingTimeInterval(duration))
+            let start = gap.end.timeIntervalSince(snapped) >= 15 * 60 ? snapped : gap.start
+            let end = min(start.addingTimeInterval(duration), gap.end)
+            if end.timeIntervalSince(start) >= 15 * 60 { return DateInterval(start: start, end: end) }
         }
         let fallback = suggestedStart(targetDay)
         return DateInterval(start: fallback, end: fallback.addingTimeInterval(duration))

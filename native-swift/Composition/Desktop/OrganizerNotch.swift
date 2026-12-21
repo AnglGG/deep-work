@@ -117,12 +117,14 @@ import AppShell
     /// After each organizer render: cheap (a filter over the cached tasks); the view ignores an equal feed.
     func refreshTasks() {
         guard let organizer else { return }
-        confirmSynced(organizer)
+        // After the rows are published (below), so a refusal it reports is not cleared by the same update.
+        defer { confirmSynced(organizer) }
         let date = now(), calendar = organizer.calendar
         let column = organizer.screen.column
         let listed = Self.tasks(column.items, now: date, calendar: calendar, active: organizer.activeTask,
             context: column.context, first: { column.projects.isFirst($0.id) },
-            project: { organizer.catalog.project($0) ?? ($0.project.isEmpty ? nil : $0.project) })
+            project: { organizer.catalog.project($0) ?? ($0.project.isEmpty ? nil : $0.project) },
+            configured: { organizer.catalog.project($0) })
         feed.tasks = listed.tasks.filter { !deleting.contains($0.id) }.map { task in
             var task = task; if completing.contains(task.id) { task.done = true }; task.error = refusals[task.id]; return task
         }
@@ -138,7 +140,7 @@ import AppShell
                 let entry = entries.first { $0.taskID == id } ?? BlockTask(taskID: id, minutes: 0)
                 let done = DesktopOrganizer.effectiveOutcome(entry, item) == .complete || completing.contains(id)
                 let name = organizer.catalog.project(item) ?? (item.project.isEmpty ? nil : item.project)
-                let detail = OrganizerText.place(item, project: name)
+                let detail = OrganizerText.place(item, project: organizer.catalog.project(item))
                 return ShellNotchTask(id: id, title: item.title, detail: detail, done: done, tint: Self.tint(name))
             }
         }
@@ -162,8 +164,10 @@ import AppShell
             queuedSync[id] = nil
             guard let item = organizer.tasks.item(id: id) else { continue }
             if item.completed == done { notch.settleTask(id, done: done); continue }
-            // It left the queue refused: the row says why, from the write itself, and shows what the origin has.
             let unit = organizer.tasks.units.last { $0.writes.contains { $0.taskID == id } }
+            // Undone before it was sent («Deshacer»): a cancellation, not a refusal — the row just shows the origin's state.
+            if unit?.status == .undone { notch.settleTask(id, done: item.completed); continue }
+            // It left the queue refused: the row says why, from the write itself, and shows what the origin has.
             let reason = DesktopOrganizer.refusal(unit, source: OrganizerText.source(item)) ?? "\(OrganizerText.source(item)) no aceptó el cambio"
             notch.settleTask(id, done: item.completed, refusal: reason)
         }
@@ -187,7 +191,7 @@ import AppShell
     /// today's done ones. Subtasks whose parent is listed stay out. At most `limit` open and `limit` done rows.
     nonisolated static func tasks(_ items: [TaskItem], now: Date, calendar: Calendar, limit: Int = 12, active: String? = nil,
                                   context: TaskColumnContext = TaskColumnContext(), first: @escaping (TaskItem) -> Bool = { _ in false },
-                                  project: (TaskItem) -> String?)
+                                  project: (TaskItem) -> String?, configured: (TaskItem) -> String? = { _ in nil })
         -> (tasks: [ShellNotchTask], more: Int, done: Int, total: Int) {
         // Gestor's tasks not loaded yet are placeholders in the window; the notch has nothing to act on for them.
         let placeholders = Set(context.today?.missing.map(\.id) ?? [])
@@ -198,7 +202,7 @@ import AppShell
         if limit > 0, let index = open.firstIndex(where: { $0.id == active }), index >= limit { open.insert(open.remove(at: index), at: limit - 1) }
         func row(_ item: TaskItem) -> ShellNotchTask {
             let name = project(item)
-            var parts = [OrganizerText.place(item, project: name)]
+            var parts = [OrganizerText.place(item, project: configured(item))]
             if !item.completed, let date = item.due?.date, date < day(now, calendar) { parts.append("atrasada") }
             return ShellNotchTask(id: item.id, title: item.title, detail: parts.joined(separator: " · "), done: item.completed, tint: tint(name))
         }

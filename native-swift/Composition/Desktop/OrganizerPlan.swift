@@ -221,13 +221,16 @@ enum OrganizerText {
 
     /// «Proyecto · Origen» everywhere a task is named with where it lives (card, picker, notch), the same as the
     /// bandeja: a Notion workspace named like the project is not repeated («Budgy · Notion»).
+    /// `project` is the configured project (Ajustes › Proyectos); without one it reads as the bandeja does,
+    /// origin first then its list («Todoist · Personal»).
     static func place(_ task: TaskItem, project: String?) -> String {
+        guard let project else { return [self.source(task), task.project].filter { !$0.isEmpty }.joined(separator: " · ") }
         var source = self.source(task)
-        if let project, case let .notion(workspace, _) = task.origin,
+        if case let .notion(workspace, _) = task.origin,
            workspace.trimmingCharacters(in: .whitespaces).lowercased() == project.trimmingCharacters(in: .whitespaces).lowercased() {
             source = "Notion"
         }
-        return [project, source].compactMap { $0 }.joined(separator: " · ")
+        return [project, source].joined(separator: " · ")
     }
 
     /// The undo notice of a row edit: what happened to the task («Para mañana en Todoist.», «Eliminada en Todoist.»).

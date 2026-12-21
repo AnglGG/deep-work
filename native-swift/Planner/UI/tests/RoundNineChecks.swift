@@ -33,7 +33,7 @@ private func shot(_ view:NSView,_ url:URL)throws{
 }
 
 /// Press and drag on the freed hours: `.create`, clipped at the next block (13:00); the finished block keeps its hours.
-/// Its worked part still moves it and a plain click there or on the freed hours opens its card.
+/// A plain click on its worked part or on the freed hours opens its card; the worked part never moves (round 10).
 private func freedDragChecks(_ folder:URL,_ checks:Checks)throws{
     let pub=earlyBlock()
     try checks.check("r9 api: freedFrom and occupiedEnd mark the finished block's freed hours (12:00), nil / end otherwise",
@@ -76,11 +76,11 @@ private func freedDragChecks(_ folder:URL,_ checks:Checks)throws{
         grid.mouseDown(with:mouse(.leftMouseDown,grid,point(12.3)));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(12.3)))
         grid.mouseDown(with:mouse(.leftMouseDown,grid,point(11.3)));grid.mouseUp(with:mouse(.leftMouseUp,grid,point(11.3)))
         try checks.check(name+" r9 freed drag: a plain click on the freed or the worked hours still opens the card [\(opened)]",opened==["past","past"] && grid.draft==nil)
-        // The worked part still moves it.
+        // Round 10: the worked part no longer moves it (its card opens; ↻ is the way back).
         grid.mouseDown(with:mouse(.leftMouseDown,grid,point(11.3)))
         var moves=false;if case .move? = grid.gesture { moves=true }
         grid.mouseUp(with:mouse(.leftMouseUp,grid,point(11.3)))
-        try checks.check(name+" r9 freed drag: a press on its worked hours still prepares a move",moves)
+        try checks.check(name+" r9 freed drag: a press on its worked hours prepares no move (round 10)",!moves)
         window.close()
     }
 }

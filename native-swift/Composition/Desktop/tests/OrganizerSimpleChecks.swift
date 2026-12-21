@@ -178,6 +178,19 @@ import TasksDomain
     let preview = organizer.newBlockPreview(at: probe)
     try check("Round 9: a drop at 19:30 before a block at 20:00 makes a block until 20:00, no «Se solapa» (\(preview.action))",
         preview.end == next && !preview.action.contains("Se solapa"))
+
+    // Round 10. ⌘N's slot never collides with what is on the day and may be shorter than an hour to use a short gap.
+    organizer.render()
+    let slot = organizer.nextFreeSlot(on: fixture.at(14), durationMinutes: 60)
+    let clash = planner.state.items.filter { $0.kind != .session && $0.start < slot.end && $0.occupiedEnd > slot.start }.map(\.title)
+    try check("Round 10: ⌘N proposes free time only (\(slot), clashes \(clash))",
+        clash.isEmpty && slot.duration >= 15 * 60 && slot.duration <= 60 * 60)
+    // Round 10. «Proyecto · Origen» with a configured project; origin first, then its list, without one (as the bandeja).
+    if let item = organizer.tasks.item(id: call) {
+        let plain = OrganizerText.place(item, project: nil)
+        try check("Round 10: without a configured project a task reads «Origen · Lista», as the bandeja (\(plain))",
+            plain.hasPrefix(OrganizerText.source(item)))
+    }
 }
 
 /// What the audit asked to hold whatever happens: the block in progress whatever day is on screen; completing and

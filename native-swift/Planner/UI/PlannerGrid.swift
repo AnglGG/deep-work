@@ -742,7 +742,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     var onResume: (String) -> Void = { _ in }
     /// `c` with focus on the calendar: opens an inline block draft on the next free slot.
     var onQuickCreate: () -> Void = {}
-    /// ⇧ held while dragging a new block allows overlapping existing own blocks.
+    /// ⇧ held at the press or during the drag of a new block (or at a double click) allows overlapping what is there.
     var createAllowsOverlap = false
     var onCreateBlock: (Date, Date, String, Bool) -> Void = { _, _, _, _ in }, onChangeBlock: (String, Date, Date) -> Void = { _, _, _ in }
     var onDropTask: (String, Date) -> Void = { _, _ in }
@@ -939,8 +939,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
     func edge(at point: NSPoint) -> Bool? {
         guard let hit = placement(at: point) ?? placement(at: NSPoint(x: point.x, y: point.y - 2)),
               hit.item.editable, [.block, .event, .routine].contains(hit.item.kind) else { return nil }
-        // A finished block's freed hours are free time: its bottom edge there resizes nothing.
-        if inFreedTime(hit, point) { return nil }
+        // A finished block's freed hours are free time: its bottom edge there resizes nothing; its worked part keeps
+        // the plan of a worked session as it was (no move, no resize).
+        if inFreedTime(hit, point) || worked(hit.item) { return nil }
         if point.y >= hit.frame.maxY - 6 && point.y <= hit.frame.maxY + 2 { return false }
         if hit.frame.height >= 24, point.y >= hit.frame.minY - 2 && point.y <= hit.frame.minY + 6 { return true }
         return nil
@@ -952,6 +953,9 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         guard let freed = hit.item.freedFrom else { return false }
         return geometry.instant(day: hit.day, y: point.y) >= freed
     }
+    /// A finished block (its session ended with ■): on its worked part a click or a double click opens its card and a
+    /// drag does nothing (never moves or resizes what was worked); ↻ is the explicit way back into it.
+    func worked(_ item: PlannerItem) -> Bool { item.kind == .block && item.finished && !item.active }
 
     // MARK: select, create, move, resize
     override var acceptsFirstResponder: Bool { true }
@@ -991,6 +995,8 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         }
         if let hit = placement(at: point) {
             let item = hit.item
+            // The worked part of a finished block: one or two clicks open its card (on mouse up), a drag does nothing.
+            if worked(item) { gesture = nil; pressedID = item.id; return }
             // A double click inside an own block adds a task to it: never a new event over it.
             if event.clickCount == 2, let block = taskBlock(day: hit.day, at: slot.date), block.item.id == item.id {
                 gesture = nil; select(nil); onDeselect()
@@ -1023,7 +1029,7 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         gesture = .create(day: slot.day, from: geometry.atNow(slot.date), to: slot.date)
     }
     /// A double click on free time (or a finished block's freed hours): an hour's draft from the clicked slot, cut at
-    /// the next own block unless ⇧ is held; nothing shorter than a step.
+    /// the next busy item (a block, a meeting; `freeSpan`) unless ⇧ is held; nothing shorter than a step.
     private func beginFreeDraft(day: Int, point: NSPoint, shift: Bool) {
         let start = freeStart(day: day, geometry.atNow(geometry.snap(day: day, y: point.y, rule: .down), floor: true))
         let end = min(geometry.dayEnd(day), start.addingTimeInterval(3600))
@@ -1041,7 +1047,10 @@ final class PlannerGrid: NSView, NSViewToolTipOwner, PointerCursor {
         switch gesture {
         case let .create(day, from, _)?:
             let to = geometry.snap(day: day, y: point.y)
-            if to != gestureEnd { gesture = .create(day: day, from: from, to: to); syncBlockDrafts(); needsDisplay = true; overlay.needsDisplay = true }
+            // ⇧ pressed at any point of the drag allows a deliberate overlap (it stays for the rest of this drag).
+            let overlap = !createAllowsOverlap && event.modifierFlags.contains(.shift)
+            if overlap { createAllowsOverlap = true }
+            if to != gestureEnd || overlap { gesture = .create(day: day, from: from, to: to); syncBlockDrafts(); needsDisplay = true; overlay.needsDisplay = true }
         case let .move(id, grab, start, end)?:
             guard let slot = geometry.time(at: point) else { return }
             let duration = end.timeIntervalSince(start)
