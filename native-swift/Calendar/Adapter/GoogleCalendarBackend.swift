@@ -25,9 +25,10 @@ final class GoogleCalendarBackend: CalendarBackend {
 
     let session: GoogleSession, clock: () -> Date, makeID: () -> String
     var onChange: () -> Void = {}
-    var calendarList: [(option: CalendarOption, role: String)]? { didSet { persist() } }
-    var windows: [String: Window] = [:] { didSet { if !touchingChecks { persist() } } }
+    var calendarList: [(option: CalendarOption, role: String)]? { didSet { if !restoring { persist() } } }
+    var windows: [String: Window] = [:] { didSet { if !touchingChecks && !restoring { persist() } } }
     private var touchingChecks = false
+    private var restoring = false
 
     /// SyncToken incremental state (per calendar): persisted in GoogleCalendarCache v2.
     var syncTokens: [String: String] = [:]
@@ -41,8 +42,9 @@ final class GoogleCalendarBackend: CalendarBackend {
     /// Versions of the events held in `windows`; mirrored under `stateLock` so background workers never call `main.sync`.
     var etags: [String: String] = [:] {
         didSet {
+            guard etags != oldValue else { return }
             stateLock.withLock { sharedEtags = etags }
-            persist()
+            if !restoring { persist() }
         }
     }
     var pendingInserts: [String: String] = [:]
@@ -124,6 +126,7 @@ final class GoogleCalendarBackend: CalendarBackend {
         outbox = GoogleCalendarOutbox(directory: dir)
         durableOutbox = true
         if let snapshot = cache.load(account: session.account) {
+            restoring = true
             calendarList = snapshot.calendars?.map { (option: $0.option, role: $0.role) }
             syncTokens = snapshot.syncTokens
             listSyncToken = snapshot.listSyncToken
@@ -135,6 +138,7 @@ final class GoogleCalendarBackend: CalendarBackend {
             revalidating = Set(windows.keys).union(rawByCalendar.keys)
             loadedOnce = revalidating
             listStale = calendarList != nil
+            restoring = false
         }
         if !outbox.isEmpty {
             applyOutboxOverlayToWindows()
@@ -272,8 +276,12 @@ final class GoogleCalendarBackend: CalendarBackend {
                 background(Self.listLoad, {
                     let result = try self.loadList(syncToken: token, existing: existing)
                     return {
-                        self.calendarList = result.list
+                        let sameList = self.calendarList.map { current in
+                            current.count == result.list.count && zip(current, result.list).allSatisfy { $0.option == $1.option && $0.role == $1.role }
+                        } ?? false
+                        let sameToken = self.listSyncToken == result.nextSyncToken
                         self.listSyncToken = result.nextSyncToken
+                        if !sameList || !sameToken { self.calendarList = result.list }
                         self.listStale = false
                         self.listCheckedAt = self.clock()
                     }

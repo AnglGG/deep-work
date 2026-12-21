@@ -71,9 +71,21 @@ import TasksDomain
         && work.assignments(tagged) == ["nb": "Budgy", "nc": "CutMax", "na": "CutMax + Budky"])
     try check("A Todoist task named like a product still goes by its list", work.project(item("tb", project: "Budky")) == nil)
     let images = ProjectLogos.projects(work.settings)
-    try check("Budgy, CutMax and «Ambos» each have their own logo; «Ambos» combines both", images[0].logo != nil && images[1].logo != nil
+    let imagesAgain = ProjectLogos.projects(work.settings)
+    try check("Budgy, CutMax and «Ambos» each have their own logo; «Ambos» combines both and is cached across renders", images[0].logo != nil && images[1].logo != nil
         && images[2].logo.map { $0.size.width > 0 && $0.tiffRepresentation != images[0].logo?.tiffRepresentation
-            && $0.tiffRepresentation != images[1].logo?.tiffRepresentation } == true)
+            && $0.tiffRepresentation != images[1].logo?.tiffRepresentation } == true
+        && images[2].logo === imagesAgain[2].logo && images == imagesAgain)
+    let bigPath = logos.appendingPathComponent("big.png")
+    if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 512, pixelsHigh: 512, bitsPerSample: 8, samplesPerPixel: 4,
+                                  hasAlpha: true, isPlanar: false, colorSpaceName: .calibratedRGB, bytesPerRow: 0, bitsPerPixel: 0),
+       let png = rep.representation(using: .png, properties: [:]) {
+        try png.write(to: bigPath)
+        let thumb = ProjectLogos.image(.init(name: "Big", logo: bigPath.path))
+        let cg = thumb?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        try check("Large project PNG logos are downsampled to thumbnail size instead of kept full-res",
+            cg != nil && max(cg!.width, cg!.height) <= ProjectLogos.maxThumbnailPixels)
+    }
 
     // The column with the work board: each task with its product's logo, the three of them listed first.
     var personal = item("tp", project: "Inbox"); personal.id = "tp"; personal.priority = 1
@@ -104,7 +116,8 @@ import TasksDomain
 
     // The organizer: the filter is remembered, applies to the column and dims other projects' blocks.
     let fixture = try OrganizerFixture(root.appendingPathComponent("organizer"))
-    try check("Projects fixture starts", try fixture.start())
+    try check("Projects fixture starts without constructing legacy hidden screens", try fixture.start()
+        && fixture.app._session == nil && fixture.app._history == nil && fixture.app._calendar == nil && fixture.app._soundPanel == nil)
     let organizer = fixture.organizer, column = organizer.screen.column
     organizer.catalog = ProjectCatalog(settings: ProjectSettings(list: [.init(name: "CutMax"), .init(name: "Universidad"), .init(name: "Personal")]))
     organizer.render()

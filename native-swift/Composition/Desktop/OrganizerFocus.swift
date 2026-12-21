@@ -344,6 +344,9 @@ extension DesktopOrganizer {
         let key = RoutineDays.key(day, calendar)
         guard let body = try? JSONSerialization.data(withJSONObject: log, options: [.sortedKeys]), lastLog[key] != body else { return }
         lastLog[key] = body
+        if lastLog.count > 7 {
+            for stale in lastLog.keys.sorted().dropLast(7) { lastLog.removeValue(forKey: stale) }
+        }
         log["generatedAt"] = Self.stamp(calendar).string(from: now())
         guard let data = try? JSONSerialization.data(withJSONObject: log, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return }
         logWrites += 1

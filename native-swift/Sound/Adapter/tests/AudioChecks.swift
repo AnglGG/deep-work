@@ -4,6 +4,10 @@ import SoundDomain
 
 @MainActor func audioChecks(_ root: URL, _ c: Checks) throws -> [String: Any] {
     let bundle = URL(fileURLWithPath: CommandLine.arguments[3]).appendingPathComponent("music")
+    let deferred = try NativeSoundEngine(directory: root.appendingPathComponent("deferred"), bundledDirectory: bundle,
+        outputMuted: true, youtube: OfflineYouTube(), deferBundledScan: true)
+    try c.expect("Deferred bundled scan loads shipped music lazily on first access",
+        deferred.tracks.count == 2 && deferred.tracks.allSatisfy { $0.id.hasPrefix("bundled:") })
     let bundled = try NativeSoundEngine(directory: root.appendingPathComponent("bundled"), bundledDirectory: bundle,
         outputMuted: true, youtube: OfflineYouTube())
     try c.expect("Both shipped music files are discovered with stable IDs", bundled.tracks.count == 2 && bundled.tracks.allSatisfy { $0.id.hasPrefix("bundled:") })

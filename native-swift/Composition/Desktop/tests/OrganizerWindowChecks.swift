@@ -13,8 +13,11 @@ import TasksDomain
 /// real minutes and the «Al día» detail; rendered light/dark × normal/compact.
 @MainActor func organizerWindowChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let fixture = try OrganizerFixture(root)
-    try check("Organizer replaces the calendar slot in the same window", fixture.app.shell.view.subviews.contains(fixture.organizer.screen)
-        && fixture.organizer.screen.subviews.contains(fixture.app.calendar))
+    let lazyCalendar = fixture.app._calendar == nil
+    let overlay = fixture.app.calendar
+    try check("Organizer replaces the calendar slot in the same window", lazyCalendar
+        && fixture.app.shell.view.subviews.contains(fixture.organizer.screen)
+        && fixture.organizer.screen.subviews.contains(overlay))
     try check("Organizer first refresh reads the task origin off the main thread", try fixture.start())
     let block = fixture.event("Práctica 4 de Redes", fixture.at(9), fixture.at(10, 30), url: OrganizerPlan.blockURL(taskID: fixture.taskID("t1")))
     let meeting = fixture.event("Reunión de equipo", fixture.at(11), fixture.at(12), account: "CutMax", guests: true, foreign: true)

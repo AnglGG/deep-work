@@ -6,8 +6,15 @@ public protocol TaskTransport {
 }
 
 public struct URLSessionTaskTransport: TaskTransport {
+    private static let defaultSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpMaximumConnectionsPerHost = 6
+        return URLSession(configuration: configuration)
+    }()
     let session: URLSession
-    public init(session: URLSession = .shared) { self.session = session }
+    public init(session: URLSession? = nil) { self.session = session ?? Self.defaultSession }
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         do {
