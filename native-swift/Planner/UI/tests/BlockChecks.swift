@@ -28,7 +28,7 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
                    PlannerBlockDraft.CalendarChoice(id:"uni",title:"Universidad",source:"Google",color:Theme.googleColors[2].color)]
     let task=PlannerBlockDetail.Task(id:"notion:tfg",title:"Presentación del TFG",subtitle:"Universidad · Notion · 2 h",logo:nil)
     let base=PlannerBlockDraft(id:"ev1",title:"Tutoría del TFG",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:biweekly!.rules,calendarID:"personal",
-        calendars:calendars,colorID:"9",guests:[.init(email:"laura.perez@uni.es",name:"Laura Pérez",note:"tutora · se le enviará la invitación al guardar")],task:task,notes:"Llevar el índice y las dudas del capítulo 3.")
+        calendars:calendars,colorID:"9",guests:[.init(email:"laura.vidal@example.org",name:"Laura Vidal",note:"tutora · se le enviará la invitación al guardar")],task:task,notes:"Llevar el índice y las dudas del capítulo 3.")
     let editor=PlannerBlockEditor(base,calendar:utc);editor.frame=NSRect(x:0,y:0,width:1440,height:848)
     var saved:[PlannerBlockDraft]=[],cancelled=0
     editor.onSave={saved.append($0)};editor.onCancel={cancelled+=1}
@@ -37,19 +37,19 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
         editor.repeats.title=="Cada 2 semanas el domingo · 6 veces" && editor.calendarButton.title=="Personal")
     editor.start.text="16:00";editor.end.text="17:30";editor.title.stringValue="Tutoría TFG";editor.notes.string="Índice"
     editor.swatches[3].performClick(nil);editor.meet.performClick(nil)
-    editor.guestInput.text="marta@cutmax.es";editor.guestInput.onEnter?()
+    editor.guestInput.text="marta@example.com";editor.guestInput.onEnter?()
     editor.save.performClick(nil)
     let out=saved.last
     try checks.check("Guardar hands back times, title, colour, Meet, guests and notes",saved.count==1 && out?.start==saturday.addingTimeInterval(6*3600) &&
         out?.end==saturday.addingTimeInterval(7.5*3600) && out?.title=="Tutoría TFG" && out?.colorID==Theme.googleColors[2].id && out?.addMeet==true &&
-        out?.guests.map(\.email)==["laura.perez@uni.es","marta@cutmax.es"] && out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:tfg")
+        out?.guests.map(\.email)==["laura.vidal@example.org","marta@example.com"] && out?.notes=="Índice" && out?.recurrence==biweekly!.rules && out?.task?.id=="notion:tfg")
     editor.end.text="nada";editor.save.performClick(nil)
     try checks.check("a wrong time is marked and nothing is saved",saved.count==1 && editor.end.invalid)
     editor.end.text="17:30"
     editor.guestInput.text="no es correo";editor.guestInput.onEnter?()
     try checks.check("a guest needs an address",editor.draft.guests.count==2 && editor.guestInput.invalid)
     editor.guestRemovers[1].performClick(nil)
-    try checks.check("✕ removes a guest",editor.draft.guests.map(\.email)==["laura.perez@uni.es"])
+    try checks.check("✕ removes a guest",editor.draft.guests.map(\.email)==["laura.vidal@example.org"])
     editor.allDay.performClick(nil)
     try checks.check("Todo el día hides the times and spans the day",editor.draft.allDay && editor.start.isHidden && editor.draft.end.timeIntervalSince(editor.draft.start)==86400)
     editor.allDay.performClick(nil)
@@ -171,11 +171,11 @@ func blockChecks(_ root:URL,_ checks:Checks)throws{
     try checks.check("All-day strip displays all-day blocks above the grid",view.allDayStrip.frame.height>0 && view.allDayStrip.pills.count==1)
 
     // Guest autocomplete in PlannerBlockEditor from recent guests.
-    editor.recentGuests=[.init(email:"marta.ruiz@cutmax.es",name:"Marta Ruiz")]
+    editor.recentGuests=[.init(email:"marta.gil@example.com",name:"Marta Gil")]
     editor.guestInput.text="mar"
     editor.addGuest()
     try checks.check("Guest input autocompletes recent guests by name prefix",
-        editor.draft.guests.contains{$0.email=="marta.ruiz@cutmax.es" && $0.name=="Marta Ruiz"})
+        editor.draft.guests.contains{$0.email=="marta.gil@example.com" && $0.name=="Marta Gil"})
 
     try checks.check("blocks views hidden",!window.isVisible && !editorWindow.isVisible && !NSApp.isActive)
 
@@ -201,7 +201,7 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         let window=host(view,dark:dark);view.scroll(toHour:8)
         view.detail={_ in PlannerBlockDetail(id:"cutmax",title:"Reunión CutMax",when:"Lunes, 10 de noviembre · 16:00 – 17:00",repeats:"Cada semana el lunes",
             color:mandarina,meetURL:"https://meet.google.com/xvk-pqrs-tmn",guestsTitle:"3 invitados",guestsSummary:"2 sí · 1 pendiente",
-            guests:[.init(initials:"ÁG",name:"Ángel Gallego",role:"· organizador",mark:"✓",accepted:true),.init(initials:"MR",name:"Marta Ruiz",mark:"✓",accepted:true),
+            guests:[.init(initials:"ÁG",name:"Ángel Gallego",role:"· organizador",mark:"✓",accepted:true),.init(initials:"MG",name:"Marta Gil",mark:"✓",accepted:true),
                     .init(initials:"DS",name:"Diego Sanz",mark:"?",accepted:false)],
             notes:"Métricas de la semana y la PR de marketing-hub. Traer la demo del nuevo onboarding.",
             task:.init(id:"todoist:pr",title:"Revisar PR de marketing-hub",subtitle:"CutMax · Todoist · 30 min",logo:nil),
@@ -237,7 +237,7 @@ func blockRenders(_ root:URL,_ checks:Checks)throws{
         let saturday=Date(timeIntervalSince1970:1794736800)
         let calendars=[PlannerBlockDraft.CalendarChoice(id:"personal",title:"Personal",source:"Google",color:Theme.googleColor("7")!)]
         let draft=PlannerBlockDraft(id:"ev1",title:"Tutoría del TFG",start:saturday,end:saturday.addingTimeInterval(3600),recurrence:["RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU;COUNT=6"],
-            calendarID:"personal",calendars:calendars,colorID:"9",guests:[.init(email:"laura.perez@uni.es",name:"Laura Pérez",note:"tutora · se le enviará la invitación al guardar")],
+            calendarID:"personal",calendars:calendars,colorID:"9",guests:[.init(email:"laura.vidal@example.org",name:"Laura Vidal",note:"tutora · se le enviará la invitación al guardar")],
             task:.init(id:"notion:tfg",title:"Presentación del TFG",subtitle:"Universidad · Notion · 2 h",logo:nil),notes:"Llevar el índice y las dudas del capítulo 3.")
         let container=NSView(frame:NSRect(x:0,y:0,width:1440,height:848))
         let behind=PlannerView(state:PlannerState(mode:.threeDays,anchor:saturday,now:saturday,items:[],calendar:utc));behind.frame=NSRect(x:318,y:0,width:1122,height:848)

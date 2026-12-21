@@ -55,8 +55,8 @@ import CaptureDomain
         $0.editable && $0.when.contains("15:00 – 16:00") && $0.calendar == "Google · Trabajo" && $0.repeats == nil
     } ?? false)
     var foreign = fixture.event("Comité", fixture.at(12), fixture.at(13), account: "CutMax", guests: true, foreign: true)
-    foreign.attendees = [CalendarAttendee(email: "marta@cutmax.es", name: "Marta Ruiz", status: "accepted", organizer: true),
-                         CalendarAttendee(email: "leo@cutmax.es", name: "Leo", status: "needsAction")]
+    foreign.attendees = [CalendarAttendee(email: "marta@example.com", name: "Marta Gil", status: "accepted", organizer: true),
+                         CalendarAttendee(email: "leo@example.com", name: "Leo", status: "needsAction")]
     foreign.meetURL = "https://meet.google.com/abc-defg-hij"
     service.events.append(foreign); organizer.render()
     let card = organizer.blockDetail(foreign.eventID)

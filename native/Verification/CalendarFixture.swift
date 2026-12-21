@@ -15,7 +15,7 @@ final class CalendarFixture: CalendarHandling {
                 "allowed": true, "requests": 0, "creates": 0, "deletes": 0, "events": [:],
                 "calendars": [
                     ["id": "local", "title": "Personal", "source": "En mi Mac"],
-                    ["id": "google", "title": "Trabajo", "source": "Google · angel@gmail.com"],
+                    ["id": "google", "title": "Trabajo", "source": "Google · angel@example.com"],
                 ], "defaultID": "local",
             ]
     }

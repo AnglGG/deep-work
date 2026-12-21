@@ -73,7 +73,7 @@ try{
   check('Chosen calendar persisted in settings',deepWork.state.settings.calendarID==='local');
   await fixture({calendars:[]});{const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}save('Calendario ausente');await idle();
   check('Missing calendar preserves session as pending',deepWork.state.sessions[0].calendarPending&&$('storage-status').textContent.includes('el calendario no existe'));
-  await fixture({calendars:[{id:'local',title:'Personal',source:'En mi Mac'},{id:'google',title:'Trabajo',source:'Google · angel@gmail.com'}]});await idle();
+  await fixture({calendars:[{id:'local',title:'Personal',source:'En mi Mac'},{id:'google',title:'Trabajo',source:'Google · angel@example.com'}]});await idle();
   check('Calendar returning retries saved session',!deepWork.state.sessions[0].calendarPending);
   {const target=$('session-tab');if(target.hidden)$('progress-tab').click();target.click();}save('Deshacer cierre');await idle();
   const closed=deepWork.state.sessions[0], createsBeforeUndo=(await inspect()).creates;
