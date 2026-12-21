@@ -32,11 +32,14 @@ import AppShell
         self.notch = notch; self.organizer = organizer; self.keepAwake = keepAwake; self.now = now
         var events = ShellNotchEvents()
         if let keepAwake {
-            events.keepAwakeMenu = { [weak keepAwake] in keepAwake?.currentMenu() ?? NSMenu() }
-            feed.keepAwake = keepAwake.isOn
-            keepAwake.changed = { [weak self] on in
-                guard let self, self.feed.keepAwake != on else { return }
-                self.feed.keepAwake = on; self.push()
+            events.keepAwakeSwitch = { [weak keepAwake] on in keepAwake?.setOn(on) }
+            events.keepAwakeDuration = { [weak keepAwake] index in keepAwake?.choose(index) }
+            events.keepAwakeDisplaySleeps = { [weak keepAwake] sleeps in keepAwake?.setDisplaySleeps(sleeps) }
+            keepAwake.blockRunning(organizer.openSession != nil)
+            feed.keepAwake = keepAwake.content
+            keepAwake.changed = { [weak self] in
+                guard let self, let content = self.keepAwake?.content, self.feed.keepAwake != content else { return }
+                self.feed.keepAwake = content; self.push()
             }
         }
         events.complete = { [weak self, weak organizer] id in
@@ -162,6 +165,8 @@ import AppShell
         feed.switchTitle = organizer.runningBlock == nil ? nil
             : (organizer.openSession?.phase == "paused" ? "Reanudar y cambiar" : "Cambiar a esta tarea")
         feed.moreTasks = listed.more
+        keepAwake?.blockRunning(organizer.openSession != nil)
+        if let keepAwake { feed.keepAwake = keepAwake.content }
         feed.canCreate = false // Diseño B: capturar es ⌥Espacio o ⌘K; el notch es un vistazo
         push()
     }

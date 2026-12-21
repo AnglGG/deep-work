@@ -1,7 +1,29 @@
 import AppKit
 
 /// Tabs of the open notch. «Bloque» exists only while a session runs or is paused.
-public enum ShellNotchTab: String, CaseIterable { case block, tasks }
+public enum ShellNotchTab: String, CaseIterable { case block, tasks, awake }
+
+/// «Despierto»: what the notch's keep-awake tab shows. Composition fills it (texts from `PowerUI`); nil hides the tab.
+public struct ShellNotchKeepAwake: Equatable {
+    public static let title = "Mantener despierto"
+    public static let displaySleepsTitle = "Dejar que la pantalla se apague"
+    public var on = false
+    /// «Apagado · el Mac duerme como siempre», «Activo · hasta las 15:40».
+    public var status = ""
+    /// «Sin límite», «30 min», «1 h»…; a press picks one and turns it on.
+    public var durations: [String] = []
+    /// The chosen duration: filled while on, outlined while off (what the switch will use).
+    public var selected = 0
+    public var displaySleeps = false
+    /// The lid line, or why the Mac is back to sleeping.
+    public var note = ""
+    public var noteWarns = false
+    public init(on: Bool = false, status: String = "", durations: [String] = [], selected: Int = 0, displaySleeps: Bool = false,
+                note: String = "", noteWarns: Bool = false) {
+        self.on = on; self.status = status; self.durations = durations; self.selected = selected
+        self.displaySleeps = displaySleeps; self.note = note; self.noteWarns = noteWarns
+    }
+}
 
 /// One task row of the notch's «Tareas» tab, already chosen and ordered by the organizer.
 public struct ShellNotchTask: Equatable {
@@ -52,8 +74,8 @@ public struct ShellNotchFeed: Equatable {
     /// The last change made from the notch (a delete, a completion), still undoable: shown in Tareas' footer and in
     /// Bloque in place of «Después»; nil hides it. Composition clears it after its time (8 s) or once `undo` runs.
     public var undo: ShellNotchUndoNotice?
-    /// «Mantener despierto» is on (any mode): its cup at the end of the tab bar is filled.
-    public var keepAwake = false
+    /// «Despierto» tab; nil hides it.
+    public var keepAwake: ShellNotchKeepAwake?
     public init() {}
 }
 
@@ -75,7 +97,9 @@ public struct ShellNotchEvents {
     public var delete: ((String) -> Void)?
     /// «Deshacer» of `ShellNotchFeed.undo` (either tab): reverts the change it names.
     public var undo: () -> Void = {}
-    /// «Mantener despierto»: the menu its cup (right after the tabs) opens, built fresh on each press. Nil hides the cup.
-    public var keepAwakeMenu: (() -> NSMenu)?
+    /// «Despierto»: the switch (on/off), a duration chip (its index; turns it on) and «Dejar que la pantalla se apague».
+    public var keepAwakeSwitch: (Bool) -> Void = { _ in }
+    public var keepAwakeDuration: (Int) -> Void = { _ in }
+    public var keepAwakeDisplaySleeps: (Bool) -> Void = { _ in }
     public init() {}
 }

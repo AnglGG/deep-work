@@ -19,6 +19,8 @@ public struct ShellNotchState {
     /// even with no session. Off, it holds Pausar, Descanso and Terminar only. Set by composition.
     public var tabsEnabled = false
     public var tab: ShellNotchTab = .tasks
+    /// The «Despierto» tab exists (composition offers keep-awake). Set from the feed.
+    public var keepAwakeTab = false
     /// macOS screen recording is active: its stop button can sit beside the notch, so the panel steps aside.
     public var screenCapture = false
     public var presentation: ShellPresentation
@@ -40,7 +42,7 @@ public struct ShellNotchState {
     public var isOpen: Bool { present && expanded && (sessionActive || resting) }
     /// A notice in the collapsed wings: nudging and not opened over by hover.
     public var noticeInWings: Bool { nudging && !isOpen }
-    public var tabs: [ShellNotchTab] { sessionActive ? ShellNotchTab.allCases : [.tasks] }
+    public var tabs: [ShellNotchTab] { (sessionActive ? [.block, .tasks] : [.tasks]) + (keepAwakeTab ? [.awake] : []) }
     /// The tab the open notch shows: the chosen one when available, else Bloque in a session, else Tareas.
     public var shownTab: ShellNotchTab { tabs.contains(tab) ? tab : (sessionActive ? .block : .tasks) }
     /// Each side of the physical notch holds one half of the notice (text left, its fold button right).
