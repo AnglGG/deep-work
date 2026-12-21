@@ -959,6 +959,10 @@ struct OrganizerState: Codable, Equatable {
                     CalendarDates.parse(event.end).flatMap { end in start < now && end > now ? max(1, Int(ceil(end.timeIntervalSince(now) / 60))) : nil } }
                 try runtime.commands.startPrepared(runtime.calendar.preparedSession(event, fromSchedule: true, minutes: remaining,
                                                                                      objective: objective ?? title, rewritesPlan: true))
+                // Started part-way (whole minutes above): the countdown reaches zero at the block's very end, not seconds after.
+                if remaining != nil, let end = CalendarDates.parse(event.end) {
+                    try? runtime.commands.retarget(endAtMs: end.timeIntervalSince1970 * 1000, objective: nil)
+                }
                 // Without a dropped or linked task, the block's first pending task becomes the active one.
                 let pending = state.blockTasks[event.eventID]?.first { $0.outcome == nil && self.tasks.item(id: $0.taskID)?.completed != true }?.taskID
                 if let focus = focus ?? (taskID == nil ? pending : nil) {

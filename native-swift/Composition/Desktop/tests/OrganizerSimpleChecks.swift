@@ -190,6 +190,20 @@ import TasksDomain
     let longClash = planner.state.items.filter { $0.kind != .session && $0.start < long.end && $0.occupiedEnd > long.start }.map(\.title)
     try check("Round 11: a capture asking 90 minutes gets 90 free minutes (\(long), clashes \(longClash))",
         long.duration == 90 * 60 && longClash.isEmpty)
+    // Round 12. A block started part-way ends its countdown exactly at its end (14:31:30 → 15:00:00, not 15:00:30).
+    let late = try fixture.runtime.calendar.create(title: "Con segundos", start: CalendarDates.text(fixture.at(21)), end: CalendarDates.text(fixture.at(22)),
+                                                   kind: "deep", url: "")
+    setClock(fixture.at(21, 31).addingTimeInterval(30))
+    organizer.render()
+    if organizer.openSession != nil { _ = organizer.finishOpen() }
+    organizer.startBlock(late.eventID)
+    if let open = organizer.openSession {
+        let endsAt = fixture.clock.now / 1000 + organizer.secondsLeft(open)
+        try check("Round 12: started at 21:31:30, the countdown ends at 22:00:00 (\(Date(timeIntervalSince1970: endsAt)))",
+            abs(endsAt - fixture.at(22).timeIntervalSince1970) < 1.5)
+        _ = organizer.finishOpen()
+    } else { try check("Round 12: the part-way block starts", false) }
+    setClock(fixture.at(14))
     // Round 11. A drop the grid rounded up to the next minute (right after a block ended) still starts now.
     let soon = Date(timeIntervalSince1970: fixture.clock.now / 1000 + 30)
     try check("Round 11: a drop half a minute ahead is still «ahora»", organizer.currentSlot(soon)
