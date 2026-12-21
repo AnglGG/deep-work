@@ -149,7 +149,6 @@ extension ShellNotchView {
         guard state.isOpen else { return [] }
         if state.tabsEnabled {
             items += state.tabs.compactMap { visible(tabButtons[$0]) }
-            if let cup = visible(keepAwakeButton) { items.append(cup) }
             if state.sessionActive && state.shownTab == .block {
                 items.append(text("status", blockStatus.text, blockStatusRect))
                 items += [visible(buttons["more"])].compactMap { $0 }
@@ -175,6 +174,7 @@ extension ShellNotchView {
                     items.append(text("summary", "Bloque, " + accessibleClock, NSRect(x: right - 200, y: row.midY - 8.5, width: 200, height: 17)))
                 }
                 if let tasksView, !tasksView.isHidden { items += tasksView.accessibleChildren }
+                if let keepAwakeView, !keepAwakeView.isHidden { items += keepAwakeView.accessibleChildren }
             }
         } else if state.sessionActive {
             let top = blockTop
@@ -197,11 +197,13 @@ extension ShellNotchView {
     /// The visible controls of the open notch in reading order, for Tab (`NotchKeyboard.chain`).
     var keyViews: [NSView] {
         guard state.isOpen else { return [] }
-        var views: [NSView?] = state.tabsEnabled ? state.tabs.map { tabButtons[$0] } + [keepAwakeButton] : []
+        var views: [NSView?] = state.tabsEnabled ? state.tabs.map { tabButtons[$0] } : []
         if !state.tabsEnabled || state.shownTab == .block {
             views += [buttons["more"], buttons["toggle"], buttons["extend"], buttons["rest"], buttons["finish"]]
             views += blockChecks.map { $0 }
             views += [buttons["moreTasks"], buttons["blockUndo"]]
+        } else if let keepAwakeView, !keepAwakeView.isHidden {
+            views += keepAwakeView.keyViews.map { $0 }
         } else if let tasksView, !tasksView.isHidden {
             views += tasksView.keyViews.map { $0 }
         }

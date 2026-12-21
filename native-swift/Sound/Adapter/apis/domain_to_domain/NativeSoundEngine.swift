@@ -15,12 +15,12 @@ import AVFoundation
     let youtube: any YouTubePlaybackDriver
     public var onChange: (() -> Void)?
     public init(directory: URL, bundledDirectory: URL?, outputMuted: Bool = false,
-                youtube: any YouTubePlaybackDriver) throws {
+                youtube: any YouTubePlaybackDriver, deferBundledScan: Bool = false) throws {
         self.directory = directory; self.bundledDirectory = bundledDirectory
         self.outputMuted = outputMuted; self.youtube = youtube
-        library = try LocalLibrary(directory: directory, bundledDirectory: bundledDirectory)
+        library = try LocalLibrary(directory: directory, bundledDirectory: bundledDirectory, deferBundledScan: deferBundledScan)
         super.init()
-        localID = library.items.first?.id ?? ""
+        if !deferBundledScan { localID = library.items.first?.id ?? "" }
         youtube.onChange = { [weak self] in
             guard let self, self.usingYouTube else { return }
             self.onChange?()
@@ -34,8 +34,9 @@ import AVFoundation
         result.connected = player != nil
         result.currentTime = player?.currentTime ?? 0
         result.duration = player?.duration ?? 0
+        if localID.isEmpty, localKind == .music { localID = library.items.first?.id ?? "" }
         result.trackID = localID
-        result.title = library.items.first(where: { $0.id == localID })?.title ?? localKind.title
+        result.title = localKind == .music ? (library.items.first(where: { $0.id == localID })?.title ?? localKind.title) : localKind.title
         result.error = localError
         return result
     }

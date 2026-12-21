@@ -26,7 +26,7 @@ func visualChecks(_ root: URL, _ checks: Checks) throws {
             hover(column.rows["meeting"]!, false)
             column.rows["practice"]!.beginEditing()
             try snapshot(column, root.appendingPathComponent("tasks-\(name)-edit.png"))
-            type(column.rows["practice"]!.editor!.due, "pronto")
+            type(column.rows["practice"]!.editor!.title, "")
             command(column.rows["practice"]!.editor!.title, #selector(NSResponder.insertNewline(_:)))
             try snapshot(column, root.appendingPathComponent("tasks-\(name)-edit-error.png"))
             command(column.rows["practice"]!.editor!.title, #selector(NSResponder.cancelOperation(_:)))

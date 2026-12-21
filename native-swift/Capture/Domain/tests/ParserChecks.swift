@@ -169,4 +169,15 @@ func searchChecks(_ checks: Checks) throws {
     let b4 = CaptureParser.parse("bloque Deep work", context: bCtx)
     try checks.check("bloque without time defaults to 60 min",
         b4.intent == .createBlock(CaptureBlock(title: "Deep work", day: nil, time: nil, durationMinutes: 60, allDay: false)))
+
+    // «#» being typed: suggestions for the picker; a tag without spaces names a project with them.
+    let combo = projects + [CaptureProject(name: "CutMax + Budky", destination: budgyNotion, place: "Ambos")]
+    try checks.check("bare # suggests every project", CaptureParser.projectSuggestions("algo #", projects: combo)?.count == combo.count)
+    try checks.check("#bud suggests by prefix, then by contains", CaptureParser.projectSuggestions("algo #bud", projects: combo)?.map(\.name) == ["Budgy", "Budget", "CutMax + Budky"])
+    try checks.check("an exact tag or a finished word suggests nothing", CaptureParser.projectSuggestions("algo #budgy", projects: combo) == nil
+        && CaptureParser.projectSuggestions("algo #bud mañana", projects: combo) == nil && CaptureParser.projectSuggestions("algo", projects: combo) == nil)
+    let tagged = CaptureParser.parse("logo nuevo #\(combo.last!.tag)", context: CaptureContext(now: instant("2026-11-08T09:00:00Z"),
+        calendar: calendar("Europe/Madrid"), projects: combo, defaultDestination: todoist))
+    try checks.check("the completed tag finds «CutMax + Budky» with its place", combo.last!.tag == "CutMaxBudky"
+        && { if case let .createTask(task) = tagged.intent { task.project?.place == "Ambos" && task.title == "logo nuevo" } else { false } }())
 }

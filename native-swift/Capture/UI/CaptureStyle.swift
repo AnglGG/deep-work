@@ -1,20 +1,39 @@
 import AppKit
 
-/// The panel's only colour tokens (sRGB greys, as DESIGN.md). Views read colours from here, never literals.
+/// The panel's colours, all from the editors' kit (`EditorTokens`), resolved for one appearance so rows and labels
+/// draw them as plain colours and contrast can be measured. Views read colours from here, never literals.
 struct CaptureStyle {
     let dark: Bool
-    static func gray(_ value: CGFloat) -> NSColor { NSColor(srgbRed: value / 255, green: value / 255, blue: value / 255, alpha: 1) }
-    var background: NSColor { Self.gray(dark ? 28 : 252) }
-    var foreground: NSColor { Self.gray(dark ? 237 : 22) }
-    var muted: NSColor { Self.gray(dark ? 170 : 97) }
-    /// Panel edge and dividers; decorative.
-    var line: NSColor { Self.gray(dark ? 58 : 228) }
-    /// Chip and selected-row fill.
-    var soft: NSColor { Self.gray(dark ? 44 : 240) }
-    /// Selected-row border: the one accent border, informative, ≥ 3:1 against the background.
-    var selection: NSColor { Self.gray(dark ? 120 : 140) }
 
-    static let fieldFont = NSFont.systemFont(ofSize: 17)
+    private func resolved(_ color: NSColor) -> NSColor {
+        var value = color
+        NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance { value = color.usingColorSpace(.sRGB) ?? color }
+        return value
+    }
+    /// A translucent token laid over the card, as it is seen.
+    private func overCard(_ color: NSColor) -> NSColor {
+        let top = resolved(color), base = background
+        let a = top.alphaComponent
+        return NSColor(srgbRed: top.redComponent * a + base.redComponent * (1 - a), green: top.greenComponent * a + base.greenComponent * (1 - a),
+                       blue: top.blueComponent * a + base.blueComponent * (1 - a), alpha: 1)
+    }
+
+    /// The card.
+    var background: NSColor { resolved(EditorTokens.card) }
+    var foreground: NSColor { resolved(EditorTokens.ink) }
+    var muted: NSColor { resolved(EditorTokens.muted) }
+    /// Placeholder and hints.
+    var faint: NSColor { resolved(EditorTokens.faint) }
+    /// Dividers between the card's parts; decorative.
+    var line: NSColor { overCard(EditorTokens.field) }
+    /// A selected row's fill: the kit's field fill as seen on the card.
+    var soft: NSColor { overCard(EditorTokens.field) }
+    /// Selected-row border: the kit's accent (≥ 3:1 on the card).
+    var selection: NSColor { resolved(EditorTokens.accent) }
+    /// The stand-in square of a project without a logo image.
+    var logoFill: NSColor { resolved(EditorTokens.muted) }
+
+    static let fieldFont = NSFont.systemFont(ofSize: 20, weight: .semibold)
     static let rowFont = NSFont.systemFont(ofSize: 13)
     static let detailFont = NSFont.systemFont(ofSize: 11.5)
     static let chipFont = NSFont.systemFont(ofSize: 11.5, weight: .medium)

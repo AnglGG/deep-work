@@ -1,5 +1,37 @@
 # Verificación de la primera versión — 16/10/2026
 
+## Reducción de RAM y eliminación de fugas en modo organizador · 21 de diciembre de 2026
+
+Investigación sobre el consumo de memoria observado en Monitor de Actividad (1,68 GB en proceso de larga duración y 143–249 MB en reposo tras ~45 min en la app instalada, con crecimiento lineal cada minuto). Se aplicaron optimizaciones en composición, shell, tareas, calendario y sonido sin tocar `~/Applications/Deep Work.app` ni `state.json`:
+
+- **Pantallas heredadas y sonido bajo demanda** (`DesktopApplication`, `DesktopConnections`, `DesktopActions`, `DesktopProduction`, `NativeSoundEngine`, `LocalLibrary`): en modo organizador (`singleScreen`) no se instancian al arrancar `SessionScreen` (Metal `MTLCreateSystemDefaultDevice` + shaders + `DialFramebuffer` 4× MSAA), `HistoryScreen` (40 filas con `NSPopUpButton`/AttributeGraph), `CalendarScreen`, `SoundPanel` ni el escaneo `AVAudioPlayer` de pistas empaquetadas.
+- **Desmontaje real y backing stores sRGB 32 bits** (`ShellHostView`, `ShellWindowController`, `NotchTransition`, `Shell/module.json`): en `singleScreen` las vistas ocultas se retiran de la jerarquía en lugar de quedar ocultas (`isHidden = true`), la ventana usa `.sRGB` (32-bit BGRA, mitad de RAM que `.displayP3` 64-bit `RGhA`, conservando `.displayP3` en modo heredado) y `AppShell` deja de enlazar `SwiftUI` sustituyendo `SwiftUI.Spring` por `MotionSpring`.
+- **Logos de proyecto en miniatura + caché de combinados** (`OrganizerProjects`): `ProjectLogos` decodifica logos en archivo vía `CGImageSourceCreateThumbnailAtIndex` a máximo 64 px (~16 KB frente a ~27,5 MB en ImageIO para PNGs 2048/1254/1024 px) y rasteriza/cachea logos combinados (`combines`, p. ej. «CutMax + Budky») devolviendo la misma instancia `NSImage` entre renders; así `TaskColumnView.projects == oldValue` se cumple y cesa la reconstrucción continua de `TaskRowView` y la fuga lineal de `NSKeyValueDependency`/bloques.
+- **Filas de tarea perezosas** (`TaskRowView`, `TaskColumnView`): `playButton`, `moreButton` y `ControlFeedback` se crean solo al pasar el puntero o enfocar la fila; `accessibilityCustomActions()` se genera bajo demanda en lugar de almacenar ~15 acciones/closures por fila; `checkbox` se reutiliza al reconstruir y `detailMonitor` se libera en `deinit`.
+- **Caché de calendario y transporte HTTP acotados** (`GoogleCalendarCache`, `GoogleCalendarBackend`, `TaskTransport`, `DesktopOrganizer`, `OrganizerFocus`): `GoogleCalendarCache` reemplaza la copia permanente `written: Data?` (~1,9 MB) por una huella de 128 bits, evita reescrituras redundantes al restaurar o ante `calendarList` sin cambios, libera memoria tras escrituras con `autoreleasepool` + `malloc_zone_pressure_relief`, usa sesión `URLSession` efímera sin caché para tareas, acota `googleCache` y poda `lastLog` a 7 días.
+
+Invalidan el cambio cualquier regresión visual en el organizador o en los modos heredados, pérdida de accesibilidad/atajos/hover en filas de tarea, ruptura de Display P3 en modo legado, fallos en pruebas de persistencia/sincronización o crecimiento sostenido de `phys_footprint` en reposo.
+
+### Base, diagnóstico y medidas
+
+- Perfilado de solo lectura sobre la app instalada (`~/Applications/Deep Work.app`, PID 46345, ~45 min en reposo): `phys_footprint` entre **143 y 199 MB** (pico **249 MB**, saltos de +48 MB en gráficos al redibujar), crecimiento continuo en `heap -s` (`NSKeyValueDependency` 11 053 → 11 121, `__NSMallocBlock__` 5 652 → 5 720 en 12 min).
+- Benchmark aislado headless (`ram_bench.swift`: 124 sesiones, 200 tareas, 10 bloques, 120 ticks de 1 min, ventana oculta 1440×900) comparando base `00521b0b` frente al cambio:
+  - Arranque tras primer dibujo (`AFTER_INIT_AND_DRAW`): **80,05 MB → 25,77 MB** (**−67,8 %**; pico **99,84 MB → 45,56 MB**).
+  - Tras 120 refrescos (`AFTER_120_TICKS`, incluye 7 MB del bitmap `cacheDisplay` del propio benchmark): **127,67 MB → 52,92 MB** (**−58,6 %**; sin el bitmap artificial del benchmark: **49,49 MB**, con delta **+0,05 MB** en 120 ticks).
+  - Desglose `footprint`: `IOAccelerator (graphics)` **14 MB → 0 B (−100 %)**, `CoreAnimation` **37 MB → 3,9 MB (−89,5 %)**, `Malloc Small` **41 MB → 18 MB (−56,1 %)**, `Untagged` **3,6 MB → 640 KB (−82,5 %)**; además de eliminar **27,5 MB** de decodificación ImageIO en los logos reales y la fuga continua por `combines`.
+
+### Comprobación y entrega
+
+- Base inicial `00521b0b` en worktree `ram-reduction` (instantánea `build/ram-reduction-baseline.json`), rebasada luego sobre `main` (`7ada0508`, commit `8fe185bb`).
+- Pruebas de regresión añadidas en `HostChecks.swift`, `OrganizerProjectChecks.swift`, `OrganizerWindowChecks.swift`, `BehaviourChecks.swift` y `AudioChecks.swift`.
+- Puerta de entrega `zsh scripts/check.sh` sin flags de feedback (0), run `20261221-185308-615494-6054d64c`, **276,87 s**, **3 023 comprobaciones funcionales ejecutadas** en los 7 grupos impactados (`unit` 333, `swift-calendar-adapter` 129, `swift-shell` 642, `swift-tasks-adapter` 52, `swift-tasks-ui` 292, `swift-desktop` 1 525, `swift-sound-adapter` 50) + grupos no impactados reutilizados de las evidencias verdes vigentes (`20261221-164650-985632-05b4e106`, `20261221-164224-194014-fe22aa7e`, `20261221-132442-253363-94c74af6`).
+- Recibo `delivery.json` y `summary.json` comprobados: `deliveryReady:true`, `missingGroups:[]`, `passed:true`, `snapshotUnchanged:true`, `sourcesUnchanged:true`. Revisión visual de `proyectos-producto.png` verificada (logos nítidos, combinado «CutMax + Budky» correcto, filas en reposo limpias).
+- Límites: el benchmark headless no abre sesiones contra servidores reales de Google/Notion/Todoist ni mantiene el proceso varios días continuos; el pico histórico de 1,68 GB en el Mac de Ángel se explica por la suma de la fuga continua de `combines`/KVO en cada minuto/refresco + buffers 64-bit `RGhA` + decodificación de logos 2048 px + Metal/AttributeGraph heredados.
+
+| Tarea/alcance | Orientación | Primer flujo comprobado | Runner | Repeticiones y causa | Retrabajo posterior |
+|---|---|---|---|---|---|
+| Reducción de RAM en modo organizador (7 grupos Swift + `unit`) | Perfilado `vmmap`/`heap`/`footprint` + benchmark headless antes/después | `swift-tasks-ui` (31,27 s) y `swift-desktop` (207,46 s) | `check.sh` entrega por impacto 276,87 s (3 023 comprobaciones + reutilización verde) | 1 ajuste de firma en test `HostChecks` (`singleScreen` propiedad) y orden de evaluación perezosa en `OrganizerWindowChecks` | Sin datos tras el cierre |
+
 ## Sincronización incremental de Google Calendar y creación rápida de bloques · 19 de diciembre de 2026
 
 Sincronización entrante de Google Calendar por `syncToken` (`singleEvents=false`, proyección `fields`, 0 N+1 de reglas de recurrencia, expansión RFC 5545 local con `events.instances` selectivo para reglas exóticas, `410 Gone` con resync limpio, caché v2 y paralelización por calendario sin `DispatchQueue.main.sync`), outbox atómico en disco (`0600`, `google-calendar-outbox.json`) con coalescing de ráfagas, `Retry-After` en `429`, protección `412` y disparadores por foco/reposo/red (`NWPathMonitor`, 30 s en primer plano / 180 s en segundo plano). En creación de bloques: `⌘N` global y `c` enfocado para borrador inline en el primer hueco libre, `bloque ...` en `⌘K`, `⌥↑`/`⌥↓` (±15 min) en el borrador, `⇧`+arrastre para solapamientos, `⌥`+soltar sin diálogo de duración, franja compacta de todo el día (`PlannerAllDayStrip`, altura 0 vacía) y autocompletado de invitados recientes en el editor. Invalidan el cambio cualquier bloqueo de red en el hilo principal, p95 ≥ 16 ms a 800 ms de RTT, refetch completo/N+1 en sincronización incremental, pérdida o duplicación ante offline/reinicio/`412`/`410`/`429` o regresiones visuales.
@@ -7433,11 +7465,60 @@ proceso borraban NOTE_EXIT) reproducido en 062d7600 (se quedaba en 1) y corregid
 swift-power-ui 6, swift-power-adapter 31 (vigilante real con pmset de prueba: kill -9, fd heredado, SIGTERM, recover,
 login sin cliente, cliente ocioso, inundación de "lock", pmset rechazado sin bucle).
 Fuera: prueba física de tapa cerrada (pendiente con Ángel), reinicio con bloqueo activo (no autorizado), pantalla externa.
-Interruptor (21/12/2026, decisión de Ángel): taza tras las pestañas del notch abierto, vacía y atenuada sin modo, rellena con
-uno; abre el menú de cuatro modos con su marca y la línea del límite. Arranca siempre apagado; salir suelta aserción y bloqueo.
-Pruebas: `NotchKeepAwakeChecks` (swift-shell: solo con menú, posición, estado, VoiceOver y Tab, renders
-`notch-keep-awake-*.png`) y `OrganizerKeepAwakeChecks` (swift-desktop: menú → controlador con fakes, límite «solo con
-cargador» sin bloqueo, salir suelta todo).
+Rediseño del interruptor (21/12/2026, Ángel: «difícil de entender»; la tapa se da por hecha y opciones como Amphetamine
+pero solo las necesarias): tercera pestaña del notch «Despierto» con un interruptor, duraciones (Sin límite, 30 min,
+1/2/4 h, «Este bloque») y «Dejar que la pantalla se apague»; la tapa cerrada va incluida en los dos modos (con cargador).
+Se retira el menú de cuatro modos (`KeepAwakeMenu`) y el modo `lidClosed`. Coste: sin cambio en reposo; una duración
+arma un único temporizador de un disparo (60 s de margen). Pruebas: `NotchKeepAwakeChecks` (swift-shell; renders
+`notch-keep-awake-off|on|warning.png`), `OrganizerKeepAwakeChecks` (swift-desktop), dominio y adaptador con los dos modos.
+
+Por qué Amphetamine se apagaba tras días (21/12/2026, investigado en GitHub; X no dio resultados útiles):
+- x74353/Amphetamine-Enhancer #46 y #42: la sesión sigue activa con su aserción, pero `SleepDisabled` vuelve a 0 (una
+  carrera al sustituir la sesión, o algo externo; un caso tras 34 h) y nada lo repone: al cerrar la tapa, «Clamshell Sleep».
+- macOS no publica ningún aviso al cambiar `SleepDisabled` (probado: ni notify, ni SCDynamicStore, ni interés IOKit del
+  root domain). Solución: el vigilante, solo mientras sostiene el bloqueo, relee el flag en cada cambio de cargador y con
+  un temporizador kqueue de 60 s `NOTE_BACKGROUND`, y lo repone. Real (launchd + sudo), 5 repeticiones borrándolo con
+  `pmset -a disablesleep 0` desde fuera: repuesto en 56,5–59,6 s. Coste con bloqueo: ~0,02 despertares/s, 0,01–0,02 ms
+  CPU/s en las muestras con disparo; footprint 2,0 MB (antes 1,07 MB: carga CoreFoundation/IOKit para leer el flag).
+  Sin bloqueo sigue sin existir. Prueba automática con periodo de 1 s: repuesto en 1,1 s y nada corre al soltar.
+- Reinicios de la app (Amphetamine se actualiza por la App Store y la sesión muere): ahora la elección se guarda y vuelve
+  al reabrir («Sin límite» y duraciones sin terminar).
+- Batería baja o calor: aquí no terminan la sesión, solo la pausan; vuelve sola al enchufar o enfriarse. Un bloqueo de tapa
+  fallido se reintenta al enchufar/desenchufar.
+
+## Editores relajados: kit compartido y editor de tarea — 21/12/2026
+
+Encargo de Ángel: rediseñar los editores de tarea y de bloque con evidencia de uso, destino elegible y estética más
+relajada (`docs/design-research/2026-12-21-editores/`). Elegido: rebote suave, bloque A, tareas sin fecha.
+Primera entrega: `EditorKit.swift` en MotionSystem y el editor en línea de `TaskRowView` (título, proyecto, bandera,
+«Guardar ↵»); fuera D, T y M del menú de la tarea. Base `build/editores-baseline.json` (SHA `00521b0b`).
+Verificación en el Mac (Ángel autorizó compilar aquí: el HP es Linux sin Swift):
+- `verify.sh swift-motion` 141 en verde; `swift-tasks-ui` 290; `swift-planner-ui` 1968; `swift-capture-ui` 92; `swift-desktop` 1509 (run `20261221-125020-…`).
+- Sonda `DesktopCompositionChecks --audit-only` con cuatro estados nuevos `task-editor-{light,dark,hc-light,hc-dark}`:
+  0 fallos de contraste, «Prioridad» y «Guardar» en el bucle de Tab, y con Reducir movimiento los controles solo se
+  funden (comprobación «Audit · Reduce Motion…» en verde). Los fallos de contraste de `dragging`/`dropped`/`block-card`
+  (PlannerItemView) y `stress-compact-light` (casilla) no tocan este cambio; no se comparó con la base.
+- Corregido al probar: salir del editor desde un chip no guardaba (los controles avisan ahora con `onBlur`).
+Fuera de esta entrega: puerta `check.sh` completa (el kit cambia una API compartida y selecciona todos los grupos),
+editor de bloque A, destinos Deep Work/Todoist/Notion para bloques y tareas locales.
+
+### Editor de bloque A — 21/12/2026
+
+Variante A en `PlannerBlockEditor` (pastillas de destino, hora en el título con `PlannerWhen`, hora grande, chips, «+ Más»,
+aviso de pérdida, ⇥ en ciclo dentro de la tarjeta), `PlannerBlockDraft.location/reminderMinutes/destination`, ubicación
+escrita en Google (`GoogleCalendarBackend.body`) y bloque nuevo guardado como tarea en Todoist/Notion
+(`OrganizerBlocks.saveBlockAsTask`). Verificación en el Mac:
+- `swift-planner-ui` 1977 (run `20261221-131358-…`): intérprete de hora, mover el bloque al escribir, «Más» con ⌘.,
+  ubicación y aviso devueltos, pastillas y aviso de pérdida al elegir Notion, ciclo de ⇥; capturas `light-block-editor-a.png`
+  y `dark-block-editor-repeat.png` revisadas.
+- `swift-calendar-adapter` 129 (run `20261221-131156-…`): la inserción envía `location` y vaciarla envía "".
+- `swift-desktop` 1512 (run `20261221-131626-…`): el bloque nuevo ofrece Google y Todoist; ubicación y aviso llegan a
+  Google; guardado en Todoist crea la tarea en su día y hora sin escribir en Google.
+- Sonda: estados `block-editor-{light,dark,hc-light,hc-dark}`. Los controles del editor no fallan contraste (≥ 4,53:1);
+  los fallos que lista son de la columna y la rejilla detrás del velo del modal. Con Reducir movimiento la tarjeta solo se
+  funde («Audit · Reduce Motion: the block editor's card…» en verde). El bucle de teclado de la sonda fuerza
+  `recalculateKeyViewLoop` (geométrico) y por eso sigue por detrás; la app no recalcula el bucle y usa la cadena del
+  editor, que `BlockChecks` comprueba («⇥ cycles inside the card…»).
 
 ## Entrega continua: Sparkle, esquema de state.json y workflow — 21/12/2026
 
@@ -7449,4 +7530,10 @@ Encargo: CD con el modelo de T3 Code (nightly por push a `main`, estable por tag
 - Cask prototipo en tap local con `--appdir` de prueba: instala, pero deja `com.apple.quarantine` y `spctl` → **rejected** (Apple Development sin notarizar; Homebrew 7 sin `--no-quarantine`). Desinstalado, tap retirado, desregistrado. Recomendación: `install.py --latest`.
 - Primer `check.sh` sin flags (`20261221-132429`, 8861 comprobaciones): `core` y `calendar` fallaron porque los escenarios heredados fuerzan el rechazo de escritura con `version=2` y `StateStore.write` lo aceptaba. Corregido (solo acepta `readableBy` 1); `verify swift-infrastructure core calendar` 235 en verde. Antes, `unit` cayó una vez por el límite de 1 s (1,12 s, 178/178).
 - Rápida `--base main` 4555 en verde (705 s); revisión `build/reviews/cd-sparkle-2.json`; **puerta de entrega** `20261221-135331-180570-e4e4a0c7`, 8767 comprobaciones, 717 s, `deliveryReady: true`.
-- Fuera: ejecución real en GitHub Actions (coste estimado, no medido), clave EdDSA y `.p12` reales, repositorio de releases, notarización.
+- Activación (21/12/2026, con el visto bueno de Ángel): gitleaks 8.30.1 sobre todo el historial en el HP (3045 commits, 202 MB) → 0
+  hallazgos; correos y apellidos de fixtures pasados a `example.com` (impacto `--base 2e3d0cca`: 13187 en verde,
+  `20261221-190519-460409-bd0de9de`); repositorio **público** (Actions gratis, feed en sus propias Releases con el token del job);
+  clave EdDSA real (pública en `scripts/sparkle-public-key.txt`, privada en el secret `SPARKLE_PRIVATE_KEY` y en Hush);
+  `.p12` solo con «Apple Development (FYT3CY62ZP)» (caduca 24/01/2027), importado en un llavero temporal antes de subir
+  `BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD` y `KEYCHAIN_PASSWORD` (copia en Hush).
+- Fuera: notarización (hay Developer ID Application en el llavero; falta clave API de App Store Connect).

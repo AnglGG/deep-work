@@ -326,7 +326,7 @@ public final class TaskSyncEngine {
     }
 
     func sourceWrite(_ write: TaskWrite) -> TaskSourceWrite? {
-        if case let .create(_, _, origin, parent) = write.change {
+        if case let .create(_, _, origin, parent, _) = write.change {
             var parentOriginID: String?
             if let parent {
                 guard let item = store.item(id: parent), item.origin == origin else { return nil }
@@ -345,7 +345,7 @@ public final class TaskSyncEngine {
     func reconcileUncertain() async {
         for unit in store.units {
             for (index, write) in unit.writes.enumerated() where write.state == .uncertain {
-                guard case let .create(_, _, origin, _) = write.change, let sentAt = write.sentAt,
+                guard case let .create(_, _, origin, _, _) = write.change, let sentAt = write.sentAt,
                       now().timeIntervalSince(sentAt) >= Self.uncertainWindow, let source = source(for: origin) else { continue }
                 let found: TaskItem?
                 do { found = try await source.find(operationID: write.operationID, origin: origin, since: sentAt.addingTimeInterval(-60)) }
@@ -629,7 +629,7 @@ public final class TaskSyncEngine {
     }
 
     func writeOrigin(_ write: TaskWrite) -> TaskOrigin? {
-        if case let .create(_, _, origin, _) = write.change { return origin }
+        if case let .create(_, _, origin, _, _) = write.change { return origin }
         return store.item(id: write.taskID)?.origin
     }
 

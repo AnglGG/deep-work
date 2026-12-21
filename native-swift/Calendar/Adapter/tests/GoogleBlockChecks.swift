@@ -19,19 +19,21 @@ func googleBlockChecks(_ checks:Checks)throws{
     google.store("ser_\(Int(first.timeIntervalSince1970))",occurrence(first))
     google.store("ser_\(Int(start.timeIntervalSince1970))",occurrence(start))
     var draft=CalendarEvent(calendarID:"cal",title:"Revisión",start:CalendarDates.text(start),end:CalendarDates.text(start.addingTimeInterval(3600)))
-    draft.colorID="7";draft.notes="Notas";draft.attendees=[CalendarAttendee(email:"ana@example.com",name:"Ana")];draft.addMeet=true;draft.reminderMinutes=10
+    draft.colorID="7";draft.notes="Notas";draft.attendees=[CalendarAttendee(email:"ana@example.com",name:"Ana")];draft.addMeet=true;draft.reminderMinutes=10;draft.location="Laboratorio AC"
     let created=try service.save(draft,replacing:nil)
     let request=google.requests.last!,query=URLComponents(url:request.url!,resolvingAgainstBaseURL:false)?.queryItems ?? []
     let sent=google.events[created.eventID] ?? [:]
-    try checks.check("Insert sends colour, description, guests and a Meet request",sent["colorId"] as? String=="7" && sent["description"] as? String=="Notas"
+    try checks.check("Insert sends colour, description, place, guests and a Meet request",sent["colorId"] as? String=="7" && sent["description"] as? String=="Notas"
+        && sent["location"] as? String=="Laboratorio AC"
         && (sent["attendees"] as? [[String:Any]])?.first?["email"] as? String=="ana@example.com")
     try checks.check("Meet and guests ask conferenceDataVersion=1 and sendUpdates=all",query.contains{$0.name=="conferenceDataVersion" && $0.value=="1"} && query.contains{$0.name=="sendUpdates" && $0.value=="all"})
     try checks.check("Created event reads back colour, guest, Meet link and reminder",created.colorID=="7" && created.attendees.map(\.name)==["Ana"]
         && created.meetURL=="https://meet.google.com/abc-defg-hij" && created.reminderMinutes==10 && created.hasOtherAttendees)
-    var recolored=created;recolored.colorID="";recolored.attendees=[];recolored.meetURL="";recolored.reminderMinutes=nil
+    var recolored=created;recolored.colorID="";recolored.attendees=[];recolored.meetURL="";recolored.reminderMinutes=nil;recolored.location=""
     let cleared=try service.save(recolored,replacing:created)
     let patch=sentBody(google.requests.last!)
-    try checks.check("Clearing colour, guests and Meet sends nulls and an empty guest list",patch["colorId"] is NSNull && (patch["attendees"] as? [Any])?.isEmpty==true
+    try checks.check("Clearing colour, place, guests and Meet sends nulls, an empty place and an empty guest list",patch["colorId"] is NSNull
+        && patch["location"] as? String=="" && (patch["attendees"] as? [Any])?.isEmpty==true
         && patch["conferenceData"] is NSNull && ((patch["reminders"] as? [String:Any])?["overrides"] as? [Any])?.isEmpty==true && cleared.colorID.isEmpty)
 
     let read=try service.read(start:day,end:day.addingTimeInterval(86400),calendarIDs:["cal"])

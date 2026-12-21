@@ -11,8 +11,9 @@ public enum TaskChange: Codable, Hashable {
     case setLabel(String, add: Bool)
     /// Restores an exact origin status (`TaskItem.status`): the undo of a status write in Notion.
     case setStatus(String)
-    /// `parent` is the local id of an existing task.
-    case create(title: String, due: TaskDue?, origin: TaskOrigin, parent: String?)
+    /// `parent` is the local id of an existing task. `place` puts it inside its origin: a Todoist project id (with
+    /// «/section id»), or the value of a Notion board's project property («Budky»). nil: the origin's default list.
+    case create(title: String, due: TaskDue?, origin: TaskOrigin, parent: String?, place: String? = nil)
     /// Notion sends the page to its trash; Todoist deletes the task (with its subtasks and comments).
     case delete
     /// Undo of a delete: Notion takes the page out of the trash; Todoist creates this copy again, with a new id.

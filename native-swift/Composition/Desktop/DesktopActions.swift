@@ -20,7 +20,7 @@ extension DesktopApplication {
             shell.onShow(); shell.view.presentSound(); soundPanel.revealLibrary()
         case .volume(let value): try sound.setVolume(Double(value))
         case .undo:
-            if shell.destination == .calendar { try runtime.calendar.undo(); calendar.render() }
+            if shell.destination == .calendar { try runtime.calendar.undo(); renderCalendar() }
             else { history.undoLastChange() }
         case .agenda: shell.navigate(.calendar)
         default: try systemAction(action)

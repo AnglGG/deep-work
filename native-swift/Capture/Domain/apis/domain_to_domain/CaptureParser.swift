@@ -90,8 +90,24 @@ public enum CaptureParser {
         return CaptureParse(intent: .createTask(task), details: ordered, problem: nil, title: title)
     }
 
+    /// The projects a «#texto» being typed at the end of `input` may become, best first (all of them for a bare «#»);
+    /// nil when the text does not end in one, or when it already names one project exactly («#budgy»: ⏎ creates).
+    public static func projectSuggestions(_ input: String, projects: [CaptureProject]) -> [CaptureProject]? {
+        let text = input.precomposedStringWithCanonicalMapping
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        guard let match = Patterns.typingProject.firstMatch(in: text, range: range) else { return nil }
+        let wanted = projectKey((text as NSString).substring(with: match.range(at: 1)))
+        if wanted.isEmpty { return projects }
+        if projects.contains(where: { projectKey($0.name) == wanted }) { return nil }
+        let starts = projects.filter { projectKey($0.name).hasPrefix(wanted) }
+        let contains = projects.filter { !projectKey($0.name).hasPrefix(wanted) && projectKey($0.name).contains(wanted) }
+        return starts + contains
+    }
+
+    static func projectKey(_ value: String) -> String { fold(value).filter { $0.isLetter || $0.isNumber } }
+
     static func project(_ name: String, _ projects: [CaptureProject]) -> CaptureProject? {
-        func key(_ value: String) -> String { fold(value).filter { $0.isLetter || $0.isNumber } }
+        func key(_ value: String) -> String { projectKey(value) }
         let wanted = key(name)
         let exact = projects.filter { key($0.name) == wanted }
         if !exact.isEmpty { return exact.count == 1 ? exact[0] : nil }
@@ -259,6 +275,8 @@ enum Patterns {
     static let start = "(?<![\\p{L}\\p{N}#/:])"
 
     static let project = NSRegularExpression("(?<![\\p{L}\\p{N}])#([\\p{L}\\p{N}_-]+)")
+    /// A «#» being typed: the last word of the text, without a space after it.
+    static let typingProject = NSRegularExpression("(?<![\\p{L}\\p{N}#])#([\\p{L}\\p{N}_-]*)$")
     static let daily = NSRegularExpression(start + "(?:cada dia|todos los dias|a diario|diariamente)" + end)
     static let everyDays = NSRegularExpression(start + "cada (\\d{1,3}|dos|tres|cuatro|cinco|seis|siete) dias" + end)
     static let workweek = NSRegularExpression(start + "(?:entre semana|de lunes a viernes|(?:los )?dias laborables)" + end)

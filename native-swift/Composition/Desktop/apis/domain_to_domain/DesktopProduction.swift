@@ -21,7 +21,7 @@ public enum DesktopProduction {
         let calendar = makeGoogleCalendarService(clientFile: googleClient, cacheDirectory: directory.appendingPathComponent("Calendar", isDirectory: true), open: { NSWorkspace.shared.open($0) }) ?? EventKitCalendarService()
         let runtime = try NativeRuntime(directory: directory, clock: clock, service: calendar)
         let engine = try NativeSoundEngine(directory: directory,
-            bundledDirectory: resources.appendingPathComponent("music"), youtube: IFramePlayback())
+            bundledDirectory: resources.appendingPathComponent("music"), youtube: IFramePlayback(), deferBundledScan: true)
         let preferences = ShellDefaultsPreferences(defaults: defaults)
         var notch: SystemNotchSurface?
         let factories = ShellAdapterFactories(pulse: { ShellTimerPulse() }, surfaces: { action in
@@ -56,9 +56,13 @@ public enum DesktopProduction {
         launch.onLaunch = { [weak launch, weak application] in
             guard let window = launch?.window, let owner = application?.organizer else { return }
             organizer.start(owner, showWindow: { [weak window] in window?.reopen() })
-            if let notch { notchTabs = OrganizerNotch(notch: notch, organizer: owner, keepAwake: OrganizerKeepAwake()) }
+            if let notch {
+                let keepAwake = OrganizerKeepAwake(store: .standard)
+                notchTabs = OrganizerNotch(notch: notch, organizer: owner, keepAwake: keepAwake)
+                keepAwake.restore()
+            }
         }
-        launch.onTerminate = { notchTabs?.keepAwake?.stop(); notchTabs?.stop(); organizer.stop() }
+        launch.onTerminate = { notchTabs?.keepAwake?.quit(); notchTabs?.stop(); organizer.stop() }
         return launch
     }
 }

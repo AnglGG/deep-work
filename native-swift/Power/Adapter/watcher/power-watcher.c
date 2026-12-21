@@ -7,9 +7,14 @@
  * connection closing (EOF) or from kqueue EVFILT_PROC/NOTE_EXIT on the peer pid,
  * whichever comes first (NOTE_EXIT also covers a socket leaked into a child).
  * With no holders left it restores SleepDisabled=0 and exits: when nobody holds
- * the lock it is not in memory. No polling, no heartbeat: in steady state it blocks
- * in kevent() with an infinite timeout. Only while a client is connected but has
- * not sent a command yet does kevent() get a short handshake timeout.
+ * the lock it is not in memory. Without a lock it never wakes: it blocks in kevent() with an
+ * infinite timeout (a short handshake timeout only while a client has not sent a command yet).
+ *
+ * Guard while the lock is held: something else can write SleepDisabled=0 behind our back (another
+ * keep-awake app, a settings reset; see Amphetamine-Enhancer #42 and #46, where a 34 h session lost the lid
+ * this way). macOS posts no notification for that flag, so the watcher re-reads it on every power-source
+ * change (notify fd, no polling) and on one background-coalesced kqueue timer (GUARD_SECONDS, NOTE_BACKGROUND),
+ * and writes 1 again if it finds 0. The timer exists only while a lock is held.
  *
  * The only privileged action is `pmset -a disablesleep 0|1`, through
  * `sudo -n` (user agent + exact sudoers rule) or directly when run as root.
@@ -21,9 +26,12 @@
  * and exits 0, so a permanent failure never loops.
  * Test hooks exist only when built with -DDEEPWORK_POWER_TEST:
  * --listen-fd N (socket created by a harness instead of launchd) and
- * DEEPWORK_POWER_PMSET=<path> (replaces /usr/bin/pmset, never via sudo).
+ * DEEPWORK_POWER_PMSET=<path> (replaces /usr/bin/pmset, never via sudo),
+ * DEEPWORK_POWER_FLAG=<path> (a file with 0/1 read instead of the real SleepDisabled) and
+ * DEEPWORK_POWER_GUARD=<seconds> (the guard's period).
  */
 #include <dlfcn.h>
+#include <notify.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <launch.h>
@@ -41,6 +49,9 @@
 
 #define MAX_CLIENTS 16
 #define HANDSHAKE_SECONDS 3
+#define GUARD_SECONDS 60
+#define GUARD_TIMER 1
+#define POWER_UDATA (-2)
 extern char **environ;
 
 struct client { int fd; pid_t pid; int holds; uintptr_t id; size_t used; char line[16]; };
@@ -48,6 +59,7 @@ static uintptr_t next_id = 1; /* udata of a connection: never 0 (pid events) nor
 static struct client clients[MAX_CLIENTS];
 static int applied = -1; /* -1 unknown, else last value written successfully */
 static int kq = -1, listener = -1;
+static int guarding = 0, power_fd = -1, power_token = -1;
 
 static int apply(int value) {
     if (applied == value) return 0;
@@ -193,6 +205,15 @@ static void read_one(int i, int eof) {
 /* Reads SleepDisabled only on the login path, through dlopen, so the lock path never maps
  * CoreFoundation/IOKit (smaller footprint while a lock is held). 1 set, 0 clear, -1 unknown. */
 static int sleep_disabled_now(void) {
+#ifdef DEEPWORK_POWER_TEST
+    const char *flag = getenv("DEEPWORK_POWER_FLAG");
+    if (flag && *flag) {
+        char c = 0; int fd = open(flag, O_RDONLY);
+        if (fd < 0) return -1;
+        ssize_t n = read(fd, &c, 1); close(fd);
+        return n == 1 && (c == '0' || c == '1') ? c - '0' : -1;
+    }
+#endif
     void *cf = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY);
     void *io = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY);
     if (!cf || !io) return -1;
@@ -219,6 +240,42 @@ static int sleep_disabled_now(void) {
     }
     release(key); release(settings);
     return result;
+}
+
+/* The guard: a held lock whose flag reads 0 is written again. Unknown (-1) is left alone. */
+static void guard_check(void) {
+    if (holders() == 0 || sleep_disabled_now() != 0) return;
+    applied = -1;
+    apply(1);
+}
+
+/* Arms the guard's timer and the power-source notification while a lock is held; removes them otherwise. */
+static void guard_update(void) {
+    int want = holders() > 0 && applied == 1;
+    if (want == guarding) return;
+    guarding = want;
+    long seconds = GUARD_SECONDS;
+#ifdef DEEPWORK_POWER_TEST
+    const char *period = getenv("DEEPWORK_POWER_GUARD");
+    if (period && atol(period) > 0) seconds = atol(period);
+#endif
+    struct kevent ev;
+    EV_SET(&ev, GUARD_TIMER, EVFILT_TIMER, want ? EV_ADD : EV_DELETE, NOTE_SECONDS | NOTE_BACKGROUND, seconds, NULL);
+    kevent(kq, &ev, 1, NULL, 0, NULL);
+    if (want && power_fd < 0 && notify_register_file_descriptor("com.apple.system.powersources.source", &power_fd, 0, &power_token) == NOTIFY_STATUS_OK) {
+        fcntl(power_fd, F_SETFL, fcntl(power_fd, F_GETFL) | O_NONBLOCK);
+        EV_SET(&ev, power_fd, EVFILT_READ, EV_ADD, 0, 0, (void *)(intptr_t)POWER_UDATA);
+        kevent(kq, &ev, 1, NULL, 0, NULL);
+    } else if (!want && power_fd >= 0) {
+        notify_cancel(power_token); /* closes power_fd, which removes its EVFILT_READ */
+        power_fd = -1; power_token = -1;
+    }
+}
+
+static void power_changed(void) {
+    int token;
+    while (read(power_fd, &token, sizeof token) == (ssize_t)sizeof token) {}
+    guard_check();
 }
 
 static int listener_pending(void) {
@@ -293,11 +350,14 @@ int main(int argc, char **argv) {
         for (int k = 0; k < n; k++) {
             if (got[k].filter == EVFILT_SIGNAL) stop_now();
             else if (got[k].filter == EVFILT_PROC) drop_pid((pid_t)got[k].ident);
+            else if (got[k].filter == EVFILT_TIMER) guard_check();
+            else if ((intptr_t)got[k].udata == POWER_UDATA) power_changed();
             else if ((intptr_t)got[k].udata == -1) accept_one();
             else for (int i = 0; i < MAX_CLIENTS; i++)
                 if (clients[i].fd == (int)got[k].ident && clients[i].id == (uintptr_t)got[k].udata) { read_one(i, (got[k].flags & EV_EOF) != 0); break; }
         }
         if (holders() == 0 && applied == 1) { applied = -1; if (restore() != 0) _exit(1); }
+        guard_update();
         if (connected() == 0) finish_or_continue();
     }
 }

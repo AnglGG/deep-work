@@ -1,15 +1,13 @@
 import Foundation
 
-/// What the person asked for. Each mode includes the previous one.
+/// What the person asked for. Both "on" modes keep the Mac working with the lid closed too (on the charger by default).
 public enum KeepAwakeMode:String,CaseIterable,Codable,Sendable{
     /// The Mac sleeps as usual.
     case off
-    /// Screen and system stay on.
+    /// Screen and system stay on; closing the lid keeps it working.
     case awake
-    /// The screen may turn off; the system keeps running (downloads, ssh, builds).
+    /// The screen may turn off; the system keeps running (downloads, ssh, builds), lid closed included.
     case displayOff
-    /// The system keeps running with the lid closed (global SleepDisabled, held by a dead-man lock).
-    case lidClosed
 }
 
 /// The power assertion the adapter holds; macOS releases it when the process dies.
@@ -56,33 +54,33 @@ public enum KeepAwakeLimit:String,Equatable,Sendable{
 public struct KeepAwakeDecision:Equatable,Sendable{
     public var effective:KeepAwakeMode
     public var assertion:KeepAwakeAssertion?
+    /// Global SleepDisabled through the watcher's dead-man lock: what lets the lid close without sleeping.
     public var lidLock:Bool
     public var limit:KeepAwakeLimit?
-    public init(effective:KeepAwakeMode,limit:KeepAwakeLimit?=nil){
-        self.effective=effective;self.limit=limit;lidLock=effective == .lidClosed
+    public init(effective:KeepAwakeMode,lidLock:Bool?=nil,limit:KeepAwakeLimit?=nil){
+        self.effective=effective;self.limit=limit;self.lidLock=lidLock ?? (effective != .off)
         switch effective{
         case .off:assertion=nil
         case .awake:assertion = .preventDisplaySleep
-        case .displayOff,.lidClosed:assertion = .preventSystemSleep
+        case .displayOff:assertion = .preventSystemSleep
         }
     }
 }
 
 public enum KeepAwakeRules{
-    /// Pure: requested mode + conditions + policy -> what to hold. Safety limits only ever lower the mode.
+    /// Pure: requested mode + conditions + policy -> what to hold. Safety limits only ever take things away.
     public static func decide(_ requested:KeepAwakeMode,_ conditions:PowerConditions,_ policy:KeepAwakePolicy)->KeepAwakeDecision{
         if requested == .off{return KeepAwakeDecision(effective:.off)}
         if conditions.thermal == .critical{return KeepAwakeDecision(effective:.off,limit:.critical)}
         if !conditions.onCharger,let percent=conditions.batteryPercent,percent<policy.minimumBattery{
             return KeepAwakeDecision(effective:.off,limit:.lowBattery)
         }
-        guard requested == .lidClosed else{return KeepAwakeDecision(effective:requested)}
-        // A closed lid traps heat: drop to display-off (lid closing then sleeps the Mac) when hot.
-        if conditions.thermal >= .serious{return KeepAwakeDecision(effective:.displayOff,limit:.hot)}
+        // A closed lid traps heat: without the lock, closing the lid sleeps the Mac as usual.
+        if conditions.thermal >= .serious{return KeepAwakeDecision(effective:requested,lidLock:false,limit:.hot)}
         if !conditions.onCharger,!policy.lidClosedOnBattery{ // battery level unknown counts as battery
-            return KeepAwakeDecision(effective:.displayOff,limit:.lidNeedsCharger)
+            return KeepAwakeDecision(effective:requested,lidLock:false,limit:.lidNeedsCharger)
         }
-        return KeepAwakeDecision(effective:.lidClosed)
+        return KeepAwakeDecision(effective:requested)
     }
 }
 

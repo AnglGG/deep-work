@@ -263,12 +263,21 @@ public struct PlannerBlockDraft: Equatable {
     public var notes: String
     /// Deep work (focus: distraction is watched and told on the block) or a normal block (no focus, no distraction).
     public var deep: Bool
+    /// Where the event happens (Google `location`).
+    public var location: String
+    /// Minutes before the start of its popup reminder; nil: none (a new block has no reminder, as before).
+    public var reminderMinutes: Int?
+    /// Where a new block is saved (Editores relajados): `google` (the calendar), `todoist` or `notion` (a task with its
+    /// day and time). An existing block stays where it is.
+    public var destination: String
     public init(id: String = "", title: String, start: Date, end: Date, allDay: Bool = false, recurrence: [String] = [], calendarID: String,
                 calendars: [CalendarChoice], colorID: String = "", meetURL: String = "", addMeet: Bool = false, guests: [Guest] = [],
-                task: PlannerBlockDetail.Task? = nil, notes: String = "", deep: Bool = true) {
+                task: PlannerBlockDetail.Task? = nil, notes: String = "", deep: Bool = true, location: String = "",
+                reminderMinutes: Int? = nil, destination: String = "google") {
         self.id = id; self.title = title; self.start = start; self.end = end; self.allDay = allDay; self.recurrence = recurrence
         self.calendarID = calendarID; self.calendars = calendars; self.colorID = colorID; self.meetURL = meetURL; self.addMeet = addMeet
-        self.guests = guests; self.task = task; self.notes = notes; self.deep = deep
+        self.guests = guests; self.task = task; self.notes = notes; self.deep = deep; self.location = location
+        self.reminderMinutes = reminderMinutes; self.destination = destination
     }
     public var calendar: CalendarChoice? { calendars.first { $0.id == calendarID } }
 }

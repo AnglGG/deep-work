@@ -23,10 +23,9 @@ public final class ShellWindowController: NSObject, NSWindowDelegate {
             window.toolbar = toolbar; window.toolbarStyle = .unified
         }
         window.title = "Deep Work"; window.isReleasedWhenClosed = false
-        // Backing stores in Display P3: the session dial renders its frames in that space, so composing a rolling frame
-        // is a copy, and the conversion to the actual display profile happens once, on the GPU, in the window server.
-        // Colours drawn in other spaces are still matched as before.
-        window.colorSpace = .displayP3
+        // In legacy mode, Display P3 matches the 3D session dial's frames. In the single-screen organizer there is no
+        // dial and every token is sRGB, so sRGB keeps 32-bit BGRA backing stores instead of 64-bit RGhA (half the RAM).
+        window.colorSpace = single ? .sRGB : .displayP3
         window.contentMinSize = single ? NSSize(width: 960, height: 600) : NSSize(width: 420, height: 520)
         host.view.presentationsAllowed = presentationAllowed
         window.contentView = host.view; window.delegate = self

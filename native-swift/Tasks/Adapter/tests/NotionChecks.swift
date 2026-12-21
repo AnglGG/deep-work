@@ -133,6 +133,12 @@ func notionChecks(_ checks: Checks, _ root: URL) async throws {
     transport.handler = { _ in Reply(status: 400, json: ["message": "Estado is not a property that exists."]) }
     do { _ = try await source.apply(TaskSourceWrite(operationID: "x", change: create.change, origin: essay.origin, originID: nil, localID: "x")); try checks.check("400 must throw", false) }
     catch { try checks.check("A clear validation error on create is a rejection, not uncertain", { if case .rejected(400, _)? = error as? TaskSourceError { true } else { false } }()) }
+    transport.handler = { _ in Reply(json: ["id": "page-new"]) }
+    let placed = TaskChange.create(title: "Con producto", due: nil, origin: essay.origin, parent: nil, place: "Budky")
+    let placedID = try await source.apply(TaskSourceWrite(operationID: "p", change: placed, origin: essay.origin, originID: nil, localID: "p"))
+    let placedBody = transport.requests.last { $0.path == "/v1/pages" }!.json
+    let area = ((placedBody["properties"] as? [String: Any])?["Área"] as? [String: Any])?["select"] as? [String: Any]
+    try checks.check("A create with a place writes it as the project select", placedID == "page-new" && area?["name"] as? String == "Budky")
 
     // Lookup by «Deep Work id» trusts only this integration's pages inside the window.
     transport.handler = { request in

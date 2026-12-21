@@ -2,13 +2,12 @@ import AppKit
 import AppShell
 import SoundDomain
 import CalendarDomain
+import CalendarUI
 import Sessions
 import SessionUI
 
 extension DesktopApplication {
-    func connect() {
-        shell.view.modalContent = { [weak calendar] in calendar?.isEditing == true ? calendar:nil }
-        calendar.onRefresh = { [weak runtime] in try runtime?.replay() }
+    func wireSession(_ session: SessionScreen) {
         session.extensionWarning = { [weak runtime] minutes in
             guard let calendar = runtime?.calendar else { return "" }
             calendar.refreshUpcoming()
@@ -23,7 +22,6 @@ extension DesktopApplication {
                   runtime.calendar.nextConflict(minutes: plan.minutes, excluding: event) != nil else { return false }
             shell.navigate(.calendar); calendar.requestStart(event, minutes: plan.minutes, objective: objective); return true
         }
-        calendar.onStarted = { [weak self] in if self?.organizer == nil { self?.shell.navigate(.session) } }
         session.onPreparedObjective = { [weak runtime] in runtime?.calendar.preparedObjective($0) ?? $0 }
         session.onPreparedKindChange = { [weak runtime] kind in
             guard let calendar = runtime?.calendar, let event = calendar.preparedEvent else { return }
@@ -32,9 +30,18 @@ extension DesktopApplication {
         session.onPresentationChange = { [weak self] in
             // Notes are inline, not a full overlay: Music remains operable while editing.
             self?.shell.view.sessionOverlayPresented = false
-            self?.calendar.reservesCompletionBand = self?.session.needsPresentationPulse ?? false
+            self?._calendar?.reservesCompletionBand = self?._session?.needsPresentationPulse ?? false
             self?.shell.sessionPresentationChanged()
         }
+    }
+    func wireCalendar(_ calendar: CalendarScreen) {
+        calendar.onRefresh = { [weak runtime] in try runtime?.replay() }
+        calendar.onStarted = { [weak self] in if self?.organizer == nil { self?.shell.navigate(.session) } }
+    }
+    func connect() {
+        shell.view.modalContent = { [weak self] in self?._calendar?.isEditing == true ? self?._calendar : nil }
+        if let session = _session { wireSession(session) }
+        if let calendar = _calendar { wireCalendar(calendar) }
         runtime.onChange = { [weak self] in self?.refresh() }
         // One session command publishes its change to the calendar and to the screens: the planner renders once,
         // after all of it, instead of once per notice.
@@ -42,7 +49,7 @@ extension DesktopApplication {
         runtime.commands.changed = { [weak self] in
             if let organizer = self?.organizer { organizer.coalescingRenders(changed) } else { changed() }
         }
-        runtime.onError = { [weak self] in self?.calendar.reportError($0) }
+        runtime.onError = { [weak self] in self?._calendar?.reportError($0) }
         runtime.commands.sound = { [weak self] intent in
             // No Música in the single-screen organizer: sessions never start or stop sound there.
             guard let self, organizer == nil else { return }
@@ -52,36 +59,47 @@ extension DesktopApplication {
         }
         sound.onChange = { [weak self] in self?.refreshSound() }
         shell.view.soundRequested = { [weak self] in self?.confirmSoundSession() }
-        soundPanel.onDismiss = { [weak self] in self?.shell.view.closeSound() }
+        _soundPanel?.onDismiss = { [weak self] in self?.shell.view.closeSound() }
         shell.lifecycleSuspension = { [weak runtime] in try runtime?.commands.suspend() }
         shell.forceSoundPause = { [weak sound] in try sound?.forcePause() }
         shell.pollSound = { [weak self] in self?.sound.refresh() }
-        shell.shortcutsProtected = { [weak session, weak calendar] in (session?.protectsShortcuts ?? false) || (calendar?.isEditing ?? false) }
+        shell.shortcutsProtected = { [weak self] in (self?._session?.protectsShortcuts ?? false) || (self?._calendar?.isEditing ?? false) }
         shell.onForeground = { [weak self] in self?.resumeForeground() }
         runtime.calendar.onChange = { [weak self] _ in self?.refreshCalendar() }
-        refresh(); refreshSound(); refreshCalendar()
+        refresh()
+        if organizer == nil { refreshSound() }
+        refreshCalendar()
     }
     public func refresh() {
-        sessionContext.refresh()
-        session.refresh()
-        sessionContext.synchronizeFocus()
-        let active = runtime.sessions.snapshot().active
-        sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
+        if let sessionContext = _sessionContext { sessionContext.refresh() }
+        if let session = _session { session.refresh() }
+        if let sessionContext = _sessionContext { sessionContext.synchronizeFocus() }
+        if organizer == nil {
+            let active = runtime.sessions.snapshot().active
+            sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
+        }
         shell.refresh()
-        if shell.destination == .history { history.refresh() }
+        if shell.destination == .history { _history?.refresh() }
         if shell.destination == .calendar { renderCalendar() }
         organizer?.sessionChanged()
     }
     func renderCalendar() {
-        if let organizer { if calendar.isEditing { calendar.render() }; organizer.render() } else { calendar.render() }
+        if let organizer {
+            if let calendar = _calendar, calendar.isEditing { calendar.render() }
+            organizer.render()
+        } else {
+            calendar.render()
+        }
     }
     func confirmSoundSession() {
         let active = runtime.sessions.snapshot().active
         sound.setSession(id: active?.id ?? "", running: active?.phase == "running", review: false)
     }
     func refreshSound() {
-        soundPanel.reservesCompletionBand = session.needsPresentationPulse
-        soundPanel.refresh()
+        if let soundPanel = _soundPanel {
+            soundPanel.reservesCompletionBand = _session?.needsPresentationPulse ?? false
+            soundPanel.refresh()
+        }
         let value = sound.snapshot
         shell.soundPresentation = ShellSoundPresentation(source: value.sound.rawValue,
             title: value.playback.title.isEmpty ? value.sound.title : value.playback.title,
@@ -95,7 +113,8 @@ extension DesktopApplication {
     }
     func refreshCalendar() {
         if shell.destination == .calendar { renderCalendar() }
-        sessionContext.refresh()
+        guard let session = _session else { return }
+        _sessionContext?.refresh()
         let controller = runtime.calendar
         if let event = controller.preparedEvent, !controller.isSessionActive {
             session.connectPreparation(preparation, commands: runtime.commands)

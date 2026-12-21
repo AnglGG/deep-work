@@ -154,7 +154,7 @@ extension DesktopOrganizer {
         return PlannerBlockDraft(id: event.eventID, title: event.title, start: start, end: end, allDay: event.allDay, recurrence: event.recurrence,
             calendarID: event.calendarID, calendars: calendarChoices, colorID: event.colorID, meetURL: event.meetURL, addMeet: false,
             guests: guests, task: OrganizerPlan.taskID(url: event.url).flatMap(linkedTask), notes: event.notes,
-            deep: runtime.calendar.workKind(event) != "shallow")
+            deep: runtime.calendar.workKind(event) != "shallow", location: event.location, reminderMinutes: event.reminderMinutes)
     }
     func editBlock(_ id: String) {
         guard !reading.stale, !refusesWorked(id), let event = event(id), event.ownedEditable, let draft = draft(event) else { return }
@@ -166,6 +166,8 @@ extension DesktopOrganizer {
         editor.recentGuests = recentGuests()
         editor.onCancel = { [weak self] in self?.closeEditor() }
         editor.onSave = { [weak self] draft in self?.saveDraft(draft) }
+        editor.today = now()
+        editor.destinations = blockDestinations()
         screen.blockEditor = editor
     }
     /// Unique recent non-self guests from cached Google events for quick autocomplete in BloqueEditor.
@@ -274,6 +276,7 @@ extension DesktopOrganizer {
         fields.calendarID = draft.calendarID; fields.title = draft.title
         fields.start = CalendarDates.text(draft.start); fields.end = CalendarDates.text(draft.end); fields.allDay = draft.allDay
         fields.recurrence = draft.recurrence; fields.colorID = draft.colorID; fields.notes = draft.notes
+        fields.location = draft.location; fields.reminderMinutes = draft.reminderMinutes
         fields.addMeet = draft.addMeet && draft.meetURL.isEmpty; fields.meetURL = draft.meetURL
         let kept = Dictionary((base?.attendees ?? []).map { ($0.email.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
         let own = base?.attendees.filter(\.isSelf) ?? []
@@ -282,7 +285,39 @@ extension DesktopOrganizer {
         if draft.task?.id != linked { fields.url = draft.task.map { OrganizerPlan.blockURL(taskID: $0.id) } ?? "" }
         return fields
     }
+    /// Where a new block can go (Editores relajados): Google, and each connected task origin as a task with its day and
+    /// time. Deep Work's own blocks do not exist yet.
+    func blockDestinations() -> [String] {
+        var shown = ["google"]
+        if destination(id: "todoist") != nil { shown.append("todoist") }
+        if notionDestination() != nil { shown.append("notion") }
+        return shown
+    }
+    func notionDestination() -> OrganizerDestination? {
+        if let createIn = services.createIn, case .notion = createIn.origin { return createIn }
+        return tasks.items.first { item in
+            if case .notion = item.origin { return services.sources.contains { $0.handles(item.origin) } } else { return false }
+        }.flatMap { destination(id: Self.destinationID($0.origin)) }
+    }
+    /// A new block saved in Todoist or Notion: a task on its day at its time, with its length as the estimate.
+    func saveBlockAsTask(_ draft: PlannerBlockDraft) {
+        let target = draft.destination == "notion" ? notionDestination() : destination(id: "todoist")
+        guard let target else { shell?.notify("Conecta \(draft.destination == "notion" ? "Notion" : "Todoist") para guardar ahí."); return }
+        let day = RoutineDays.key(draft.start, calendar)
+        let parts = calendar.dateComponents([.hour, .minute], from: draft.start)
+        let time = draft.allDay ? nil : String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        let minutes = draft.allDay ? nil : max(5, Int(draft.end.timeIntervalSince(draft.start) / 60))
+        closeEditor()
+        Task {
+            let (result, steps, _) = await createTask(title: draft.title, due: TaskDue(date: day, time: time), origin: target.origin, minutes: minutes)
+            render()
+            if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason); return }
+            guard !steps.isEmpty else { return }
+            offerUndo("Guardado en \(target.label) como tarea.") { [weak self] in Task { await self?.undoUnits(steps) } }
+        }
+    }
     func saveDraft(_ draft: PlannerBlockDraft) {
+        if draft.id.isEmpty, draft.destination != "google" { saveBlockAsTask(draft); return }
         guard !draft.id.isEmpty else {
             if createNow(fields(draft, over: nil), kind: draft.deep ? "deep" : "shallow", notice: "Bloque creado en Google Calendar.") { closeEditor() }
             return

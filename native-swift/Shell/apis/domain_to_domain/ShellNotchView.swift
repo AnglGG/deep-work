@@ -21,8 +21,8 @@ public final class ShellNotchView: NSView {
     var flashEnd: DispatchWorkItem?
     // Built on first use: a notch that never opens a tab never creates its views.
     var tabButtons: [ShellNotchTab: NSButton] = [:]
-    /// «Mantener despierto»'s cup, right after the tabs; built on first use.
-    var keepAwakeButton: NSButton?
+    /// «Despierto»'s content; built the first time the tab shows.
+    var keepAwakeView: NotchKeepAwakeView?
     var tasksView: NotchTasksView?
     /// Bloque's checklist circles, one per shown task (reused), inside `blockList`.
     var blockChecks: [NotchCheck] = []
@@ -81,7 +81,11 @@ public final class ShellNotchView: NSView {
             tasksView?.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
         }
         if old.undo != feed.undo { tasksView?.undoNotice = feed.undo }
-        if old.keepAwake != feed.keepAwake { needsLayout = true }
+        if old.keepAwake != feed.keepAwake {
+            if let content = feed.keepAwake { keepAwakeView?.content = content }
+            if state.keepAwakeTab != (feed.keepAwake != nil) { state.keepAwakeTab = feed.keepAwake != nil }
+            needsLayout = true
+        }
         if feed.blockTasks.count <= ShellNotchFeed.blockTaskLimit { blockExpanded = false }
         if old.blockTask != feed.blockTask || old.blockTasks != feed.blockTasks || old.nextBlock != feed.nextBlock || old.undo != feed.undo
             || old.moreBlockTasks != feed.moreBlockTasks || old.activeTaskID != feed.activeTaskID { needsLayout = true; needsDisplay = true }

@@ -60,8 +60,21 @@ public final class ShellHostView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("Unavailable") }
     func applySingleScreen() {
-        for view in [header, selection, more, music] as [NSView] + buttons { view.isHidden = singleScreen }
-        if singleScreen { mini.isHidden = true }
+        let legacy: [NSView] = [slots.session.view, slots.history.view, header, selection, more, music, mini, soundOverlay] + buttons
+        if singleScreen {
+            // Unmount unused legacy chrome and hidden tab trees so CoreAnimation never allocates backing layers for them.
+            for view in legacy { view.isHidden = true; view.removeFromSuperview() }
+        } else {
+            for view in [slots.session.view, slots.history.view] where view.superview == nil {
+                addSubview(view, positioned: .below, relativeTo: slots.calendar.view)
+            }
+            for view in [header, selection] + buttons + [mini, music, more] where view.superview == nil {
+                addSubview(view)
+            }
+            if soundOverlay.superview == nil { addSubview(soundOverlay, positioned: .below, relativeTo: music) }
+            for view in [header, selection, more, music] as [NSView] + buttons { view.isHidden = false }
+            select(selected)
+        }
         undoButton.plain = singleScreen
         if !singleScreen { layer?.backgroundColor = nil }
         needsLayout = true; needsDisplay = true

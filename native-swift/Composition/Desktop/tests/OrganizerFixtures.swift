@@ -32,7 +32,7 @@ final class TaskSourceFake: TaskSource {
         writes.append(write)
         if let id = write.originID, offline.contains(id) { throw TaskSourceError.network("offline") }
         if let id = write.originID, rejected.contains(id) { throw TaskSourceError.rejected(status: 403, message: "forbidden") }
-        if case let .create(title, due, origin, _) = write.change {
+        if case let .create(title, due, origin, _, _) = write.change {
             created += 1
             let id = "new-\(created)"
             items[id] = TaskItem(origin: origin, originID: id, title: title, due: due, version: "v1")

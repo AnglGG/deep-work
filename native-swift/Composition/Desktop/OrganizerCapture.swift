@@ -24,15 +24,50 @@ extension DesktopOrganizer {
         }
     }
 
-    /// The projects of the open tasks whose origin is connected, each pointing at that origin.
-    func captureProjects() -> [CaptureProject] {
-        var seen: Set<String> = [], projects: [CaptureProject] = []
-        for item in tasks.items where !item.completed && !item.project.isEmpty && services.sources.contains(where: { $0.handles(item.origin) }) {
-            let id = Self.destinationID(item.origin)
-            guard seen.insert(item.project + "|" + id).inserted else { continue }
-            projects.append(CaptureProject(name: item.project, destination: CaptureDestination(id: id, label: OrganizerText.source(origin: item.origin))))
+    /// The project strip and «#»: Ángel's projects (Ajustes · Proyectos, in his order) and then the origins' own lists
+    /// that belong to none, each with every list its open tasks live in (most tasks first): a Todoist project, or a
+    /// Notion board with the task's own product value («Budky»). A project with no open task of a connected origin
+    /// is left out, because there is nowhere known to write it.
+    func captureTargets() -> (projects: [CaptureProject], targets: [String: [CaptureProject]]) {
+        var counts: [String: [CaptureProject: Int]] = [:], order: [String] = []
+        for item in tasks.items where !item.completed && item.parentID == nil && services.sources.contains(where: { $0.handles(item.origin) }) {
+            let own = catalog.ownProject(item), key = ProjectCatalog.key(item)
+            let name: String, place: String?
+            var label = catalog.listName(key)
+            switch item.origin {
+            case .todoist:
+                name = catalog.project(item) ?? ProjectCatalog.todoistProject(item.project)
+                place = item.placeID?.split(separator: "/").first.map(String.init)
+            case .notion:
+                name = own ?? catalog.project(item) ?? item.project
+                place = own != nil || catalog.project(item) == nil ? (item.project.isEmpty ? nil : item.project) : nil
+                if let place { label += " · " + place }
+            case .reminders:
+                // New reminders always go to the «Deep Work» list.
+                name = catalog.project(item) ?? item.project
+                place = nil
+            }
+            guard !name.isEmpty else { continue }
+            let target = CaptureProject(name: name, destination: CaptureDestination(id: Self.destinationID(item.origin), label: label), place: place)
+            if counts[name] == nil { order.append(name) }
+            counts[name, default: [:]][target, default: 0] += 1
         }
-        return projects
+        let mine = catalog.settings.list.map(\.name).filter { counts[$0] != nil }
+        let others = order.filter { !mine.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        var targets: [String: [CaptureProject]] = [:]
+        for name in mine + others {
+            targets[name] = (counts[name] ?? [:]).sorted { $0.value != $1.value ? $0.value > $1.value : $0.key.destination.label < $1.key.destination.label }.map(\.key)
+        }
+        return ((mine + others).compactMap { targets[$0]?.first }, targets)
+    }
+
+    func captureProjects() -> [CaptureProject] { captureTargets().projects }
+
+    /// Logos of the strip, by project name (the same files and icons as the column).
+    func captureImages() -> [String: NSImage] {
+        var images: [String: NSImage] = [:]
+        for project in catalog.settings.list { images[project.name] = ProjectLogos.image(project, in: catalog.settings.list) }
+        return images
     }
 
     /// Where a project's new tasks go: its origin; nil when no open task of a connected origin has that project.
@@ -51,7 +86,8 @@ extension DesktopOrganizer {
     func captureContext() -> CaptureContext {
         let destination = services.createIn.map { CaptureDestination(id: Self.destinationID($0.origin), label: $0.label) }
             ?? CaptureDestination(id: "", label: "Sin origen conectado")
-        return CaptureContext(now: now(), calendar: calendar, projects: captureProjects(), defaultDestination: destination)
+        let (projects, targets) = captureTargets()
+        return CaptureContext(now: now(), calendar: calendar, projects: projects, defaultDestination: destination, targets: targets)
     }
 
     /// Search rows: open tasks with their origin and project.
@@ -63,6 +99,7 @@ extension DesktopOrganizer {
 
     /// Refreshes what the panel knows and shows it (only the installed app presents; fixtures record the call).
     func openCapture() {
+        capture.projectImages = captureImages()
         capture.context = captureContext()
         capture.rows = captureRows()
         presentCapture(capture)
@@ -75,11 +112,11 @@ extension DesktopOrganizer {
         }
         Task {
             let (result, steps, _) = await createTask(title: task.title, due: task.day.map { TaskDue(date: $0, time: task.time) },
-                origin: destination.origin, minutes: task.durationMinutes)
+                origin: destination.origin, minutes: task.durationMinutes, place: task.project?.place, priority: task.priority)
             render()
             if !Self.reached(result), case let .failed(reason) = result { shell?.notify(reason) }
             guard !steps.isEmpty else { return }
-            offerUndo("Creada en \(destination.label).") { [weak self] in
+            offerUndo("Creada en " + (task.project.map { "\($0.name) · \(task.destination.label)" } ?? destination.label) + ".") { [weak self] in
                 Task { await self?.undoUnits(steps) }
             }
         }
@@ -87,12 +124,22 @@ extension DesktopOrganizer {
 
     /// A new task in `origin`; its estimate follows in the next engine unit (the engine only writes tasks it
     /// knows). Both units are returned for undo, newest last, with the new task's id.
-    func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?) async -> (OrganizerWriteResult, [OrganizerUndoStep], String) {
-        let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil))
-        let (result, steps) = await confirm(TaskWriteUnit(title: title, writes: [create]), source: OrganizerText.source(origin: origin))
-        guard result == .applied, let minutes, let item = tasks.item(id: create.taskID) else { return (result, steps, create.taskID) }
-        let (estimate, more) = await confirm(TaskWriteUnit(title: title, writes: [TaskWrite(.setEstimate(minutes), taskID: item.id)]), item)
-        return (estimate, steps + more, create.taskID)
+    /// The estimate and the priority follow in their own engine units, after the create.
+    func createTask(title: String, due: TaskDue?, origin: TaskOrigin, minutes: Int?, place: String? = nil,
+                    priority: Int? = nil) async -> (OrganizerWriteResult, [OrganizerUndoStep], String) {
+        let create = TaskWrite(.create(title: title, due: due, origin: origin, parent: nil, place: place))
+        var (result, steps) = await confirm(TaskWriteUnit(title: title, writes: [create]), source: OrganizerText.source(origin: origin))
+        guard result == .applied else { return (result, steps, create.taskID) }
+        var changes: [TaskChange] = []
+        if let minutes { changes.append(.setEstimate(minutes)) }
+        if let priority, (1...3).contains(priority) { changes.append(.setPriority(priority)) }
+        for change in changes {
+            guard let item = tasks.item(id: create.taskID) else { break }
+            let (next, more) = await confirm(TaskWriteUnit(title: title, writes: [TaskWrite(change, taskID: item.id)]), item)
+            result = next; steps += more
+            guard next == .applied else { break }
+        }
+        return (result, steps, create.taskID)
     }
 
     /// Undoes engine units, newest first.

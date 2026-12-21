@@ -101,6 +101,12 @@ func todoistChecks(_ checks: Checks, _ root: URL) async throws {
                      result[0].status == .applied && commands.count == 2 && Set(commands.map { $0["uuid"] as! String }) == [create.operationID]
                      && commands.allSatisfy { $0["temp_id"] as? String == create.taskID && ($0["args"] as! [String: Any])["section_id"] as? String == "s1" }
                      && server.items.values.filter { $0["content"] as? String == "Prueba" }.count == 1)
+    let placed = TaskWrite(.create(title: "En proyecto", due: nil, origin: .todoist, parent: nil, place: "p9/s2"))
+    let placedFrom = transport.requests.count
+    _ = await tasks.confirm(units: [TaskWriteUnit(title: "Crear", writes: [placed])])
+    let placedArgs = transport.requests[placedFrom...].flatMap(\.commands).first { $0["type"] as? String == "item_add" }?["args"] as? [String: Any]
+    try checks.check("A create with a place goes to that project and section, not the default one",
+                     placedArgs?["project_id"] as? String == "p9" && placedArgs?["section_id"] as? String == "s2")
     let created = tasks.store.item(id: create.taskID)!
     let labelled = await tasks.confirm(units: [TaskWriteUnit(title: "Esperando", writes: [TaskWrite(.setLabel(TaskLabels.waiting, add: true), taskID: created.id)])])
     try checks.check("Label change sends the full label list", labelled[0].status == .applied && server.items[created.originID]!["labels"] as? [String] == ["esperando"])

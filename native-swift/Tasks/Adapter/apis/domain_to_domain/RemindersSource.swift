@@ -88,7 +88,7 @@ public final class RemindersSource: TaskSource {
     public func apply(_ write: TaskSourceWrite) async throws -> String? {
         let store = try readyStore()
         switch write.change {
-        case let .create(title, due, _, _):
+        case let .create(title, due, _, _, _):
             return try save(new: title, due: due, priority: 4, notes: nil)
         case let .restore(item):
             return try save(new: item.title, due: item.due, priority: item.priority, notes: item.notes)
