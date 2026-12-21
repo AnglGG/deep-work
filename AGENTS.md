@@ -64,7 +64,7 @@ arrancar). Con Google pidiendo volver a entrar (token guardado) se pueden crear 
 cola de disco. Sin cabina de foco (Ángel la descartó el 19/12/2026): el bloque en marcha
 sigue en el día con su temporizador en el notch, y al terminar ofrece «Marcar hecha»
 o la revisión de tareas en su ficha. ▶ de una fila crea su bloque desde ahora (un
-bloque = una sesión). Ledger, motor e historial siguen.
+bloque = una sesión). Captura ⌥Espacio/⌘K (`CapturePanelView`, tarjeta como los editores): solo el título (sin fechas), chip de proyecto con logo (menú con su destino; se recuerda; ⇥) y de prioridad (⌘1–4); el proyecto escribe en su lista con `TaskChange.create(…place:)` (Todoist project/sección, select de proyecto en Notion). Ledger, motor e historial siguen.
 OrganizerTasks/Plan/Writes/Capture/SettingsView/Theme son sus partes (Writes: escrituras
 de tareas por el motor con su resultado y los pasos de «Deshacer»).
 Servicios reales solo en `OrganizerProduction` (desde DesktopProduction):

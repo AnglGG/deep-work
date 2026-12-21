@@ -133,7 +133,7 @@ public final class NotionSource: TaskSource {
         guard case let .notion(_, database) = write.origin, let mapping = mapping(database) else {
             throw TaskSourceError.rejected(status: 0, message: "database not configured")
         }
-        if case let .create(title, due, _, _) = write.change { return try await create(title, due, write.operationID, mapping) }
+        if case let .create(title, due, _, _, place) = write.change { return try await create(title, due, place, write.operationID, mapping) }
         guard let id = write.originID else { throw TaskSourceError.rejected(status: 0, message: "missing page") }
         let body: [String: Any]
         switch write.change {
@@ -169,10 +169,12 @@ public final class NotionSource: TaskSource {
 
     // MARK: Requests
 
-    func create(_ title: String, _ due: TaskDue?, _ operationID: String, _ mapping: NotionDatabaseMapping) async throws -> String {
+    /// `place` is the value of the board's project property («Budky»), written as a select option.
+    func create(_ title: String, _ due: TaskDue?, _ place: String?, _ operationID: String, _ mapping: NotionDatabaseMapping) async throws -> String {
         var properties = try properties(.setTitle(title), mapping)
         properties.merge(try self.properties(.uncomplete, mapping)) { $1 }
         if let due { properties.merge(try self.properties(.setDue(due), mapping)) { $1 } }
+        if let place, let property = mapping.projectProperty { properties[property] = ["select": ["name": place]] }
         properties[mapping.deepWorkIDProperty] = ["rich_text": [["text": ["content": operationID]]]]
         let body: [String: Any] = ["parent": ["database_id": mapping.databaseID], "properties": properties]
         let data: Data, response: HTTPURLResponse

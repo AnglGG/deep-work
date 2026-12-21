@@ -11,17 +11,34 @@ public struct CaptureDestination: Hashable {
 public struct CaptureProject: Hashable {
     public var name: String
     public var destination: CaptureDestination
-    public init(name: String, destination: CaptureDestination) { self.name = name; self.destination = destination }
+    /// Where inside the destination its tasks go (a Todoist project id, a Notion project value); nil: the default list.
+    public var place: String?
+    public init(name: String, destination: CaptureDestination, place: String? = nil) {
+        self.name = name; self.destination = destination; self.place = place
+    }
+    /// What «#» completes to: the name without spaces or symbols («CutMax + Budky» → «CutMaxBudky»), which the parser matches exactly.
+    public var tag: String { name.filter { $0.isLetter || $0.isNumber } }
 }
 
 /// Everything the parser reads besides the text: the local clock and the known projects.
 public struct CaptureContext {
     public var now: Date
     public var calendar: Calendar
+    /// One per project, its usual list; the order of the panel's project picker.
     public var projects: [CaptureProject]
     public var defaultDestination: CaptureDestination
-    public init(now: Date, calendar: Calendar, projects: [CaptureProject], defaultDestination: CaptureDestination) {
+    /// Every list a project can be saved in, its usual one first (same name as in `projects`); a project missing here
+    /// has only its entry in `projects`.
+    public var targets: [String: [CaptureProject]]
+    public init(now: Date, calendar: Calendar, projects: [CaptureProject], defaultDestination: CaptureDestination,
+                targets: [String: [CaptureProject]] = [:]) {
         self.now = now; self.calendar = calendar; self.projects = projects; self.defaultDestination = defaultDestination
+        self.targets = targets
+    }
+    /// The lists `project` can be saved in, its usual one first.
+    public func targets(of project: CaptureProject) -> [CaptureProject] {
+        let more = targets[project.name] ?? []
+        return more.contains(project) ? more : [project] + more
     }
 }
 
@@ -33,10 +50,12 @@ public struct CaptureTask: Hashable {
     public var day: String?
     public var time: String?
     public var durationMinutes: Int?
+    /// 1 (most urgent) … 3; nil is no priority (Todoist's 4).
+    public var priority: Int?
     public init(title: String, project: CaptureProject? = nil, destination: CaptureDestination, day: String? = nil,
-                time: String? = nil, durationMinutes: Int? = nil) {
+                time: String? = nil, durationMinutes: Int? = nil, priority: Int? = nil) {
         self.title = title; self.project = project; self.destination = destination
-        self.day = day; self.time = time; self.durationMinutes = durationMinutes
+        self.day = day; self.time = time; self.durationMinutes = durationMinutes; self.priority = priority
     }
 }
 
