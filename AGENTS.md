@@ -114,8 +114,10 @@ es un bloqueo de hombre muerto: una conexión al socket launchd de `Power/Adapte
 privilegiado es `sudo -n pmset -a disablesleep 0|1` (`/etc/sudoers.d/deepwork-power`). Instalación con
 `Power/Adapter/launchd/install.py` (nunca desde build ni pruebas). Batería/cargador/temperatura solo por
 avisos (notify IOPS, thermalStateDidChange) y solo con un modo activo. Al arrancar, `recoverAtLaunch` lee
-SleepDisabled y, si quedó a 1 sin dueño, pide al vigilante ponerlo a 0. El interruptor (`PowerUI.KeepAwakeMenu`)
-aún no tiene sitio en el notch: lo decide Ángel. Cifras en RESULTS («Mantener despierto»).
+SleepDisabled y, si quedó a 1 sin dueño, pide al vigilante ponerlo a 0. El interruptor es la taza tras las pestañas
+del notch abierto (`ShellNotchEvents.keepAwakeMenu`, rellena con `ShellNotchFeed.keepAwake`), que abre
+`PowerUI.KeepAwakeMenu` desde `OrganizerKeepAwake`; cada arranque empieza en «Dormir con normalidad» y salir lo suelta todo.
+Valores: batería mínima 20 %, tapa cerrada solo con cargador. Cifras en RESULTS («Mantener despierto»).
 Integración de documentos/journals/crash en Composition; vistas compuestas reales
 y copias ad-hoc ocultas en DesktopComposition. StateStore legacy sigue siendo
 extraSource explícito de Infrastructure. native/web no se empaquetan; las suites

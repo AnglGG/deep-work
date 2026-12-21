@@ -27,6 +27,7 @@ import Foundation
     try organizerBlockBandChecks(root.appendingPathComponent("block-bands"), check)
     try organizerDesignBChecks(root.appendingPathComponent("design-b"), check)
     try organizerSimpleChecks(root.appendingPathComponent("simple"), check)
+    try organizerKeepAwakeChecks(root.appendingPathComponent("keep-awake"), check)
     try organizerLookChecks(root.appendingPathComponent("look"), check)
     // The hidden fixture windows still hold layout and display work; let it run now so the groups after this one
     // (the mailbox idle count, latencies) do not measure it.

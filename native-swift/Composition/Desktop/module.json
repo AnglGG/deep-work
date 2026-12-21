@@ -31,7 +31,8 @@
     "TasksAdapter",
     "ActivityAdapter",
     "MotionSystem",
-    "PowerAdapter"
+    "PowerAdapter",
+    "PowerUI"
   ],
   "frameworks": [
     "Foundation",

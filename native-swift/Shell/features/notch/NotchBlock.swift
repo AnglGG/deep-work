@@ -140,7 +140,7 @@ extension ShellNotchView {
     var blockStatusRect: NSRect {
         let text = blockStatus.text
         let textWidth = min(ceil((text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width),
-                            blockStatusRight - tabFrame(state.tabs.count).minX - 16)
+                            blockStatusRight - tabBarLeftEnd - 16)
         return NSRect(x: blockStatusRight - textWidth - 1, y: tabFrame(0).midY - 8, width: textWidth + 2, height: 16)
     }
     var blockStatusRight: CGFloat { contentLeft + contentWidth - (events.discard == nil ? 0 : 24 + 10) }

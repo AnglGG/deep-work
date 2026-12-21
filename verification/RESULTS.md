@@ -7433,3 +7433,8 @@ proceso borraban NOTE_EXIT) reproducido en 062d7600 (se quedaba en 1) y corregid
 swift-power-ui 6, swift-power-adapter 31 (vigilante real con pmset de prueba: kill -9, fd heredado, SIGTERM, recover,
 login sin cliente, cliente ocioso, inundación de "lock", pmset rechazado sin bucle).
 Fuera: prueba física de tapa cerrada (pendiente con Ángel), reinicio con bloqueo activo (no autorizado), pantalla externa.
+Interruptor (21/12/2026, decisión de Ángel): taza tras las pestañas del notch abierto, vacía y atenuada sin modo, rellena con
+uno; abre el menú de cuatro modos con su marca y la línea del límite. Arranca siempre apagado; salir suelta aserción y bloqueo.
+Pruebas: `NotchKeepAwakeChecks` (swift-shell: solo con menú, posición, estado, VoiceOver y Tab, renders
+`notch-keep-awake-*.png`) y `OrganizerKeepAwakeChecks` (swift-desktop: menú → controlador con fakes, límite «solo con
+cargador» sin bloqueo, salir suelta todo).

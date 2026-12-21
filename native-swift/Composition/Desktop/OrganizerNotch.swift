@@ -24,9 +24,21 @@ import AppShell
     private var undoCount = 0
     var undoVisible: TimeInterval = 8
 
-    init(notch: SystemNotchSurface, organizer: DesktopOrganizer, now: @escaping () -> Date = Date.init) {
-        self.notch = notch; self.organizer = organizer; self.now = now
+    /// «Mantener despierto»'s cup; nil (checks) shows none.
+    let keepAwake: OrganizerKeepAwake?
+
+    init(notch: SystemNotchSurface, organizer: DesktopOrganizer, keepAwake: OrganizerKeepAwake? = nil,
+         now: @escaping () -> Date = Date.init) {
+        self.notch = notch; self.organizer = organizer; self.keepAwake = keepAwake; self.now = now
         var events = ShellNotchEvents()
+        if let keepAwake {
+            events.keepAwakeMenu = { [weak keepAwake] in keepAwake?.currentMenu() ?? NSMenu() }
+            feed.keepAwake = keepAwake.isOn
+            keepAwake.changed = { [weak self] on in
+                guard let self, self.feed.keepAwake != on else { return }
+                self.feed.keepAwake = on; self.push()
+            }
+        }
         events.complete = { [weak self, weak organizer] id in
             guard let self, let organizer else { return }
             let title = organizer.tasks.item(id: id)?.title ?? ""
