@@ -1,7 +1,7 @@
 {
   "name": "PowerUI",
   "owner": "power",
-  "state": "presentation only: the keep-awake switch as a menu (modes, check mark, the limit in words); placement in the notch belongs to the caller",
+  "state": "presentation only: words and durations of «Mantener despierto» (status, the lid note, the limit); the notch draws them",
   "api": "apis/domain_to_domain",
   "sources": "**/*.swift",
   "consumers": [

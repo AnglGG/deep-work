@@ -2,7 +2,7 @@ import AppKit
 
 extension ShellNotchView {
     static let tabSymbols: [ShellNotchTab: (String, String)] = [
-        .block: ("timer", "Bloque"), .tasks: ("checklist", "Tareas")]
+        .block: ("timer", "Bloque"), .tasks: ("checklist", "Tareas"), .awake: ("cup.and.saucer", "Mantener despierto")]
     /// The largest content a tab can have; each view is created at this size and then fitted.
     static var contentSize: NSSize { NSSize(width: ShellNotchState.tabsWidth - 2 * ShellNotchState.margin, height: ShellNotchState.maxContentHeight) }
     /// Content width of the open notch: its target width less the margins (from the state, not the animating
@@ -12,12 +12,13 @@ extension ShellNotchView {
     /// Right under the physical notch (2 pt), so the panel carries no black band above the tabs.
     func tabFrame(_ index: Int) -> NSRect { NSRect(x: tabsLeft + CGFloat(index) * 40, y: state.notchHeight + 2, width: 34, height: 28) }
     var tabsLeft: CGFloat { contentLeft - 4 }
-    /// Where the left group of the tab bar ends: the last tab, or «Mantener despierto»'s cup when it is shown.
-    var tabBarLeftEnd: CGFloat { keepAwakeShown ? keepAwakeFrame.maxX + 4 : tabFrame(state.tabs.count).minX }
+    /// Where the tabs end in the tab bar.
+    var tabBarLeftEnd: CGFloat { tabFrame(state.tabs.count).minX }
     /// What each tab's content needs, so the panel ends 16 pt under it (no empty band).
     func contentHeight(for tab: ShellNotchTab) -> CGFloat {
         switch tab {
         case .block: return blockHeight
+        case .awake: return NotchKeepAwakeView.height
         case .tasks:
             let view = tasksView
             return NotchTasksView.height(tasks: feed.tasks.filter { !(view?.removing.contains($0.id) ?? false) }, more: feed.moreTasks,
@@ -45,8 +46,8 @@ extension ShellNotchView {
             button.frame = tabFrame(index); button.isHidden = false
             button.contentTintColor = NSColor.white.withAlphaComponent(tab == shown ? 1 : 0.62)
             button.setAccessibilityValue(tab == shown ? "seleccionada" : nil)
+            if tab == .awake { keepAwakeIcon(button) }
         }
-        layoutKeepAwake(open: open)
         let frame = NSRect(x: contentLeft, y: contentTop, width: contentWidth, height: CGFloat(state.contentHeight))
         if open && shown == .tasks && tasksView == nil {
             let view = NotchTasksView(); tasksView = view; addSubview(view)
@@ -62,12 +63,32 @@ extension ShellNotchView {
             view.update(tasks: feed.tasks, more: feed.moreTasks, canCreate: feed.canCreate)
             view.undoNotice = feed.undo
         }
+        if open && shown == .awake && keepAwakeView == nil {
+            let view = NotchKeepAwakeView(frame: frame); keepAwakeView = view; addSubview(view)
+            view.toggled = { [weak self] on in self?.events.keepAwakeSwitch(on) }
+            view.chose = { [weak self] index in self?.events.keepAwakeDuration(index) }
+            view.displaySleepsChanged = { [weak self] sleeps in self?.events.keepAwakeDisplaySleeps(sleeps) }
+            if let content = feed.keepAwake { view.content = content }
+        }
+        if let keepAwakeView {
+            if keepAwakeView.frame != frame { keepAwakeView.frame = frame }
+            keepAwakeView.isHidden = !(open && shown == .awake)
+        }
         if let tasksView {
             if tasksView.frame != frame { tasksView.frame = frame }
             tasksView.isHidden = !(open && shown == .tasks)
         }
         tasksView?.switchTitle = state.sessionActive && events.switchTask != nil ? feed.switchTitle : nil
         tasksView?.activeID = state.sessionActive ? feed.activeTaskID : nil
+    }
+    /// The cup fills while «Mantener despierto» is on, so it is seen from any tab.
+    func keepAwakeIcon(_ button: NSButton) {
+        let on = feed.keepAwake?.on == true, symbol = on ? "cup.and.saucer.fill" : "cup.and.saucer"
+        guard button.identifier?.rawValue != symbol else { return }
+        button.identifier = NSUserInterfaceItemIdentifier(symbol)
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Mantener despierto")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .medium))
+        button.toolTip = on ? "Mantener despierto: activado" : "Mantener despierto"
     }
     func makeTabButton(_ tab: ShellNotchTab) -> NSButton {
         let (symbol, label) = Self.tabSymbols[tab]!

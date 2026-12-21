@@ -7433,8 +7433,9 @@ proceso borraban NOTE_EXIT) reproducido en 062d7600 (se quedaba en 1) y corregid
 swift-power-ui 6, swift-power-adapter 31 (vigilante real con pmset de prueba: kill -9, fd heredado, SIGTERM, recover,
 login sin cliente, cliente ocioso, inundación de "lock", pmset rechazado sin bucle).
 Fuera: prueba física de tapa cerrada (pendiente con Ángel), reinicio con bloqueo activo (no autorizado), pantalla externa.
-Interruptor (21/12/2026, decisión de Ángel): taza tras las pestañas del notch abierto, vacía y atenuada sin modo, rellena con
-uno; abre el menú de cuatro modos con su marca y la línea del límite. Arranca siempre apagado; salir suelta aserción y bloqueo.
-Pruebas: `NotchKeepAwakeChecks` (swift-shell: solo con menú, posición, estado, VoiceOver y Tab, renders
-`notch-keep-awake-*.png`) y `OrganizerKeepAwakeChecks` (swift-desktop: menú → controlador con fakes, límite «solo con
-cargador» sin bloqueo, salir suelta todo).
+Rediseño del interruptor (21/12/2026, Ángel: «difícil de entender»; la tapa se da por hecha y opciones como Amphetamine
+pero solo las necesarias): tercera pestaña del notch «Despierto» con un interruptor, duraciones (Sin límite, 30 min,
+1/2/4 h, «Este bloque») y «Dejar que la pantalla se apague»; la tapa cerrada va incluida en los dos modos (con cargador).
+Se retira el menú de cuatro modos (`KeepAwakeMenu`) y el modo `lidClosed`. Coste: sin cambio en reposo; una duración
+arma un único temporizador de un disparo (60 s de margen). Pruebas: `NotchKeepAwakeChecks` (swift-shell; renders
+`notch-keep-awake-off|on|warning.png`), `OrganizerKeepAwakeChecks` (swift-desktop), dominio y adaptador con los dos modos.
