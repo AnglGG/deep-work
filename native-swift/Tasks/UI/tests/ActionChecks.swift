@@ -9,29 +9,23 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
     func available(_ id: String) -> [TaskAction] { TaskActions.available(items[id]!, today: today, calendar: calendar) }
 
     try checks.check("A Bandeja task offers every day and bucket, then edit and delete; never «A la bandeja»",
-                     available("gift") == [.today, .tomorrow, .pickDay, .someday, .waiting, .priority(1), .priority(2), .priority(3), .edit, .delete])
-    try checks.check("A task of today does not offer «Para hoy»; one of tomorrow not «Para mañana»",
-                     !available("gestor").contains(.today) && available("gestor").contains(.inbox)
-                     && !available("gym").contains(.tomorrow) && available("gym").contains(.today))
+                     available("gift") == [.someday, .waiting, .priority(1), .priority(2), .priority(3), .edit, .delete])
     try checks.check("Algún día offers its way back to the Bandeja and to a day, not Algún día again",
-                     available("rust") == [.today, .tomorrow, .pickDay, .inbox, .waiting, .priority(1), .priority(2), .priority(3), .edit, .delete])
+                     available("rust") == [.inbox, .waiting, .priority(1), .priority(2), .priority(3), .edit, .delete])
     try checks.check("A done task can only be edited or deleted", available("mail") == [.edit, .delete])
 
-    try checks.check("«Para hoy» on an overdue task keeps its time and moves the day",
-                     changes(.today, "practice") == [.setDue(TaskDue(date: "2026-11-09", time: "17:00"))])
-    try checks.check("«Para mañana» from the Bandeja sets tomorrow without a time",
-                     changes(.tomorrow, "gift") == [.setDue(TaskDue(date: "2026-11-10"))])
-    try checks.check("A day for an Algún día task first takes it out of Algún día",
-                     changes(.today, "rust") == [.setLabel(TaskLabels.someday, add: false), .setDue(TaskDue(date: "2026-11-09"))])
+    try checks.check("No row offers a day: tasks go by priority («Para hoy» and «Para mañana» are gone, T and M do nothing)",
+                     dayItems().allSatisfy { item in !TaskActions.available(item, today: today, calendar: calendar).map(\.title).contains { $0.hasPrefix("Para ") } }
+                     && TaskActions.action(forKey: "t", keyCode: 17) == nil && TaskActions.action(forKey: "m", keyCode: 46) == nil)
     try checks.check("«A la bandeja» clears the date", changes(.inbox, "gym") == [.setDue(nil)])
     try checks.check("«Algún día» on a dated task clears the date, then labels it",
                      changes(.someday, "later") == [.setDue(nil), .setLabel(TaskLabels.someday, add: true)])
     try checks.check("Waiting → Algún día: the old bucket leaves before the new one (one Notion status, last write stays)",
                      changes(.someday, "quote") == [.setLabel(TaskLabels.waiting, add: false), .setLabel(TaskLabels.someday, add: true)])
-    try checks.check("«Eliminar» deletes; «Editar» and «Elegir día…» open the editor instead of writing",
-                     changes(.delete, "gift") == [.delete] && changes(.edit, "gift") == nil && changes(.pickDay, "gift") == nil)
-    try checks.check("Keys: T M D B A W E and ⌫/⌦", TaskActions.action(forKey: "t", keyCode: 17) == .today
-                     && TaskActions.action(forKey: "M", keyCode: 46) == .tomorrow && TaskActions.action(forKey: "a", keyCode: 0) == .someday
+    try checks.check("«Eliminar» deletes; «Editar» opens the editor instead of writing",
+                     changes(.delete, "gift") == [.delete] && changes(.edit, "gift") == nil)
+    try checks.check("Keys: B A W E, 1–4 and ⌫/⌦; D, T and M no longer pick a day",
+                     TaskActions.action(forKey: "d", keyCode: 2) == nil && TaskActions.action(forKey: "a", keyCode: 0) == .someday
                      && TaskActions.action(forKey: "", keyCode: 51) == .delete && TaskActions.action(forKey: "", keyCode: 117) == .delete
                      && TaskActions.action(forKey: "x", keyCode: 7) == nil && TaskActions.action(forKey: "1", keyCode: 18) == .priority(1)
                      && TaskActions.action(forKey: "4", keyCode: 21) == .priority(4))
@@ -39,8 +33,8 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
                      available("invoice").filter { if case .priority = $0 { true } else { false } } == [.priority(1), .priority(3), .priority(4)]
                      && changes(.priority(1), "invoice") == [.setPriority(1)] && changes(.priority(4), "invoice") == [.setPriority(4)])
     let menu = TaskActions.menu(available("gym")) { _ in }
-    try checks.check("The menu groups days · buckets · edit and delete with separators, shortcuts without modifiers",
-                     menu.items.map { $0.isSeparatorItem ? "—" : $0.title } == ["Para hoy", "Elegir día…", "—", "A la bandeja (sin fecha)", "Algún día", "Esperando a alguien", "—", "Prioridad", "—", "Editar", "Eliminar"]
+    try checks.check("The menu groups buckets · priority · edit and delete with separators, shortcuts without modifiers",
+                     menu.items.map { $0.isSeparatorItem ? "—" : $0.title } == ["A la bandeja (sin fecha)", "Algún día", "Esperando a alguien", "—", "Prioridad", "—", "Editar", "Eliminar"]
                      && menu.items.filter { !$0.isSeparatorItem }.allSatisfy { $0.keyEquivalentModifierMask.isEmpty })
     let priorities = TaskActions.menu(available("invoice")) { _ in }.items.first { $0.title == "Prioridad" }?.submenu?.items ?? []
     try checks.check("«Prioridad» lists 1, 2, 3 and «Sin prioridad» with keys 1–4; the task's own is ticked and disabled",
@@ -87,20 +81,9 @@ func actionChecks(_ root: URL, _ checks: Checks) throws {
     try checks.check("A on a focused row sends it to Algún día", edits.last?.0 == "gift" && edits.last?.1 == [.setLabel(TaskLabels.someday, add: true)])
     gift.keyDown(with: key("\u{7f}", 51))
     try checks.check("⌫ deletes it", edits.last?.1 == [.delete])
+    let before = edits.count
     gift.keyDown(with: key("d", 2))
-    try checks.check("D opens the editor on the date, selected", gift.editor != nil && window.firstResponder === gift.editor?.due.currentEditor())
-    command(gift.editor!.title, #selector(NSResponder.cancelOperation(_:)))
-    column.select(.later)
-    for (id, label) in [("rust", TaskLabels.someday), ("quote", TaskLabels.waiting)] {
-        guard let row = column.rows[id] else { try checks.check("\(id) is in Todavía no", false); continue }
-        window.makeFirstResponder(row)
-        row.keyDown(with: key("d", 2))
-        row.editor!.due.stringValue = "mañana"
-        command(row.editor!.due, #selector(NSResponder.insertNewline(_:)))
-        try checks.check("D with a day on a «\(label)» task leaves the bucket first, in the same write",
-                         edits.last?.0 == id && edits.last?.1 == [.setLabel(label, add: false), .setDue(TaskDue(date: "2026-11-10"))]
-                         && window.firstResponder === row)
-    }
+    try checks.check("D does nothing on a row: no editor, no write", gift.editor == nil && edits.count == before)
     column.select(.inbox)
     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     hover(gift, true); gift.layoutSubtreeIfNeeded()

@@ -7453,3 +7453,19 @@ Por qué Amphetamine se apagaba tras días (21/12/2026, investigado en GitHub; X
   al reabrir («Sin límite» y duraciones sin terminar).
 - Batería baja o calor: aquí no terminan la sesión, solo la pausan; vuelve sola al enchufar o enfriarse. Un bloqueo de tapa
   fallido se reintenta al enchufar/desenchufar.
+
+## Editores relajados: kit compartido y editor de tarea — 21/12/2026
+
+Encargo de Ángel: rediseñar los editores de tarea y de bloque con evidencia de uso, destino elegible y estética más
+relajada (`docs/design-research/2026-12-21-editores/`). Elegido: rebote suave, bloque A, tareas sin fecha.
+Primera entrega: `EditorKit.swift` en MotionSystem y el editor en línea de `TaskRowView` (título, proyecto, bandera,
+«Guardar ↵»); fuera D, T y M del menú de la tarea. Base `build/editores-baseline.json` (SHA `00521b0b`).
+Verificación en el Mac (Ángel autorizó compilar aquí: el HP es Linux sin Swift):
+- `verify.sh swift-motion` 141 en verde; `swift-tasks-ui` 290; `swift-planner-ui` 1968; `swift-capture-ui` 92; `swift-desktop` 1509 (run `20261221-125020-…`).
+- Sonda `DesktopCompositionChecks --audit-only` con cuatro estados nuevos `task-editor-{light,dark,hc-light,hc-dark}`:
+  0 fallos de contraste, «Prioridad» y «Guardar» en el bucle de Tab, y con Reducir movimiento los controles solo se
+  funden (comprobación «Audit · Reduce Motion…» en verde). Los fallos de contraste de `dragging`/`dropped`/`block-card`
+  (PlannerItemView) y `stress-compact-light` (casilla) no tocan este cambio; no se comparó con la base.
+- Corregido al probar: salir del editor desde un chip no guardaba (los controles avisan ahora con `onBlur`).
+Fuera de esta entrega: puerta `check.sh` completa (el kit cambia una API compartida y selecciona todos los grupos),
+editor de bloque A, destinos Deep Work/Todoist/Notion para bloques y tareas locales.

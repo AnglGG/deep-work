@@ -340,6 +340,22 @@ private struct Pixels {
             highContrast[base.name.rawValue] = Double(changed) / Double(one.data.count / 4)
         }
         for (n, a) in [("compact-light", light), ("compact-dark", dark)] { try capture(fixture, n, a, size: NSSize(width: 960, height: 600)) }
+        // Editores relajados (21/12/2026): the task editor open on a row (title, project, flag, «Guardar»), in every appearance.
+        if let row = fixture.organizer.screen.column.rows[fixture.taskID("t1")] {
+            for (n, a) in [("task-editor-light", light), ("task-editor-dark", dark), ("task-editor-hc-light", hcLight), ("task-editor-hc-dark", hcDark)] {
+                try capture(fixture, n, a, after: { _ in if row.editor == nil { row.beginEditing() } })
+            }
+            // Reduce Motion: the editor's controls only fade (no rise, no scale, no blur).
+            let saved = MotionSystem.Motion.policy
+            MotionSystem.Motion.policy = MotionSystem.MotionPolicy(reduceMotion: { true }, visible: { _ in true })
+            row.cancelEditing(); row.beginEditing()
+            let entrances = row.editor?.buttons.compactMap { $0.layer?.animation(forKey: MotionSystem.Motion.revealKey) } ?? []
+            try check("Audit · Reduce Motion: the task editor's controls only fade in",
+                      !entrances.isEmpty && entrances.allSatisfy { ($0 as? CABasicAnimation)?.keyPath == "opacity" }
+                      && row.editor?.buttons.allSatisfy { $0.contentFilters.isEmpty } == true)
+            MotionSystem.Motion.policy = saved
+            row.cancelEditing()
+        }
         // Experimento de sustracción sobre el árbol real: se ocultan los controles marcados PARCHE/duplicados
         // (pill ⌘K, ‹ ›, tema, ajustes → menú, «Repaso» sin vencidas, pestaña «Todo», leyenda) y se vuelve a medir.
         func subtract(_ root: NSView) {

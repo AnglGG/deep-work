@@ -1,4 +1,5 @@
 import AppKit
+import MotionSystem
 import TasksDomain
 @testable import TasksUI
 
@@ -158,7 +159,8 @@ func parsingChecks(_ checks: Checks) throws {
     try checks.check("Invalid dates are refused", due("32/13") == nil && due("2026-02-30") == nil && due("pronto") == nil && due("25:00") == nil)
     let essay = dayItems()[2]
     try checks.check("Only changed fields become changes",
-                     (try TaskText.changes(essay, title: " Escribir el ensayo de historia económica ", due: "hoy 09:30", today: today, calendar: calendar)) == [])
+                     (try TaskText.changes(essay, title: " Escribir el ensayo de historia económica ")) == []
+                     && (try TaskText.changes(essay, title: "Ensayo")) == [.setTitle("Ensayo")])
     try checks.check("Editable texts round-trip", TaskText.editableDue(essay.due, today: today, calendar: calendar) == "hoy 09:30"
                      && TaskText.editableDue(TaskDue(date: "2026-11-20"), today: today, calendar: calendar) == "20/11"
                      && TaskText.editableDue(TaskDue(date: "2027-01-03"), today: today, calendar: calendar) == "3/1/2027")
@@ -286,19 +288,30 @@ func interactionChecks(_ checks: Checks) throws {
                      && recorder.edits.last?.0 == "outline" && recorder.edits.last?.1 == [.uncomplete])
     recorder.edits = []
 
-    // Inline editing: double click, Intro saves the changed fields only.
+    // Inline editing («Editores relajados», 21/12/2026): title, project and priority, no date; Intro saves the changed fields only.
     doubleClick(essay)
     guard let editor = essay.editor else { throw NSError(domain: "Double click opens the inline editor", code: 1) }
-    try checks.check("Double click opens the editor (title and date only) with the current values and focuses the title",
-                     editor.title.stringValue == "Escribir el ensayo de historia económica" && editor.due.stringValue == "hoy 09:30"
-                     && editor.fields.count == 2 && window.firstResponder === editor.title.currentEditor())
-    type(editor.title, "Escribir el ensayo"); type(editor.due, "mañana 10:00")
+    try checks.check("Double click opens the editor (title, project, priority; no date) with the current values and focuses the title",
+                     editor.title.stringValue == "Escribir el ensayo de historia económica" && editor.fields.count == 1
+                     && editor.chosenPriority == essay.item.priority && editor.priority.title == TaskRowView.priorityTitle(essay.item.priority)
+                     && !editor.project.isEnabled && window.firstResponder === editor.title.currentEditor())
+    try checks.check("While editing, the checkbox and subtask boxes hide; the project chip keeps room for its name",
+                     essay.checkbox?.isHidden == true && essay.childBoxes.allSatisfy(\.isHidden)
+                     && editor.project.frame.width >= min(editor.project.intrinsicContentSize.width, 90))
+    type(editor.title, "Escribir el ensayo")
+    essay.choosePriority(2)
+    try checks.check("Choosing a priority shows it on the flag chip before saving",
+                     essay.editor?.priority.title == "P2" && essay.editor?.priority.mark == .flag(priority: 2) && recorder.edits.isEmpty)
     command(editor.title, #selector(NSResponder.insertNewline(_:)))
-    try checks.check("Intro saves one change per edited field and closes the editor",
+    try checks.check("Intro saves one change per edited field and closes the editor; the due stays as it was",
                      recorder.edits.count == 1 && recorder.edits[0].0 == "essay"
-                     && recorder.edits[0].1 == [.setTitle("Escribir el ensayo"), .setDue(TaskDue(date: "2026-11-10", time: "10:00"))]
+                     && recorder.edits[0].1 == [.setTitle("Escribir el ensayo"), .setPriority(2)]
                      && essay.editor == nil && window.firstResponder === essay)
     recorder.edits = []
+    let flags = EditorChip.menu(TaskRowViewMenuProbe.priorityItems(essay))
+    try checks.check("The flag's menu lists the four priorities with ⌘1–4 and ticks the chosen one",
+                     flags.items.map(\.title) == ["Prioridad 1", "Prioridad 2", "Prioridad 3", "Sin prioridad"]
+                     && flags.items.map(\.keyEquivalent) == ["1", "2", "3", "4"] && flags.items.allSatisfy { $0.keyEquivalentModifierMask == .command })
 
     key(essay, 36, "\r")
     type(essay.editor!.title, "Otro título")
@@ -309,13 +322,9 @@ func interactionChecks(_ checks: Checks) throws {
     command(essay.editor!.title, #selector(NSResponder.insertNewline(_:)))
     try checks.check("An empty title stays in the editor with an explanation",
                      essay.editor?.error == "El título no puede quedar vacío" && recorder.edits.isEmpty)
-    type(essay.editor!.title, "Escribir el ensayo de historia económica"); type(essay.editor!.due, "32/13")
-    command(essay.editor!.title, #selector(NSResponder.insertNewline(_:)))
-    try checks.check("An invalid date stays in the editor and focuses the date", essay.editor?.error?.hasPrefix("Fecha no válida") == true
-                     && recorder.edits.isEmpty && window.firstResponder === essay.editor!.due.currentEditor())
+    type(essay.editor!.title, "Escribir el ensayo de historia económica")
     column.update(items: dayItems(), today: today, states: ["essay": .pending], context: column.context)
     try checks.check("A new input keeps the open editor (rows are reused by id)", column.rows["essay"] === essay && essay.editor != nil)
-    type(essay.editor!.due, "hoy 09:30")
     command(essay.editor!.title, #selector(NSResponder.insertNewline(_:)))
     try checks.check("Intro without changes closes without a callback", essay.editor == nil && recorder.edits.isEmpty)
 
@@ -330,44 +339,37 @@ func interactionChecks(_ checks: Checks) throws {
     recorder.edits.removeAll()
     column.update(items: dayItems(), today: today, states: [:], context: column.context)
 
-    // The editor never traps: buttons under the fields, and a click outside saves.
+    // The editor never traps: one line of chips and «Guardar» inside the card, esc cancels, a click outside saves.
     func settle() { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
     let other = column.rows.values.first { $0 !== essay && !$0.item.completed }!
     essay.beginEditing()
-    try checks.check("The editor shows «Guardar», «Cancelar» and the bin", essay.editor.map { e in
+    try checks.check("The editor shows the project, the flag and «Guardar» on one line inside the card", essay.editor.map { e in
         e.buttons.allSatisfy { !$0.isHidden && $0.superview === essay && essay.bounds.contains($0.frame) }
-        && !e.save.frame.intersects(e.due.frame) && !e.delete.frame.intersects(e.cancel.frame) } == true)
-    type(essay.editor!.title, "Otro título"); essay.editor!.cancel.performClick(nil)
-    try checks.check("«Cancelar» closes the editor without changes", essay.editor == nil && recorder.edits.isEmpty)
-    essay.beginEditing(); type(essay.editor!.title, "Ensayo por botón"); essay.editor!.save.performClick(nil)
+        && e.project.frame.maxX <= e.priority.frame.minX && e.priority.frame.maxX <= e.save.frame.minX
+        && Set(e.buttons.map { $0.frame.minY }).count == 1 && e.title.frame.maxY <= e.save.frame.minY } == true)
+    essay.beginEditing(); type(essay.editor!.title, "Ensayo por botón"); _ = essay.editor!.save.accessibilityPerformPress()
     try checks.check("«Guardar» saves like Intro", essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].1 == [.setTitle("Ensayo por botón")])
     recorder.edits.removeAll()
     essay.beginEditing(); type(essay.editor!.title, "Ensayo al salir")
-    window.makeFirstResponder(essay.editor!.due); settle()
-    try checks.check("Moving between the editor's own fields keeps it open", essay.editor != nil && recorder.edits.isEmpty)
+    window.makeFirstResponder(essay.editor!.priority); settle()
+    try checks.check("Moving between the editor's own controls keeps it open", essay.editor != nil && recorder.edits.isEmpty)
     window.makeFirstResponder(other); settle()
     try checks.check("Clicking another task saves the editor and leaves focus there",
                      essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].1 == [.setTitle("Ensayo al salir")] && window.firstResponder === other)
     recorder.edits.removeAll()
-    essay.beginEditing(); type(essay.editor!.due, "32/13"); window.makeFirstResponder(other); settle()
+    essay.beginEditing(); type(essay.editor!.title, "  "); window.makeFirstResponder(other); settle()
     try checks.check("A wrong value on leaving shows the error, keeps the editor and does not pull focus back",
-                     essay.editor?.error?.hasPrefix("Fecha no válida") == true && recorder.edits.isEmpty && window.firstResponder === other
-                     && essay.frame.height == essay.preferredHeight && essay.editor!.save.frame.minY > 66)
-    essay.editor!.cancel.performClick(nil)
+                     essay.editor?.error == "El título no puede quedar vacío" && recorder.edits.isEmpty && window.firstResponder === other
+                     && essay.frame.height == essay.preferredHeight && essay.editor!.save.frame.minY > 54)
+    essay.cancelEditing()
     essay.beginEditing()
     if let e = essay.editor {
-        try checks.check("⇥ reaches «Guardar», «Cancelar» and the bin, then the title again",
-                         e.due.nextKeyView === e.save && e.save.nextKeyView === e.cancel && e.cancel.nextKeyView === e.delete
-                         && e.delete.nextKeyView === e.title)
-        window.makeFirstResponder(e.delete); settle(); key(essay, 53, "\u{1b}")
-        try checks.check("Esc on an editor button cancels it and leaves focus on the row", essay.editor == nil && recorder.edits.isEmpty
+        try checks.check("⇥ reaches the flag and «Guardar», then the title again (the project chip is information only)",
+                         e.title.nextKeyView === e.priority && e.priority.nextKeyView === e.save && e.save.nextKeyView === e.title)
+        window.makeFirstResponder(e.save); settle(); key(essay, 53, "\u{1b}")
+        try checks.check("Esc on an editor control cancels it and leaves focus on the row", essay.editor == nil && recorder.edits.isEmpty
                          && window.firstResponder === essay)
-        essay.beginEditing(); window.makeFirstResponder(essay.editor!.cancel); essay.editor!.cancel.performClick(nil)
-        try checks.check("«Cancelar» reached with ⇥ hands focus back to the row", essay.editor == nil && window.firstResponder === essay)
     }
-    essay.beginEditing(); essay.editor!.delete.performClick(nil)
-    try checks.check("The editor's bin deletes the task", essay.editor == nil && recorder.edits.count == 1 && recorder.edits[0].0 == "essay"
-                     && recorder.edits[0].1 == [.delete])
     recorder.edits.removeAll()
     column.update(items: dayItems(), today: today, states: [:], context: column.context)
 
@@ -502,4 +504,13 @@ func performanceChecks(_ checks: Checks) throws {
     fputs("update+layout+draw of \(day.count) tasks: \(String(format: "%.1f", elapsed)) ms\n", stderr)
     try checks.check("A refreshed day (\(day.count) tasks) lays out and draws under 16 ms", elapsed < 16)
     _ = window
+}
+
+
+/// The priority rows the editor's flag chip offers (read through the chip's own closure).
+enum TaskRowViewMenuProbe {
+    static func priorityItems(_ row: TaskRowView) -> [EditorChip.Item] {
+        row.beginEditing(); defer { row.cancelEditing() }
+        return row.editor?.priority.items?() ?? []
+    }
 }
