@@ -44,6 +44,32 @@ do {
     }
     try expect("Critically damped spring never overshoots", (0...300).allSatisfy { MotionSpring(response: 0.3, damping: 1).value(at: Double($0) / 100) <= 1 })
 
+    // Editores relajados: the «suave» entry is the one spring allowed past 1 % (about 4 %, chosen by Ángel), and it settles.
+    let entryPeak = (0...300).map { EditorTokens.entry.value(at: Double($0) / 100) }.max() ?? 0
+    try expect("Editor entry spring overshoots softly (2–8 %) and settles within a second",
+        entryPeak > 1.02 && entryPeak < 1.08 && EditorTokens.entry.settlingDuration < 1 && EditorTokens.entry.samples().last == 1)
+    try expect("Editor swap spring stays within the 1 % rule", ((0...300).map { EditorTokens.swap.value(at: Double($0) / 100) }.max() ?? 0) < 1.01)
+    try expect("Tasks are offered Deep Work, Todoist and Notion; blocks add Google",
+        EditorDestination.forTasks == [.deepWork, .todoist, .notion] && EditorDestination.forBlocks.last == .google)
+    try expect("Switching a filled block to Notion names what is lost; Google keeps location and Meet",
+        EditorDestination.notion.lossNotice([.title, .location, .meet]) == "Notion no guarda ubicación y Google Meet. Se perderá al guardar aquí."
+        && EditorDestination.google.lossNotice([.title, .location, .meet, .guests]) == nil)
+    try expect("Lossy fields carry a note instead of a loss (Notion's range, Todoist's duration)",
+        EditorDestination.notion.support(.start) != .none && EditorDestination.todoist.support(.end) != .none
+        && EditorDestination.google.support(.priority) == .none)
+    var picked = 0
+    let chipMenu = EditorChip.menu([EditorChip.Item("Universidad", detail: "Todoist", on: true, mark: .logo(.systemBlue, "U")) {},
+                                    EditorChip.Item("Prioridad 2", key: "2", mark: .flag(priority: 2)) { picked = 2 }])
+    (chipMenu.items[1] as? EditorMenuItem)?.fire()
+    try expect("A chip's menu rows carry their grey detail, ⌘ key, tick and action",
+        chipMenu.items[0].attributedTitle?.string == "Universidad\tTodoist" && chipMenu.items[0].state == .on
+        && chipMenu.items[1].keyEquivalent == "2" && chipMenu.items[1].keyEquivalentModifierMask == .command && picked == 2)
+    let chip = EditorChip("P2", mark: .flag(priority: 2), label: "Prioridad")
+    chip.items = { [] }
+    try expect("A menu chip is a labelled pop-up button sized to its text", chip.accessibilityRole() == .popUpButton
+        && chip.accessibilityLabel() == "Prioridad" && chip.accessibilityValue() as? String == "P2"
+        && chip.intrinsicContentSize.width > 40 && chip.intrinsicContentSize.height == EditorTokens.chipHeight)
+
     // Two-edge indicator: leading edge arrives first, width never collapses, final frame is exact.
     let a = CGRect(x: 0, y: 2, width: 60, height: 28), b = CGRect(x: 120, y: 2, width: 80, height: 28)
     for (from, to) in [(a, b), (b, a)] {

@@ -37,12 +37,15 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     private(set) var childBoxes: [TaskButton] = []
     /// `base` is the task as it was when editing began: only fields the user changed are emitted, so a refresh
     /// that arrives meanwhile is never reverted.
-    /// «Guardar», «Cancelar» and the bin sit under the fields, so the editor never depends on ↵ and esc alone.
+    /// «Editores relajados» (21/12/2026): the same card as the quick capture, title, project and priority, and
+    /// «Guardar ↵»; tasks carry no date here (Ángel: «prioridad y ya, yo las asigno cuando quiera»), so a due the
+    /// origin already has stays as it is. Esc cancels.
     struct Editor {
-        let title: NSTextField, due: NSTextField; let base: TaskItem; var error: String?
-        let save: TaskButton, cancel: TaskButton, delete: TaskButton
-        var fields: [NSTextField] { [title, due] }
-        var buttons: [TaskButton] { [save, cancel, delete] }
+        let title: NSTextField; let base: TaskItem; var error: String?
+        let project: EditorChip, priority: EditorChip, save: EditorSaveButton
+        var chosenPriority: Int
+        var fields: [NSTextField] { [title] }
+        var buttons: [NSView] { [project, priority, save] }
     }
     private(set) var editor: Editor?
     var hovered = false {
@@ -130,9 +133,10 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     /// The card's horizontal inset (its vertical one is `padding`).
     static let inset: CGFloat = 14
     static let titleFont = NSFont.systemFont(ofSize: 14, weight: .semibold), titleLine: CGFloat = 18
-    static let childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 100
-    /// The editor's button line, under the fields (and under the error when there is one).
-    var editorButtonsY: CGFloat { editor?.error == nil ? 66 : 86 }
+    static let childHeight: CGFloat = 24, stateHeight: CGFloat = 20, editorHeight: CGFloat = 96
+    /// The editor's title field and its line of chips and «Guardar» (under the error when there is one).
+    static let editorTitleRect = (y: CGFloat(12), height: CGFloat(32))
+    var editorButtonsY: CGFloat { editor?.error == nil ? 54 : 74 }
     var badge: (text: String, font: NSFont, color: NSColor, kern: CGFloat)? {
         // «aplazada N veces» goes in the meta line (TaskText.details), never beside the title it would cut.
         if active { return ("AHORA", style.font(10, .semibold), style.active, 0.4) }
@@ -256,14 +260,16 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
                 : NSRect(x: w - 8 - width, y: top - 2, width: width, height: 24)
         }
         if let editor {
-            editor.title.frame = NSRect(x: textX + 6, y: 10, width: w - textX - 22, height: 20)
-            editor.due.frame = NSRect(x: textX + 6, y: 42, width: w - textX - 22, height: 18)
-            let y = editorButtonsY
-            let saveWidth = style.width(editor.save.title, style.font(11, .medium)) + 24
-            editor.save.frame = NSRect(x: textX, y: y, width: saveWidth, height: 24)
-            let cancelWidth = style.width(editor.cancel.title, style.font(11, .medium)) + 24
-            editor.cancel.frame = NSRect(x: editor.save.frame.maxX + 6, y: y, width: cancelWidth, height: 24)
-            editor.delete.frame = NSRect(x: w - 10 - 28, y: y - 2, width: 28, height: 28)
+            let left: CGFloat = 12, right = w - 12
+            editor.title.frame = NSRect(x: left + 10, y: Self.editorTitleRect.y + 7, width: right - left - 20, height: 19)
+            let y = editorButtonsY, h = EditorTokens.chipHeight
+            let save = editor.save.intrinsicContentSize.width
+            editor.save.frame = NSRect(x: right - save, y: y, width: save, height: h)
+            let priority = editor.priority.intrinsicContentSize.width
+            let room = editor.save.frame.minX - EditorTokens.chipGap - left
+            let project = min(editor.project.intrinsicContentSize.width, room - priority - EditorTokens.chipGap)
+            editor.project.frame = NSRect(x: left, y: y, width: max(60, project), height: h)
+            editor.priority.frame = NSRect(x: editor.project.frame.maxX + EditorTokens.chipGap, y: y, width: priority, height: h)
         }
     }
 
@@ -278,7 +284,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         if active { style.activeBackground.setFill(); shape.fill() }
         else {
             if !compact { style.card.withAlphaComponent(0.65).setFill(); shape.fill() }
-            if editor != nil { style.soft.setFill(); shape.fill() } else { feedback.fill(shape) }
+            if editor != nil { EditorTokens.card.setFill(); shape.fill() } else { feedback.fill(shape) }
         }
         // Apple-style outline, only where it says something: the task in progress, the row under the pointer, and every
         // row with «Aumentar contraste» (the fill alone carries the card otherwise: fewer lines on screen).
@@ -339,14 +345,13 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     }
 
     private func drawEditor(_ editor: Editor, width w: CGFloat) {
-        for field in editor.fields {
-            let box = NSBezierPath(continuousRect: field.frame.insetBy(dx: -6, dy: -3), radius: 6)
-            style.field.setFill(); box.fill()
-            let focused = window?.firstResponder === field.currentEditor()
-            box.lineWidth = focused ? 1.5 : 1; (focused ? style.active : style.control).setStroke(); box.stroke()
-        }
+        // The card's edge (only in dark and with more contrast), then the title in its quiet field: no border until focused.
+        let edge = NSBezierPath(continuousRect: bounds.insetBy(dx: 0.5, dy: 0.5), radius: Self.radius - 0.5)
+        edge.lineWidth = 1; EditorTokens.hairline.setStroke(); edge.stroke()
+        let box = NSRect(x: 12, y: Self.editorTitleRect.y, width: w - 24, height: Self.editorTitleRect.height)
+        EditorTokens.drawField(box, focused: window?.firstResponder === editor.title.currentEditor(), radius: 10)
         if let error = editor.error {
-            style.line(error, x: textX, top: 66, width: w - textX - 10, height: 16, font: style.font(11), color: style.danger)
+            style.line(error, x: 14, top: 52, width: w - 28, height: 16, font: style.font(11), color: style.danger)
         }
     }
 
@@ -382,7 +387,6 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         switch action {
         case .plan: onPlan?()
         case .edit: beginEditing()
-        case .pickDay: beginEditing(focus: .due)
         default:
             guard let changes = TaskActions.changes(action, item, today: today, calendar: calendar), !changes.isEmpty else { return }
             onEdit(item.id, changes)
@@ -518,44 +522,62 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         }
     }
 
-    // MARK: Inline editing (title, date); Intro saves, Esc cancels
+    // MARK: Inline editing (title, project, priority); Intro saves, Esc cancels
 
-    enum EditorField { case title, due }
-    public func beginEditing() { beginEditing(focus: .title) }
-    func beginEditing(focus: EditorField) {
+    public func beginEditing() {
         guard !compact, !placeholder, editor == nil else { return }
-        func field(_ value: String, _ label: String, _ placeholder: String, size: CGFloat) -> NSTextField {
-            let field = NSTextField(string: value)
-            field.isBordered = false; field.isBezeled = false; field.drawsBackground = false; field.focusRingType = .none
-            field.font = size == 13 ? style.font(13) : style.digits(size); field.textColor = style.foreground
-            field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.font: style.font(size), .foregroundColor: style.muted])
-            field.setAccessibilityLabel(label); field.delegate = self; field.cell?.lineBreakMode = .byTruncatingTail
-            addSubview(field); return field
-        }
+        let field = NSTextField(string: item.title)
+        field.isBordered = false; field.isBezeled = false; field.drawsBackground = false; field.focusRingType = .none
+        field.font = NSFont.systemFont(ofSize: 14, weight: .semibold); field.textColor = EditorTokens.ink
+        field.placeholderAttributedString = NSAttributedString(string: "¿Qué hay que hacer?",
+            attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: EditorTokens.faint])
+        field.setAccessibilityLabel("Título"); field.delegate = self; field.cell?.lineBreakMode = .byTruncatingTail
+        addSubview(field)
         let origin = TaskText.origin(item.origin)
-        let save = TaskButton(.text(prominent: true), title: "Guardar ↵", label: "Guardar en \(origin)", style: style) { [weak self] in self?.commitEditing() }
-        save.toolTip = "Guarda en \(origin) (↵)"
-        let cancel = TaskButton(.text(prominent: false), title: "Cancelar", label: "Cancelar la edición", style: style) { [weak self] in self?.cancelEditing() }
-        cancel.toolTip = "Descarta los cambios (esc)"
-        let delete = TaskButton(.icon(.trash), label: "Eliminar «\(item.title)»", style: style) { [weak self] in
-            self?.cancelEditing(); self?.perform(.delete)
+        // The project the task lives in, and where that is: moving it to another one is the quick capture's
+        // «Se guarda en» (the place write), not this editor's yet.
+        let name = project?.name ?? (item.project.isEmpty ? "Sin proyecto" : item.project)
+        let mark: EditorChip.Mark = project?.logo.map { .picture($0) } ?? .dot(style.origin(item.origin))
+        let projectChip = EditorChip(name, mark: mark, label: "Proyecto: \(name), se guarda en \(origin)")
+        projectChip.toolTip = "Se guarda en \(origin)"
+        projectChip.isEnabled = false
+        let priorityChip = EditorChip(Self.priorityTitle(item.priority), mark: .flag(priority: item.priority), label: "Prioridad")
+        priorityChip.setAccessibilityValue(Self.priorityName(item.priority))
+        let save = EditorSaveButton("Guardar", shortcut: "↵") { [weak self] in self?.commitEditing() }
+        save.toolTip = "Guarda en \(origin) (↵) · esc descarta"
+        let editor = Editor(title: field, base: item, project: projectChip, priority: priorityChip, save: save, chosenPriority: item.priority)
+        priorityChip.items = { [weak self] in
+            (1...4).map { value in
+                EditorChip.Item(value == 4 ? "Sin prioridad" : "Prioridad \(value)", key: "\(value)",
+                                on: self?.editor?.chosenPriority == value, mark: .flag(priority: value)) { self?.choosePriority(value) }
+            }
         }
-        delete.toolTip = "Eliminar la tarea (se puede deshacer)"
-        delete.isHidden = !actions.contains(.delete)
-        let editor = Editor(title: field(item.title, "Título", "Título", size: 13),
-                            due: field(TaskText.editableDue(item.due, today: today, calendar: calendar), "Fecha", "Fecha: hoy 9:30, 12/11", size: 12),
-                            base: item, save: save, cancel: cancel, delete: delete)
-        for button in editor.buttons { addSubview(button) }
-        // ⇥ runs through the fields and then the buttons, back to the title (⇧⇥ the other way).
-        let loop: [NSView] = editor.fields + editor.buttons.filter { !$0.isHidden }
+        for view in editor.buttons { addSubview(view) }
+        priorityChip.onBlur = { [weak self] in self?.saveIfFocusLeft() }
+        save.onBlur = { [weak self] in self?.saveIfFocusLeft() }
+        // ⇥ runs through the title, the chips and «Guardar», back to the title (⇧⇥ the other way).
+        let loop: [NSView] = [field, priorityChip, save]
         for (index, view) in loop.enumerated() { view.nextKeyView = loop[(index + 1) % loop.count] }
         self.editor = editor
+        // The card is the editor's alone while it is open: no checkbox under the title.
+        checkbox?.isHidden = true; childBoxes.forEach { $0.isHidden = true }
         frame.size.height = preferredHeight; syncPlay(); needsLayout = true; needsDisplay = true
         onResize()
         layoutSubtreeIfNeeded()
-        let field = focus == .due ? editor.due : editor.title
+        for (index, view) in editor.buttons.enumerated() { Motion.showEditorField(view, delay: Double(index) * 0.03) }
         window?.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
+    }
+    /// «P1»…«P3»; no priority is the empty flag alone (VoiceOver still says «Sin prioridad»).
+    static func priorityTitle(_ value: Int) -> String { value >= 4 ? "" : "P\(value)" }
+    static func priorityName(_ value: Int) -> String { value >= 4 ? "Sin prioridad" : "Prioridad \(value)" }
+    /// ⌘1–4 in the editor, or a row of the flag's menu: the chip shows it at once; it is written with «Guardar».
+    func choosePriority(_ value: Int) {
+        guard var editor else { return }
+        editor.chosenPriority = value; self.editor = editor
+        editor.priority.title = Self.priorityTitle(value); editor.priority.mark = .flag(priority: value)
+        editor.priority.setAccessibilityValue(Self.priorityName(value))
+        needsLayout = true
     }
 
     /// Saves the edited fields. `refocus` puts the cursor back on a wrong field; when focus has already gone elsewhere
@@ -563,18 +585,15 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
     func commitEditing(refocus: Bool = true) {
         guard var editor else { return }
         do {
-            let changes = try TaskText.changes(editor.base, title: editor.title.stringValue, due: editor.due.stringValue,
-                                               today: today, calendar: calendar)
+            var changes = try TaskText.changes(editor.base, title: editor.title.stringValue)
+            if editor.chosenPriority != editor.base.priority { changes.append(.setPriority(editor.chosenPriority)) }
             endEditing()
-            // A day takes the task out of Algún día / Esperando first, like T and M do.
-            let dated = changes.contains { if case let .setDue(due) = $0 { due != nil } else { false } }
-            if !changes.isEmpty { onEdit(item.id, (dated ? TaskActions.leavingBuckets(editor.base) : []) + changes) }
+            if !changes.isEmpty { onEdit(item.id, changes) }
         } catch let error as TaskText.EditError {
             let grew = editor.error == nil
             editor.error = TaskText.message(error); self.editor = editor; needsDisplay = true
             if grew { frame.size.height = preferredHeight; needsLayout = true; onResize() }
-            let field = error == .title ? editor.title : editor.due
-            if refocus { window?.makeFirstResponder(field) }
+            if refocus { window?.makeFirstResponder(editor.title) }
         } catch {}
     }
 
@@ -587,6 +606,7 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         for field in editor.fields { field.delegate = nil; field.removeFromSuperview() }
         for button in editor.buttons { button.removeFromSuperview() }
         self.editor = nil
+        checkbox?.isHidden = false; childBoxes.forEach { $0.isHidden = false }
         frame.size.height = preferredHeight; needsLayout = true; needsDisplay = true
         if hadFocus || window?.firstResponder == nil || window?.firstResponder === window { window?.makeFirstResponder(self) }
         syncPlay(); onResize()
@@ -599,11 +619,20 @@ public final class TaskRowView: NSView, NSDraggingSource, NSTextFieldDelegate, P
         default: return false
         }
     }
+    /// ⌘1–4 choose the priority while the editor is open, as the quick capture does.
+    public override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if editor != nil, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+           let digit = event.charactersIgnoringModifiers.flatMap(Int.init), (1...4).contains(digit) {
+            choosePriority(digit); return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
     public func controlTextDidBeginEditing(_ notification: Notification) { needsDisplay = true }
     /// A click outside the editor (another task, the card, the planner) saves it, like leaving a field in Todoist;
     /// moving between its own fields with ⇥ does not. Checked once focus has settled.
-    public func controlTextDidEndEditing(_ notification: Notification) {
-        needsDisplay = true
+    public func controlTextDidEndEditing(_ notification: Notification) { needsDisplay = true; saveIfFocusLeft() }
+    /// Saves once focus has settled outside the title, the chips and «Guardar» (also when it leaves from a chip).
+    func saveIfFocusLeft() {
         DispatchQueue.main.async { [weak self] in
             guard let self, let editor, let window else { return }
             let responder = window.firstResponder

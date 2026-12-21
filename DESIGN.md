@@ -760,3 +760,100 @@ Referencia: prompt-motion.com y sus vídeos monocromos de cambio de forma; proto
   - **Desenfoque.** Solo se desenfoca el contenido: la pista, las cápsulas y los puntos entran sin desenfoque. El desenfoque de una entrada llega a 0 a mitad de su progreso, cuando el control aún es tenue y se mueve, y su filtro se retira entonces, sin esperar a la cola del resorte; al retirar el último filtro, la vista deja de componerse con Core Image. Ocurre igual si la ventana se cierra, se minimiza o queda tapada. Una imagen de salida es estática: su versión desenfocada se calcula una vez con Core Graphics al crearla, y la disolución es un fundido cruzado entre la imagen nítida y la suave, sin filtros por fotograma.
   - **Rendimiento.** La coreografía de Empezar/Terminar desenfoca como mucho 10 capas a la vez (se comprueba; en la última pasada, 3 en Empezar y 9 en Terminar). El desenfoque se midió en GPU fuera de pantalla con 15 capas y con la pestaña entera; ambos caben con margen en un fotograma de 60 Hz en la GPU de este equipo (`blur-gpu.json` en `swift-motion`), sin medición en otras GPU ni de la composición de WindowServer. Un control cuya entrada aún no se ha dibujado (en el mismo turno o esperando su fila) nunca se vio en su sitio anterior: no se desliza desde allí, y su entrada sube en el sitio nuevo como el resto de su fila. El cierre del panel de sonido espera a su fundido solo cuando ese fundido se anima (misma política de movimiento). La copia desenfocada que se precalcula para las salidas conserva el espacio de color de la imagen nítida, así que el fundido entre ambas no cambia el tono. Las cifras y barras siguen la pantalla con un máximo de 60 Hz. El giro de la esfera no hace esperar al hilo principal por la GPU: el fotograma anterior sigue en pantalla hasta que llega el nuevo, un fotograma tardío nunca sustituye a uno más reciente, un fallo se muestra una vez sin reintentos y la memoria en reposo queda acotada; el funcionamiento del render y sus invariantes están en `docs/ARCHITECTURE.md` («Render de la esfera durante el giro»). Se mide al tamaño de la ventana y al máximo de 2048 px (pantalla completa Retina); se comprueba la parte del hilo principal de un fotograma a 2048 px, codificarlo y componer la imagen nueva con su sombra en el dibujo de la esfera (menos de medio fotograma de 60 Hz; la ventana principal dibuja en Display P3 y la esfera se renderiza ya en ese espacio, con los mismos colores, así que su composición no convierte colores por fotograma; se mide en un mapa de bits del espacio de color de la ventana) y el render completo, que depende de la GPU y de la carga, queda como dato. En la ventana principal no se dibuja en «device RGB» (se leería como P3 y saturaría en una pantalla sRGB): los fondos degradados usan sRGB. Una vista que cambia de tamaño al deslizarse (la esfera en pantalla completa al empezar o terminar) escala desde su tamaño anterior con el mismo resorte, sin saltar; si se invierte a mitad, conserva también la velocidad con la que crecía o encogía. Mientras la esfera se desliza, su fotograma nuevo se renderiza fuera del hilo principal y el deslizamiento lleva la imagen anterior hasta que llega, así que el clic no espera a la GPU. Si se termina mientras los controles de preparación aún se disuelven, cada control vuelve desde lo que dibuja su imagen de salida (opacidad, desenfoque y desplazamiento) y la retira, en lugar de entrar otra vez desde transparente con el retraso de su fila. Empezar y Terminar con toda su coreografía se comprueban por su tiempo de CPU en el hilo principal, por debajo de dos fotogramas de 60 Hz. Las cifras de cada pasada están en sus artefactos, no aquí (`dial-roll-frames.json`, `start-transition-latency.json` y `finish-transition-latency.json` en `swift-session-features`). Se mantienen sin cambios el notch, el periodo de Historial y las fuentes de sonido.
 
+
+## Editores relajados: tarea y bloque — propuesta del 21/12/2026 (pendiente de Ángel)
+
+Propuesta para el editor de tarea en línea (`TaskRowView`) y el editor de bloque
+(`PlannerBlockEditor`). No sustituye nada hasta que Ángel elija variante y rebote;
+el resto de superficies conserva la dirección monocroma vigente. Evidencia de uso,
+tabla de destinos, prototipo medible y medidas en `docs/design-research/2026-12-21-editores/`;
+grabaciones en `build/design-editores-20261221/` (fuera de Git). Variante recomendada:
+A (destino en pastillas, fecha/prioridad/proyecto en texto natural, lo raro en «Más»).
+
+Referencia principal: un panel de widgets (vídeo de X de @alexpursue). Se toma:
+tarjetas iguales de radio grande sin borde en claro, crema/carbón, números grandes
+en peso ligero, etiquetas pequeñas fuera de la tarjeta, color solo en pastillas de
+estado y un acento azul; foco con crecimiento y fondo desenfocado; cambios de
+contenido con desenfoque y altura recalculada.
+
+Referencias secundarias (Mobbin, 21/12/2026):
+- [Things 3 · nueva tarea](https://mobbin.com/screens/fedbdf36-bc06-45ed-ae8f-8d914408a82e):
+  la tarjeta solo muestra título y notas; lo secundario son iconos discretos y el
+  destino («Inbox») va como control propio. Se toma: lo que no se usa no ocupa sitio.
+- [Linear · nueva incidencia](https://mobbin.com/screens/ffa2e456-85c7-4005-b361-de79dc6b6dc7):
+  propiedades como fila de chips bajo el título, «Create more» y ⌘↵. Se toma: los
+  campos frecuentes como chips de un clic, no como filas etiquetadas.
+- [Amie · evento](https://mobbin.com/screens/e0aa2b7a-da53-4755-a486-887651fc5e54):
+  horario en una línea con «All day» y «Repeat» al lado, Meet como chip junto a la
+  ubicación, y una fila de iconos para color/visibilidad al pie. Se toma: el horario
+  como protagonista y Meet/ubicación juntos y plegados.
+- [Amie · tarea por texto](https://mobbin.com/screens/f99ce92a-168f-45e6-8bc6-5578d110684c):
+  fecha, duración, repetición y lista como chips derivados del texto. Se toma: la
+  fecha en lenguaje natural con su interpretación visible debajo.
+- Notion Calendar no devolvió pantallas del editor en Mobbin; no se usa.
+
+### Tokens
+
+| Token | Valor | Uso |
+|---|---|---|
+| `card.radius` | 28 pt | Tarjeta del editor y tarjetas del panel; igual en todas |
+| `card.padding` | 20 pt | Relleno interior único |
+| `card.width` | 440 pt tarea · 560 pt bloque | Ancho de la tarjeta enfocada |
+| `card.shadow` | 0 18 48 −12, negro cálido 14 % (claro) / 55 % (oscuro), más 0 1 2 al 4 % | Sombra difusa y baja; sin borde en claro |
+| `card.hairline` | 1 pt blanco al 8 % | Solo en oscuro |
+| `bg` | `#F3EFE7` claro · `#141414` oscuro | Crema / carbón |
+| `card.fill` | `#FFFFFF` · `#1C1C1C` | |
+| `field.fill` | tinta al 4,5 % · blanco al 5,5 % | Campos sin borde |
+| `text.faint` | `#6F6A63` · `#A9A59E` | Placeholders; ≥ 4,5:1 sobre `field.fill` (auditado) |
+| `field.hover` | tinta al 7 % · blanco al 8,5 % | |
+| `field.radius` | 14 pt | |
+| `field.focus` | anillo 2 pt acento al 55–60 %, relleno pasa a `card.fill` | Único borde visible |
+| `pill.radius` | cápsula | Destino, estado, chips |
+| `space.gap` | 12 pt entre campos · 6 pt entre chips · 18 pt antes del pie | |
+| `text.label-out` | 12 pt, `muted`, fuera de la tarjeta, 8 pt encima | «Nueva tarea», «Nuevo bloque» |
+| `text.big` | 34 pt peso 300, cifras tabulares | Horario del bloque |
+| `text.serif` | New York cursiva 12 pt | Solo el día bajo el horario |
+| `accent` | `#2F6FEB` · `#5B8EF5` | Guardar, foco |
+| Estado | verde «Guardado en X», azul «En curso», amarillo «Borrador · guardado» | Únicos colores además del acento y el destino |
+| Destino | Deep Work grafito · Todoist rojo · Notion negro · Google azul | Pastilla rellena cuando está elegida; punto de color si no |
+| `scrim` | fondo al 55 % (claro) / 50 % (oscuro), desenfoque 14 pt, opacidad 75 % | Fondo al enfocar |
+
+### Movimiento
+
+| Movimiento | SwiftUI | Reducir movimiento |
+|---|---|---|
+| Entrada del editor | escala 0,96 → 1 con `.spring(response: 0.44, dampingFraction: 0.72)` (opción «suave», ~4 % de sobrepaso de la escala) + opacidad 160 ms ease-out; fondo `blur(14)` y opacidad 0,75 con `.spring(response: 0.42, dampingFraction: 0.9)` | Solo opacidad 120 ms; fondo sin desenfoque, opacidad 0,6 |
+| Variantes de rebote a elegir | ninguno `(0.42, 0.9)` · suave `(0.44, 0.72)` · vivo `(0.5, 0.6)` | — |
+| Cambio de destino / contenido | sale opacidad + `blur(6)` 140 ms ease-in; entra igual al revés con `.spring(response: 0.38, dampingFraction: 0.9)`; la altura con el mismo muelle | Cambio inmediato; altura sin animar |
+| Campos secundarios («Más») | opacidad 0 → 1, `blur(6)` → 0, 4 pt de subida, escalonado 30 ms, `.spring(response: 0.38, dampingFraction: 0.9)` | Aparecen sin movimiento |
+| Cierre | escala 0,98 + opacidad 160 ms ease-in, sin rebote | Opacidad 120 ms |
+| Cambio de tema | círculo desde el botón, 1,2 s `cubic-bezier(.22,1,.36,1)` | Cambio inmediato |
+
+Excepción declarada: «Movimiento premium (06/11/2026)» limita el rebote al 1 %.
+Esta propuesta solo lo supera en la entrada del editor y únicamente si Ángel elige
+«suave» o «vivo»; con «ninguno» la regla anterior se mantiene intacta.
+
+### Decisiones de Ángel y primera entrega en Swift — 21/12/2026
+
+- Rebote de entrada **suave** (`EditorTokens.entry`, 0,44/0,72). Editor de bloque: **variante A**.
+- **Las tareas no llevan fecha**: «prioridad y ya, yo las asigno cuando quiera». El editor de tarea es la misma
+  tarjeta que la captura rápida ⌥Espacio: título, chip de proyecto (con su logo; el proyecto decide el destino) y
+  chip de bandera P1–P4 (⌘1–4), «Guardar ↵», esc descarta y salir guarda. Sin fecha, sin Cancelar ni papelera.
+  Las fechas que una tarea ya trae de su origen no se tocan. Fuera también «Elegir día…» (D), «Para hoy» (T) y
+  «Para mañana» (M): la tarea se planifica soltándola en el día.
+- Destino por defecto: Deep Work. Google Calendar no es destino de tareas.
+- Piezas compartidas en `MotionSystem` (`EditorKit.swift`): `EditorTokens`, `EditorDestination` (qué guarda cada
+  destino y el aviso «se perderá»), `EditorChip` (marca a la izquierda, menú con detalle gris y ⌘), `EditorSaveButton`
+  y `Motion.openEditor` / `Motion.showEditorField`. La captura rápida (otro hilo) las reutiliza.
+- Editor de bloque A (`PlannerBlockEditor`): tarjeta de 560 pt, radio 28, relleno 20, sombra difusa y borde de 1 px
+  solo en oscuro; entra con `Motion.openEditor` (rebote suave; con Reducir movimiento solo fundido). Arriba, los
+  destinos en pastillas (Google y los orígenes de tareas conectados; un bloque existente muestra solo el suyo). El
+  título lleva la hora en palabras (`PlannerWhen`: «mañana 17-18», «lun 10:45-12», «vie a las 9», «18:30»; un número
+  suelto solo cuenta tras un día o «a las») y se ve en grande (34 pt ligero, día en serif, duración); un clic en la hora
+  abre los campos exactos. Chips: Deep work, calendario, color, aviso (nuevo), todo el día, tarea enlazada. Descripción
+  en campo sin borde. «+ Más» (⌘.) con ubicación (nueva, se escribe en Google), repetición, Meet e invitados. Al elegir
+  Todoist o Notion, lo que no se guarda se nombra («Notion no guarda aviso y ubicación. Se perderá al guardar aquí.»)
+  y lo que se guarda con pérdida lleva su nota; el bloque se crea allí como tarea en su día y hora, con su duración como
+  estimación. ⇥ da la vuelta dentro de la tarjeta.
+- Pendiente: chip de proyecto activo (espera la escritura `place` de la captura) y bloques propios de Deep Work
+  (destino local).

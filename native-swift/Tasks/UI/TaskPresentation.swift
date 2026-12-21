@@ -525,14 +525,11 @@ enum TaskText {
     }
 
     /// Only the fields that changed, in a fixed order.
-    static func changes(_ item: TaskItem, title: String, due: String, today: Date, calendar: Calendar) throws -> [TaskChange] {
+    /// The editor's writes for a new title (tasks carry no date in the editor since 21/12/2026).
+    static func changes(_ item: TaskItem, title: String) throws -> [TaskChange] {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw EditError.title }
-        let newDue = try parseDue(due, current: item.due, today: today, calendar: calendar)
-        var changes: [TaskChange] = []
-        if title != item.title { changes.append(.setTitle(title)) }
-        if newDue != item.due { changes.append(.setDue(newDue)) }
-        return changes
+        return title == item.title ? [] : [.setTitle(title)]
     }
 
     /// «5 h 30 planificadas», «1 h libre» and the bar's share. When what is

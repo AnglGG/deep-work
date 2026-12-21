@@ -4,7 +4,7 @@ import TasksDomain
 @testable import TasksUI
 
 /// The composed organizer carries the task column that shipped with motion-premium: a click opens the task's card,
-/// and the inline editor has «Guardar», «Cancelar» and the bin and saves on leaving. Guards the integration that
+/// and the inline editor (title, project, flag, «Guardar»; Editores relajados, 21/12/2026) saves on leaving. Guards the integration that
 /// installed the old editor («↵ guarda en … · esc cancela»), which trapped focus and hid the tasks.
 @MainActor func organizerTaskEditorChecks(_ root: URL, _ check: (String, Bool) throws -> Void) throws {
     let fixture = try OrganizerFixture(root)
@@ -35,10 +35,10 @@ import TasksDomain
     column.closeDetail(); settle()
 
     practice.beginEditing()
-    try check("The editor has «Guardar», «Cancelar» and the bin, inside the row", practice.editor.map { e in
-        e.buttons.allSatisfy { !$0.isHidden && $0.superview === practice && practice.bounds.contains($0.frame) } } == true)
-    type(practice.editor!.title, "Otro título"); practice.editor!.cancel.performClick(nil); settle()
-    try check("«Cancelar» closes it without writing", practice.editor == nil && fixture.source.items["t1"]?.title == "Práctica 4 de Redes")
+    try check("The editor has the project, the flag and «Guardar», inside the row (no date, no bin)", practice.editor.map { e in
+        e.fields.count == 1 && e.buttons.allSatisfy { !$0.isHidden && $0.superview === practice && practice.bounds.contains($0.frame) } } == true)
+    type(practice.editor!.title, "Otro título"); practice.cancelEditing(); settle()
+    try check("Esc closes it without writing", practice.editor == nil && fixture.source.items["t1"]?.title == "Práctica 4 de Redes")
 
     practice.beginEditing(); type(practice.editor!.title, "Práctica 4 de Redes · entrega")
     window.makeFirstResponder(other); settle()
@@ -46,9 +46,9 @@ import TasksDomain
               practice.editor == nil && window.firstResponder === other
               && spin { fixture.source.items["t1"]?.title == "Práctica 4 de Redes · entrega" })
 
-    let budget = other.item.id
-    other.beginEditing(); other.editor!.delete.performClick(nil)
-    try check("The bin deletes the task through the organizer", spin { fixture.source.items["t2"] == nil && column.rows[budget] == nil })
+    let priority = other.item.priority == 2 ? 3 : 2
+    other.beginEditing(); other.choosePriority(priority); _ = other.editor!.save.accessibilityPerformPress()
+    try check("The flag writes the priority through the organizer", spin { fixture.source.items["t2"]?.priority == priority })
 }
 
 /// Both deadline views live together: Todoist `deadline` flags under the day titles and the «entrega» marks of PR #7,

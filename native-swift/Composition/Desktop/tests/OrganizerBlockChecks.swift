@@ -48,6 +48,22 @@ import CaptureDomain
     } ?? false)
     try check("Saving closes the editor", organizer.screen.blockEditor == nil)
 
+    // Editores relajados: place and reminder go to Google; a new block can be saved in Todoist as a task on its day and time.
+    planner.onCreateBlock(fixture.at(18), fixture.at(19, 30), "Examen Redes", true)
+    try check("A new block offers Google and the connected task origin", organizer.screen.blockEditor?.destinations == ["google", "todoist"])
+    var placed = organizer.screen.blockEditor!.draft
+    placed.location = "Laboratorio AC"; placed.reminderMinutes = 1440
+    organizer.screen.blockEditor!.onSave(placed)
+    try check("Saving writes the place and the reminder to Google", find("Examen Redes").map {
+        $0.location == "Laboratorio AC" && $0.reminderMinutes == 1440 } ?? false)
+    planner.onCreateBlock(fixture.at(20), fixture.at(21), "Repasar apuntes", true)
+    var asTask = organizer.screen.blockEditor!.draft
+    asTask.destination = "todoist"
+    organizer.screen.blockEditor!.onSave(asTask)
+    try check("Saved in Todoist, the block becomes a task on its day at its time; nothing is written to Google",
+              spin { fixture.source.items.values.contains { $0.title == "Repasar apuntes" && $0.due == TaskDue(date: OrganizerFixture.day(fixture.today), time: "20:00") } }
+              && find("Repasar apuntes") == nil && organizer.screen.blockEditor == nil)
+
     // BloquePopover: what the card reads.
     let own = find("Repasar redes")!
     organizer.render()
