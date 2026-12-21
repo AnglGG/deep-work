@@ -1,8 +1,7 @@
 # Entrega continua (Sparkle + GitHub Actions)
 
-Modelo de T3 Code: cada push a `main` publica una **nightly**; un tag `v*.*.*` publica una **estable**.
-Un solo appcast sirve a los dos canales: los elementos estables no llevan `<sparkle:channel>`; los
-nightly llevan `nightly`. Quien elige nightly ve los dos y quien elige estable, solo los estables.
+Una sola línea de versiones, sin canales (decisión de Ángel, 21/12/2026): **cada push a `main` publica una
+actualización** para todos. Versión corta `0.2.N`, `CFBundleVersion` N y release `build-N` en GitHub.
 
 ## Piezas
 
@@ -10,10 +9,10 @@ nightly llevan `nightly`. Quien elige nightly ve los dos y quien elige estable, 
 |---|---|---|
 | Sparkle 2.10.1 | `scripts/sparkle.py` | Descarga fijada por sha256 a `~/Library/Caches/local.angel.deepwork.build`, embebe el framework sin XPC (la app no está en sandbox) y lo firma de dentro afuera |
 | Versión e Info.plist | `scripts/release_info.py` | `CFBundleVersion` = `git rev-list --count HEAD` (monótono en `main`); claves de Sparkle solo si hay clave pública |
-| Actualizador | `native-entry/Updates.swift` | Descarga en segundo plano e instala **al salir**; ninguna comprobación, descarga ni reinicio con una sesión de foco activa (en marcha o en pausa); menú «Buscar actualizaciones…» y «Canal de actualizaciones» |
-| Publicación | `scripts/release.py` | zip con `ditto`, firma EdDSA, delta con `BinaryDelta` frente a lo último del canal, appcast con poda (todas las estables + 10 nightlies) y **feed firmado** (`SURequireSignedFeed`) |
+| Actualizador | `native-entry/Updates.swift` | Descarga en segundo plano e instala **al salir**; ninguna comprobación, descarga ni reinicio con una sesión de foco activa (en marcha o en pausa); menú «Buscar actualizaciones…» |
+| Publicación | `scripts/release.py` | zip con `ditto`, firma EdDSA, delta con `BinaryDelta` frente a la versión anterior, appcast con las 10 últimas y **feed firmado** (`SURequireSignedFeed`) |
 | CI | `scripts/ci_release.sh` + `.github/workflows/release.yml` | `check.sh --base <anterior>`, ida y vuelta de `state.json`, build, `install.py --check`, release, subida |
-| Primera instalación | `python3 scripts/install.py --latest [--channel nightly]` | Lee el feed, verifica la firma EdDSA del zip con la clave fijada (`scripts/ed25519.py`, sin depender de Homebrew), exige el equipo de firma y luego hace la instalación de siempre |
+| Primera instalación | `python3 scripts/install.py --latest` | Lee el feed, verifica la firma EdDSA del zip con la clave fijada (`scripts/ed25519.py`, sin depender de Homebrew), exige el equipo de firma y luego hace la instalación de siempre |
 | Esquema de `state.json` | `StateSchema` (Infrastructure) | `version` + `readableBy`; una build rechaza sin escribir un documento cuyo `readableBy` supera lo que entiende |
 
 Las builds sin clave pública (`scripts/sparkle-public-key.txt` o `DEEPWORK_SPARKLE_PUBLIC_KEY`)
@@ -31,7 +30,7 @@ y el actualizador solo arranca si coincide con `DeepWorkUpdatesBundle`.
 3. **Certificado:** exportar «Apple Development: Ángel Gallego (FYT3CY62ZP)» con su clave privada a
    `.p12` desde Acceso a Llaveros → `base64 -i cert.p12 | pbcopy` → secret `BUILD_CERTIFICATE_BASE64`;
    `P12_PASSWORD` y `KEYCHAIN_PASSWORD`. Caduca al año: renovarlo y actualizar el secret.
-4. Push del workflow a `main`. El cron nocturno queda comentado: cada push ya publica una nightly.
+4. Push del workflow a `main`: desde ahí cada push publica una actualización. Sin cron.
 
 ## Coste
 
@@ -65,8 +64,8 @@ acepta el cambio de firma si la clave EdDSA no cambia. Con eso el cask dejaría 
 ## Pruebas
 
 - `python3 scripts/update_e2e.py --work <dir>`: sonda sin ventana con el `Updates.swift` real y una clave
-  desechable; N encuentra N+1 (delta), verifica, instala al salir; bloqueo con sesión de foco; canal
-  estable; feed manipulado rechazado. Limpia bundles, defaults y LaunchServices.
+  desechable; N encuentra N+1 (delta), verifica, instala al salir; bloqueo con sesión de foco; feed
+  manipulado rechazado. Limpia bundles, defaults y LaunchServices.
 - `python3 scripts/state_roundtrip.py --base main`: N (base) ↔ N+1 sobre el mismo `state.json` y rechazo
   explícito de un esquema futuro incompatible.
-- `scripts/tests/test_release.py` (grupo `unit`): vector RFC 8032, appcast, canales, poda, delta.
+- `scripts/tests/test_release.py` (grupo `unit`): vector RFC 8032, appcast, poda, delta.

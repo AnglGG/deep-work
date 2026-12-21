@@ -1,4 +1,4 @@
-"""Release tooling without network or signing keys: Ed25519 check, appcast items, channels, pruning."""
+"""Release tooling without network or signing keys: Ed25519 check, appcast items, pruning, deltas."""
 from pathlib import Path
 import os
 import plistlib
@@ -47,52 +47,47 @@ class TestEd25519(unittest.TestCase):
 
 
 class TestAppcast(unittest.TestCase):
-    def feed_with(self, root, entries):
+    def feed_with(self, root, versions):
         feed = release.empty_feed()
-        for version, channel in entries:
-            app, archive = fake_app(root, version, f'0.2.0-{channel}.{version}')
+        for version in versions:
+            app, archive = fake_app(root, version, f'0.2.{version}')
             release.add_item(feed, app=app, archive=archive, url=f'https://example.invalid/{version}.zip',
-                             channel=channel, signer=FakeSigner())
+                             signer=FakeSigner())
         return feed
 
-    def test_stable_has_no_channel_and_nightly_is_tagged(self):
+    def test_items_have_no_channel_and_newest_first(self):
         with tempfile.TemporaryDirectory() as directory:
-            feed = self.feed_with(Path(directory), [(700, 'stable'), (701, 'nightly')])
-            channels = {release.item_version(item): item.find(release.s('channel')) for item in release.items(feed)}
-            self.assertIsNone(channels[700])
-            self.assertEqual(channels[701].text, 'nightly')
+            feed = self.feed_with(Path(directory), [700, 701])
+            self.assertTrue(all(item.find(release.s('channel')) is None for item in release.items(feed)))
             self.assertEqual([release.item_version(i) for i in release.items(feed)], [701, 700])
             enclosure = release.items(feed)[0].find('enclosure')
             self.assertEqual(enclosure.get('length'), '701')
             self.assertEqual(enclosure.get(release.s('edSignature')), 'c2ln')
 
-    def test_keeps_every_stable_and_the_newest_nightlies(self):
+    def test_keeps_only_the_newest_releases(self):
         with tempfile.TemporaryDirectory() as directory:
-            entries = [(100, 'stable')] + [(101 + n, 'nightly') for n in range(release.KEEP_NIGHTLY + 3)]
-            feed = self.feed_with(Path(directory), entries)
+            feed = self.feed_with(Path(directory), [100 + n for n in range(release.KEEP + 3)])
             versions = [release.item_version(i) for i in release.items(feed)]
-            self.assertIn(100, versions)
-            self.assertEqual(len(versions), release.KEEP_NIGHTLY + 1)
-            self.assertNotIn(101, versions)
+            self.assertEqual(len(versions), release.KEEP)
+            self.assertEqual(versions[0], 100 + release.KEEP + 2)
+            self.assertNotIn(102, versions)
 
-    def test_same_version_and_channel_is_replaced(self):
+    def test_same_version_is_replaced(self):
         with tempfile.TemporaryDirectory() as directory:
-            feed = self.feed_with(Path(directory), [(700, 'nightly'), (700, 'nightly'), (700, 'stable')])
+            feed = self.feed_with(Path(directory), [700, 700, 701])
             self.assertEqual(len(release.items(feed)), 2)
 
-    def test_delta_source_follows_the_channel(self):
+    def test_delta_source_is_the_previous_release(self):
         with tempfile.TemporaryDirectory() as directory:
-            feed = self.feed_with(Path(directory), [(700, 'stable'), (705, 'nightly')])
-            self.assertEqual(release.item_version(release.previous_item(feed, 'nightly', 710)), 705)
-            self.assertEqual(release.item_version(release.previous_item(feed, 'stable', 710)), 700)
-            self.assertIsNone(release.previous_item(feed, 'stable', 700))
+            feed = self.feed_with(Path(directory), [700, 705])
+            self.assertEqual(release.item_version(release.previous_item(feed, 710)), 705)
+            self.assertEqual(release.item_version(release.previous_item(feed, 705)), 700)
+            self.assertIsNone(release.previous_item(feed, 700))
 
-    def test_installer_picks_newest_for_channel(self):
+    def test_installer_picks_the_newest(self):
         with tempfile.TemporaryDirectory() as directory:
-            feed = self.feed_with(Path(directory), [(700, 'stable'), (705, 'nightly')])
-            xml = ET.tostring(feed.getroot())
-            self.assertEqual(release.item_version(install.newest(xml, 'nightly')), 705)
-            self.assertEqual(release.item_version(install.newest(xml, 'stable')), 700)
+            feed = self.feed_with(Path(directory), [705, 700])
+            self.assertEqual(release.item_version(install.newest(ET.tostring(feed.getroot()))), 705)
 
 
 class TestReleaseInfo(unittest.TestCase):
@@ -105,11 +100,11 @@ class TestReleaseInfo(unittest.TestCase):
             self.assertNotIn(release_info.UPDATES_BUNDLE_KEY, info)
 
     def test_with_a_key_installs_on_quit_from_a_signed_feed(self):
-        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {'DEEPWORK_SPARKLE_PUBLIC_KEY': 'a2V5', 'DEEPWORK_CHANNEL': 'stable'}):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {'DEEPWORK_SPARKLE_PUBLIC_KEY': 'a2V5'}):
             info = release_info.info(directory)
             self.assertTrue(info['SUAutomaticallyUpdate'] and info['SURequireSignedFeed'])
             self.assertEqual(info[release_info.UPDATES_BUNDLE_KEY], 'local.angel.deepwork')
-            self.assertEqual(info[release_info.CHANNEL_KEY], 'stable')
+            self.assertNotIn('DeepWorkUpdateChannel', info)
 
     def test_release_environment_forces_a_build(self):
         with tempfile.TemporaryDirectory() as directory:

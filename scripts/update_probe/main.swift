@@ -1,5 +1,5 @@
 // Headless host for native-entry/Updates.swift (the product's updater), used by scripts/update_e2e.py.
-// PROBE_LOG: file for events; PROBE_FOCUS=1: a focus session is active; PROBE_CHANNEL: stable|nightly.
+// PROBE_LOG: file for events; PROBE_FOCUS=1: a focus session is active.
 import AppKit
 
 let app = NSApplication.shared
@@ -16,7 +16,6 @@ MainActor.assumeIsolated {
     let focus = environment["PROBE_FOCUS"] == "1"
     let updates = AppUpdates(focusActive: { focus }, log: record)
     probeUpdates = updates
-    if let channel = environment["PROBE_CHANNEL"] { updates.channel = channel }
     let finals = ["ready-on-quit", "refused", "up-to-date", "aborted", "download-failed"]
     updates.onEvent = { event in
         guard finals.contains(where: { event.hasPrefix($0) }) else { return }

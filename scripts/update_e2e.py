@@ -6,9 +6,8 @@ same Apple Development identity as Deep Work. Feed and archives are made by scri
 throwaway EdDSA key and served on 127.0.0.1 by a server that lives only inside this process (Sparkle
 refuses file:// feeds). Cases:
   1. focus session active → the check is refused, nothing downloaded, N stays;
-  2. stable channel → nightly items are invisible, up to date;
-  3. nightly → finds N+1, downloads (delta from N), verifies EdDSA, installs on quit; N+1 on disk, signature valid;
-  4. a feed whose signature does not verify → refused, N stays.
+  2. finds N+1, downloads (delta from N), verifies EdDSA, installs on quit; N+1 on disk, signature valid;
+  3. a feed whose signature does not verify → refused, N stays.
 Usage: python3 scripts/update_e2e.py --work DIR   (cleans up the probe bundles, defaults and LaunchServices entries)
 """
 import argparse
@@ -52,7 +51,7 @@ def bundle(path, binary, version, public_key, feed, identity):
         'CFBundleExecutable': 'DeepWorkUpdateProbe', 'CFBundleIdentifier': PROBE_ID, 'CFBundleName': 'Deep Work Probe',
         'CFBundlePackageType': 'APPL', 'CFBundleVersion': str(version), 'CFBundleShortVersionString': f'0.2.0-probe.{version}',
         'LSMinimumSystemVersion': '14.0', 'LSUIElement': True, 'LSBackgroundOnly': True,
-        'DeepWorkUpdatesBundle': PROBE_ID, 'DeepWorkUpdateChannel': 'nightly', 'SUPublicEDKey': public_key,
+        'DeepWorkUpdatesBundle': PROBE_ID, 'SUPublicEDKey': public_key,
         'SUFeedURL': feed, 'SUEnableAutomaticChecks': True, 'SUAutomaticallyUpdate': True, 'SUAllowsAutomaticUpdates': True,
         'SURequireSignedFeed': True, 'SUVerifyUpdateBeforeExtraction': True, 'SUEnableSystemProfiling': False}))
     sparkle.embed(path, identity, subprocess.DEVNULL)
@@ -118,10 +117,14 @@ def main():
     feed_url = base_url + '/appcast.xml'
     binary = compile_probe(work)
     n, n1 = 100, 101
-    installed = bundle(work / 'installed' / NAME, binary, n, public, feed_url, identity)
     published_n = bundle(work / 'build-n' / NAME, binary, n, public, feed_url, identity)
+    # The installed copy is the published N byte for byte (a separate signing embeds another signing time and
+    # the delta, made against the published N, would no longer apply).
+    installed = work / 'installed' / NAME
+    installed.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(['ditto', str(published_n), str(installed)], check=True)
     candidate = bundle(work / 'build-n1' / NAME, binary, n1, public, feed_url, identity)
-    release = [sys.executable, str(PROJECT / 'scripts/release.py'), 'prepare', '--channel', 'nightly',
+    release = [sys.executable, str(PROJECT / 'scripts/release.py'), 'prepare',
                '--download-base', base_url, '--out', str(feed_dir), '--key-file', str(key_file)]
     subprocess.run(release + ['--app', str(published_n)], check=True, capture_output=True)
     subprocess.run(release + ['--app', str(candidate), '--appcast', str(feed_dir / 'appcast.xml'), '--delta'],
@@ -135,30 +138,26 @@ def main():
             and version_of(installed) == str(n)
         cases['focus session blocks the update'] = focus
 
-        stable = run_probe(installed, log, PROBE_CHANNEL='stable')
-        stable['passed'] = any('up-to-date' in e for e in stable['events']) and version_of(installed) == str(n)
-        cases['stable channel ignores nightly'] = stable
-
         good_feed = (feed_dir / 'appcast.xml').read_bytes()
         (feed_dir / 'appcast.xml').write_bytes(good_feed.replace(b'0.2.0-probe.101', b'0.2.0-probe.999'))
-        tampered = run_probe(installed, log, PROBE_CHANNEL='nightly')
+        tampered = run_probe(installed, log)
         tampered['passed'] = not any(e.split(' ', 1)[1].startswith('found') for e in tampered['events']) \
             and version_of(installed) == str(n)
         cases['tampered feed is refused'] = tampered
         (feed_dir / 'appcast.xml').write_bytes(good_feed)
 
         REQUESTS.clear()
-        update = run_probe(installed, log, PROBE_CHANNEL='nightly')
+        update = run_probe(installed, log)
         update['requests'] = list(REQUESTS)
         update['usedDelta'] = any(path.endswith('.delta') for path in REQUESTS) and not any(path.endswith('.zip') for path in REQUESTS)
         update['installedOnQuit'] = wait_for_version(installed, n1)
         verify = subprocess.run(['codesign', '--verify', '--deep', '--strict', str(installed)], capture_output=True, text=True)
         update['signatureAfterInstall'] = verify.returncode == 0
         update['quarantine'] = subprocess.run(['xattr', '-p', 'com.apple.quarantine', str(installed)], capture_output=True).returncode == 0
-        steps = ['found 101 nightly', 'downloaded 101', 'verified 101', 'ready-on-quit 101']
+        steps = ['found 101', 'downloaded 101', 'verified 101', 'ready-on-quit 101']
         update['passed'] = all(any(step in e for e in update['events']) for step in steps) and update['installedOnQuit'] \
             and update['signatureAfterInstall'] and not update['quarantine'] and update['usedDelta']
-        cases['nightly: N finds N+1, verifies and installs on quit'] = update
+        cases['N finds N+1, verifies and installs on quit'] = update
         report['delta'] = sorted(p.name + f' ({p.stat().st_size} B)' for p in feed_dir.iterdir() if p.suffix in ('.zip', '.delta'))
     finally:
         server.shutdown()

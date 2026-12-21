@@ -2,7 +2,7 @@
 
 Usage: python3 scripts/install.py [candidate.app] [--dry-run]
        python3 scripts/install.py --check candidate.app     # CI: icon + bundle id + signature, ignores a running app
-       python3 scripts/install.py --latest [--channel nightly|stable] [--feed URL] [--dry-run]
+       python3 scripts/install.py --latest [--feed URL] [--dry-run]
                                                              # first install: newest release from the signed feed
 
 Refuses while Deep Work runs, when the candidate's signature fails or when its icon is not the approved
@@ -79,21 +79,16 @@ def team(app):
     return match.group(1) if match else None
 
 
-def newest(feed_xml, channel):
-    """Newest appcast item a user on `channel` would get (nightly also sees stable)."""
-    found = []
-    for item in ET.fromstring(feed_xml).iter('item'):
-        node = item.find(SPARKLE + 'channel')
-        item_channel = node.text if node is not None else 'stable'
-        if item_channel == 'stable' or item_channel == channel:
-            found.append((int(item.find(SPARKLE + 'version').text), item))
-    if not found: raise InstallError(f'no {channel} release in the feed')
+def newest(feed_xml):
+    """Newest appcast item."""
+    found = [(int(item.find(SPARKLE + 'version').text), item) for item in ET.fromstring(feed_xml).iter('item')]
+    if not found: raise InstallError('no release in the feed')
     return max(found, key=lambda pair: pair[0])[1]
 
 
-def download_latest(channel, feed, public_key, work):
+def download_latest(feed, public_key, work):
     """Downloads the newest release and checks its EdDSA signature against the pinned key before unpacking."""
-    with urllib.request.urlopen(feed, timeout=60) as response: item = newest(response.read(), channel)
+    with urllib.request.urlopen(feed, timeout=60) as response: item = newest(response.read())
     enclosure = item.find('enclosure')
     archive = work / 'release.zip'
     with urllib.request.urlopen(enclosure.get('url'), timeout=600) as response, archive.open('wb') as output:
@@ -183,7 +178,6 @@ if __name__ == '__main__':
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--check', action='store_true', help='only the checks CI can run on a build')
     parser.add_argument('--latest', action='store_true', help='download and install the newest release')
-    parser.add_argument('--channel', choices=release_info.CHANNELS, help='with --latest: also remember this update channel')
     parser.add_argument('--feed', default=release_info.FEED_URL)
     args = parser.parse_args()
     try:
@@ -191,11 +185,8 @@ if __name__ == '__main__':
         if not args.latest: print(install(args.candidate, args.dry_run)); sys.exit(0)
         key = release_info.public_key(Path(__file__).resolve().parents[1])
         if not key: raise InstallError('no public EdDSA key (scripts/sparkle-public-key.txt)')
-        channel = args.channel or 'nightly'
         with tempfile.TemporaryDirectory() as work:
-            candidate = download_latest(channel, args.feed, key, Path(work))
+            candidate = download_latest(args.feed, key, Path(work))
             print(install(candidate, args.dry_run))
-        if args.channel and not args.dry_run:
-            subprocess.run(['defaults', 'write', BUNDLE_ID, release_info.CHANNEL_KEY, args.channel], check=True)
     except InstallError as error:
         sys.exit(f'install refused: {error}')

@@ -7,28 +7,22 @@ import Sparkle
 enum UpdateGate {
     static func mayCheck(userInitiated: Bool, focusActive: Bool) -> Bool { userInitiated || !focusActive }
     static func mayRelaunch(focusActive: Bool) -> Bool { !focusActive }
-    /// Channels Sparkle may offer: items without a channel are stable; nightly sees both.
-    static func allowedChannels(_ channel: String) -> Set<String> { channel == "nightly" ? ["nightly"] : [] }
 }
 
 /// Sparkle 2 auto-updates for the production bundle (and the update probe that tests this file).
 @MainActor final class AppUpdates: NSObject, SPUUpdaterDelegate {
-    static let channelKey = "DeepWorkUpdateChannel"
     static let bundleKey = "DeepWorkUpdatesBundle"
     private let bundle: Bundle
-    private let defaults: UserDefaults
     private let focusActive: () -> Bool
     private let log: (String) -> Void
     private var controller: SPUStandardUpdaterController?
     private var postponed: Timer?
-    private var channelItems: [NSMenuItem] = []
     /// Notified of each step ("found 42", "ready-on-quit 42", "refused background"…), for logs and the probe.
     var onEvent: (String) -> Void = { _ in }
 
-    init(bundle: Bundle = .main, defaults: UserDefaults = .standard, focusActive: @escaping () -> Bool,
+    init(bundle: Bundle = .main, focusActive: @escaping () -> Bool,
          log: @escaping (String) -> Void = { NSLog("Deep Work updates: %@", $0) }) {
         self.bundle = bundle
-        self.defaults = defaults
         self.focusActive = focusActive
         self.log = log
     }
@@ -42,14 +36,6 @@ enum UpdateGate {
         return environment["DEEPWORK_DISABLE_UPDATES"] == nil
     }
 
-    var channel: String {
-        get { defaults.string(forKey: Self.channelKey) ?? bundle.object(forInfoDictionaryKey: Self.channelKey) as? String ?? "stable" }
-        set {
-            defaults.set(newValue, forKey: Self.channelKey)
-            for item in channelItems { item.state = item.representedObject as? String == newValue ? .on : .off }
-            controller?.updater.resetUpdateCycleAfterShortDelay()
-        }
-    }
     var updater: SPUUpdater? { controller?.updater }
 
     @discardableResult func start() -> Bool {
@@ -60,40 +46,22 @@ enum UpdateGate {
         controller.updater.automaticallyChecksForUpdates = true
         controller.updater.automaticallyDownloadsUpdates = true
         self.controller = controller
-        emit("started \(channel)")
+        emit("started")
         return true
     }
 
-    /// «Buscar actualizaciones…» and «Canal de actualizaciones» in the application menu.
+    /// «Buscar actualizaciones…» in the application menu. One feed, one release line: every push to main.
     func installMenu(_ menu: NSMenu?) {
         guard let controller, let appMenu = menu?.items.first?.submenu else { return }
         let check = NSMenuItem(title: "Buscar actualizaciones…", action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
         check.target = controller
-        let channels = NSMenu(title: "Canal de actualizaciones")
-        channelItems = [("stable", "Estable"), ("nightly", "Nightly")].map { value, title in
-            let item = NSMenuItem(title: title, action: #selector(chooseChannel(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = value
-            item.state = value == channel ? .on : .off
-            channels.addItem(item)
-            return item
-        }
-        let parent = NSMenuItem(title: "Canal de actualizaciones", action: nil, keyEquivalent: "")
-        parent.submenu = channels
         appMenu.insertItem(.separator(), at: min(1, appMenu.items.count))
-        appMenu.insertItem(parent, at: min(1, appMenu.items.count))
         appMenu.insertItem(check, at: min(1, appMenu.items.count))
-    }
-
-    @objc private func chooseChannel(_ sender: NSMenuItem) {
-        if let value = sender.representedObject as? String { channel = value }
     }
 
     private func emit(_ event: String) { log(event); onEvent(event) }
 
     // MARK: SPUUpdaterDelegate
-
-    func allowedChannels(for updater: SPUUpdater) -> Set<String> { UpdateGate.allowedChannels(channel) }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard !UpdateGate.mayCheck(userInitiated: updateCheck == .updates, focusActive: focusActive()) else { return }
@@ -107,7 +75,7 @@ enum UpdateGate {
         throw NSError(domain: "DeepWorkUpdates", code: 2, userInfo: [NSLocalizedDescriptionKey: "Sesión de foco en marcha"])
     }
 
-    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { emit("found \(item.versionString) \(item.channel ?? "stable")") }
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) { emit("found \(item.versionString)") }
     func updaterDidNotFindUpdate(_ updater: SPUUpdater) { emit("up-to-date") }
     func updater(_ updater: SPUUpdater, didDownloadUpdate item: SUAppcastItem) { emit("downloaded \(item.versionString)") }
     func updater(_ updater: SPUUpdater, didExtractUpdate item: SUAppcastItem) { emit("verified \(item.versionString)") }

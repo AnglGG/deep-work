@@ -1,10 +1,10 @@
 # Prototype cask (not published). For a tap repository AnglGG/homebrew-tap → Casks/deep-work.rb.
 # Updates come from Sparkle (`auto_updates true`): brew does not reinstall over them.
 cask "deep-work" do
-  version "0.2.0-nightly.700,700"
+  version "0.2.700,700"
   sha256 "REPLACE_WITH_ZIP_SHA256"
 
-  url "https://github.com/AnglGG/deep-work/releases/download/nightly-#{version.csv.second}/Deep-Work-#{version.csv.first}.zip"
+  url "https://github.com/AnglGG/deep-work/releases/download/build-#{version.csv.second}/Deep-Work-#{version.csv.first}.zip"
   name "Deep Work"
   desc "Task viewer and focus sessions for one person"
   homepage "https://github.com/AnglGG/deep-work"

@@ -1,12 +1,11 @@
 """Turn a signed build into a Sparkle release: zip, EdDSA signature, optional delta, signed appcast.
 
-    python3 scripts/release.py prepare --app "build/Deep Work.app" --channel nightly \
+    python3 scripts/release.py prepare --app "build/Deep Work.app" \
         --download-base https://github.com/OWNER/REPO/releases/download/TAG --out dist \
         [--appcast-url URL | --appcast FILE] [--delta]  # private key: DEEPWORK_SPARKLE_PRIVATE_KEY or --key-file
 
-One appcast holds both channels (T3 Code's model): stable items carry no <sparkle:channel>, nightly items
-carry `nightly`; a nightly user sees both, a stable user only stable. The previous feed is verified with
-the same key before anything in it is trusted. Keeps every stable item and the newest KEEP_NIGHTLY nightlies.
+One release line: every push to main is an update for everyone (no channels). The previous feed is
+verified with the same key before anything in it is trusted. The feed keeps the newest KEEP items.
 
     python3 scripts/release.py keys --out DIR   # new EdDSA pair with openssl (never the login keychain)
 """
@@ -31,7 +30,7 @@ SPARKLE_NS = 'http://www.andymatuschak.org/xml-namespaces/sparkle'
 DC_NS = 'http://purl.org/dc/elements/1.1/'
 ET.register_namespace('sparkle', SPARKLE_NS)
 ET.register_namespace('dc', DC_NS)
-KEEP_NIGHTLY = 10
+KEEP = 10
 TITLE = 'Deep Work'
 
 
@@ -89,11 +88,6 @@ def load_feed(path, signer):
 def items(feed): return feed.getroot().find('channel').findall('item')
 
 
-def item_channel(item):
-    node = item.find(s('channel'))
-    return node.text if node is not None else 'stable'
-
-
 def item_version(item): return int(item.find(s('version')).text)
 
 
@@ -103,10 +97,9 @@ def enclosure(parent, url, length, signature, **extra):
     return ET.SubElement(parent, 'enclosure', attributes)
 
 
-def previous_item(feed, channel, version):
-    """Newest older item a user on `channel` may be running: same channel (stable also for nightly users)."""
-    candidates = [item for item in items(feed) if item_version(item) < version
-                  and (item_channel(item) == channel or channel == 'nightly')]
+def previous_item(feed, version):
+    """Newest older item: the build most users are running, the source of the delta."""
+    candidates = [item for item in items(feed) if item_version(item) < version]
     return max(candidates, key=item_version, default=None)
 
 
@@ -117,19 +110,18 @@ def make_delta(old_archive, new_app, out, work):
     return out
 
 
-def add_item(feed, *, app, archive, url, channel, signer, delta=None):
+def add_item(feed, *, app, archive, url, signer, delta=None):
     info = app_info(app)
     version = int(info['CFBundleVersion'])
     channel_node = feed.getroot().find('channel')
-    for item in items(feed):  # rebuilding the same version on the same channel replaces it
-        if item_version(item) == version and item_channel(item) == channel: channel_node.remove(item)
+    for item in items(feed):  # rebuilding the same version replaces it
+        if item_version(item) == version: channel_node.remove(item)
     item = ET.SubElement(channel_node, 'item')
     ET.SubElement(item, 'title').text = f'{TITLE} {info["CFBundleShortVersionString"]}'
     ET.SubElement(item, 'pubDate').text = formatdate(usegmt=True)
     ET.SubElement(item, s('version')).text = str(version)
     ET.SubElement(item, s('shortVersionString')).text = info['CFBundleShortVersionString']
     ET.SubElement(item, s('minimumSystemVersion')).text = info.get('LSMinimumSystemVersion', '14.0')
-    if channel != 'stable': ET.SubElement(item, s('channel')).text = channel
     enclosure(item, url, archive.stat().st_size, signer.file(archive))
     if delta:
         deltas = ET.SubElement(item, s('deltas'))
@@ -141,11 +133,9 @@ def add_item(feed, *, app, archive, url, channel, signer, delta=None):
 
 def prune(feed):
     channel_node = feed.getroot().find('channel')
-    nightly = sorted((item for item in items(feed) if item_channel(item) == 'nightly'), key=item_version, reverse=True)
-    for item in nightly[KEEP_NIGHTLY:]: channel_node.remove(item)
     ordered = sorted(items(feed), key=item_version, reverse=True)
     for item in ordered: channel_node.remove(item)
-    channel_node.extend(ordered)
+    channel_node.extend(ordered[:KEEP])
 
 
 def write_feed(feed, path, signer):
@@ -178,7 +168,7 @@ def prepare(args, key):
         feed = load_feed(previous, signer)
         delta = None
         version = int(info['CFBundleVersion'])
-        older = previous_item(feed, args.channel, version) if args.delta else None
+        older = previous_item(feed, version) if args.delta else None
         if older is not None:
             old_url = older.find('enclosure').get('url')
             local = Path(args.out) / Path(old_url).name  # already next to the feed (local runs)
@@ -188,7 +178,7 @@ def prepare(args, key):
                 path = make_delta(old_archive, app, out / f'{base}-from-{old_version}.delta', work)
                 delta = {'path': path, 'from': old_version, 'url': f'{args.download_base}/{path.name}'}
         add_item(feed, app=app, archive=archive, url=f'{args.download_base}/{archive.name}',
-                 channel=args.channel, signer=signer, delta=delta)
+                 signer=signer, delta=delta)
         write_feed(feed, out / 'appcast.xml', signer)
     print(f'{archive}\n{out / "appcast.xml"}' + (f'\n{delta["path"]}' if delta else ''))
 
@@ -210,12 +200,11 @@ def main():
     commands = parser.add_subparsers(dest='command', required=True)
     p = commands.add_parser('prepare')
     p.add_argument('--app', required=True)
-    p.add_argument('--channel', choices=('stable', 'nightly'), required=True)
     p.add_argument('--download-base', required=True)
     p.add_argument('--out', required=True)
     p.add_argument('--appcast', type=Path, help='previous appcast file')
     p.add_argument('--appcast-url', help='previous appcast URL (404 = first release)')
-    p.add_argument('--delta', action='store_true', help='binary delta from the previous item the channel may run')
+    p.add_argument('--delta', action='store_true', help='binary delta from the previous release')
     p.add_argument('--key-file', type=Path)
     k = commands.add_parser('keys')
     k.add_argument('--out', type=Path, required=True)
