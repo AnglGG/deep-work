@@ -7536,4 +7536,10 @@ Encargo: CD con el modelo de T3 Code (nightly por push a `main`, estable por tag
   clave EdDSA real (pública en `scripts/sparkle-public-key.txt`, privada en el secret `SPARKLE_PRIVATE_KEY` y en Hush);
   `.p12` solo con «Apple Development (FYT3CY62ZP)» (caduca 24/01/2027), importado en un llavero temporal antes de subir
   `BUILD_CERTIFICATE_BASE64`, `P12_PASSWORD` y `KEYCHAIN_PASSWORD` (copia en Hush).
+- Una sola línea de versiones (Ángel, 21/12/2026: «con una versión ya vale»): sin canales ni tags; cada push a `main`
+  publica `build-N` (versión `0.2.N`); el feed guarda las 10 últimas. `update_e2e.py` 3/3 dos veces, solo delta
+  (1 KB): la copia instalada es ahora el N publicado byte a byte (firmar dos veces cambia la hora de firma y el delta
+  caía al zip completo). Merge de `origin/main` (b0cf43e3): impacto `--base origin/main` 58 grupos en verde (en tres
+  tandas por el límite de 30 min de la herramienta y un reinicio de T3: `20261221-194355-417980-cac18b69`,
+  `20261221-203055-630377-f256d544` y la última, 3067); `state_roundtrip.py --base origin/main` en verde.
 - Fuera: notarización (hay Developer ID Application en el llavero; falta clave API de App Store Connect).
